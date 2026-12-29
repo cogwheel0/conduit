@@ -55,6 +55,60 @@ bool _hasFence(String text) => text.contains('```') || text.contains('~~~');
 FencedText readFences(String text, {Map<int, int>? sections}) =>
     _FenceRepair(text, sections).run();
 
+/// Reads the fences of a text that is still being written, line by line, as
+/// [readFences] does the whole.
+final class FenceReader {
+  FenceScanner _scanner = FenceScanner();
+  String _before = '';
+
+  /// The lines of the block that is open, or whose end a fence further on can
+  /// still have a say in.
+  final _held = <String>[];
+  var _ahead = FenceScanner();
+  var _left = false;
+
+  /// Whether nothing further on can change what the lines so far are, and no
+  /// fence is open.
+  bool get settled => _held.isEmpty;
+
+  /// The list items and quotes that are open once it is [settled].
+  FenceScanner get containers => _scanner;
+
+  /// Takes in [line], and gives the lines that are settled by it: itself, those
+  /// that waited for it, or none.
+  List<(String, FencedLine)> add(String line) {
+    final hasFence = _hasFence(line);
+    if (_held.isEmpty) {
+      if (!hasFence) {
+        _scanner.read(line);
+        _before = line;
+        return [(line, FencedLine.none)];
+      }
+      _ahead = _scanner.copy();
+      _left = false;
+    }
+    _held.add(line);
+    final wasCode = _ahead.fence != null;
+    final leaves = _ahead.read(line) == FenceRole.none && wasCode;
+    if (!hasFence && (_left || !leaves)) return const [];
+
+    final repair = _FenceRepair.after(_held, _scanner.copy(), _before);
+    final lines = repair.run().lines;
+    if (repair._waits || repair._scanner.fence != null) {
+      _ahead = repair._scanner.copy();
+      _left = _ahead.fence == null;
+      return const [];
+    }
+    _scanner = repair._scanner;
+    _before = line;
+    final settled = [
+      for (final (index, held) in _held.indexed) (held, lines[index]),
+    ];
+    _held.clear();
+    return settled;
+  }
+}
+
 enum _Next { none, bare, opening }
 
 final class _FenceRepair {
@@ -63,11 +117,21 @@ final class _FenceRepair {
       _lines = text.split('\n'),
       _scanner = FenceScanner(sections: _sections == null);
 
+  /// [_lines] behind the line [before], which [_scanner] has read.
+  _FenceRepair.after(this._lines, this._scanner, String before)
+    : _text = '',
+      _sections = null {
+    _out.add(before);
+  }
+
   final String _text;
   final List<String> _lines;
   final _out = <String>[];
   final Map<int, int>? _sections;
   final FenceScanner _scanner;
+
+  /// Whether what a line is hangs on a fence behind the last one.
+  var _waits = false;
 
   /// How far the open fence was moved, which its code is, too.
   var _moved = 0;
@@ -231,6 +295,7 @@ final class _FenceRepair {
       final alone = _fenceAlone.matchAsPrefix(content)?[0]?.trimRight();
       if (indent > 3 && alone != null && alone.length >= fence.length) {
         if (!_inner && _next[index] != _Next.bare) {
+          _waits |= _next[index] == _Next.none;
           _add('${line.substring(0, offset)}$content');
           return true;
         }
@@ -258,11 +323,12 @@ final class _FenceRepair {
   bool _isAstray(int index, String content) {
     final goesOn = !_hasCode || _out.last.trim().isNotEmpty;
     final next = _next[index];
-    if (_fenceAlone.matchAsPrefix(content) != null) {
-      return goesOn || next != _Next.bare;
-    }
+    final closes = _fenceAlone.matchAsPrefix(content) != null;
+    if (closes ? goesOn : !goesOn) return closes;
+    _waits |= next == _Next.none;
+    if (closes) return next != _Next.bare;
     return switch (next) {
-      _Next.bare => goesOn,
+      _Next.bare => true,
       _Next.opening => false,
       _Next.none => !_hasCode && _listMark.matchAsPrefix(content) == null,
     };

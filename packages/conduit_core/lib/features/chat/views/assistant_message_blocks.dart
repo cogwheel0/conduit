@@ -1211,7 +1211,6 @@ final RegExp _htmlBlockOpen = RegExp(
   r'^[ ]{0,3}<(pre|script|style|textarea)(?=[\s>]|$)|^[ ]{0,3}<!--',
   caseSensitive: false,
 );
-final RegExp _tildeFence = RegExp(r'^\s*(~{3,})');
 
 /// Finds the last place a streaming answer can be cut: the start of a line
 /// that follows exactly one empty line, where everything before is closed.
@@ -1227,21 +1226,11 @@ final class _CutScanner {
   int _cut = 0;
 
   // What is open after the last line read.
-  /// The backtick run that opened code, or 0.
+  /// The backtick run that opened a code span, or 0.
   int _ticks = 0;
 
-  /// Whether that run began its line (a fence); otherwise it is a code
-  /// span, which a blank line ends.
-  bool _ticksFence = false;
-
-  /// The tilde fence's length, or 0.
-  int _tildes = 0;
-
-  /// Where the fences are, in list items and quotes too.
-  final _fences = FenceScanner();
-
-  /// Whether a fence has to be mended: a line further on can have a say in how.
-  bool _mended = false;
+  /// Where fenced code is, in list items and quotes too.
+  final _fences = FenceReader();
 
   /// What was read.
   String _seen = '';
@@ -1299,9 +1288,7 @@ final class _CutScanner {
       return false;
     }
     if (_ticks != 0 ||
-        _tildes != 0 ||
-        _fences.fence != null ||
-        _mended ||
+        !_fences.settled ||
         _details != 0 ||
         _toolCallOpen ||
         _doubleDollars.isOdd ||
@@ -1329,32 +1316,29 @@ final class _CutScanner {
     _previous = line;
     _followToolCalls(line);
 
-    _readFences(line);
+    for (final (line, fence) in _fences.add(line)) {
+      _readSettled(line, fence);
+    }
+  }
 
-    if (line.trim().isEmpty) {
-      // A blank line ends a paragraph, and a code span with it.
-      if (_ticks != 0 && !_ticksFence) _ticks = 0;
+  void _readSettled(String line, FencedLine fence) {
+    // A blank line and a fence end a paragraph, and a code span with it. Code
+    // is code, sections and all.
+    if (line.trim().isEmpty ||
+        fence == FencedLine.code ||
+        fence == FencedLine.nested) {
+      _ticks = 0;
       return;
     }
-
-    // Inside a tilde fence the line is code, sections and all.
-    if (_tildes != 0) {
-      final close = _tildeFence.firstMatch(line);
-      if (close != null &&
-          close.group(1)!.length >= _tildes &&
-          line.substring(close.end).trim().isEmpty) {
-        _tildes = 0;
-      }
-      return;
+    if (fence == FencedLine.words) {
+      _readWords(line.substring(0, line.lastIndexOf('```')));
+      _ticks = 0;
+    } else {
+      _readWords(line);
     }
-    if (_ticks == 0) {
-      final open = _tildeFence.firstMatch(line);
-      if (open != null) {
-        _tildes = open.group(1)!.length;
-        return;
-      }
-    }
+  }
 
+  void _readWords(String line) {
     final htmlEnd = _htmlEnd;
     if (htmlEnd != null) {
       if (line.toLowerCase().contains(htmlEnd)) _htmlEnd = null;
@@ -1369,7 +1353,7 @@ final class _CutScanner {
       }
     }
 
-    // Backtick runs open and close code (fences and spans alike); math
+    // Backtick runs open and close code spans; math
     // delimiters and sections count only outside them.
     final outside = StringBuffer();
     var index = 0;
@@ -1384,7 +1368,6 @@ final class _CutScanner {
         final run = end - index;
         if (_ticks == 0) {
           _ticks = run;
-          _ticksFence = run >= 3 && line.substring(0, index).trim().isEmpty;
         } else if (run == _ticks) {
           _ticks = 0;
         }
@@ -1418,17 +1401,6 @@ final class _CutScanner {
     _details += _detailsOpen.allMatches(text).length;
     _details -= _detailsClose.allMatches(text).length;
     if (_details < 0) _details = 0;
-  }
-
-  void _readFences(String line) {
-    final wasCode = _fences.fence != null;
-    final (:indent, :content, offset: _, depth: _) = _fences.place(line);
-    final role = _fences.read(line);
-    final isCode = role == FenceRole.code || role == FenceRole.closing;
-    _mended |=
-        wasCode && !isCode ||
-        fenceBehindWords.hasMatch(line) ||
-        indent > 3 && content.startsWith('```') && role != FenceRole.closing;
   }
 
   /// Follows tool-call sections as the streaming strip sees them: the last

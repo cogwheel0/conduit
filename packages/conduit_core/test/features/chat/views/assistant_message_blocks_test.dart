@@ -928,10 +928,39 @@ void main() {
         '1. Run:\n   ```sh\nmake\n\nls\n   ```\n\nText.\n\nEnd.\n',
         '> ```sh\n> a\n>\n> b\n> ```\n\nText.\n\nEnd.\n',
         'x```\n```sh\n\na\n\nEnd.\n',
+        '> ```js x```\n\$\$\n```js x```\na\n\n\\]\n\nEnd.\n',
+        '- ```sh\n  a\n\n  b\n  ```\n\n\$\$\n```x``` y\n\nz\n\$\$\n\nEnd.\n',
       ]) {
         expectSameAsWholeParse(content, content, sources: 0);
       }
     });
+
+    test(
+      'goes on closing its text behind a fence that is nested or mended',
+      () {
+        const rest = 'Text.\n\nMore.\n\nEnd.\n';
+        for (final content in [
+          '- ```\n  a\n  ```\n\n',
+          '- ```sh\n  a\n\n  b\n  ```\n\n',
+          '> ```\n> a\n> ```\n\n',
+          '```sh\na```\n\n',
+          '- ```sh\n  a\n\n',
+          // How this one ends the next fence says.
+          '- ```sh\n  a\nText.\n\n```sh\nb\n```\n\n',
+        ]) {
+          final live = StreamingContentBlocks();
+          final whole = '$content$rest';
+          for (var end = 1; end <= whole.length; end++) {
+            live.blocks(whole.substring(0, end), sourceNumbers: const []);
+          }
+          expect(
+            live.closedLength,
+            whole.length - 'End.\n'.length,
+            reason: whole,
+          );
+        }
+      },
+    );
 
     test('starts over when the end of the answer gets shorter', () {
       final live = StreamingContentBlocks();
