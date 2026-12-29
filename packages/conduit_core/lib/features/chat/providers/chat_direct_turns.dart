@@ -1683,6 +1683,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               ref,
               owner: owner,
               assistant: approvalSnapshot,
+              goesOn: true,
               isCurrentGeneration: () => registry.isLatest(reservation),
             );
           } finally {
@@ -1713,6 +1714,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               ref,
               owner: owner,
               assistant: assetSnapshot,
+              goesOn: true,
               isCurrentGeneration: () => registry.isLatest(reservation),
             );
           } finally {

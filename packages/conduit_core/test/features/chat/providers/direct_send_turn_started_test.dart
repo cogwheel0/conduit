@@ -56,6 +56,7 @@ import 'package:test/test.dart';
 
 part 'direct_send_changed_meanwhile_cases.dart';
 part 'direct_send_first_waits_cases.dart';
+part 'direct_send_upload_held_cases.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -186,6 +187,7 @@ ProviderContainer _directContainer(
   List<FileUploadState> tray = const [],
   Future<List<int>> Function()? trustKey,
   _Account? account,
+  Future<void>? upload,
   bool drawsOnOpenRouter = false,
   ChatMessagesNotifier Function()? messages,
   void Function()? onQueueGoes,
@@ -214,7 +216,7 @@ ProviderContainer _directContainer(
       if (account != null) ...[
         appDatabaseProvider.overrideWithValue(account.store),
         syncEngineProvider.overrideWith(
-          () => _RemapSyncEngine(IdRemapper(account.store)),
+          () => _RemapSyncEngine(IdRemapper(account.store), upload),
         ),
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWithValue(
@@ -296,9 +298,10 @@ final class _Tray extends AttachedFilesNotifier {
 }
 
 final class _RemapSyncEngine extends SyncEngine {
-  _RemapSyncEngine(this.remapper);
+  _RemapSyncEngine(this.remapper, [this.upload]);
 
   final IdRemapper remapper;
+  final Future<void>? upload;
 
   @override
   SyncStatus build() => const SyncStatus();
@@ -307,7 +310,7 @@ final class _RemapSyncEngine extends SyncEngine {
   Stream<RemapEvent> get remapEvents => remapper.remapEvents;
 
   @override
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
+  Future<void> drainNowForDatabase(AppDatabase _) async => upload;
 }
 
 final class _SyncWithOpenWebUiPolicy extends DirectHistoryPolicyController {
@@ -417,6 +420,7 @@ void main() {
 
   group('while it is prepared,', _changedMeanwhileCases);
   group('before it is prepared,', _firstWaitsCases);
+  group('while the chat is uploaded,', _uploadHeldCases);
 
   ({
     ProviderContainer container,
