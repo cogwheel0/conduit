@@ -1784,8 +1784,8 @@ void main() {
         'Inline `List<int>` and `a && b` and `x -> y`, then <https://a.test/x?q=1&r=2> '
             'and <mail@example.test> and a <b>tag</b>.\n',
         '> quoted `code` with a > b\n> > nested & deeper\n>not spaced < x\n\n- > e < f\n\n```sh\na && b```\nc < d\n\ne > f\n',
-        '- item `one`\n    indented < code & more\n\n    real indented <b>\n\n'
-            'para after\n',
+        '- item `one`\n    indented < code & more\n\n    real indented <b>\n\npara after\n',
+        '- ```\nb<c\n```sh\n',
         'Start of `a multi\nline span < x` and after & more\n\nnext para `x`\n',
         '~~~\ntilde <fence> & stuff\n~~~\n````md\n```\ninner < x\n```\n````\n'
             'done & dusted\n- ```\n  a < b\n\n  c & d\n  ```\n> ```\n> e < f\n> ```\n',

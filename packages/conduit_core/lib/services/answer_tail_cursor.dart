@@ -24,6 +24,7 @@ const _cursorElementEscape = HtmlEscape(HtmlEscapeMode.element);
 final _cursorFenceRunStart = RegExp(r'^ {0,3}(?:`{3,}|~{3,})');
 final _cursorDetailsTag = RegExp('<details', caseSensitive: false);
 final _cursorFenceMark = RegExp('[`~]');
+final _cursorFence = RegExp('`{3}|~{3}');
 final _cursorInlineSensitive = RegExp('[`<>&]');
 const int _cursorMaxUnstableRender = 4096;
 final _cursorContainerMarks = RegExp(
@@ -156,9 +157,9 @@ final class _AnswerTailLine {
     final html = htmlSeen || _cursorDetailsTag.hasMatch(tail + segment);
 
     // A fence that only a whole reading places may have a say in what the lines
-    // before it are.
+    // before it are. What is written behind it can make it another.
     if (!emitted &&
-        _cursorFenceMark.hasMatch(segment) &&
+        (_cursorFenceMark.hasMatch(segment) || _cursorFence.hasMatch(text)) &&
         (htmlSeen || _readFences(updated).mended)) {
       return null;
     }
