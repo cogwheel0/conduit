@@ -426,8 +426,8 @@ final class ProfileService {
 
   /// Signs out of every saved account, the one in charge of the chats last,
   /// each as `accounts.remove` does: LibreChat's too, and those of them that
-  /// can't be read. A reply being written in the one in charge stops it unless
-  /// [SignOutAll.force].
+  /// can't be read. A reply being written in the one in charge stops it, before
+  /// any is gone, unless [SignOutAll.force].
   Future<AccountChangeResult> signOutAll(SignOutAll request) async {
     final accounts =
         _accounts ??
@@ -436,6 +436,12 @@ final class ProfileService {
           debugMessage: 'the core is not up yet',
         ));
     final list = await accounts.list();
+    if (!request.force && accounts.leavingEndsReply) {
+      return AccountChangeResult(
+        outcome: AccountChangeOutcome.blockedByActiveReply,
+        accounts: list,
+      );
+    }
     final inCharge = list.primary == PrimaryAccount.libreChat
         ? list.activeLibreChatAccountId
         : list.activeAccountId;
@@ -453,12 +459,8 @@ final class ProfileService {
       accounts: list,
     );
     for (final id in ordered) {
-      result = await accounts.remove(
-        AccountRef(accountId: id, force: request.force),
-      );
-      if (result.outcome == AccountChangeOutcome.blockedByActiveReply) {
-        return result;
-      }
+      // One begun since is stopped: asking now would be halfway.
+      result = await accounts.remove(AccountRef(accountId: id, force: true));
     }
     return result;
   }

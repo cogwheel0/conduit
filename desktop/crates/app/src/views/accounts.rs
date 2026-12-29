@@ -22,7 +22,9 @@ use gpui_kit::{AnyElement, App, AsyncApp, Div, Role, SharedString, Window, div, 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::accounts::{AccountChange, display_name, libre_chat_display_name};
+use crate::stores::accounts::{
+    AccountChange, AccountsStore, display_name, libre_chat_display_name,
+};
 use crate::stores::rpc::Rpc;
 use crate::views::privacy;
 
@@ -166,6 +168,16 @@ fn sign_out_sheet(name: &str, found: &KeptOnlyHereDto, l10n: &L10n) -> SheetSpec
         l10n.cancel(),
     )
     .destructive()
+}
+
+/// What Settings offers to sign out of: every account, once there is more than
+/// one of either kind, and the one in charge of the chats, by its id and name.
+pub fn sign_outs(accounts: &AccountsStore) -> (bool, Option<(String, String)>) {
+    let in_charge = accounts.in_charge_id().and_then(|id| {
+        let (name, _) = accounts.named(&id)?;
+        Some((id, name))
+    });
+    (accounts.count() > 1, in_charge)
 }
 
 /// Sign out of the account in charge; the next one takes over.
@@ -462,7 +474,7 @@ mod signing_in_tests {
 #[cfg(test)]
 mod tests {
     use conduit_daemon::RpcError;
-    use conduit_protocol::{AccountChangeResult, ErrorCode, methods};
+    use conduit_protocol::{AccountChangeResult, AccountList, ErrorCode, PrimaryAccount, methods};
     use futures::executor::block_on;
     use gpui_kit::{TestAppContext, VisualTestContext};
     use serde_json::json;
@@ -502,6 +514,38 @@ mod tests {
         assert_eq!(says(Some("bo")), notes);
         assert_eq!(says(None), both);
         assert_eq!(says(Some("unknown")), both, "not known is said, too");
+    }
+
+    /// Whichever kind has the chats, it is the one named, and every account is
+    /// offered beside it.
+    #[gpui_kit::test]
+    fn settings_offers_the_one_in_charge_and_all_of_them(cx: &mut TestAppContext) {
+        let (_, stores, vcx) = bench(cx);
+        let mut accounts = list(vec![account("a", "Avery", true, true)]);
+        let mut offered = |accounts: &AccountList| {
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(accounts.clone(), cx));
+            stores.accounts.read_with(vcx, |a, _| sign_outs(a))
+        };
+        let avery = Some(("a".to_string(), "Avery".to_string()));
+        assert_eq!(offered(&accounts), (false, avery.clone()));
+
+        accounts.libre_chat_accounts = serde_json::from_value(json!([{
+            "id": "tide", "baseUrl": "https://tide.example.org", "title": "Tide",
+            "user": {"name": "Bo"}, "isActive": true, "hasSession": true,
+        }]))
+        .unwrap();
+        assert_eq!(offered(&accounts), (true, avery));
+
+        // As the daemon lists them with LibreChat in charge.
+        accounts.primary = PrimaryAccount::LibreChat;
+        accounts.active_libre_chat_account_id = Some("tide".into());
+        accounts.active_account_id = None;
+        let bo = Some(("tide".to_string(), "Bo".to_string()));
+        assert_eq!(offered(&accounts), (true, bo.clone()));
+        accounts.accounts.clear();
+        assert_eq!(offered(&accounts), (false, bo));
     }
 
     /// Pressed again before the answer is here, it asks once; and the question

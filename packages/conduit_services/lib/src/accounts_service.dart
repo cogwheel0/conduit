@@ -914,15 +914,7 @@ final class AccountsService {
   /// on this device runs on through the change and is not asked about. The
   /// controller asks the same of the root's own chat and of the chat scopes.
   Future<bool> _mayLeave({required bool force, bool deletes = false}) async {
-    final running = turns?.answersAnAccountChangeEnds ?? false;
-    if (!force) {
-      if (running) return false;
-      try {
-        return !_container.read(accountChangeReplyGuardProvider)();
-      } on Object {
-        return true;
-      }
-    }
+    if (!force) return !leavingEndsReply;
     // Before the wait for the answers: a call listens on meanwhile.
     _container.read(endAccountCallsProvider)(
       AccountChange.chatsAccount,
@@ -930,6 +922,17 @@ final class AccountsService {
     );
     await turns?.stopAnswersAnAccountChangeEnds();
     return true;
+  }
+
+  /// Whether an answer is being written that leaving the account in charge would
+  /// end.
+  bool get leavingEndsReply {
+    if (turns?.answersAnAccountChangeEnds ?? false) return true;
+    try {
+      return _container.read(accountChangeReplyGuardProvider)();
+    } on Object {
+      return false;
+    }
   }
 
   Future<void> _requireAccount(String accountId) async {

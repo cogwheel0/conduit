@@ -12,6 +12,8 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show accountChangeReplyGuardProvider;
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -27,6 +29,8 @@ void main() {
   late ProfileService profile;
   late String openWebUi;
   late String libreChat;
+  // A reply is being written in the account in charge.
+  late bool replying;
 
   Future<void> chat(AppDatabase database, String id) =>
       database.chatsDao.upsertLocalOnlyChat(
@@ -43,13 +47,17 @@ void main() {
       );
 
   setUp(() async {
+    replying = false;
     final temporary = Directory.systemTemp.createTempSync('sign-out-every');
     addTearDown(() => temporary.deleteSync(recursive: true));
     final fake = FakeLibreChatServer()
       ..addUser(email: 'avery@example.com', password: 'pw');
     runtime = await startTestCore(
       temporary,
-      overrides: [libreChatHttpAdapterProvider.overrideWithValue(fake)],
+      overrides: [
+        libreChatHttpAdapterProvider.overrideWithValue(fake),
+        accountChangeReplyGuardProvider.overrideWithValue(() => replying),
+      ],
     );
     addTearDown(runtime.dispose);
     final owui = await FakeOwuiAuthServer.start(
@@ -128,6 +136,29 @@ void main() {
       check(left.libreChatAccounts).isEmpty();
       check(left.unreadLibreChatAccounts).isEmpty();
       check(await app.read(deviceChatsExistProvider)()).isTrue();
+    });
+  }
+
+  for (final libreChatInCharge in [false, true]) {
+    test('a reply being written is asked about before any account goes, with '
+        '${libreChatInCharge ? 'LibreChat' : 'Open WebUI'} in charge', () async {
+      if (libreChatInCharge) {
+        await accounts.switchTo(AccountRef(accountId: libreChat));
+      }
+      replying = true;
+
+      final asked = await profile.signOutAll(const SignOutAll());
+
+      check(asked.outcome).equals(AccountChangeOutcome.blockedByActiveReply);
+      final all = await accounts.list();
+      check(asked.accounts).equals(all);
+      check(all.accounts.map((a) => a.id)).deepEquals([openWebUi]);
+      check(all.libreChatAccounts.map((a) => a.id)).deepEquals([libreChat]);
+
+      final done = await profile.signOutAll(const SignOutAll(force: true));
+      check(done.outcome).equals(AccountChangeOutcome.done);
+      final left = await accounts.list();
+      check([...left.accounts, ...left.libreChatAccounts]).isEmpty();
     });
   }
 

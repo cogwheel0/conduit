@@ -99,7 +99,9 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionStore;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
-use crate::views::accounts::{accounts_sections, kept_only_here, remove_account, sign_out_message};
+use crate::views::accounts::{
+    accounts_sections, kept_only_here, remove_account, sign_out_message, sign_outs,
+};
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
 use crate::views::forms;
@@ -2421,14 +2423,14 @@ impl SettingsView {
         ]
     }
 
-    /// Accounts › Sign Out, as the phone's Settings ends: the account in
-    /// use, and with more than one, every account.
+    /// Accounts › Sign Out, as the phone's Settings ends: what [`sign_outs`]
+    /// says.
     fn sign_out_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
-        let accounts = self.stores.accounts.read(cx);
-        let active = accounts.active()?.clone();
-        let several = accounts.count() > 1;
-        let name = privacy::name(&crate::stores::accounts::display_name(&active), cx);
+        let (several, in_charge) = sign_outs(self.stores.accounts.read(cx));
+        if !several && in_charge.is_none() {
+            return None;
+        }
         use conduit_components::views::primitives::{CardRow, group_card};
         // Red rows at the end of their card, each asking with its native
         // sheet (INSPIRATION.md: destructive actions as plain red rows).
@@ -2439,40 +2441,39 @@ impl SettingsView {
                 CardRow::new("sign-out-all", l10n.desktop_sign_out_all_ellipsis())
                     .icon(IconName::LogOut)
                     .destructive()
+                    .last(in_charge.is_none())
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| v.sign_out_all(window, cx));
                     }))
                     .into_any_element(),
             );
         }
-        let id = active.id.clone();
-        rows.push(
-            CardRow::new(
-                "sign-out-active",
-                if several {
-                    l10n.desktop_sign_out_of(&name)
-                } else {
-                    l10n.desktop_sign_out_ellipsis()
-                },
-            )
-            .icon(IconName::LogOut)
-            .destructive()
-            .last(true)
-            .on_click(Rc::new(move |_, window, cx| {
-                window.dispatch_action(
-                    Box::new(RemoveAccount {
-                        account_id: id.clone(),
-                    }),
-                    cx,
-                );
-            }))
-            .into_any_element(),
-        );
+        let one = in_charge.is_some();
+        if let Some((id, name)) = in_charge {
+            let label = if several {
+                l10n.desktop_sign_out_of(&privacy::name(&name, cx))
+            } else {
+                l10n.desktop_sign_out_ellipsis()
+            };
+            rows.push(
+                CardRow::new("sign-out-active", label)
+                    .icon(IconName::LogOut)
+                    .destructive()
+                    .last(true)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let account_id = id.clone();
+                        window.dispatch_action(Box::new(RemoveAccount { account_id }), cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         Some(
             settings_section(
                 SharedString::default(),
                 Some(
-                    if several {
+                    if !one {
+                        sign_out_all_message(&l10n)
+                    } else if several {
                         l10n.accounts_sign_out_confirm_message_here()
                     } else {
                         crate::l10n::mac_or_pc(
