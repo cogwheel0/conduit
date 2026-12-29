@@ -53,6 +53,7 @@ mod approval;
 mod aside;
 mod compare_with;
 mod comparison;
+mod kept_model;
 mod kind;
 mod lasting;
 mod model_lines;
@@ -1150,6 +1151,7 @@ pub struct ComposerStore {
     fresh_requests: u64,
     owed: owed::Owed,
     lasting: lasting::Lasting,
+    kept_models: kept_model::KeptModels,
     /// The user's own choice for the new chat shown, by its switch or the
     /// setting: temporary. None: a chat was opened, or nothing is shown yet.
     asked_temporary: Option<bool>,
@@ -1320,6 +1322,7 @@ impl ComposerStore {
             fresh_requests: 0,
             owed: owed::Owed::default(),
             lasting: Default::default(),
+            kept_models: Default::default(),
             asked_temporary: None,
             temporary: true,
             aside: None,
@@ -1403,6 +1406,9 @@ impl ComposerStore {
         if let Some((model, _)) = self.new_chats_model() {
             return Some(model);
         }
+        if self.missing_model().is_some() {
+            return None;
+        }
         // The daemon's selection for this chat (its own pick, kept there).
         list.selected_id
             .as_deref()
@@ -1413,15 +1419,17 @@ impl ComposerStore {
     /// open chat, and in a new one with a pick (its `revision`). Theirs may be
     /// gone, and the daemon says so.
     fn keeps_own_model(&self) -> bool {
-        self.chat_id().is_some() || self.models.as_ref().is_some_and(|l| l.revision > 0)
+        self.chat_id().is_some()
+            || self.models.as_ref().is_some_and(|l| l.revision > 0) && !self.misses_own_model()
     }
 
     /// Whether a turn would name a model: the `@` one, or the model the
     /// open chat's own list shows. Until that list answered (still out, or
     /// failed) the composer does not send. A chat that keeps its own model
     /// and shows none sends naming none: the daemon knows it, or says that it
-    /// is gone. A comparison needs a first model. A new chat waits for its
-    /// folder's.
+    /// is gone. So does a new chat whose own model isn't listed, naming it
+    /// ([`Self::waits_for_model`]). A comparison needs a first model. A new chat
+    /// waits for its folder's.
     /// A channel's message names no model.
     pub fn can_name_model(&self) -> bool {
         self.channel.is_some()
@@ -1429,7 +1437,8 @@ impl ComposerStore {
                 && (self.mention.is_some()
                     || !self.folder_model_out()
                         && (self.selected_model().is_some()
-                            || (self.keeps_own_model() && self.compare_with.is_empty()))))
+                            || ((self.keeps_own_model() || self.waits_for_model().is_some())
+                                && self.compare_with.is_empty()))))
     }
 
     /// Whether the list shown is the open chat's own, from this daemon
@@ -4627,7 +4636,8 @@ impl ComposerStore {
                 // included): never the account's selection of the moment,
                 // which another chat's pick can change before this chat's
                 // list catches up.
-                .or_else(|| self.selected_model().map(|m| m.id.clone())),
+                .or_else(|| self.selected_model().map(|m| m.id.clone()))
+                .or_else(|| self.waits_for_model().map(str::to_string)),
             folder_id: self.new_chats_folder(),
             chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
@@ -4650,7 +4660,8 @@ impl ComposerStore {
     /// the composer holds for its next message.
     pub fn words_alone(&self) -> TurnOptions {
         TurnOptions {
-            model: self.selected_model().map(|m| m.id.clone()),
+            model: (self.selected_model().map(|m| m.id.clone()))
+                .or_else(|| self.waits_for_model().map(str::to_string)),
             knowledge: vec![],
             context: vec![],
             file_ids: vec![],
@@ -8409,7 +8420,7 @@ mod tests {
             // The model shown, never the folder's, which came back later.
             assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
         });
-        // A model this account is not offered is not sent either.
+        // One it was asked for, but isn't offered, gives way to no other.
         store.update(cx, |s, _| {
             s.new_chat_model.own = Some(new_chat_model::OwnModel {
                 id: "gone".into(),
@@ -8417,9 +8428,10 @@ mod tests {
             })
         });
         store.read_with(cx, |s, _| {
-            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("a"));
-            assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
+            assert_eq!(s.selected_model(), None);
+            assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("gone"));
         });
+        store.update(cx, |s, _| s.new_chat_model.own = None);
         // A reasoning pick answered after another chat opened.
         daemon.returns::<methods::ModelsSetReasoningEffort>(conduit_protocol::ModelOptionsDto {
             model_id: Some("a".into()),
@@ -10966,6 +10978,7 @@ mod tests {
     }
 
     mod approval;
+    mod kept_model;
     mod lasting;
     mod left;
     mod routing;

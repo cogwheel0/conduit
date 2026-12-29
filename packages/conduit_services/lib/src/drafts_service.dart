@@ -96,6 +96,9 @@ final class DraftsService {
       }
     }
     final stored = await store.readAll(context.scope, context.chatId);
+    if (ref.chatId == null && stored.model == null) {
+      await store.forgetModelOfNothing(context.scope, context.chatId);
+    }
     return Draft(
       text: stored.text,
       items: _items == null ? null : DraftItemsService.told(stored.items),

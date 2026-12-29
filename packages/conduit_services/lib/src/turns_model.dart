@@ -10,10 +10,13 @@ extension _TurnModels on TurnsService {
   /// [asked]: with what the turn was asked for. A turn in the app's open chat
   /// that names no model runs on that chat's own, and goes on in it, where it
   /// [mayLeave], once the app has left it.
+  ///
+  /// [startsChat]: a new chat is not begun on a model that is no longer offered.
   Future<Model> _resolveModel(
     String? requested, {
     TurnAsked? asked,
     bool mayLeave = false,
+    bool startsChat = false,
   }) async {
     final account = AccountScope.capture(_container);
     final left = beginDefaultModelWait();
@@ -49,16 +52,15 @@ extension _TurnModels on TurnsService {
         if (selected?.id == id) return selected!;
         return Model(id: id, name: terminalAgentDisplayName(id) ?? id);
       }
-      // A bare id shaped like a direct or Hermes model is not that model.
-      if (DirectModelId.decode(id) != null || id.startsWith('hermes:')) {
-        throw RpcError(
-          code: ConduitErrorCodes.notFound,
-          args: <String, String>{'model': id},
-          debugMessage: 'that model is not available',
-        );
-      }
+      final gone = backendRefusal(
+        ChatBackendNotReady.modelUnavailable,
+        model: id,
+      );
+      if (DirectModelId.decode(id) != null) throw gone;
       // One the server hides from the picker but still offers (a chat saved
-      // on it), with its capabilities, by the core's one rule.
+      // on it), with its capabilities, by the core's one rule. A Hermes
+      // gateway's is waited for while its list is read.
+      final hermes = id.startsWith('hermes:');
       try {
         final usable = await modelForId(
           _container.read,
@@ -67,7 +69,17 @@ extension _TurnModels on TurnsService {
         );
         if (usable != null) return usable;
       } on Object {
-        // Not found past the list: taken by its id, as before.
+        if (hermes) {
+          throw backendRefusal(ChatBackendNotReady.modelsUnread, model: id);
+        }
+        // Nobody can say now: taken by its id.
+        return Model(id: id, name: id);
+      }
+      account.require('the model was looked for');
+      // A bare id shaped like a Hermes model is not that model. Signed out, no
+      // server says what it offers: that is told then, not that a model is gone.
+      if (hermes || startsChat && _container.read(apiServiceProvider) != null) {
+        throw gone;
       }
       return Model(id: id, name: id);
     }
@@ -84,7 +96,12 @@ extension _TurnModels on TurnsService {
     if (unpicked != null) return unpicked;
     if (await readOpenWebUiModelsAnew(_container.read, limit: left())) {
       account.require('the models are read again');
-      return _resolveModel(requested, asked: asked, mayLeave: mayLeave);
+      return _resolveModel(
+        requested,
+        asked: asked,
+        mayLeave: mayLeave,
+        startsChat: startsChat,
+      );
     }
     throw noModelRefusal(_container, 'this server offers no models');
   }

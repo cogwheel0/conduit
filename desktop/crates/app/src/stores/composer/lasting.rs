@@ -271,7 +271,11 @@ impl ComposerStore {
     /// it back after a restart.
     pub fn keep_items(&mut self, copies: Copies, cx: &mut Context<Self>) {
         self.lasting.copies = Some(copies);
-        cx.observe_self(Self::store_items).detach();
+        cx.observe_self(|s, cx| {
+            s.keep_new_chats_model(cx);
+            s.store_items(cx);
+        })
+        .detach();
     }
 
     /// Every message that is not sent, with the draft it is stored in, those

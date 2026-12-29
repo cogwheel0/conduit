@@ -752,7 +752,12 @@ void main() {
       check((await model(next))?.id).equals(agent.id);
       await next.save(const DraftSave(text: ''));
       check(await model(next)).isNull();
-      await next.save(const DraftSave(text: 'And terns?', model: ''));
+      // Read as it is empty, it is forgotten: the next words are not for it.
+      await next.save(const DraftSave(text: 'And terns?'));
+      check(await model(next)).isNull();
+      await next.save(DraftSave(model: agent.id));
+      check((await model(next))?.id).equals(agent.id);
+      await next.save(const DraftSave(model: ''));
       check(await model(next)).isNull();
     });
 

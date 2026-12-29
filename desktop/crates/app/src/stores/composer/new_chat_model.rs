@@ -2,8 +2,9 @@
 //! else its folder's default, else the account's. Each is kept apart, so that
 //! none is taken for another.
 //!
-//! Only what somebody chose is remembered: by hand, or a handoff. The rest is
-//! worked out from where the chat is made ([`NewChatPlace`]).
+//! Only what somebody chose is remembered: by hand, or a handoff, for as long as
+//! words wait for it ([`super::kept_model`]). The rest is worked out from where the
+//! chat is made ([`NewChatPlace`]).
 
 use conduit_protocol::methods;
 
@@ -87,6 +88,13 @@ impl ComposerStore {
         folders.or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
     }
 
+    /// The model somebody chose for the new chat, if this account isn't offered it,
+    /// or not yet. Unlike a folder's, no other takes its place.
+    pub(super) fn missing_model(&self) -> Option<&str> {
+        let (list, own) = (self.models.as_ref()?, self.new_chat_model.own.as_ref()?);
+        find_model(list, &own.id).is_none().then_some(&own.id)
+    }
+
     /// Where the model shown comes from.
     pub(super) fn model_from(&self) -> ModelFrom {
         self.new_chats_model()
@@ -114,7 +122,8 @@ impl ComposerStore {
             return None;
         }
         let model = if self.list_answered() {
-            self.selected_model().map(|m| m.id.as_str())
+            // One that is gone is named all the same: the call says so.
+            (self.selected_model().map(|m| m.id.as_str())).or_else(|| self.missing_model())
         } else {
             match (&self.new_chat_model.own, &self.new_chat_model.folder) {
                 (Some(own), _) => Some(own.id.as_str()),

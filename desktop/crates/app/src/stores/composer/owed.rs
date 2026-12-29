@@ -294,6 +294,7 @@ impl ComposerStore {
             async move { call.await.map(|_| ()) }.boxed()
         })
         .chain(self.store_items_on_quit())
+        .chain(self.keep_model_on_quit())
         .collect()
     }
 
@@ -587,6 +588,7 @@ impl ComposerStore {
         }
         self.owed.forget();
         self.lasting.forget();
+        self.kept_models.forget();
     }
 
     /// `key`'s draft: what is owed for it, else the stored one.
@@ -604,9 +606,9 @@ impl ComposerStore {
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let read = call.await;
-            let (mut stored, items) = match read {
-                Ok(draft) => (Ok(draft.text), draft.items),
-                Err(e) => (Err(e), None),
+            let (mut stored, items, model) = match read {
+                Ok(draft) => (Ok(draft.text), draft.items, Some(draft.model)),
+                Err(e) => (Err(e), None, None),
             };
             let _ = this.update(cx, |s, cx| {
                 // Another account's by now.
@@ -615,6 +617,9 @@ impl ComposerStore {
                 }
                 let key = s.owed.now(&key);
                 s.items_read(&key, items, cx);
+                if let Some(model) = model {
+                    s.model_read(&key, model, cx);
+                }
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
                     stored = Ok(text.clone());
                 }

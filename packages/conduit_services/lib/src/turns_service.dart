@@ -1437,6 +1437,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       asked: ask(request.chatId, turn: appAsked?.model),
       // A send that only names the chat goes on in it, should the app leave.
       mayLeave: !request.openChat,
+      startsChat: request.chatId == null && request.compareModels.isEmpty,
     );
     account.require('the model was read');
     // `@` users and channels and `$` skills, as the model's backend reads them.

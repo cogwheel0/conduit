@@ -300,6 +300,25 @@ impl ComposerStore {
         }
     }
 
+    /// The model of what is stored while something from outside has the box: the
+    /// draft's own, or, where that is empty, the one of the words in front of it.
+    /// None while the draft isn't known.
+    pub(super) fn asides_model(&self) -> Option<Option<&OwnModel>> {
+        let aside = self.aside.as_ref().filter(|aside| !aside.unknown)?;
+        let empty = aside.text.as_ref()?.trim().is_empty();
+        Some(match aside.in_front && empty {
+            true => self.new_chat_model.own.as_ref(),
+            false => aside.model.as_ref(),
+        })
+    }
+
+    /// The draft put aside was for `model`, unless one was picked for it since.
+    pub(super) fn aside_was_for(&mut self, model: OwnModel) {
+        if let Some(aside) = &mut self.aside {
+            aside.model.get_or_insert(model);
+        }
+    }
+
     /// Whether the words from outside are stored ([`Self::store_with_aside`]).
     pub(super) fn outside_is_stored(&self) -> bool {
         self.outside.is_some() && self.aside.as_ref().is_some_and(|aside| aside.in_front)
