@@ -163,11 +163,14 @@ impl MarkdownPlugin for PdfLinkPlugin {
     }
 }
 
-/// A node's text, its markup dropped.
+/// A node's text, its markup dropped. A formula, which can't be drawn there,
+/// is its TeX as it was written.
 pub(crate) fn node_text(node: &mdast::Node) -> String {
     match node {
         mdast::Node::Text(t) => t.value.clone(),
         mdast::Node::InlineCode(c) => c.value.clone(),
+        mdast::Node::InlineMath(m) => format!("${}$", m.value),
+        mdast::Node::Break(_) => " ".into(),
         other => other
             .children()
             .map(|c| c.iter().map(node_text).collect())
@@ -568,6 +571,32 @@ fn card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a card and a chip are called, for VoiceOver too, is all the link says.
+    #[test]
+    fn a_links_text_keeps_its_formulas_and_words_apart() {
+        let text = |value: &str| {
+            mdast::Node::Text(mdast::Text {
+                value: value.into(),
+                position: None,
+            })
+        };
+        let link = mdast::Node::Link(mdast::Link {
+            children: vec![
+                text("Guide "),
+                mdast::Node::InlineMath(mdast::InlineMath {
+                    value: r"\alpha".into(),
+                    position: None,
+                }),
+                mdast::Node::Break(mdast::Break { position: None }),
+                text("to the tides"),
+            ],
+            url: "https://docs.example.org/guide.pdf".into(),
+            title: None,
+            position: None,
+        });
+        assert_eq!(node_text(&link), r"Guide $\alpha$ to the tides");
+    }
 
     /// A `%` before a character of several bytes (untrusted markdown) is
     /// kept as written, never sliced through.
