@@ -80,10 +80,12 @@ pub mod queue_calls;
 mod queue_read;
 mod queued_state;
 mod sending;
+mod stale;
 pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
+pub use stale::Stale;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -155,9 +157,9 @@ pub struct LiveTurn {
     /// A regenerate answered under a new id: the answer it replaces, whose
     /// row the overlay takes over until it settles.
     pub replaces: Option<String>,
-    /// A regenerate that keeps the answer's id (Direct does): the old text,
-    /// which the stored copy still has until the new answer is synced.
-    pub stale_text: Option<String>,
+    /// A regenerate that keeps the answer's id (Direct does): what the stored
+    /// copy is until the new answer is synced.
+    pub stale: Option<Stale>,
     /// A regenerate made before the daemon named its answer: the overlay
     /// stands under the old answer's id until `turns.regenerate` replies or
     /// the turn's first event names the new one, whichever comes first.
@@ -196,7 +198,7 @@ impl LiveTurn {
             artifacts: vec![],
             phase: LivePhase::Streaming,
             replaces: None,
-            stale_text: None,
+            stale: None,
             awaiting_id: false,
             behind: 0,
             continued: None,
@@ -1654,7 +1656,7 @@ impl ChatStore {
             if l.continued.is_some() && !l.streaming() {
                 None
             } else {
-                l.stale_text.as_deref()
+                l.stale.as_ref()
             }
         });
         // A comparison's first answer holds the columns: it stays until the
@@ -2281,7 +2283,7 @@ impl ChatStore {
             let old = std::mem::replace(&mut live.message_id, message_id.to_string());
             live.awaiting_id = false;
             // A new id never holds the old text.
-            live.stale_text = None;
+            live.stale = None;
             self.keep_row_key(message_id, &old);
             return self.live.as_mut().expect("just checked");
         }
@@ -2993,9 +2995,10 @@ impl ChatStore {
                     None => l
                         .replaces
                         .as_deref()
-                        .or(l.stale_text.is_some().then_some(l.message_id.as_str()))
+                        .or(l.stale.is_some().then_some(l.message_id.as_str()))
                         .and_then(|id| self.messages().iter().find(|m| m.id == id))
-                        .map(|m| (m.versions.len() + 2, m.versions.len() + 2)),
+                        .map(|m| l.stale.as_ref().map_or(m.versions.len(), Stale::versions) + 2)
+                        .map(|total| (total, total)),
                 };
                 // A regenerate with nothing new to show yet: the answer it
                 // replaces, dimmed (rather than a "waiting" line for a
@@ -3671,14 +3674,10 @@ impl ChatStore {
             earlier_messages: agreed,
         });
         // Shown as an answer on its way straight away, over the old one.
-        let stale_text = self
-            .messages()
-            .iter()
-            .find(|m| m.id == old)
-            .map(|m| m.content.clone());
+        let stale = self.stale_before(&old);
         self.live = Some(LiveTurn {
             replaces: Some(old.clone()),
-            stale_text,
+            stale,
             awaiting_id: true,
             ..LiveTurn::new(old.clone())
         });
@@ -3699,7 +3698,7 @@ impl ChatStore {
                         if accepted.assistant_message_id != old {
                             live.message_id = accepted.assistant_message_id.clone();
                             // A new id never holds the old text.
-                            live.stale_text = None;
+                            live.stale = None;
                         }
                     }
                     s.keep_row_key(&accepted.assistant_message_id, &old);
@@ -3781,7 +3780,7 @@ impl ChatStore {
             replaces: Some(id.clone()),
             // The stored copy keeps these words until the longer answer
             // is synced.
-            stale_text: Some(answer.content),
+            stale: Some(Stale::of(&answer)),
             awaiting_id: true,
             ..LiveTurn::new(id.clone())
         });
@@ -4402,20 +4401,20 @@ impl ChatStore {
 
 /// Whether the stored transcript has `message_id`'s answer: the message
 /// with content, an error or blocks and no longer streaming (and not still
-/// the `stale` text a same-id regenerate replaces), a version of another
+/// the `stale` answer a same-id regenerate replaces), a version of another
 /// message with content (one of its own under its id is what it said before),
 /// or the answer queued (its request waits to go out, which the stored row
 /// shows).
 pub fn stored_has_answer(
     messages: &[ChatMessageDto],
     message_id: &str,
-    stale: Option<&str>,
+    stale: Option<&Stale>,
 ) -> bool {
     messages.iter().any(|m| {
         (m.id == message_id && m.queued.is_some())
             || (m.id == message_id
                 && !m.streaming
-                && stale.is_none_or(|old| old != m.content)
+                && stale.is_none_or(|old| !old.is(m))
                 && (!m.content.trim().is_empty() || m.error_code.is_some() || !m.blocks.is_empty()))
             || (m.id != message_id
                 && m.versions
@@ -8605,15 +8604,30 @@ mod tests {
             usage: None,
             blocks: vec![],
         }];
-        assert!(stored_has_answer(&[newer], "a1", None));
-        // A same-id regenerate: the old text is not the answer yet.
+        assert!(stored_has_answer(std::slice::from_ref(&newer), "a1", None));
+        // A same-id regenerate: the old answer is not the new one yet, which can
+        // say the same, and then has one version more.
         let old = message("a1", "assistant", "old");
+        let stale = Stale::of(&old);
         assert!(!stored_has_answer(
             std::slice::from_ref(&old),
             "a1",
-            Some("old")
+            Some(&stale)
         ));
-        assert!(stored_has_answer(&[old], "a1", Some("older")));
+        let other = message("a1", "assistant", "new");
+        assert!(stored_has_answer(&[other], "a1", Some(&stale)));
+        let mut same = old.clone();
+        same.versions = newer.versions.clone();
+        assert!(stored_has_answer(
+            std::slice::from_ref(&same),
+            "a1",
+            Some(&stale)
+        ));
+        assert!(!stored_has_answer(
+            std::slice::from_ref(&same),
+            "a1",
+            Some(&Stale::of(&same))
+        ));
         // Queued: still a placeholder, but the stored row shows the wait.
         let mut queued = message("a1", "assistant", "");
         queued.streaming = true;

@@ -195,60 +195,117 @@ fn answers_with_one_id_are_stepped_through_and_a_question_changes_nothing(cx: &m
     assert_eq!(kept_of(&store, cx), before);
 }
 
+/// `a1`, which kept its id each time it was written again, after `before`.
+fn kept_id(says: &str, before: &[&str]) -> ChatMessageDto {
+    let mut answer = message("a1", "assistant", says);
+    answer.versions = (before.iter())
+        .map(|said| ChatMessageVersionDto {
+            id: "a1".into(),
+            content: said.to_string(),
+            ..serde_json::from_value(json!({"id": "", "content": "", "timestampMs": 1})).unwrap()
+        })
+        .collect();
+    answer
+}
+
+/// Asks for `a1` again, which says `says` now and ends.
+fn answered_again(store: &Entity<ChatStore>, says: &str, cx: &mut TestAppContext) {
+    store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a1", &[]), cx);
+        s.on_event(
+            &Event::TurnDelta(conduit_protocol::TurnDelta {
+                chat_id: "c1".into(),
+                message_id: "a1".into(),
+                text: says.into(),
+                reasoning: None,
+                append: None,
+            }),
+            cx,
+        );
+        s.on_event(
+            &Event::TurnFinished(TurnFinished {
+                chat_id: "c1".into(),
+                message_id: "a1".into(),
+                ok: true,
+                code: None,
+                queued: false,
+                held: false,
+                stopped_empty: false,
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+}
+
+/// An answer that keeps its id settles once its own stored copy is here, also where
+/// it says the same as the one before, and not on an older copy. The count is right
+/// all along.
+#[gpui_kit::test]
+fn an_answer_that_says_the_same_settles_on_its_own_copy(cx: &mut TestAppContext) {
+    const ALL: [&str; 4] = ["At five.", "At six.", "At six.", "At six."];
+    for in_temporary in [true, false] {
+        for (all, asked) in [
+            // Once; twice before a copy came; and with other words.
+            (&ALL[..3], 1),
+            (&ALL[..], 2),
+            (&["At five.", "At six.", "At seven."][..], 1),
+            (&["At five.", "At six.", "At seven.", "At six."][..], 2),
+        ] {
+            let copy = |n: usize| {
+                let kept = kept_id(all[n - 1], &all[..n - 1]);
+                if in_temporary {
+                    temporary(kept)
+                } else {
+                    chat("c1", vec![message("u1", "user", "Low?"), kept])
+                }
+            };
+            let (total, had) = (all.len(), all.len() - asked);
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(copy(had));
+            daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+                chat_id: "c1".into(),
+                user_message_id: "u1".into(),
+                assistant_message_id: "a1".into(),
+            });
+            let (store, _) = open(&daemon, "c1", cx);
+            for says in &all[had..] {
+                answered_again(&store, says, cx);
+            }
+            for n in had..=total {
+                daemon.returns::<methods::ChatsGet>(copy(n));
+                store.update(cx, |s, cx| s.fetch(cx));
+                cx.run_until_parked();
+                store.read_with(cx, |s, _| {
+                    let case = format!("{all:?}, copy {n}, temporary {in_temporary}");
+                    let item = s.item(*s.rows().last().unwrap()).unwrap();
+                    assert_eq!(item.text, all[total - 1], "{case}");
+                    assert_eq!(item.version, Some((total, total)), "{case}");
+                    assert_eq!(s.live.is_none(), n == total, "{case}");
+                    assert_eq!(item.stored, n == total, "{case}");
+                });
+            }
+        }
+    }
+}
+
 /// Asked again before the stored copy of the answer that just ended is here, a
 /// question leaves that answer's words on screen; once the copy is here, they are
 /// its. An older version under the same id is not that copy.
 #[gpui_kit::test]
 fn a_question_leaves_the_answer_that_just_ended(cx: &mut TestAppContext) {
-    let stored = |says: &str, before: &[&str]| {
-        let mut answer = message("a1", "assistant", says);
-        answer.versions = (before.iter())
-            .map(|said| ChatMessageVersionDto {
-                id: "a1".into(),
-                content: said.to_string(),
-                ..serde_json::from_value(json!({"id": "", "content": "", "timestampMs": 1}))
-                    .unwrap()
-            })
-            .collect();
-        temporary(answer)
-    };
     for copy_comes in [false, true] {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(stored("At six.", &["At five."]));
+        daemon.returns::<methods::ChatsGet>(temporary(kept_id("At six.", &["At five."])));
         daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
             chat_id: "c1".into(),
             user_message_id: "u1".into(),
             assistant_message_id: "a1".into(),
         });
         let (store, _) = open(&daemon, "c1", cx);
-        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| {
-            s.on_event(&turn_started("a1", &[]), cx);
-            s.on_event(
-                &Event::TurnDelta(conduit_protocol::TurnDelta {
-                    chat_id: "c1".into(),
-                    message_id: "a1".into(),
-                    text: "At seven.".into(),
-                    reasoning: None,
-                    append: None,
-                }),
-                cx,
-            );
-            s.on_event(
-                &Event::TurnFinished(TurnFinished {
-                    chat_id: "c1".into(),
-                    message_id: "a1".into(),
-                    ok: true,
-                    code: None,
-                    queued: false,
-                    held: false,
-                    stopped_empty: false,
-                }),
-                cx,
-            );
-        });
-        cx.run_until_parked();
+        answered_again(&store, "At seven.", cx);
         let shown = |s: &ChatStore| s.item(*s.rows().last().unwrap()).unwrap().text;
         assert_eq!(store.read_with(cx, |s, _| shown(s)), "At seven.");
         assert!(store.read_with(cx, |s, _| s.live.is_some()));
@@ -256,7 +313,10 @@ fn a_question_leaves_the_answer_that_just_ended(cx: &mut TestAppContext) {
         daemon.on::<methods::TurnsRegenerate>(|_| Err(not_agreed()));
         store.update(cx, |s, cx| s.regenerate("a1", None, cx));
         if copy_comes {
-            daemon.returns::<methods::ChatsGet>(stored("At seven.", &["At five.", "At six."]));
+            daemon.returns::<methods::ChatsGet>(temporary(kept_id(
+                "At seven.",
+                &["At five.", "At six."],
+            )));
             store.update(cx, |s, cx| s.fetch(cx));
         }
         cx.run_until_parked();

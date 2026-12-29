@@ -641,6 +641,41 @@ void main() {
       });
     }
 
+    for (final temporary in [true, false]) {
+      test('has the first as a version also where it says the same, in a '
+          '${temporary ? 'temporary' : 'stored'} chat', () async {
+        provider.replies['Herons?'] = ['Grey.', 'Grey.', 'Grey.'];
+        addTearDown(() => provider.replies.remove('Herons?'));
+        final begun = await turns.send(
+          SendTurn(
+            model: models[_By.direct],
+            text: 'Herons?',
+            temporary: temporary,
+          ),
+        );
+        check((await endOf(begun.assistantMessageId).future).ok).isTrue();
+        await turns.settled(begun.chatId);
+        for (final versions in [1, 2]) {
+          // A Direct answer keeps its id.
+          ended.remove(begun.assistantMessageId);
+          final sent = await turns.regenerate(
+            RegenerateTurn(
+              chatId: begun.chatId,
+              messageId: begun.assistantMessageId,
+              model: models[_By.direct],
+            ),
+          );
+          // As the window expects of the stored copy.
+          check(sent.assistantMessageId).equals(begun.assistantMessageId);
+          check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+          await turns.settled(begun.chatId);
+          final last = (await chats.get(begun.chatId))!.messages.last;
+          check(last.content.trim()).equals('Grey.');
+          check(last.versions).length.equals(versions);
+        }
+      });
+    }
+
     test('comes after one that failed', () async {
       provider.refusals = 1;
       addTearDown(() => provider.refusals = 0);

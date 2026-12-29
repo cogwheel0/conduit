@@ -128,7 +128,7 @@ impl ChatStore {
         if self.live.is_none() {
             self.live = before.finished.filter(|l| {
                 let messages = self.messages();
-                !stored_has_answer(messages, &l.message_id, l.stale_text.as_deref())
+                !stored_has_answer(messages, &l.message_id, l.stale.as_ref())
                     || stored_behind(messages, &l.message_id, &l.text)
             });
         }
