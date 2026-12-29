@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../auth/openwebui_session_key.dart' show openWebUiSessionKey;
 import '../features/auth/providers/unified_auth_providers.dart';
+import '../utils/read_settled.dart' show HeldForAnotherAccount;
 import 'app_providers.dart';
 import 'backend_mode_providers.dart';
 import 'primary_account_providers.dart' show libreChatActiveAccountIdProvider;
@@ -92,15 +93,6 @@ final class _AccountInUse extends Notifier<ListAccount> {
     }
     return before.server == now.server && before.user == now.user;
   }
-}
-
-/// Why a list has nothing to show while the next account's is read: what was
-/// held is the last account's.
-final class HeldForAnotherAccount implements Exception {
-  const HeldForAnotherAccount();
-
-  @override
-  String toString() => 'HeldForAnotherAccount()';
 }
 
 /// A notifier whose value belongs to one account, and is never there for the
