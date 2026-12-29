@@ -1216,6 +1216,8 @@ class NativeSttBridge internal constructor(
         // Before the microphone is waited for: a stopped call sends nothing.
         platformEndsStillCaptions = false
         forgetPlatformCaption()
+        platformOpeningJob?.cancel()
+        platformOpeningJob = null
         val source = pcmSource
         source?.stop()
         val platformRecognizer = activePlatformRecognizer
@@ -1223,8 +1225,6 @@ class NativeSttBridge internal constructor(
         activePlatformRecognizer = null
         endedPlatformRecognizer = null
         platformStopRequested = true
-        platformOpeningJob?.cancel()
-        platformOpeningJob = null
         platformRestartJob?.cancel()
         platformRestartJob = null
         withContext(Dispatchers.Main.immediate) {
