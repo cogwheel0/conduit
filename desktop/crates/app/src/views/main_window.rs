@@ -1647,7 +1647,7 @@ mod approvals_tests {
 #[cfg(test)]
 pub(crate) mod chat_menu_tests {
     mod main_name;
-    mod save_chat;
+    mod on_screen;
 
     use chrono::Local;
     use gpui_kit::{Action, Entity, TestAppContext, VisualTestContext};

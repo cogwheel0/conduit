@@ -23,11 +23,12 @@ pub struct ChatMenuState {
 /// What View › Show or Hide Side Pane acts on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SidePaneToggle {
-    /// The pane beside the chats.
+    /// The pane beside the chat on screen.
     Chats { open: bool },
     /// The page opened from the Artifacts page's list, on screen now.
     Page,
-    /// That list with no page beside it: one opens from its row.
+    /// Neither is on screen: another area, that list with no page beside it (one
+    /// opens from its row), or a status screen.
     Nothing,
 }
 

@@ -605,12 +605,11 @@ pub fn menu_state(cx: &App) -> MenuState {
     };
     let sidebar_visible = state.layout.read(cx).state.sidebar_visible;
     let side_pane = crate::views::side_pane::OFFERED.then(|| {
-        let open = state.layout.read(cx).state.side_pane_open;
         #[cfg(target_os = "macos")]
         if let Some(main) = &state.main_view {
             return main.read(cx).side_pane_toggle(cx);
         }
-        SidePaneToggle::Chats { open }
+        SidePaneToggle::Nothing
     });
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);

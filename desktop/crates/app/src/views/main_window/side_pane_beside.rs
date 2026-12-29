@@ -96,10 +96,12 @@ impl MainWindow {
     /// What View › Show or Hide Side Pane acts on: by what is on screen.
     #[cfg(target_os = "macos")]
     pub fn side_pane_toggle(&self, cx: &App) -> SidePaneToggle {
-        if !self.lists_artifacts(cx) {
+        if !self.shows_main(cx) {
+            SidePaneToggle::Nothing
+        } else if self.shows_chat(cx) {
             let open = self.layout.read(cx).state.side_pane_open;
             SidePaneToggle::Chats { open }
-        } else if self.side_pane.read(cx).has_listed() {
+        } else if self.lists_artifacts(cx) && self.side_pane.read(cx).has_listed() {
             SidePaneToggle::Page
         } else {
             SidePaneToggle::Nothing
