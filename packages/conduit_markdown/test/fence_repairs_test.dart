@@ -33,7 +33,8 @@ void main() {
 
   test('a fence never closed keeps what follows waiting for so long only', () {
     String text(int lines) => '- ```sh\n${'word\n' * lines}';
-    expect(stepByStep(text(farthestFence - 2)), isEmpty);
+    // Only the words wait, not the fence before them.
+    expect(stepByStep(text(farthestFence - 2)), hasLength(1));
     sameAsTheWhole('${text(farthestFence + 10)}End.');
     // One near enough has its say, one farther off none.
     for (final (lines, role) in [
@@ -47,8 +48,30 @@ void main() {
     // It is counted from the fence, however much of its code came first.
     String indented(int words) =>
         '- ```sh\n${'  code\n' * 900}${'word\n' * words}';
-    expect(stepByStep(indented(farthestFence - 901)), isEmpty);
+    expect(stepByStep(indented(farthestFence - 901)), hasLength(901));
     sameAsTheWhole(indented(farthestFence - 900));
     sameAsTheWhole('${indented(150)}End.');
+  });
+
+  test('a line is read once, and once more if it waited', () {
+    for (final block in [
+      '- ```\n',
+      '- ```sh\n- ```py\n',
+      '    ```\n',
+      '1. ```sh\nls\n```\n',
+      '1. Run\n   ```sh\n   ls\n2. Then\n',
+      '- ````md\nword\n      ```\n',
+    ]) {
+      for (final opening in ['', '```md\n', '- ```sh\nword\n']) {
+        final lines = '$opening${block * 500}'.split('\n');
+        final reader = FenceReader();
+        lines.forEach(reader.add);
+        expect(
+          reader.linesRead,
+          lessThanOrEqualTo(2 * lines.length),
+          reason: '$opening$block',
+        );
+      }
+    }
   });
 }
