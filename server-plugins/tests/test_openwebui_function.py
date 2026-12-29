@@ -1338,6 +1338,12 @@ def test_preview_of_a_huge_message_is_fast(plugin, text):
     assert _elapsed(plugin._title, text) < FAST_ENOUGH_S
 
 
+def test_openings_without_an_end_take_time_by_their_length(plugin):
+    # A second or so, a few on a busy machine. Reading on to the end of the text
+    # from each opening takes many minutes.
+    assert _elapsed(plugin._names, "<$x|" * (MEGABYTE // 4)) < 30
+
+
 def test_names_are_read_as_the_app_reads_them(plugin):
     cases = json.loads((ROOT / "packages/conduit_core/test/fixtures/question_mentions.json").read_text("utf-8"))
     assert cases

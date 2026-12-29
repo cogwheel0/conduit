@@ -514,7 +514,7 @@ _MENTION = re.compile(r"<([@#])[A-Z]:([^|<>]+)(?:\|([^<>]+))?>")
 # name alone. The rule is the app's own, with its cases in
 # packages/conduit_core/test/fixtures/question_mentions.json. The bounds keep a
 # run of unclosed markup short.
-_PICKED = re.compile(r"<(?:(@)[A-Z]:|(\$))[^|>\s]{1,300}\|(?=[^>\r\n]*[^\s>])([^>\r\n]{1,300})>")
+_PICKED = re.compile(r"<(?:(@)[A-Z]:|(\$))[^|>\s]{1,300}\|(?=[^>\r\n]{0,299}[^\s>])([^>\r\n]{1,300})>")
 # A user mention, `<@U:id>` or `<@U:id|Name>`. Negated classes keep it linear.
 _USER_MENTION = re.compile(r"<@U:([^|<>]+)(?:\|[^<>]*)?>")
 
