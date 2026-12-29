@@ -310,9 +310,9 @@ extension TurnsQueue on TurnsService {
   /// Stops the running answer and sends one queued message now; the others
   /// wait for that turn, as on mobile.
   Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
+    await _refuseSendNowFiles(_queueSession(request.chatId), request.draftId);
+    // The chat can have been closed meanwhile, and opened again.
     final session = _queueSession(request.chatId);
-    await _refuseSendNowFiles(session, request.draftId);
-    if (session.scope.isDisposed) _queueSession(request.chatId);
     final before = session.stoppedToSend;
     session.noteStopToSend();
     final ChatDraftSendNowOutcome outcome;

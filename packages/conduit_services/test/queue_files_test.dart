@@ -293,6 +293,35 @@ void main() {
     check(onDisk()).length.equals(1);
   });
 
+  test('Stop & Send of a message taken out meanwhile finds it gone, also when '
+      'its chat was closed and opened again', () async {
+    final note = await hold('heron.txt', 'Herons at dawn.');
+    final draft = (await add('Read it', [note])).drafts.single.id;
+    final asked = Completer<void>();
+    final answer = Completer<String>();
+    turns.modelNow = (_) {
+      asked.complete();
+      return answer.future;
+    };
+    final sending = turns.queueSendNow(
+      QueueDraftRef(chatId: chatId, draftId: draft),
+    );
+    await clock.during(asked.future);
+    turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: draft));
+    provider.release('tide');
+    await until(() => !queue().answering);
+    while (turns.hasScope(chatId)) {
+      turns.forgetIdle(chatId);
+      await clock.during(pumpEventQueue());
+    }
+    await clock.during(turns.holdScope(chatId));
+    answer.complete(model);
+    turns.modelNow = (_) async => shown;
+    final done = await clock.during(sending);
+    check(done.outcome).equals('unavailable');
+    check(done.queue.drafts).isEmpty();
+  });
+
   test('all that waits counts as one message: a file over the limit is '
       'refused as it is queued, and stays the message box\'s', () async {
     for (var i = 0; i < 4; i++) {
