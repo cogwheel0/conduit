@@ -22,6 +22,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart' show InterceptorsWrapper;
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart' hide addTearDown, test;
@@ -158,6 +159,33 @@ void main() {
       expect(listed.entries.single.path, '/srv/report\u202Egnp.exe');
     },
   );
+
+  test('a file is moved to the exact path that is asked for', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    Object? moved;
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path.endsWith('/files/move')) moved = options.data;
+          handler.next(options);
+        },
+      ),
+    );
+    await terminals.fileAction(
+      TerminalFileAction(
+        handle: box.handle,
+        op: TerminalFileOp.move,
+        path: '/srv/tides.txt ',
+        destination: '/srv/neap.txt ',
+      ),
+    );
+    check(moved).isA<Map<String, dynamic>>().deepEquals({
+      'source': '/srv/tides.txt ',
+      'destination': '/srv/neap.txt ',
+    });
+  });
 
   for (final (what, ask) in [
     ('read', (TerminalsService t, TerminalPath path) => t.read(path)),

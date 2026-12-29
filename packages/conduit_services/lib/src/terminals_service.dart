@@ -513,8 +513,8 @@ final class TerminalsService {
             sessionScopeId: h.scopeId,
           );
         case TerminalFileOp.move:
-          final destination = action.destination?.trim() ?? '';
-          if (destination.isEmpty) {
+          final destination = action.destination ?? '';
+          if (destination.trim().isEmpty) {
             throw const RpcError(
               code: ConduitErrorCodes.invalidParams,
               debugMessage: 'a move needs a destination',

@@ -5130,8 +5130,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _showTerminalFile(_ChatSession session, TerminalFileRequest? request) {
     final chatId = session.chatId;
-    final path = request?.path.trim() ?? '';
-    if (chatId == null || path.isEmpty) return;
+    final path = request?.path ?? '';
+    if (chatId == null || path.trim().isEmpty) return;
     _events.emit(
       ConduitEventSpecs.terminalDisplayFile,
       // The page a model named for a PDF: the window opens it there.
