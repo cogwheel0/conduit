@@ -1610,6 +1610,7 @@
     }
   },
   "desktopQuickAskEmpty": "Frag einfach. Die Antwort erscheint hier und wird bei deinen Chats gespeichert.",
+  "desktopQuickAskEmptyNotSaved": "Frag einfach. Die Antwort erscheint hier.",
   "desktopOpenInConduit": "In Conduit öffnen",
   "desktopOpenFilesTooMany": "{count, plural, one{1 weitere Datei wurde nicht angehängt: Du kannst bis zu {max} auf einmal öffnen.} other{{count} weitere Dateien wurden nicht angehängt: Du kannst bis zu {max} auf einmal öffnen.}}",
   "@desktopOpenFilesTooMany": {

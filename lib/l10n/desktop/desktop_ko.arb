@@ -1610,6 +1610,7 @@
     }
   },
   "desktopQuickAskEmpty": "무엇이든 물어보세요. 답변은 여기에 표시되고 채팅에 저장됩니다.",
+  "desktopQuickAskEmptyNotSaved": "무엇이든 물어보세요. 답변은 여기에 표시됩니다.",
   "desktopOpenInConduit": "Conduit에서 열기",
   "desktopOpenFilesTooMany": "파일 {count}개가 더 첨부되지 않았습니다. 한 번에 최대 {max}개까지 열 수 있습니다.",
   "@desktopOpenFilesTooMany": {
