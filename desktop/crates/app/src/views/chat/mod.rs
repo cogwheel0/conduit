@@ -18,6 +18,7 @@ pub mod composer_panels;
 pub mod diagram;
 pub mod diagrams;
 pub mod dictation;
+mod dropped_files;
 pub mod elicitation;
 pub mod embed;
 pub mod error_words;

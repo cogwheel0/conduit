@@ -19,8 +19,8 @@ use crate::stores::connection::ConnectionEvent;
 #[derive(Default)]
 struct Calls {
     off: bool,
-    /// The account that was said for.
-    account: Option<String>,
+    /// Who was in charge then, in the daemon's words.
+    account: String,
     _read: Option<Task<()>>,
 }
 
@@ -29,7 +29,7 @@ impl Calls {
     /// failed. Another account's answer doesn't stand then: what this one may
     /// do is not known, and a call it may not make is refused with the reason.
     /// Whether the menu changes.
-    fn said(&mut self, account: Option<String>, off: Option<bool>) -> bool {
+    fn said(&mut self, account: String, off: Option<bool>) -> bool {
         let same = self.account == account;
         let off = off.unwrap_or(same && self.off);
         self.account = account;
@@ -89,9 +89,10 @@ fn read_calls(cx: &mut App) {
     let Some(connection) = cx.try_global::<AppState>().map(|s| s.connection.clone()) else {
         return;
     };
-    let account = (cx.global::<AppState>().stores.accounts.read(cx))
-        .active()
-        .map(|a| a.id.clone());
+    // As the events say it: the list of accounts can be older than they are.
+    let account = (cx.global::<AppState>().stores.interface.read(cx))
+        .in_charge()
+        .to_string();
     let rpc = connection.read(cx).rpc();
     let call = rpc.call::<methods::ComposerOptions>(&ComposerOptionsQuery::default());
     let read = cx.spawn(async move |cx| {
@@ -126,7 +127,13 @@ fn items(l10n: &L10n, calls: bool) -> Vec<MenuItem> {
 
 #[cfg(test)]
 mod tests {
+    use conduit_protocol::AccountsChanged;
+    use gpui_kit::TestAppContext;
+
     use super::*;
+    use crate::stores::Stores;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::rpc::fake::FakeDaemon;
 
     fn titles(locale: &str, calls: bool) -> Vec<String> {
         items(&L10n::new(locale), calls)
@@ -143,11 +150,68 @@ mod tests {
     #[test]
     fn a_failed_read_keeps_only_the_same_accounts_answer() {
         let mut calls = Calls::default();
-        assert!(calls.said(Some("harbour".into()), Some(true)));
-        assert!(!calls.said(Some("harbour".into()), None));
+        assert!(calls.said("harbour".into(), Some(true)));
+        assert!(!calls.said("harbour".into(), None));
         assert!(calls.off);
-        assert!(calls.said(Some("orchard".into()), None));
+        assert!(calls.said("orchard".into(), None));
         assert!(!calls.off);
+    }
+
+    /// The event comes before the list that names the new account: what is
+    /// read then, and later on, is that account's.
+    #[gpui_kit::test]
+    fn an_account_change_counts_before_the_list_says_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::stores::interface::wire(&stores, cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            install(cx);
+            stores
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.list = Some(conduit_protocol::AccountList {
+                in_charge: "harbour".into(),
+                ..list(vec![account("harbour", "Avery", true, true)])
+            });
+            cx.notify();
+        });
+        // What the server says of calls, or that it can't be read.
+        let left_out_after = |event: Event, allowed: Option<bool>, cx: &mut TestAppContext| {
+            match allowed {
+                Some(voice_call_allowed) => {
+                    daemon.returns::<methods::ComposerOptions>(conduit_protocol::ComposerOptions {
+                        voice_call_allowed,
+                        ..Default::default()
+                    })
+                }
+                None => daemon.on::<methods::ComposerOptions>(|_| {
+                    Err(conduit_daemon::protocol::error(
+                        conduit_daemon::protocol::codes::INVALID_PARAMS,
+                        "no",
+                    ))
+                }),
+            };
+            let event = ConnectionEvent::Daemon(Box::new(event));
+            (stores.connection).update(cx, |_, cx| cx.emit(event));
+            cx.run_until_parked();
+            cx.update(|cx| cx.default_global::<Calls>().off)
+        };
+        assert!(left_out_after(Event::ModelsChanged, Some(false), cx));
+        assert!(left_out_after(Event::ModelsChanged, None, cx));
+
+        let changed = Event::AccountsChanged(AccountsChanged {
+            active_account_id: Some("orchard".into()),
+            in_charge: "orchard".into(),
+        });
+        assert!(!left_out_after(changed, None, cx));
+        let listed = (stores.accounts).read_with(cx, |a, _| a.active().map(|a| a.id.clone()));
+        assert_eq!(listed.as_deref(), Some("harbour"));
+
+        assert!(left_out_after(Event::ModelsChanged, Some(false), cx));
+        assert!(left_out_after(Event::ModelsChanged, None, cx));
     }
 
     #[test]

@@ -24,6 +24,10 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'composer_wire.dart';
 
+/// A save under way, for [account]: the [names] of the copies that it is about
+/// to store, and of those [free] for it though no draft names them.
+typedef _Save = ({AccountScope account, Set<String> names, Set<String> free});
+
 /// What the windows' unsent messages hold beside their words, stored with
 /// their drafts, and the copies of their files. The phone's own interface does
 /// this itself (the core's `DraftItems`), so its host has none of these.
@@ -70,6 +74,8 @@ final class DraftItemsService {
   /// under: only a window of that one can name it.
   final _made = <String, AccountScope>{};
 
+  final _saving = <_Save>[];
+
   /// The copies that a draft was given while a sweep read who names them.
   final _named = <String>{};
 
@@ -107,12 +113,12 @@ final class DraftItemsService {
   };
 
   bool _isAwaited(String name) =>
-      _making.contains(name) || (_made[name]?.isSameAccount ?? false);
+      _making.contains(name) ||
+      _saving.any((save) => save.names.contains(name)) ||
+      (_made[name]?.isSameAccount ?? false);
 
-  /// Null from a draft that is kept nowhere.
-  Future<List<DraftItemDto>?> read(ComposerDraftContext draft) async {
-    final stored = await draft.store?.readItems(draft.scope, draft.chatId);
-    if (stored == null) return null;
+  /// What a draft holds that is [stored] so.
+  static List<DraftItemDto> told(List<String> stored) {
     return [
       for (final payload in stored)
         ?switch (StoredComposerItem.decode(payload)) {
@@ -144,14 +150,37 @@ final class DraftItemsService {
     List<DraftItemDto> items, {
     required void Function() atWrite,
   }) async {
+    // Whatever lets go of them meanwhile, as another window can.
+    final save = (
+      account: AccountScope.capture(_container),
+      names: {for (final item in items) ?item.file?.kept},
+      free: {
+        for (final MapEntry(:key, :value) in _made.entries)
+          if (value.isSameAccount) key,
+      },
+    );
+    _saving.add(save);
+    var stored = false;
+    try {
+      return stored = await _save(draft, items, save, atWrite: atWrite);
+    } finally {
+      _saving.removeWhere((other) => identical(other.names, save.names));
+      if (!stored) _look();
+    }
+  }
+
+  Future<bool> _save(
+    ComposerDraftContext draft,
+    List<DraftItemDto> items,
+    _Save save, {
+    required void Function() atWrite,
+  }) async {
     final store = draft.store!;
     final before = await store.readItems(draft.scope, draft.chatId);
-    final known = {
+    final had = {
       for (final payload in before) ?StoredComposerItem.keptName(payload),
-      ...await _namedIn(_inCharge),
-      for (final MapEntry(:key, :value) in _made.entries)
-        if (value.isSameAccount) key,
     };
+    final known = {...had, ...await _namedIn(_inCharge), ...save.free};
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
@@ -164,6 +193,12 @@ final class DraftItemsService {
     final names = {
       for (final payload in after) ?StoredComposerItem.keptName(payload),
     };
+    for (final other in _saving) {
+      // Another account can be in charge by now: what this one let go of is not
+      // that one's.
+      if (!save.account.isSameAccount || !other.account.isSameAccount) continue;
+      other.free.addAll(had.difference(names).where(other.names.contains));
+    }
     // A sweep can have read this draft before, and the one a file comes from
     // after.
     _named.addAll(names);
@@ -277,12 +312,11 @@ final class DraftItemsService {
         runBegan: DateTime.now().add(const Duration(days: 1)),
         inUse: (path) {
           final name = File(path).uri.pathSegments.last;
-          return _isAwaited(name) || needed.contains(name);
+          return _isAwaited(name) ||
+              needed.contains(name) ||
+              _named.contains(name);
         },
-        storedNames: () async => {
-          ...await _container.read(storedFileNamesProvider)(),
-          ..._named,
-        },
+        storedNames: _container.read(storedFileNamesProvider),
       );
     } on Object catch (error) {
       // As its storage closes, or the disk fails: the next one takes them.

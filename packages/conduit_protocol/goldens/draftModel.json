@@ -1,0 +1,9 @@
+{
+  "text": "Half a thought",
+  "stored": true,
+  "model": {
+    "id": "hermes:agent:default",
+    "name": "Harbour",
+    "state": "offered"
+  }
+}

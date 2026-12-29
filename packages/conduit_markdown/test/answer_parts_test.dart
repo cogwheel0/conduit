@@ -156,6 +156,8 @@ void main() {
       '$reasoning\nOne.\n'
       '<details type="Tool_Calls" name="clock" result="<think>">\n'
       '<summary>Done</summary>\n</details>\n'
+      '<details type="openai_builtin_tool" done="true">\n'
+      '<summary>Searched the web</summary>\nthree results\n</details>\n'
       '<thought>low &lt; high</thought>',
     );
     expect(
@@ -164,6 +166,8 @@ void main() {
         (AnswerPartKind.thinking, 'Thought', 'Hm.'),
         (AnswerPartKind.text, '', ''),
         (AnswerPartKind.tool, 'clock', ''),
+        (AnswerPartKind.text, '', ''),
+        (AnswerPartKind.tool, '', ''),
         (AnswerPartKind.text, '', ''),
         (AnswerPartKind.thinking, '', 'low < high'),
       ],

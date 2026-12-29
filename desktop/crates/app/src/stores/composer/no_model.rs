@@ -44,6 +44,7 @@ impl ComposerStore {
         self.channel.is_none()
             && self.list_answered()
             && self.next_model().is_none()
+            && !self.folder_model_out()
             && !self.keeps_own_model()
     }
 
@@ -220,10 +221,10 @@ mod tests {
             store.update(cx, |s, cx| s.ask_list_again(true, cx));
             assert_eq!(told(), [true], "folder: {folder}");
             store.update(cx, |s, cx| match folder {
-                true => s.resolve_draft_model("f1".into(), cx),
+                true => s.resolve_folder_model("f1".into(), cx),
                 false => s.suggest_model("k", cx),
             });
-            store.update(cx, |s, _| s.new_chat_folder = folder.then(|| "f1".into()));
+            store.update(cx, |s, _| s.filed_in = folder.then(|| "f1".into()));
             cx.run_until_parked();
             assert_eq!(told(), [false], "folder: {folder}");
         }

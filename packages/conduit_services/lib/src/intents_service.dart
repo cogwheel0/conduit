@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:conduit_markdown/conduit_markdown.dart'
-    show ConduitMarkdownPreprocessor;
+import 'package:conduit_core/features/chat/views/transcript_actions.dart'
+    show messageCopyText;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'chats_service.dart';
@@ -189,8 +189,7 @@ final class IntentsService {
 
   /// The answer as the Copy action copies it (the phone's and the
   /// desktop's): no reasoning, no tool-call blocks, entities decoded.
-  static String _copyable(String text) =>
-      ConduitMarkdownPreprocessor.sanitizeForClipboard(text);
+  static String _copyable(String text) => messageCopyText([text]);
 }
 
 /// How one answer ended, from `turn.finished`.

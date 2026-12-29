@@ -424,9 +424,10 @@ final class ProfileService {
     }
   }
 
-  /// Signs out of every saved account, the inactive ones first, each as
-  /// `accounts.remove` does. A reply being written in the active one stops
-  /// it unless [SignOutAll.force].
+  /// Signs out of every saved account, the one in charge of the chats last,
+  /// each as `accounts.remove` does: LibreChat's too, and those of them that
+  /// can't be read. A reply being written in the one in charge stops it, before
+  /// any is gone, unless [SignOutAll.force].
   Future<AccountChangeResult> signOutAll(SignOutAll request) async {
     final accounts =
         _accounts ??
@@ -435,21 +436,31 @@ final class ProfileService {
           debugMessage: 'the core is not up yet',
         ));
     final list = await accounts.list();
-    final ordered = <AccountSummary>[
-      ...list.accounts.where((a) => a.id != list.activeAccountId),
-      ...list.accounts.where((a) => a.id == list.activeAccountId),
+    if (!request.force && accounts.leavingEndsReply) {
+      return AccountChangeResult(
+        outcome: AccountChangeOutcome.blockedByActiveReply,
+        accounts: list,
+      );
+    }
+    final inCharge = list.primary == PrimaryAccount.libreChat
+        ? list.activeLibreChatAccountId
+        : list.activeAccountId;
+    final ids = [
+      for (final account in list.accounts) account.id,
+      for (final account in list.libreChatAccounts) account.id,
+      for (final entry in list.unreadLibreChatAccounts) entry.id,
+    ];
+    final ordered = [
+      ...ids.where((id) => id != inCharge),
+      ...ids.where((id) => id == inCharge),
     ];
     var result = AccountChangeResult(
       outcome: AccountChangeOutcome.done,
       accounts: list,
     );
-    for (final account in ordered) {
-      result = await accounts.remove(
-        AccountRef(accountId: account.id, force: request.force),
-      );
-      if (result.outcome == AccountChangeOutcome.blockedByActiveReply) {
-        return result;
-      }
+    for (final id in ordered) {
+      // One begun since is stopped: asking now would be halfway.
+      result = await accounts.remove(AccountRef(accountId: id, force: true));
     }
     return result;
   }

@@ -2,8 +2,15 @@ part of 'chat_providers.dart';
 
 /// Keeps [message], which is sent from the chat on show, until it is safe
 /// ([SentMessages]). [fromBox] says that it takes what is attached in the message
-/// box. Null where this chat keeps no drafts.
-SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
+/// box. [model] is the one it goes to, if that is known. Null where this chat keeps
+/// no drafts.
+SentMessage? _keepSent(
+  dynamic ref,
+  String message, {
+  required bool fromBox,
+  required Model? model,
+  StoredComposerModel? waitsFor,
+}) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
     final active = ref.read(activeConversationProvider) as Conversation?;
@@ -22,6 +29,15 @@ SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
     return messages.keep(
       from,
       message,
+      model: switch ((model, active == null ? waitsFor : null)) {
+        (_, final waited?) => waited,
+        (final model?, _) => storedModel(
+          ref.read,
+          model,
+          usual: !(ref.read(isManualModelSelectionProvider) as bool),
+        ),
+        _ => StoredComposerModel.undecided,
+      },
       plain: windows,
       withItems: fromBox,
       boxHasIt: fromBox && !windows,
@@ -36,6 +52,20 @@ SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
     return null;
   }
 }
+
+/// [_keepSent] for a message that goes to the model of [turn].
+SentMessage? _keepSentWith(
+  dynamic ref,
+  String message,
+  TurnModel turn, {
+  required bool fromBox,
+}) => _keepSent(
+  ref,
+  message,
+  fromBox: fromBox,
+  model: turn.now(ref),
+  waitsFor: turn.waitsFor,
+);
 
 /// Runs [send] while [sent] is kept for it, and tells it what became of the
 /// message. With [own] nobody else does.

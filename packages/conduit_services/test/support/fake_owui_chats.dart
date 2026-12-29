@@ -105,6 +105,11 @@ final class FakeOwuiChats {
   /// cut, as a reply lost on the way is.
   bool dropCompactionReply = false;
 
+  /// The next new chat, once it is stored: a send can be told as begun before.
+  Future<Map<String, dynamic>> get nextNewChat =>
+      (_newChat ??= Completer()).future;
+  Completer<Map<String, dynamic>>? _newChat;
+
   /// While set, a new chat (`POST /api/v1/chats/new`) waits for it before it
   /// is made; [newChatAsked] completes as one reaches it.
   Completer<void>? holdNewChats;
@@ -782,6 +787,8 @@ final class FakeOwuiChats {
         'context_usage': null,
         'variables': <String, dynamic>{},
       };
+      _newChat?.complete(row);
+      _newChat = null;
       return json(row);
     }
     if (!post &&

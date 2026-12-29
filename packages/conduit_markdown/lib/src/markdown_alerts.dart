@@ -1,3 +1,4 @@
+import 'fences.dart';
 import 'message_blocks.dart';
 
 /// The line that opens a GitHub-style alert, as the `markdown` package's
@@ -21,11 +22,6 @@ final RegExp _blockStart = RegExp(
   r'^ {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|[-*+]\s|\d{1,9}[.)]\s|'
   r'(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$|\||\$\$)',
 );
-
-final RegExp _fenceOpener = RegExp(r'^ {0,3}(`{3,}|~{3,})');
-
-/// A line ending in CRLF keeps its CR after the split on LF.
-final RegExp _fenceCloser = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*\r?$');
 
 /// [blocks] with every GitHub-style alert at the top level of a text block
 /// lifted out into an [AlertMessageBlock] of its own, in place: the text
@@ -80,7 +76,7 @@ List<MessageBlock> _liftFromText(String markdown) {
     textLines++;
   }
 
-  String? fence;
+  final fences = FenceScanner(sections: false);
   var math = false;
   // Whether the line before belongs to a block quote, a list or a
   // paragraph that a `>` line would continue rather than start anew.
@@ -92,28 +88,20 @@ List<MessageBlock> _liftFromText(String markdown) {
     final last = index == lines.length - 1;
     final trimmed = line.trimLeft();
 
-    if (fence != null) {
-      // Closed only by a run of the same character at least as long, with
-      // nothing after it but spaces, as CommonMark has it.
-      if (_fenceCloser.firstMatch(line) case final closer?
-          when closer.group(1)![0] == fence[0] &&
-              closer.group(1)!.length >= fence.length) {
-        fence = null;
-      }
-      addTextLine(line, last: last);
-      index++;
-      continue;
-    }
     if (math) {
       if (trimmed.startsWith(r'$$')) math = false;
       addTextLine(line, last: last);
       index++;
       continue;
     }
-    if (_fenceOpener.firstMatch(line) case final opener?) {
-      fence = opener.group(1)!;
+    // A line ending in CRLF keeps its CR after the split on LF.
+    final role = fences.read(
+      line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+    );
+    if (role != FenceRole.none) {
       addTextLine(line, last: last);
-      inQuote = false;
+      inQuote = _quoteLine.hasMatch(line);
+      inList = !inQuote && fences.inContainer;
       index++;
       continue;
     }
@@ -178,6 +166,7 @@ List<MessageBlock> _liftFromText(String markdown) {
         ),
       );
       afterAlert = true;
+      fences.reset();
       inQuote = false;
       inList = false;
       // What follows starts on its own line, as it did.

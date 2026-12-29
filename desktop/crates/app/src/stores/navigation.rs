@@ -225,9 +225,15 @@ pub const HISTORY_LIMIT: usize = 64;
 
 pub struct NavigationStore {
     selection: Selection,
-    /// The folder the new chat goes in once its first message is sent (a
-    /// folder's "New Chat in Folder").
+    /// The folder whose own new chat shows (its "New Chat in Folder"): what
+    /// is written there is that folder's draft, not New Chat's.
     new_chat_folder: Option<String>,
+    /// The folder the account wants its new chats in
+    /// (`AppSettingsDto.newChatFolder`).
+    usual_folder: Option<String>,
+    /// Where this one new chat goes instead, or in no folder, as chosen at its
+    /// message box.
+    chosen_folder: Option<Option<String>>,
     /// What was shown before, oldest first (Back pops the last).
     back: Vec<Selection>,
     /// What Back left, most recent last (Forward pops it).
@@ -239,6 +245,8 @@ impl Default for NavigationStore {
         Self {
             selection: Selection::New { temporary: false },
             new_chat_folder: None,
+            usual_folder: None,
+            chosen_folder: None,
             back: vec![],
             forward: vec![],
         }
@@ -307,7 +315,8 @@ impl NavigationStore {
 
     fn open_new_chat(&mut self, temporary: bool, from_outside: bool, cx: &mut Context<Self>) {
         // A new chat shown already is another one without its folder.
-        if self.new_chat_folder.take().is_some() {
+        let left = self.new_chat_folder.take().is_some();
+        if self.chosen_folder.take().is_some() || left {
             cx.notify();
         }
         self.open_as(Selection::New { temporary }, true, from_outside, cx);
@@ -323,7 +332,37 @@ impl NavigationStore {
     pub fn new_chat_in_folder(&mut self, folder_id: String, cx: &mut Context<Self>) {
         self.set(Selection::New { temporary: false }, cx);
         self.new_chat_folder = Some(folder_id);
+        self.chosen_folder = None;
         cx.notify();
+    }
+
+    /// Settings › Chats, or a folder's menu, sends new chats to `folder_id`.
+    pub fn set_usual_folder(&mut self, folder_id: Option<String>, cx: &mut Context<Self>) {
+        if self.usual_folder != folder_id {
+            self.usual_folder = folder_id;
+            cx.notify();
+        }
+    }
+
+    pub fn usual_folder(&self) -> Option<&str> {
+        self.usual_folder.as_deref()
+    }
+
+    /// Has the new chat shown go in `folder_id`, or in none. It stays the same
+    /// new chat, with all that is in its message box.
+    pub fn file_new_chat_in(&mut self, folder_id: Option<String>, cx: &mut Context<Self>) {
+        self.chosen_folder = Some(folder_id);
+        cx.notify();
+    }
+
+    /// The folder the new chat shown will be made in, and whether that is only
+    /// where new chats usually go.
+    pub fn filing_folder(&self) -> (Option<&str>, bool) {
+        match (&self.chosen_folder, &self.new_chat_folder) {
+            (Some(chosen), _) => (chosen.as_deref(), false),
+            (None, Some(own)) => (Some(own), false),
+            (None, None) => (self.usual_folder.as_deref(), true),
+        }
     }
 
     /// The folder the new chat goes in, taken once (when it is created).
@@ -383,9 +422,13 @@ impl NavigationStore {
     /// neither does history.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.new_chat_folder = None;
+        self.usual_folder = None;
+        self.chosen_folder = None;
         self.back.clear();
         self.forward.clear();
         self.set_quietly(Selection::New { temporary: false }, cx);
+        // Also where a new chat is shown already: it goes in none of these now.
+        cx.notify();
     }
 
     /// Whether Back has somewhere to go that `usable` accepts.
@@ -470,6 +513,7 @@ impl NavigationStore {
     fn announce(&mut self, selection: Selection, cx: &mut Context<Self>) {
         if !matches!(selection, Selection::New { .. }) {
             self.new_chat_folder = None;
+            self.chosen_folder = None;
         }
         cx.emit(NavigationEvent::Changed(selection));
         cx.notify();
@@ -523,6 +567,31 @@ mod tests {
                 NavigationEvent::Changed(Selection::New { temporary: false }),
             ]
         );
+    }
+
+    /// Where a new chat goes: as usual, as chosen for it alone, or in the
+    /// folder it was started in. New Chat goes as usual again.
+    #[gpui_kit::test]
+    fn a_new_chat_goes_where_new_chats_go_unless_put_elsewhere(cx: &mut TestAppContext) {
+        let store = cx.new(|_| NavigationStore::default());
+        store.update(cx, |s, cx| {
+            let filing = |s: &NavigationStore| s.filing_folder().0.map(str::to_string);
+            s.set_usual_folder(Some("usual".into()), cx);
+            assert_eq!(s.filing_folder(), (Some("usual"), true));
+            s.file_new_chat_in(None, cx);
+            assert_eq!(filing(s), None);
+            s.set_new_chat_temporary(true, cx);
+            assert_eq!(filing(s), None);
+            s.new_chat(false, cx);
+            assert_eq!(filing(s).as_deref(), Some("usual"));
+            s.new_chat_in_folder("own".into(), cx);
+            assert_eq!(s.filing_folder(), (Some("own"), false));
+            s.open("c9", cx);
+            s.new_chat(false, cx);
+            assert_eq!(filing(s).as_deref(), Some("usual"));
+            s.reset(cx);
+            assert_eq!(filing(s), None);
+        });
     }
 
     #[gpui_kit::test]

@@ -185,6 +185,18 @@ class DefaultModelRestoreGuard extends _$DefaultModelRestoreGuard {
   }
 }
 
+/// What a model that counts as picked in a new chat was picked for.
+enum PickedFor {
+  /// The words that are there, and those to come.
+  words,
+
+  /// That chat alone, as a call's. Words waiting in New Chat are for another.
+  chatAlone,
+
+  /// Any new chat whose words are not for a model of their own.
+  usual,
+}
+
 // Track if the current model selection is manual (user-selected) or automatic (default)
 @Riverpod(keepAlive: true)
 class IsManualModelSelection extends _$IsManualModelSelection {
@@ -192,18 +204,27 @@ class IsManualModelSelection extends _$IsManualModelSelection {
   ChatMutationOwnerToken? _chat;
   Model? _model;
 
+  /// What the pick is for, while there is one.
+  PickedFor get pickedFor => _pickedFor;
+  PickedFor _pickedFor = PickedFor.words;
+
   @override
   bool build() {
     _chat = null;
     _model = null;
+    _pickedFor = PickedFor.words;
     return false;
   }
 
-  void set(bool value) {
+  void set(bool value, {PickedFor pickedFor = PickedFor.words}) {
+    final tells = state == value && _pickedFor != pickedFor;
+    _pickedFor = pickedFor;
     final chat = value ? ref.read(activeConversationProvider) : null;
     _chat = chat == null ? null : captureChatMutationOwner(ref, chat);
     _model = value ? ref.read(selectedModelProvider) : null;
+    if (value) ref.read(waitingModelProvider.notifier).picked();
     state = value;
+    if (tells) ref.notifyListeners();
   }
 
   /// The model picked by hand in [chat], the open one (null: a new chat). A
@@ -733,3 +754,37 @@ class ServerModelsReadAt extends Notifier<DateTime?> {
 
   void set(DateTime at) => state = at;
 }
+
+/// LibreChat's catalog while LibreChat is the preferred backend, and
+/// nothing otherwise, so choosing a model elsewhere never builds LibreChat's
+/// session or fetches its catalog.
+final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
+  ref,
+) {
+  if (ref.watch(preferredBackendProvider) != PreferredBackend.libreChat) {
+    return const AsyncData<List<Model>>(<Model>[]);
+  }
+  return ref.watch(libreChatModelCatalogProvider);
+});
+
+List<Model> _visibleModels(List<Model> models) =>
+    models.where((model) => !model.isHidden).toList();
+
+/// Why the list is read, which says what a failure or an empty answer does.
+enum _ListRead {
+  /// Something changed: the answer is taken as it is.
+  changed,
+
+  /// Behind the list kept on the device, also once more after a failure. An
+  /// empty answer is asked about once more ([Models._holdsEmpty]).
+  behindCache,
+
+  /// Somebody looks at the list ([Models.readAgain]): as [behindCache], and a
+  /// failure leaves the list as it is.
+  again,
+}
+
+typedef _OwnedModels = ({
+  List<Model> models,
+  OpenWebUiCacheOwnershipSnapshot ownership,
+});

@@ -145,6 +145,7 @@ impl InlineWebView {
         use super::held_page;
         let builder =
             builder.with_initialization_script_for_main_only(held_page::frame_scripts(), false);
+        let builder = super::dropped_files::keep_from_page(builder);
         let inner = mac::Inner::new(builder, window)?;
         let page = match &inner.content {
             mac::Content::Web(web) => {
@@ -185,6 +186,7 @@ impl InlineWebView {
     ) -> Option<Rc<Self>> {
         use super::held_page;
         use wry::WebViewExtMacOS as _;
+        let builder = super::dropped_files::keep_from_page(builder);
         let inner = mac::Inner::new(builder, window)?;
         let mac::Content::Web(web) = &inner.content else {
             return None;

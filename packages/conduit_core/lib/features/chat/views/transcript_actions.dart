@@ -8,6 +8,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
+import '../../../services/semantic_message_builder.dart'
+    show unescapeRenderedAnswerText;
 import '../../terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModelId;
 import '../services/chat_transcript_file.dart'
@@ -55,17 +57,23 @@ String joinGroupedResponseText(Iterable<String?> rowTexts) {
 /// typed, never escaped for display, so it is not cleaned.
 String messageCopyText(List<String?> rowTexts, {bool question = false}) {
   final text = _joinedRows(rowTexts);
-  return question
-      ? text
-      : ConduitMarkdownPreprocessor.sanitizeForClipboard(text);
+  return question ? text : _copied(text);
 }
+
+/// Words lose the escapes they are stored with. Code is stored as it was
+/// written, so an escape in it is its own.
+String _copied(String text) => ConduitMarkdownPreprocessor.sanitizeForClipboard(
+  text,
+  unescape: (text) =>
+      unescapeRenderedAnswerText(text, preserveSemanticDetails: true),
+);
 
 /// [messageCopyText] of an answer, with the model's thinking where it stands:
 /// each stretch of it a quote under its label, as an exported chat has it.
 String messageCopyTextWithThinking(List<String?> rowTexts) => [
   for (final block in answerBlocks(
     _joinedRows(rowTexts),
-    words: (text, _) => ConduitMarkdownPreprocessor.sanitizeForClipboard(text),
+    words: (text, _) => _copied(text),
     section: (part) =>
         part.kind == AnswerPartKind.thinking ? quotedThinking(part) : null,
   ))

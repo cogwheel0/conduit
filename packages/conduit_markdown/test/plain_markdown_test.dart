@@ -61,7 +61,13 @@ void main() {
 
     test('decodes entities inside math once (stored text is escaped)', () {
       expect(plain(r'If $a &lt; b$ then'), r'If $a < b$ then');
+      expect(plain(r'$a &amp;lt; b$'), r'$a &lt; b$');
+      expect(
+        plain('> So\n> \$\$\n> a &lt; b\n> \$\$'),
+        contains('\$\$\na < b\n\$\$'),
+      );
       expect(plain(r'\(x &gt; 0\)'), r'$x > 0$');
+      expect(plain(r'$f&#x27;(x)$ or $f&#39;(x)$'), r"$f'(x)$ or $f'(x)$");
     });
 
     test('leaves a raw < inside math alone', () {
@@ -287,6 +293,27 @@ void main() {
     });
 
     test('does not escape again what is already escaped (#728)', () {
+      expect(
+        plain('see https://e.org/?a=1&amp;b=2&amp;amp;c R&amp;D'),
+        'see https://e.org/?a=1&b=2&amp;c R&amp;D',
+      );
+      expect(
+        plain('[a](https://e.org/?a=1&amp;b=2) `https://e.org/?a&amp;b`'),
+        '[a](https://e.org/?a=1&amp;b=2) `https://e.org/?a&amp;b`',
+      );
+      // Decoded with their link, or no link at all.
+      for (final text in [
+        '[x]( https://e.org/?q=&amp;copy;)',
+        '![x](\thttps://e.org/?q=&amp;copy; "see https://e.org/&amp;copy;")',
+        'http://localhost/?q=&amp;copy;',
+        'xhttps://e.org/?q=&amp;copy;',
+      ]) {
+        expect(plain(text), text);
+      }
+      expect(
+        plain('(www.e.org/?a=1&amp;b=2) https://e.org/?a&amp;lt;'),
+        '(www.e.org/?a=1&b=2) https://e.org/?a&lt;',
+      );
       expect(
         plain('&lt;think&gt;plan&lt;/think&gt; AT&amp;T'),
         '&lt;think&gt;plan&lt;/think&gt; AT&amp;T',

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/native_sheet_cover.dart';
@@ -830,8 +831,9 @@ class AdaptiveAlertDialogInput {
 class AdaptiveAlertDialog {
   AdaptiveAlertDialog._();
 
-  /// [goesWithPage] keeps it a route of the app's, so that it closes with the
-  /// page it is over: iOS 26's own alert stays until it is answered.
+  /// With [goesWithPage] it closes with the page it is over. As a route of the
+  /// app's it does so anyway: iOS 26's own alert would stay until it is
+  /// answered.
   static Future<void> show({
     required BuildContext context,
     required String title,
@@ -841,12 +843,17 @@ class AdaptiveAlertDialog {
   }) async {
     // CNAlert opens in the app theme's brightness (read through
     // LegacyDesignCompatibility), so a forced light or dark theme stays native.
-    if (!goesWithPage &&
-        PlatformUiCapabilities.usesNativeIOS26 &&
+    if (PlatformUiCapabilities.usesNativeIOS26 &&
         actions.any(_isEnabled) &&
         actions.where((a) => a.style == AlertActionStyle.cancel).length <= 1 &&
         actions.where((a) => a.style == AlertActionStyle.primary).length <= 1) {
       final presentedActions = List<AlertAction>.of(actions);
+      var open = true;
+      if (goesWithPage) {
+        ModalRoute.of(context)?.completed.then((_) {
+          if (open) _closeNativeAlert();
+        }).ignore();
+      }
       final result = await CNAlert.show<int>(
         context: context,
         title: title,
@@ -866,6 +873,7 @@ class AdaptiveAlertDialog {
             ),
         ],
       );
+      open = false;
       if (!context.mounted) return;
       final index = result?.value;
       if (index != null && _isEnabled(presentedActions[index])) {
@@ -929,6 +937,13 @@ class AdaptiveAlertDialog {
       ),
     );
   }
+
+  /// CNAlert has no call for it. A new alert takes the one on screen down first,
+  /// unanswered, and one without an action is refused before it shows.
+  static void _closeNativeAlert() =>
+      const MethodChannel('cn_alert')
+          .invokeMethod<void>('show', const <String, Object?>{})
+          .ignore();
 
   static bool _isEnabled(AlertAction action) =>
       action.enabled && action.style != AlertActionStyle.disabled;
