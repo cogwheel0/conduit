@@ -34,6 +34,29 @@ DirectRunCompletion _completion({
 );
 
 void main() {
+  test('an answer is previewed however long its thought and tools were', () {
+    final answer = _reply(
+      '<details type="reasoning" done="true">\n<summary>Thought</summary>\n'
+      '${'> The tide decides. ' * 300}\n</details>\n'
+      '<details type="tool_calls" done="true" result="${'low ' * 1200}">\n'
+      '</details>\nThey leave at six.',
+    );
+    for (final notification in [
+      appNotificationForDirectRun(_completion(content: answer.content))!,
+      appNotificationForLibreChatTurn(
+        LibreChatTurnCompletion(
+          accountId: 'lc-1',
+          conversationId: 'conv-1',
+          message: answer,
+          title: 'Boats',
+        ),
+      ),
+    ]) {
+      check(because: notification.scope, notification.body)
+          .equals('They leave at six.');
+    }
+  });
+
   group('appNotificationForDirectRun', () {
     test('an on-device reply is a direct chat completion', () {
       final n = appNotificationForDirectRun(_completion())!;

@@ -46,6 +46,7 @@ final class CoreServices {
     this.releaseNotes,
     this.data,
     this.drafts,
+    this.draftItems,
     this.chatSettings,
     this.valves,
     this.access,
@@ -120,6 +121,7 @@ final class CoreServices {
   final ReleaseNotesRpcService? releaseNotes;
   final DataService? data;
   final DraftsService? drafts;
+  final DraftItemsService? draftItems;
   final ChatSettingsService? chatSettings;
   final ValvesService? valves;
   final AccessService? access;

@@ -1,9 +1,10 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/automations/automation_draft.dart';
 import 'package:conduit_core/features/automations/automation_schedule.dart';
 import 'package:conduit_core/features/automations/automation_format.dart';
-import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 
 import '../../l10n/app_localizations.dart';
 
@@ -43,8 +44,8 @@ String scheduleSummary(
   };
 }
 
-/// Why an operation failed, in words for the user: the server's own
-/// explanation when it gave one, otherwise [fallback].
+/// Why an operation failed, in words for the user: [fallback], with the
+/// server's own explanation when it gave one.
 String scheduledTaskErrorText(
   AppLocalizations l10n,
   Object error, {
@@ -54,7 +55,11 @@ String scheduledTaskErrorText(
     AutomationFailure.accountChanged => l10n.scheduledTasksAccountChanged,
     AutomationFailure.unavailable => l10n.scheduledTasksUnavailable,
     AutomationFailure.notFound => l10n.scheduledTasksNotFound,
-    AutomationFailure.other => automationErrorDetail(error) ?? fallback,
+    AutomationFailure.other => withServerSaid(
+      l10n,
+      fallback,
+      serverSaid(error),
+    ),
   };
 }
 

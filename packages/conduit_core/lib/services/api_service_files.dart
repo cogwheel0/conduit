@@ -287,12 +287,12 @@ mixin _FilesApi on _ApiServiceBase {
   /// waits on it, so no request stays open for the whole extraction, however
   /// long that takes. Returns null once the file is processed, when a server
   /// without the route answers 404 or 405, or as soon as [keepWaiting] says
-  /// the wait is no longer wanted; returns the server's reason when it could
-  /// not process the file. A failed file must not be linked: a batch link
+  /// the wait is no longer wanted; else the file could not be processed, with
+  /// the server's reason when it gave one. A failed file must not be linked: a batch link
   /// takes it with no content and reports it added. Throws a
   /// [TimeoutException] after [maxWait], the longest the server itself
   /// reports on a file.
-  Future<String?> waitForFileProcessing(
+  Future<({String? reason})?> waitForFileProcessing(
     String fileId, {
     bool Function()? keepWaiting,
     Duration interval = const Duration(seconds: 1),
@@ -312,7 +312,9 @@ mixin _FilesApi on _ApiServiceBase {
       }
       final data = response.data;
       final status = data is Map ? data['status'] : null;
-      if (status == 'failed') return _fileProcessingError(fileId);
+      if (status == 'failed') {
+        return (reason: await _fileProcessingError(fileId));
+      }
       if (status != 'pending') return null;
       if (DateTime.now().difference(started) >= maxWait) {
         throw TimeoutException('File $fileId is still processing', maxWait);
@@ -324,7 +326,7 @@ mixin _FilesApi on _ApiServiceBase {
 
   /// Why Open WebUI could not process [fileId]. Only the status stream names
   /// the error, in its first event for a failed file, after which it ends.
-  Future<String> _fileProcessingError(String fileId) async {
+  Future<String?> _fileProcessingError(String fileId) async {
     try {
       final response = await _dio.get<String>(
         '/api/v1/files/${Uri.encodeComponent(fileId)}/process/status',
@@ -343,7 +345,7 @@ mixin _FilesApi on _ApiServiceBase {
         if (error is String && error.trim().isNotEmpty) return error.trim();
       }
     } catch (_) {}
-    return 'The file could not be processed.';
+    return null;
   }
 
   // File upload for RAG

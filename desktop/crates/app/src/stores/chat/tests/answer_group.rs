@@ -55,7 +55,6 @@ fn an_answer_of_several_messages_has_one_row_on_its_last_part(cx: &mut TestAppCo
         item(&store, 5, cx).group,
         AnswerGroup::Owner {
             ids: vec!["a1".into(), "a2".into(), "a3".into()],
-            text: WHOLE.into(),
             markdown: WHOLE.into(),
         }
     );
@@ -159,6 +158,7 @@ fn regenerate_keeps_a_report_inside_the_answer(cx: &mut TestAppContext) {
         let ctx = RowContext {
             store: store.downgrade(),
             pane: None,
+            quick_ask: None,
             key: "a3".into(),
             target: "a3".into(),
             parts: parts.clone(),
@@ -338,6 +338,8 @@ fn copying_while_the_last_part_is_continued_keeps_the_other_parts(cx: &mut TestA
             }),
             cx,
         );
+        let drawn = text_block("Low water at six, and rising.");
+        s.on_event(&blocks("c1", "a3", vec![drawn]), cx);
     });
     store.read_with(cx, |s, _| {
         assert_eq!(
@@ -368,15 +370,84 @@ fn a_continued_owners_live_row_keeps_its_answers_parts(cx: &mut TestAppContext) 
     store.update(cx, |s, cx| {
         s.on_event(&turn_started("a3", &[]), cx);
         s.on_event(&delta("a3", "Low water at six, and rising."), cx);
+        let drawn = text_block("Low water at six, and rising.");
+        s.on_event(&blocks("c1", "a3", vec![drawn]), cx);
     });
     let live = store.read_with(cx, |s, _| s.item(Row::Live).unwrap());
-    let AnswerGroup::Owner { ids, text, .. } = live.group else {
+    let AnswerGroup::Owner { ids, markdown } = live.group else {
         panic!("not its answer's owner");
     };
     assert_eq!(ids, ["a1", "a2", "a3"]);
     assert_eq!(
-        text,
+        markdown,
         "Reading the gauge.\n\nHigh water at noon.\n\nLow water at six, and rising."
+    );
+}
+
+/// Copy with Thinking is offered where the core lists it, or where the
+/// earlier version shown holds thinking, and the core is asked for the whole
+/// answer, or for that version.
+#[gpui_kit::test]
+fn an_answer_is_copied_with_its_thinking_whole_or_as_shown(cx: &mut TestAppContext) {
+    let thinking = |body: &str| MessageBlockDto {
+        body: Some(body.into()),
+        ..empty_block(MessageBlockKind::Reasoning)
+    };
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    // The thinking is the first part's; the core lists it on the last.
+    messages[3].blocks.insert(0, thinking("Which gauge?"));
+    messages[5].answer = Some(listed(&["copy", "copy-with-thinking"]));
+    // Not listed: nothing in it can be read once cleaned.
+    messages[1]
+        .blocks
+        .insert(0, thinking("[unused]: https://example.test"));
+    messages[1].answer = Some(listed(&["copy"]));
+    messages[1].versions = serde_json::from_value(json!([
+        {"id": "a0-first", "content": "Closed.", "timestampMs": 1},
+        {"id": "a0", "content": "Shut.", "timestampMs": 2},
+    ]))
+    .unwrap();
+    // The first's provider keeps its thinking to itself; the second is one of
+    // a Direct answer, which keeps the answer's own id.
+    messages[1].versions[0].blocks = vec![thinking(" ")];
+    messages[1].versions[1].blocks = vec![thinking("Is it?")];
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.returns::<methods::MessagesCopyText>(conduit_protocol::MessageCopyText {
+        text: "> **Thinking**".into(),
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    assert!(!item(&store, 1, cx).thinking);
+    for (version, holds) in [(0, false), (1, true)] {
+        store.update(cx, |s, cx| s.show_version("a0", version, cx));
+        assert_eq!(item(&store, 1, cx).thinking, holds);
+    }
+    store.update(cx, |s, _| s.versions.clear());
+    let whole = item(&store, 5, cx);
+    assert!(whole.thinking);
+
+    let first = item(&store, 1, cx).key;
+    store.update(cx, |s, cx| {
+        s.answer_copy("a3", whole.group.parts(), true, cx).detach();
+        s.answer_copy(&first, &[], true, cx).detach();
+        s.versions.insert(first.clone(), 0);
+        s.answer_copy(&first, &[], true, cx).detach();
+    });
+    cx.run_until_parked();
+    let asked: Vec<_> = (daemon.calls::<methods::MessagesCopyText>().iter())
+        .map(|p| (p["messageIds"].clone(), p["version"].as_i64()))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            (json!(["a1", "a2", "a3"]), None),
+            (json!([first]), None),
+            (json!([first]), Some(0)),
+        ]
+    );
+    assert!(
+        (daemon.calls::<methods::MessagesCopyText>().iter())
+            .all(|p| p["withThinking"] == json!(true))
     );
 }
 
@@ -403,6 +474,8 @@ fn copying_while_an_answer_is_regenerated_under_its_first_part_gives_the_new_wor
         store.update(cx, |s, cx| {
             s.on_event(&turn_started("a1", &[]), cx);
             s.on_event(&delta("a1", "The gauge reads high water at one."), cx);
+            let drawn = text_block("The gauge reads high water at one.");
+            s.on_event(&blocks("c1", "a1", vec![drawn]), cx);
         });
         store.read_with(cx, |s, _| {
             assert_eq!(
@@ -434,14 +507,11 @@ fn joined_parts_keep_their_first_lines_indentation(cx: &mut TestAppContext) {
     });
     let (store, _) = open(&daemon, "c1", cx);
     const CODE: &str = "    let tide = 6;\n    let gauge = 2;";
-    let AnswerGroup::Owner { text, markdown, .. } = item(&store, 5, cx).group else {
+    let AnswerGroup::Owner { markdown, .. } = item(&store, 5, cx).group else {
         panic!("not an answer's owner");
     };
     let whole = format!("{CODE}\n\nHigh water at noon.\n\nLow water at six.");
-    assert_eq!(
-        (text.as_str(), markdown.as_str()),
-        (whole.as_str(), whole.as_str())
-    );
+    assert_eq!(markdown, whole);
 
     let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
     let copied = Rc::new(RefCell::new(None));
@@ -588,7 +658,6 @@ fn a_hovered_row_that_changes_answer_moves_its_hover() {
     };
     let owner = AnswerGroup::Owner {
         ids: vec![],
-        text: String::new(),
         markdown: String::new(),
     };
     // Alone, then the answer grows past it: on, for its new owner.

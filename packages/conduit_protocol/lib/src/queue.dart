@@ -22,14 +22,23 @@ abstract class DraftRef with _$DraftRef {
       _$DraftRefFromJson(json);
 }
 
-/// Params for `drafts.save`: what the composer holds now. An empty [text]
-/// clears the draft.
+/// Params for `drafts.save`: what the composer holds now. What is null stays
+/// as it is stored.
 @freezed
 abstract class DraftSave with _$DraftSave {
   const factory DraftSave({
     String? chatId,
     String? folderId,
-    @Default('') String text,
+
+    /// Empty: the draft has no words.
+    String? text,
+
+    /// All that the message holds beside its words, in order.
+    List<DraftItemDto>? items,
+
+    /// The account that had the chats as it was written, of either server:
+    /// refused (`auth.sessionExpired`) once another one has them.
+    String? account,
   }) = _DraftSave;
 
   factory DraftSave.fromJson(Map<String, dynamic> json) =>
@@ -46,9 +55,67 @@ abstract class Draft with _$Draft {
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.
     @Default(true) bool stored,
+
+    /// What it holds beside its words. Null from a host that keeps that
+    /// itself, and in the reply to `drafts.save`.
+    List<DraftItemDto>? items,
   }) = _Draft;
 
   factory Draft.fromJson(Map<String, dynamic> json) => _$DraftFromJson(json);
+}
+
+/// One thing an unsent message holds beside its words: the [file] or the
+/// [context]. One with neither is of a kind this version doesn't know.
+@freezed
+abstract class DraftItemDto with _$DraftItemDto {
+  const factory DraftItemDto({
+    DraftFileDto? file,
+
+    /// A knowledge base is one of kind `knowledge` without a `fileId`.
+    ContextAttachmentDto? context,
+  }) = _DraftItemDto;
+
+  factory DraftItemDto.fromJson(Map<String, dynamic> json) =>
+      _$DraftItemDtoFromJson(json);
+}
+
+/// A file of an unsent message (the core's `StoredComposerFile`).
+@freezed
+abstract class DraftFileDto with _$DraftFileDto {
+  const factory DraftFileDto({
+    required String name,
+    @Default(0) int size,
+
+    /// The name of the host's own copy ([KeptDraftFile]).
+    String? kept,
+
+    /// The server's id, once it is there.
+    String? fileId,
+
+    /// Where it goes: `openWebUi`, `hermes`, `device` or `libreChat`
+    /// (`AttachmentRouteDto.destination`). Null while that is not known.
+    String? destination,
+
+    /// The account whose server that is.
+    String? account,
+
+    /// Sent again only when the person asks for that, and why.
+    @Default(false) bool failed,
+    String? error,
+  }) = _DraftFileDto;
+
+  factory DraftFileDto.fromJson(Map<String, dynamic> json) =>
+      _$DraftFileDtoFromJson(json);
+}
+
+/// Reply to `POST /draft-files`: the host keeps a copy of the file, which a
+/// draft names from now on ([DraftFileDto.kept]).
+@freezed
+abstract class KeptDraftFile with _$KeptDraftFile {
+  const factory KeptDraftFile({required String name}) = _KeptDraftFile;
+
+  factory KeptDraftFile.fromJson(Map<String, dynamic> json) =>
+      _$KeptDraftFileFromJson(json);
 }
 
 /// One message queued behind a running answer.

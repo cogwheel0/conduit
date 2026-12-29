@@ -5,13 +5,11 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
-    show messageBoxesProvider;
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
-import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -435,14 +433,6 @@ final class ShareImport {
         ref.read(chatPicksSessionProvider.notifier).conversation,
       );
 
-  /// Whether the open new chat still holds what was shared into it: the next
-  /// share joins it, with the model and settings chosen there.
-  bool get unsentIsOpen =>
-      _stillOpen &&
-      (ref.read(attachedFilesProvider).isNotEmpty ||
-          ref.read(prefilledInputTextProvider) != null ||
-          ref.read(messageBoxesProvider).holdGiven);
-
   /// Whether [payload], tried before, would find its new chat's default model
   /// still being worked out and none chosen by hand. A host tries it again only
   /// once that is over: an attempt brings the chat to the front.
@@ -617,11 +607,13 @@ final class ShareImport {
       final again = last != null && last.share == share;
       final behind =
           last != null && after != null && last.share == (after.id ?? after);
-      if (!(again || behind || unsentIsOpen || shouldUsePreparedComposer) ||
-          attachments.isNotEmpty && elsewhere) {
-        final moved = ref.read(frontRequestsProvider).moving();
-        startNewChat(ref);
-        moved();
+      final outside = ref.read(fromOutsideProvider);
+      if (again ||
+          behind ||
+          shouldUsePreparedComposer && (attachments.isEmpty || !elsewhere)) {
+        outside.entered();
+      } else {
+        outside.openNewChat();
       }
       final opened = _opened = (
         share: share,
@@ -765,7 +757,7 @@ final class ShareImport {
 
       // Prefill text in the composer (do not auto-send) and request focus
       if (hasText && !opened.worded) {
-        ref.read(prefilledInputTextProvider.notifier).add(text);
+        outside.write(text);
         _opened = (share: share, draft: opened.draft, worded: true);
         // Bump focus trigger to ensure input focuses after navigation/build
         final current = ref.read(inputFocusTriggerProvider);

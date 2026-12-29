@@ -79,10 +79,21 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
         .set(modelForNewConversation, allowHidden: true);
   } else {
     // Reset to default model for new conversations (fixes #296)
-    unawaited(restoreNewChatModel(ref));
+    final settled = restoreNewChatModel(ref);
+    unawaited(settled);
+    (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
+        .modelSettled = settled.then((_) {}, onError: (Object _) {});
   }
 
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();
+}
+
+/// [startNewChat] by the app itself, for something asked for from outside it:
+/// what waits for the front takes that for no choice of the user's.
+void startNewChatUnchosen(Ref ref, {Model? modelForNewConversation}) {
+  final moved = ref.read(frontRequestsProvider).moving();
+  startNewChat(ref, modelForNewConversation: modelForNewConversation);
+  moved();
 }
 
 /// Starts a new chat pinned to the Hermes agent model. Unlike [startNewChat],

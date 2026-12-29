@@ -8,6 +8,7 @@ mod context;
 mod librechat;
 mod limits;
 mod recheck;
+mod switched_off;
 
 /// Where the next message's files go is the core's verdict for the
 /// model it goes to, drawn as given: Open WebUI's own models upload
@@ -769,7 +770,8 @@ fn a_file_added_before_a_folders_model_lands_goes_for_that_model(cx: &mut TestAp
 #[gpui_kit::test]
 fn a_held_file_is_never_compared_nor_queued(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "owl", DIRECT])];
-    let (_daemon, store, _asked) = routed_store(LISTS, true, cx);
+    let (daemon, store, _asked) = routed_store(LISTS, true, cx);
+    daemon.on::<methods::ComposerOptions>(comparing());
     let seen = events(&store, cx);
     open_chat(&store, "c-owui", cx);
     store.update(cx, |s, cx| {

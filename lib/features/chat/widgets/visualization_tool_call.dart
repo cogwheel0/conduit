@@ -24,6 +24,8 @@ import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/features/visualizations/visualization_recorded.dart';
+import 'package:conduit/shared/widgets/web_embed_rule_wait.dart';
+import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show webEmbedShownHeight;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -283,7 +285,7 @@ class VisualizationToolCall extends ConsumerStatefulWidget {
 /// One web view's page: an origin of its own under `.invalid`, and the
 /// names its bridge goes by.
 final class _Page {
-  _Page()
+  _Page(this.serverRule)
     : url = Uri.parse(
         'https://visualization-${_randomHex(18)}.invalid/index.html',
       ),
@@ -291,6 +293,8 @@ final class _Page {
       token = _randomHex(24),
       deliverName = '__conduitVisualization_${_randomHex(12)}';
 
+  /// The policy of the server's admin it is under, empty for none.
+  final String serverRule;
   final Uri url;
   final String handlerName;
   final String token;
@@ -314,6 +318,9 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   /// What the page was last given. It takes a change only once `ready`:
   /// one made after `init` is sent then, ahead of the first draw.
   VisualizationContext? _pageContext;
+
+  /// Null while the server's rule isn't known: nothing is drawn then.
+  String? _serverRule;
 
   _Page? _page;
   InAppWebViewController? _controller;
@@ -486,6 +493,8 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   }
 
   Future<void> _openPage() async {
+    final rule = _serverRule;
+    if (rule == null) return;
     _opening = true;
     final generation = _generation;
     if (!await HermesDashboardWebViewPolicy.documentStartScriptsSupported()) {
@@ -504,8 +513,14 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       return;
     }
     _opening = false;
-    if (!mounted || generation != _generation || !_near || !_shows) return;
-    final page = _Page();
+    if (!mounted) return;
+    if (generation != _generation) {
+      // Closed meanwhile. Whether it opens again is looked at after a frame.
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    if (!_near || !_shows) return;
+    final page = _Page(rule);
     setState(() {
       _page = page;
       _controller = null;
@@ -766,6 +781,9 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       return (text: l10n.visualizationInvalidArguments, isError: true);
     }
     if (_runtimeError case final error?) return (text: error, isError: true);
+    if (_serverRule == null) {
+      return (text: l10n.weCouldntReachServer, isError: true);
+    }
     if (_didNotStart) {
       return (text: l10n.visualizationCouldNotStart, isError: true);
     }
@@ -785,6 +803,13 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   @override
   Widget build(BuildContext context) {
     if (kIsWeb) return widget.toolRow(context);
+    final rule = WebEmbedServerScope.ruleOf(context, ref);
+    if (rule != _serverRule) {
+      _serverRule = rule;
+      // Under another rule it starts again, while it is near the screen: also one
+      // that is still being opened.
+      _closePage(rebuild: false);
+    }
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final title = _call.title.trim().isEmpty
@@ -813,6 +838,8 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
               ),
             ),
             if (_call.showsToolRow ||
+                _didNotStart ||
+                _serverRule == null ||
                 _librariesUnavailable ||
                 _webViewTooOld ||
                 _call.state == VisualizationState.invalid ||
@@ -840,12 +867,17 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             if (status != null)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
-                child: Text(
+                child: switch (Text(
                   status.text,
                   style: AppTypography.bodySmallStyle.copyWith(
                     color: status.isError ? theme.error : theme.textSecondary,
                   ),
-                ),
+                )) {
+                  final line when _serverRule == null => WaitsForServerRule(
+                    child: line,
+                  ),
+                  final line => line,
+                },
               ),
           ],
         ),
@@ -862,6 +894,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         initialData: InAppWebViewInitialData(
           data: visualizationHostPage(
             title: title,
+            serverRule: page.serverRule,
             bridge: nativeBridgeScript(
               handlerName: page.handlerName,
               token: page.token,

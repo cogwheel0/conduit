@@ -3,5 +3,6 @@
   "messageIds": [
     "msg-a1"
   ],
-  "version": 0
+  "version": 0,
+  "withThinking": true
 }

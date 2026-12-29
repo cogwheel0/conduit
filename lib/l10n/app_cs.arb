@@ -3591,11 +3591,11 @@
   },
   "audioSettingsTitle": "Zvuk",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Řeč na text a text na řeč",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Účet",
   "@accountSettingsTitle": {
@@ -7761,6 +7761,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané přímé připojení není k dispozici.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "Seznam modelů se nepodařilo načíst. Zkuste to znovu.",
   "voiceCallNotAllowed": "Váš účet nemůže na tomto serveru zahajovat hlasové hovory.",
   "voiceCallSignInRequired": "Pro zahájení hlasového hovoru se přihlaste.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -8277,6 +8278,7 @@
   "appleIntelligenceUnsupported": "Toto zařízení nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Chcete-li používat Apple On-Device, zapněte Apple Intelligence.",
   "appleOnDeviceNotReady": "Model Apple v zařízení se stále stahuje nebo ještě není připraven.",
+  "answerErrorLibreChatHttpsOnly": "Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.",
   "serverTakesFilesHttpsOnly": "Tento server přijímá soubory jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "shortcutFocusMessageBox": "Přejít do pole zprávy",
   "shortcutDictate": "Spustit nebo zastavit diktování"

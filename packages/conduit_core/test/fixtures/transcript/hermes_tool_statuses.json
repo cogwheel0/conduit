@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the rows of one grouped response (the core's groupHermesToolStatuses and canCollapseGroupedAssistantRow). In cases, histories lists each row's status lines in display order, each given by its action alone or as the whole line (action, description, done); a Hermes tool status is one whose action starts with hermes_tool_. Expected lists the lines each row shows afterwards, in the same form, and a moved line keeps everything it holds; unchanged is true when the rows keep their histories as they were. In collapse, a row of a grouped response is drawn as nothing when it shows neither the header nor the bar and has nothing of its own to show: message gives what it holds (content, statusCount, fileCount, followUpCount, errorContent, and the counts of attachmentIds, output, embeds, codeExecutions and sources). Every name is invented.",
+  "about": "Shared cases for the rows of one grouped response (the core's groupHermesToolStatuses and canCollapseGroupedAssistantRow). In cases, histories lists each row's status lines in display order, each given by its action alone or as the whole line (action, description, done); a Hermes tool status is one whose action starts with hermes_tool_. Expected lists the lines each row shows afterwards, in the same form, and a moved line keeps everything it holds; unchanged is true when the rows keep their histories as they were. In collapse, a row of a grouped response is drawn as nothing when it shows neither the header nor the bar and has nothing of its own to show: message gives what it holds (content, statusCount, fileCount, followUpCount, errorContent, and the counts of attachmentIds, output, embeds, codeExecutions and sources; hermesThoughts in its metadata is what the wire sends as thinking in the text). Every name is invented.",
   "cases": [
     {
       "name": "tool calls move onto the first row that has one, so no blank gap shows above",
@@ -66,6 +66,13 @@
       "showActionBar": false,
       "message": { "content": "", "metadata": { "hermesDecision": { "state": "pending" } } },
       "expected": true
+    },
+    {
+      "name": "Hermes: what it thought before a tool, without a word of its own, keeps the row",
+      "showModelHeader": false,
+      "showActionBar": false,
+      "message": { "content": "", "metadata": { "hermesThoughts": [{ "at": 0, "text": "The tide decides." }] } },
+      "expected": false
     },
     {
       "name": "whitespace is no content",

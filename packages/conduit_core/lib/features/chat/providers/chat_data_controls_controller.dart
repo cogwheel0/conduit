@@ -18,9 +18,10 @@ final chatDataControlsEntryVisibleProvider = Provider<bool>((ref) {
 /// Whether the signed-in account may use [action] (`import`, `export` or
 /// `delete`) on its chats, following Open WebUI's `canManageChats`: an admin
 /// always may, and anyone else may unless `chat.<action>` is explicitly off.
-/// Fails closed for an unreadable permission set, and an answer for an earlier
-/// account or session is denied. The shared [userPermissionsProvider] owns the
-/// transport; this adds no request.
+/// For what is about to be done: it waits for a read under way. Where that
+/// fails, what the server said last counts, and nothing is off while it said
+/// nothing. An answer for an earlier account or session is denied. The shared
+/// [userPermissionsProvider] owns the transport; this adds no request.
 final openWebUiChatActionAllowedProvider = FutureProvider.family<bool, String>((
   ref,
   action,
@@ -31,20 +32,24 @@ final openWebUiChatActionAllowedProvider = FutureProvider.family<bool, String>((
   if (api == null || user == null) return false;
   if (user.role == 'admin') return true;
   try {
-    final permissions = await ref.watch(userPermissionsProvider.future);
-    if (!ref.mounted ||
-        !identical(api, ref.read(apiServiceProvider)) ||
-        !identical(epoch, ref.read(openWebUiAuthSessionEpochProvider)) ||
-        user.id != ref.read(currentUserProvider2)?.id) {
-      return false;
-    }
-    final chat = permissions['chat'];
-    final allowed = chat is Map ? chat[action] : null;
-    return allowed is bool ? allowed : true;
+    await ref.watch(userPermissionsProvider.future);
   } catch (_) {
-    return false;
+    // Logged where it was read.
   }
+  return ref.mounted &&
+      identical(api, ref.read(apiServiceProvider)) &&
+      identical(epoch, ref.read(openWebUiAuthSessionEpochProvider)) &&
+      user.id == ref.read(currentUserProvider2)?.id &&
+      openWebUiAccountMay(ref.read, action);
 });
+
+/// [openWebUiChatActionAllowedProvider] for a menu, which waits for nothing.
+final openWebUiChatActionOfferedProvider = Provider.family<bool, String>(
+  (ref, action) =>
+      ref.watch(apiServiceProvider) != null &&
+      ref.watch(currentUserProvider2) != null &&
+      openWebUiAccountMay(ref.watch, action),
+);
 
 /// Whether the open chat offers Export: a durable chat of the signed-in Open
 /// WebUI account (not Direct, Hermes, on-device, temporary, or opened from a
@@ -59,11 +64,7 @@ final chatExportAvailableProvider = Provider<bool>((ref) {
           openWebUiChatMutationOwnerScope(conversation.id)) {
     return false;
   }
-  return ref
-          .watch(openWebUiChatActionAllowedProvider('export'))
-          .asData
-          ?.value ??
-      false;
+  return ref.watch(openWebUiChatActionOfferedProvider('export'));
 });
 
 /// What the open chat can be saved as.
@@ -250,9 +251,10 @@ Future<ChatImportPreview> prepareChatImportFile(dynamic ref, Uint8List bytes) {
 }
 
 /// Sends what the device still holds for [owner] and reads what the server
-/// has, so a backup taken right after counts as much as it can.
+/// has, so a backup taken right after counts as much as it can. Settings' Sync
+/// Now, on the phones and the Mac: what the account may use is read again, too.
 Future<void> syncChatDataControlsOwner(
-  dynamic ref,
+  ProviderContainer ref,
   ChatDataControlsOwner owner, {
   bool Function()? stillCurrent,
 }) async {
@@ -262,7 +264,8 @@ Future<void> syncChatDataControlsOwner(
   if (!current()) {
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);
   }
-  final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+  readOffersAgain(ref);
+  final engine = ref.read(syncEngineProvider.notifier);
   await engine.drainNowForDatabase(owner.database);
   if (!current()) {
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);

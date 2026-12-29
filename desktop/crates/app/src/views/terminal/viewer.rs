@@ -534,6 +534,8 @@ impl FileSheet {
         }
         let note = if page.too_long() {
             Some(l.html_file_too_long())
+        } else if page.waits() {
+            Some(l.we_couldnt_reach_server())
         } else {
             page.misses_parts().then(|| l.html_file_missing_parts())
         };

@@ -26,14 +26,16 @@ typedef HtmlFilePage = ({String document, bool loadsOtherFiles});
 
 /// The page for the text [html], also when it is an address: a file's words
 /// never become another site. Near [kHtmlFilePageMaxLength] this takes longer
-/// than a frame: run it on a worker.
-HtmlFilePage htmlFilePage(String html) => (
+/// than a frame: run it on a worker. [serverRule] as
+/// [wrapSandboxedHtmlDocument]'s.
+HtmlFilePage htmlFilePage(({String html, String serverRule}) file) => (
   document: wrapSandboxedHtmlDocument(
-    html,
+    file.html,
+    serverRule: file.serverRule,
     network: WebEmbedNetwork.blocked,
     fillAvailableHeight: true,
   ),
-  loadsOtherFiles: htmlFileLoadsOtherFiles(html),
+  loadsOtherFiles: htmlFileLoadsOtherFiles(file.html),
 );
 
 final _htmlName = RegExp(r'\.html?$', caseSensitive: false);

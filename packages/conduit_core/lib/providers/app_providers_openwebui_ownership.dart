@@ -451,14 +451,18 @@ OpenWebUiConversationReadSnapshot? captureOpenWebUiConversationRead(
 }
 
 /// Whether [snapshot] still owns the exact OpenWebUI account/server context.
+///
+/// With [anyClient] the account's client may be another one by now, built anew
+/// with other headers, say.
 bool openWebUiConversationReadIsCurrent(
   dynamic ref,
-  OpenWebUiConversationReadSnapshot snapshot,
-) {
+  OpenWebUiConversationReadSnapshot snapshot, {
+  bool anyClient = false,
+}) {
   final context = _readOpenWebUiConversationContext(ref);
   return context != null &&
       identical(context.database, snapshot.database) &&
-      identical(context.api, snapshot.api) &&
+      (anyClient || identical(context.api, snapshot.api)) &&
       identical(context.authSessionEpoch, snapshot.authSessionEpoch) &&
       context.databaseAccessPhase == snapshot.databaseAccessPhase &&
       context.certifiedDatabaseServerId == snapshot.certifiedDatabaseServerId &&

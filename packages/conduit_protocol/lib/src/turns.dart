@@ -107,6 +107,12 @@ abstract class SendTurn with _$SendTurn {
     /// (`invalidParams`).
     @Default(false) bool followUp,
 
+    /// The windows' message box sends what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, goes with the message. False for
+    /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
+    /// draft stays as it is.
+    @Default(false) bool fromDraft,
+
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or

@@ -388,6 +388,8 @@ final _switches = <_Switch>[
   ),
 ];
 
+const _parts = 4;
+
 Future<_Bench> _ready(_Switch at) async {
   final bench = await _Bench.start();
   await bench.pick(at.from(bench));
@@ -589,27 +591,30 @@ void main() {
       },
     );
 
-    test('${at.name}, and each step fails once: somebody is in charge, and '
-        'one change where it is somebody else', () async {
-      final wrong = <String>[];
-      for (var n = 0; ; n++) {
-        final bench = await _ready(at);
-        final run = await bench.run(() => at.change(bench), failing: n);
-        if (n >= bench.steps.length) break;
-        final changes = run.moved ? 1 : 0;
-        if (run.read != changes ||
-            run.heard != changes ||
-            !run.told ||
-            !run.paired) {
-          wrong.add('$n ${bench.steps[n]}: $run');
+    // Each step needs a core of its own, too many starts for one test's time.
+    for (var part = 0; part < _parts; part++) {
+      test('${at.name}, and each step fails once: somebody is in charge, and '
+          'one change where it is somebody else (${part + 1} of $_parts)', () async {
+        final wrong = <String>[];
+        for (var n = part; ; n += _parts) {
+          final bench = await _ready(at);
+          final run = await bench.run(() => at.change(bench), failing: n);
+          if (n >= bench.steps.length) break;
+          final changes = run.moved ? 1 : 0;
+          if (run.read != changes ||
+              run.heard != changes ||
+              !run.told ||
+              !run.paired) {
+            wrong.add('$n ${bench.steps[n]}: $run');
+          }
+          final list = await bench.settled();
+          if (bench.owner(list).id == null &&
+              (list.accounts.isNotEmpty || list.libreChatAccounts.isNotEmpty)) {
+            wrong.add('$n ${bench.steps[n]}: nobody is in charge');
+          }
         }
-        final list = await bench.settled();
-        if (bench.owner(list).id == null &&
-            (list.accounts.isNotEmpty || list.libreChatAccounts.isNotEmpty)) {
-          wrong.add('$n ${bench.steps[n]}: nobody is in charge');
-        }
-      }
-      check(wrong).isEmpty();
-    });
+        check(wrong).isEmpty();
+      });
+    }
   }
 }

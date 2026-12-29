@@ -4537,11 +4537,11 @@
   },
   "audioSettingsTitle": "Audio",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Dictation and spoken responses",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Account",
   "@accountSettingsTitle": {
@@ -9002,7 +9002,7 @@
   "scheduledTaskScheduleIncomplete": "Complete the schedule.",
   "@scheduledTaskScheduleIncomplete": {"description": "Shown when a weekly schedule has no day or the rule is empty."},
   "scheduledTaskSaveFailed": "Could not save this task.",
-  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails and the server gave no reason."},
+  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails. What the server said can follow on a line of its own."},
   "scheduledTaskRunNow": "Run Now",
   "@scheduledTaskRunNow": {"description": "Button that asks the server to run a scheduled task immediately."},
   "scheduledTaskRunRequested": "Run requested. The server runs it in the background, and the result appears in History when it finishes.",
@@ -13635,6 +13635,10 @@
   "@voiceCallDirectUnavailable": {
     "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
   },
+  "voiceCallModelsUnread": "The list of models couldn't be loaded. Try again.",
+  "@voiceCallModelsUnread": {
+    "description": "Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help."
+  },
   "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
   "@voiceCallNotAllowed": {
     "description": "Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short."
@@ -15140,6 +15144,10 @@
   "appleOnDeviceNotReady": "Apple's on-device model is still downloading or isn't ready yet.",
   "@appleOnDeviceNotReady": {
     "description": "Why Apple On-Device cannot be used right now: the system is still downloading the model."
+  },
+  "answerErrorLibreChatHttpsOnly": "This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.",
+  "@answerErrorLibreChatHttpsOnly": {
+    "description": "Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. What works is to sign in at that address; the account moves there only if the server leads its sign-in there, too, so promise nothing about the chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does."
   },
   "serverTakesFilesHttpsOnly": "This server only takes files at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesFilesHttpsOnly": {

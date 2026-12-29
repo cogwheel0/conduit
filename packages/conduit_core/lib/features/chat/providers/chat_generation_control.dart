@@ -40,6 +40,7 @@ Future<bool> stopRemovedAnswer(
   final taken = step.attempt(chatId);
   if (api != null && active != null && chatId.isNotEmpty) {
     unawaited(api.holdingChatCompletions(chatId, () => taken));
+    ref.read(activeChatIdsProvider.notifier).answerEnded(chatId);
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         ._oweCancellation(
           owner: captureChatMutationOwner(ref, active),
@@ -869,6 +870,7 @@ Future<bool> _stopAnswers(
       for (final chatId in {activeConv.id, ?stoppedTaskChatId}) {
         if (chatId.isEmpty) continue;
         unawaited(api.holdingChatCompletions(chatId, () => asked));
+        ref.read(activeChatIdsProvider.notifier).answerEnded(chatId);
       }
       final stopped = stoppedAnswerId;
       if (stopped != null) {

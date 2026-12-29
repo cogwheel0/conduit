@@ -24,6 +24,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import '../core/utils/current_localizations.dart';
 import '../shared/services/navigation_service.dart';
 
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 
@@ -946,8 +947,8 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
           ? words.appIntentLinkPromptVideo
           : words.appIntentLinkPromptPage;
 
-      // Reset chat first, then add attachments (startNewChat clears attachments)
-      await _prepareChatWithOptions(resetChat: true);
+      // Before the page is added, which goes with the chat it is added in.
+      await _prepareChatWithOptions(resetChat: true, brings: true);
 
       // Add attachments after reset so they aren't cleared. A page the new
       // chat's model doesn't take would only keep the message from being sent:
@@ -1012,7 +1013,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         throw StateError('App not ready');
       }
       final file = await _validatedNativeStagingFile(payload.filePath);
-      await _prepareChatWithOptions(focusComposer: true, resetChat: true);
+      await _prepareChatWithOptions(
+        focusComposer: true,
+        resetChat: true,
+        brings: true,
+      );
       if (!ref.mounted) {
         throw StateError('App not ready');
       }
@@ -1062,11 +1067,16 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   ///
   /// [asked] is the request it comes with, when that was made before: as a link
   /// or a quick action came, and not once it could open.
+  ///
+  /// [resetChat] asks for a new chat. With a [prompt], or when it [brings]
+  /// files, that is the one what comes from outside goes into
+  /// ([FromOutside.openNewChat]).
   Future<FrontRequest?> openChatFromExternal({
     FrontRequest? asked,
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
+    bool brings = false,
   }) async {
     final request = asked ?? askForFront(ref.read);
     if (!await comesUp(ref.read, request)) return null;
@@ -1075,6 +1085,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         prompt: prompt,
         focusComposer: focusComposer,
         resetChat: resetChat,
+        brings: brings,
         request: request,
       );
     } on _GaveWay {
@@ -1083,12 +1094,15 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     return request;
   }
 
-  Future<void> startVoiceCallFromExternal() => _startVoiceCall();
+  /// [asked] as in [openChatFromExternal].
+  Future<void> startVoiceCallFromExternal({FrontRequest? asked}) =>
+      _startVoiceCall(asked: asked);
 
   Future<void> _prepareChatWithOptions({
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
+    bool brings = false,
     FrontRequest? request,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
@@ -1113,7 +1127,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       final moved = ref.read(frontRequestsProvider).moving();
       // One still loading would open over it.
       ref.read(conversationSelectionProvider.notifier).cancel();
-      startNewChat(ref);
+      if (brings || (prompt?.isNotEmpty ?? false)) {
+        ref.read(fromOutsideProvider).openNewChat();
+      } else {
+        startNewChat(ref);
+      }
       moved();
     }
     mine.choiceCountsFromHere();
@@ -1123,7 +1141,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
 
   void _fillComposer(String? prompt, {bool focus = true}) {
     if (prompt != null && prompt.isNotEmpty) {
-      ref.read(prefilledInputTextProvider.notifier).set(prompt);
+      ref.read(fromOutsideProvider).write(prompt);
     }
 
     if (focus) {
@@ -1143,11 +1161,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     ).web;
   }
 
-  Future<void> _startVoiceCall() async {
+  Future<void> _startVoiceCall({FrontRequest? asked}) async {
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)
-        .launch(startNewConversation: true);
+        .launch(startNewConversation: true, asked: asked);
   }
 
   Future<File> _validatedNativeStagingFile(String rawPath) async {

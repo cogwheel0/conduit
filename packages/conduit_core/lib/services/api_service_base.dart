@@ -299,6 +299,10 @@ abstract class _ApiServiceBase {
         // `dart.vm.product` is the same signal without it.
         logErrors: !const bool.fromEnvironment('dart.vm.product'),
         throwApiErrors: true, // Transform DioExceptions to include ApiError
+        onRefused: (error) => keepServerSaid(
+          error,
+          (raw) => said(raw, typed: typedSecrets(error.requestOptions)),
+        ),
       ),
     );
   }
@@ -1220,6 +1224,19 @@ abstract class _ApiServiceBase {
     return _servesMachines;
   }
 
+  /// [servesMachines], and whether the server lists its own terminals at all.
+  /// Each is null when its version, asked for once, cannot be told.
+  Future<({bool? machines, bool? any})> servesTerminals() async {
+    await _readServerVersionIfUnknown();
+    return (
+      machines: _servesMachines,
+      any: ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.terminalsVersion,
+      ),
+    );
+  }
+
   /// Whether the server calls a reply still running a run (Open WebUI 0.14.0
   /// and later), reading its version when no read has told it. False while
   /// the version cannot be told: the request then goes as to an older server.
@@ -1275,7 +1292,7 @@ abstract class _ApiServiceBase {
   /// way while this client knows no memory default, as on a first launch
   /// with no saved config.
   Future<void> _awaitBackendConfigReadIfUnknown() async {
-    final waited = clock.stopwatch()..start();
+    final waited = steadyStopwatch()..start();
     while (_memoryDefault == null && _backendConfigReads.isNotEmpty) {
       final left = const Duration(seconds: 5) - waited.elapsed;
       if (left <= Duration.zero) return;
@@ -2402,10 +2419,16 @@ abstract class _ApiServiceBase {
 
   /// What requests carry that a refusal must not leave in a saved answer.
   Iterable<String> get sentSecrets => {
-    ?authToken,
     ..._authInterceptor.sentTokens,
-    ...headerSecrets(serverConfig.customHeaders.values),
+    ...serverSentSecrets(authToken, serverConfig.customHeaders),
   };
+
+  ServerSaid? said(String? raw, {Iterable<String> typed = const []}) =>
+      serverSaidIn(
+        raw,
+        name: serverConfig.name,
+        secrets: {...sentSecrets, ...typed},
+      );
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

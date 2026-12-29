@@ -172,6 +172,15 @@ fn in_charge(list: &AccountList) -> Option<&str> {
     }
 }
 
+/// [`AccountsStore::scope_key`] as `list` has it.
+pub fn scope_of(list: &AccountList) -> Option<String> {
+    let id = in_charge(list)?;
+    Some(match list.primary {
+        PrimaryAccount::LibreChat => format!("librechat:{id}"),
+        _ => id.to_string(),
+    })
+}
+
 /// The notice for `change`'s `result`, given the list before it. `None` for
 /// `blockedByActiveReply`, which asks rather than tells.
 pub fn describe(
@@ -370,12 +379,7 @@ impl AccountsStore {
     /// WebUI account, or the LibreChat account in use while LibreChat owns
     /// the chats. Another scope means nothing chosen carries over.
     pub fn scope_key(&self) -> Option<String> {
-        let list = self.list.as_ref()?;
-        let id = in_charge(list)?;
-        Some(match list.primary {
-            PrimaryAccount::LibreChat => format!("librechat:{id}"),
-            _ => id.to_string(),
-        })
+        scope_of(self.list.as_ref()?)
     }
 
     /// [Self::scope_key] once the list is loaded; `None` while it is not
@@ -383,6 +387,12 @@ impl AccountsStore {
     /// to be in charge or not.
     pub fn known_scope(&self) -> Option<Option<String>> {
         self.list.as_ref().map(|_| self.scope_key())
+    }
+
+    /// Whether another scope than `mine` is in charge now, or none. Not while that
+    /// is not known: what is held for `mine` stays until then.
+    pub fn is_another(&self, mine: &Option<String>) -> bool {
+        self.known_scope().is_some_and(|now| now != *mine)
     }
 
     /// Server `server_id` as every list names it, which tells two at one host
@@ -864,6 +874,11 @@ pub(crate) mod tests {
         l.active_libre_chat_account_id = Some("a".into());
         store.list = Some(l.clone());
         assert_eq!(store.scope_key().as_deref(), Some("librechat:a"));
+        let mine = store.scope_key();
+        assert!(!store.is_another(&mine) && store.is_another(&Some("a".into())));
+        let list = store.list.take();
+        assert!(!store.is_another(&mine), "nobody is known to be in charge");
+        store.list = list;
         l.active_libre_chat_account_id = None;
         store.list = Some(l);
         assert_eq!(store.scope_key(), None);

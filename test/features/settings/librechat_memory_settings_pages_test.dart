@@ -93,7 +93,11 @@ void main() {
     await rig.change(libreChatMemoryRowId('save', _work), true);
 
     expect(rig.memories.saves.single.value, '');
-    expect(rig.rows(_work).first.title, 'A memory needs a value.');
+    expect(
+      rig.rows(_work).first.title,
+      'A change wasn\'t saved.\n'
+      'LibreChat says: "A memory needs a value."',
+    );
     expect(rig.closed, isEmpty);
   });
 
@@ -110,7 +114,11 @@ void main() {
 
     expect(rig.memories.saves.single.originalKey, 'work');
     final rows = rig.rows(_work);
-    expect(rows.first.title, 'Memory with this key already exists.');
+    expect(
+      rows.first.title,
+      'A change wasn\'t saved.\n'
+      'LibreChat says: "Memory with this key already exists."',
+    );
     expect(
       rows
           .singleWhere((row) => row.id == libreChatMemoryRowId('key', _work))
@@ -118,6 +126,14 @@ void main() {
       'job',
     );
     expect(rig.closed, isEmpty);
+
+    // One the app has a sentence of its own for is said with that.
+    rig.memories.failure = const LibreChatSessionExpiredException();
+    await rig.change(libreChatMemoryRowId('save', _work), true);
+    expect(
+      rig.rows(_work).first.title,
+      AppLocalizationsEn().answerErrorSignedOut('LibreChat'),
+    );
   });
 
   testWidgets('a page left open across an account switch says so and sends '
@@ -277,6 +293,9 @@ final class _FakeMemories extends LibreChatMemoriesController {
 
   final Map<String, String> saved;
   final String? refusal;
+
+  /// Thrown by the next save in its place, when set.
+  LibreChatApiException? failure;
   final List<({String? originalKey, String key, String value})> saves = [];
 
   /// Holds a save back until completed, when set.
@@ -319,8 +338,11 @@ final class _FakeMemories extends LibreChatMemoriesController {
   }) async {
     saves.add((originalKey: originalKey, key: key, value: value));
     await saveGate?.future;
+    if (failure case final failure?) throw failure;
     final refusal = this.refusal;
-    if (refusal != null) throw LibreChatApiException(message: refusal);
+    if (refusal != null) {
+      throw LibreChatApiException(message: refusal, said: true);
+    }
     saved
       ..remove(originalKey)
       ..[key] = value;

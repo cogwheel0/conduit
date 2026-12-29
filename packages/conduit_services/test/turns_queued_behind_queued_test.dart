@@ -37,15 +37,8 @@ import 'package:test/test.dart' as package show test;
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/step_clock.dart' show OutboxClock;
 import 'support/window.dart';
-
-/// The outbox's clock: it moves only as a test passes time.
-final class _OutboxClock implements SyncClock {
-  int now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-
-  @override
-  int nowEpochSeconds() => now;
-}
 
 bool _underWay(OutboxOp op) => op.status == OutboxStatus.inFlight;
 
@@ -62,7 +55,7 @@ void main() {
   late String chatId;
   late String first;
   late String second;
-  late _OutboxClock clock;
+  late OutboxClock clock;
   var ops = const <OutboxOp>[];
   final changes = StreamController<void>.broadcast();
   tearDownAll(changes.close);
@@ -149,7 +142,7 @@ void main() {
     final temporary = Directory.systemTemp.createTempSync('queued-behind');
     addTearDown(() => temporary.deleteSync(recursive: true));
     ops = const <OutboxOp>[];
-    clock = _OutboxClock();
+    clock = OutboxClock();
     runtime = await startTestCore(
       temporary,
       overrides: [syncClockProvider.overrideWithValue(clock)],

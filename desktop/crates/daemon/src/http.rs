@@ -87,6 +87,14 @@ fn named(account: Option<&str>) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+/// The headers that say whose draft a file is of.
+fn draft_headers(chat: Option<&str>, folder: Option<&str>) -> Vec<(&'static str, String)> {
+    let of = [("x-conduit-chat", chat), ("x-conduit-folder", folder)];
+    of.into_iter()
+        .filter_map(|(name, id)| Some((name, encode_component(id?))))
+        .collect()
+}
+
 impl HttpClient {
     pub fn new(port: u16, token: impl Into<String>) -> Self {
         Self::with_base(format!("http://127.0.0.1:{port}"), token)
@@ -161,12 +169,23 @@ impl HttpClient {
         attempt: u32,
         account: Option<&str>,
     ) -> Result<Value, RpcError> {
-        self.upload_to(name, content_type, body, progress, attempt, None, account)
-            .await
+        self.post_file(
+            routes::UPLOAD,
+            name,
+            content_type,
+            body,
+            progress,
+            attempt,
+            None,
+            None,
+            &named(account),
+        )
+        .await
     }
 
-    /// [`Self::upload`], filed under `channel` (`x-conduit-channel`) when
-    /// given: a channel's attachment, which its members may read.
+    /// [`Self::upload`] for a message: a chat's (`x-conduit-message`), which
+    /// the account may be refused, or, with `channel` (`x-conduit-channel`),
+    /// a channel's, whose members may read the file.
     #[allow(clippy::too_many_arguments)]
     pub async fn upload_to(
         &self,
@@ -178,6 +197,10 @@ impl HttpClient {
         channel: Option<&str>,
         account: Option<&str>,
     ) -> Result<Value, RpcError> {
+        let mut extra = named(account);
+        if channel.is_none() {
+            extra.push(("x-conduit-message", "1".into()));
+        }
         self.post_file(
             routes::UPLOAD,
             name,
@@ -187,7 +210,7 @@ impl HttpClient {
             attempt,
             channel,
             None,
-            &named(account),
+            &extra,
         )
         .await
     }
@@ -363,6 +386,51 @@ impl HttpClient {
         self.get_bytes(url).await
     }
 
+    /// `POST /draft-files`: the daemon keeps a copy of a file attached to the
+    /// unsent message in `chat` (none: a new one, in `folder` or none), and
+    /// answers its name ([`conduit_protocol::routes::DRAFT_FILES`]).
+    pub async fn keep_draft_file(
+        &self,
+        chat: Option<&str>,
+        folder: Option<&str>,
+        name: &str,
+        body: Bytes,
+    ) -> Result<String, RpcError> {
+        let of = draft_headers(chat, folder);
+        let kept = (self)
+            .post_file(
+                routes::DRAFT_FILES,
+                name,
+                None,
+                body,
+                None,
+                1,
+                None,
+                None,
+                &of,
+            )
+            .await?;
+        serde_json::from_value::<conduit_protocol::KeptDraftFile>(kept)
+            .map(|kept| kept.name)
+            .map_err(|e| error(codes::DECODE, e.to_string()))
+    }
+
+    /// `GET /draft-files/{name}`: that copy, while the message's draft names it.
+    pub async fn draft_file(
+        &self,
+        chat: Option<&str>,
+        folder: Option<&str>,
+        name: &str,
+    ) -> Result<FileBytes, RpcError> {
+        let url = format!(
+            "{}{}/{}",
+            self.base,
+            routes::DRAFT_FILES,
+            encode_component(name)
+        );
+        self.get_with(url, &draft_headers(chat, folder)).await
+    }
+
     /// `GET /files/{server}/models/{model}`: a model's profile image (the
     /// one it keeps, or a picture on its server); 404 when it has none.
     pub async fn model_image(
@@ -513,13 +581,19 @@ impl HttpClient {
     }
 
     async fn get_bytes(&self, url: String) -> Result<FileBytes, RpcError> {
-        let response = self
-            .client
-            .get(url)
-            .header("authorization", self.bearer())
-            .send()
-            .await
-            .map_err(transport)?;
+        self.get_with(url, &[]).await
+    }
+
+    async fn get_with(
+        &self,
+        url: String,
+        headers: &[(&str, String)],
+    ) -> Result<FileBytes, RpcError> {
+        let mut request = self.client.get(url).header("authorization", self.bearer());
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        let response = request.send().await.map_err(transport)?;
         let status = response.status();
         let content_type = response
             .headers()

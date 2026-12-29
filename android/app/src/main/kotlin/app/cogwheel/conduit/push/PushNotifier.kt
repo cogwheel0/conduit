@@ -56,8 +56,9 @@ internal class PushNotifier(context: Context) {
         content.subtitle?.let(builder::setSubText)
         content.group?.let(builder::setGroup)
         content.timestampMillis?.let { builder.setWhen(it).setShowWhen(true) }
-        PushPayload.parse(payloadJson.toByteArray())?.replyTime?.let {
-            builder.addExtras(Bundle().apply { putLong(EXTRA_REPLY_TIME, it) })
+        PushPayload.parse(payloadJson.toByteArray())?.let { payload ->
+            payload.replyTime?.let { builder.addExtras(Bundle().apply { putLong(EXTRA_REPLY_TIME, it) }) }
+            payload.askedTime?.let { builder.addExtras(Bundle().apply { putLong(EXTRA_ASKED_TIME, it) }) }
         }
 
         return try {
@@ -95,6 +96,32 @@ internal class PushNotifier(context: Context) {
             .forEach { (tag, id) -> manager.cancel(tag, id) }
     }
 
+    /**
+     * Removes the waiting notifications of the chat [group] of [scope], told
+     * by their tags: a push's (`<scope>|<group>:waiting:…`) and the app's own
+     * (`<scope>|waiting:local:…`, `appNotificationForWaitingPrompt`). A
+     * question asked after [replyTime] stays: that reply's push came late. The
+     * app's own has no time of the server's to tell by.
+     */
+    fun cancelWaiting(scope: String, group: String, replyTime: Long?) {
+        val manager = manager()
+        try {
+            manager.activeNotifications
+                .filter {
+                    it.notification.group == "$scope|$group" &&
+                        (it.tag?.startsWith("$scope|$group:waiting:") == true ||
+                            it.tag?.startsWith("$scope|waiting:local:") == true)
+                }
+                .filter {
+                    val asked = it.notification.extras.getLong(EXTRA_ASKED_TIME)
+                    replyTime == null || asked <= 0 || asked < replyTime
+                }
+                .forEach { manager.cancel(it.tag, it.id) }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not list active notifications", error)
+        }
+    }
+
     /** The group of each notification shown now, by the system's own key for it. */
     fun delivered(): Map<String, String> = manager().activeNotifications.mapNotNull {
         it.notification.group?.let { group -> it.key to group }
@@ -127,6 +154,7 @@ internal class PushNotifier(context: Context) {
     companion object {
         private const val TAG = "PushNotifier"
         private const val EXTRA_REPLY_TIME = "app.cogwheel.conduit.REPLY_TIME"
+        private const val EXTRA_ASKED_TIME = "app.cogwheel.conduit.ASKED_TIME"
         const val CHANNEL_ID = "conduit_messages"
 
         /** Push notifications differ by tag; the id only has to stay fixed. */
@@ -209,6 +237,10 @@ internal object PushTaps {
     @Volatile
     var drops = 0
         private set
+
+    /** [read], and [onTaken] when there is one. */
+    fun take(context: Context, intent: Intent?, onTaken: () -> Unit): PlatformPushTap? =
+        read(context, intent)?.also { onTaken() }
 
     /** Keeps the tap that launched the app until Dart asks for it. */
     fun stash(tap: PlatformPushTap) = synchronized(this) {

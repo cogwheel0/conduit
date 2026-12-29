@@ -4066,11 +4066,11 @@
   },
   "audioSettingsTitle": "Audio",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Zamiana mowy na tekst i tekstu na mowę",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Konto",
   "@accountSettingsTitle": {
@@ -10551,6 +10551,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Wybrane połączenie bezpośrednie jest niedostępne.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "Nie udało się wczytać listy modeli. Spróbuj ponownie.",
   "voiceCallNotAllowed": "Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.",
   "voiceCallSignInRequired": "Zaloguj się, aby rozpocząć połączenie głosowe.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -11452,6 +11453,7 @@
   "appleIntelligenceUnsupported": "To urządzenie nie obsługuje Apple Intelligence.",
   "appleIntelligenceOff": "Włącz Apple Intelligence, aby używać Apple On-Device.",
   "appleOnDeviceNotReady": "Model Apple na urządzeniu wciąż się pobiera lub nie jest jeszcze gotowy.",
+  "answerErrorLibreChatHttpsOnly": "Ten serwer przyjmuje wiadomości, zmiany i pliki tylko pod swoim adresem https. Zaloguj się tam ponownie w Ustawienia › Konta › Dodaj konto.",
   "serverTakesFilesHttpsOnly": "Ten serwer przyjmuje pliki tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "@serverTakesFilesHttpsOnly": {
     "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."

@@ -5384,6 +5384,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "선택한 직접 연결을 사용할 수 없습니다.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "모델 목록을 불러오지 못했습니다. 다시 시도하세요.",
   "voiceCallNotAllowed": "이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.",
   "voiceCallSignInRequired": "음성 통화를 시작하려면 로그인하세요.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -5900,6 +5901,7 @@
   "appleIntelligenceUnsupported": "이 기기에서는 Apple Intelligence를 사용할 수 없습니다.",
   "appleIntelligenceOff": "Apple On-Device를 사용하려면 Apple Intelligence를 켜세요.",
   "appleOnDeviceNotReady": "Apple 온디바이스 모델을 아직 다운로드 중이거나 준비되지 않았습니다.",
+  "answerErrorLibreChatHttpsOnly": "이 서버는 https 주소에서만 메시지, 변경 내용, 파일을 받습니다. 설정 › 계정 › 계정 추가에서 그 주소로 다시 로그인하세요.",
   "serverTakesFilesHttpsOnly": "이 서버는 https 주소에서만 파일을 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.",
   "shortcutFocusMessageBox": "메시지 입력란으로 이동",
   "shortcutDictate": "받아쓰기 시작 또는 중지"

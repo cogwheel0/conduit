@@ -58,19 +58,37 @@ void main() {
       'link targets': '[a](' * (megabyte ~/ 4),
       'nested targets': '[a](x(' * (megabyte ~/ 6),
       'details': '<details>' * (megabyte ~/ 9),
+      'details never closed': '<details ' * (megabyte ~/ 9),
+      'sections': '<details>a</details>' * (megabyte ~/ 20),
+      'thinking in details': '<details>${'<think>' * (megabyte ~/ 7)}</details>',
+      'almost closed': '<think>${'</think ' * (megabyte ~/ 8)}',
       'tags': '<a ' * (megabyte ~/ 3),
       'fences': '\n```' * (megabyte ~/ 4),
       'whitespace': ' ' * megabyte,
     };
     for (final MapEntry(key: name, value: text) in pathological.entries) {
-      test('of $name is cleaned fast', () {
-        final watch = Stopwatch()..start();
-        notificationPreviewText(text);
-        check(watch.elapsed).isLessThan(const Duration(milliseconds: 500));
+      test('of $name is read only at its start', () {
+        final cleaned = cleanNotificationText(text);
+        check(cleaned).equals(
+          cleanNotificationText(
+            text.substring(0, 2 * notificationCleanInputLimit),
+          ),
+        );
+        // And the ellipsis: no pattern had more than that to look at.
+        check(cleaned.runes.length)
+            .isLessOrEqual(notificationCleanInputLimit + 1);
+        // Nor does what stands right after come through, where the rest is
+        // cleaned to nothing.
+        const past = notificationCleanInputLimit + 9;
+        final at = text.contains('<') ? text.indexOf('<', past) : past;
+        check(cleanNotificationText(text.replaceRange(at, at, ' heron ')))
+            .equals(cleaned);
       });
     }
 
-    test('of unclosed links takes linear time even without the cut', () {
+    // Without the cut before them. Where each attempt could run on to the end,
+    // this would take hours, not fail.
+    test('of unclosed links stays as it is', () {
       for (final pattern in [
         notificationImagePattern,
         notificationLinkPattern,
@@ -82,10 +100,10 @@ void main() {
           'nested targets',
         ]) {
           final text = pathological[name]!;
-          final watch = Stopwatch()..start();
-          text.replaceAll(pattern, '');
-          check(because: '${pattern.pattern} $name', watch.elapsed)
-              .isLessThan(const Duration(milliseconds: 500));
+          check(
+            because: '${pattern.pattern} $name',
+            text.replaceAll(pattern, '') == text,
+          ).isTrue();
         }
       }
     });
@@ -99,14 +117,26 @@ void main() {
     // Counted in code points, as the server counts.
     check(cleanNotificationText('🦊' * (notificationCleanInputLimit + 1)))
         .equals('${'🦊' * notificationCleanInputLimit}…');
-    // A reasoning block the limit cuts open is dropped, never shown.
+    // A section is no part of what counts, also one with a `>` in it.
     for (final tag in ['details', 'think', 'THINKING']) {
-      final cutOpen =
-          'Answer first. <$tag>${'secret reasoning ' * 400}</$tag> More.';
-      check(because: tag, cleanNotificationText(cutOpen))
-          .equals('Answer first.…');
+      final section = '<$tag>${'secret reasoning > ' * 400}</$tag >';
+      check(because: tag, cleanNotificationText('First. $section More.'))
+          .equals('First. More.');
+      check(because: tag, cleanNotificationText('$section$section' * 3))
+          .equals('');
+      check(
+        because: tag,
+        cleanNotificationText('$section${'word ' * 2000}$section'),
+      ).equals('${('word ' * 800).trim()}…');
+      // One that never ends is dropped, never shown.
+      check(
+        because: tag,
+        cleanNotificationText('First. <$tag>${'secret ' * 1000}'),
+      ).equals('First.…');
     }
     check(cleanNotificationText('<think>${'secret ' * 1000}')).equals('');
+    check(cleanNotificationText('${'word ' * 799}<details${' a' * 1000}'))
+        .equals('${('word ' * 799).trim()}…');
     // Below the limit an unclosed tag is just markup, as before.
     check(cleanNotificationText('Use the <details> element.'))
         .equals('Use the element.');

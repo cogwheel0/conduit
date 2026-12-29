@@ -12,6 +12,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
+import 'package:conduit_core/sync/clock.dart' show syncClockProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -43,11 +44,16 @@ void main() {
   late TurnsService turns;
   late QueuedCompletionsService queued;
   late StepClock clock;
+  late OutboxClock outbox;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('turns-queue');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    outbox = OutboxClock(runs: true);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [syncClockProvider.overrideWithValue(outbox)],
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -1137,6 +1143,8 @@ void main() {
     subscribeWindow(events, turns, 'probe', <String>[chatId]);
     await until(() => completed.isNotEmpty);
 
+    // What fails waits: it isn't tried again under the looks at it.
+    outbox.runs = false;
     chats.stopServer();
     final sent = await clock.during(
       turns.send(

@@ -23,6 +23,8 @@ import 'held_web_view.dart';
 import 'horizontal_gesture_ownership.dart';
 import 'page_touches.dart';
 import 'web_embed_media_player.dart';
+import 'web_embed_rule_wait.dart';
+import 'web_embed_scope.dart';
 import 'webview_content_height.dart';
 
 part 'web_content_embed_cards.dart';
@@ -142,10 +144,8 @@ class WebContentEmbed extends StatefulWidget {
   @visibleForTesting
   static bool debugHasUserActivationEvidence({
     required bool? hasGesture,
-    required bool linkActivated,
   }) => _WebContentFrameState._hasUserActivationEvidence(
     hasGesture: hasGesture,
-    linkActivated: linkActivated,
   );
 
   @visibleForTesting
@@ -167,40 +167,7 @@ class WebContentEmbed extends StatefulWidget {
   State<WebContentEmbed> createState() => _WebContentEmbedState();
 }
 
-/// Whether the inline embeds below came from an Open WebUI chat on the
-/// active account ([webEmbedCameFromOpenWebUiChat]), so the media they name
-/// on its server may play in the app's own players. Without one, a page stays
-/// exactly as written.
-class WebEmbedServerMediaScope extends InheritedWidget {
-  const WebEmbedServerMediaScope({
-    super.key,
-    required this.enabled,
-    required super.child,
-  });
-
-  final bool enabled;
-
-  static bool enabledOf(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<WebEmbedServerMediaScope>()
-          ?.enabled ??
-      false;
-
-  /// [child] under the scope [context] is in, for a route opened from there.
-  static Widget carry(BuildContext context, Widget child) {
-    final scope = context
-        .getInheritedWidgetOfExactType<WebEmbedServerMediaScope>();
-    return scope == null
-        ? child
-        : WebEmbedServerMediaScope(enabled: scope.enabled, child: child);
-  }
-
-  @override
-  bool updateShouldNotify(WebEmbedServerMediaScope oldWidget) =>
-      oldWidget.enabled != enabled;
-}
-
-/// Under a [WebEmbedServerMediaScope] that allows it, takes the audio and
+/// Under a [WebEmbedServerScope] that allows it, takes the audio and
 /// video an inline page names on the active account's server out of it
 /// ([extractWebEmbedServerMedia]) and plays them in the app's own players
 /// beside the page, which shows in a [WebContentFrame] unless nothing else is
@@ -224,8 +191,9 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
     return _media = extractWebEmbedServerMedia(widget.source, server: server);
   }
 
-  WebContentFrame _frame(String source) => WebContentFrame(
+  WebContentFrame _frame(String source, String? rule) => WebContentFrame(
     source: source,
+    serverRule: rule,
     argsText: widget.argsText,
     deferUntilExpanded: widget.deferUntilExpanded,
     initiallyExpanded: widget.initiallyExpanded,
@@ -240,14 +208,16 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
 
   @override
   Widget build(BuildContext context) {
-    if (!WebEmbedServerMediaScope.enabledOf(context) ||
-        isRemoteWebEmbedSource(widget.source)) {
-      return _frame(widget.source);
+    final scope = WebEmbedServerScope.of(context);
+    if (scope == null || isRemoteWebEmbedSource(widget.source)) {
+      return _frame(widget.source, '');
     }
     return Consumer(
       builder: (context, ref, _) {
+        final rule = WebEmbedServerScope.ruleOf(context, ref);
+        if (!scope.playsMedia) return _frame(widget.source, rule);
         final account = ref.watch(webEmbedMediaAccountProvider);
-        return _withPlayers(_serverMedia(account), account);
+        return _withPlayers(_serverMedia(account), account, rule);
       },
     );
   }
@@ -255,8 +225,9 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
   Widget _withPlayers(
     WebEmbedServerMedia media,
     WebEmbedMediaAccount? account,
+    String? rule,
   ) {
-    final frame = _frame(media.html);
+    final frame = _frame(media.html, rule);
     if (media.items.isEmpty) return frame;
 
     final players = Padding(
@@ -366,6 +337,7 @@ class WebContentFrame extends StatefulWidget {
   const WebContentFrame({
     super.key,
     required this.source,
+    this.serverRule = '',
     this.argsText = '',
     this.deferUntilExpanded = true,
     this.initiallyExpanded = false,
@@ -394,10 +366,35 @@ class WebContentFrame extends StatefulWidget {
   }) : source = document,
        offline = true,
        argsText = '',
+       serverRule = '',
        deferUntilExpanded = false,
        initiallyExpanded = true,
        showChrome = false,
        fillAvailableHeight = true,
+       previewTitle = null,
+       previewDescription = null,
+       debugSeedControllerForTesting = false,
+       debugOnControllerReset = null,
+       hosts = const [],
+       anySite = false,
+       address = null,
+       onLink = null,
+       channel = null;
+
+  /// As [WebContentFrame.offline], as high as the page is, for one that is drawn
+  /// among other things.
+  const WebContentFrame.drawn({
+    super.key,
+    required String document,
+    this.debugTreatAsSupported,
+  }) : source = document,
+       offline = true,
+       argsText = '',
+       serverRule = '',
+       deferUntilExpanded = false,
+       initiallyExpanded = true,
+       showChrome = false,
+       fillAvailableHeight = false,
        previewTitle = null,
        previewDescription = null,
        debugSeedControllerForTesting = false,
@@ -426,6 +423,7 @@ class WebContentFrame extends StatefulWidget {
   }) : source = document,
        offline = true,
        argsText = '',
+       serverRule = '',
        deferUntilExpanded = false,
        initiallyExpanded = true,
        showChrome = false,
@@ -436,6 +434,11 @@ class WebContentFrame extends StatefulWidget {
        debugOnControllerReset = null;
 
   final String source;
+
+  /// The policy of the server's admin the page is under
+  /// (`webEmbedServerRuleProvider`), empty for none. Null while it isn't known:
+  /// the page is not shown.
+  final String? serverRule;
 
   /// Whether the page is held to [hosts], none for a file's, unless [anySite].
   final bool offline;
@@ -586,6 +589,10 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       if (_isExpanded) {
         unawaited(_initializeController(reuseCurrentRequestId: true));
       }
+    } else if (oldWidget.serverRule != widget.serverRule && _isExpanded) {
+      _loadScheduled = false;
+      _resetControllerState(isLoading: true);
+      unawaited(_initializeController(reuseCurrentRequestId: true));
     }
   }
 
@@ -681,7 +688,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
   Future<void> _initializeController({
     bool reuseCurrentRequestId = false,
   }) async {
-    if (!_isSupported || !_isExpanded) {
+    if (!_isSupported || !_isExpanded || widget.serverRule == null) {
       _loadScheduled = false;
       return;
     }
@@ -776,6 +783,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
               argsText: widget.argsText,
               fillAvailableHeight: widget.fillAvailableHeight,
               dark: _dark,
+              serverRule: widget.serverRule ?? '',
             );
       final baseUrl = WebUri(_address);
       await controller.loadData(
@@ -1082,6 +1090,17 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       );
     }
 
+    if (widget.serverRule == null) {
+      return WaitsForServerRule(
+        child: _EmbedFallbackCard(
+          source: widget.source,
+          message:
+              l10n?.weCouldntReachServer ??
+              const _EmbedLoadFailure().message(null),
+        ),
+      );
+    }
+
     if (!_shouldRenderWebView) {
       _scheduleControllerInitialization(context);
       if (!widget.showChrome) {
@@ -1286,9 +1305,11 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     String argsText = '',
     bool fillAvailableHeight = false,
     bool? dark,
+    String serverRule = '',
   }) => wrapSandboxedHtmlDocument(
     source,
     argsText: argsText,
+    serverRule: serverRule,
     onAppGround: true,
     dark: dark,
     network: WebEmbedNetwork.allowed,
@@ -1314,18 +1335,11 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       webEmbedAllFrameBootstrapScript;
 
   static bool _isUserActivatedNavigation(NavigationAction action) =>
-      _hasUserActivationEvidence(
-        hasGesture: action.hasGesture,
-        linkActivated: action.navigationType == NavigationType.LINK_ACTIVATED,
-      );
+      _hasUserActivationEvidence(hasGesture: action.hasGesture);
 
   static bool _hasUserActivationEvidence({
     required bool? hasGesture,
-    required bool linkActivated,
-  }) => webEmbedHasUserActivationEvidence(
-    hasGesture: hasGesture,
-    linkActivated: linkActivated,
-  );
+  }) => webEmbedHasUserActivationEvidence(hasGesture: hasGesture);
 
   static bool _shouldAllowAutomaticNavigation(String targetUrl) =>
       webEmbedShouldAllowAutomaticNavigation(targetUrl);

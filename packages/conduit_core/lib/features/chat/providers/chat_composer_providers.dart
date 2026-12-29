@@ -9,6 +9,7 @@ class PrefilledInputText extends _$PrefilledInputText {
   /// Whether it goes below what the message box holds of a text put in before.
   bool get below => _below;
   bool _below = false;
+  String? _last;
 
   void set(String? value) {
     _below = false;
@@ -19,6 +20,9 @@ class PrefilledInputText extends _$PrefilledInputText {
   /// taken that yet or not.
   void add(String value) {
     final waiting = state;
+    // Twice at once is one request.
+    if (waiting != null && _last == value) return;
+    _last = value;
     if (waiting == null) _below = true;
     state = waiting == null ? value : '$waiting\n\n$value';
   }

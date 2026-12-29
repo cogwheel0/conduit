@@ -32,6 +32,7 @@ pub mod capture;
 pub mod channel_fixture;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod chat_fixture;
+mod copy_turn;
 pub mod desktop;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod diagram_fixture;
@@ -893,6 +894,7 @@ pub fn run() {
         let stores = Stores::install(connection.clone(), cx);
         views::release_notes::install(&stores, cx);
         views::notes::refused_delete::install(&stores, cx);
+        views::refused_chats::install(&stores, cx);
         stores.toast_account_notices(
             |notice, cx| {
                 views::words::account_notice(&views::privacy::notice(notice, cx), cx.l10n())

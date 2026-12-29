@@ -5612,6 +5612,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "La conexión directa seleccionada no está disponible.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "No se pudo cargar la lista de modelos. Inténtalo de nuevo.",
   "voiceCallNotAllowed": "Tu cuenta no puede hacer llamadas de voz en este servidor.",
   "voiceCallSignInRequired": "Inicia sesión para empezar una llamada de voz.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -6128,6 +6129,7 @@
   "appleIntelligenceUnsupported": "Este dispositivo no es compatible con Apple Intelligence.",
   "appleIntelligenceOff": "Activa Apple Intelligence para usar Apple On-Device.",
   "appleOnDeviceNotReady": "El modelo en el dispositivo de Apple aún se está descargando o todavía no está listo.",
+  "answerErrorLibreChatHttpsOnly": "Este servidor solo acepta mensajes, cambios y archivos en su dirección https. Vuelve a iniciar sesión allí en Ajustes › Cuentas › Añadir cuenta.",
   "serverTakesFilesHttpsOnly": "Este servidor solo acepta archivos en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "shortcutFocusMessageBox": "Ir al cuadro de mensaje",
   "shortcutDictate": "Iniciar o detener el dictado"

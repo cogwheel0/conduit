@@ -7,6 +7,7 @@ import 'package:conduit/features/chat/voice_call/presentation/voice_call_launche
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_not_started.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit/features/chat/widgets/enhanced_image_attachment.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
@@ -19,6 +20,7 @@ import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/services.dart';
@@ -199,6 +201,62 @@ void main() {
     });
   }
 
+  testWidgets('a call gives way to what is asked for while it gets ready', (
+    tester,
+  ) async {
+    final app = await _pumpApp(tester);
+    for (final overtaken in [true, false]) {
+      final asked = askForFront(app.container.read);
+      unawaited(
+        app.container
+            .read(voiceCallLauncherProvider)
+            .launch(startNewConversation: true, asked: asked),
+      );
+      if (overtaken) app.container.read(frontRequestsProvider).ask();
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      check(app.calls.started).equals(overtaken ? 0 : 1);
+    }
+  });
+
+  testWidgets('a call for a new chat puts away a chat that is still loading, '
+      'and gives way to one chosen as it starts', (tester) async {
+    for (final chosen in [false, true]) {
+      final app = await _pumpApp(tester);
+      final chats = app.container.read(
+        conversationSelectionProvider.notifier,
+      ) as _Chats;
+      chats.load();
+      app.calls.onStart = () {
+        check(app.container.read(conversationSelectionProvider).isLoading)
+            .isFalse();
+        if (chosen) chats.load();
+      };
+      unawaited(
+        app.container
+            .read(voiceCallLauncherProvider)
+            .launch(
+              startNewConversation: true,
+              asked: askForFront(app.container.read),
+            ),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      check(because: '$chosen', app.calls.started).equals(chosen ? 0 : 1);
+      if (!chosen) {
+        // Asked for again while it runs, it starts nothing: the chat opens.
+        chats.load();
+        await app.container
+            .read(voiceCallLauncherProvider)
+            .launch(
+              startNewConversation: true,
+              asked: askForFront(app.container.read),
+            );
+        check(app.container.read(conversationSelectionProvider).isLoading)
+            .isTrue();
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('a call that something covers while it starts does not go on', (
     tester,
   ) async {
@@ -296,6 +354,7 @@ Future<_App> _pumpApp(WidgetTester tester) async {
       apiServiceProvider.overrideWithValue(null),
       selectedModelProvider.overrideWith(_Selected.new),
       socketServiceProvider.overrideWithValue(null),
+      conversationSelectionProvider.overrideWith(_Chats.new),
       chatVoiceModeControllerProvider.overrideWith(() => calls),
     ],
   );
@@ -351,6 +410,15 @@ final class _Selected extends SelectedModel {
   Model? build() => _model;
 }
 
+final class _Chats extends ConversationSelection {
+  /// A chat the user chose, which does not come yet.
+  void load() => state = ConversationSelectionState(
+    generation: state.generation + 1,
+    pendingConversationId: 'c1',
+    isLoading: true,
+  );
+}
+
 final class _Calls extends ChatVoiceModeController {
   int started = 0;
 
@@ -364,12 +432,15 @@ final class _Calls extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
     bool holdToTalk = false,
   }) async {
+    if (state.isActive) return ChatVoiceModeStartResult.alreadyActive;
+    onAdmitted?.call();
     onStart?.call();
     if (shouldStart?.call() == false) {
       return ChatVoiceModeStartResult.cancelled;

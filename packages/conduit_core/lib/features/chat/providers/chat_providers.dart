@@ -278,6 +278,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
     show kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -318,6 +319,7 @@ import 'package:conduit_core/features/tether/tether_offers.dart'
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
@@ -349,7 +351,13 @@ import 'package:conduit_core/features/chat/services/chat_comparison_service.dart
 import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show
+        newChatDraftOfAnyModel,
+        resolveComposerDraftContext,
+        windowsKeepDraftsProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -365,6 +373,7 @@ import 'package:conduit_core/features/notifications/services/hermes_push_watches
         HermesPushWatches,
         hermesDashboardSessionAuthority,
         hermesPushWatchesProvider;
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 part 'chat_action_availability.dart';
 part 'chat_answer_landing.dart';
@@ -416,6 +425,7 @@ part 'chat_openwebui_requests.dart';
 part 'chat_openwebui_settings.dart';
 part 'chat_regeneration.dart';
 part 'chat_send_handle.dart';
+part 'chat_send_kept.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_session_scope.dart';

@@ -29,6 +29,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::rpc::Rpc;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 
 use super::controls;
@@ -129,13 +130,13 @@ impl LibreChatMemoriesView {
                         }
                         Err(e) => {
                             log::warn!("librechat.memories: {e}");
-                            let words = e.args.get("detail").cloned();
                             let sender = saved.as_ref().map(|(id, _)| *id);
                             match s.editor.as_mut() {
                                 Some(editor) if Some(editor.id) == sender => {
                                     editor.saving = false;
+                                    let l10n = cx.l10n().clone();
                                     editor.error =
-                                        Some(words.unwrap_or_else(|| cx.l10n().error_message()));
+                                        Some(refusal_text(l10n.artifact_save_failed(), &e, &l10n));
                                 }
                                 _ => s.failed = true,
                             }

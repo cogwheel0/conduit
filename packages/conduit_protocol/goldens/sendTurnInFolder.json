@@ -16,5 +16,6 @@
     "seed": 42
   },
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }

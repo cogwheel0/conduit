@@ -25,7 +25,7 @@ import 'event_bus.dart';
 import 'settled.dart';
 
 /// The rest of `settings.*`: core's `AppSettings` (what the phone's Chats,
-/// Personalization, Data & Connection, Audio and Voice Provider pages
+/// Personalization, Data & Connection, Voice and Voice Provider pages
 /// change), the Open WebUI account's own system prompt, models' prompts,
 /// and what those pages offer to choose from.
 ///
@@ -690,12 +690,14 @@ final class CoreSettingsService {
     return QuickPillOptions(
       options: <QuickPillOption>[
         for (final pill in quickPillCandidates(tools: tools, filters: filters))
-          QuickPillOption(
-            id: pill.id,
-            kind: pill.kind.name,
-            name: pill.name,
-            targetId: pill.targetId,
-          ),
+          if (pill.kind != QuickPillKind.image ||
+              _container.read(openWebUiImageGenerationSwitchedOnProvider))
+            QuickPillOption(
+              id: pill.id,
+              kind: pill.kind.name,
+              name: pill.name,
+              targetId: pill.targetId,
+            ),
       ],
     );
   }

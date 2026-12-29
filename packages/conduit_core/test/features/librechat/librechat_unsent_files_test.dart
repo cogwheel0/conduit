@@ -301,8 +301,8 @@ void main() {
     bench.adapter.sendsOn = true;
     await check(bench.attach()).throws<LibreChatApiException>();
     for (var press = 0; press < 2; press++) {
-      // Its words name a page of addresses, which LibreChat's servers lack.
-      check(file().error).isNotNull().not((it) => it.equals(kHttpsOnlyError));
+      // The other's words name a page of addresses, which its account lacks.
+      check(file().error).equals(kLibreChatHttpsOnlyError);
       check(file().retriesUpload).isTrue();
       check(bench.adapter.files).equals(0);
       await bench.media

@@ -756,9 +756,7 @@ pub fn ask_for_account_closable(
     let watch = {
         let opened = opened.clone();
         cx.observe(&accounts, move |accounts, cx| {
-            // A list being read again (a reconnect) names nobody: no change.
-            let now = accounts.read(cx).scope_key();
-            if now.is_some() && now != opened {
+            if accounts.read(cx).is_another(&opened) {
                 closer.close(cx);
             }
         })
@@ -766,7 +764,7 @@ pub fn ask_for_account_closable(
     let task = cx.spawn(async move |cx| {
         let yes = asked.await;
         drop(watch);
-        yes && cx.update(|cx| accounts.read(cx).scope_key() == opened)
+        yes && cx.update(|cx| !accounts.read(cx).is_another(&opened))
     });
     (task, handed)
 }

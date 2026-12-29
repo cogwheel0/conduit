@@ -349,8 +349,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     void retryServers() =>
         ref.read(terminalSelectionControllerProvider).retryAvailableServers();
     final noServersConfigured =
-        !serversAsync.isLoading &&
-        !serversAsync.hasError &&
+        serversState == TerminalListState.read &&
         (serversAsync.asData?.value.isEmpty ?? false);
 
     return ValueListenableBuilder<TextEditingValue>(

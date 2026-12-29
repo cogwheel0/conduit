@@ -24,7 +24,6 @@ void main() {
       final decided = switch (rule) {
         'userActivation' => webEmbedHasUserActivationEvidence(
           hasGesture: input['hasGesture'] as bool?,
-          linkActivated: input['linkActivated'] as bool,
         ),
         'automatic' => webEmbedShouldAllowAutomaticNavigation(
           input['targetUrl'] as String,

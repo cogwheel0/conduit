@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
@@ -16,7 +17,11 @@ import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart'
-    show refusesChannel;
+    show
+        channelRefused,
+        channelRefusedProvider,
+        refusedChannelsProvider,
+        refusesChannel;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiAccountChangedException,
@@ -38,6 +43,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
@@ -140,6 +146,10 @@ final class ChannelsService {
       watch.close();
     }
     _watched.clear();
+    for (final watch in _refusals.values) {
+      watch.close();
+    }
+    _refusals.clear();
     _membersWatch?.close();
     _membersWatch = null;
     _managementWatch?.close();
@@ -185,6 +195,10 @@ final class ChannelsService {
   /// Lists being watched, by `channelId` or `channelId/parentId`.
   final Map<String, ProviderSubscription<Object?>> _watched =
       <String, ProviderSubscription<Object?>>{};
+
+  /// Whether the server refuses each channel that was opened ([_watchRefusal]).
+  final Map<String, ProviderSubscription<_Refusal>> _refusals =
+      <String, ProviderSubscription<_Refusal>>{};
 
   /// What each watched list held when last announced.
   final Map<String, List<ChannelMessage>> _snapshots =
@@ -351,8 +365,8 @@ final class ChannelsService {
   Future<ChannelDetails> open(String id) async {
     final api = _api();
     final session = _session();
-    final channel = Channel.fromJson(await api.getChannel(id));
-    _sameAccount(session);
+    _watchRefusal(id);
+    final channel = await _ownDetails(session, api, id);
     _container.read(activeChannelProvider.notifier).set(channel);
     _subscribe(id);
     _read(id);
@@ -435,26 +449,7 @@ final class ChannelsService {
     final session = _session();
     final channelId = query.channelId;
     final parentId = query.parentId;
-    if (parentId == null) {
-      _subscribe(channelId);
-      final provider = channelMessagesProvider(channelId);
-      _watch(channelId, null, provider, () {
-        return _container.read(provider.notifier);
-      });
-      final (messages, hasOlder) = await _readList(
-        session,
-        channelId,
-        _container.read(provider.notifier),
-        provider,
-        provider.future,
-        older: query.older,
-      );
-      return ChannelMessages(
-        channelId: channelId,
-        messages: messages.map(_message).toList(growable: false),
-        hasOlder: hasOlder,
-      );
-    }
+    if (parentId == null) return _ownMessages(session, query);
     final provider = threadMessagesProvider(channelId, parentId);
     final key = '$channelId/$parentId';
     _watch(channelId, parentId, provider, () {
@@ -894,14 +889,9 @@ final class ChannelsService {
         actionId: action.actionId,
       );
     } on DioException catch (error) {
-      final data = error.response?.data;
-      final detail = data is Map ? data['detail'] : null;
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        args: <String, String>{
-          if (detail is String && detail.trim().isNotEmpty)
-            'detail': detail.trim(),
-        },
+        args: saidArgs(serverSaid(error)),
         debugMessage: 'app interaction failed: ${error.response?.statusCode}',
       );
     }

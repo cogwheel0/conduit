@@ -45,8 +45,11 @@ use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
 use super::markdown::chat_text_of;
 use super::pace::Pace;
+use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows};
+use crate::stores::chat::{
+    AnswerGroup, ChatAction, ChatStore, Role as MessageRole, RowItem, shows, words_of,
+};
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
@@ -64,6 +67,18 @@ pub enum RowSink {
 }
 
 impl RowSink {
+    /// The window an action ran in.
+    pub(super) fn of(
+        pane: &Option<WeakEntity<ChatPane>>,
+        quick_ask: &Option<WeakEntity<QuickAskView>>,
+    ) -> Self {
+        match (pane, quick_ask) {
+            (Some(p), _) => Self::Pane(p.clone()),
+            (None, Some(q)) => Self::QuickAsk(q.clone()),
+            (None, None) => Self::None,
+        }
+    }
+
     /// Something was copied.
     pub fn copied(&self, cx: &mut App) {
         match self {
@@ -72,6 +87,20 @@ impl RowSink {
             }
             Self::QuickAsk(q) => {
                 let _ = q.update(cx, |q, cx| q.notify_copied(cx));
+            }
+            Self::None => {}
+        }
+    }
+
+    /// There was nothing to copy.
+    fn nothing_to_copy(&self, cx: &mut App) {
+        match self {
+            Self::Pane(p) => {
+                let _ = p.update(cx, |p, cx| p.notify_nothing_to_copy(cx));
+            }
+            Self::QuickAsk(q) => {
+                let words = cx.l10n().desktop_nothing_to_copy();
+                let _ = q.update(cx, |q, cx| q.say(words, cx));
             }
             Self::None => {}
         }
@@ -182,17 +211,7 @@ pub struct RowFlags {
     pub notes: bool,
 }
 
-impl RowFlags {
-    /// An answer may be run again (Regenerate, Retry, Regenerate With).
-    pub fn can_regenerate(&self) -> bool {
-        self.can_branch && !self.agent_chat
-    }
-
-    /// A sent message may be edited and sent again.
-    pub fn can_edit(&self) -> bool {
-        self.can_branch && !self.agent_chat
-    }
-}
+mod flags;
 
 /// The answer's More menu: rate it (`turns.rate`). Carries the chat's
 /// store, so the app-wide handler ([`register_actions`]) reaches it
@@ -226,6 +245,8 @@ pub struct CopyAnswerMarkdown {
     /// An answer of several messages: its parts, whose words as stored are
     /// copied, joined; none for one message.
     pub parts: Vec<String>,
+    /// Copy with Thinking: the core's words for it, or none.
+    pub with_thinking: bool,
     pub pane: Option<WeakEntity<ChatPane>>,
     pub quick_ask: Option<WeakEntity<QuickAskView>>,
 }
@@ -237,27 +258,44 @@ pub fn register_actions(cx: &mut App) {
     super::composer::register_actions(cx);
     cx.on_action(|a: &RateAnswer, cx| {
         let (key, rating) = (a.key.clone(), a.rating);
-        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
+        let _ = a.store.update(cx, |s, cx| {
+            if s.abilities().rate {
+                s.rate(&key, rating, None, cx)
+            }
+        });
     });
     cx.on_action(|a: &OpenRatingSheet, cx| {
         super::rating_sheet::open(a.store.clone(), a.key.clone(), cx);
     });
     cx.on_action(|a: &CopyAnswerMarkdown, cx| {
-        let sink = match (&a.pane, &a.quick_ask) {
-            (Some(p), _) => RowSink::Pane(p.clone()),
-            (None, Some(q)) => RowSink::QuickAsk(q.clone()),
-            (None, None) => RowSink::None,
-        };
+        let sink = RowSink::of(&a.pane, &a.quick_ask);
         let Some((store, target)) = &a.stored else {
             copy_text(&a.markdown, &sink, cx);
             return;
         };
-        let turn = take_copy_turn(cx);
+        let turn = CopyTurn::begin(cx);
+        if a.with_thinking {
+            let read = store.update(cx, |s, cx| s.answer_copy(target, &a.parts, true, cx));
+            let (Ok(read), store) = (read, store.clone()) else {
+                return;
+            };
+            cx.spawn(async move |cx| {
+                let read = read.await;
+                cx.update(|cx| match read {
+                    _ if !turn.may_write(cx) => {}
+                    Ok(text) => write_copy(&text, &sink, cx),
+                    Err(e) => {
+                        let _ = store.update(cx, |s, cx| s.failed(ChatAction::Copy, &e, cx));
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         let markdown = a.markdown.clone();
         super::actions::with_stored_text(store, target, &a.parts, markdown, cx, move |text, cx| {
             cx.update(|cx| {
-                // A copy made while these words were read is the newer one.
-                if cx.default_global::<CopyTurn>().0 == turn {
+                if turn.may_write(cx) {
                     write_copy(&text, &sink, cx);
                 }
             });
@@ -265,22 +303,9 @@ pub fn register_actions(cx: &mut App) {
     });
 }
 
-/// An answer as Markdown: its text blocks as written (no reasoning, tool
-/// calls or sources), else its stored text.
+/// An answer as Markdown: its words as drawn ([`words_of`]).
 pub fn answer_markdown(item: &RowItem) -> String {
-    let parts: Vec<&str> = item
-        .blocks
-        .iter()
-        .filter(|b| b.kind == MessageBlockKind::Text)
-        .filter_map(|b| b.markdown.as_deref())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .collect();
-    if parts.is_empty() {
-        item.text.trim().to_string()
-    } else {
-        parts.join("\n\n")
-    }
+    words_of(&item.text, &item.blocks)
 }
 
 /// The Markdown of the whole answer `item`'s row acts on: every part's,
@@ -344,6 +369,8 @@ pub(super) struct AnswerActions {
     pub copy_error: Option<String>,
     /// More › Copy as Markdown.
     pub copy_markdown: bool,
+    /// More › Copy with Thinking.
+    pub copy_thinking: bool,
 }
 
 impl AnswerActions {
@@ -375,7 +402,12 @@ impl AnswerActions {
         let stored = item.stored && !item.streaming;
         let again = super::actions::runs_again(flags, item);
         let mut available = vec![];
-        available.extend(super::column_read::offered(item, pane));
+        let reading = flags.reading.as_deref() == Some(shown_answer_id(item).as_str());
+        available.extend(super::column_read::offered(
+            item,
+            pane,
+            ab.read_aloud || reading,
+        ));
         if error.is_none() && again {
             available.push(A::Regenerate);
         }
@@ -417,7 +449,7 @@ impl AnswerActions {
         // Open WebUI's Continue Response: the chat's last answer, once it
         // has finished, in a chat that offers it (as the core decides).
         if ab.continue_response
-            && flags.can_regenerate()
+            && flags.takes_changes()
             && stored
             && item.last_answer
             && item.continuable
@@ -444,9 +476,10 @@ impl AnswerActions {
         let current = item.version.is_none_or(|(s, n)| s == n) || !item.siblings.is_empty();
         Self {
             available,
-            rate: error.is_none() && flags.can_branch && current && !flags.hermes,
+            rate: error.is_none() && ab.rate && flags.can_branch && current && !flags.hermes,
             regenerate_with: error.is_none() && again && !flags.hermes,
             copy_markdown: error.is_none() || !whole_markdown(item).is_empty(),
+            copy_thinking: stored && item.thinking,
             copy_error: error,
         }
     }
@@ -506,10 +539,7 @@ fn action_label(
 /// What choosing `a` does for `item`.
 pub(super) fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
     match a {
-        MessageAction::Copy => RowCommand::Copy(match &item.group {
-            AnswerGroup::Owner { text, .. } => text.clone(),
-            _ => item.text.clone(),
-        }),
+        MessageAction::Copy => RowCommand::Copy(whole_markdown(item)),
         MessageAction::ReadAloud => RowCommand::ReadAloud,
         MessageAction::Regenerate => RowCommand::Regenerate(None),
         MessageAction::RetryWithoutEffort => RowCommand::RetryWithoutEffort,
@@ -577,6 +607,10 @@ impl RowHost {
                 RowSink::Pane(p) => Some(p.clone()),
                 _ => None,
             },
+            quick_ask: match &self.pane {
+                RowSink::QuickAsk(q) => Some(q.clone()),
+                _ => None,
+            },
             key: item.key.clone(),
             target,
             parts: item.group.parts().to_vec(),
@@ -600,27 +634,62 @@ fn announce_version(step: Option<crate::stores::chat::VersionStep>, cx: &mut App
 }
 
 pub(super) fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
-    take_copy_turn(cx);
+    CopyTurn::begin(cx);
     write_copy(text, pane, cx);
 }
 
+/// Puts `text` on the clipboard, or says that there is nothing to copy.
 fn write_copy(text: &str, pane: &RowSink, cx: &mut App) {
+    if text.trim().is_empty() {
+        pane.nothing_to_copy(cx);
+        return;
+    }
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     pane.copied(cx);
 }
 
-/// The latest copy a message action began: one whose words are still being
-/// read writes them only while no later copy has begun.
-#[derive(Default)]
-struct CopyTurn(u64);
+/// Copies answer `key`'s words as [`with_copied_words`] reads them.
+pub(super) fn copy_answer(
+    store: &WeakEntity<ChatStore>,
+    key: &str,
+    parts: &[String],
+    shown: String,
+    sink: RowSink,
+    cx: &mut App,
+) {
+    with_copied_words(store, key, parts, shown, cx, move |text, cx| {
+        write_copy(&text, &sink, cx);
+    });
+}
 
-impl gpui_kit::Global for CopyTurn {}
-
-/// Begins a copy, which is now the latest.
-pub(super) fn take_copy_turn(cx: &mut App) -> u64 {
-    let turn = &mut cx.default_global::<CopyTurn>().0;
-    *turn += 1;
-    *turn
+/// Hands answer `key`'s words (every part's, of an answer of several `parts`)
+/// to `then` as the core copies them, or `shown`, what is drawn, where it can't
+/// say: only while the copy may still write ([`CopyTurn`]).
+pub(crate) fn with_copied_words(
+    store: &WeakEntity<ChatStore>,
+    key: &str,
+    parts: &[String],
+    shown: String,
+    cx: &mut App,
+    then: impl FnOnce(String, &mut App) + 'static,
+) {
+    let turn = CopyTurn::begin(cx);
+    let read = store
+        .update(cx, |s, cx| s.answer_copy(key, parts, false, cx))
+        .ok();
+    cx.spawn(async move |cx| {
+        let copied = match read {
+            Some(read) => read.await.ok(),
+            None => None,
+        };
+        let text = super::actions::stored_or_shown(copied, shown);
+        cx.update(|cx| {
+            if turn.may_write(cx) {
+                then(text, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 /// A question as it reads: Open WebUI's mention tokens (`<@U:id|Riley>`,
@@ -1713,6 +1782,7 @@ impl AssistantRow {
                 &host,
                 item,
                 of.current && !of.row_writes,
+                self.flags.abilities.read_aloud,
                 self.flags.reading.as_deref() == Some(key.as_str()),
                 cx,
             ))
@@ -2124,6 +2194,7 @@ impl AssistantRow {
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
                     let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
+                    let copy_thinking = l10n.copy_with_thinking();
                     let markdown = whole_markdown(&item);
                     let copy_error = offer
                         .copy_error
@@ -2164,12 +2235,14 @@ impl AssistantRow {
                             let (rate_up, rate_down, rate_sheet) = rate_actions(&store, &it);
                             let copy = |markdown: String,
                                         stored: Option<(WeakEntity<ChatStore>, String)>,
-                                        parts: Vec<String>|
+                                        parts: Vec<String>,
+                                        with_thinking: bool|
                              -> Box<dyn gpui_kit::Action> {
                                 Box::new(CopyAnswerMarkdown {
                                     markdown,
                                     stored,
                                     parts,
+                                    with_thinking,
                                     pane: pane.clone(),
                                     quick_ask: quick_ask.clone(),
                                 })
@@ -2200,13 +2273,23 @@ impl AssistantRow {
                                 menu = menu.separator();
                             }
                             if let Some((label, error)) = &copy_error {
-                                menu = menu.menu(label.clone(), copy(error.clone(), None, vec![]));
+                                menu = menu
+                                    .menu(label.clone(), copy(error.clone(), None, vec![], false));
                             }
                             if offer.copy_markdown {
                                 let stored = Some((store.clone(), ctx.target.clone()));
                                 let parts = ctx.parts.clone();
-                                menu = menu
-                                    .menu(copy_md.clone(), copy(markdown.clone(), stored, parts));
+                                menu = menu.menu(
+                                    copy_md.clone(),
+                                    copy(markdown.clone(), stored, parts, false),
+                                );
+                            }
+                            if offer.copy_thinking {
+                                let stored = Some((store.clone(), ctx.key.clone()));
+                                menu = menu.menu(
+                                    copy_thinking.clone(),
+                                    copy(String::new(), stored, ctx.parts.clone(), true),
+                                );
                             }
                             if offer.rate {
                                 menu = menu
@@ -3580,6 +3663,7 @@ impl ColumnOffer {
             rates: !of.current
                 && item.stored
                 && flags.can_branch
+                && flags.abilities.rate
                 && !flags.hermes
                 && !item
                     .blocks
@@ -3959,6 +4043,7 @@ mod activity_tests {
             can_branch: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
+                rate: true,
                 stop_answer: true,
                 ..Default::default()
             },
@@ -4007,6 +4092,10 @@ mod activity_tests {
         let flags = RowFlags {
             can_branch: true,
             can_follow_up: true,
+            abilities: conduit_protocol::ChatAbilities {
+                rate: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let error = conduit_protocol::MessageBlockDto {
@@ -4025,6 +4114,19 @@ mod activity_tests {
             markdown: Some("High water is at".into()),
             ..empty_block(MessageBlockKind::Text)
         };
+        let mut thought = RowItem {
+            thinking: true,
+            ..answer(vec![], "High water is at six.")
+        };
+        for (stored, streaming, offered) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            (thought.stored, thought.streaming) = (stored, streaming);
+            let offer = AnswerActions::of(&thought, &flags, true, &l10n);
+            assert_eq!(offer.copy_thinking, offered);
+        }
         let failed = answer(vec![text.clone(), error], "");
         let offer = AnswerActions::of(&failed, &flags, true, &l10n);
         assert!(offer.available.is_empty() && !offer.rate);
@@ -4182,6 +4284,8 @@ mod row_view;
 
 #[cfg(test)]
 mod embed_tests;
+#[cfg(test)]
+mod switched_off_tests;
 
 /// The core's shared cases for what may be done to a chat's messages
 /// (`transcript/message_gates.json`, the core's `chatMessagesEditable` and

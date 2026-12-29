@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -67,12 +68,12 @@ Model? openWebUiHandoffModel(Iterable<Model> models, String modelId) {
   return null;
 }
 
-/// Opens a new chat on [model] with [prompt] in the composer, unsent.
+/// Opens a new chat on [model] with [prompt] in the composer, unsent, below
+/// what came from outside before.
 void openChatHandoff(dynamic ref, Model model, String prompt) {
   startNewChat(ref, modelForNewConversation: model);
-  if (prompt.isNotEmpty) {
-    ref.read(prefilledInputTextProvider.notifier).set(prompt);
-  }
+  final outside = ref.read(fromOutsideProvider) as FromOutside..entered();
+  if (prompt.isNotEmpty) outside.write(prompt);
 }
 
 /// Returns null when [chatId] is not the chat open in Conduit, and otherwise a

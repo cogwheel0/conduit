@@ -1329,10 +1329,20 @@ abstract base class CoreStrings {
   /// Error shown when a Direct model rejects a request for having too many images.
   String get directModelTooManyImages;
 
+  /// The list of models couldn't be loaded. Try again.
+  ///
+  /// Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help.
+  String get voiceCallModelsUnread;
+
   /// Your account can't make voice calls on this server.
   ///
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
   String get voiceCallNotAllowed;
+
+  /// The voice call couldn't continue.
+  ///
+  /// Generic error shown when a voice call fails for a reason with no specific message.
+  String get voiceCallFailed;
 
   /// The model didn't get {name} from earlier in the chat.
   ///
@@ -1448,6 +1458,11 @@ abstract base class CoreStrings {
   ///
   /// On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.
   String signInHttpsNeeded(Object address);
+
+  /// This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.
+  ///
+  /// Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. What works is to sign in at that address; the account moves there only if the server leads its sign-in there, too, so promise nothing about the chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does.
+  String get answerErrorLibreChatHttpsOnly;
 
   /// Part of the call could not be saved to the chat.
   ///
@@ -2244,7 +2259,13 @@ final class _CoreStringsEn extends CoreStrings {
   String get directModelTooManyImages => 'This model accepts fewer images per request than this chat sent. Lower Images per request in Direct Connections settings, then try again. If this message alone has more images than the model accepts, send it again with fewer.';
 
   @override
+  String get voiceCallModelsUnread => 'The list of models couldn\'t be loaded. Try again.';
+
+  @override
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
+
+  @override
+  String get voiceCallFailed => 'The voice call couldn\'t continue.';
 
   @override
   String attachmentLeftOut(Object name) => 'The model didn\'t get $name from earlier in the chat.';
@@ -2314,6 +2335,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'This server sends the app on to $address. A password can only be used there, where it is encrypted on the way.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
@@ -3106,7 +3130,13 @@ final class _CoreStringsCs extends CoreStrings {
   String get directModelTooManyImages => 'Tento model přijímá v jednom požadavku méně obrázků, než tento chat odeslal. Snižte Obrázky na požadavek v nastavení Přímá připojení a zkuste to znovu. Pokud samotná tato zpráva obsahuje více obrázků, než model přijímá, odešlete ji znovu s menším počtem obrázků.';
 
   @override
+  String get voiceCallModelsUnread => 'Seznam modelů se nepodařilo načíst. Zkuste to znovu.';
+
+  @override
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
+
+  @override
+  String get voiceCallFailed => 'Hlasový hovor nemohl pokračovat.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nedostal soubor $name, který byl v chatu dříve.';
@@ -3176,6 +3206,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server přesměruje aplikaci na $address. Heslo lze použít jen tam, kde se přenáší šifrovaně.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
@@ -3968,7 +4001,13 @@ final class _CoreStringsDe extends CoreStrings {
   String get directModelTooManyImages => 'Dieses Modell akzeptiert pro Anfrage weniger Bilder, als dieser Chat gesendet hat. Verringere „Bilder pro Anfrage“ in den Einstellungen für Direktverbindungen und versuche es erneut. Wenn schon diese Nachricht mehr Bilder enthält, als das Modell akzeptiert, sende sie erneut mit weniger Bildern.';
 
   @override
+  String get voiceCallModelsUnread => 'Die Modellliste konnte nicht geladen werden. Versuche es noch einmal.';
+
+  @override
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
+
+  @override
+  String get voiceCallFailed => 'Der Sprachanruf konnte nicht fortgesetzt werden.';
 
   @override
   String attachmentLeftOut(Object name) => 'Das Modell hat $name von weiter oben im Chat nicht erhalten.';
@@ -4038,6 +4077,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Dieser Server leitet die App an $address weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Dieser Server nimmt Nachrichten, Änderungen und Dateien nur unter seiner https-Adresse an. Melde dich dort noch einmal an, unter Einstellungen › Konten › Konto hinzufügen.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
@@ -4830,7 +4872,13 @@ final class _CoreStringsEs extends CoreStrings {
   String get directModelTooManyImages => 'Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.';
 
   @override
+  String get voiceCallModelsUnread => 'No se pudo cargar la lista de modelos. Inténtalo de nuevo.';
+
+  @override
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
+
+  @override
+  String get voiceCallFailed => 'La llamada de voz no pudo continuar.';
 
   @override
   String attachmentLeftOut(Object name) => 'El modelo no recibió $name, enviado antes en el chat.';
@@ -4900,6 +4948,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Este servidor redirige la app a $address. Solo ahí se puede usar una contraseña, que viaja cifrada.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Este servidor solo acepta mensajes, cambios y archivos en su dirección https. Vuelve a iniciar sesión allí en Ajustes › Cuentas › Añadir cuenta.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
@@ -5692,7 +5743,13 @@ final class _CoreStringsFr extends CoreStrings {
   String get directModelTooManyImages => 'Ce modèle accepte moins d\'images par requête que cette discussion n\'en a envoyé. Réduisez Images par requête dans les réglages Connexions directes, puis réessayez. Si ce message contient à lui seul plus d\'images que le modèle n\'en accepte, renvoyez-le avec moins d\'images.';
 
   @override
+  String get voiceCallModelsUnread => 'Impossible de charger la liste des modèles. Réessayez.';
+
+  @override
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
+
+  @override
+  String get voiceCallFailed => 'L\'appel vocal n\'a pas pu continuer.';
 
   @override
   String attachmentLeftOut(Object name) => 'Le modèle n\'a pas reçu $name, joint plus tôt dans le chat.';
@@ -5762,6 +5819,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ce serveur redirige l\'application vers $address. Un mot de passe ne peut être utilisé que là, où il est chiffré pendant le transfert.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Ce serveur n\'accepte les messages, les modifications et les fichiers qu\'à son adresse https. Reconnectez-vous à cette adresse dans Réglages › Comptes › Ajouter un compte.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
@@ -6554,7 +6614,13 @@ final class _CoreStringsIt extends CoreStrings {
   String get directModelTooManyImages => 'Questo modello accetta meno immagini per richiesta di quante ne abbia inviate questa chat. Riduci Immagini per richiesta nelle impostazioni di Connessioni dirette, poi riprova. Se questo messaggio da solo contiene più immagini di quante il modello ne accetti, invialo di nuovo con meno immagini.';
 
   @override
+  String get voiceCallModelsUnread => 'Impossibile caricare l\'elenco dei modelli. Riprova.';
+
+  @override
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
+
+  @override
+  String get voiceCallFailed => 'La chiamata vocale non può continuare.';
 
   @override
   String attachmentLeftOut(Object name) => 'Il modello non ha ricevuto $name, inviato in precedenza nella chat.';
@@ -6624,6 +6690,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Questo server reindirizza l\'app a $address. Una password si può usare solo lì, dove viaggia crittografata.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Questo server accetta messaggi, modifiche e file solo al suo indirizzo https. Accedi di nuovo a quell’indirizzo in Impostazioni › Account › Aggiungi account.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
@@ -7416,7 +7485,13 @@ final class _CoreStringsJa extends CoreStrings {
   String get directModelTooManyImages => 'このモデルが 1 回のリクエストで受け付ける画像は、このチャットが送信した数より少なくなっています。ダイレクト接続の設定で「リクエストあたりの画像数」を減らしてから、もう一度お試しください。このメッセージだけでモデルが受け付ける数より多くの画像が含まれている場合は、画像を減らして送信し直してください。';
 
   @override
+  String get voiceCallModelsUnread => 'モデルの一覧を読み込めませんでした。もう一度お試しください。';
+
+  @override
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
+
+  @override
+  String get voiceCallFailed => '音声通話を続行できませんでした。';
 
   @override
   String attachmentLeftOut(Object name) => 'このチャットの前のほうにある $name はモデルに送られませんでした。';
@@ -7486,6 +7561,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'このサーバーはアプリを $address に転送します。パスワードは、暗号化されて送信されるこのアドレスでのみ使用できます。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
@@ -8278,7 +8356,13 @@ final class _CoreStringsKo extends CoreStrings {
   String get directModelTooManyImages => '이 모델은 이 채팅이 보낸 것보다 적은 수의 이미지만 요청당 받습니다. 직접 연결 설정에서 요청당 이미지 수를 낮춘 후 다시 시도하세요. 이 메시지 하나에 모델이 받는 것보다 많은 이미지가 있다면 이미지를 줄여 다시 보내세요.';
 
   @override
+  String get voiceCallModelsUnread => '모델 목록을 불러오지 못했습니다. 다시 시도하세요.';
+
+  @override
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
+
+  @override
+  String get voiceCallFailed => '음성 통화를 계속할 수 없습니다.';
 
   @override
   String attachmentLeftOut(Object name) => '이 채팅의 앞부분에 있는 $name 파일은 모델에 전달되지 않았습니다.';
@@ -8348,6 +8432,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '이 서버는 앱을 $address 주소로 연결합니다. 비밀번호는 암호화되어 전송되는 이 주소에서만 사용할 수 있습니다.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '이 서버는 https 주소에서만 메시지, 변경 내용, 파일을 받습니다. 설정 › 계정 › 계정 추가에서 그 주소로 다시 로그인하세요.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
@@ -9140,7 +9227,13 @@ final class _CoreStringsNl extends CoreStrings {
   String get directModelTooManyImages => 'Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.';
 
   @override
+  String get voiceCallModelsUnread => 'De lijst met modellen kan niet worden geladen. Probeer het opnieuw.';
+
+  @override
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
+
+  @override
+  String get voiceCallFailed => 'Het spraakgesprek kon niet worden voortgezet.';
 
   @override
   String attachmentLeftOut(Object name) => 'Het model heeft $name van eerder in de chat niet gekregen.';
@@ -9210,6 +9303,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Deze server stuurt de app door naar $address. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Deze server neemt berichten, wijzigingen en bestanden alleen aan op zijn https-adres. Log daar opnieuw in via Instellingen › Accounts › Account toevoegen.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
@@ -10002,7 +10098,13 @@ final class _CoreStringsPl extends CoreStrings {
   String get directModelTooManyImages => 'Ten model przyjmuje mniej obrazów na żądanie, niż wysłał ten czat. Zmniejsz Obrazy na żądanie w ustawieniach Połączeń bezpośrednich, a następnie spróbuj ponownie. Jeśli już sama ta wiadomość ma więcej obrazów, niż model przyjmuje, wyślij ją ponownie z mniejszą liczbą obrazów.';
 
   @override
+  String get voiceCallModelsUnread => 'Nie udało się wczytać listy modeli. Spróbuj ponownie.';
+
+  @override
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
+
+  @override
+  String get voiceCallFailed => 'Nie można kontynuować połączenia głosowego.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nie otrzymał pliku $name, wysłanego wcześniej na czacie.';
@@ -10072,6 +10174,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ten serwer przekierowuje aplikację na adres $address. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Ten serwer przyjmuje wiadomości, zmiany i pliki tylko pod swoim adresem https. Zaloguj się tam ponownie w Ustawienia › Konta › Dodaj konto.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
@@ -10864,7 +10969,13 @@ final class _CoreStringsRu extends CoreStrings {
   String get directModelTooManyImages => 'Эта модель принимает в одном запросе меньше изображений, чем отправил этот чат. Уменьшите «Изображений в запросе» в настройках прямых подключений и повторите попытку. Если уже в этом сообщении больше изображений, чем принимает модель, отправьте его снова с меньшим числом изображений.';
 
   @override
+  String get voiceCallModelsUnread => 'Не удалось загрузить список моделей. Попробуйте снова.';
+
+  @override
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
+
+  @override
+  String get voiceCallFailed => 'Не удалось продолжить голосовой вызов.';
 
   @override
   String attachmentLeftOut(Object name) => 'Модель не получила файл $name, отправленный ранее в чате.';
@@ -10934,6 +11045,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Этот сервер перенаправляет приложение на адрес $address. Пароль можно использовать только там, где он передаётся в зашифрованном виде.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Этот сервер принимает сообщения, изменения и файлы только по своему адресу https. Войдите там ещё раз: Настройки › Аккаунты › Добавить аккаунт.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
@@ -11726,7 +11840,13 @@ final class _CoreStringsSk extends CoreStrings {
   String get directModelTooManyImages => 'Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.';
 
   @override
+  String get voiceCallModelsUnread => 'Zoznam modelov sa nepodarilo načítať. Skúste to znova.';
+
+  @override
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
+
+  @override
+  String get voiceCallFailed => 'Hlasový hovor nemohol pokračovať.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nedostal súbor $name, ktorý bol v chate skôr.';
@@ -11796,6 +11916,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server presmeruje aplikáciu na $address. Heslo možno použiť len tam, kde sa prenáša šifrovane.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Tento server prijíma správy, zmeny a súbory len na svojej adrese https. Prihláste sa tam znova v Nastavenia › Účty › Pridať účet.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
@@ -12588,7 +12711,13 @@ final class _CoreStringsZh extends CoreStrings {
   String get directModelTooManyImages => '此模型每次请求接受的图片少于此聊天发送的数量。请在“直接连接”设置中调低“每次请求的图片数”，然后重试。如果这条消息本身包含的图片就超过模型可接受的数量，请减少图片后重新发送。';
 
   @override
+  String get voiceCallModelsUnread => '无法加载模型列表。请重试。';
+
+  @override
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
+
+  @override
+  String get voiceCallFailed => '语音通话无法继续。';
 
   @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';
@@ -12658,6 +12787,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此服务器会将应用转到 $address。密码只能在该地址使用，并会加密传输。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '此服务器只在其 https 地址接收消息、更改和文件。请在“设置 › 账户 › 添加账户”中用该地址重新登录。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
@@ -13450,7 +13582,13 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get directModelTooManyImages => '此模型每次請求接受的圖片少於此聊天傳送的數量。請在「直接連線」設定中調低「每次請求的圖片數」，然後再試一次。如果這則訊息本身包含的圖片就超過模型可接受的數量，請減少圖片後重新傳送。';
 
   @override
+  String get voiceCallModelsUnread => '無法載入模型清單。請再試一次。';
+
+  @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
+
+  @override
+  String get voiceCallFailed => '語音通話無法繼續。';
 
   @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';
@@ -13520,6 +13658,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此伺服器會將應用程式轉到 $address。密碼只能在該位址使用，並會加密傳輸。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '此伺服器只在其 https 位址接收訊息、變更和檔案。請在「設定 › 帳戶 › 新增帳戶」中用該位址重新登入。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';

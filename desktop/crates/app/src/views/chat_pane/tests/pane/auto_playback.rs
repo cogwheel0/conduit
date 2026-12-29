@@ -180,6 +180,50 @@ fn a_comparisons_first_answer_is_read_before_the_other_is_done(cx: &mut TestAppC
     assert!(store.read_with(vcx, |s, _| s.is_streaming()));
 }
 
+/// An answer waits for its turn as Read Aloud is switched off: it is not read
+/// once that comes, nor later.
+#[gpui_kit::test]
+fn an_answer_waiting_is_not_read_once_the_account_may_not(cx: &mut TestAppContext) {
+    let messages = serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]);
+    let (daemon, stores, pane, vcx, store) = auto_playback(cx, messages.clone());
+    speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
+    turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+    assert_eq!(pane.read_with(vcx, |p, _| p.playback.waiting.len()), 1);
+    let mut chat = chat_a(messages);
+    chat.chat.as_mut().unwrap().abilities.read_aloud = false;
+    daemon.returns::<methods::ChatsGet>(chat);
+    store.update(vcx, |s, cx| s.fetch(cx));
+    vcx.run_until_parked();
+    speech_is(reading(1, None), &daemon, &stores, vcx);
+    assert!(read_aloud(&daemon).is_empty());
+    assert!(pane.read_with(vcx, |p, _| p.playback.waiting.is_empty()));
+}
+
+/// Where the account may not have answers read aloud, or run again,
+/// the Chat menu offers neither, and Auto-Playback reads nothing.
+#[gpui_kit::test]
+fn what_the_account_may_not_do_is_in_no_menu_and_not_played(cx: &mut TestAppContext) {
+    let messages = serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]);
+    let (daemon, _stores, pane, vcx, store) = auto_playback(cx, messages.clone());
+    let offers = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            (p.can_read_aloud(cx), p.can_regenerate_last(cx))
+        })
+    };
+    assert_eq!(offers(vcx), (true, true));
+    let mut chat = chat_a(messages);
+    if let Some(d) = chat.chat.as_mut() {
+        d.abilities.read_aloud = false;
+        d.abilities.regenerate = false;
+    }
+    daemon.returns::<methods::ChatsGet>(chat);
+    store.update(vcx, |s, cx| s.fetch(cx));
+    vcx.run_until_parked();
+    assert_eq!(offers(vcx), (false, false));
+    turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+    assert!(read_aloud(&daemon).is_empty());
+}
+
 /// Turning Auto-Playback off drops the answers waiting to be read.
 #[gpui_kit::test]
 fn turning_auto_playback_off_drops_what_waits(cx: &mut TestAppContext) {
@@ -440,4 +484,82 @@ fn a_finished_answer_waits_for_its_read_past_the_next_turn(cx: &mut TestAppConte
     read.release();
     vcx.run_until_parked();
     assert_eq!(read_aloud(&daemon), ["a1"]);
+}
+
+/// Auto-Copy leaves out what an answer thought before its words; one with
+/// none of that is copied as written, not as drawn.
+#[gpui_kit::test]
+fn auto_copy_leaves_the_thinking_out(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+        available: true,
+        response_auto_copy: true,
+        ..Default::default()
+    });
+    stores.interface.update(vcx, |s, cx| s.refresh(cx));
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([asked("u1", 1)])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    let block = |kind| crate::stores::chat::empty_block(kind);
+    let thinking = block(conduit_protocol::MessageBlockKind::Reasoning);
+    let section = conduit_protocol::MessageBlockDto {
+        summary: Some("Tools".into()),
+        body: Some("A rake, drawn.".into()),
+        ..block(conduit_protocol::MessageBlockKind::Details)
+    };
+    let peas = conduit_protocol::MessageBlockDto {
+        markdown: Some("Peas, drawn.".into()),
+        ..block(conduit_protocol::MessageBlockKind::Text)
+    };
+    let thought = "<details type=\"reasoning\">\n&gt; Which?\n</details>\n";
+    let tools = "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.";
+    for (id, text, blocks, copied) in [
+        (
+            "a1",
+            "Seeds cost $5.".to_string(),
+            vec![peas.clone()],
+            "Seeds cost $5.",
+        ),
+        (
+            "a2",
+            format!("{thought}Peas."),
+            vec![thinking.clone(), peas.clone()],
+            "Peas, drawn.",
+        ),
+        (
+            "a3",
+            tools.to_string(),
+            vec![section.clone(), peas.clone()],
+            tools,
+        ),
+        (
+            "a4",
+            format!("{thought}{tools}"),
+            vec![thinking, section, peas],
+            "<details>\n<summary>Tools</summary>\n\nA rake, drawn.\n</details>\n\nPeas, drawn.",
+        ),
+    ] {
+        store.update(vcx, |s, cx| {
+            s.on_event(&turn_started("chat-a", id, &[]), cx);
+            s.on_event(
+                &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
+                    open_web_ui_links: None,
+                    artifacts: vec![],
+                    chat_id: "chat-a".into(),
+                    message_id: id.into(),
+                    blocks,
+                    tasks: None,
+                    change: None,
+                }),
+                cx,
+            );
+        });
+        completes(&store, id, &text, vcx);
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some(copied)
+        );
+    }
 }

@@ -135,6 +135,27 @@ async fn upload_streams_the_body_with_auth_name_and_progress() {
     assert_eq!(progress.last(), Some(&(200_000, 200_000)));
 }
 
+/// Only a chat message's file is named one: the daemon refuses it where the
+/// account may add none, but never a channel's, a note's or a knowledge
+/// base's.
+#[tokio::test]
+async fn upload_names_a_chat_messages_file() {
+    let (port, seen) = serve("200 OK", "application/json", br#"{"id":"f1"}"#).await;
+    let client = HttpClient::new(port, "secret-token");
+    let body = Bytes::from_static(b"Herons");
+    let upload_to = |channel| client.upload_to("a.txt", None, body.clone(), None, 1, channel, None);
+    upload_to(None).await.unwrap();
+    upload_to(Some("marsh")).await.unwrap();
+    client
+        .upload("a.txt", None, body.clone(), None, 1, None)
+        .await
+        .unwrap();
+    let named: Vec<Option<String>> = (seen.lock().unwrap().iter())
+        .map(|req| req.header("x-conduit-message"))
+        .collect();
+    assert_eq!(named, [Some("1".into()), None, None]);
+}
+
 #[tokio::test]
 async fn a_chats_recording_names_the_account_it_is_of() {
     let (port, seen) = serve("200 OK", "application/json", br#"{"text":"Tides"}"#).await;
@@ -197,4 +218,37 @@ async fn a_status_without_a_problem_body_keeps_the_status() {
     let e = HttpClient::new(port, "t").file("s", "x").await.unwrap_err();
     assert_eq!(e.code.as_str(), "transport.http");
     assert_eq!(e.args.get("status").map(String::as_str), Some("404"));
+}
+
+#[tokio::test]
+async fn a_draft_file_is_kept_and_read_for_its_chat() {
+    let (port, seen) = serve(
+        "200 OK",
+        "application/json",
+        br#"{"name":"k1-tide pool.txt"}"#,
+    )
+    .await;
+    let client = HttpClient::new(port, "t");
+    let kept = client
+        .keep_draft_file(None, Some("gar den"), "tide pool.txt", Bytes::from("High"))
+        .await
+        .unwrap();
+    assert_eq!(kept, "k1-tide pool.txt");
+    let req = seen.lock().unwrap()[0].clone();
+    assert!(req.head.starts_with("POST /draft-files HTTP/1.1"));
+    let header = |name| req.header(name);
+    assert_eq!(header("x-conduit-folder").as_deref(), Some("gar%20den"));
+    assert_eq!(header("x-conduit-chat"), None);
+    assert_eq!(req.body, b"High");
+
+    let (port, seen) = serve("200 OK", "application/octet-stream", b"High").await;
+    let file = HttpClient::new(port, "t")
+        .draft_file(Some("chat-1"), None, &kept)
+        .await
+        .unwrap();
+    assert_eq!(file.bytes, "High");
+    let req = seen.lock().unwrap()[0].clone();
+    let line = "GET /draft-files/k1-tide%20pool.txt HTTP/1.1";
+    assert!(req.head.starts_with(line), "{}", req.head);
+    assert_eq!(req.header("x-conduit-chat").as_deref(), Some("chat-1"));
 }

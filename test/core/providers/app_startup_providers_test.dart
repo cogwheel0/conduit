@@ -39,6 +39,14 @@ import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesConfigProvider;
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
@@ -272,6 +280,49 @@ void main() {
     );
     check(taken).equals(2);
     container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the start clears what is unsent for Hermes connections that are '
+      'gone', (tester) async {
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(<String, Object?>{
+        PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+          connections: const [],
+        ).encode(),
+      }),
+    );
+    addTearDown(PreferencesStore.debugReset);
+    const gone = 'new:hermes:0f0f:';
+    final (device, container) = (await tester.runAsync(() async {
+      final device = AppDatabase(NativeDatabase.memory());
+      await device.composerDraftsDao.saveDraft(
+        scope: gone,
+        chatId: '',
+        content: 'Half a thought',
+        updatedAt: 1,
+      );
+      final container = await _createAuthenticatedWarmupContainer(
+        authNavigationOverride: authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.needsLogin,
+        ),
+        extraOverrides: [directLocalDatabaseProvider.overrideWithValue(device)],
+      );
+      return (device, container);
+    }))!;
+
+    await tester.runAsync(() async {
+      container.read(appStartupFlowProvider.notifier).activateForTesting();
+      await pumpEventQueue();
+      // It looks there first, and then takes its turn.
+      await device.composerDraftsDao.hermesIdentities();
+      await pumpEventQueue();
+      // In turn with the changes of connections, so this one is after it.
+      await container.read(hermesConfigProvider.notifier).setEnabled(false);
+      check(await device.composerDraftsDao.readDraft(gone, '')).isNull();
+      container.dispose();
+      await device.close();
+    });
     await tester.pump(const Duration(seconds: 1));
   });
 

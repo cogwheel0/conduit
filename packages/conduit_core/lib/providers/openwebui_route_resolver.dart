@@ -79,12 +79,15 @@ final openWebUiRouteProbeProvider = Provider<OpenWebUiRouteProbe>(
         route,
         // Routes carry their captured proxy cookies; an incomplete logout
         // keeps them off every request, probes included.
-        suppressCustomCookieHeader: logoutFenceSuppressesCookies(ref.read),
+        suppressCustomCookieHeader: logoutFenceSuppressesCookies(
+          ref.read,
+          route.id,
+        ),
       ),
 );
 
-/// Whether an incomplete logout keeps a proxy cookie off a request right
-/// now, as [read] finds the fence, for a client built outside the app's
+/// Whether an incomplete logout keeps [account]'s proxy cookie off a request
+/// right now, as [read] finds the fence, for a client built outside the app's
 /// own that can carry a cookie a route keeps.
 ///
 /// Asked on every request: the fence can rise after the client is built. A
@@ -92,10 +95,10 @@ final openWebUiRouteProbeProvider = Provider<OpenWebUiRouteProbe>(
 /// off rather than reattach it.
 bool Function() logoutFenceSuppressesCookies(
   T Function<T>(ProviderListenable<T> provider) read,
+  String account,
 ) => () {
   try {
-    return read(incompleteLogoutFenceProvider) ||
-        read(incompleteLogoutFenceProvider.notifier).desiredSuppressed;
+    return read(incompleteLogoutFenceProvider.notifier).left.hold(account);
   } catch (_) {
     return true;
   }

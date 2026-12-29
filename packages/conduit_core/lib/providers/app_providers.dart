@@ -91,8 +91,11 @@ import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 
+import 'package:conduit_core/utils/profile_avatar.dart'
+    show normalizeProfileImageUrl;
 import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
@@ -182,6 +185,8 @@ import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads;
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart'
+    show webEmbedServerRuleWaitProvider;
 
 export 'package:conduit_core/providers/storage_providers.dart';
 

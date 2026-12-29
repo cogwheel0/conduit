@@ -145,6 +145,27 @@ void main() {
     expect(launches, isEmpty);
   });
 
+  testWidgets('a call that fails after something newer came leaves the page', (
+    tester,
+  ) async {
+    for (final newer in [false, true]) {
+      final container = await _pumpApp(
+        tester,
+        launcher: (ref) => _FailingCall(ref, newer: newer),
+      );
+      container.read(androidAssistantProvider);
+      NavigationService.router.go(Routes.profile);
+      await tester.pumpAndSettle();
+      await _invokeAssistant(tester, const MethodCall('startVoiceCall'));
+      expect(
+        NavigationService.currentRoute,
+        newer ? Routes.profile : Routes.chat,
+      );
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('a chat opened while the assistant waits for the app stays', (
     tester,
   ) async {
@@ -352,7 +373,7 @@ Future<ProviderContainer> _pumpApp(
       androidAssistantProvider.overrideWith(
         (ref) => AndroidAssistantHandler(
           ref,
-          resetChat: (_) => resets?.add(resets.length),
+          resetChat: (_, {required brings}) => resets?.add(resets.length),
         ),
       ),
       if (launcher != null) voiceCallLauncherProvider.overrideWith(launcher),
@@ -402,8 +423,27 @@ final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
   Future<void> launch({
     required bool startNewConversation,
     Object? agreed,
+    Object? asked,
   }) async {
     launches.add(startNewConversation);
+  }
+}
+
+/// A call that fails, once something [newer] was asked for.
+final class _FailingCall extends VoiceCallLauncher {
+  _FailingCall(this._ref, {required this.newer}) : super(_ref);
+
+  final Ref _ref;
+  final bool newer;
+
+  @override
+  Future<void> launch({
+    required bool startNewConversation,
+    Object? agreed,
+    Object? asked,
+  }) async {
+    if (newer) _ref.read(frontRequestsProvider).ask();
+    throw StateError('No microphone.');
   }
 }
 

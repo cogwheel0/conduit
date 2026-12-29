@@ -1,4 +1,5 @@
 import 'package:markdown/markdown.dart' as md;
+import 'package:meta/meta.dart';
 
 import 'linear_inline_syntaxes.dart'
     show LongAlphanumericRunSyntax, conduitGitHubWebExtensionSet;
@@ -17,11 +18,17 @@ String withoutDefinitions(
   String text, {
   required RegExp atMargin,
   required bool growing,
+  @visibleForTesting List<md.InlineSyntax> also = const [],
 }) {
   if (growing) {
     final last = _unfinished.firstMatch(text);
     if (last != null) {
-      final before = _without(text.substring(0, last.start), atMargin, growing);
+      final before = _without(
+        text.substring(0, last.start),
+        atMargin,
+        growing,
+        also,
+      );
       if (_marker.hasMatch(last[0]!) ||
           _contained.matchAsPrefix(last[0]!) != null ||
           !continuesParagraph(before, before.length)) {
@@ -29,29 +36,30 @@ String withoutDefinitions(
       }
     }
   }
-  return _without(text, atMargin, growing);
+  return _without(text, atMargin, growing, also);
 }
 
-String _without(String text, RegExp atMargin, bool growing) {
+String _without(
+  String text,
+  RegExp atMargin,
+  bool growing,
+  List<md.InlineSyntax> also,
+) {
   if (!text.contains(']:')) return text;
   final kept = StringBuffer();
   var from = 0;
-  // A footnote of one word has the shape of one, and may go on below.
-  final addresses = atMargin
-      .allMatches(text)
-      .where((line) => !line[1]!.startsWith('^'));
-  for (final line in definitionsToHide(text, addresses)) {
+  for (final line in definitionsToHide(text, atMargin.allMatches(text))) {
     kept.write(text.substring(from, line.start));
     from = line.end;
   }
   kept.write(text.substring(from));
-  return _asRead(kept.toString(), growing);
+  return _asRead(kept.toString(), growing, also);
 }
 
 /// [text] without what the parser reads as a definition or an unused footnote.
 /// Every place that could be the end of a name has its number, which goes
 /// through the parser with it, so no rule about blocks is written again here.
-String _asRead(String text, bool growing) {
+String _asRead(String text, bool growing, List<md.InlineSyntax> also) {
   final lines = text.split('\n');
   final marked = StringBuffer();
   final lineOf = <int>[];
@@ -86,7 +94,8 @@ String _asRead(String text, bool growing) {
   final notes = _Footnotes();
   final document = md.Document(
     withDefaultBlockSyntaxes: false,
-    inlineSyntaxes: [LongAlphanumericRunSyntax()],
+    // A long run of letters is taken at once, not tried again at each of them.
+    inlineSyntaxes: [LongAlphanumericRunSyntax(), ...also],
     extensionSet: md.ExtensionSet([
       for (final syntax in conduitGitHubWebExtensionSet.blockSyntaxes)
         syntax is md.FootnoteDefSyntax ? notes : syntax,

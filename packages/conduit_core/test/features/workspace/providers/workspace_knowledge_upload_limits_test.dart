@@ -29,6 +29,7 @@ class _KnowledgeServer implements HttpClientAdapter {
     this.batchProcessed,
     this.processing = const {},
     this.statusFailure,
+    this.saysWhy = true,
   });
 
   final int validateStatus;
@@ -47,6 +48,9 @@ class _KnowledgeServer implements HttpClientAdapter {
 
   /// When set, `/process/status` answers with this HTTP status.
   final int? statusFailure;
+
+  /// Whether a failed file's stream names its error.
+  final bool saysWhy;
   final requests = <String>[];
   final validations = <Map<String, dynamic>>[];
 
@@ -147,7 +151,7 @@ class _KnowledgeServer implements HttpClientAdapter {
           Stream.value(
             Uint8List.fromList(
               utf8.encode(
-                'data: ${jsonEncode({'status': 'failed', 'error': 'Unsupported file: $id'})}\n\n',
+                'data: ${jsonEncode({'status': 'failed', if (saysWhy) 'error': 'Unsupported file: $id'})}\n\n',
               ),
             ),
           ),
@@ -401,8 +405,11 @@ void main() {
             .uploadMany([_file('a.txt', 3), _file('b.txt', 7)]),
       ).throws<KnowledgeUploadRefused>(
         (refused) => refused
-            .has((e) => e.reason, 'reason')
-            .equals('b.txt: Unsupported file: upload-2'),
+          ..has((e) => e.reason, 'reason')
+              .equals('b.txt: Unsupported file: upload-2')
+          // Without the file's name, which is the app's to say.
+          ..has((e) => e.said?.words, 'said')
+              .equals('Unsupported file: upload-2'),
       );
       check(server.deletions.toList()).deepEquals([
         'DELETE /api/v1/files/upload-2',
@@ -470,29 +477,36 @@ void main() {
       check(server.deletions).contains('DELETE /api/v1/files/upload-2');
     });
 
-    test('a single upload the server could not process says why', () async {
-      final server = _KnowledgeServer(
-        processing: {
-          'upload-1': ['pending', 'failed'],
-        },
-      );
-      final container = await _container(server);
-      addTearDown(container.dispose);
+    for (final (saysWhy, reason, said) in [
+      (true, 'Unsupported file: upload-1', 'Unsupported file: upload-1'),
+      (false, 'The file could not be processed.', null),
+    ]) {
+      test('a single upload the server could not process says why, only if the '
+          'server did: $saysWhy', () async {
+        final server = _KnowledgeServer(
+          processing: {
+            'upload-1': ['failed'],
+          },
+          saysWhy: saysWhy,
+        );
+        final container = await _container(server);
+        addTearDown(container.dispose);
 
-      await check(
-        container
-            .read(workspaceKnowledgeFilesProvider('kb-1').notifier)
-            .uploadBytes('a.txt', const [1, 2, 3]),
-      ).throws<KnowledgeUploadRefused>(
-        (refused) => refused
-            .has((e) => e.reason, 'reason')
-            .equals('Unsupported file: upload-1'),
-      );
-      check(server.deletions.toList()).deepEquals([
-        'DELETE /api/v1/files/upload-1',
-      ]);
-      check(server.requests.where((r) => r.contains('/add'))).isEmpty();
-    });
+        await check(
+          container
+              .read(workspaceKnowledgeFilesProvider('kb-1').notifier)
+              .uploadBytes('a.txt', const [1, 2, 3]),
+        ).throws<KnowledgeUploadRefused>(
+          (refused) => refused
+            ..has((e) => e.reason, 'reason').equals(reason)
+            ..has((e) => e.said?.words, 'said').equals(said),
+        );
+        check(server.deletions.toList()).deepEquals([
+          'DELETE /api/v1/files/upload-1',
+        ]);
+        check(server.requests.where((r) => r.contains('/add'))).isEmpty();
+      });
+    }
 
     test('a file of unknown size is checked by count only', () async {
       final server = _KnowledgeServer();

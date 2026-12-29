@@ -91,6 +91,46 @@ public struct PushPayload: Equatable {
     return timestamp
   }
 
+  /// Whether nothing in this push's chat waits for the user any more: a Hermes
+  /// session's reply finished or failed. An Open WebUI chat can have one answer
+  /// done while another still waits.
+  public var endsWaiting: Bool {
+    source == "hermes" && (kind == .reply || kind == .replyFailed)
+  }
+
+  /// Those of `shown` that say this push's chat waits, pushed or the app's own,
+  /// when it no longer does. A question asked after the reply ended stays: this
+  /// push came late. The app's own has no time of the server's to tell by.
+  public func endedWaiting(
+    among shown: [(id: String, thread: String, userInfo: [AnyHashable: Any])], scope: String
+  ) -> [String] {
+    guard endsWaiting, let group else { return [] }
+    return shown.filter { notification in
+      guard notification.thread == "\(scope)|\(group)", let wait = Self.wait(notification.userInfo)
+      else { return false }
+      guard let asked = wait.asked, asked > 0, let timestamp, timestamp > 0 else { return true }
+      return asked < timestamp
+    }.map(\.id)
+  }
+
+  /// A chat's wait, and when its question was asked, by its server's clock.
+  private struct Wait {
+    var asked: Int?
+  }
+
+  /// The wait a notification with `userInfo` tells of; nil when of none.
+  private static func wait(_ userInfo: [AnyHashable: Any]) -> Wait? {
+    if let tap = userInfo[PushUserInfoKey.tap] as? [String: Any], let json = tap["payload"] as? String {
+      guard let payload = try? parse(Data(json.utf8)), payload.kind == .waiting else { return nil }
+      return Wait(asked: payload.timestamp)
+    }
+    // As flutter_local_notifications keeps what the app gave it.
+    guard let json = userInfo["payload"] as? String,
+      let own = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+    else { return nil }
+    return own["kind"] as? String == "chat_waiting" ? Wait() : nil
+  }
+
   /// The app-wide dedup key shared with socket-driven notifications.
   public func appDedupKey(scope: String) -> String {
     "\(scope)|\(dedupKey)"

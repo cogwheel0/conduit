@@ -684,9 +684,8 @@ impl SettingsView {
             // The account in charge of the chats: an Open WebUI account, or
             // a LibreChat one while the Open WebUI account stays parked.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                let active = accounts.read(cx).scope_key();
-                if active != this.account {
-                    this.account = active;
+                if accounts.read(cx).is_another(&this.account) {
+                    this.account = accounts.read(cx).scope_key();
                     this.forget_account(cx);
                 }
                 cx.notify()
@@ -2600,9 +2599,12 @@ impl SettingsView {
         let shell = cx
             .try_global::<Desktop>()
             .map(|d| d.shell.read(cx))
-            .map(|s| (s.hotkey, s.notifications, s.login, s.login_error.clone()))
+            .map(|s| {
+                let switched = (s.login_shown_on(), s.login_waits());
+                (s.hotkey, s.login, s.login_error.clone(), switched)
+            })
             .unwrap_or_default();
-        let (hotkey, _, login, login_error) = shell;
+        let (hotkey, login, login_error, (login_on, login_waits)) = shell;
         let settings = self.settings.clone();
         let toggle = |id: &'static str,
                       label: String,
@@ -2622,13 +2624,12 @@ impl SettingsView {
             |d, on| d.close_to_menu_bar = on,
         )
         .description(l10n.desktop_close_to_menu_bar_description());
-        let login_on = login.is_on();
         // macOS can't register this copy (it isn't in Applications), or the
         // last change failed: the switch can't work, so it says why
         // instead of flipping back.
         let login_unavailable = login == LoginState::NotFound || login_error.is_some();
         let login_switch = Switch::new("launch-at-login", l10n.desktop_launch_at_login(), login_on)
-            .disabled(login_unavailable)
+            .disabled(login_unavailable || login_waits)
             .on_click(Rc::new(move |_, _, cx| {
                 crate::desktop::set_launch_at_login(!login_on, cx)
             }));
@@ -4071,7 +4072,7 @@ mod language_tests {
     }
 
     /// In front, Settings takes View › Zoom In and the rest (Appearance shows
-    /// the text size change) and Chat › Stop Speaking (Audio's preview), each
+    /// the text size change) and Chat › Stop Speaking (Voice's preview), each
     /// only while it would act, as AppKit asks (the app's own handlers too).
     #[gpui_kit::test]
     fn settings_takes_the_zoom_items_and_stop_speaking_only_while_they_act(
@@ -4115,7 +4116,7 @@ mod language_tests {
         );
 
         // A reading started and ended elsewhere (the main window), with
-        // Audio's pane closed: followed at once.
+        // Voice's pane closed: followed at once.
         assert!(
             !appkit_enables(vcx, &StopSpeaking),
             "Stop Speaking is on with nothing read"

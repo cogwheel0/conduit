@@ -200,6 +200,7 @@ mod tests {
     fn proxy(port: i64, username: &str) -> TailscaleWebViewProxyDto {
         TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: true,
             host: "127.0.0.1".into(),
             port,

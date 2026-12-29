@@ -1655,8 +1655,18 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
 
   void replaceProjectedContent(String content) {
     updateProjectionIfOwned(
-      (message) => message.copyWith(content: content),
-      () => notifier.replaceMessageContentById(assistantMessageId, content),
+      (message) => withCorrectedText(message, content),
+      () {
+        notifier.replaceMessageContentById(assistantMessageId, content);
+        final thoughts = hermesThoughtsOf(projection.message.metadata);
+        if (thoughts.isEmpty) return;
+        notifier.updateMessageById(
+          assistantMessageId,
+          (message) => message.copyWith(
+            metadata: withHermesThoughts(message.metadata, thoughts),
+          ),
+        );
+      },
     );
     sayLeftOut();
   }
@@ -1731,6 +1741,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // A prompt kept off a model switch counts as sent once Hermes took it,
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
+    (ref.read(sentMessagesProvider) as SentMessages).safe(
+      sendHandle?.userMessageId ??
+          ownerMessages
+              .takeWhile((message) => message.id != assistantMessageId)
+              .where((message) => message.role == 'user')
+              .lastOrNull
+              ?.id,
+    );
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
         ? message.copyWith(
@@ -2541,6 +2559,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       assistantMessageId,
       told,
     ),
+    onTurnAccepted: markPromptAccepted,
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,
@@ -2693,16 +2712,17 @@ Future<void> _followQueuedHermesAnswer(
           if (message.role == 'assistant') message,
       ];
       final reply = steps.last;
+      final (:content, :thoughts) = joinHermesSteps(steps);
       update(
         (message) => message.copyWith(
-          content: [
-            for (final step in steps)
-              if (step.content.trim().isNotEmpty) step.content,
-          ].join('\n\n'),
+          content: content,
           files: reply.files,
           attachmentIds: reply.attachmentIds,
           // The answer's response id, so the next turn continues from it.
-          metadata: {...?message.metadata, ...?reply.metadata},
+          metadata: withHermesThoughts({
+            ...?message.metadata,
+            ...?reply.metadata,
+          }, thoughts),
           statusHistory: [
             ...settled(
               message.statusHistory,

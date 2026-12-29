@@ -363,6 +363,7 @@ impl TasksStore {
                 phase: "requesting".into(),
                 run: None,
                 failure: None,
+                said: None,
             },
         );
         cx.notify();
@@ -386,6 +387,7 @@ impl TasksStore {
                                 phase: "idle".into(),
                                 run: None,
                                 failure: Some("failed".into()),
+                                said: None,
                             },
                         );
                     }
@@ -585,6 +587,7 @@ mod tests {
             phase: phase.into(),
             run: None,
             failure: None,
+            said: None,
         }
     }
 

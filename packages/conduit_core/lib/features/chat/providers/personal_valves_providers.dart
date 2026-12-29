@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -365,7 +366,7 @@ class PersonalValvesEditor extends Notifier<PersonalValvesEditorState> {
       if (status == 400 || status == 422) {
         return PersonalValvesFailure(
           PersonalValvesFailureReason.invalid,
-          detail: _serverDetail(error.response?.data),
+          said: serverSaid(error),
         );
       }
       if (_isUnavailable(error)) {
@@ -398,14 +399,6 @@ bool _isUnavailable(Object error) {
   // Open WebUI reports a missing or inaccessible resource as 401, 403, or 404
   // depending on the route.
   return status == 401 || status == 403 || status == 404;
-}
-
-String? _serverDetail(Object? data) {
-  if (data is Map) {
-    final detail = data['detail'];
-    if (detail is String && detail.trim().isNotEmpty) return detail.trim();
-  }
-  return null;
 }
 
 /// The id of the function behind a pipe model, by the server's own routing
