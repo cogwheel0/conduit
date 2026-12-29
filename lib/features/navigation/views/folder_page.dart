@@ -52,6 +52,7 @@ import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
@@ -1008,11 +1009,13 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
     if (Platform.isIOS) {
       unawaited(() async {
-        final files = await ref.read(userFilesProvider.future);
-        if (!mounted || files.isEmpty) {
-          return;
-        }
         try {
+          final container = ProviderScope.containerOf(context, listen: false);
+          forgetFailure(container, userFilesProvider);
+          final files = await readFirstAnswer(container, userFilesProvider);
+          if (!mounted || files.isEmpty) {
+            return;
+          }
           final selectedId = await NativeSheetBridge.instance
               .presentOptionsSelector(
                 title: AppLocalizations.of(context)!.files,

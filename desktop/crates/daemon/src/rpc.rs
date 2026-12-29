@@ -660,13 +660,10 @@ impl Connection {
             "Sec-WebSocket-Protocol",
             HeaderValue::from_str(&protocols).map_err(|e| e.to_string())?,
         );
-        let (ws, response) = timeout(
-            self.config.connect_timeout,
-            tokio_tungstenite::connect_async(request),
-        )
-        .await
-        .map_err(|_| "connect timed out".to_string())?
-        .map_err(|e| e.to_string())?;
+        let (ws, response) = timeout(self.config.connect_timeout, crate::link::connect(request))
+            .await
+            .map_err(|_| "connect timed out".to_string())?
+            .map_err(|e| e.to_string())?;
         let selected = response
             .headers()
             .get("Sec-WebSocket-Protocol")

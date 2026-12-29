@@ -187,7 +187,7 @@ List<String>? reattachLibreChatFiles(dynamic ref, ChatMessage message) {
 }
 
 String _libreChatDraftTitle(String text) {
-  final line = text.trim().split('\n').first.trim();
+  final line = shownQuestionText(text).trim().split('\n').first.trim();
   if (line.isEmpty) return kNewChatTitle;
   return line.length <= 60 ? line : '${line.substring(0, 57)}...';
 }
@@ -254,7 +254,7 @@ Future<void> _sendLibreChatMessage(
   final again = replacing == null
       ? null
       : (ref.read(sentMessagesProvider) as SentMessages).again(replacing.id) ??
-            _keepSent(ref, message, fromBox: false);
+            _keepSent(ref, message, fromBox: false, model: model);
   if (replacing != null) _dropUnsentLibreChatTurn(ref, replacing);
   final existing = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final parentId = active == null ? null : _libreChatParentFor(existing);

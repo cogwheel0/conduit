@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_session_tile.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
@@ -17,9 +18,12 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -100,6 +104,32 @@ class _FlagsService extends HermesApiService {
         'hidden': ?hidden,
       };
     }
+  }
+}
+
+/// A dashboard page on which the person signs in: [error] is over.
+final class _SignsIn extends HermesDashboardSignIn {
+  Object? error = HermesDashboardSignInExpired(401, signedOut: true);
+
+  @override
+  Future<HermesDashboardSignInOutcome> signIn(HermesConfig config) async {
+    error = null;
+    return HermesDashboardSignInOutcome.signedIn;
+  }
+}
+
+/// The chats of a gateway whose dashboard is signed in to at [dashboard].
+final class _BehindSignIn extends HermesSessionsController {
+  _BehindSignIn(this.dashboard);
+
+  final _SignsIn dashboard;
+
+  @override
+  Future<List<HermesSessionSummary>> build() async {
+    if (dashboard.error case final error?) throw error;
+    return hermesReadFrom(ref.watch(hermesApiServiceProvider)!, const [
+      HermesSessionSummary(id: 'chat-1', title: 'Tide tables'),
+    ]);
   }
 }
 
@@ -370,6 +400,54 @@ void main() {
       await tester.pumpWidget(drawer(true));
       await settle(tester);
       expect(failed, findsNothing);
+    });
+
+    testWidgets('say that the sign-in ended, and are read after the next', (
+      tester,
+    ) async {
+      final service = HermesDesktopApiService(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+        ),
+        rpc: HermesDesktopRpcClient(
+          channelFactory: (_, _, {httpClient}) =>
+              throw StateError('no socket in this test'),
+        ),
+      );
+      addTearDown(service.close);
+      final dashboard = _SignsIn();
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          hermesActiveConnectionNameProvider.overrideWithValue('Gate pier'),
+          hermesDashboardSignInProvider.overrideWithValue(dashboard),
+          hermesSessionsProvider.overrideWith(() => _BehindSignIn(dashboard)),
+          hermesBotsProvider.overrideWith((ref) async => const []),
+          hermesArchivedSessionsProvider.overrideWith((ref) async => const []),
+          hermesRoomCapabilitiesProvider.overrideWith((ref) async => null),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await settle(tester);
+      final ended = find.text(_l10n.answerErrorSignedOut('Gate pier'));
+      expect(ended, findsOneWidget);
+      expect(failed, findsNothing);
+      expect(retry, findsNothing);
+      await tester.tap(find.text(_l10n.hermesGatewaySignInAgain));
+      await settle(tester);
+      expect(ended, findsNothing);
+      expect(row, findsOneWidget);
+
+      // A proxy in front of Hermes, or a refusal of this one request.
+      dashboard.error = HermesDashboardSignInExpired(401);
+      container.invalidate(hermesSessionsProvider);
+      await settle(tester);
+      expect(failed, findsOneWidget);
+      expect(retry, findsOneWidget);
     });
 
     testWidgets('keep the rows of the connection in use', (tester) async {

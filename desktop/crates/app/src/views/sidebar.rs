@@ -191,7 +191,7 @@ mod folder_menu;
 mod hermes_commands;
 mod hermes_footer;
 mod schedules;
-use area_hint::area_hint_text;
+use area_hint::{area_hint_button, area_hint_text};
 pub use hermes_footer::hermes_caption;
 
 /// A chat-row command, from the context menu or a hover button.
@@ -1524,6 +1524,7 @@ impl SidebarView {
                 channels: lists.channels.as_deref(),
                 hermes: lists.hermes.as_ref(),
                 hermes_asked: lists.hermes_asked(),
+                hermes_signed_out: lists.hermes_signed_out,
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
@@ -2327,19 +2328,8 @@ impl SidebarView {
                     .text_size(px(t.metrics.small))
                     .text_color(r.sidebar_text_subtle)
                     .child(div().flex_1().min_w_0().truncate().child(text))
-                    // As the phone's archived row: Try Again.
                     .when(retry, |d| {
-                        let stores = self.stores.clone();
-                        d.child(
-                            conduit_components::views::kit::Button::new(
-                                ElementId::Name(format!("retry-{}", area.id()).into()),
-                                l.desktop_try_again(),
-                            )
-                            .ghost()
-                            .on_click(Rc::new(move |_, _, cx| {
-                                stores.try_area_again(area, hint, cx);
-                            })),
-                        )
+                        d.child(area_hint_button(area, hint, &self.stores, &l))
                     })
                     .into_any_element()
             }
@@ -5307,7 +5297,8 @@ impl SidebarView {
         self.reveal_row(|r| r.chat_id() == Some(chat_id));
         self.edit_name(
             NameTarget::Chat(chat_id.to_string()),
-            chat.title,
+            // As it is stored: a name drawn otherwise would be saved as such.
+            chat.stored_title.unwrap_or(chat.title),
             window,
             cx,
         );

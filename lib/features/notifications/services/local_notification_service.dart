@@ -633,7 +633,8 @@ String notificationBannerText(
   AppLocalizations l10n,
 ) {
   final line = [
-    notification.title.trim(),
+    if (notification.title.trim().isNotEmpty)
+      notificationDisplayTitle(notification, l10n),
     notificationDisplayBody(notification, l10n).trim(),
   ].where((part) => part.isNotEmpty).join(': ');
   return line.isEmpty ? notificationDisplayTitle(notification, l10n) : line;

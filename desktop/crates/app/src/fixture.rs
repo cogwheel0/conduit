@@ -98,6 +98,7 @@ pub fn synthetic(n: usize) -> ChatList {
                 answering: false,
                 awaiting_approval: false,
                 read_only: false,
+                stored_title: None,
                 id: format!("c{i:05}"),
                 title: format!("{} {}", TOPICS[i % TOPICS.len()], i / TOPICS.len() + 1),
                 updated_at_ms: at.timestamp_millis(),
@@ -660,6 +661,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
             takes_pasted_token: true,
             error_code: None,
             error_args: Default::default(),
+            behind_proxy: false,
         })
     });
     let speech = {

@@ -716,7 +716,8 @@ abstract class VoiceCapture implements VoiceModeInput {
       return const Stream<String>.empty();
     }
 
-    // Android may first wait for a headset. iOS mutes haptics once it records.
+    // Android may first wait for a headset, and for its recognizer. iOS mutes
+    // haptics once it records.
     if (host != PhoneVoiceHost.android) onCaptureStarted();
     _startIntensityDecayTimer();
 

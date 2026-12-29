@@ -4,6 +4,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart'
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'
     show LibreChatConversation;
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -56,15 +57,16 @@ final class FoundChat {
   /// chat only the server found) or the search was a filter.
   final String? snippet;
 
-  /// [snippet], unless the chat has no name and it only repeats the stored
-  /// placeholder.
+  /// [snippet] as it is drawn ([shownQuestionText]), unless the chat has no
+  /// name and it only repeats the stored placeholder.
   String? get snippetToShow {
-    final text = snippet?.replaceAll(RegExp('[\u2068\u2069]'), '');
-    return text != null &&
-            isPlaceholderChatTitle(text) &&
+    final snippet = this.snippet;
+    if (snippet == null) return null;
+    final text = snippet.replaceAll(RegExp('[\u2068\u2069]'), '');
+    return isPlaceholderChatTitle(text) &&
             isPlaceholderChatTitle(conversation.title)
         ? null
-        : snippet;
+        : shownQuestionText(snippet);
   }
 }
 

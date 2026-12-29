@@ -362,10 +362,10 @@ void main() {
           isStreaming: true,
         ),
       ).cast<AssistantStatusBlock>();
-      expect([for (final block in shown) block.lines.single.description], [
-        'Searching',
-        'No heron',
-      ]);
+      expect(
+        [for (final block in shown) block.lines.single.description],
+        ['Searching', 'No heron'],
+      );
       expect([for (final block in shown) block.pending], [true, false]);
     });
 
@@ -921,6 +921,69 @@ void main() {
         }
       }
     }
+
+    test('matches a whole parse where a fence is nested or mended', () {
+      for (final content in [
+        '- ```\n\nText.\n\n> 1. b\n\nEnd.\n',
+        '1. Run:\n   ```sh\nmake\n\nls\n   ```\n\nText.\n\nEnd.\n',
+        '> ```sh\n> a\n>\n> b\n> ```\n\nText.\n\nEnd.\n',
+        'x```\n```sh\n\na\n\nEnd.\n',
+        '> ```js x```\n\$\$\n```js x```\na\n\n\\]\n\nEnd.\n',
+        '- ```sh\n  a\n\n  b\n  ```\n\n\$\$\n```x``` y\n\nz\n\$\$\n\nEnd.\n',
+        '- ```\n  ```\n\nw\n\n```\na\n\nb\n```\n\none\ntwo\n\nEnd.\n',
+        // The end of what is closed is certain, signs or not.
+        'a\n    ~~~\n\nb\n\nEnd.\n',
+        'a\n~~\n\nb\n\nEnd.\n',
+      ]) {
+        expectSameAsWholeParse(content, content, sources: 0);
+      }
+    });
+
+    test(
+      'goes on closing its text behind a fence that is nested or mended',
+      () {
+        const rest = 'Text.\n\nMore.\n\nEnd.\n';
+        for (final content in [
+          '- ```\n  a\n  ```\n\n',
+          '- ```sh\n  a\n\n  b\n  ```\n\n',
+          '> ```\n> a\n> ```\n\n',
+          '```sh\na```\n\n',
+          '- ```sh\n  a\n\n',
+          // How this one ends the next fence says.
+          '- ```sh\n  a\nText.\n\n```sh\nb\n```\n\n',
+        ]) {
+          final live = StreamingContentBlocks();
+          final whole = '$content$rest';
+          for (var end = 1; end <= whole.length; end++) {
+            live.blocks(whole.substring(0, end), sourceNumbers: const []);
+          }
+          expect(
+            live.closedLength,
+            whole.length - 'End.\n'.length,
+            reason: whole,
+          );
+        }
+      },
+    );
+
+    test('starts over when the end of the answer gets shorter', () {
+      final live = StreamingContentBlocks();
+      for (final content in [
+        'See ` one &lt; two\nmore &amp; more\n',
+        'See ` one < two\nmore` & ',
+      ]) {
+        expect(
+          canonical(live.blocks(content, sourceNumbers: const [])),
+          canonical(
+            plainMarkdownContentBlocks(
+              content,
+              streaming: true,
+              sourceNumbers: const [],
+            ),
+          ),
+        );
+      }
+    });
 
     test('matches a whole parse at every length of the corpus', () {
       final corpus = (jsonDecode(

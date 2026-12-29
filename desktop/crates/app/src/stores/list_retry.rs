@@ -1,7 +1,8 @@
 //! A chat list that could not be read is asked for again by itself, of
 //! whichever account is in charge: soon at first, then once a minute, and only
 //! while the main window is on screen. The daemon has no trigger of its own; a
-//! window's `chats.list` is what has it pull.
+//! window's `chats.list` is what has it pull. Hermes's lists likewise, while the
+//! sidebar shows them: nothing else tells that the gateway is back.
 //!
 //! A list that was read ends it, and so does another account or a sign-out
 //! (the store starts over without a sync state).
@@ -11,10 +12,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_protocol::SyncState;
-use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Entity, Task, WeakEntity};
 
 use super::Stores;
-use super::chat_list::ChatListStore;
+use super::areas::AreasStore;
+use super::hermes_admin::HermesAdminStore;
+use super::hermes_rooms::HermesRoomsStore;
+use super::navigation::Area;
 
 /// What `sync.status` says of a list that could not be read.
 const LIST_FAILED: &str = "net.connectionFailed";
@@ -22,21 +26,71 @@ const LIST_FAILED: &str = "net.connectionFailed";
 const WAITS: [u64; 4] = [5, 10, 20, 40];
 const LONGEST: u64 = 60;
 
-/// Follows the chat list of `stores` for as long as they live.
+/// Whether the main window is on screen.
+type Visible = fn(&mut App) -> bool;
+
+/// Follows the lists of `stores` for as long as they live.
 pub fn wire(stores: &Stores, cx: &mut App) {
-    follow(&stores.chat_list, crate::desktop::main_visible, cx);
+    wire_in(stores, crate::desktop::main_visible, cx);
 }
 
-fn follow(list: &Entity<ChatListStore>, shown: fn(&mut App) -> bool, cx: &mut App) {
+pub(crate) fn wire_in(stores: &Stores, visible: Visible, cx: &mut App) {
+    follow(
+        &stores.chat_list,
+        |list| list.sync.as_ref().is_some_and(list_failed),
+        |list, cx| list.refresh(cx),
+        visible,
+        cx,
+    );
+    let admin = stores.hermes_admin.clone();
+    let shown = move |cx: &mut App| visible(cx) && admin.read(cx).lists_shown;
+    follow(
+        &stores.areas,
+        conversations_failed,
+        |areas, cx| areas.read_failed_hermes_again(false, cx),
+        shown.clone(),
+        cx,
+    );
+    follow(
+        &stores.hermes_rooms,
+        HermesRoomsStore::lists_failed,
+        |rooms, cx| rooms.read_failed_lists_again(false, cx),
+        shown.clone(),
+        cx,
+    );
+    follow(
+        &stores.hermes_admin,
+        HermesAdminStore::jobs_failed,
+        HermesAdminStore::read_failed_jobs_again,
+        shown,
+        cx,
+    );
+}
+
+/// Whether [`AreasStore::read_failed_hermes_again`] has something to read.
+fn conversations_failed(areas: &AreasStore) -> bool {
+    areas.failed.contains(&Area::Hermes)
+        || areas.hermes.as_ref().is_some_and(|h| h.archived_failed)
+        || matches!(areas.hermes_hidden, Some(Err(_)))
+}
+
+/// While what `store` lists has `failed`, it is `asked` for again, where it is
+/// `shown`.
+fn follow<T: 'static>(
+    store: &Entity<T>,
+    failed: fn(&T) -> bool,
+    ask: fn(&mut T, &mut Context<T>),
+    shown: impl Fn(&mut App) -> bool + Clone + 'static,
+    cx: &mut App,
+) {
     let retry: Rc<RefCell<Option<Task<()>>>> = Rc::default();
-    cx.observe(list, move |list, cx| {
-        let failed = list.read(cx).sync.as_ref().is_some_and(list_failed);
+    cx.observe(store, move |store, cx| {
         let mut retry = retry.borrow_mut();
-        if !failed {
+        if !failed(store.read(cx)) {
             *retry = None;
         } else if retry.is_none() {
-            let list = list.downgrade();
-            *retry = Some(cx.spawn(async move |cx| again(list, shown, cx).await));
+            let (store, shown) = (store.downgrade(), shown.clone());
+            *retry = Some(cx.spawn(async move |cx| again(store, ask, shown, cx).await));
         }
     })
     .detach();
@@ -47,15 +101,20 @@ fn list_failed(sync: &SyncState) -> bool {
     sync.online && sync.last_error.as_deref() == Some(LIST_FAILED)
 }
 
-async fn again(list: WeakEntity<ChatListStore>, shown: fn(&mut App) -> bool, cx: &mut AsyncApp) {
+async fn again<T: 'static>(
+    store: WeakEntity<T>,
+    ask: fn(&mut T, &mut Context<T>),
+    shown: impl Fn(&mut App) -> bool,
+    cx: &mut AsyncApp,
+) {
     for wait in WAITS.into_iter().chain(std::iter::repeat(LONGEST)) {
         cx.background_executor()
             .timer(Duration::from_secs(wait))
             .await;
-        if !cx.update(shown) {
+        if !cx.update(&shown) {
             continue;
         }
-        if list.update(cx, |list, cx| list.refresh(cx)).is_err() {
+        if store.update(cx, ask).is_err() {
             return;
         }
     }
@@ -69,6 +128,7 @@ mod tests {
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::*;
+    use crate::stores::chat_list::ChatListStore;
     use crate::stores::rpc::fake::FakeDaemon;
 
     static SHOWN: AtomicBool = AtomicBool::new(true);
@@ -88,7 +148,15 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.on::<methods::ChatsList>(|_| Ok(serde_json::json!({})));
         let list = cx.new(|_| ChatListStore::new(daemon.rpc()));
-        cx.update(|cx| follow(&list, |_| SHOWN.load(Ordering::SeqCst), cx));
+        cx.update(|cx| {
+            follow(
+                &list,
+                |list| list.sync.as_ref().is_some_and(list_failed),
+                |list, cx| list.refresh(cx),
+                |_| SHOWN.load(Ordering::SeqCst),
+                cx,
+            )
+        });
         let mut seen = 0;
         let mut asked = |seconds: u32, cx: &mut TestAppContext| {
             for _ in 0..seconds {

@@ -2251,6 +2251,7 @@ mod tests {
                     answering: false,
                     awaiting_approval: false,
                     read_only: false,
+                    stored_title: None,
                     id: "c1".into(),
                     title: "A chat".into(),
                     updated_at_ms: 1,
@@ -2315,7 +2316,7 @@ mod tests {
         }
         let (store, transcript, cx, _daemon) = open_with(messages, cx);
         store.update(cx, |s, cx| {
-            if let Some(d) = s.detail.as_mut() {
+            if let Some(d) = s.detail.get_mut() {
                 d.abilities.branch = true;
             }
             for _ in 0..4 {
@@ -2989,6 +2990,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -4603,6 +4605,7 @@ mod tests {
             error_code: None,
             id: "b1".into(),
             content: long.clone(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("n".into()),
             model_name: None,

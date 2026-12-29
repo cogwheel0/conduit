@@ -113,6 +113,7 @@ import '../../navigation/utils/chat_list_back.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/utils/user_display_name.dart'
     show deriveGreetingName;
 
@@ -2384,11 +2385,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (Platform.isIOS) {
       unawaited(() async {
-        final files = await ref.read(userFilesProvider.future);
-        if (!mounted || files.isEmpty) {
-          return;
-        }
         try {
+          final container = ProviderScope.containerOf(context, listen: false);
+          forgetFailure(container, userFilesProvider);
+          final files = await readFirstAnswer(container, userFilesProvider);
+          if (!mounted || files.isEmpty) {
+            return;
+          }
           // From the top view controller: over the native chat page too.
           final selectedId = await NativeSheetBridge.instance
               .presentOptionsSelector(
@@ -2421,7 +2424,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
         // This page's sheet would be drawn under the native chat page.
         if (_nativePage?.composerNotice(
-              AppLocalizations.of(context)!.errorMessage,
+              AppLocalizations.of(context)!.failedToLoadFiles,
             ) ??
             false) {
           return;
@@ -4212,12 +4215,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (serverRows != null) {
             return ContextCompactionLine.above(latestMessage, serverRows);
           }
+          final undecided = rowRef.watch(replyMayHaveArrivedProvider(messageId));
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
             readOnly:
-                rowRef.watch(activeConversationReadOnlyProvider) ||
-                rowRef.watch(activeHermesSessionReadOnlyProvider),
+                !undecided &&
+                (rowRef.watch(activeConversationReadOnlyProvider) ||
+                    rowRef.watch(activeHermesSessionReadOnlyProvider)),
             isStreaming: latestMessage.isStreaming,
             modelName: rowMetadata.displayModelName,
             onCopy: () {
@@ -4234,11 +4239,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 );
               }
             },
-            onDelete: _messagesDeletable(rowRef)
+            onDelete: undecided || _messagesDeletable(rowRef)
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
             allowsEdit:
+                !undecided &&
                 rowRef.watch(activeChatPermissionsProvider).edit &&
                 chatMessagesEditable(
                   terminalAgentChat: rowRef.watch(
@@ -4946,12 +4952,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   } else {
                     attachedOverlay = null;
                   }
-                  if (isReadOnlySharedConversation(
-                    activeConversation,
-                    composerRef.watch(
-                      currentUserProvider2.select((user) => user?.id),
-                    ),
-                  )) {
+                  final takesReplies = composerRef.watch(
+                    activeConversationTakesRepliesProvider,
+                  );
+                  if (!takesReplies &&
+                      isReadOnlySharedConversation(
+                        activeConversation,
+                        composerRef.watch(
+                          currentUserProvider2.select((user) => user?.id),
+                        ),
+                      )) {
                     return ComposerNoticeArea(
                       child: _buildReadOnlyNotice(context),
                     );
@@ -5013,7 +5023,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       processes: hermesWork.processes,
                     ),
                     onVoiceInput: null,
-                    onVoiceCall: _handleVoiceCall,
+                    // A call stores what is said in it, and nothing of
+                    // another person's chat is stored.
+                    onVoiceCall: takesReplies ? null : _handleVoiceCall,
                     onFileAttachment: _handleFileAttachment,
                     onServerFileAttachment: _handleServerFileAttachment,
                     onImageAttachment: _handleImageAttachment,
@@ -6405,7 +6417,7 @@ String? chatComposerPlaceholder(
 @visibleForTesting
 String? chatHeaderTitle(String? title) {
   if (title == null || isPlaceholderChatTitle(title)) return null;
-  return title.trim();
+  return shownChatNameOf(title).trim();
 }
 
 /// The title the native chat page shows, which says "Untitled" itself where it

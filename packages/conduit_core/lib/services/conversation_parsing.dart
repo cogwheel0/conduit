@@ -624,6 +624,15 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   if (rawAuthor is String && rawAuthor.trim().isNotEmpty) {
     metadata[kMessageAuthorIdMetadataKey] = rawAuthor.trim();
   }
+  if (role == 'user') {
+    final Object? asker = historyMsg?['user'] ?? msgData['user'];
+    if (asker case {'name': final String name} when name.trim().isNotEmpty) {
+      metadata[kMessageAuthorMetadataKey] = {
+        'id': asker['id'] is String ? asker['id'] : null,
+        'name': name.trim(),
+      };
+    }
+  }
 
   final rawParentId = historyMsg?['parentId'] ?? msgData['parentId'];
   if (rawParentId != null) {

@@ -27,7 +27,8 @@
     {
       "id": "msg-1",
       "role": "user",
-      "content": "How does the outbox order writes?",
+      "content": "How does <@M:tide|Tide> order writes?",
+      "shownText": "How does @Tide order writes?",
       "timestampMs": 1758412700000,
       "openWebUiLinks": false,
       "questionActions": [

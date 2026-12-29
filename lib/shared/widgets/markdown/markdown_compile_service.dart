@@ -932,7 +932,7 @@ CompiledMarkdownDocument _compilePreparedMarkdownDocument(
     inlineSyntaxes: [LongAlphanumericRunSyntax(), MentionInlineSyntax()],
     encodeHtml: false,
   );
-  final nodes = document.parse(preprocessed);
+  final nodes = latexPreprocessor.withCode(document.parse(preprocessed));
   final compiledNodes = <CompiledMarkdownNode>[];
   for (var index = 0; index < nodes.length; index += 1) {
     compiledNodes.add(

@@ -305,7 +305,7 @@ fn copy_takes_the_answer_it_was_pressed_on(cx: &mut TestAppContext) {
         vcx.run_until_parked();
         store.update(vcx, |s, cx| {
             if stored_too {
-                s.detail.as_mut().unwrap().messages[0].content = "Carrots.".into();
+                s.detail.get_mut().unwrap().messages[0].content = "Carrots.".into();
             } else {
                 let data = json!({"chatId": "c1", "messageId": "a1", "model": "k"});
                 s.on_event(&Event::decode("turn.started", data).unwrap(), cx);
@@ -336,7 +336,7 @@ fn an_earlier_version_is_copied_while_the_answer_changes(cx: &mut TestAppContext
         vcx.run_until_parked();
         store.update(vcx, |s, _| {
             let changed = format!("Carrots, {with_thinking}.");
-            s.detail.as_mut().unwrap().messages[0].content = changed;
+            s.detail.get_mut().unwrap().messages[0].content = changed;
         });
         drop(held);
         vcx.run_until_parked();

@@ -78,6 +78,23 @@ void main() {
     check(lift(quoted)).deepEquals([text(quoted)]);
     const listed = '- item\n  > [!NOTE]\n  > In the item';
     check(lift(listed)).deepEquals([text(listed)]);
+    for (final nested in [
+      '- ```\n  > [!NOTE]\n  > In code\n  ```\n  > [!TIP]\n  > In the item',
+      '> ```\n> a\n> ```\n> [!TIP]\n> In the quote',
+    ]) {
+      check(lift(nested)).deepEquals([text(nested)]);
+    }
+  });
+
+  test('an alert behind code in a list item is lifted', () {
+    for (final code in [
+      '- ```sh\n  a\n  ```',
+      '1. ~~~\n   a\n   ~~~',
+      '- a\n  - ```\n    a\n    ```',
+    ]) {
+      check(lift('$code\n\n> [!NOTE]\n> Body'))
+          .deepEquals([text(code), alert('note', 'Body')]);
+    }
   });
 
   test(

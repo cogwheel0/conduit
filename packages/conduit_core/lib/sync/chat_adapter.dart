@@ -2,6 +2,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
 import 'package:conduit_core/sync/empty_answers.dart';
+import 'package:conduit_core/sync/others_chats.dart' show OthersChat;
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
@@ -86,15 +87,25 @@ class ChatAdapter
   /// before it: what others wrote there comes first. One stopped, held or
   /// already with the server is only settled here.
   @override
-  Future<bool> readBeforePush(OutboxOp op) async =>
-      switch ((OutboxKind.fromName(op.kind), op.chatId)) {
-        (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
-        (OutboxKind.updateChat, final id?) => _readBeforeUpdate(op, id),
-        (OutboxKind.requestCompletion, final id?) => _refusedIfGone(
-          () => _readBeforeAsking(op, id),
-        ),
-        _ => false,
-      };
+  Future<bool> readBeforePush(OutboxOp op) async {
+    final others = op.chatId == null
+        ? OthersChat.no
+        : await _pull.dropIfOthers(op.chatId!);
+    if (others == OthersChat.dropped) return true;
+    return switch ((OutboxKind.fromName(op.kind), op.chatId)) {
+      (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
+      // An admin's delete, for one, the server would carry out.
+      _ when others == OthersChat.kept => throw const SyncTerminalException(
+        statusCode: 400,
+        message: 'another person\'s chat',
+      ),
+      (OutboxKind.updateChat, final id?) => _readBeforeUpdate(op, id),
+      (OutboxKind.requestCompletion, final id?) => _refusedIfGone(
+        () => _readBeforeAsking(op, id),
+      ),
+      _ => false,
+    };
+  }
 
   /// A question whose save waited for the answer it follows is saved now. The
   /// chat is read first: that says which messages above it the server has.

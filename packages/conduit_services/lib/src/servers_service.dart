@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:conduit_core/network/network_address.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
+import 'package:conduit_core/auth/proxy_renewal.dart' show proxySessionExpired;
 import 'package:conduit_core/auth/proxy_session.dart'
     show withCapturedProxyCookies;
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -32,10 +35,12 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'account_scope.dart';
 import 'asked_https_move.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 import 'tailscale_refusal_error.dart';
+import 'unchanged_as_saved.dart';
 import 'voice_service.dart';
 
 export 'asked_https_move.dart' show AddressReplies;
@@ -336,7 +341,7 @@ final class ServersService {
         return _unusable(core.ServerAddressProblem.serverMissing);
       }
       if (_maybeSavedOrigin(saved, form.url)) {
-        form = _unchangedAsSaved(form, filled, saved);
+        form = unchangedAsSaved(form, filled, saved);
       }
     }
     String? formatted;
@@ -468,52 +473,6 @@ final class ServersService {
         );
     }
   }
-
-  /// [form] with what it holds as the window was [filled] taken from [saved]
-  /// instead: the user did not change it, but another window may have since.
-  /// Before anything is asked of the server, as the address may be set to
-  /// Always now. Only for an address that stays on the saved origin: what was
-  /// set elsewhere was meant for that one.
-  static ServerAddressForm _unchangedAsSaved(
-    ServerAddressForm form,
-    ServerAddressForm filled,
-    OpenWebUiEndpoint saved,
-  ) {
-    Set<String> names(Iterable<String> all) => {
-      for (final name in all) name.trim().toLowerCase(),
-    };
-    final before = names(filled.headers.map((h) => h.name));
-    final now = names(form.headers.map((h) => h.name));
-    final stored = names(saved.customHeaders.keys);
-    return form.copyWith(
-      url: _kept(form.url, filled.url, saved.url),
-      label: _kept(form.label, filled.label, saved.label ?? ''),
-      allowSelfSignedCertificates: _kept(
-        form.allowSelfSignedCertificates,
-        filled.allowSelfSignedCertificates,
-        saved.allowSelfSignedCertificates,
-      ),
-      tailscaleRouting: _kept(
-        form.tailscaleRouting,
-        filled.tailscaleRouting,
-        saved.tailscaleRouting.storageValue,
-      ),
-      headers: [
-        // Without one removed elsewhere, and with those added there.
-        for (final header in form.headers)
-          if (header.value != null ||
-              !before.contains(header.name.trim().toLowerCase()) ||
-              stored.contains(header.name.trim().toLowerCase()))
-            header,
-        for (final name in saved.customHeaders.keys)
-          if (!before.contains(name.toLowerCase()) &&
-              !now.contains(name.toLowerCase()))
-            ServerAddressHeader(name: name),
-      ],
-    );
-  }
-
-  static T _kept<T>(T now, T before, T stored) => now == before ? stored : now;
 
   static bool _isSavedOrigin(OpenWebUiEndpoint saved, String? url) =>
       url != null &&
@@ -1203,20 +1162,24 @@ final class ServersService {
   /// to render; turning it into an RPC error would leave that page with
   /// nothing to say but "something went wrong".
   Future<ServerStatus> status() async {
-    final activeId = await _storage.getActiveServerId();
-    if (activeId == null) {
-      return const ServerStatus(
-        maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
-      );
-    }
+    const none = ServerStatus(
+      maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
+    );
+    if (await _storage.getActiveServerId() == null) return none;
 
     // Await the active server before reading the client. `apiServiceProvider`
     // is synchronous and derives from an async one, so immediately after a
     // connect it is still null -- not because there is no server, but because
     // the provider it depends on has not resolved yet. Reading it directly
     // here reported "unknown" for a server that was about to work.
-    await readSettled(_container, activeServerProvider.future);
+    final server = await readSettled(_container, activeServerProvider.future);
+    // What the checks below find belongs to the account whose client is
+    // read here, taken once its server has settled: it is named, and not the
+    // one that was in use before the wait.
+    final account = AccountScope.capture(_container);
     final api = _container.read(apiServiceProvider);
+    final activeId = api?.serverConfig.id ?? server?.id;
+    if (activeId == null) return none;
     if (api == null) {
       return ServerStatus(
         activeServerId: activeId,
@@ -1244,11 +1207,13 @@ final class ServersService {
     }
 
     if (config == null) {
+      final HealthCheckResult health;
       try {
-        final health = await api.checkHealthWithProxyDetection();
+        health = await api.checkHealthWithProxyDetection();
         if (health == HealthCheckResult.unreachable) {
           return _unreachable(activeId, null);
         }
+        _noteProxySession(health, account, api);
       } on Object catch (error) {
         return _unreachable(activeId, error);
       }
@@ -1257,6 +1222,7 @@ final class ServersService {
         reachability: ServerReachability.notOpenWebUi,
         errorCode: ConduitErrorCodes.connectionFailed,
         maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
+        behindProxy: health == HealthCheckResult.proxyAuthRequired,
       );
     }
 
@@ -1293,6 +1259,33 @@ final class ServersService {
           ),
         );
     return const OkResult(ok: true);
+  }
+
+  /// The proxy in front of the server sends the signed-in [account] to its
+  /// sign-in page: the core says so in place where the host has a place for
+  /// it, else as a connection issue. The account keeps its session.
+  ///
+  /// Another account's server answering meanwhile is no word on this one's,
+  /// nor is an answer to [asked] once another connection took its place.
+  void _noteProxySession(
+    HealthCheckResult health,
+    AccountScope account,
+    ApiService asked,
+  ) {
+    if (!account.isCurrent ||
+        !identical(asked, _container.read(apiServiceProvider))) {
+      return;
+    }
+    final server = _container.read(activeServerProvider).asData?.value;
+    final auth = _container.read(authStateManagerProvider).asData?.value;
+    if (auth == null ||
+        !auth.isAuthenticated ||
+        !proxySessionExpired(server, health)) {
+      return;
+    }
+    _container
+        .read(authStateManagerProvider.notifier)
+        .onAuthIssue(AuthFailureKind.proxySessionExpired);
   }
 
   static ServerStatus _unreachable(String activeId, Object? error) =>

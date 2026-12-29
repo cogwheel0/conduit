@@ -7,6 +7,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -70,5 +71,55 @@ void main() {
     check(
       chat!.messages.firstWhere((m) => m.role == 'user').content,
     ).equals(text);
+
+    // Markup from before is drawn as the name, and stays what it is.
+    const marked = 'And <@M:tide|Tide> now?';
+    final again = stored.first;
+    await turns.send(SendTurn(chatId: sent.chatId, text: marked));
+    await again;
+    final chats = ChatsService(runtime.container);
+    final shown = await chats.get(sent.chatId);
+    expect(
+      [
+        for (final m in shown!.messages)
+          if (m.role == 'user') (m.content, m.shownText),
+      ],
+      [(text, null), (marked, 'And @Tide now?')],
+    );
+    expect(
+      [
+        for (final node in (await chats.tree(sent.chatId)).nodes)
+          if (node.role == 'user') node.preview,
+      ],
+      unorderedEquals([text, 'And @Tide now?']),
+    );
+
+    // So is the chat it begins named.
+    final begun = stored.first;
+    final other = await turns.send(
+      SendTurn(
+        model: DirectModelId.encode(
+          saved.connections.single.id,
+          'scripted-model',
+        ),
+        text: marked,
+      ),
+    );
+    await begun;
+    expect((await chats.get(other.chatId))!.summary.title, 'And @Tide now?');
+
+    // A temporary chat has no title but its first message.
+    final kept = TemporaryChats()
+      ..append(
+        'local:tide',
+        ChatMessage(
+          id: 'q',
+          role: 'user',
+          content: marked,
+          timestamp: DateTime.utc(2026),
+        ),
+      );
+    final windows = ChatsService(runtime.container, temporary: kept);
+    expect((await windows.get('local:tide'))!.summary.title, 'And @Tide now?');
   });
 }

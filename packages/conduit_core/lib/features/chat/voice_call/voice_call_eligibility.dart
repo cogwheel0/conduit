@@ -12,6 +12,8 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show draftsModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatModelIsGone, folderModelToCome;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -192,14 +194,13 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     signal: cancellationSignal,
     requested: cancellationRequested,
   );
-  // As a message from the new chat on show waits for its folder's model.
+  // As a message from the new chat on show waits for what its draft says, then
+  // for its folder's model.
   if (ref.read(activeConversationProvider) == null) {
+    final draft = draftsModel(ref.read);
+    if (draft.isAsked) await cancellation.wait(draft.answered);
     if (folderModelToCome(ref.read) case final coming?) {
-      try {
-        await cancellation.wait(coming());
-      } on TimeoutException {
-        // The model shown, then.
-      }
+      await cancellation.wait(coming());
     }
   }
   final deadline = DateTime.now().add(readinessTimeout);

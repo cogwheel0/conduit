@@ -4,13 +4,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_http_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -88,6 +92,46 @@ final class _Bridge implements HermesDashboardBridge {
 
   @override
   Future<void> close() async {}
+}
+
+/// A dashboard that refuses every request, [until] it was loaded again so often.
+final class _Refusing implements HermesDashboardBridge {
+  _Refusing(this.status, this.body, {this.until});
+
+  final int status;
+  final String body;
+  final int? until;
+  int reloads = 0;
+
+  @override
+  Future<({int status, String body})> request(
+    String method,
+    Uri url, {
+    String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
+  }) async => until == reloads
+      ? (status: 200, body: '{"sessions":[]}')
+      : (status: status, body: this.body);
+
+  @override
+  Future<void> reload() async => reloads += 1;
+
+  @override
+  Future<void> close() async {}
+}
+
+/// What a gated Hermes says without a sign-in.
+final class _Gated implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(jsonEncode({'auth_required': true}), 200);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// A gateway on the native sign-in that refuses the first token, and renews
@@ -234,6 +278,82 @@ void main() {
     await check(
       service.dashboardRequest('GET', '/api/x'),
     ).throws<HermesResponseTooLargeException>();
+  });
+
+  // Hermes' own gate, which has tried to renew the session by then, a proxy in
+  // front of it, and a refusal of this one request.
+  final gate = jsonEncode({
+    'error': 'session_expired',
+    'detail': 'Unauthorized',
+    'reason': 'no_session',
+    'login_url': '/login?next=%2F',
+  });
+  for (final (what, status, body, reloads, signedOut) in [
+    ('the gate of Hermes', 401, gate, 1, true),
+    ('one that never saw a session', 401, gate.replaceAll('session_expired', 'unauthenticated'), 1, true),
+    ('a proxy', 401, '<html>Sign in</html>', 2, false),
+    ('a proxy that speaks JSON', 401, '{"error":"unauthorized"}', 2, false),
+    ('another refusal', 403, '{"detail":"Not this page"}', 2, false),
+  ]) {
+    test('$what refuses with $status: ${signedOut ? '' : 'not '}signed out, '
+        'after $reloads reloads', () async {
+      final bridge = _Refusing(status, body);
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          name: 'Gate pier',
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+        ),
+        dio: Dio()..httpClientAdapter = _Gated(),
+        dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+            bridge,
+      );
+      addTearDown(service.close);
+      final Object error;
+      try {
+        await service.listSessions();
+        fail('read');
+      } on HermesDashboardSignInExpired catch (refused) {
+        error = refused;
+      }
+      check(bridge.reloads).equals(reloads);
+      check(hermesSignedOut(error)).equals(signedOut);
+      final answer = hermesTurnError(
+        error,
+        AnswerSource('Hermes', name: 'Gate pier'),
+      );
+      final card = hermesApiErrorSurface(error);
+      if (signedOut) {
+        check(answer.failure?.code).equals(AnswerErrorCode.signedOut.name);
+        check(answer.failure?.name).equals('Gate pier');
+        check(card).isNotNull().has((it) => it.kind, 'kind')
+            .equals(HermesErrorKind.gatewaySignIn);
+      } else {
+        check(answer.failure?.code)
+            .not((it) => it.equals(AnswerErrorCode.signedOut.name));
+        check(card).isNull();
+      }
+    });
+  }
+
+  test('a page that signs in by itself as it is loaded again goes on', () async {
+    final bridge = _Refusing(401, gate, until: 1);
+    final service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+      ),
+      dio: Dio()..httpClientAdapter = _Gated(),
+      dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+          bridge,
+    );
+    addTearDown(service.close);
+    check(await service.listSessions()).isEmpty();
+    check(bridge.reloads).equals(1);
   });
 
   // A 401 renews the sign-in and sends the request again: each send asks.

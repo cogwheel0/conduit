@@ -5,6 +5,7 @@ import '../../../database/daos/sent_words.dart';
 import '../../../utils/debug_logger.dart';
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart';
+import 'stored_composer_item.dart';
 
 /// The messages between the press of Send and the moment they are safe: stored
 /// in their chat, or taken by their server. Meanwhile their words and files are
@@ -37,10 +38,12 @@ final class SentMessages {
   /// ([SentMessage.stored]). [plain] where the host's drafts are plain texts.
   /// Without [withItems] the message takes nothing that is attached there.
   /// [boxHasIt] says that the message box holds on to it until it is taken; with
-  /// [takes] the stored draft is emptied, in the same write.
+  /// [takes] the stored draft is emptied, in the same write. [model] is the one it
+  /// goes to, whatever the draft is for; undecided where that isn't known.
   SentMessage? keep(
     ComposerDraftContext from,
     String text, {
+    required StoredComposerModel model,
     bool plain = false,
     bool withItems = true,
     bool boxHasIt = false,
@@ -54,6 +57,7 @@ final class SentMessages {
       scope: from.scope,
       chatId: from.chatId,
       words: SentWords(text, plain: plain),
+      model: model,
       withItems: withItems,
       boxHasIt: boxHasIt,
       takes: takes,
@@ -90,6 +94,7 @@ final class SentMessage {
     required String scope,
     required String chatId,
     required SentWords words,
+    required StoredComposerModel model,
     required bool withItems,
     required this.boxHasIt,
     required bool takes,
@@ -104,6 +109,7 @@ final class SentMessage {
         _words,
         withItems: withItems,
         takes: takes,
+        model: model,
       ),
     );
   }

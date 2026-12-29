@@ -20,6 +20,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageAuthorMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -29,6 +31,9 @@ import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/models/shared_chat.dart'
+    show kChatWriteAccessMetadataKey;
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -175,6 +180,7 @@ Future<ProviderContainer> _pumpChatPage(
   bool models = true,
   bool signedIn = false,
   Future<Model?>? Function()? defaultModel,
+  User? user,
 }) async {
   tester.view.physicalSize = size;
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -200,6 +206,7 @@ Future<ProviderContainer> _pumpChatPage(
       appDatabaseProvider.overrideWith((ref) => null),
       connectivityServiceProvider.overrideWithValue(_Connectivity()),
       isAuthenticatedProvider2.overrideWithValue(signedIn),
+      if (user != null) currentUserProvider2.overrideWithValue(user),
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWith(
         models ? _SelectedModel.new : _NoModel.new,
@@ -858,4 +865,48 @@ void main() {
       });
     }
   }
+
+  testWidgets('a chat shared with Allow replies has the message box in place '
+      'of the notice, and says who asked what', (tester) async {
+    final container = await _pumpChatPage(
+      tester,
+      user: const User(
+        id: 'robin',
+        username: 'Robin',
+        email: 'robin@example.test',
+        role: 'user',
+      ),
+    );
+    final open = container.read(activeConversationProvider.notifier);
+    final shared = _conversation.copyWith(userId: 'avery');
+    open.set(shared);
+    (container.read(chatMessagesProvider.notifier) as _Messages).show([
+      _firstTurn.single.copyWith(
+        metadata: const {
+          kMessageAuthorMetadataKey: {'id': 'avery', 'name': 'Avery'},
+        },
+      ),
+      _firstTurn.single.copyWith(
+        id: 'turn-own',
+        content: 'And on the balcony?',
+        metadata: const {
+          kMessageAuthorMetadataKey: {'id': 'robin', 'name': 'Robin'},
+        },
+      ),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ModernChatInput), findsNothing);
+
+    open.set(
+      shared.copyWith(metadata: const {kChatWriteAccessMetadataKey: true}),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ModernChatInput), findsOneWidget);
+    expect(find.text('Avery'), findsOneWidget);
+    expect(find.text('Robin'), findsNothing);
+    await _tearDown(tester);
+  });
 }

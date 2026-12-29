@@ -38,15 +38,11 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
-  /// `queue.add`: [queueAdd], its context judged and its names written for the
-  /// model the message will go to ([_shownModel]), whichever wrote the running
-  /// answer. No more than that: the scope keeps the running answer's model until
-  /// the batch goes.
+  /// `queue.add`: [queueAdd], its context judged for the model the message
+  /// will go to ([_shownModel]), whichever wrote the running answer. Only
+  /// judged: the scope keeps the running answer's model until the batch goes.
   Future<QueueState> queueAddToShown(QueueAdd request) async {
-    if (request.openChat ||
-        (request.context.isEmpty && request.mentions.isEmpty)) {
-      return queueAdd(request);
-    }
+    if (request.openChat || request.context.isEmpty) return queueAdd(request);
     final account = AccountScope.capture(_container);
     Model? shown;
     try {
@@ -174,16 +170,11 @@ extension TurnsQueue on TurnsService {
   /// Queues [request]'s words with what [session]'s tray holds, which the
   /// core takes for the draft.
   QueueState _enqueue(_ChatSession session, QueueAdd request, {Model? model}) {
-    final scope = session.scope.container;
-    final queue = scope.read(chatDraftQueueProvider.notifier);
+    final queue = session.scope.container.read(chatDraftQueueProvider.notifier);
     final QueuedChatDraft? draft;
     try {
       draft = queue.enqueue(
-        composerWireText(
-          request.text,
-          request.mentions,
-          model: model ?? scope.read(selectedModelProvider),
-        ),
+        composerWireText(request.text, request.mentions, model: null),
         model: model,
       );
     } on ChatContextNotTakenException {
@@ -404,6 +395,7 @@ extension TurnsQueue on TurnsService {
           QueuedDraftDto(
             id: draft.id,
             text: draft.text,
+            shownText: shownTextOf(draft.text),
             files: <ChatFileDto>[
               for (final file in chatDraftFiles(queue, draft, held))
                 if (file != null)
@@ -664,7 +656,8 @@ extension TurnsQueue on TurnsService {
     final pending = session.pending;
     final sending = durableSend(
       scope,
-      text,
+      // By the window's model, set only once the batch was admitted.
+      queuedTextNow(scope, text, agreed: agreed),
       fileIds,
       agreed: agreed,
       // The window's model may have been set since the queue asked.
@@ -720,6 +713,54 @@ extension _QueuedAnswers on TurnsService {
     session.scope.container,
     queuedCompletionInfoByMessageProvider.future,
   ))[messageId];
+
+  /// Removes the queued answer that shows [info], and says whether it did.
+  Future<bool> _removeWaiting(
+    _ChatSession session,
+    QueuedCompletionInfo info,
+  ) async {
+    final messageId = info.assistantMessageId;
+    final removed = await _actOn(session)
+        .read(queuedCompletionActionsProvider)
+        .cancel(info);
+    // Nothing removed: the drain took the answer first, and it goes out as
+    // the queued turn still followed.
+    if (removed > 0) {
+      _queuedCompletions?.followed(session.chatId ?? info.chatId, messageId);
+      // Removed before its hand-off was seen: the send waiting for it ends.
+      final pending = session.pending;
+      if (pending != null &&
+          !pending.started.isCompleted &&
+          pending.assistantMessageId == messageId) {
+        _endQueuedBeforeStart(session, pending, messageId);
+      }
+    }
+    _announce(session.chatId ?? info.chatId);
+    return removed > 0;
+  }
+
+  /// [_removeWaiting] for the stopped answer [messageId], where it waits.
+  Future<void> _takeBackWaiting(
+    _ChatSession? session,
+    String? messageId,
+    AccountScope account,
+  ) async {
+    if (session == null || messageId == null || session.scope.isDisposed) {
+      return;
+    }
+    try {
+      final info = await _queuedInfoOrNull(session, messageId);
+      if (info == null || !account.isCurrent) return;
+      await _removeWaiting(session, info);
+    } on Object catch (error, stackTrace) {
+      DebugLogger.error(
+        'turn-stop-waiting-failed',
+        scope: 'daemon/turns',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
 
   Never _throwNotQueued() => throw const RpcError(
     code: ConduitErrorCodes.notFound,

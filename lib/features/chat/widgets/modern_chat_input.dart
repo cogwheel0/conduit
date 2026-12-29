@@ -1609,10 +1609,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Once the host has the files, it is the host that lets them go.
     var handedOver = false;
     try {
-      await _admitOwnedDraft(owner, files, (text, files, onPrepared) {
-        handedOver = true;
-        return send(text, files, onPrepared);
-      });
+      Future<void> admit() =>
+          _admitOwnedDraft(owner, files, (text, files, onPrepared) {
+            handedOver = true;
+            return send(text, files, onPrepared);
+          });
+      await (_draftBinding?.whileSending(admit) ?? admit());
     } catch (_) {
       if (mounted) {
         AdaptiveSnackBar.show(
@@ -5283,12 +5285,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// Whether a press on Stop now is a second one on Send. A key's is not, nor a
-  /// screen reader's: it activates what it has just named.
+  /// screen reader's, which activates what it has just named: neither comes with
+  /// a pointer, but for TalkBack's on Android 7. Whether one is on can't be asked:
+  /// Android says so once any service, a password manager too, reads the screen.
   bool _pressMeantForSend() {
     final byPointer = _pointerOnStop;
     _pointerOnStop = false;
     return byPointer &&
-        !MediaQuery.accessibleNavigationOf(context) &&
         _sentByHand.pressMeantForSend(_box, ref);
   }
 

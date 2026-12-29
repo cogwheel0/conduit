@@ -108,16 +108,22 @@ impl ComposerStore {
                 Ok(_) => Ok(None),
             };
             let now = match again.ok().flatten() {
-                Some(again) => {
+                Some(again) => loop {
+                    let ended = this.read_with(cx, |s, _| s.approval_sets_ended).ok();
                     let now = rpc.call::<methods::HermesApprovalModeGet>(&NoParams).await;
-                    Some((again, now.ok()))
-                }
+                    // An earlier change that ended meanwhile: the answer can be
+                    // of before it.
+                    if this.read_with(cx, |s, _| s.approval_sets_ended).ok() == ended {
+                        break Some((again, now.ok()));
+                    }
+                },
                 None => None,
             };
             // Counted until it is answered, or dropped unanswered.
             drop(out);
             let _ = this.update(cx, |s, cx| {
                 cx.notify();
+                s.approval_sets_ended += 1;
                 if s.scope != scope {
                     return;
                 }

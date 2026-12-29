@@ -223,7 +223,7 @@ const _accountB = User(
 );
 
 const _admin = User(
-  id: 'admin',
+  id: FakeOpenWebUiServer.userId,
   username: 'admin',
   email: 'admin@example.test',
   role: 'admin',
@@ -12239,7 +12239,7 @@ void main() {
           modelsProvider.overrideWith(() => _ListedModels(const [duplicate])),
           syncApiClientProvider.overrideWith((ref) => client),
           isAuthenticatedProvider2.overrideWith((ref) => true),
-          if (account != null) ..._signedInAs(account),
+          ..._signedInAs(account ?? FakeOpenWebUiServer.user),
           if (rotatableSignIn)
             openWebUiAuthSessionEpochProvider.overrideWith(
               (ref) => ref.watch(_signInEpochProvider),

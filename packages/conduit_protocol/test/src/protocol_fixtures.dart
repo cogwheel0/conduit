@@ -329,6 +329,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     askedOver: '3e9d2c1b-0a8f-4e7d-9c6b-5a4f3e2d1c0b',
   ),
   'accountSignOut': const AccountSignOut(force: true),
+  'keptOnlyHereQuery': const KeptOnlyHereQuery(
+    accountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+  ),
+  'keptOnlyHere': const KeptOnlyHereDto(chats: true, notes: false),
   'accountChangeResult': const AccountChangeResult(
     outcome: AccountChangeOutcome.blockedByActiveReply,
     accounts: AccountList(),
@@ -2824,6 +2828,19 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
+  'draftModel': const Draft(
+    text: 'Half a thought',
+    model: DraftModelDto(
+      id: 'hermes:agent:default',
+      name: 'Harbour',
+      state: 'offered',
+    ),
+  ),
+  'draftModelDto': const DraftModelDto(id: ''),
+  'draftSaveModel': const DraftSave(
+    text: 'Half a thought',
+    model: 'hermes:agent:default',
+  ),
   'composerInsertText': const ComposerInsertText(
     chatId: 'chat-7c1f0b2a',
     text: 'Summarise the packing list',
@@ -2858,6 +2875,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'chatMessageVersionDto': const ChatMessageVersionDto(
     id: 'msg-earlier',
     content: 'The first answer.',
+    shownText: 'What is @Tide for?',
     timestampMs: 1758412800000,
     model: 'llama3.2:1b',
     modelName: 'Llama 3.2 1B',
@@ -3191,7 +3209,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'chatSummaryMenu': const ChatSummary(
     id: 'chat-4e2a9b10',
-    title: 'Harbour tide tables',
+    title: '@Tide bell Harbour tide tables',
+    storedTitle: '<@M:tide-bell|Tide bell> Harbour tide tables',
     updatedAtMs: 1758412900000,
     menu: ChatMenuAbilities(
       share: true,
@@ -3244,7 +3263,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ChatMessageDto(
         id: 'msg-1',
         role: 'user',
-        content: 'How does the outbox order writes?',
+        content: 'How does <@M:tide|Tide> order writes?',
+        shownText: 'How does @Tide order writes?',
         questionActions: ['copy'],
         timeLineMs: 1700000000000,
         timestampMs: 1758412700000,
@@ -3329,6 +3349,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     reachability: ServerReachability.unreachable,
     errorCode: ConduitErrorCodes.connectionFailed,
     maxSupportedVersion: '0.11.3',
+  ),
+  'serverStatusBehindProxy': const ServerStatus(
+    activeServerId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    reachability: ServerReachability.notOpenWebUi,
+    errorCode: ConduitErrorCodes.connectionFailed,
+    maxSupportedVersion: '0.11.3',
+    behindProxy: true,
   ),
   'serverStatusTooNew': const ServerStatus(
     activeServerId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',

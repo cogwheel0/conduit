@@ -54,7 +54,13 @@ List<String> selectedFilterIdsForModel(dynamic ref, Model model) {
 }
 
 /// Start a new chat (unified function for both "New Chat" button and home screen)
-void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
+///
+/// On [modelForNewConversation], if given: [pickedFor] says for what.
+void startNewChat(
+  dynamic ref, {
+  Model? modelForNewConversation,
+  PickedFor pickedFor = PickedFor.words,
+}) {
   (ref.read(launchHoldProvider) as LaunchHold).end();
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);
@@ -73,7 +79,9 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
     // Voice startup admits a concrete transport before this reset. Keep that
     // exact model pinned so the asynchronous default restore cannot switch the
     // first voice turn to a different, potentially unauthenticated backend.
-    ref.read(isManualModelSelectionProvider.notifier).set(true);
+    ref
+        .read(isManualModelSelectionProvider.notifier)
+        .set(true, pickedFor: pickedFor);
     ref
         .read(selectedModelProvider.notifier)
         .set(modelForNewConversation, allowHidden: true);
@@ -89,10 +97,15 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
 }
 
 /// [startNewChat] by the app itself, for something asked for from outside it:
-/// what waits for the front takes that for no choice of the user's.
+/// what waits for the front takes that for no choice of the user's, and a model it
+/// starts on, a call's, is not for the words waiting in New Chat.
 void startNewChatUnchosen(Ref ref, {Model? modelForNewConversation}) {
   final moved = ref.read(frontRequestsProvider).moving();
-  startNewChat(ref, modelForNewConversation: modelForNewConversation);
+  startNewChat(
+    ref,
+    modelForNewConversation: modelForNewConversation,
+    pickedFor: PickedFor.chatAlone,
+  );
   moved();
 }
 
@@ -133,45 +146,66 @@ Future<void> restoreNewChatModel(
       : restoreFolderDraftModel(ref, folderId);
 }
 
-/// Has the new chat just started on [over] take the saved default of the folder
+/// Has the new chat just started on the usual model take the saved default of the folder
 /// new chats go to, if it has one and nothing else was chosen meanwhile. For a
 /// New Chat that picks its model itself.
-Future<void> takeNewChatFolderModel(
-  ProviderContainer container, {
-  required Model over,
-}) async {
+Future<void> takeNewChatFolderModel(ProviderContainer container) async {
   final folder = container.read(pendingFolderIdProvider.notifier);
   final folderId = container.read(pendingFolderIdProvider);
   if (folderId == null || !folder.followsChoice) return;
-  bool untouched() =>
-      container.read(activeConversationProvider) == null &&
-      container.read(pendingFolderIdProvider) == folderId &&
-      identical(container.read(selectedModelProvider), over);
-  await container.read(folderModelLookupProvider.notifier)._during(
-    untouched,
-    () async {
+  final lookups = container.read(folderModelLookupProvider.notifier);
+  await lookups._during(
+    folderId,
+    (counts) async {
       final saved = (await resolveFolderDefaultModels(
         container,
         folderId,
       )).usable.firstOrNull;
-      if (saved == null || !untouched()) return;
-      container.read(selectedModelProvider.notifier).set(saved);
-      // The app's pick, not the user's: it changes with the folder.
-      container.read(isManualModelSelectionProvider.notifier).set(false);
+      if (saved == null || !counts()) return;
+      lookups._take(folderId, saved);
     },
   );
 }
 
+/// The folder new chats go in, and the session it can be asked in for its model:
+/// none before the sign-in has settled.
+final _askableFolderProvider = Provider<({String? id, Object? session})>((ref) {
+  final id = ref.watch(newChatFolderProvider);
+  if (id == null) return (id: null, session: null);
+  ref.watch(openWebUiAccountAvailableProvider);
+  ref.watch(authTokenProvider3);
+  ref.watch(openWebUiAuthSessionEpochProvider);
+  return (
+    id: id,
+    session: captureOpenWebUiConversationSelectionOwner(ref)?.authSessionEpoch,
+  );
+});
+
 /// Has the empty new chat take its model again when the folder it goes in
-/// changes under it: once the folders are read at launch, or by the setting.
+/// changes under it: once the folders are read at launch, or by the setting. At
+/// launch that folder can be known before the chat is on show or the sign-in has
+/// settled: it is asked once in each session.
 void _followNewChatFolder(Ref ref) {
-  ref.listen<String?>(newChatFolderProvider, (_, _) {
+  void follow(({String? id, Object? session}) to, {required bool moved}) {
     if (ref.read(activeConversationProvider) != null ||
-        ref.read(isManualModelSelectionProvider) ||
+        _isPickedForGood(ref.read) ||
         !ref.read(pendingFolderIdProvider.notifier).followsChoice) {
       return;
     }
-    unawaited(restoreNewChatModel(ref));
+    final (:id, :session) = to;
+    final asks =
+        id != null &&
+        session != null &&
+        !ref.read(folderModelLookupProvider.notifier).hasAsked(id, session);
+    if (moved || asks) unawaited(restoreNewChatModel(ref));
+  }
+
+  ref.listen(_askableFolderProvider, (last, to) {
+    follow(to, moved: last?.id != to.id);
+  });
+  // Nothing is selected while something is built.
+  scheduleMicrotask(() {
+    if (ref.mounted) follow(ref.read(_askableFolderProvider), moved: false);
   });
 }
 
@@ -192,7 +226,8 @@ List<Model> folderDefaultModelCandidates(Iterable<Model> models) => [
 /// it was saved for: same account, still this folder's unopened draft, the first
 /// model still selected, and a comparison still possible. A pick made in the
 /// model picker, an opened chat, another folder or another account therefore
-/// ends it without anything having to clear it.
+/// ends it without anything having to clear it. So do words that are there already,
+/// for a model of their own.
 final folderDraftComparisonModelsProvider = Provider<List<Model>?>((ref) {
   final selection = ref.watch(folderDraftComparisonProvider);
   if (selection == null) return null;
@@ -201,7 +236,10 @@ final folderDraftComparisonModelsProvider = Provider<List<Model>?>((ref) {
   ref.watch(openWebUiAuthSessionEpochProvider);
   ref.watch(openWebUiSessionKeyProvider);
   ref.watch(currentUserProvider2);
+  ref.watch(chatPicksSessionProvider);
   if (ref.watch(activeConversationProvider) != null ||
+      ref.watch(waitingModelProvider) != null &&
+          waitingModel(ref.read) != null ||
       ref.watch(pendingFolderIdProvider) != selection.folderId ||
       ref.watch(selectedModelProvider)?.id != selection.models.first.id ||
       !ref.watch(comparisonRuntimeAvailableProvider) ||
@@ -268,10 +306,9 @@ const _folderDetailWait = Duration(seconds: 4);
 ///
 /// This is the draft's single model resolution, started by the folder page when
 /// it primes the draft. Everything it reads is captured first, and it applies
-/// the result only if the draft is still the one it started for: same account
-/// and server, still this folder's unopened draft, and the selection still the
-/// object it saw. A pick the user made meanwhile, another folder's draft, an
-/// opened chat or a new account therefore keeps what it has.
+/// the result only while [FolderModelLookups] says that it counts: a pick the user
+/// made meanwhile, words that have a model of their own, another folder's draft,
+/// an opened chat or a new account therefore keeps what it has.
 ///
 /// Without [awaitDefault] it ends once the user's own default is asked for, for
 /// a send that then waits for the answer itself, and not without end
@@ -287,6 +324,10 @@ Future<void> restoreFolderDraftModel(
   String folderId, {
   bool awaitDefault = true,
 }) async {
+  // The answer is the new chat's, and can come once the page that asks is gone.
+  final lookups =
+      ref.read(folderModelLookupProvider.notifier) as FolderModelLookups;
+  ref = lookups.container;
   Future<void> restoreDefault([bool Function()? isCurrent]) async {
     final restored = restoreDefaultModel(
       ref,
@@ -310,44 +351,28 @@ Future<void> restoreFolderDraftModel(
   // A comparison belongs to the restore that started it; this draft has none
   // until its own restore decides.
   ref.read(folderDraftComparisonProvider.notifier).clear();
-  final selectedAtStart = ref.read(selectedModelProvider) as Model?;
 
-  bool sameDraft() =>
-      openWebUiConversationSelectionOwnerIsCurrent(ref, owner) &&
-      identical(ref.read(apiServiceProvider), api) &&
-      ref.read(pendingFolderIdProvider) == folderId &&
-      ref.read(activeConversationProvider) == null;
-  bool untouched() {
-    if (!sameDraft() || ref.read(isManualModelSelectionProvider) as bool) {
-      return false;
-    }
-    // Cleared with nothing picked is no edit of the user's: the default's own
-    // resolution drops the last chat's model so.
-    final selected = ref.read(selectedModelProvider);
-    return selected == null || identical(selected, selectedAtStart);
-  }
-
-  Future<void> look() async {
+  Future<void> look(bool Function() counts) async {
     final saved = await _folderSavedModelIds(
       ref,
       folderId,
       folders: folders,
       projectOwner: projectOwner,
-      keepGoing: untouched,
+      keepGoing: counts,
     );
-    if (!untouched()) return;
+    if (!counts()) return;
     if (saved.isEmpty) {
-      await restoreDefault(untouched);
+      await restoreDefault(counts);
       return;
     }
 
     var models = const <Model>[];
     try {
-      models = await ref.read(modelsProvider.future) as List<Model>;
+      models = await _modelsWith(ref, saved);
     } catch (_) {
       // No model list: nothing can be matched, and nothing is claimed missing.
     }
-    if (!untouched()) return;
+    if (!counts()) return;
 
     final usable = folderUsableDefaultModels(saved, models);
     final chosen = usable.firstOrNull;
@@ -356,7 +381,7 @@ Future<void> restoreFolderDraftModel(
         !(ref.read(pendingFolderIdProvider.notifier) as PendingFolderId)
             .followsChoice;
     if (chosen != null) {
-      ref.read(selectedModelProvider.notifier).set(chosen);
+      lookups._take(folderId, chosen);
       if (!onItsPage) return;
       _startFolderDraftComparison(
         ref,
@@ -368,17 +393,15 @@ Future<void> restoreFolderDraftModel(
       return;
     }
 
-    await restoreDefault(untouched);
+    await restoreDefault(counts);
     if (onItsPage &&
         models.isNotEmpty &&
-        sameDraft() &&
-        !(ref.read(isManualModelSelectionProvider) as bool)) {
+        counts()) {
       ref.read(folderDraftModelNoticeProvider.notifier).set(folderId);
     }
   }
 
-  await (ref.read(folderModelLookupProvider.notifier) as FolderModelLookups)
-      ._during(untouched, look);
+  await lookups._during(folderId, look);
 }
 
 /// A folder's saved default models (`data.model_ids`, in slot order): the
@@ -450,7 +473,7 @@ Future<FolderDefaultModels> resolveFolderDefaultModels(
   if (saved.isEmpty || !sameAccount()) return none;
   var models = const <Model>[];
   try {
-    models = await ref.read(modelsProvider.future) as List<Model>;
+    models = await _modelsWith(ref, saved);
   } catch (_) {
     // No model list: nothing can be matched, and nothing is claimed missing.
     return none;

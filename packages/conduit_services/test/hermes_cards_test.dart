@@ -671,7 +671,7 @@ void main() {
         hermesApiErrorSurface(HermesGatewaySignInRequired())!,
       );
       expect(signedOut.kind, 'gatewaySignIn');
-      expect(signedOut.actions, isEmpty);
+      expect(signedOut.actions, <String>['signInToGateway']);
     });
 
     test("an answer's edits come as changed files", () {

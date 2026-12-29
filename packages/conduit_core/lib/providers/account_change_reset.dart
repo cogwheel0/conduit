@@ -1,5 +1,7 @@
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show waitingModelProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
@@ -50,6 +52,7 @@ void resetOpenWebUiAccountState(dynamic ref) {
     // Kept with the model: the account's default, restored as the account
     // changes, leaves a model chosen by hand alone.
     if (!keepModel) isManualModelSelectionProvider,
+    waitingModelProvider,
     defaultModelProvider,
     imageModelsProvider,
     currentUserProvider,

@@ -416,6 +416,8 @@ pub struct RowItem {
     pub role: Role,
     /// The message's text (the shown version's, for answers).
     pub text: String,
+    /// A question's text as drawn, where it is another ([`RowItem::shown`]).
+    pub shown_text: Option<String>,
     /// Answers: the shown version's blocks.
     pub blocks: Vec<MessageBlockDto>,
     pub files: Vec<ChatFileDto>,
@@ -894,7 +896,7 @@ pub struct ChatStore {
     /// A Compare Models turn's models, in order: the other answers' names
     /// while they stream.
     pub compare_hint: Vec<String>,
-    pub detail: Option<ChatDetail>,
+    pub detail: names::Held,
     pub loading: bool,
     pub missing: bool,
     /// Why the chat couldn't be read, while the page has nothing of it to show.
@@ -1104,7 +1106,7 @@ impl ChatStore {
             temporary: false,
             model_hint: None,
             compare_hint: vec![],
-            detail: None,
+            detail: names::Held::default(),
             loading: true,
             missing: false,
             load_failed: None,
@@ -1654,7 +1656,7 @@ impl ChatStore {
                 // gateway, which could not be read: what it showed before is
                 // not shown as current.
                 if e.args.get("reason").map(String::as_str) == Some("staleNotRead")
-                    && let Some(detail) = self.detail.as_mut()
+                    && let Some(detail) = self.detail.get_mut()
                 {
                     detail.messages.clear();
                 }
@@ -1684,7 +1686,7 @@ impl ChatStore {
     /// the overlay stays until the stored copy has caught up (or a few
     /// fetches later, when the stored copy wins).
     fn settle(&mut self) -> bool {
-        let Some(detail) = &self.detail else {
+        let Some(detail) = self.detail.as_ref() else {
             return false;
         };
         let messages = &detail.messages;
@@ -2719,7 +2721,7 @@ impl ChatStore {
             Ok(page) => {
                 self.older_known(&page.messages);
                 self.remote_has_older = page.has_older;
-                if let Some(detail) = &mut self.detail {
+                if let Some(detail) = self.detail.get_mut() {
                     detail.has_older = page.has_older;
                     if page.reset {
                         detail.messages = page.messages;
@@ -2954,6 +2956,7 @@ impl ChatStore {
                         Role::User
                     },
                     text,
+                    shown_text: shown.map_or(&m.shown_text, |v| &v.shown_text).clone(),
                     blocks,
                     files: m.files.clone(),
                     sources: if assistant { sources } else { vec![] },
@@ -3107,8 +3110,15 @@ impl ChatStore {
                         .into_iter()
                         .map(|c| {
                             if l.replaces.as_deref() == Some(c.answer_id.as_str()) {
+                                // Its words are the model's that answers now.
+                                let (model, model_name) = match &l.model {
+                                    Some(model) => (Some(model.clone()), l.model_name.clone()),
+                                    None => (c.model.clone(), c.model_name.clone()),
+                                };
                                 CompareColumn {
                                     answer_id: l.message_id.clone(),
+                                    model,
+                                    model_name,
                                     text: l.text.clone(),
                                     blocks: blocks.clone(),
                                     open_web_ui_links: l.open_web_ui_links,
@@ -3361,17 +3371,17 @@ impl ChatStore {
             .unwrap_or_default()
     }
 
-    /// The text of answer (or question) `id`: a message, or one of its
-    /// versions.
+    /// The text of answer (or question) `id` as it is drawn: a message, or one
+    /// of its versions.
     pub fn version_text(&self, id: &str) -> Option<String> {
         self.messages().iter().find_map(|m| {
             if m.id == id {
-                return Some(m.content.clone());
+                return Some(m.shown_text.as_ref().unwrap_or(&m.content).clone());
             }
             m.versions
                 .iter()
                 .find(|v| v.id == id)
-                .map(|v| v.content.clone())
+                .map(|v| v.shown_text.as_ref().unwrap_or(&v.content).clone())
         })
     }
 
@@ -4527,6 +4537,7 @@ mod tests {
             artifacts: vec![],
             id: id.into(),
             content: format!("{id} text"),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some(model.into()),
             model_name: None,
@@ -4600,6 +4611,7 @@ mod tests {
             id: id.into(),
             role: role.into(),
             content: content.into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: (role == "assistant").then(|| "m".into()),
             model_name: None,
@@ -4650,6 +4662,7 @@ mod tests {
                     answering: false,
                     awaiting_approval: false,
                     read_only: false,
+                    stored_title: None,
                     id: id.into(),
                     title: "A chat".into(),
                     updated_at_ms: 1,
@@ -6840,6 +6853,7 @@ mod tests {
     mod queued_effort;
     mod ran_out;
     mod sent_once;
+    mod shown_questions;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an
@@ -7305,6 +7319,7 @@ mod tests {
             error_code: None,
             id: id.into(),
             content: text.into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -7485,6 +7500,7 @@ mod tests {
             error_code: None,
             id: "a0".into(),
             content: "Overnight.".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -7860,6 +7876,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -7977,6 +7994,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -8518,6 +8536,7 @@ mod tests {
             error_code: Some("rateLimit".into()),
             id: "a1".into(),
             content: String::new(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -8566,6 +8585,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: None,
             model_name: None,

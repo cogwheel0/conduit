@@ -38,6 +38,9 @@ const String kMessageServerUnfinishedMetadataKey = 'serverUnfinished';
 /// each person. Absent when the server did not say.
 const String kMessageAuthorIdMetadataKey = 'authorUserId';
 
+/// Who the server says asked a question: the message's `user`, `{id, name}`.
+const String kMessageAuthorMetadataKey = 'author';
+
 /// Where an answer's saved merge lives in its metadata: the upstream
 /// `{status, content}` object, or absent.
 const String kMessageMergedMetadataKey = 'merged';
@@ -88,6 +91,22 @@ extension ChatMessageComparisonFields on ChatMessage {
   String? get authorUserId {
     final stored = metadata?[kMessageAuthorIdMetadataKey];
     return stored is String && stored.isNotEmpty ? stored : null;
+  }
+
+  /// What the author of this question is called, when that is somebody else
+  /// than the account [userId], called [userName]. The name decides only where
+  /// the server gave no id: two accounts can share one.
+  String? otherAuthorName(String? userId, String? userName) {
+    if (userId == null) return null;
+    if (metadata?[kMessageAuthorMetadataKey] case {
+      'id': final String? id,
+      'name': final String name,
+    }) {
+      final author = authorUserId ?? id;
+      final own = author == null ? name == userName : author == userId;
+      return own ? null : name;
+    }
+    return null;
   }
 
   /// Whether account [userId] wrote this message: a message that names no

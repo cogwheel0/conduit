@@ -16,6 +16,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/services/chat_backup.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/features/chat/services/message_batch_service.dart';
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -401,16 +402,18 @@ final class ChatDataControlsService {
         : parseFullConversationModel(envelope);
     _requireOwner();
     final result = await MessageBatchService().exportMessages(
-      messages: thinking
-          ? conversation.messages
-          : [
-              for (final message in conversation.messages)
-                message.role == 'assistant'
-                    ? message.copyWith(
-                        content: withoutThinking(message.content),
-                      )
-                    : message,
-            ],
+      messages: [
+        for (final message in conversation.messages)
+          switch (message.role) {
+            'user' => message.copyWith(
+              content: shownQuestionText(message.content),
+            ),
+            'assistant' when !thinking => message.copyWith(
+              content: withoutThinking(message.content),
+            ),
+            _ => message,
+          },
+      ],
       format: ExportFormat.markdown,
       options: const ExportOptions(includeTimestamps: false),
     );
@@ -425,7 +428,7 @@ final class ChatDataControlsService {
   }
 
   String _titleOf(Conversation conversation) {
-    final title = conversation.title.trim();
+    final title = shownQuestionText(conversation.title).trim();
     return title.isEmpty ? 'Chat' : title;
   }
 

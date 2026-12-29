@@ -126,6 +126,9 @@ Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
   if (messageIds.isEmpty) {
     return Future.value(ChatMessageDeleteOutcome.nothingToDelete);
   }
+  if (putAwayUndecidedReply(ref, messageIds.first)) {
+    return Future.value(ChatMessageDeleteOutcome.deleted);
+  }
   return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
     (ref.read(activeConversationProvider) as Conversation?)?.id,
     () => _deleteChatMessageGroup(ref, messageIds, isStillCurrent),

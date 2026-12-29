@@ -1,0 +1,376 @@
+{
+  "about": "When a page in an answer (a chart, an HTML page) may send a message for the person: the core's PageMessages, for every UI that has the rule. Each case starts anew and takes its steps in order. `ask` is the page that asks, `chat` the one open then, `canSend` whether a follow-up could be sent there, `shows` the text the person is asked about, null where they are not asked. `answer` is what they do with the question that is open, `sends` what goes out, null for nothing. `gone`, which is always true, is a question that went and nobody answered it: with its chat, or a sign-out. `fill`, and a `shows` or `sends` like it, is `text` repeated `times` times.",
+  "maxLength": 16000,
+  "cases": [
+    {
+      "name": "the person sends it",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show June"
+        }
+      ]
+    },
+    {
+      "name": "space around it is not sent",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "\n Show June  ",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show June"
+        }
+      ]
+    },
+    {
+      "name": "no text",
+      "steps": [
+        {
+          "ask": "a",
+          "text": null,
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        },
+        {
+          "ask": "a",
+          "text": "",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        },
+        {
+          "ask": "a",
+          "text": " \n\t",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        }
+      ]
+    },
+    {
+      "name": "as long as may be, then one more",
+      "steps": [
+        {
+          "ask": "b",
+          "fill": {
+            "text": "y",
+            "times": 16000
+          },
+          "chat": "c1",
+          "canSend": true,
+          "shows": {
+            "text": "y",
+            "times": 16000
+          }
+        },
+        {
+          "answer": "close",
+          "chat": "c1",
+          "canSend": true,
+          "sends": null
+        },
+        {
+          "ask": "a",
+          "fill": {
+            "text": "y",
+            "times": 16001
+          },
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        }
+      ]
+    },
+    {
+      "name": "length counts UTF-16 units",
+      "steps": [
+        {
+          "ask": "a",
+          "fill": {
+            "text": "🌊",
+            "times": 8001
+          },
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        }
+      ]
+    },
+    {
+      "name": "the person closes the question: that page asks no more, another may",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "close",
+          "chat": "c1",
+          "canSend": true,
+          "sends": null
+        },
+        {
+          "ask": "a",
+          "text": "Show July",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        },
+        {
+          "ask": "b",
+          "text": "Show July",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show July"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show July"
+        },
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        }
+      ]
+    },
+    {
+      "name": "a page may ask again after its message went out",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show June"
+        },
+        {
+          "ask": "a",
+          "text": "Show July",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show July"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show July"
+        }
+      ]
+    },
+    {
+      "name": "one question at a time, whoever asks",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "ask": "a",
+          "text": "Show July",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        },
+        {
+          "ask": "b",
+          "text": "Show May",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show June"
+        },
+        {
+          "ask": "b",
+          "text": "Show May",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show May"
+        }
+      ]
+    },
+    {
+      "name": "a question that went without an answer is no no, and holds up no other",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "ask": "b",
+          "text": "Show May",
+          "chat": "c1",
+          "canSend": true,
+          "shows": null
+        },
+        {
+          "gone": true
+        },
+        {
+          "ask": "b",
+          "text": "Show May",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show May"
+        },
+        {
+          "gone": true
+        },
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": true,
+          "sends": "Show June"
+        }
+      ]
+    },
+    {
+      "name": "no follow-up could be sent",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": false,
+          "shows": null
+        },
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        }
+      ]
+    },
+    {
+      "name": "no chat is open",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": null,
+          "canSend": true,
+          "shows": null
+        }
+      ]
+    },
+    {
+      "name": "another chat is open by the time of the answer: the page may ask again",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": "c2",
+          "canSend": true,
+          "sends": null
+        },
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        }
+      ]
+    },
+    {
+      "name": "no chat is open by then",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": null,
+          "canSend": true,
+          "sends": null
+        }
+      ]
+    },
+    {
+      "name": "no follow-up could be sent by then: the page may ask again",
+      "steps": [
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        },
+        {
+          "answer": "send",
+          "chat": "c1",
+          "canSend": false,
+          "sends": null
+        },
+        {
+          "ask": "a",
+          "text": "Show June",
+          "chat": "c1",
+          "canSend": true,
+          "shows": "Show June"
+        }
+      ]
+    }
+  ]
+}

@@ -402,6 +402,8 @@ void main() {
     await capture.stopListening();
   });
 
+  const listening = NativeSttEvent(type: 'status', message: 'listening');
+
   for (final (host, server, early) in [
     (PhoneVoiceHost.android, false, 0),
     (PhoneVoiceHost.android, true, 0),
@@ -431,6 +433,13 @@ void main() {
       gate.complete();
       await starting;
       await pumpEventQueue();
+      if (!server) {
+        // Asked to listen, its microphone opens a moment later.
+        expect(capture.vibrations, early);
+        expect(capture.isListening, isTrue);
+        capture.speech.events.add(listening);
+        await pumpEventQueue();
+      }
       expect(capture.vibrations, 1);
       await capture.stopListening();
       expect(capture.vibrations, 1);
@@ -456,6 +465,8 @@ void main() {
     recorder.started.completeError(_recorderDisposed);
     await pumpEventQueue();
     expect(capture.speech.starts, 1);
+    capture.speech.events.add(listening);
+    await pumpEventQueue();
     expect(capture.vibrations, 1);
     await capture.stopListening();
   });

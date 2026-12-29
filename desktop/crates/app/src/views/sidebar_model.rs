@@ -770,6 +770,8 @@ pub enum AreaHint {
     Empty,
     /// Its list could not be read: Try Again.
     Failed,
+    /// As the sign-in at Hermes has ended: Open Settings.
+    SignedOut,
     /// Hermes's archived sessions could not be read (its conversations
     /// still show): Try Again.
     ArchivedFailed,
@@ -786,6 +788,8 @@ pub struct AreaLists<'a> {
     pub hermes: Option<&'a HermesSessions>,
     /// Somebody waits for it and the archived ones: neither's failure shows.
     pub hermes_asked: bool,
+    /// Its list could not be read as the sign-in there has ended.
+    pub hermes_signed_out: bool,
     /// The Hermes connection in use, by name, and how many are saved: the
     /// section's switcher row.
     pub hermes_connection: Option<(&'a str, usize)>,
@@ -1017,7 +1021,10 @@ pub fn area_rows<Tz: TimeZone>(
 ) -> Vec<SidebarItem> {
     let missing = |area: Area| {
         if lists.failed.contains(&area) {
-            AreaHint::Failed
+            match area == Area::Hermes && lists.hermes_signed_out {
+                true => AreaHint::SignedOut,
+                false => AreaHint::Failed,
+            }
         } else {
             AreaHint::Loading
         }
@@ -1157,7 +1164,7 @@ fn hermes_rows<Tz: TimeZone>(
     out.extend(hermes_groups::hermes_groups(lists));
     // Conversations that could not be read: above all of them still known,
     // the pinned too, where no closed heading hides it.
-    let failed = missing == AreaHint::Failed;
+    let failed = matches!(missing, AreaHint::Failed | AreaHint::SignedOut);
     if failed {
         out.push(SidebarItem::AreaHint {
             area,
@@ -1709,6 +1716,7 @@ mod tests {
             answering: false,
             awaiting_approval: false,
             read_only: false,
+            stored_title: None,
             id: id.into(),
             title: id.into(),
             updated_at_ms: now().timestamp_millis(),

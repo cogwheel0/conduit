@@ -416,6 +416,24 @@ pub struct AccountRef {
     pub asked_over: Option<String>,
 }
 
+/// Params for `accounts.keptOnlyHere`: the account `accountId`, or every one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptOnlyHereQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// Whether there are `chats` and `notes` that no server has and that a sign-out
+/// deletes for good. A recording that waits for its note counts as a note.
+/// Where it can't be told, both are true.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptOnlyHereDto {
+    pub chats: bool,
+    pub notes: bool,
+}
+
 /// Params for `accounts.signOut`: signs out of the active account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -6178,6 +6196,11 @@ pub struct ChatSummary {
     pub id: String,
     /// Empty while the chat has no name; a UI then says "New Chat".
     pub title: String,
+    /// The title as it is stored, which Rename starts from, where `title`
+    /// draws it otherwise: it holds Open WebUI's markup of a picked model or
+    /// skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_title: Option<String>,
     pub updated_at_ms: i64,
     #[serde(default)]
     pub pinned: bool,
@@ -6370,6 +6393,10 @@ pub struct ChatMessageDto {
     pub id: String,
     pub role: String,
     pub content: String,
+    /// A user's message as drawn, where `content` has markup for a picked
+    /// model or skill: with its name. Plain text; edits take `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -6380,10 +6407,8 @@ pub struct ChatMessageDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<AnswerPresentationDto>,
     /// The links in this answer are its Open WebUI server's (the core's
-    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
-    /// `channels.resolveLink`. In any other answer a link is a web link. A
-    /// version, and an answer being written, say it for themselves
-    /// (`ChatMessageVersionDto.openWebUiLinks`, `TurnBlocks.openWebUiLinks`).
+    /// `answerLinksAreOpenWebUi`): `channels.resolveLink` is asked about one to
+    /// a channel. A version and an answer being written say it for themselves.
     #[serde(default)]
     pub open_web_ui_links: bool,
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
@@ -6415,9 +6440,8 @@ pub struct ChatMessageDto {
     /// What was attached to a question, or generated with an answer.
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
-    /// An assistant message, ready to draw: files, status, content,
-    /// error, code executions, sources and follow-ups, in the order
-    /// `MessageBlockKind` gives. Empty for the user's messages.
+    /// An assistant message, ready to draw, in the order `MessageBlockKind`
+    /// gives. Empty for the user's messages.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
     /// An assistant message's artifacts, in order; empty for the user's
@@ -6626,6 +6650,9 @@ pub struct ChatUsageDto {
 pub struct ChatMessageVersionDto {
     pub id: String,
     pub content: String,
+    /// As `ChatMessageDto.shownText`, for an earlier version of a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -6907,10 +6934,12 @@ pub struct QueuedCompletionDto {
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
-    /// the server takes messages at its https address only, or `notAllowed`
-    /// when it stopped as the account may not do this there. A type a screen
-    /// does not know reads as none. Absent otherwise.
+    /// `MessageBlockDto.type` names it: `settingsUnread`; `httpsOnly` while
+    /// the server takes messages at its https address only; `proxySignIn`
+    /// while it waits behind a proxy that asks for its sign-in
+    /// (`AuthSnapshot.proxyAsks`); or `notAllowed` when it stopped as the
+    /// account may not do this there. A type a screen does not know reads as
+    /// none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
@@ -9500,6 +9529,59 @@ impl std::fmt::Debug for ArtifactPageAnswer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ArtifactPageAnswer(<redacted>)")
     }
+}
+
+/// Params for `embeds.visualization`: a chart or diagram an answer draws
+/// (`VisualizationDto`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationPageQuery {
+    /// What the page's frame is called, for a screen reader:
+    /// `VisualizationDto.title`, or the UI's word for a visualization.
+    pub title: String,
+}
+
+/// Reply to `embeds.visualization`: the page a visualization is drawn in, with
+/// nothing of it yet. It is the same for each of them, and nothing is kept of it.
+/// It is under the rule of the server's admin, and refused while that isn't known,
+/// as `embeds.document` is.
+///
+/// The page posts to the web view's message handler `conduitHost`, from its main
+/// frame, and takes messages by its function `conduitDeliver`: the messages of
+/// `visualizations/messages.json` in the core's fixtures. It comes from the
+/// account's own server and the app; what it draws was written by a model.
+///
+/// The account's server gives the scripts, these and
+/// `embeds.visualizationLibrary`'s: refused with `args.reason`
+/// `librariesUnavailable` where it doesn't, as offline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationPage {
+    /// The page, to load as a string, with no address.
+    pub html: String,
+    /// Run this in every frame, before the page's own scripts.
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that let it load nothing: set
+    /// them before the page loads, and load none where they can't be set.
+    pub content_rules: String,
+    /// The sanitizer's source, for the page's first message.
+    pub purifier: String,
+}
+
+/// Params for `embeds.visualizationLibrary`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationLibraryQuery {
+    /// `chartjs`, for an accepted visualization with
+    /// `VisualizationDto.chartjs`.
+    pub library: String,
+}
+
+/// Reply to `embeds.visualizationLibrary`: a script the page is handed as text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationLibrarySource {
+    pub source: String,
 }
 
 /// Wrapper around every notification payload.
@@ -16013,15 +16095,17 @@ pub struct PasswordChangeResult {
     pub failure: Option<String>,
 }
 
-/// Params for `profile.signOutAll`: signs out of every saved Open WebUI
-/// account (the phone's "Sign Out of All Accounts"), each as Sign Out signs
-/// out of one: its chats on this computer go with it. Direct and Hermes
-/// connections stay; Settings › Data › Clear Local Data removes those too.
+/// Params for `profile.signOutAll`: signs out of every saved Open WebUI and
+/// LibreChat account, each as Sign Out signs out of one: its chats and notes on
+/// this computer go with it, also those its server never got
+/// (`accounts.keptOnlyHere`). Chats with Direct connections, Apple's models and
+/// Hermes stay, and so do the Direct and Hermes connections; Settings › Data ›
+/// Clear Local Data removes what of those is on this computer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SignOutAll {
     /// Stops an answer being written, which otherwise refuses the sign-out
-    /// (`blockedByActiveReply`).
+    /// before any account is gone (`blockedByActiveReply`).
     #[serde(default)]
     pub force: bool,
 }
@@ -16292,6 +16376,12 @@ pub struct DraftSave {
     /// All that the message holds beside its words, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
+    /// The id of the model that somebody picked for this new chat, by hand, by a
+    /// handoff or a link; empty where nobody did, on whatever model it stands.
+    /// Null for one that came with the draft and is not offered now
+    /// (`DraftModelDto.state`): sent as an id, it is picked anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The account that had the chats as it was written, of either server:
     /// refused (`auth.sessionExpired`) once another one has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -16313,6 +16403,11 @@ pub struct Draft {
     /// itself, and in the reply to `drafts.save`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
+    /// The model that somebody picked for a new chat, in the reply to
+    /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<DraftModelDto>,
 }
 
 impl Default for Draft {
@@ -16321,12 +16416,35 @@ impl Default for Draft {
             text: Default::default(),
             stored: default_draft_stored(),
             items: None,
+            model: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// The model that a new chat's unsent words are for. No other takes its place by
+/// itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftModelDto {
+    /// Empty where words for more than one met: somebody has to pick.
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// `offered`; `looking` while that is asked, or could not be found out
+    /// (`models.changed` once there is another answer: ask again); or
+    /// `gone`, also from its own service while another has one of that id. A
+    /// coding agent is always `gone` here: only a window's list
+    /// (`ModelList.agents`) has those.
+    #[serde(default = "default_draft_model_dto_state")]
+    pub state: String,
+}
+
+fn default_draft_model_dto_state() -> String {
+    "gone".to_owned()
 }
 
 /// One thing an unsent message holds beside its words: the `file` or the
@@ -16381,9 +16499,13 @@ pub struct KeptDraftFile {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format, for
-    /// a model on its server).
+    /// The text, with the names picked in it in Open WebUI's wire format. As
+    /// it goes out, it is written for the model it goes to.
     pub text: String,
+    /// `text` as the queue draws it, where that is not `text`
+    /// (`ChatMessageDto.shownText`), and as its editor shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
     #[serde(default)]
@@ -16642,7 +16764,8 @@ pub struct QueueFileRef {
     pub key: String,
 }
 
-/// Params for `queue.edit`.
+/// Params for `queue.edit`: `text` is what became of `QueuedDraftDto.shownText`.
+/// Each picked name it left alone stays one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueEdit {
@@ -17088,6 +17211,11 @@ pub struct ServerStatus {
     /// always` when the server is set to Always use Tailscale.
     #[serde(default)]
     pub error_args: BTreeMap<String, String>,
+    /// A sign-in proxy answered in the server's place (`reachability` is
+    /// `notOpenWebUi` then). For an account being added, its sign-in goes
+    /// first: what that captures goes to `auth.completeExternal`.
+    #[serde(default)]
+    pub behind_proxy: bool,
 }
 
 fn default_server_status_reachability() -> ServerReachability {
@@ -22528,6 +22656,18 @@ pub mod methods {
         type Result = super::AccountChangeResult;
     }
 
+    /// What signing out deletes that no server has (`KeptOnlyHereDto`).
+    ///
+    /// `accounts.keptOnlyHere`: KeptOnlyHereQuery -> KeptOnlyHereDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AccountsKeptOnlyHere;
+
+    impl RpcMethod for AccountsKeptOnlyHere {
+        const NAME: &'static str = "accounts.keptOnlyHere";
+        type Params = super::KeptOnlyHereQuery;
+        type Result = super::KeptOnlyHereDto;
+    }
+
     /// Edits the server an account is on: name, address, TLS and headers.
     /// Secret fields left null keep their value. Every account on that server
     /// keeps its session. The id may also be a saved server's (its
@@ -25783,6 +25923,26 @@ pub mod methods {
         const NAME: &'static str = "embeds.artifactMessage";
         type Params = super::ArtifactPageMessage;
         type Result = super::ArtifactPageAnswer;
+    }
+
+    /// `embeds.visualization`: VisualizationPageQuery -> VisualizationPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsVisualization;
+
+    impl RpcMethod for EmbedsVisualization {
+        const NAME: &'static str = "embeds.visualization";
+        type Params = super::VisualizationPageQuery;
+        type Result = super::VisualizationPage;
+    }
+
+    /// `embeds.visualizationLibrary`: VisualizationLibraryQuery -> VisualizationLibrarySource.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsVisualizationLibrary;
+
+    impl RpcMethod for EmbedsVisualizationLibrary {
+        const NAME: &'static str = "embeds.visualizationLibrary";
+        type Params = super::VisualizationLibraryQuery;
+        type Result = super::VisualizationLibrarySource;
     }
 
     /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
@@ -29143,6 +29303,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AccountChangeResult"),
     },
     MethodSpec {
+        name: "accounts.keptOnlyHere",
+        params: Some("KeptOnlyHereQuery"),
+        result: Some("KeptOnlyHereDto"),
+    },
+    MethodSpec {
         name: "servers.update",
         params: Some("ServerDraft"),
         result: Some("ServerSummary"),
@@ -30431,6 +30596,16 @@ pub const METHODS: &[MethodSpec] = &[
         name: "embeds.artifactMessage",
         params: Some("ArtifactPageMessage"),
         result: Some("ArtifactPageAnswer"),
+    },
+    MethodSpec {
+        name: "embeds.visualization",
+        params: Some("VisualizationPageQuery"),
+        result: Some("VisualizationPage"),
+    },
+    MethodSpec {
+        name: "embeds.visualizationLibrary",
+        params: Some("VisualizationLibraryQuery"),
+        result: Some("VisualizationLibrarySource"),
     },
     MethodSpec {
         name: "diagrams.render",
@@ -33137,6 +33312,7 @@ pub mod conformance {
         "Draft",
         "DraftFileDto",
         "DraftItemDto",
+        "DraftModelDto",
         "DraftRef",
         "DraftSave",
         "EditAnswer",
@@ -33335,6 +33511,8 @@ pub mod conformance {
         "InterfaceSettingsDto",
         "InterfaceSettingsPatch",
         "KeptDraftFile",
+        "KeptOnlyHereDto",
+        "KeptOnlyHereQuery",
         "KnowledgeList",
         "KnowledgeQuery",
         "KnowledgeSummary",
@@ -33651,6 +33829,10 @@ pub mod conformance {
         "ValvesRef",
         "ValvesSave",
         "VisualizationDto",
+        "VisualizationLibraryQuery",
+        "VisualizationLibrarySource",
+        "VisualizationPage",
+        "VisualizationPageQuery",
         "VoiceModel",
         "VoiceModelRef",
         "VoiceModels",
@@ -34042,6 +34224,7 @@ pub mod conformance {
             "Draft" => roundtrip::<super::Draft>(json),
             "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
             "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
+            "DraftModelDto" => roundtrip::<super::DraftModelDto>(json),
             "DraftRef" => roundtrip::<super::DraftRef>(json),
             "DraftSave" => roundtrip::<super::DraftSave>(json),
             "EditAnswer" => roundtrip::<super::EditAnswer>(json),
@@ -34244,6 +34427,8 @@ pub mod conformance {
             "InterfaceSettingsDto" => roundtrip::<super::InterfaceSettingsDto>(json),
             "InterfaceSettingsPatch" => roundtrip::<super::InterfaceSettingsPatch>(json),
             "KeptDraftFile" => roundtrip::<super::KeptDraftFile>(json),
+            "KeptOnlyHereDto" => roundtrip::<super::KeptOnlyHereDto>(json),
+            "KeptOnlyHereQuery" => roundtrip::<super::KeptOnlyHereQuery>(json),
             "KnowledgeList" => roundtrip::<super::KnowledgeList>(json),
             "KnowledgeQuery" => roundtrip::<super::KnowledgeQuery>(json),
             "KnowledgeSummary" => roundtrip::<super::KnowledgeSummary>(json),
@@ -34566,6 +34751,10 @@ pub mod conformance {
             "ValvesRef" => roundtrip::<super::ValvesRef>(json),
             "ValvesSave" => roundtrip::<super::ValvesSave>(json),
             "VisualizationDto" => roundtrip::<super::VisualizationDto>(json),
+            "VisualizationLibraryQuery" => roundtrip::<super::VisualizationLibraryQuery>(json),
+            "VisualizationLibrarySource" => roundtrip::<super::VisualizationLibrarySource>(json),
+            "VisualizationPage" => roundtrip::<super::VisualizationPage>(json),
+            "VisualizationPageQuery" => roundtrip::<super::VisualizationPageQuery>(json),
             "VoiceModel" => roundtrip::<super::VoiceModel>(json),
             "VoiceModelRef" => roundtrip::<super::VoiceModelRef>(json),
             "VoiceModels" => roundtrip::<super::VoiceModels>(json),
@@ -34864,8 +35053,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x79b8889b4584, // dto ChatMessageDto
-    0xb93e4334f7fe, // dto ChatMessageVersionDto
+    0xed6c6b26e195, // dto ChatMessageDto
+    0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -34890,7 +35079,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x48a806dbab68, // dto ChatSettingsState
     0x31887429d9a6, // dto ChatShare
     0x8e672e524011, // dto ChatSourceDto
-    0x0519f73e5ff3, // dto ChatSummary
+    0x6fddef693b1d, // dto ChatSummary
     0x2bf6fecc4cb7, // dto ChatSystemPrompt
     0x3661b9d7d6f5, // dto ChatTagEdit
     0x5a753d68e806, // dto ChatTaskDto
@@ -34953,11 +35142,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0xb0c68103c25f, // dto Draft
+    0x28cdc6d37f34, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
+    0xbf6f48210bbf, // dto DraftModelDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0xd7b3754345c0, // dto DraftSave
+    0x41160ffc543a, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xd7f9d2c2fc75, // dto EmbedDocument
@@ -35154,6 +35344,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61ad289f6474, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
     0x13f9518a7a4b, // dto KeptDraftFile
+    0x1816ef598233, // dto KeptOnlyHereDto
+    0xedf5c4f94a29, // dto KeptOnlyHereQuery
     0x6464f5a92cc9, // dto KnowledgeList
     0xd04cdfd85c65, // dto KnowledgeQuery
     0xe9fd47c7e746, // dto KnowledgeSummary
@@ -35299,7 +35491,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
     0xd59c8cb38b73, // dto QueuedCompletionDto
-    0xc795824d4c57, // dto QueuedDraftDto
+    0x282c9b4a8ff8, // dto QueuedDraftDto
     0xa1448fc55b17, // dto QueuedTurnRef
     0xbf6b28a7f085, // dto QuickPillOption
     0xdc46bd46d326, // dto QuickPillOptions
@@ -35354,7 +35546,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x185c5f308f1f, // dto ServerHttpsOfferRequest
     0x4dd05af60b7d, // dto ServerRef
     0x9783b750a5cc, // dto ServerSaidDto
-    0xc658b646802c, // dto ServerStatus
+    0x933376c30d27, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
     0x811b8fabe2bc, // dto ServerUseHttpsRequest
     0x52d8c5a35582, // dto ServerVersionRef
@@ -35470,6 +35662,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x240df4c5d1b7, // dto ValvesRef
     0xa91b37c5ff25, // dto ValvesSave
     0xf6a02eff0f07, // dto VisualizationDto
+    0x83ef2863e123, // dto VisualizationLibraryQuery
+    0x2218b6574590, // dto VisualizationLibrarySource
+    0x1efb0e2d3899, // dto VisualizationPage
+    0xe8d9835f76e2, // dto VisualizationPageQuery
     0xc9fe878ea33b, // dto VoiceModel
     0xe8c54ff858e6, // dto VoiceModelRef
     0xb09866081f12, // dto VoiceModels
@@ -35750,6 +35946,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x382d7a73958d, // method access.set
     0xd6a04fe10cca, // method accounts.add
     0x12cae14e1677, // method accounts.cancelAdd
+    0x8ae75c677fbc, // method accounts.keptOnlyHere
     0x62e4f7778fb2, // method accounts.list
     0xdf4a911535b6, // method accounts.remove
     0x90cf39e2c962, // method accounts.signOut
@@ -35953,6 +36150,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55f6df3e70, // method embeds.artifactMessage
     0xc7f68b3b8907, // method embeds.document
     0x4e244ef1fc23, // method embeds.htmlFile
+    0x2e0c4d0bf647, // method embeds.visualization
+    0xef6a2328c6f3, // method embeds.visualizationLibrary
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
@@ -36404,6 +36603,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x69bbe6ce4b50, // name ConduitMethods.accessSet
     0xda46adcb10aa, // name ConduitMethods.accountsAdd
     0x98e6387113f3, // name ConduitMethods.accountsCancelAdd
+    0x9828e476f001, // name ConduitMethods.accountsKeptOnlyHere
     0xa10f9982e8a7, // name ConduitMethods.accountsList
     0x95ce9abff397, // name ConduitMethods.accountsPrefix
     0x1d780699416a, // name ConduitMethods.accountsRemove
@@ -36628,6 +36828,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdcef53795d97, // name ConduitMethods.embedsDocument
     0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
+    0x73be30480088, // name ConduitMethods.embedsVisualization
+    0x2e042724b02d, // name ConduitMethods.embedsVisualizationLibrary
     0x117b5e850531, // name ConduitMethods.eventsSubscribe
     0x0f9ffe22f422, // name ConduitMethods.filesList
     0x971f5138b1a1, // name ConduitMethods.filesPrefix

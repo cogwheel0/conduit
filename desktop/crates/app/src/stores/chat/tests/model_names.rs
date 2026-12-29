@@ -24,6 +24,7 @@ fn an_answer_row_carries_the_name_its_model_went_by(cx: &mut TestAppContext) {
         error_code: None,
         id: id.into(),
         content: "Rosemary.".into(),
+        shown_text: None,
         timestamp_ms: 1,
         model: model.map(Into::into),
         model_name: None,
@@ -252,7 +253,8 @@ fn a_version_with_its_answers_id_keeps_its_own_name(cx: &mut TestAppContext) {
 /// other names were told of while they were out, those are asked for.
 #[gpui_kit::test]
 fn a_chat_that_came_with_a_change_is_named_anew(cx: &mut TestAppContext) {
-    let calls: [fn(&mut ChatStore, &mut Context<ChatStore>); 2] = [
+    let calls: [fn(&mut ChatStore, &mut Context<ChatStore>); 3] = [
+        |s, cx| s.delete_messages(vec!["u9".into()], cx),
         |s, cx| s.set_current("a0", None, cx).detach(),
         |s, cx| s.edit_answer("a1", "Thyme.".into(), false, cx),
     ];
@@ -263,11 +265,16 @@ fn a_chat_that_came_with_a_change_is_named_anew(cx: &mut TestAppContext) {
         (abilities.branch, abilities.edit_messages) = (true, true);
         daemon.returns::<methods::ChatsGet>(chat.clone());
         daemon.returns::<methods::ChatsSetCurrent>(chat.clone());
+        daemon.returns::<methods::MessagesDelete>(conduit_protocol::MessagesDeleted {
+            count: 1,
+            chat: chat.chat.clone(),
+        });
         daemon.returns::<methods::MessagesEditAnswer>(chat);
         let (store, _) = open(&daemon, "c1", cx);
         daemon.returns::<methods::ChatsAnswerNames>(names(&["Juniper", "Old Helper"], &[]));
         let held = [
             daemon.hold::<methods::ChatsSetCurrent>(),
+            daemon.hold::<methods::MessagesDelete>(),
             daemon.hold::<methods::MessagesEditAnswer>(),
         ];
         store.update(cx, |s, cx| {
@@ -313,5 +320,101 @@ fn a_window_subscribes_to_every_event_its_chat_handles() {
     let list = &list[..list.find("];").unwrap()];
     for event in handled {
         assert!(list.contains(&format!("events::{event},")), "{event}");
+    }
+}
+
+/// Names asked for while an answer was written are that attempt's: asked for
+/// again with another model meanwhile, it keeps the name its own turn gave.
+#[gpui_kit::test]
+fn a_name_asked_for_an_earlier_attempt_does_not_reach_the_next(cx: &mut TestAppContext) {
+    let start = |model: &str, name: &str| {
+        let Event::TurnStarted(mut started) = turn_started("a1", &[]) else {
+            unreachable!()
+        };
+        started.model = model.into();
+        started.display_names = [("a1".to_string(), name.to_string())].into();
+        Event::TurnStarted(started)
+    };
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(named("juniper-7b"));
+    daemon.returns::<methods::ChatsAnswerNames>(names(
+        &["Juniper", "Old Helper"],
+        &[("a1", "Juniper XL")],
+    ));
+    for (next, want) in [
+        (("juniper-7b", "Juniper"), "Juniper XL"),
+        (("lab/cedar", "Cedar"), "Cedar"),
+    ] {
+        let (store, _) = open(&daemon, "c1", cx);
+        let held = daemon.hold::<methods::ChatsAnswerNames>();
+        store.update(cx, |s, cx| {
+            s.on_event(&start("juniper-7b", "Juniper"), cx);
+            s.on_event(&Event::ModelsRenamed, cx);
+            s.on_event(&start(next.0, next.1), cx);
+        });
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx)[2].as_deref(), Some(want));
+    }
+}
+
+/// Regenerate With on one column of a comparison: the old answer shows, by its
+/// own name, until the new one has words, which go by the new model's.
+#[gpui_kit::test]
+fn a_column_asked_of_another_model_goes_by_that_ones_name(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut chat = named("Juniper");
+    let detail = chat.chat.as_mut().unwrap();
+    detail.abilities.branch = true;
+    detail.messages[1].sibling_ids = vec!["a1".into(), "a0".into()];
+    detail.messages[1].comparison = serde_json::from_value(json!([
+        {"index": 0, "model": "juniper-7b", "answerIds": ["a1"]},
+        {"index": 1, "model": "lab/retired", "answerIds": ["a0"]},
+    ]))
+    .unwrap();
+    daemon.returns::<methods::ChatsGet>(chat);
+    let (store, _) = open(&daemon, "c1", cx);
+    let columns = |store: &Entity<ChatStore>, cx: &mut TestAppContext| -> Vec<_> {
+        store.read_with(cx, |s, _| {
+            let item = s.item(Row::Live).unwrap();
+            let of = |c: &CompareColumn| (c.model.clone(), c.model_name.clone());
+            item.columns.iter().map(of).collect()
+        })
+    };
+    let pair =
+        |model: &str, name: Option<&str>| (Some(model.to_string()), name.map(|n| n.to_string()));
+    let other = pair("lab/retired", Some("Juniper"));
+    let _held = daemon.hold::<methods::TurnsRegenerate>();
+    store.update(cx, |s, cx| s.regenerate("a1", Some("lab/cedar".into()), cx));
+    let before = [pair("juniper-7b", Some("Juniper")), other.clone()];
+    assert_eq!(columns(&store, cx), before);
+    for name in [None, Some("Cedar")] {
+        let Event::TurnStarted(mut started) = turn_started("a1", &[]) else {
+            unreachable!()
+        };
+        started.model = "lab/cedar".into();
+        started.display_names = name
+            .map(|n| ("a1".to_string(), n.to_string()))
+            .into_iter()
+            .collect();
+        store.update(cx, |s, cx| {
+            s.on_event(&Event::TurnStarted(started), cx);
+            s.on_event(
+                &Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
+                    artifacts: vec![],
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    blocks: vec![text_block("Thyme.")],
+                    tasks: None,
+                    change: None,
+                }),
+                cx,
+            );
+        });
+        assert_eq!(
+            columns(&store, cx),
+            [pair("lab/cedar", name), other.clone()]
+        );
     }
 }

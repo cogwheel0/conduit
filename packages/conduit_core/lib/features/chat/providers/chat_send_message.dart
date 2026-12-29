@@ -765,9 +765,10 @@ Future<void> _sendMessageInternal(
                 .where((entry) => entry.id == assistantMessageId)
                 .firstOrNull
           : null;
-      final failed = (visible ?? assistantPlaceholder).copyWith(
-        isStreaming: false,
-        error: chatMessageErrorFor(error, _hermesSource(ref)),
+      final failed = hermesFailedMessage(
+        (visible ?? assistantPlaceholder).copyWith(isStreaming: false),
+        chatMessageErrorFor(error, _hermesSource(ref)),
+        surface: hermesSignedOut(error) ? hermesApiErrorSurface(error) : null,
       );
       if (hermesOwner.isActive(ref)) {
         messagesNotifier.updateMessageById(assistantMessageId, (_) => failed);
@@ -1200,6 +1201,7 @@ Future<void> _sendMessageInternal(
     if (serverFiles.isNotEmpty || legacyBase64Images.isNotEmpty) {
       final allFiles = [...legacyBase64Images, ...serverFiles, ...contextFiles];
       userMessage = userMessage.copyWith(files: allFiles);
+      sendHandle._question = userMessage;
       ref
           .read(chatMessagesProvider.notifier)
           .updateMessageById(
@@ -1493,7 +1495,7 @@ Future<void> _sendMessageInternal(
           );
     final noteAnswerer = answererToNote(
       ref,
-      [selectedModel],
+      [if (!_isAnotherPersonsChat(ref, submittedConversation)) selectedModel],
       address: openWebUiDirectRoute?.profile.baseUrl,
     );
     void taken() {
@@ -1698,7 +1700,9 @@ Future<void> _sendMessageInternal(
         admitted: admittedToolServers,
       );
       final ChatCompletionSession session;
-      sendHandle._beginStoring();
+      sendHandle
+        .._emptyTray = clearSentContextAttachments
+        .._beginStoring();
       try {
         session = await api.sendMessageSession(
           messages: requestMessages(),

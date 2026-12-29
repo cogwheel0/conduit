@@ -407,6 +407,20 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
+  // Another person's, stored as the account's once: it is read from its server.
+  // Not once the account has changed, to which every chat read here is another's.
+  if (located != null &&
+      located.location.storage == ChatStorageKind.openWebUi &&
+      openWebUiOwnership != null &&
+      openWebUiConversationReadIsCurrent(ref, openWebUiOwnership) &&
+      await located.location.database.dropIfOthers(
+        ref.read(chatLocksProvider),
+        rawConversationId,
+            reader: ref.read(currentUserProvider2)?.id,
+          ) ==
+          OthersChat.dropped) {
+    located = null;
+  }
   if (located != null) {
     if (located.location.storage == ChatStorageKind.openWebUi &&
         (openWebUiOwnership == null ||
@@ -523,11 +537,19 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   // sync store would otherwise push edits to it and it can never appear in
   // this user's chat list.
   final currentUserId = ref.read(currentUserProvider2)?.id;
+  final undecided = ref.read(undecidedRepliesProvider);
+  final waiting = undecided.of(rawConversationId);
+  Map<String, dynamic>? answered;
   var fullConversation = await fetchChatNowForOpen(
     ref,
     rawConversationId,
-    storeIf: (response) =>
-        !isReadOnlySharedOwner(response['user_id']?.toString(), currentUserId),
+    storeIf: (response) {
+      answered = response;
+      return !isReadOnlySharedOwner(
+        response['user_id']?.toString(),
+        currentUserId,
+      );
+    },
   );
   if (!openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
     throw OpenWebUiConversationOwnershipException(
@@ -575,5 +597,25 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     data: {'messages': fullConversation.messages.length},
   );
 
-  return withChatStorageProvenance(fullConversation, ChatStorageKind.openWebUi);
+  // Read without the sync engine, it is one branch: another can have a reply.
+  if (answered == null && undecided.hasAny(rawConversationId)) {
+    try {
+      answered = await api.getChatRaw(
+        rawConversationId,
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+    } catch (_) {
+      // Not known, then: the reply goes on waiting.
+    }
+    if (!openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
+      throw OpenWebUiConversationOwnershipException(
+        OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
+      );
+    }
+  }
+  scheduleMicrotask(undecided.tellReturned);
+  return withChatStorageProvenance(
+    undecided.settle(fullConversation, answered, waiting),
+    ChatStorageKind.openWebUi,
+  );
 }

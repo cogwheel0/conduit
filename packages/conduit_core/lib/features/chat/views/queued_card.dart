@@ -14,6 +14,10 @@ enum QueuedCardLine {
   savedServersUnread,
   settingsUnread,
 
+  /// The proxy in front of the server asks for its sign-in: that stands in
+  /// place of Retry, which could not reach the server either.
+  proxySignIn,
+
   /// The server takes messages at its https address only.
   httpsOnly,
 
@@ -33,6 +37,10 @@ enum QueuedCardButton {
   /// Moves the server's saved address to https, which sends the answer's
   /// request, in place of a Retry that http would only send on again.
   useHttps,
+
+  /// Opens the page of the proxy that asks for its sign-in; what waited goes by
+  /// itself then.
+  signInToProxy,
 }
 
 /// What a queued answer's card says, and offers. The desktop and the native
@@ -47,6 +55,7 @@ queuedCard({
   required bool settingsUnread,
   required bool httpsOnly,
   required bool notAllowed,
+  required bool proxyAsks,
   required TailscaleRefusalReason? alwaysRefused,
 }) {
   if (parentGone) {
@@ -67,22 +76,29 @@ queuedCard({
       button: QueuedCardButton.retry,
     );
   }
+  // Nothing else can be reached until then, and what waited goes by itself.
+  final proxySignIn = proxyAsks && alwaysRefused == null;
   final line = switch (alwaysRefused) {
     TailscaleRefusalReason.notInBuild => QueuedCardLine.tailscaleNotInBuild,
     TailscaleRefusalReason.noRoute => QueuedCardLine.tailscaleNoRoute,
     TailscaleRefusalReason.savedServersUnread =>
       QueuedCardLine.savedServersUnread,
     _? => QueuedCardLine.tailscaleNotConnected,
+    null when proxySignIn => QueuedCardLine.proxySignIn,
     null when offline => QueuedCardLine.offline,
     null when httpsOnly => QueuedCardLine.httpsOnly,
     null when settingsUnread => QueuedCardLine.settingsUnread,
     null => QueuedCardLine.pending,
   };
   return (
-    title: offline ? QueuedCardTitle.offline : QueuedCardTitle.pending,
+    title: offline && !proxySignIn
+        ? QueuedCardTitle.offline
+        : QueuedCardTitle.pending,
     line: line,
-    button: line == QueuedCardLine.httpsOnly
-        ? QueuedCardButton.useHttps
-        : QueuedCardButton.retry,
+    button: switch (line) {
+      QueuedCardLine.httpsOnly => QueuedCardButton.useHttps,
+      QueuedCardLine.proxySignIn => QueuedCardButton.signInToProxy,
+      _ => QueuedCardButton.retry,
+    },
   );
 }

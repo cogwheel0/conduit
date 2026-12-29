@@ -167,8 +167,12 @@ void main() {
       to: 'new:',
       atWrite: () {},
     );
-    check(await db.composerItemsDao.read('new:', ''))
-        .deepEquals(['"there"', '"agent"']);
+    // Neither says what the other was for: that is picked before it is sent.
+    check(await db.composerItemsDao.read('new:', '')).deepEquals([
+      '"there"',
+      '"agent"',
+      StoredComposerModel.undecided.encode(),
+    ]);
     check(await db.composerItemsDao.newChatScopes()).deepEquals(['new:']);
   });
 

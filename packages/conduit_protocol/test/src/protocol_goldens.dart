@@ -906,6 +906,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "force": true
 }''',
 
+  'keptOnlyHereQuery': r'''
+{
+  "accountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d"
+}''',
+
+  'keptOnlyHere': r'''
+{
+  "chats": true,
+  "notes": false
+}''',
+
   'accountChangeResult': r'''
 {
   "outcome": "blockedByActiveReply",
@@ -7235,6 +7246,30 @@ const Map<String, String> protocolGoldens = <String, String>{
   "stored": false
 }''',
 
+  'draftModel': r'''
+{
+  "text": "Half a thought",
+  "stored": true,
+  "model": {
+    "id": "hermes:agent:default",
+    "name": "Harbour",
+    "state": "offered"
+  }
+}''',
+
+  'draftModelDto': r'''
+{
+  "id": "",
+  "name": "",
+  "state": "gone"
+}''',
+
+  'draftSaveModel': r'''
+{
+  "text": "Half a thought",
+  "model": "hermes:agent:default"
+}''',
+
   'composerInsertText': r'''
 {
   "chatId": "chat-7c1f0b2a",
@@ -7508,6 +7543,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "msg-earlier",
   "content": "The first answer.",
+  "shownText": "What is @Tide for?",
   "timestampMs": 1758412800000,
   "model": "llama3.2:1b",
   "modelName": "Llama 3.2 1B",
@@ -8262,7 +8298,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatSummaryMenu': r'''
 {
   "id": "chat-4e2a9b10",
-  "title": "Harbour tide tables",
+  "title": "@Tide bell Harbour tide tables",
+  "storedTitle": "<@M:tide-bell|Tide bell> Harbour tide tables",
   "updatedAtMs": 1758412900000,
   "pinned": false,
   "archived": false,
@@ -8572,7 +8609,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "msg-1",
       "role": "user",
-      "content": "How does the outbox order writes?",
+      "content": "How does <@M:tide|Tide> order writes?",
+      "shownText": "How does @Tide order writes?",
       "timestampMs": 1758412700000,
       "openWebUiLinks": false,
       "questionActions": [
@@ -8797,7 +8835,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }''',
 
   'serverStatusReachable': r'''
@@ -8849,7 +8888,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }''',
 
   'serverStatusUnreachable': r'''
@@ -8901,7 +8941,61 @@ const Map<String, String> protocolGoldens = <String, String>{
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
+}''',
+
+  'serverStatusBehindProxy': r'''
+{
+  "activeServerId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "capabilities": {
+    "workspace": false,
+    "notes": false,
+    "channels": false,
+    "hermes": false,
+    "terminal": false,
+    "calendar": false,
+    "automations": false,
+    "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
+    "hermesOnly": false,
+    "workspaceModels": false,
+    "workspaceKnowledge": false,
+    "workspacePrompts": false,
+    "workspaceTools": false,
+    "workspaceSkills": false,
+    "folders": false,
+    "webhooks": false,
+    "memories": false,
+    "codeInterpreter": false,
+    "codeExecution": false,
+    "imageGeneration": false,
+    "webSearch": false,
+    "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
+    "directConnections": false,
+    "mcp": false,
+    "serverStt": false,
+    "onDeviceStt": false,
+    "serverTts": false,
+    "deviceTts": false,
+    "appleOnDeviceModels": false,
+    "applePcc": false,
+    "branchNavigation": false,
+    "messageRating": false,
+    "tags": false,
+    "bulkSelection": false,
+    "notOffered": []
+  },
+  "reachability": "notOpenWebUi",
+  "isVersionSupported": true,
+  "versionNotice": false,
+  "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
+  "errorCode": "net.connectionFailed",
+  "errorArgs": {},
+  "behindProxy": true
 }''',
 
   'serverStatusTooNew': r'''
@@ -8953,7 +9047,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "versionNotice": true,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }''',
 
   'serverVersionRef': r'''
@@ -9980,6 +10075,29 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chartjs": false,
   "state": "streaming",
   "showsToolRow": true
+}''',
+
+  'visualizationPageQuery': r'''
+{
+  "title": "Tide heights"
+}''',
+
+  'visualizationPage': r'''
+{
+  "html": "<!doctype html><iframe sandbox=allow-scripts></iframe>",
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]",
+  "purifier": "window.DOMPurify = {};"
+}''',
+
+  'visualizationLibraryQuery': r'''
+{
+  "library": "chartjs"
+}''',
+
+  'visualizationLibrarySource': r'''
+{
+  "source": "window.Chart = {};"
 }''',
 
   'toolCallWithEmbeds': r'''

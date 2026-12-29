@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_task_queue_migrator.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -404,6 +407,38 @@ void main() {
 
       check(report.skippedDuplicate).equals(1);
       check(report.converted).equals(0);
+      check((await db.select(db.chats).get()).length).equals(1);
+    });
+
+    test('a chat an earlier version made is not made again', () async {
+      final task = sendTextTask(id: 't1', text: 'Is <@M:tide|Tide> right?');
+      await caches.put('outbound_task_queue_v1', [task]);
+      await migrator().migrateIfNeeded();
+
+      // Its title held the markup, and its fingerprint with it.
+      final chat = await db.select(db.chats).getSingle();
+      final old = createChatContentHash(
+        ChatBlobMapper.blobToRows(
+          chatId: chat.id,
+          blob: {
+            ...ChatBlobMapper.rowsToBlob(
+              chatRowsFromDb(chat, await db.select(db.messages).get()),
+            ),
+            'title': 'Is <@M:tide|Tide> right?',
+          },
+          title: 'Is <@M:tide|Tide> right?',
+          createdAt: chat.createdAt,
+          updatedAt: chat.updatedAt,
+        ),
+      );
+      await db.delete(db.syncMeta).go();
+      await db.update(db.outboxOps).write(
+            OutboxOpsCompanion(contentHash: Value(old)),
+          );
+
+      await caches.put('outbound_task_queue_v1', [task]);
+      final report = await migrator().migrateIfNeeded();
+      check(report.skippedDuplicate).equals(1);
       check((await db.select(db.chats).get()).length).equals(1);
     });
 

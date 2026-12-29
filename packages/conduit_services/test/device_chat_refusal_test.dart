@@ -170,13 +170,13 @@ void main() {
       ),
     );
     await running;
-    // A name picked goes to a Direct model as it reads.
+    // Kept as it was picked: which model it goes to is not known yet.
     turns.queueAdd(
       QueueAdd(
         chatId: first.chatId,
-        text: 'And neap tides?',
+        text: 'And @neap tides?',
         mentions: const [
-          ComposerMentionDto(start: 4, end: 14, id: 'n', label: 'neap tides'),
+          ComposerMentionDto(start: 4, end: 15, id: 'n', label: 'neap tides'),
         ],
       ),
     );
@@ -187,7 +187,9 @@ void main() {
     await models.select('harbor-model', chatId: first.chatId);
     turns.queueRetry(QueueRetry(id: first.chatId));
     final queue = await refusals['reason']!.future;
-    check(queue.drafts.single.text).equals('And neap tides?');
+    check(queue.drafts.single)
+      ..has((d) => d.text, 'text').equals('And <@M:n|neap tides>?')
+      ..has((d) => d.shownText, 'as drawn').equals('And @neap tides?');
     check(queue.refusalArgs)
         .isNotNull()
         .deepEquals({'reason': 'directChatOtherModel'});

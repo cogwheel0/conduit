@@ -43,6 +43,7 @@ library;
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:uuid/uuid.dart';
 
 import 'fake_open_webui_history.dart';
@@ -136,6 +137,14 @@ class FakeOpenWebUiServer {
     : _externalClock = nowEpochSeconds;
 
   static const String userId = 'fake-user';
+
+  /// Who that is, signed in.
+  static const user = User(
+    id: userId,
+    username: 'ada',
+    email: 'ada@example.test',
+    role: 'user',
+  );
 
   /// Page size used by `get_session_user_chat_list` when `page` is provided.
   static const int pageSize = 60;

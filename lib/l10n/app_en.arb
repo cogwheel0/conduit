@@ -209,6 +209,10 @@
   "@signOutDeletesChatsAndNotesHere": {
     "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
+  "signOutDeletesNotesHere": "Notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesNotesHere": {
+    "description": "As signOutDeletesChatsHere, where only notes would be lost."
+  },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."
@@ -10531,9 +10535,9 @@
   "@accountsSwitchKeepsQueued": {
     "description": "Second sentence of the confirmation before switching accounts while a reply is still being written: messages queued behind it are kept as unsent text in the message boxes of their chats."
   },
-  "accountsSwitchLosesQueued": "Queued messages in a temporary chat will be lost.",
+  "accountsSwitchLosesQueued": "Queued messages in a temporary chat or in one shared with you will be lost.",
   "@accountsSwitchLosesQueued": {
-    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept."
+    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept, nor those in another person's chat that is shared with replies, as nothing of it is stored on the device."
   },
   "accountsQueuedLostTitle": "Queued messages will be lost",
   "@accountsQueuedLostTitle": {
@@ -14843,9 +14847,9 @@
   "@visualizationLibrariesUnavailable": {
     "description": "In place of a chart or diagram in an answer when the scripts it is drawn with could not be loaded from the user's Open WebUI server: the connection failed, or the server does not serve them. The tool call row stays above it. They are tried again when the chart comes back on screen."
   },
-  "visualizationSendMessageTitle": "Send this message from the visualization?",
-  "@visualizationSendMessageTitle": {
-    "description": "Title of the confirmation shown when a chart or diagram in an answer asks to send a message for the user; the message's text is shown below it, and the button sends it as the user's next message in the chat."
+  "answerSendMessageTitle": "Send this message from the answer?",
+  "@answerSendMessageTitle": {
+    "description": "Title of the confirmation shown when a page in an answer (a chart or diagram the model drew, or an HTML page a tool returned) asks to send a message for the user; the message's text is shown below it, and the button sends it as the user's next message in the chat."
   },
   "subAgentFinished": "Sub-agent finished",
   "@subAgentFinished": {

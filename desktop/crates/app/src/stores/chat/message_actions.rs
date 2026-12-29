@@ -27,7 +27,7 @@ impl ChatStore {
     /// Deletes `ids` (with the answers to them); the stored copy the
     /// daemon answers with replaces the transcript.
     pub fn delete_messages(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
-        let asked = self.chat_id.clone();
+        let (asked, told) = (self.chat_id.clone(), self.names_told);
         let call = self.rpc.call::<methods::MessagesDelete>(&DeleteMessages {
             chat_id: self.chat_id.clone(),
             message_ids: ids,
@@ -43,7 +43,7 @@ impl ChatStore {
                         s.generation += 1;
                         s.read_answered();
                         if let Some(chat) = done.chat {
-                            s.detail = Some(chat);
+                            s.take_detail(chat, told, cx);
                         }
                         // A finished answer's overlay whose message went
                         // with the deletion goes too (no fetch would find

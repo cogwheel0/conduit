@@ -27,16 +27,18 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
-    show isHermesDesktopComposer;
+    show isHermesDesktopComposer, mentionsGoAsMarkup;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -55,6 +57,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -189,6 +192,9 @@ bool _temporary(dynamic read, Conversation chat, ChatDraftQueueChat kind) =>
       ChatDraftQueueChat.libreChat || ChatDraftQueueChat.hermes => false,
     };
 
+bool _othersChat(dynamic read, Conversation chat) =>
+    isChatOfAnotherThan((read(currentUserProvider2) as User?)?.id, chat);
+
 /// Whether a draft may be queued now: a response is running on a conversation
 /// that takes queued turns. Existing drafts stay visible and manageable
 /// whatever this says.
@@ -282,6 +288,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   @override
   List<ChatDraftQueue> build() {
     void reevaluate(dynamic previous, dynamic next) {
+      _dropLeftShared();
       _wakeAnswerWaits();
       _scheduleDrain();
     }
@@ -355,6 +362,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   /// make a message. Context its chat's model cannot use is refused here, as
   /// at Send ([ChatContextNotTakenException]), and stays in the composer.
   /// [model] is the model the message goes to when that is not the selection.
+  /// [text] has the names picked in it as Open WebUI's markup, whichever model
+  /// that is: another may be selected by the time it goes.
   QueuedChatDraft? enqueue(String text, {Model? model}) {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
@@ -402,6 +411,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           account: chatDraftQueueAccount(ref.read, kind),
           person: _personOf(ref.read, kind),
           temporary: _temporary(ref.read, active, kind),
+          othersChat: _othersChat(ref.read, active),
           answerUnseen: true,
         ),
       ];
@@ -422,7 +432,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
     return draft;
   }
 
-  /// Replaces a draft's text. A draft being sent cannot change.
+  /// Replaces a draft's text by [text], what became of it as it is drawn
+  /// ([withEditedQuestionText]). A draft being sent cannot change.
   bool editDraft(String draftId, String text) {
     final queue = _active;
     final trimmed = text.trim();
@@ -437,7 +448,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
       (queue) => queue._copyWith(
         drafts: [
           for (final draft in queue.drafts)
-            if (draft.id == draftId) draft.copyWith(text: trimmed) else draft,
+            if (draft.id == draftId)
+              draft.copyWith(text: withEditedQuestionText(draft.text, trimmed))
+            else
+              draft,
         ],
         admissionFailed: false,
         refusal: () => null,
@@ -536,6 +550,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           kind: from.kind,
           account: from.account,
           temporary: from.temporary,
+          othersChat: from.othersChat,
           held: from.held,
           // A hold is the answer's that caused it: an answer that ended well
           // since lets the draft go.
@@ -935,6 +950,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
     }
   }
 
+  @override
   void _drop(bool Function(ChatDraftQueue queue) gone) {
     if (!ref.mounted) return;
     final dropped = [
@@ -1092,6 +1108,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
       if (ref.mounted) {
         final queue = state.where((queue) => queue.id == queueId).firstOrNull;
         if (queue != null) _dropTemporary(queue.chatId);
+        _dropLeftShared();
         // A drain refused while this one ran is asked again: drafts queued
         // meanwhile go once this batch's answer is done.
         _scheduleDrain();

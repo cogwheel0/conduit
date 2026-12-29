@@ -53,7 +53,8 @@ use crate::stores::chat::{
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
-use queued::{QueuedAction, queued_actions};
+use queued::{QueuedAction, queued_actions, queued_said};
+pub use queued::{queued_announcement, queued_words};
 
 /// The view a row reports to: the "Copied" toast and follow-up questions.
 #[derive(Clone)]
@@ -714,7 +715,7 @@ pub fn drawn_texts(item: &RowItem) -> Vec<(String, String)> {
     };
     let mut out = vec![];
     if item.role == crate::stores::chat::Role::User {
-        out.push((format!("user-{}", item.key), shown_mentions(&item.text)));
+        out.push((format!("user-{}", item.key), item.shown().to_string()));
         return out;
     }
     fields(&item.blocks, &item.key, &mut out);
@@ -727,38 +728,12 @@ pub fn drawn_texts(item: &RowItem) -> Vec<(String, String)> {
     out
 }
 
-pub fn shown_mentions(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('<') {
-        out.push_str(&rest[..at]);
-        let tail = &rest[at..];
-        let token = tail.find('>').and_then(|end| {
-            let inner = &tail[1..end];
-            let (head, label) = inner.split_once('|')?;
-            let sigil = if let Some(id) = head.strip_prefix('$') {
-                (!id.is_empty()).then_some('$')
-            } else {
-                let kind = head.strip_prefix('@')?;
-                let (t, id) = kind.split_once(':')?;
-                (t.len() == 1 && t.chars().all(|c| c.is_ascii_uppercase()) && !id.is_empty())
-                    .then_some('@')
-            }?;
-            (!label.is_empty() && !label.contains('<')).then(|| (format!("{sigil}{label}"), end))
-        });
-        match token {
-            Some((shown, end)) => {
-                out.push_str(&shown);
-                rest = &tail[end + 1..];
-            }
-            None => {
-                out.push('<');
-                rest = &tail[1..];
-            }
-        }
+impl RowItem {
+    /// A question's text as it is drawn: the names of the models and skills
+    /// picked in it, as the core gives them. Edit takes [`Self::text`].
+    pub fn shown(&self) -> &str {
+        self.shown_text.as_deref().unwrap_or(&self.text)
     }
-    out.push_str(rest);
-    out
 }
 
 // ── Answers ────────────────────────────────────────────────────────────────
@@ -2436,6 +2411,7 @@ impl AssistantRow {
         let glyph = match state {
             crate::stores::chat::QueuedState::Failed { .. }
             | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
+            crate::stores::chat::QueuedState::ProxySignIn => IconName::Clock,
             _ if queued.offline => IconName::CloudOff,
             _ => IconName::Clock,
         };
@@ -2469,6 +2445,12 @@ impl AssistantRow {
                     l10n.retry(),
                     Some(IconName::RotateCcw),
                     QueuedAction::Retry,
+                ),
+                QueuedAction::SignInToProxy => button(
+                    "proxy",
+                    l10n.proxy_auth_sign_in_again(),
+                    None,
+                    QueuedAction::SignInToProxy,
                 ),
                 QueuedAction::RetryWithout => button(
                     "retry-without",
@@ -2935,7 +2917,7 @@ impl UserRow {
         if !self.item.server_rows.is_empty() {
             return String::new();
         }
-        shown_mentions(&self.item.text)
+        self.item.shown().to_string()
     }
 
     /// Find in Chat's matches in the text (byte ranges), painted behind it.
@@ -3133,8 +3115,8 @@ impl Render for UserRow {
         let bubbles = interface.chat_bubble;
         let held = item.held.then(|| l10n.desktop_held_message_waiting());
         let label = match &held {
-            Some(waiting) => format!("{you}: {}. {waiting}", shown_mentions(&item.text)),
-            None => format!("{you}: {}", shown_mentions(&item.text)),
+            Some(waiting) => format!("{you}: {}. {waiting}", item.shown()),
+            None => format!("{you}: {}", item.shown()),
         };
         let files = (!item.files.is_empty()).then(|| {
             file_list(
@@ -3243,7 +3225,7 @@ impl Render for UserRow {
         self.actions_focus = Some(actions_focus.clone());
         let visible = self.hovered || actions_focus.contains_focused(window, cx);
         let pane = self.host.pane.clone();
-        let copy_value = shown_mentions(&item.text);
+        let copy_value = item.shown().to_string();
         let this = cx.entity().downgrade();
         // Copy and Edit show beside the bubble, at its leading edge, on
         // hover (and while Tab has one): they take no height, so a question
@@ -3329,7 +3311,7 @@ impl Render for UserRow {
             .version
             .filter(|_| item.stored)
             .map(|(shown, total)| version_pager(&key, shown, total, &self.host, &item, &t, &l10n));
-        let shown = shown_mentions(&item.text);
+        let shown = item.shown().to_string();
         // Markdown (Render Markdown in Your Messages) except while Find
         // paints its matches on the text as drawn.
         let text: Option<AnyElement> = (!item.text.is_empty()).then(|| {
@@ -3576,60 +3558,6 @@ fn spoken_keys(ordinal: usize, has: impl Fn(&str) -> bool) -> Vec<String> {
     if has(&whole) { vec![whole] } else { vec![] }
 }
 
-/// What an answer waiting to go out says, title and message, as its banner
-/// shows them and screen readers hear them.
-pub fn queued_words(
-    state: crate::stores::chat::QueuedState,
-    l10n: &crate::l10n::L10n,
-) -> (String, String) {
-    use crate::stores::chat::QueuedState as Q;
-    use crate::views::words::{queued_always as always_words, queued_failed};
-    match state {
-        Q::Failed {
-            settings_unread,
-            not_allowed,
-        } => queued_failed(settings_unread, not_allowed, l10n),
-        // Its message names Retry, which is not offered: the title alone.
-        Q::ParentGone => (l10n.chat_queued_failed_title(), String::new()),
-        Q::Offline => (
-            l10n.chat_queued_offline_title(),
-            l10n.chat_queued_offline_message(),
-        ),
-        Q::Pending => (
-            l10n.chat_queued_pending_title(),
-            l10n.chat_queued_pending_message(),
-        ),
-        Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
-        Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
-        Q::Always { offline, reason } => always_words(offline, reason, l10n),
-    }
-}
-
-/// [`queued_words`] as one announcement, and how urgently it is heard: a
-/// failure interrupts, as an answer's does.
-pub fn queued_announcement(
-    state: crate::stores::chat::QueuedState,
-    l10n: &crate::l10n::L10n,
-) -> (String, conduit_components::announce::Priority) {
-    use conduit_components::announce::Priority;
-    let (title, message) = queued_words(state, l10n);
-    let priority = match state {
-        crate::stores::chat::QueuedState::Failed { .. }
-        | crate::stores::chat::QueuedState::ParentGone => Priority::High,
-        _ => Priority::Medium,
-    };
-    (queued_said(&title, &message), priority)
-}
-
-/// A queued answer's title and message as one sentence each.
-fn queued_said(title: &str, message: &str) -> String {
-    if message.is_empty() {
-        format!("{title}.")
-    } else {
-        format!("{title}. {message}")
-    }
-}
-
 /// Whether a column's answer can be stopped alone here: the chat offers it
 /// (an admin's Open WebUI chat) and this window is writing it. The server
 /// names an unfinished stored answer's task by chat only, so a column
@@ -3743,6 +3671,10 @@ mod activity_tests {
         assert_eq!(
             queued_announcement(Q::ParentGone, &l10n).0,
             format!("{title}.")
+        );
+        assert_eq!(
+            queued_actions(Q::ProxySignIn, false),
+            vec![QueuedAction::SignInToProxy, QueuedAction::Remove]
         );
         let failed = Q::Failed {
             settings_unread: false,
@@ -4073,6 +4005,7 @@ mod activity_tests {
     fn find_reads_a_question_as_its_bubble_shows_it() {
         let mut item = answer(vec![], "Ask <@U:u-1|Riley> about bread");
         item.role = MessageRole::User;
+        item.shown_text = Some("Ask @Riley about bread".into());
         let host = RowHost {
             store: WeakEntity::new_invalid(),
             pane: RowSink::None,

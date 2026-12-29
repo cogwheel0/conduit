@@ -22,6 +22,8 @@ final class QueuedChatDraft {
   });
 
   final String id;
+
+  /// With the names picked in it as Open WebUI's markup.
   final String text;
 
   /// The draft's files, in the order they were attached. Each names the
@@ -65,6 +67,7 @@ final class ChatDraftQueue {
     required this.account,
     this.person,
     this.temporary = false,
+    this.othersChat = false,
     this.phase = ChatDraftQueuePhase.idle,
     this.frozenDraftIds = const <String>[],
     this.admissionFailed = false,
@@ -93,6 +96,13 @@ final class ChatDraftQueue {
 
   /// A temporary chat's: it goes with the chat, which cannot be opened again.
   final bool temporary;
+
+  /// In another person's chat, of which nothing is stored: it waits there while
+  /// the account is in use, and has no draft to go to after.
+  final bool othersChat;
+
+  /// Whether it is lost once its account is left.
+  bool get goesWithAccount => temporary || othersChat;
 
   /// The conversation's id, following a local-to-server remap.
   final String chatId;
@@ -175,6 +185,7 @@ final class ChatDraftQueue {
     kind: owner?.kind ?? kind,
     account: owner == null ? account : owner.account,
     temporary: temporary ?? this.temporary,
+    othersChat: othersChat,
     phase: phase ?? this.phase,
     frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,
     admissionFailed: admissionFailed ?? this.admissionFailed,
@@ -279,7 +290,7 @@ String chatDraftPreview(
   QueuedChatDraft draft,
   List<QueuedDraftAttachment> held,
 ) => draft.text.isNotEmpty
-    ? draft.text
+    ? shownQuestionText(draft.text)
     : [
         for (final file in chatDraftFiles(queue, draft, held))
           ?file?.upload.fileName,

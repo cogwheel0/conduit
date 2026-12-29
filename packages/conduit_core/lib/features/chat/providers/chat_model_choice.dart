@@ -219,11 +219,7 @@ Future<ModelForSend> takeModelForSend(
   if (!chatSendOwnerIsCurrent(container, owner)) return ModelForSend.overtaken;
   if (chatOwnsSelection(container.read)) return ModelForSend.taken;
   if (folderModelToCome(container.read) case final coming?) {
-    try {
-      await coming();
-    } on TimeoutException {
-      // The model shown, or the default.
-    }
+    await coming();
     if (!chatSendOwnerIsCurrent(container, owner) || !stillSends()) {
       return ModelForSend.overtaken;
     }

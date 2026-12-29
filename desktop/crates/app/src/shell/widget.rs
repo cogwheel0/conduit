@@ -370,6 +370,7 @@ mod tests {
 
     fn chat(id: &str, title: &str, at: i64) -> ChatSummary {
         ChatSummary {
+            stored_title: None,
             id: id.into(),
             title: title.into(),
             updated_at_ms: at,
