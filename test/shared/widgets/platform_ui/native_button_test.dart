@@ -48,13 +48,15 @@ void main() {
       );
       made.add(button);
       messenger.setMockMethodCallHandler(
-        MethodChannel('CupertinoNativeButton_${button.id}'),
+        MethodChannel('${arguments['viewType']}_${button.id}'),
         (change) async {
           switch (change.method) {
             case 'setEnabled' || 'setStyle':
               button.look.addAll(change.arguments as Map);
             case 'setButtonTitle':
               button.look['buttonTitle'] = (change.arguments as Map)['title'];
+            case 'setSelectedIndex':
+              button.look['selectedIndex'] = (change.arguments as Map)['index'];
           }
           return null;
         },
@@ -187,6 +189,35 @@ void main() {
       held!.complete();
       await settle(tester);
       expect(shown(tester, 'enabled'), isTrue);
+    },
+    variant: variant,
+    skip: !Platform.isMacOS,
+  );
+
+  testWidgets(
+    'a segment chosen while the platform still makes the control is the one '
+    'it shows',
+    (tester) async {
+      Widget segments(List<String> labels, int selected) =>
+          AdaptiveSegmentedControl(
+            labels: labels,
+            selectedIndex: selected,
+            onValueChanged: (_) {},
+          );
+      await pump(tester, segments(['Password', 'Token'], 0));
+      await pump(tester, segments(['Password', 'Token'], 0));
+      expect(made, hasLength(1));
+      await pump(tester, segments(['Password', 'Token', 'SSO'], 2));
+      held!.complete();
+      await settle(tester);
+      expect(shown(tester, 'labels'), ['Password', 'Token', 'SSO']);
+      expect(shown(tester, 'selectedIndex'), 2);
+
+      final count = made.length;
+      await pump(tester, segments(['Password', 'Token', 'SSO'], 1));
+      await settle(tester);
+      expect(shown(tester, 'selectedIndex'), 1);
+      expect(made, hasLength(count));
     },
     variant: variant,
     skip: !Platform.isMacOS,
