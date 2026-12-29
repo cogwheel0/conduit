@@ -1268,7 +1268,7 @@
         let chat = chatLine.chat
         tree = chatLine.guides
         selectedRow = chatLine.selected
-        title.text = chat.title.isEmpty ? strings.untitled : chat.title
+        title.text = chat.title.isEmpty ? strings.newChat : chat.title
         if chatLine.unread {
           title.font = Self.font(SidebarMetrics.titleSize, .semibold, .body)
           dot.isHidden = false
@@ -1518,7 +1518,7 @@
 
     private func spoken(_ line: ChatLine) -> String {
       let chat = line.chat
-      var parts = [chat.title.isEmpty ? strings.untitled : chat.title]
+      var parts = [chat.title.isEmpty ? strings.newChat : chat.title]
       if line.unread { parts.append(strings.chatUnreadState) }
       if line.showsPin { parts.append(strings.pinned) }
       if chat.awaitingApproval {
