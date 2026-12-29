@@ -1,4 +1,4 @@
-//! What the card of an answer that waits to go out offers: Retry and Remove, or
+//! What the card of an answer that waits to go out says and offers: Retry and Remove, or
 //! in place of Retry what it waits for: Use https where its server, saved with
 //! `http`, takes messages at its `https` address only, and the sign-in of the
 //! proxy in front of it.
@@ -114,6 +114,61 @@ fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
             }
         })
         .detach();
+}
+
+/// What an answer waiting to go out says, title and message, as its banner
+/// shows them and screen readers hear them.
+pub fn queued_words(
+    state: crate::stores::chat::QueuedState,
+    l10n: &crate::l10n::L10n,
+) -> (String, String) {
+    use crate::stores::chat::QueuedState as Q;
+    use crate::views::words::{queued_always as always_words, queued_failed};
+    match state {
+        Q::Failed {
+            settings_unread,
+            not_allowed,
+        } => queued_failed(settings_unread, not_allowed, l10n),
+        // Its message names Retry, which is not offered: the title alone.
+        Q::ParentGone => (l10n.chat_queued_failed_title(), String::new()),
+        Q::Offline => (
+            l10n.chat_queued_offline_title(),
+            l10n.chat_queued_offline_message(),
+        ),
+        Q::Pending => (
+            l10n.chat_queued_pending_title(),
+            l10n.chat_queued_pending_message(),
+        ),
+        Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
+        Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
+        Q::ProxySignIn => (l10n.chat_queued_pending_title(), l10n.proxy_sign_in_ended()),
+        Q::Always { offline, reason } => always_words(offline, reason, l10n),
+    }
+}
+
+/// [`queued_words`] as one announcement, and how urgently it is heard: a
+/// failure interrupts, as an answer's does.
+pub fn queued_announcement(
+    state: crate::stores::chat::QueuedState,
+    l10n: &crate::l10n::L10n,
+) -> (String, conduit_components::announce::Priority) {
+    use conduit_components::announce::Priority;
+    let (title, message) = queued_words(state, l10n);
+    let priority = match state {
+        crate::stores::chat::QueuedState::Failed { .. }
+        | crate::stores::chat::QueuedState::ParentGone => Priority::High,
+        _ => Priority::Medium,
+    };
+    (queued_said(&title, &message), priority)
+}
+
+/// A queued answer's title and message as one sentence each.
+pub(super) fn queued_said(title: &str, message: &str) -> String {
+    if message.is_empty() {
+        format!("{title}.")
+    } else {
+        format!("{title}. {message}")
+    }
 }
 
 #[cfg(test)]
