@@ -36,6 +36,7 @@ use super::navigation::Area;
 use super::rpc::Rpc;
 use super::session::{Backend, Route};
 
+mod hermes_connection;
 mod offered;
 pub use offered::{go_order, visible_areas, workspace_sections};
 
@@ -63,6 +64,7 @@ struct HermesMarkAll {
 #[derive(Default)]
 pub struct AreasStore {
     rpc: Option<Rpc>,
+    hermes_whose: hermes_connection::Whose,
     /// `None` until listed (for this account).
     pub notes: Option<Vec<NoteSummary>>,
     pub channels: Option<Vec<ChannelSummary>>,
@@ -162,6 +164,7 @@ impl AreasStore {
     pub fn adopt_hermes(&mut self, mut sessions: HermesSessions, cx: &mut Context<Self>) {
         self.hold_marking(&mut sessions);
         self.hermes = Some(sessions);
+        self.hermes_whose.listed();
         self.failed.remove(&Area::Hermes);
         self.changed(cx);
     }
@@ -279,6 +282,7 @@ impl AreasStore {
                     s.hermes_hidden = Some(match result {
                         Ok(list) => {
                             s.hermes_hidden_known = list.sessions.clone();
+                            s.hermes_whose.hidden_listed();
                             Ok(list.sessions)
                         }
                         Err(e) => {
@@ -409,8 +413,9 @@ impl AreasStore {
 
     /// Lists `area` again, if it is shown.
     pub fn refresh(&mut self, area: Area, cx: &mut Context<Self>) {
-        // Hidden Chats, while its pane has been read, follows Hermes.
-        if area == Area::Hermes && self.wanted.contains(&area) && self.hermes_hidden.is_some() {
+        // Hidden Chats, once its pane has asked for them, follows Hermes.
+        let hidden_asked = self.hermes_hidden.is_some() || self.hidden_out;
+        if area == Area::Hermes && self.wanted.contains(&area) && hidden_asked {
             self.refresh_hermes_hidden(cx);
         }
         self.read_list(area, cx);
@@ -485,6 +490,7 @@ impl AreasStore {
                                 Ok(mut sessions) => {
                                     s.hold_marking(&mut sessions);
                                     s.hermes = Some(sessions);
+                                    s.hermes_whose.listed();
                                     s.failed.remove(&Area::Hermes);
                                 }
                                 Err(e) => {
@@ -556,6 +562,7 @@ impl AreasStore {
 
 /// Follows the daemon's events and the session for `stores.areas`.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    hermes_connection::wire(stores, cx);
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "areas",
@@ -580,7 +587,6 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 ConnectionEvent::Daemon(event) => match event.as_ref() {
                     Event::NotesChanged(_) => Area::Notes,
                     Event::ChannelsChanged => Area::Channels,
-                    Event::HermesChanged(_) => Area::Hermes,
                     Event::TurnFinished(done) if is_hermes_chat(&done.chat_id) => Area::Hermes,
                     // A terminal server comes and goes with the account's
                     // capabilities.
