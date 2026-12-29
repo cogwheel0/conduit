@@ -23,6 +23,7 @@ fn the_core_shared_gate_cases() {
             let _ = str_at(f, "answerModel");
             let flags = RowFlags {
                 can_branch: true,
+                can_run_again: true,
                 agent_chat: bool_at(f, "terminalAgentChat", false),
                 ..Default::default()
             };
@@ -56,6 +57,7 @@ fn an_answer_that_is_not_run_again_offers_none_of_the_ways() {
     let l10n = crate::l10n::L10n::new("en");
     let flags = RowFlags {
         can_branch: true,
+        can_run_again: true,
         ..Default::default()
     };
     for runs_again in [true, false] {
@@ -114,6 +116,7 @@ fn a_failed_column_is_run_again_unless_it_may_have_run(cx: &mut TestAppContext) 
             };
             let mut flags = RowFlags {
                 can_branch: true,
+                can_run_again: true,
                 ..Default::default()
             };
             flags.abilities.branch = true;
@@ -159,6 +162,7 @@ fn retry_in_another_columns_error_moves_the_chat_there_first(cx: &mut TestAppCon
     cx.update(crate::views::test_globals);
     let mut flags = RowFlags {
         can_branch: true,
+        can_run_again: true,
         ..Default::default()
     };
     flags.abilities.branch = true;

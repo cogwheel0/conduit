@@ -122,3 +122,31 @@ fn a_follow_up_without_a_model_list_leaves_a_composer_in_use(cx: &mut TestAppCon
     }
     assert!(daemon.calls::<methods::TurnsSend>().is_empty());
 }
+
+/// An answer asked for again asks as well.
+#[gpui_kit::test]
+fn an_answer_is_asked_for_again_only_after_a_yes(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::TurnsRegenerate>(unless_agreed);
+    daemon.on::<methods::ChatsGet>(|p| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": p["id"], "title": "Tides", "updatedAtMs": 1},
+            "temporary": true,
+        }}))
+    });
+    let store = view.update_in(vcx, |v, window, cx| {
+        v.open_chat("local:kept-here".into(), window, cx)
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+    for (yes, asks) in [(false, 1), (true, 3)] {
+        store.update(vcx, |s, cx| s.regenerate("a1", None, cx));
+        vcx.run_until_parked();
+        let mut asked = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+        assert_eq!(asked.len(), 1, "questions up");
+        let _ = asked.remove(0).send(yes);
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsRegenerate>().len(), asks);
+        view.read_with(vcx, |v, _| assert_eq!(v.notice, None));
+    }
+}

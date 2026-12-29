@@ -347,6 +347,20 @@ fn go_lists_back_forward_and_the_shown_sections_in_order() {
     );
     assert!(!disabled(go, "Back"));
     assert!(disabled(go, "Forward"));
+    // Every area is listed, also one more than there are keys: a later one after
+    // those that had theirs.
+    let all = build_menus(
+        &l,
+        &MenuState {
+            areas: crate::stores::areas::go_order(Area::ALL.to_vec()),
+            ..MenuState::default()
+        },
+    );
+    let listed = titles(menu(&all, "Go"));
+    let listed = &listed[3..listed.len() - 3];
+    assert_eq!(listed.len(), Area::ALL.len(), "{listed:?}");
+    assert_eq!(listed[3], "Terminal");
+    assert_eq!(listed[8], "Artifacts");
     // Between View and Chat, as Finder's sits after View.
     let names: Vec<String> = menus.iter().map(|m| m.name.to_string()).collect();
     let at = |n: &str| names.iter().position(|m| m == n).unwrap();
@@ -393,8 +407,15 @@ fn view_offers_the_side_pane_only_where_it_is_offered() {
         );
         titles(menu(&menus, "View"))
     };
-    assert_eq!(view(Some(false))[1], "Show Side Pane");
-    assert_eq!(view(Some(true))[1], "Hide Side Pane");
+    use SidePaneToggle as T;
+    for (toggle, title) in [
+        (T::Chats { open: false }, "Show Side Pane"),
+        (T::Chats { open: true }, "Hide Side Pane"),
+        (T::Page, "Hide Side Pane"),
+        (T::Nothing, "Show Side Pane"),
+    ] {
+        assert_eq!(view(Some(toggle))[1], title, "{toggle:?}");
+    }
     assert!(!view(None).iter().any(|t| t.contains("Side Pane")));
 }
 

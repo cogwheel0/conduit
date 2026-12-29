@@ -1,6 +1,6 @@
 name: conduit
 description: Open-source mobile client for Open-WebUI
-version: 4.4.0+161
+version: 4.5.0+162
 publish_to: 'none'
 
 environment:
@@ -74,7 +74,7 @@ dependencies:
   synchronized: ^3.4.1
   
   # UI Components - Markdown Rendering
-  markdown: ^7.3.0
+  markdown: ^7.4.0
   pdfrx: ^2.4.7
   archive: ^4.6.0
   xml: ^7.0.1

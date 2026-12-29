@@ -3,13 +3,15 @@
 //! it. Until then what came into the chat after the send waits: it may be this
 //! very question, and only its id can tell (the same words twice are two).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_protocol::{ChatMessageDto, SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
 use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
+use crate::stores::files::FileRef;
+use crate::stores::held_pictures;
 use crate::stores::rpc::Rpc;
 use conduit_daemon::RpcError;
 
@@ -22,6 +24,8 @@ pub(super) struct Sent {
     /// before its question), and those that an answer named since. None: the
     /// chat had not been read.
     known: Option<HashSet<String>>,
+    /// By a stored picture's name, the one shown for it as it was sent.
+    stand_ins: HashMap<String, FileRef>,
 }
 
 impl ChatStore {
@@ -78,8 +82,39 @@ impl ChatStore {
                 message_id: Some(accepted.user_message_id.clone()),
                 ..pending
             });
+            self.pictures_stored();
             self.answered(true, cx);
         }
+    }
+
+    /// The pictures of the question on its way stand for those of its stored
+    /// copy, if that is here.
+    pub(super) fn pictures_stored(&mut self) {
+        let Some(pending) = &self.pending else { return };
+        let mut stored = self.messages().iter();
+        let Some(stored) = stored.find(|m| Some(&m.id) == pending.message_id.as_ref()) else {
+            return;
+        };
+        // By their places: a small one comes with its message, unnamed.
+        let pairs = pending.files.iter().zip(&stored.files);
+        let stand_ins: Vec<_> = pairs
+            .filter_map(|(sent, now)| {
+                let (sent, now) = (sent.in_chat.as_ref()?, now.in_chat.as_ref()?);
+                let held = held_pictures::file(&sent.name)?;
+                (sent.size == now.size).then(|| (now.name.clone(), held))
+            })
+            .collect();
+        self.sent.stand_ins.extend(stand_ins);
+    }
+
+    /// What this window showed as it was sent for the chat's own picture `name`.
+    pub fn stand_in(&self, name: &str) -> Option<FileRef> {
+        self.sent.stand_ins.get(name).cloned()
+    }
+
+    #[cfg(test)]
+    pub fn stands_in(&mut self, name: &str, held: FileRef) {
+        self.sent.stand_ins.insert(name.into(), held);
     }
 
     /// Send `sent` was refused.
@@ -198,6 +233,13 @@ impl ChatStore {
                         if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none()
                         {
                             s.failed(ChatAction::Send, e, cx);
+                            // Its owner allows no replies any more.
+                            if e.args
+                                .get("reason")
+                                .is_some_and(|why| why == "sharedReplies")
+                            {
+                                s.fetch(cx);
+                            }
                         }
                     }
                 }

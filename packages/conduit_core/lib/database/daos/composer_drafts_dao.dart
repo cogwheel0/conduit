@@ -49,6 +49,24 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   static String _below(String? above, String words) =>
       above == null || above.isEmpty ? words : '$above\n\n$words';
 
+  /// The words of the draft [scope]/[chatId] are [toScope]'s, which had none.
+  Future<void> moveDraft(
+    String scope,
+    String chatId,
+    String toScope, {
+    required int updatedAt,
+  }) async {
+    final row = await _readExact(scope, chatId);
+    if (row == null) return;
+    await saveDraft(
+      scope: toScope,
+      chatId: chatId,
+      content: row.content,
+      updatedAt: updatedAt,
+    );
+    await _deleteExact(scope, chatId);
+  }
+
   Future<void> _deleteExact(String scope, String chatId) => (delete(
     composerDrafts,
   )..where((row) => row.scope.equals(scope) & row.chatId.equals(chatId))).go();

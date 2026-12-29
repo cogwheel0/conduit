@@ -58,6 +58,12 @@ final class _Sync extends SyncEngine {
 }
 
 final class _Waits implements WebEmbedServerRuleWait {
+  @override
+  bool get unanswered => false;
+
+  @override
+  Stream<void> get changes => const Stream.empty();
+
   var asked = 0;
 
   @override

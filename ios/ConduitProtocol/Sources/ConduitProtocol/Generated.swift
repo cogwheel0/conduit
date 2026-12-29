@@ -15021,6 +15021,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// Enabled question actions in menu order (edit, copy, delete). Ignore
   /// unknown ids. Absent or empty means no actions.
   public var questionActions: [String]?
+  /// Who asked this question, where that was somebody else than the account:
+  /// a chat shared with replies has questions of several people.
+  public var authorName: String?
   /// True while the daemon is still appending to [content].
   public var streaming: Bool
   /// Set when the turn failed; localized in the UI like every other code.
@@ -15132,6 +15135,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     answer: AnswerPresentationDto? = nil,
     openWebUiLinks: Bool = false,
     questionActions: [String]? = nil,
+    authorName: String? = nil,
     streaming: Bool = false,
     errorCode: String? = nil,
     versions: [ChatMessageVersionDto] = [],
@@ -15169,6 +15173,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.answer = answer
     self.openWebUiLinks = openWebUiLinks
     self.questionActions = questionActions
+    self.authorName = authorName
     self.streaming = streaming
     self.errorCode = errorCode
     self.versions = versions
@@ -15208,6 +15213,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case answer
     case openWebUiLinks
     case questionActions
+    case authorName
     case streaming
     case errorCode
     case versions
@@ -15248,6 +15254,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.answer = try container.decodeIfPresent(AnswerPresentationDto.self, forKey: .answer)
     self.openWebUiLinks = try container.decodeIfPresent(Bool.self, forKey: .openWebUiLinks) ?? false
     self.questionActions = try container.decodeIfPresent([String].self, forKey: .questionActions)
+    self.authorName = try container.decodeIfPresent(String.self, forKey: .authorName)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.versions = try container.decodeIfPresent([ChatMessageVersionDto].self, forKey: .versions) ?? []
@@ -15288,6 +15295,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.answer, forKey: .answer)
     try container.encode(self.openWebUiLinks, forKey: .openWebUiLinks)
     try container.encodeIfPresent(self.questionActions, forKey: .questionActions)
+    try container.encodeIfPresent(self.authorName, forKey: .authorName)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.versions, forKey: .versions)
@@ -15914,6 +15922,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
   /// on a server with context compaction on. Refused while it answers.
   public var compact: Bool
+  /// Another person's chat ([ChatDetail.readOnly]) that takes this account's
+  /// messages: its message box is there. Nothing else its owner may do is
+  /// offered with it.
+  public var takesReplies: Bool
 
   public init(
     fork: Bool = false,
@@ -15941,7 +15953,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     hermesContext: Bool = false,
     continueResponse: Bool = false,
     runCode: Bool = false,
-    compact: Bool = false
+    compact: Bool = false,
+    takesReplies: Bool = false
   ) {
     self.fork = fork
     self.openWebUi = openWebUi
@@ -15969,6 +15982,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.continueResponse = continueResponse
     self.runCode = runCode
     self.compact = compact
+    self.takesReplies = takesReplies
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -15998,6 +16012,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case continueResponse
     case runCode
     case compact
+    case takesReplies
   }
 
   public init(from decoder: Decoder) throws {
@@ -16028,6 +16043,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
     self.runCode = try container.decodeIfPresent(Bool.self, forKey: .runCode) ?? false
     self.compact = try container.decodeIfPresent(Bool.self, forKey: .compact) ?? false
+    self.takesReplies = try container.decodeIfPresent(Bool.self, forKey: .takesReplies) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16058,6 +16074,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.continueResponse, forKey: .continueResponse)
     try container.encode(self.runCode, forKey: .runCode)
     try container.encode(self.compact, forKey: .compact)
+    try container.encode(self.takesReplies, forKey: .takesReplies)
   }
 }
 
@@ -21727,30 +21744,40 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
   /// at that height: it posts `{"type":"height","height":N}`, in points, to
   /// the web view's message handler `conduitHost`, from its main frame.
   public var reportsHeight: Bool
+  /// Whether an HTML page is under the rule of the account's server
+  /// (`Capabilities.embedRule`), and waits while that isn't known. False only
+  /// for one in a chat that isn't that server's: a Direct connection's, an
+  /// Apple model's, Hermes's or LibreChat's.
+  public var underServerRule: Bool
 
   public init(
     embed: EmbedDto,
-    reportsHeight: Bool = false
+    reportsHeight: Bool = false,
+    underServerRule: Bool = true
   ) {
     self.embed = embed
     self.reportsHeight = reportsHeight
+    self.underServerRule = underServerRule
   }
 
   private enum CodingKeys: String, CodingKey {
     case embed
     case reportsHeight
+    case underServerRule
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.embed = try container.decode(EmbedDto.self, forKey: .embed)
     self.reportsHeight = try container.decodeIfPresent(Bool.self, forKey: .reportsHeight) ?? false
+    self.underServerRule = try container.decodeIfPresent(Bool.self, forKey: .underServerRule) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.embed, forKey: .embed)
     try container.encode(self.reportsHeight, forKey: .reportsHeight)
+    try container.encode(self.underServerRule, forKey: .underServerRule)
   }
 }
 
@@ -21766,8 +21793,9 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   /// Runs in every frame before the page's own scripts
   /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
   public var pageScript: String
-  /// Run this too in every frame, before the page's own scripts; empty where
-  /// the host's network setting lets a page load.
+  /// Run this too in every frame, before the page's own scripts: what keeps a
+  /// page that may load nothing from loading, and what tells the height when
+  /// it was asked for. Empty when there is neither.
   public var frameScripts: String
   /// WebKit content rules (a rule list's JSON) that let the page load
   /// nothing: set them before it loads, and load none where they can't be
@@ -48184,6 +48212,9 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
   public var imageGeneration: Bool?
   public var codeInterpreter: Bool?
   public var toolIds: [String]?
+  /// As [SendTurn.earlierMessages]: the same refusal, the same question, and
+  /// the yes to it.
+  public var earlierMessages: String?
 
   public init(
     chatId: String,
@@ -48193,7 +48224,8 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     webSearch: Bool? = nil,
     imageGeneration: Bool? = nil,
     codeInterpreter: Bool? = nil,
-    toolIds: [String]? = nil
+    toolIds: [String]? = nil,
+    earlierMessages: String? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
@@ -48203,6 +48235,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     self.imageGeneration = imageGeneration
     self.codeInterpreter = codeInterpreter
     self.toolIds = toolIds
+    self.earlierMessages = earlierMessages
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -48214,6 +48247,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     case imageGeneration
     case codeInterpreter
     case toolIds
+    case earlierMessages
   }
 
   public init(from decoder: Decoder) throws {
@@ -48226,6 +48260,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration)
     self.codeInterpreter = try container.decodeIfPresent(Bool.self, forKey: .codeInterpreter)
     self.toolIds = try container.decodeIfPresent([String].self, forKey: .toolIds)
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -48238,6 +48273,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.imageGeneration, forKey: .imageGeneration)
     try container.encodeIfPresent(self.codeInterpreter, forKey: .codeInterpreter)
     try container.encodeIfPresent(self.toolIds, forKey: .toolIds)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -61650,7 +61686,7 @@ let wireEntries: [UInt64] = [
   0xab22fc01d0c4, // dto ChannelTyping
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
-  0xb5a86adbaab3, // dto ChatAbilities
+  0x243ba0b41570, // dto ChatAbilities
   0x2ee814e793ca, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
@@ -61665,7 +61701,7 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0x7bfaabf4cc08, // dto ChatMenuAbilities
-  0xed6c6b26e195, // dto ChatMessageDto
+  0x85264bbf4e94, // dto ChatMessageDto
   0xc481f948f081, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x65489d1927aa, // dto ChatPictureDto
@@ -61764,7 +61800,7 @@ let wireEntries: [UInt64] = [
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument
-  0x9d6b3293cfef, // dto EmbedDocumentQuery
+  0xd8d08bed1850, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
   0xe40540ba1423, // dto EventSubscription
@@ -62122,7 +62158,7 @@ let wireEntries: [UInt64] = [
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
   0x15b55aa3d42c, // dto RefreshModels
-  0xb50467801fdd, // dto RegenerateTurn
+  0x090d4b83494e, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto
   0xb5e9af863876, // dto ReleaseNotesQuery

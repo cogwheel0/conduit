@@ -3205,6 +3205,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     imageGeneration: false,
     codeInterpreter: true,
     toolIds: <String>[],
+    earlierMessages: 'srv-1 local:7c1f 4b',
   ),
   'chatSummary': const ChatSummary(
     id: 'chat-7c1f0b2a',
@@ -3276,6 +3277,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         content: 'How does <@M:tide|Tide> order writes?',
         shownText: 'How does @Tide order writes?',
         questionActions: ['copy'],
+        authorName: 'Wren',
         timeLineMs: 1700000000000,
         timestampMs: 1758412700000,
       ),
@@ -3840,6 +3842,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'embedDocumentQuery': const EmbedDocumentQuery(
     embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
     reportsHeight: true,
+    underServerRule: false,
   ),
   'embedDocument': const EmbedDocument(
     html: "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
@@ -4523,6 +4526,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     undoLastTurn: true,
     continueResponse: true,
     runCode: true,
+    takesReplies: true,
   ),
   'runCode': const RunCode(
     chatId: 'chat-7c1f0b2a',

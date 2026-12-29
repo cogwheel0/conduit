@@ -193,7 +193,8 @@ impl ChatStore {
                         .find(|v| v.id == *id && !v.streaming)
                         .map(|v| (&v.content, v.error_code.is_some(), &v.blocks))?,
                 };
-                if (turn.stale_text.iter().chain(&turn.before)).any(|before| before == text)
+                if turn.stale.as_ref().is_some_and(|old| old.says(text))
+                    || turn.before.as_ref() == Some(text)
                     || text.trim_end().len() < turn.text.trim_end().len()
                     || (!failed && text.trim().is_empty())
                 {

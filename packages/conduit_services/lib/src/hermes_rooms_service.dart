@@ -489,6 +489,13 @@ final class HermesRoomsService implements HermesBotChats {
     // The connection changed during the read: the edit closed the watch,
     // and what was read belongs to the last connection.
     this.connection.stillCurrent(began);
+    // A room never read has nothing to show but this.
+    final read = watch.subscription.read();
+    if (read.room == null && hermesSignedOut(read.readError)) {
+      // Said here, and by no event until it can be read.
+      watch.last = _snapshot(watch);
+      throw hermesSignedOutRefusal;
+    }
     view = _snapshot(watch);
     watch.last = view;
     if (first) unawaited(_announceList(fresh: false));

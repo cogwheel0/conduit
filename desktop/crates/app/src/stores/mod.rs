@@ -39,6 +39,7 @@ pub mod accounts;
 pub mod app_settings;
 pub mod apple_models;
 pub mod areas;
+pub mod artifacts;
 pub mod calendar;
 pub mod call;
 pub mod channel;
@@ -48,6 +49,7 @@ pub mod composer;
 pub mod connection;
 pub mod dictation;
 pub mod files;
+pub mod held_pictures;
 pub mod hermes_admin;
 pub mod hermes_agent_settings;
 pub mod hermes_default_model;
@@ -135,6 +137,7 @@ pub struct Stores {
     pub call: Entity<call::CallStore>,
     pub calendar: Entity<calendar::CalendarStore>,
     pub tasks: Entity<tasks::TasksStore>,
+    pub artifacts: Entity<artifacts::SavedArtifactsStore>,
     /// Hermes's bots and Group Chats, and the room the main window shows.
     pub hermes_rooms: Entity<hermes_rooms::HermesRoomsStore>,
     /// Apple's on-device model: the Swift engine the daemon's chats use.
@@ -208,6 +211,7 @@ impl Stores {
             call: cx.new(|cx| call::CallStore::new(rpc.clone(), connection, cx)),
             calendar: cx.new(|_| calendar::CalendarStore::new(rpc.clone())),
             tasks: cx.new(|_| tasks::TasksStore::new(rpc.clone())),
+            artifacts: cx.new(|_| artifacts::SavedArtifactsStore::new(rpc.clone())),
             hermes_rooms: cx.new(|_| hermes_rooms::HermesRoomsStore::new(rpc.clone())),
             hermes_admin: cx.new(|_| hermes_admin::HermesAdminStore::new(rpc.clone())),
             apple: cx.new(|_| apple_models::AppleModelsStore::for_test(rpc.clone())),
@@ -260,6 +264,7 @@ impl Stores {
         };
         let calendar = cx.new(|_| calendar::CalendarStore::new(rpc.clone()));
         let tasks = cx.new(|_| tasks::TasksStore::new(rpc.clone()));
+        let artifacts = cx.new(|_| artifacts::SavedArtifactsStore::new(rpc.clone()));
         let hermes_rooms = cx.new(|_| hermes_rooms::HermesRoomsStore::new(rpc.clone()));
         let apple = {
             let rpc = rpc.clone();
@@ -287,6 +292,7 @@ impl Stores {
             call,
             calendar,
             tasks,
+            artifacts,
             hermes_rooms,
             apple,
             location,
@@ -304,6 +310,7 @@ impl Stores {
         call::wire(&stores, cx);
         calendar::wire(&stores, cx);
         tasks::wire(&stores, cx);
+        artifacts::wire(&stores, cx);
         hermes_rooms::wire(&stores, cx);
         apple_models::wire(&stores, cx);
         location::wire(&stores, cx);

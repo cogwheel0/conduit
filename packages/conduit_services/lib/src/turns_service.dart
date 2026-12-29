@@ -20,7 +20,7 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chatModelPickProvider, modelForId;
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination;
+    show AttachmentDestination, DirectAttachmentLimits, DirectTrayFile;
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart'
     show canUsePersistedOpenWebUiPrompt;
 import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
@@ -123,6 +123,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText, AnswerSource;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart'
+    show directShownFileName;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
@@ -174,6 +176,7 @@ import 'ui_requests_service.dart';
 part 'open_chat_approvals.dart';
 part 'open_chat_prompts.dart';
 part 'open_chat_send.dart';
+part 'queue_files.dart';
 part 'queue_service.dart';
 part 'turns_columns.dart';
 part 'turns_earlier.dart';
@@ -263,6 +266,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
        _ownsBlockParser = blockParser == null,
        _scopeOverrides = scopeOverrides {
     hermes?.sessionAskedIn = _hermesSessionAskedIn;
+    directFiles?.inQueue = (id) => _namedFiles().contains(id);
     // A chat keeps its scope while it has answers waiting to go out, so one
     // that goes out streams there; once none wait it may go.
     queued?.onChanged = (chatId) {
@@ -353,6 +357,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
   final Map<String, _RemovedDraft> _removedDrafts = <String, _RemovedDraft>{};
+
+  /// Files held on this computer that a queue took ([_QueuedFiles]), and
+  /// whether they are about to be settled.
+  final Set<String?> _queuedFiles = <String?>{};
+  bool _settlingFiles = false;
 
   /// The clock and the pause the waits before a turn ([_untilQuiet],
   /// [_settleBeforeTurn]) measure and wait with; a test passes its own.
@@ -1767,6 +1776,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The message has them now: a failed send keeps them to send again.
       unawaited(_hermesFiles?.release(held));
       unawaited(_directFiles?.release(directHeld));
+      if (request.chatId == null) _directFiles?.chatMade(accepted.chatId);
       return accepted;
     } finally {
       // Refused before its send began: the tray's files stay as they are.
@@ -2042,7 +2052,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
-    _refuseTemporary(request.chatId);
     final session = await _sessionFor(request.chatId, account: account);
     final pick = turn == null
         ? _actOn(session).read(chatModelPickProvider)
@@ -2097,6 +2106,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       await _requireBackendFor(model, session.chatId);
+      final earlier = _agreedTo(session, model, request.earlierMessages);
       _choose(
         _actOn(session),
         model,
@@ -2125,6 +2135,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
         }
       }
+      final agreed = earlier == null ? null : await _yesTo(earlier, session);
       return await _run(
         session,
         account: account,
@@ -2144,6 +2155,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ),
             _ => turn,
           },
+          agreed: agreed,
           onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );
@@ -5642,6 +5654,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } on RpcError {
       rethrow;
     } on Object catch (error) {
+      if (repliesEnded(_container, chatId, error)) {
+        throw _sharedReplyRefusal(
+          SharedReplyNotSent(SharedReplyRefusal.notAllowed),
+        );
+      }
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         args: <String, String>{'chatId': chatId},
@@ -5720,6 +5737,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
     _directFiles?.goesOnAs(fromId, toId);
+    pictures?.goesOnAs(fromId, toId);
     // A continuation preparing in the chat: a Stop under the new id finds it.
     if (_continueAsks.remove(fromId) case final ask?) {
       _continueAsks[toId] = ask;
@@ -5804,6 +5822,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       for (final open in _sessions)
         if (!identical(open, session)) open,
     ];
+    _settleQueuedFiles();
     // A call in the app's own open chat runs in the root, which goes on.
     if (!session.root) session.call?.onClosed?.call();
   }
@@ -6701,6 +6720,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return text.isEmpty ? null : text;
   }
 
+  /// A reply in another person's chat that is not in it: `sharedReplies` once
+  /// that takes none, else why, as an answer that failed says it.
+  static RpcError _sharedReplyRefusal(SharedReplyNotSent error) => RpcError(
+    code: switch (error.refusal) {
+      SharedReplyRefusal.notAllowed => ConduitErrorCodes.unauthorized,
+      SharedReplyRefusal.unreachable => ConduitErrorCodes.connectionFailed,
+      SharedReplyRefusal.refused => ConduitErrorCodes.serverError,
+    },
+    args: error.refusal == SharedReplyRefusal.notAllowed
+        ? const {'reason': 'sharedReplies'}
+        : failureArgs(error.reason?.failure),
+    debugMessage: error.message,
+  );
+
   RpcError _rpcErrorFor(Object error, AnswerSource source) {
     if (error is EarlierMessagesNotSent) {
       return _notAgreed(error.earlier);
@@ -6712,6 +6745,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'a temporary chat needs a live connection to its server',
       );
     }
+    if (error is SharedReplyNotSent) return _sharedReplyRefusal(error);
     if (error is ChatSendNotSent) {
       return RpcError(
         code: ConduitErrorCodes.conflict,

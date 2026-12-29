@@ -33,7 +33,8 @@ class NavigationService {
       GlobalKey<NavigatorState>(debugLabel: 'chatNavigator');
 
   /// Asked whether they hold something of the user's that going to the chat
-  /// would drop: forms with unsaved changes, which are the router's pages.
+  /// would drop: forms with unsaved changes, which are the router's pages, and
+  /// words typed in a sheet that is [ClosesForChat] without them.
   static final Set<bool Function()> unsavedHolders = {};
 
   /// Navigators inside a page, such as Settings' second column: a sheet can

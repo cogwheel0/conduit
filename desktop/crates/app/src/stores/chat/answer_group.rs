@@ -279,7 +279,7 @@ impl ChatStore {
     /// ([`Self::written_again_from`]). That is the live one until its stored copy is fetched, not the one before it. None
     /// while the chat can't, or for one that is not run again.
     pub fn last_answer_to_regenerate(&self) -> Option<String> {
-        if !self.can_branch() {
+        if !self.can_run_again() {
             return None;
         }
         let (row, id) = match &self.live {

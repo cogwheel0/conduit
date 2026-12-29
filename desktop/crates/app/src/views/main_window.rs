@@ -324,7 +324,7 @@ impl MainWindow {
                     crate::views::side_pane::SidePane::new(stores, settings, layout, on_screen, cx)
                 })
             };
-            subscriptions.push(cx.observe(&pane, |_, _, cx| cx.notify()));
+            subscriptions.push(side_pane_beside::follow(&pane, cx));
             // The pane follows the chat the chat pane shows, at once: the one
             // it opened as it was made (the chat restored at launch), then
             // each it opens.
@@ -742,7 +742,7 @@ impl MainWindow {
         if !self.shows_main(cx) {
             return;
         }
-        let order = self.sidebar.read(cx).areas(cx);
+        let order = crate::stores::areas::go_order(self.sidebar.read(cx).areas(cx));
         let Some(area) = index.checked_sub(1).and_then(|i| order.get(i)).copied() else {
             return;
         };
@@ -770,18 +770,8 @@ impl MainWindow {
             side,
         )));
         let content: AnyElement = if self.shows_chat(cx) {
-            let chat = self.chat_pane.clone().into_any_element();
-            match self.side_pane(reveal, window, cx) {
-                Some(pane) => div()
-                    .size_full()
-                    .flex()
-                    .child(div().flex_1().min_w_0().h_full().child(chat))
-                    .child(pane)
-                    .into_any_element(),
-                None => chat,
-            }
+            self.chat_pane.clone().into_any_element()
         } else {
-            self.release_side_pane(cx);
             // Under the page, in the layout: over nothing of it, its own
             // message box included. Over a console's bottom edge instead,
             // above its ports: fewer rows would redraw a full-screen
@@ -808,6 +798,15 @@ impl MainWindow {
                     })
                 }))
                 .into_any_element()
+        };
+        let content = match self.side_pane(reveal, window, cx) {
+            Some(pane) => div()
+                .size_full()
+                .flex()
+                .child(div().flex_1().min_w_0().h_full().child(content))
+                .child(pane)
+                .into_any_element(),
+            None => content,
         };
         let mut frame = MainWindowFrame::new(content)
             .sidebar_reveal(reveal)
@@ -1083,6 +1082,7 @@ impl Render for MainWindow {
         let pane = self.chat_pane.read(cx);
         let asks_conduit = shows_main && pane.can_ask_conduit(cx);
         let reads_aloud = shows_main && pane.can_read_aloud(cx);
+        let saves_chat = shows_main && pane.can_save_temporary(cx);
         let calls =
             self.stores.call.read(cx).is_active() || (shows_main && pane.call_startable(cx));
         let chat_settings = shows_main && pane.can_open_chat_settings(cx);
@@ -1479,7 +1479,7 @@ impl Render for MainWindow {
                 },
             )
             // Save Chat: a temporary chat with messages is open.
-            .when(self.chat_pane.read(cx).can_save_temporary(cx), |d| {
+            .when(saves_chat, |d| {
                 d.on_action(cx.listener(|this, _: &SaveTemporaryChat, window, cx| {
                     this.chat_pane
                         .update(cx, |p, cx| p.save_temporary(window, cx));
@@ -1516,6 +1516,7 @@ impl Render for MainWindow {
                 }))
             })
             .map(|d| crate::menus::app_commands(d, &settings, &speech, cx))
+            .map(|d| self.takes_side_pane(d, cx))
             .relative()
             .size_full()
             // Inline web views drawn this frame (embeds in the transcript)
@@ -1646,6 +1647,7 @@ mod approvals_tests {
 #[cfg(test)]
 pub(crate) mod chat_menu_tests {
     mod main_name;
+    mod on_screen;
 
     use chrono::Local;
     use gpui_kit::{Action, Entity, TestAppContext, VisualTestContext};
@@ -1728,6 +1730,7 @@ pub(crate) mod chat_menu_tests {
                 notes: true,
                 calendar: true,
                 channels: true,
+                artifacts: true,
                 ..Default::default()
             },
             vcx,
@@ -1752,8 +1755,9 @@ pub(crate) mod chat_menu_tests {
                 Selection::Area(AreaItem::Calendar)
             )
         );
-        let before = go(4, vcx);
-        assert_eq!(go(5, vcx), before, "⌘5 names nothing");
+        let before = go(5, vcx);
+        assert_eq!(before.0, Some(KeyRow::Top(TopRow::Artifacts)));
+        assert_eq!(go(6, vcx), before, "⌘6 names nothing");
         // A destination's number ends a search, as a section's does.
         let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
         sidebar.update_in(vcx, |s, window, cx| {
@@ -3276,7 +3280,7 @@ pub(crate) mod chat_menu_tests {
     }
 
     /// The window draws what changed, then the frame after it.
-    fn redraw(vcx: &mut VisualTestContext) {
+    pub(crate) fn redraw(vcx: &mut VisualTestContext) {
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         vcx.run_until_parked();
         vcx.update(|window, cx| window.simulate_next_frame(cx));

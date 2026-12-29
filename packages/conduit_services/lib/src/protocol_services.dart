@@ -266,7 +266,9 @@ final class ProtocolServices {
     chats.turns = turns;
     if (ports.namesChatPictures) {
       final pictures = chats.pictures = turns.pictures = ChatPictures();
-      directFiles.onReleased = pictures.forget;
+      directFiles
+        ..onReleased = pictures.forget
+        ..onAccountChanged = pictures.forgetOthers;
       temporary.onForgotten = pictures.forget;
     }
     chats.directFiles = directFiles;
@@ -295,6 +297,7 @@ final class ProtocolServices {
             container,
             chats: () => turns.chatsAnAccountChangeEnds,
             draftOf: (chatId) => _drafts!.contextFor(chatId, null),
+            copy: (name, bytes) => _draftItems!.keep(name, bytes),
           );
     _drafts = DraftsService(
       container,
@@ -305,7 +308,9 @@ final class ProtocolServices {
       modelsChanged: () => events.emit(ConduitEventSpecs.modelsChanged, null),
     );
     turns.keepsSent = drafts.keepSent;
-    drafts.readsChat = turns.readChat;
+    drafts
+      ..readsChat = turns.readChat
+      ..hermesElsewhere = hermes.connection.elsewhere;
     _mcpApps = McpAppsService(
       container,
       events,

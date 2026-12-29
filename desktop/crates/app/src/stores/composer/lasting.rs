@@ -738,11 +738,25 @@ impl ComposerStore {
         if self.lasting.stored.contains_key(key) {
             return;
         }
+        self.items_back(key, &items, cx);
+        self.lasting.stored.insert(key.clone(), items);
+    }
+
+    /// `items` are in the box of `key`'s chat again.
+    pub(super) fn items_back(
+        &mut self,
+        key: &DraftKey,
+        items: &[DraftItemDto],
+        cx: &mut Context<Self>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
         let mut used = OneShot {
             scope: self.scope,
             ..OneShot::default()
         };
-        for item in &items {
+        for item in items {
             if let Some(file) = &item.file {
                 used.attachments.push(self.file_back(key, file, cx));
             } else if let Some(context) = &item.context {
@@ -757,11 +771,7 @@ impl ComposerStore {
                 }
             }
         }
-        let some = !items.is_empty();
-        self.lasting.stored.insert(key.clone(), items);
-        if some {
-            self.hold_stored(key, used, cx);
-        }
+        self.hold_stored(key, used, cx);
     }
 
     /// A stored file as its message shows it again. What may be on a server for

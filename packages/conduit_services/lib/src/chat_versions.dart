@@ -86,12 +86,15 @@ String _questionContent(Object? content) {
 
 /// [message] and its versions, by id, in the order the server keeps them:
 /// its parent's `childrenIds`, then any the parent does not list (the
-/// versions, then the message, oldest first). Empty without versions.
+/// versions, then the message, oldest first). Empty without versions, and
+/// where two have the same id, as after a Direct answer written again: only
+/// their place tells those apart.
 List<String> siblingIdsOf(core.ChatMessage message, core.ChatMessage? parent) {
   if (message.versions.isEmpty) return const <String>[];
   final own = <String>[for (final version in message.versions) version.id];
   own.add(message.id);
   final wanted = own.toSet();
+  if (wanted.length < own.length) return const <String>[];
   final ordered = <String>[];
   final children = parent?.metadata?['childrenIds'];
   if (children is List) {

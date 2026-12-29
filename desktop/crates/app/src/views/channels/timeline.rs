@@ -726,7 +726,10 @@ impl ChannelTimeline {
             column = column.child(crate::views::chat::blocks::file_list(
                 &key,
                 &files,
-                server.as_deref(),
+                crate::views::chat::blocks::FilesOf {
+                    server: server.as_deref(),
+                    ..Default::default()
+                },
                 &l,
                 &t,
                 window,

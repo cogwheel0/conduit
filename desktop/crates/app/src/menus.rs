@@ -50,7 +50,7 @@ use crate::views::sidebar::ChatCommand;
 mod file;
 use file::file_menu_items;
 mod state;
-pub use state::{ChatMenuState, MenuState};
+pub use state::{ChatMenuState, MenuState, SidePaneToggle};
 
 /// GPUI Kit's own key bindings, captured after `gpui_kit::init` so a
 /// keymap rebuild can restore them.
@@ -592,6 +592,18 @@ pub fn set_full_screen(full_screen: bool, cx: &mut App) {
     }
 }
 
+/// View › Show or Hide Side Pane, where the app has the pane.
+#[cfg(target_os = "macos")]
+fn side_pane_state(state: &AppState, cx: &App) -> Option<SidePaneToggle> {
+    let main = state.main_view.as_ref();
+    Some(main.map_or(SidePaneToggle::Nothing, |m| m.read(cx).side_pane_toggle(cx)))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn side_pane_state(_: &AppState, _: &App) -> Option<SidePaneToggle> {
+    None
+}
+
 /// The state the menus should show now.
 pub fn menu_state(cx: &App) -> MenuState {
     let full_screen = cx
@@ -604,8 +616,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         };
     };
     let sidebar_visible = state.layout.read(cx).state.sidebar_visible;
-    let side_pane =
-        crate::views::side_pane::OFFERED.then(|| state.layout.read(cx).state.side_pane_open);
+    let side_pane = side_pane_state(state, cx);
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
     // Export for another user's chat: from its detail, its row listed or not.
@@ -649,7 +660,9 @@ pub fn menu_state(cx: &App) -> MenuState {
         .as_ref()
         .is_some_and(|v| v.read(cx).shows_main(cx));
     let areas = if main {
-        crate::stores::areas::visible_areas(&state.stores.session.read(cx).capabilities())
+        crate::stores::areas::go_order(crate::stores::areas::visible_areas(
+            &state.stores.session.read(cx).capabilities(),
+        ))
     } else {
         vec![]
     };
@@ -951,15 +964,16 @@ fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
         ToggleSidebar,
     )]
     .into_iter()
-    .chain(state.side_pane.map(|open| {
+    .chain(state.side_pane.map(|toggle| {
         MenuItem::action(
-            if open {
+            if toggle.open() {
                 l10n.desktop_menu_hide_side_pane()
             } else {
                 l10n.desktop_menu_show_side_pane()
             },
             ToggleSidePane,
         )
+        .disabled(toggle == SidePaneToggle::Nothing)
     }))
     .chain(hermes_filter_items(l10n, &state.hermes_filters))
     .chain([
@@ -1236,7 +1250,7 @@ fn go_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     if !state.areas.is_empty() {
         items.push(MenuItem::separator());
     }
-    for (i, area) in state.areas.iter().take(GO_SECTIONS).enumerate() {
+    for (i, area) in state.areas.iter().enumerate() {
         items.push(MenuItem::action(
             crate::views::sidebar::area_label(*area, l10n),
             GoToSection { index: i + 1 },

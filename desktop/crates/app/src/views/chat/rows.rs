@@ -224,8 +224,10 @@ impl RowHost {
 /// Per-row flags from the chat.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowFlags {
-    /// Edit, regenerate and rate apply (a stored chat, nothing streaming).
+    /// Edit and rate apply (a stored chat, nothing streaming).
     pub can_branch: bool,
+    /// Regenerate applies (a temporary chat too, nothing streaming).
+    pub can_run_again: bool,
     /// Follow-ups are offered (never in a read-only chat).
     pub can_follow_up: bool,
     /// What the chat offers (fork, delete, merge, branch, ...).
@@ -3174,7 +3176,8 @@ impl Render for UserRow {
                 .track_focus(&row_focus);
         }
         let interface = self.flags.interface.clone();
-        let you = your_name(&interface, &l10n, cx);
+        let author = item.author.clone();
+        let you = author.unwrap_or_else(|| your_name(&interface, &l10n, cx));
         let rtl = reads_right_to_left(interface.chat_direction, &item.text);
         let bubbles = interface.chat_bubble;
         let held = item.held.then(|| l10n.desktop_held_message_waiting());
@@ -3183,10 +3186,11 @@ impl Render for UserRow {
             None => format!("{you}: {}", item.shown()),
         };
         let files = (!item.files.is_empty()).then(|| {
+            let chat = self.host.chat_id(cx);
             file_list(
                 &format!("user-{key}"),
                 &item.files,
-                self.host.server_id.as_deref(),
+                self.host.files_of(&chat),
                 &l10n,
                 &t,
                 window,
@@ -3442,9 +3446,17 @@ impl Render for UserRow {
                 cx,
             )
         });
+        let name = div()
+            .id(ElementId::Name(format!("question-author-{key}").into()))
+            .text_size(px(m.small))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(r.text_subtle)
+            .child(SharedString::from(you.clone()));
         let article = article.children(summary).children(files);
         let article = if bubbles {
-            article.child(
+            // Only somebody else's needs a name there.
+            let name = item.author.is_some().then(|| name.px(px(BUBBLE_PADDING_X)));
+            article.children(name).child(
                 div()
                     .w_full()
                     .flex()
@@ -3469,14 +3481,7 @@ impl Render for UserRow {
                         .when(rtl, |d| d.flex_row_reverse())
                         .items_center()
                         .gap(px(6.))
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("question-author-{key}").into()))
-                                .text_size(px(m.small))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(r.text_subtle)
-                                .child(SharedString::from(you.clone())),
-                        )
+                        .child(name)
                         .child(actions),
                 )
                 .children(body)
@@ -3801,14 +3806,13 @@ mod activity_tests {
             ..empty_block(MessageBlockKind::Text)
         };
         let flags = RowFlags {
-            can_branch: true,
             can_follow_up: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
                 ..Default::default()
             },
             notes: true,
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let plain = answer(vec![text("Fire it at cone 6.")], "Fire it at cone 6.");
         let offered = AnswerActions::of(&plain, &flags, true, &l10n).available;
@@ -3865,13 +3869,12 @@ mod activity_tests {
             ..empty_block(MessageBlockKind::Text)
         };
         let flags = RowFlags {
-            can_branch: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
                 continue_response: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let offers = |item: &RowItem, flags: &RowFlags| {
             AnswerActions::of(item, flags, true, &l10n)
@@ -3995,14 +3998,13 @@ mod activity_tests {
         }
         // The same columns in the account's own chat do offer them.
         let mine = RowFlags {
-            can_branch: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
                 rate: true,
                 stop_answer: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let other = ColumnOf {
             current: false,
@@ -4046,13 +4048,12 @@ mod activity_tests {
         use MessageAction as A;
         let l10n = crate::l10n::L10n::new("en");
         let flags = RowFlags {
-            can_branch: true,
             can_follow_up: true,
             abilities: conduit_protocol::ChatAbilities {
                 rate: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let error = conduit_protocol::MessageBlockDto {
             error: Some("The tide service did not answer in time.".into()),
@@ -4149,7 +4150,6 @@ mod activity_tests {
         item.columns = vec![Default::default(), Default::default()];
         item.mergeable = vec!["a".into(), "b".into()];
         let flags = RowFlags {
-            can_branch: true,
             can_follow_up: true,
             abilities: conduit_protocol::ChatAbilities {
                 fork: true,
@@ -4157,7 +4157,7 @@ mod activity_tests {
                 delete_messages: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let all = vec![
             A::Copy,

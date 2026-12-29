@@ -1103,6 +1103,20 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     } catch (_) {}
   }
 
+  /// In the place of the page before there is a web view.
+  Widget _starting() {
+    if (!widget.showChrome) {
+      const waits = Center(child: AdaptiveProgressIndicator());
+      // What stands below must not move once the page is there.
+      return widget.fillAvailableHeight
+          ? waits
+          : SizedBox(height: _height, child: waits);
+    }
+    return _EmbedLoadingCard(
+      height: widget.initialHeight ?? _embedFallbackHeight,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
@@ -1147,7 +1161,8 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
 
     if (widget.serverRule == null) {
       return WaitsForServerRule(
-        child: _EmbedFallbackCard(
+        asking: _starting(),
+        unanswered: _EmbedFallbackCard(
           source: widget.source,
           message:
               l10n?.weCouldntReachServer ??
@@ -1158,16 +1173,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
 
     if (!_shouldRenderWebView) {
       _scheduleControllerInitialization(context);
-      if (!widget.showChrome) {
-        const waits = Center(child: AdaptiveProgressIndicator());
-        // What stands below must not move once the page is there.
-        return widget.fillAvailableHeight
-            ? waits
-            : SizedBox(height: _height, child: waits);
-      }
-      return _EmbedLoadingCard(
-        height: widget.initialHeight ?? _embedFallbackHeight,
-      );
+      return _starting();
     }
 
     final requestId = _loadRequestId;

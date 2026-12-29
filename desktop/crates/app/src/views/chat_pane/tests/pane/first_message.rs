@@ -149,6 +149,24 @@ fn a_message_waiting_for_its_chat_is_removed_without_undo(cx: &mut TestAppContex
     assert_eq!(undo, 0);
 }
 
+/// Hermes has no turn to hand words to before the chat is made: they stay in the
+/// box, and are said to.
+#[gpui_kit::test]
+fn words_for_a_hermes_chat_still_being_made_say_why_they_stay(cx: &mut TestAppContext) {
+    use crate::stores::chat::BusyMode;
+    let (_, stores, pane, _held, vcx) = sent(false, cx);
+    pane.update_in(vcx, |p, window, cx| {
+        p.steer_text("And egrets?".into(), vec![], BusyMode::Next, window, cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "And egrets?");
+    pane.read_with(vcx, |_, cx| {
+        let why = crate::l10n::ActiveL10n::l10n(cx).chat_data_controls_response_running();
+        let toasts = &stores.toasts.read(cx).toasts;
+        assert!(toasts.iter().any(|t| t.message == why), "no notice");
+    });
+}
+
 #[gpui_kit::test]
 fn a_refused_first_message_gives_every_word_back(cx: &mut TestAppContext) {
     let (daemon, _, pane, held, vcx) = sent(true, cx);
@@ -527,7 +545,7 @@ fn a_temporary_chats_lost_words_are_told_and_not_stored(cx: &mut TestAppContext)
     }
 }
 
-fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
+pub(super) fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
     use crate::stores::accounts::tests::{account, list};
     stores.accounts.update(vcx, |a, cx| {
         a.adopt(

@@ -194,6 +194,69 @@ fn a_hermes_turn_is_handed_no_words_without_their_file(cx: &mut TestAppContext) 
     }
 }
 
+/// `/steer` and `/queue` hand on no words without the file in the box, either:
+/// the command stays as it was typed.
+#[gpui_kit::test]
+fn a_hermes_command_hands_on_no_words_without_their_file(cx: &mut TestAppContext) {
+    for command in ["steer", "queue"] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(serde_json::json!({"commands": [
+                {"name": "steer", "action": "steer"},
+                {"name": "queue", "action": "queue"},
+            ]}))
+        });
+        daemon.returns::<methods::TurnsSteer>(conduit_protocol::SteerResult {
+            accepted: true,
+            uncertain: false,
+        });
+        daemon.returns::<methods::TurnsSend>(
+            serde_json::from_value(serde_json::json!({
+                "chatId": "local:hermes_s1", "userMessageId": "m", "assistantMessageId": "a",
+            }))
+            .unwrap(),
+        );
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Read the notes".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let typed = format!("/{command} What does the file say?");
+        let file = Attachment::held_for_test(1, "tides.txt", "hermes-local:held-1");
+        pane.update_in(vcx, |p, window, cx| {
+            let chat = p.chat.as_ref().expect("the chat");
+            assert!(chat.store.read(cx).is_streaming(), "no turn runs");
+            p.composer_store.update(cx, |c, _| c.attachments.push(file));
+            p.send_text(typed.clone(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsSteer>().is_empty());
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1, "{command}");
+        assert_eq!(attachment_names(&pane, vcx), ["tides.txt".to_string()]);
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!(p.composer.read(cx).text(cx), typed);
+            let why = crate::l10n::ActiveL10n::l10n(cx).chat_data_controls_response_running();
+            let toasts = &stores.toasts.read(cx).toasts;
+            assert!(
+                toasts.iter().any(|t| t.message == why),
+                "{command}: no notice"
+            );
+        });
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.remove_attachment(1, cx));
+            p.send_text(typed.clone(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        let handed = daemon.calls::<methods::TurnsSteer>();
+        assert_eq!(handed.len(), 1, "{command}");
+        assert_eq!(handed[0]["text"], "What does the file say?");
+    }
+}
+
 /// Review (4875553449, 4877531528): a notice is about one chip, not
 /// a file name: two files named alike keep their own, the same
 /// words about each show twice, and each goes with its chip.

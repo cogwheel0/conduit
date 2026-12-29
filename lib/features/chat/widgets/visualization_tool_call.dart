@@ -742,20 +742,21 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
 
   // -- Drawing --
 
-  ({String text, bool isError})? _statusLine(AppLocalizations l10n) {
-    if (_webViewTooOld) return (text: l10n.webViewTooOldForPage, isError: true);
-    if (_librariesUnavailable) {
-      return (text: l10n.visualizationLibrariesUnavailable, isError: true);
-    }
+  /// What keeps it from being drawn, whatever the server's rule is.
+  String? _fault(AppLocalizations l10n) {
+    if (_webViewTooOld) return l10n.webViewTooOldForPage;
+    if (_librariesUnavailable) return l10n.visualizationLibrariesUnavailable;
     // An accepted call whose HTML repairs to nothing never opens a page.
     if (_call.state == VisualizationState.invalid ||
         (_call.state == VisualizationState.accepted && _call.html.isEmpty)) {
-      return (text: l10n.visualizationInvalidArguments, isError: true);
+      return l10n.visualizationInvalidArguments;
     }
-    if (_runtimeError case final error?) return (text: error, isError: true);
-    if (_serverRule == null) {
-      return (text: l10n.weCouldntReachServer, isError: true);
-    }
+    return _runtimeError;
+  }
+
+  /// The line under it once the rule is known; null for none.
+  ({String text, bool isError})? _statusLine(AppLocalizations l10n) {
+    if (_fault(l10n) case final fault?) return (text: fault, isError: true);
     if (_didNotStart) {
       return (text: l10n.visualizationCouldNotStart, isError: true);
     }
@@ -787,8 +788,15 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     final title = _call.title.trim().isEmpty
         ? l10n.visualizationFallbackTitle
         : _call.title.trim();
+    final waits = _serverRule == null && _fault(l10n) == null;
     final status = _statusLine(l10n);
     final page = _page;
+    Widget line(String text, {bool isError = false}) => Text(
+      text,
+      style: AppTypography.bodySmallStyle.copyWith(
+        color: isError ? theme.error : theme.textSecondary,
+      ),
+    );
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -811,7 +819,6 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             ),
             if (_call.showsToolRow ||
                 _didNotStart ||
-                _serverRule == null ||
                 _librariesUnavailable ||
                 _webViewTooOld ||
                 _call.state == VisualizationState.invalid ||
@@ -819,7 +826,12 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
                     _call.state != VisualizationState.accepted) ||
                 (_call.state == VisualizationState.accepted &&
                     _call.html.isEmpty))
-              widget.toolRow(context),
+              widget.toolRow(context)
+            else if (_serverRule == null)
+              WaitsForServerRule(
+                asking: const SizedBox.shrink(),
+                unanswered: widget.toolRow(context),
+              ),
             if (_shows)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
@@ -836,20 +848,18 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
                         ),
                 ),
               ),
-            if (status != null)
+            if (waits || status != null)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
-                child: switch (Text(
-                  status.text,
-                  style: AppTypography.bodySmallStyle.copyWith(
-                    color: status.isError ? theme.error : theme.textSecondary,
-                  ),
-                )) {
-                  final line when _serverRule == null => WaitsForServerRule(
-                    child: line,
-                  ),
-                  final line => line,
-                },
+                child: waits
+                    ? WaitsForServerRule(
+                        asking: line(l10n.visualizationPreparing),
+                        unanswered: line(
+                          l10n.weCouldntReachServer,
+                          isError: true,
+                        ),
+                      )
+                    : line(status!.text, isError: status.isError),
               ),
           ],
         ),

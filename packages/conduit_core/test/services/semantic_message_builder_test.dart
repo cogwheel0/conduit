@@ -136,6 +136,29 @@ void main() {
       check(rendered).not((it) => it.contains('&quot;'));
     });
 
+    test(
+      'an address in angle brackets is kept only as the parser reads it',
+      () {
+        for (final (answer, kept) in [
+          ('<https://a.example/x&y>', true),
+          ('<https://a.example/<b>', false),
+          ('<ab:<b>', false),
+          ('See <https://a.example/<b>tide</b>', false),
+          ('<https://a.example/<https://b.example/<b>', false),
+        ]) {
+          final stored = renderSemanticMessageBlocks([
+            SemanticTextBlock(answer),
+          ]);
+          check(because: answer, stored.contains('<b>')).isFalse();
+          check(because: answer, stored == answer).equals(kept);
+          check(
+            because: answer,
+            unescapeRenderedAnswerText(stored),
+          ).equals(answer);
+        }
+      },
+    );
+
     test('preserves indented CommonMark code and angle autolinks', () {
       const answer =
           'Examples:\n\n'

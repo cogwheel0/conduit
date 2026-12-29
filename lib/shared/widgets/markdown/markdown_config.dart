@@ -581,7 +581,8 @@ class ConduitMarkdown {
                         serverRule: rule,
                       ),
                       null => WaitsForServerRule(
-                        child: Padding(
+                        asking: const _ChartStarting(),
+                        unanswered: Padding(
                           padding: const EdgeInsets.all(Spacing.sm),
                           child: Text(l10n?.weCouldntReachServer ?? ''),
                         ),
@@ -2172,6 +2173,17 @@ class ChartJsDiagram extends StatefulWidget {
   State<ChartJsDiagram> createState() => _ChartJsDiagramState();
 }
 
+/// In the place of a chart before it is drawn.
+class _ChartStarting extends StatelessWidget {
+  const _ChartStarting();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    height: _chartPreviewMinHeight,
+    child: Center(child: AdaptiveProgressIndicator()),
+  );
+}
+
 class _ChartJsDiagramState extends State<ChartJsDiagram> {
   /// What it is drawn with, once read.
   String? _script;
@@ -2203,12 +2215,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       );
     }
     final script = _script;
-    if (script == null) {
-      return const SizedBox(
-        height: _chartPreviewMinHeight,
-        child: Center(child: AdaptiveProgressIndicator()),
-      );
-    }
+    if (script == null) return const _ChartStarting();
     return WebContentFrame.drawn(
       document: wrapSandboxedHtmlDocument(
         const _ChartJsDocumentComposer().build(

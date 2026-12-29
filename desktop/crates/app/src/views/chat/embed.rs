@@ -3,12 +3,15 @@
 //! it, then the content inline in the transcript, sized to it, in a sealed
 //! web view ([`super::inline_web`]).
 //!
-//! * **HTML a tool returned:** the Preview window's page and rules ([`super::preview::embed_document`]):
-//!   no network, a sandboxed frame, the tool's arguments as `window.args`.
-//!   The page reports its height (kept within 48–900 pt, as on the
-//!   phone); a link the user clicks opens in the browser.
-//! * **A page by its address:** the page in a sandboxed frame; it may load
-//!   what it needs, as on the phone. Nothing else is reachable.
+//! * **HTML a tool returned:** the core's page (`embeds.document`), under the
+//!   rules and scripts it comes with: no network, a sandboxed frame, the tool's
+//!   arguments as `window.args`. The page reports its height (kept within
+//!   48–900 pt, as on the phone).
+//! * **A page by its address:** the core's page around it, a sandboxed frame;
+//!   it may load what it needs, as on the phone. Nothing else is reachable.
+//!
+//!   In both, a link the user clicks asks for a window, and opens in the
+//!   browser or as a new mail ([`window_link`]).
 //! * **An MCP App:** the daemon reads the page through the server's app RPC
 //!   and hosts its bridge (`mcpApps.*`); the page is a host page with the
 //!   app in a sandboxed frame, under the server's content security policy.
@@ -40,8 +43,8 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::Button;
 use conduit_protocol::{
-    EmbedDto, EmbedKind, McpAppContext, McpAppEvent, McpAppEventKind, McpAppMessage, McpAppOpen,
-    McpAppRef, methods,
+    EmbedDocument, EmbedDocumentQuery, EmbedDto, EmbedKind, McpAppContext, McpAppEvent,
+    McpAppEventKind, McpAppMessage, McpAppOpen, McpAppRef, methods,
 };
 use futures::StreamExt as _;
 use futures::channel::oneshot;
@@ -53,7 +56,8 @@ use gpui_kit::{
 
 use super::held_page::{frame_may_show, from_its_start};
 use super::inline_web::{InlineWebView, inline_web};
-use super::preview::{self, EMBED_DEFAULT_HEIGHT};
+use super::markdown::{open_web_link, web_link};
+use super::preview::{self, CHART_JS, EMBED_DEFAULT_HEIGHT};
 use super::server_rule;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent};
@@ -83,6 +87,12 @@ fn theme_name(dark: bool) -> &'static str {
 enum Reach {
     /// Any host: the page shown by this address.
     Network(String),
+    /// None, by the core's rules (a rule list's JSON) and scripts for every
+    /// frame.
+    Nothing {
+        rules: serde_json::Value,
+        scripts: String,
+    },
     /// These, and sites from `frames` in frames; none at first.
     Hosts {
         hosts: Vec<String>,
@@ -95,16 +105,7 @@ impl Reach {
     fn target(&self) -> &str {
         match self {
             Self::Network(address) => address,
-            Self::Hosts { .. } => "",
-        }
-    }
-}
-
-impl Default for Reach {
-    fn default() -> Self {
-        Self::Hosts {
-            hosts: vec![],
-            frames: vec![],
+            Self::Nothing { .. } | Self::Hosts { .. } => "",
         }
     }
 }
@@ -142,6 +143,57 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
         "escape" => Some(PageMessage::Escape),
         _ => None,
     }
+}
+
+/// What an embed's web view tells the app. Only the Mac's tells it anything.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+enum FromPage {
+    /// Its top document's message.
+    Message(String),
+    /// The address of a window that a page asked for.
+    Window(String),
+}
+
+/// Whether a frame of an embed's page may go to `url`: a site's to another web
+/// page or an empty one, any to a document it wrote itself (the core's
+/// `navigation.json`).
+///
+/// A site keeps to its own origin all the same: the core's page around it names
+/// that alone for its frame, and WebKit goes by it. Here nobody can tell, as wry
+/// doesn't say which frame asks, and a frame in the site may show another one.
+fn may_load(url: &str, site: bool) -> bool {
+    frame_may_show(url, &[])
+        || site
+            && (url == "about:blank"
+                || url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
+}
+
+/// The link to open for a window that an embed's page asked for: to a web page
+/// or a new mail, and only where the user `clicked` in the page.
+pub fn window_link(url: &str, clicked: impl FnOnce() -> bool) -> Option<String> {
+    let link = web_link(url)?;
+    if clicked() {
+        return Some(link.into());
+    }
+    log::warn!("an embed asked to open a link without a click: refused");
+    None
+}
+
+/// The web view for the core's page of the HTML `source`. Chart.js is there for
+/// a page that names it, whose own copy can't load.
+pub fn html_view(source: &str) -> wry::WebViewBuilder<'static> {
+    let builder = wry::WebViewBuilder::new()
+        .with_incognito(true)
+        .with_devtools(false)
+        // The page's ground is the chat's, in the dark and in the light.
+        .with_transparent(true)
+        .with_navigation_handler(from_its_start(|url| may_load(url, false)))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+    if !source.contains("Chart") && !source.contains("chart.js") {
+        return builder;
+    }
+    let charts = format!("if (window !== top && parent === top) {{\n{CHART_JS}\n}}");
+    builder.with_initialization_script_for_main_only(charts, false)
 }
 
 /// Whether `new` shows another version of the answer than `old`: its embeds
@@ -191,7 +243,9 @@ pub struct EmbedView {
     #[cfg(target_os = "macos")]
     _follow: Option<crate::shell::sso::tailscale_proxy::Following>,
     _store: Option<Subscription>,
-    /// Waits for the rule of the server's admin ([`Self::wait_for_rule`]).
+    /// The rule of the server's admin its page was asked for under.
+    under: Option<String>,
+    /// Hears of another ([`Self::follow_admin_rule`]).
     _admin_rule: Vec<Subscription>,
     _asks: Option<gpui_kit::Task<()>>,
 }
@@ -231,6 +285,7 @@ impl EmbedView {
             _page: None,
             _held: None,
             _rule: None,
+            under: None,
             _admin_rule: Vec::new(),
             _asks: None,
             #[cfg(target_os = "macos")]
@@ -381,54 +436,68 @@ impl EmbedView {
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
     }
 
-    /// A page from the answer: the card opens to it.
+    /// A page from the answer: the card opens to it once the daemon gave it.
     fn open_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let theme = preview::PreviewTheme::from_theme(cx.conduit());
-        let source = self.embed.source.clone().unwrap_or_default();
-        let (document, remote) = match self.embed.kind {
-            EmbedKind::Url => match url::Url::parse(&source) {
-                Ok(url) if matches!(url.scheme(), "http" | "https") => {
-                    (preview::remote_embed_document(&url, &theme), true)
-                }
-                _ => {
-                    self.state = State::Failed(cx.l10n().desktop_embed_load_failed());
-                    cx.notify();
-                    return;
-                }
-            },
-            _ => {
-                let Some(rule) = self.rule(cx) else {
-                    return self.wait_for_rule(window, cx);
-                };
-                let args = &self.embed.args_text;
-                (
-                    preview::embed_document(&source, args, &rule, theme.dark),
-                    false,
-                )
+        if self.embed.kind == EmbedKind::Html {
+            self.under = self.rule(cx);
+            self.follow_admin_rule(window, cx);
+            if self.under.is_none() {
+                self.state = State::Failed(cx.l10n().we_couldnt_reach_server());
+                self._asks = server_rule::wait(cx);
+                return cx.notify();
             }
-        };
-        let mut builder = self
-            .builder(cx)
-            // Its own page and frame; a remote page may go where the web
-            // takes it inside its frame, as on the phone.
-            .with_navigation_handler(move |url: String| {
-                preview::own_document(&url)
-                    || (remote && (url.starts_with("https://") || url.starts_with("http://")))
-            });
-        if remote {
-            // The height and link reports in the remote frame too.
-            builder = builder.with_initialization_script_for_main_only(
-                preview::EMBED_FRAME_SCRIPT.to_string(),
-                false,
-            );
         }
-        self.height = EMBED_DEFAULT_HEIGHT;
-        let reach = if remote {
-            Reach::Network(source)
-        } else {
-            Reach::default()
+        let Some(rpc) = &self.rpc else {
+            return self.failed(cx);
         };
-        self.show(builder, document, reach, window, cx);
+        let call = rpc.call::<methods::EmbedsDocument>(&EmbedDocumentQuery {
+            embed: self.embed.clone(),
+            reports_height: true,
+            under_server_rule: self.store.upgrade().is_none_or(|chat| {
+                // Not known yet, it may be the server's.
+                server_rule::is_servers(chat.read(cx), cx) != Some(false)
+            }),
+        });
+        self.state = State::Loading;
+        self.height = EMBED_DEFAULT_HEIGHT;
+        cx.notify();
+        self._page = Some(cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let page = call.await;
+                let _ = this.update_in(cx, |s, window, cx| match page {
+                    Ok(page) => s.start_page(page, window, cx),
+                    Err(e) => {
+                        log::warn!("embed: no page: {e}");
+                        s.failed(cx);
+                    }
+                });
+            },
+        ));
+    }
+
+    fn start_page(&mut self, page: EmbedDocument, window: &mut Window, cx: &mut Context<Self>) {
+        let source = self.embed.source.clone().unwrap_or_default();
+        let scripts = format!("{}\n;{}", page.frame_scripts, page.page_script);
+        if self.embed.kind == EmbedKind::Url {
+            let Ok(url) = url::Url::parse(&source) else {
+                return self.failed(cx);
+            };
+            let builder = self
+                .builder(cx)
+                // What a browser puts behind a site without a ground.
+                .with_background_color((255, 255, 255, 255))
+                .with_initialization_script_for_main_only(scripts, false)
+                .with_navigation_handler(|url: String| may_load(&url, true));
+            return self.show(builder, page.html, Reach::Network(url.into()), window, cx);
+        }
+        // Without the rules nothing would hold it.
+        let rules = page.content_rules.as_deref().map(serde_json::from_str);
+        let Some(Ok(rules)) = rules else {
+            return self.failed(cx);
+        };
+        let reach = Reach::Nothing { rules, scripts };
+        self.show(html_view(&source), page.html, reach, window, cx);
     }
 
     /// The rule of the server's admin a tool's page is under.
@@ -438,14 +507,13 @@ impl EmbedView {
         server_rule::of_chat(store.read(cx), cx)
     }
 
-    /// Says that the server wasn't reached, and opens once its rule is known.
-    fn wait_for_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.state = State::Failed(cx.l10n().we_couldnt_reach_server());
-        cx.notify();
+    /// Starts again when the rule is another, or known at last. Without one there
+    /// is no page: the account may be another.
+    fn follow_admin_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let look = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            if !this._admin_rule.is_empty() && this.rule(cx).is_some() {
-                this._admin_rule.clear();
-                this._asks = None;
+            if !this._admin_rule.is_empty() && this.rule(cx) != this.under {
+                this.drop_view();
+                this._page = None;
                 this.open(window, cx);
             }
         };
@@ -464,7 +532,6 @@ impl EmbedView {
             });
             self._admin_rule.push(read);
         }
-        self._asks = server_rule::wait(cx);
     }
 
     /// Asks for the Tailscale rule for the page `reach` shows (by its
@@ -555,10 +622,13 @@ impl EmbedView {
             cx.notify();
             return;
         }
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<FromPage>();
         let view = match reach {
             Reach::Network(_) => {
                 InlineWebView::new(super::dropped_files::keep_from_page(builder), window)
+            }
+            Reach::Nothing { rules, scripts } => {
+                InlineWebView::held_by(builder, window, scripts, rules)
             }
             Reach::Hosts { hosts, frames } => InlineWebView::held(builder, window, hosts, frames),
         };
@@ -572,9 +642,16 @@ impl EmbedView {
                         self.failed(cx);
                         return;
                     }
-                    self.guard = super::web_guard::guard(view.webview(), move |body| {
-                        let _ = tx.unbounded_send(body);
-                    });
+                    let asks = tx.clone();
+                    self.guard = super::web_guard::guard_with_windows(
+                        view.webview(),
+                        move |body| {
+                            let _ = tx.unbounded_send(FromPage::Message(body));
+                        },
+                        move |url| {
+                            let _ = asks.unbounded_send(FromPage::Window(url));
+                        },
+                    );
                     view.load(document);
                     self.follow_rule(target.to_string(), cx);
                 }
@@ -589,8 +666,12 @@ impl EmbedView {
                 self._page = Some(cx.spawn_in(
                     window,
                     async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                        while let Some(body) = rx.next().await {
-                            if this.update(cx, |s, cx| s.on_page(body, cx)).is_err() {
+                        while let Some(told) = rx.next().await {
+                            let heard = this.update(cx, |s, cx| match told {
+                                FromPage::Message(body) => s.on_page(body, cx),
+                                FromPage::Window(url) => s.on_window(&url, cx),
+                            });
+                            if heard.is_err() {
                                 break;
                             }
                         }
@@ -650,19 +731,9 @@ impl EmbedView {
                     cx.notify();
                 }
             }
-            // A link the user clicked opens in the browser, as on the
-            // phone: only right after a click or key press in this web
-            // view, which the app saw itself (a page posting on its own
-            // opens nothing). Only http(s) or mailto, as any link in a chat.
-            Some(PageMessage::Open(url)) => {
-                if self.user_activated() {
-                    super::markdown::open_web_link(&url, cx);
-                } else {
-                    log::warn!("an embed asked to open a link without a click: refused");
-                }
-            }
             // Which only the chat can bring into view: a page shown whole has
-            // nothing to scroll. By the same click, and within the page.
+            // nothing to scroll. Only right after a click or key press in this
+            // web view, which the app saw itself, and within the page.
             Some(PageMessage::Part(top)) => {
                 let Some(view) = self.view.clone().filter(|_| self.led_to_part()) else {
                     return;
@@ -677,7 +748,17 @@ impl EmbedView {
                     .store
                     .update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));
             }
-            Some(PageMessage::Escape) | None => {}
+            _ => {}
+        }
+    }
+
+    /// A page asked for a window. An MCP App's links go through its host, which
+    /// asks first.
+    fn on_window(&mut self, url: &str, cx: &mut Context<Self>) {
+        if self.embed.kind != EmbedKind::McpApp
+            && let Some(link) = window_link(url, || self.user_activated())
+        {
+            open_web_link(&link, cx);
         }
     }
 
@@ -1007,358 +1088,4 @@ impl Render for EmbedView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_messages_are_read_strictly() {
-        assert_eq!(
-            page_message(r#"{"type":"height","height":412.5}"#),
-            Some(PageMessage::Height(412.5))
-        );
-        assert_eq!(page_message(r#"{"type":"height","height":-1}"#), None);
-        assert_eq!(
-            page_message(r#"{"type":"open","url":"https://example.com/a"}"#),
-            Some(PageMessage::Open("https://example.com/a".into()))
-        );
-        assert_eq!(
-            page_message(r#"{"type":"escape"}"#),
-            Some(PageMessage::Escape)
-        );
-        assert_eq!(
-            page_message(r#"{"type":"part","top":640.5}"#),
-            Some(PageMessage::Part(640.5))
-        );
-        for top in ["\"640\"", "null", "1e999"] {
-            let body = format!("{{\"type\":\"part\",\"top\":{top}}}");
-            assert_eq!(page_message(&body), None, "{top}");
-        }
-        assert_eq!(
-            page_message(r#"{"type":"open","url":"file:///etc/hosts"}"#),
-            None
-        );
-        assert_eq!(page_message("not json"), None);
-    }
-
-    /// #1863: an embed loads nothing before the daemon's Tailscale rule is
-    /// attached. A page by its address that the rule refuses (its server is
-    /// set to Always, the node is not ready) is not loaded and says why; an
-    /// embed whose rule could not be looked up loads nothing either, and an
-    /// app the daemon started for it is closed. The Mac's only: elsewhere
-    /// embeds have no web view and ask for no rule.
-    #[cfg(target_os = "macos")]
-    #[gpui_kit::test]
-    fn an_embed_waits_for_its_tailscale_rule_and_a_refused_page_says_why(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
-        use std::rc::Rc;
-
-        use conduit_protocol::TailscaleWebViewProxyDto;
-        use gpui_kit::AppContext as _;
-
-        use crate::stores::chat::{ChatStore, Subscribe};
-        use crate::stores::rpc::fake::FakeDaemon;
-
-        cx.update(crate::views::test_globals);
-        let l10n = cx.update(|cx| cx.l10n().clone());
-        let page = "https://board.tailnet-example.test/view";
-        let refusing = TailscaleWebViewProxyDto {
-            page_script: String::new(),
-            servers_unread: false,
-            enabled: true,
-            host: "127.0.0.1".into(),
-            port: 1,
-            username: String::new(),
-            password: String::new(),
-            match_domains: vec!["board.tailnet-example.test".into()],
-            excluded_domains: vec![],
-        };
-        let list_unread = TailscaleWebViewProxyDto {
-            match_domains: vec![],
-            servers_unread: true,
-            ..refusing.clone()
-        };
-        let url_embed = serde_json::json!({"kind": "url", "source": page});
-        let app_embed = serde_json::json!({
-            "kind": "mcpApp",
-            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
-        });
-        for (embed, rule, asked, said, closed) in [
-            (
-                url_embed.clone(),
-                Ok(list_unread),
-                page,
-                l10n.desktop_embed_servers_unread(),
-                0,
-            ),
-            (
-                url_embed,
-                Ok(refusing),
-                page,
-                l10n.desktop_embed_needs_tailscale(),
-                0,
-            ),
-            (
-                app_embed,
-                Err(conduit_daemon::protocol::error(
-                    conduit_daemon::protocol::codes::DISCONNECTED,
-                    "lost",
-                )),
-                "",
-                l10n.desktop_embed_load_failed(),
-                1,
-            ),
-        ] {
-            let daemon = FakeDaemon::new();
-            daemon.once::<methods::TailscaleWebviewProxy>(rule);
-            daemon.on::<methods::McpAppsOpen>(|_| {
-                Ok(serde_json::json!({"appId": "app-1", "document": "<p>Synthetic app</p>"}))
-            });
-            daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"accepted": true})));
-            let temp = crate::temp_dir_for_test();
-            let stores =
-                cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
-            cx.update(|cx| crate::install_state_for_test(stores, cx));
-            let subscribe: Subscribe = Rc::new(|_, _| {});
-            let rpc = daemon.rpc();
-            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
-            let embed: EmbedDto = serde_json::from_value(embed).unwrap();
-            let weak = store.downgrade();
-            let (view, vcx) = cx
-                .add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
-            view.update_in(vcx, |v, window, cx| v.open(window, cx));
-            vcx.run_until_parked();
-
-            let calls = daemon.calls::<methods::TailscaleWebviewProxy>();
-            assert_eq!(calls.len(), 1, "{asked}: the rule was asked for");
-            assert_eq!(calls[0]["targetUrl"], asked);
-            view.read_with(vcx, |v, _| {
-                assert_eq!(v.failure(), Some(said.as_str()));
-                assert!(v.view.is_none());
-            });
-            assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), closed);
-        }
-    }
-
-    /// An open embed whose rule can't be asked for again ends, with the app
-    /// the daemon runs for it: under the old rule it could go on to a server
-    /// set to Always since.
-    #[cfg(target_os = "macos")]
-    #[gpui_kit::test]
-    fn an_open_embed_ends_when_its_rule_cannot_be_refreshed(cx: &mut gpui_kit::TestAppContext) {
-        use std::rc::Rc;
-
-        use gpui_kit::AppContext as _;
-
-        use crate::stores::chat::{ChatStore, Subscribe};
-        use crate::stores::rpc::fake::FakeDaemon;
-
-        cx.update(crate::views::test_globals);
-        let l10n = cx.update(|cx| cx.l10n().clone());
-        let daemon = FakeDaemon::new();
-        daemon.once::<methods::TailscaleWebviewProxy>(Err(conduit_daemon::protocol::error(
-            conduit_daemon::protocol::codes::DISCONNECTED,
-            "lost",
-        )));
-        daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"accepted": true})));
-        let temp = crate::temp_dir_for_test();
-        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
-        let tailscale = stores.tailscale.clone();
-        cx.update(|cx| crate::install_state_for_test(stores, cx));
-        let subscribe: Subscribe = Rc::new(|_, _| {});
-        let rpc = daemon.rpc();
-        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
-        let embed: EmbedDto = serde_json::from_value(serde_json::json!({
-            "kind": "mcpApp",
-            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
-        }))
-        .unwrap();
-        let weak = store.downgrade();
-        let (view, vcx) =
-            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
-        // As `show_with` leaves it; a test window has no web view.
-        view.update(vcx, |v, cx| {
-            v.app_id = Some("app-1".into());
-            v.state = State::Open;
-            v.follow_rule(String::new(), cx);
-        });
-        tailscale.update(vcx, |_, cx| cx.notify());
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, _| {
-            assert_eq!(v.failure(), Some(l10n.desktop_embed_load_failed().as_str()));
-        });
-        assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), 1);
-    }
-
-    /// The chat is told of an app once that runs, or first takes more room. One
-    /// that never starts has only waited, and its card is small again.
-    #[gpui_kit::test]
-    fn the_chat_is_told_of_an_app_once_it_runs(cx: &mut gpui_kit::TestAppContext) {
-        use std::cell::Cell;
-        use std::rc::Rc;
-
-        use conduit_protocol::{McpAppEvent, McpAppEventKind as Kind};
-        use gpui_kit::AppContext as _;
-
-        use crate::stores::chat::{ChatStore, ChatStoreEvent, Subscribe};
-        use crate::stores::rpc::fake::FakeDaemon;
-
-        cx.update(crate::views::test_globals);
-        for (kinds, told) in [
-            (vec![Kind::Closed], 0),
-            (vec![Kind::Started, Kind::Closed], 1),
-            (vec![Kind::Started, Kind::Resize, Kind::Resize], 1),
-            (vec![Kind::Resize], 1),
-            (vec![Kind::Resize, Kind::Resize, Kind::Started], 1),
-        ] {
-            let daemon = FakeDaemon::new();
-            let subscribe: Subscribe = Rc::new(|_, _| {});
-            let rpc = daemon.rpc();
-            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
-            let heard = Rc::new(Cell::new(0));
-            let hear = heard.clone();
-            let _heard = cx.update(|cx| {
-                cx.subscribe(&store, move |_, event: &ChatStoreEvent, _| {
-                    if matches!(event, ChatStoreEvent::EmbedOpened) {
-                        hear.set(hear.get() + 1);
-                    }
-                })
-            });
-            let embed: EmbedDto = serde_json::from_value(serde_json::json!({
-                "kind": "mcpApp",
-                "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
-            }))
-            .unwrap();
-            let weak = store.downgrade();
-            let view = cx.new(|cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
-            view.update(cx, |v, cx| {
-                v.app_id = Some("app-1".into());
-                v.opened(None, cx);
-            });
-            for kind in &kinds {
-                let event = McpAppEvent {
-                    app_id: "app-1".into(),
-                    kind: *kind,
-                    message: None,
-                    height: Some(800.),
-                };
-                view.update(cx, |v, cx| v.app_event(&event, cx));
-            }
-            cx.run_until_parked();
-            assert_eq!(heard.get(), told, "{kinds:?}");
-        }
-    }
-
-    /// The window turns dark or light: a running app is told once per change,
-    /// one still on its way as soon as it runs, and a closed one never.
-    #[gpui_kit::test]
-    fn an_app_is_told_of_each_change_of_the_theme(cx: &mut gpui_kit::TestAppContext) {
-        use std::rc::Rc;
-
-        use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
-        use gpui_kit::AppContext as _;
-
-        use crate::stores::chat::{ChatStore, Subscribe};
-        use crate::stores::rpc::fake::FakeDaemon;
-
-        cx.update(crate::views::test_globals);
-        let turn = |dark: bool, cx: &mut gpui_kit::App| {
-            let accent = gpui_kit::black();
-            install(
-                ConduitTheme::new("conduit", dark, DesignPrefs::default(), accent),
-                cx,
-            )
-        };
-        cx.update(|cx| turn(false, cx));
-        let daemon = FakeDaemon::new();
-        daemon.on::<methods::McpAppsOpen>(|_| {
-            Ok(serde_json::json!({"appId": "app-1", "document": "<p>Synthetic app</p>"}))
-        });
-        daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"ok": true})));
-        daemon.on::<methods::McpAppsContext>(|_| Ok(serde_json::json!({"ok": true})));
-        let subscribe: Subscribe = Rc::new(|_, _| {});
-        let rpc = daemon.rpc();
-        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
-        let embed: EmbedDto = serde_json::from_value(serde_json::json!({
-            "kind": "mcpApp",
-            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
-        }))
-        .unwrap();
-        let weak = store.downgrade();
-        let (view, vcx) =
-            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
-        let told = || -> Vec<String> {
-            let calls = daemon.calls::<methods::McpAppsContext>();
-            assert!(calls.iter().all(|c| c["appId"] == "app-1"));
-            let theme = |c: &serde_json::Value| c["theme"].as_str().unwrap().to_string();
-            calls.iter().map(theme).collect()
-        };
-        // Not running: nothing to tell.
-        vcx.update(|_, cx| turn(true, cx));
-        vcx.update(|_, cx| turn(false, cx));
-        vcx.run_until_parked();
-        assert!(told().is_empty());
-
-        // It turns dark while the page is on its way.
-        let opening = daemon.hold::<methods::McpAppsOpen>();
-        view.update_in(vcx, |v, window, cx| v.open(window, cx));
-        vcx.update(|_, cx| turn(true, cx));
-        vcx.run_until_parked();
-        assert!(told().is_empty());
-        opening.release();
-        vcx.run_until_parked();
-        assert_eq!(told(), ["dark"]);
-        assert_eq!(daemon.calls::<methods::McpAppsOpen>()[0]["theme"], "light");
-
-        // Running (a test window has no web view, so the view above ended).
-        view.update(vcx, |v, _| v.app_id = Some("app-1".into()));
-        vcx.update(|_, cx| turn(true, cx));
-        vcx.run_until_parked();
-        assert_eq!(told(), ["dark"], "the same theme again is no change");
-        vcx.update(|_, cx| turn(false, cx));
-        vcx.run_until_parked();
-        assert_eq!(told(), ["dark", "light"]);
-
-        view.update(vcx, |v, cx| v.close(cx));
-        vcx.update(|_, cx| turn(true, cx));
-        vcx.run_until_parked();
-        assert_eq!(told(), ["dark", "light"], "closed");
-    }
-
-    #[gpui_kit::test]
-    fn an_app_whose_view_never_showed_is_closed(cx: &mut gpui_kit::TestAppContext) {
-        use std::rc::Rc;
-
-        use gpui_kit::AppContext as _;
-
-        use crate::stores::chat::{ChatStore, Subscribe};
-        use crate::stores::rpc::fake::FakeDaemon;
-
-        cx.update(crate::views::test_globals);
-        let daemon = FakeDaemon::new();
-        daemon.on::<methods::McpAppsOpen>(|_| {
-            Ok(serde_json::json!({"appId": "app-1", "document": "<p>Synthetic app</p>"}))
-        });
-        daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"accepted": true})));
-        let subscribe: Subscribe = Rc::new(|_, _| {});
-        let rpc = daemon.rpc();
-        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
-        let embed: EmbedDto = serde_json::from_value(serde_json::json!({
-            "kind": "mcpApp",
-            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
-        }))
-        .unwrap();
-        let weak = store.downgrade();
-        let (view, vcx) =
-            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
-        // A test window has no native view: the web view can't be made.
-        view.update_in(vcx, |v, window, cx| v.open(window, cx));
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, _| assert!(v.failure().is_some()));
-        assert_eq!(
-            daemon.calls::<methods::McpAppsClose>(),
-            vec![serde_json::json!({"appId": "app-1"})],
-            "the daemon's app stayed open"
-        );
-    }
-}
+mod tests;

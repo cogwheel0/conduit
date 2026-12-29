@@ -267,6 +267,12 @@ pub fn register(cx: &mut App) {
     });
 }
 
+/// The radius inside a card's one-point border. What fills the card takes it
+/// itself: a parent clips to its rectangle, not to its round corners.
+pub(super) fn inside_card(t: &ConduitTheme) -> gpui_kit::Pixels {
+    t.card_radius() - px(1.)
+}
+
 /// A file name for a picture at `url`: its last path segment when that
 /// names a picture, else its alt text, else "Image".
 pub fn image_name(url: &str, alt: &str, l10n: &L10n) -> String {
@@ -455,7 +461,12 @@ fn image_tile(
                     r.border
                 })
                 .cursor_pointer()
-                .child(img(ImageSource::Render(render)).w(px(w)).h(px(h)))
+                .child(
+                    img(ImageSource::Render(render))
+                        .w(px(w))
+                        .h(px(h))
+                        .rounded(inside_card(t)),
+                )
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     window.dispatch_action(Box::new(ImageAction::Open(open_key.clone())), cx);

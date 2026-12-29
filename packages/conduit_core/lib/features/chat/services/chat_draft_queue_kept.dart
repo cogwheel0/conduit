@@ -35,9 +35,9 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   final Map<String, SentMessage> _batches = {};
   bool _keepDue = false;
 
-  /// The highest place given in this run, and by queue the highest before its
-  /// first message. A batch that went and failed keeps its places: what waits after
-  /// it is behind it.
+  /// The highest place given in this run, and by queue the one its messages are
+  /// behind: the highest before the first of them, or of a batch that left since.
+  /// Such a batch keeps its places when it failed.
   double _last = 0;
   final Map<String, double> _under = {};
 

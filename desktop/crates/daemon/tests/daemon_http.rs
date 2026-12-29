@@ -221,6 +221,21 @@ async fn a_status_without_a_problem_body_keeps_the_status() {
 }
 
 #[tokio::test]
+async fn a_chats_own_picture_is_read_for_its_chat() {
+    let (port, seen) = serve("200 OK", "image/png", b"heron").await;
+    let picture = HttpClient::new(port, "t")
+        .chat_picture("local:pier 1", "9-0a1b")
+        .await
+        .unwrap();
+    assert_eq!(picture.bytes, "heron");
+    let req = seen.lock().unwrap()[0].clone();
+    let line = "GET /chat-pictures/9-0a1b HTTP/1.1";
+    assert!(req.head.starts_with(line), "{}", req.head);
+    let chat = req.header("x-conduit-chat");
+    assert_eq!(chat.as_deref(), Some("local%3Apier%201"));
+}
+
+#[tokio::test]
 async fn a_draft_file_is_kept_and_read_for_its_chat() {
     let (port, seen) = serve(
         "200 OK",

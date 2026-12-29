@@ -72,6 +72,9 @@ impl ChatPane {
         });
         let asker = earlier::Asker::new(&self.stores, cx);
         let store = chat.store.clone();
+        let replied = (store.read(cx).takes_replies())
+            .then(|| self.composer_store.read(cx).sent_from())
+            .flatten();
         chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
         let composer = self.composer.downgrade();
         let models = self.composer_store.downgrade();
@@ -109,7 +112,12 @@ impl ChatPane {
             }
             // `turns.send` with no model lets the daemon pick (and keep)
             // one: the label shows it without opening the picker.
-            let _ = models.update(cx, |m, cx| m.refresh_models(cx));
+            let _ = models.update(cx, |m, cx| {
+                m.refresh_models(cx);
+                if let Some(from) = replied {
+                    m.ask_returned_words(from, cx);
+                }
+            });
             sent.is_ok()
         })
     }

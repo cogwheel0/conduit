@@ -52,24 +52,15 @@ void main() {
   // package:markdown retried whole-run patterns at every character of it.
   group('linear inline syntaxes', () {
     test('parse a long alphanumeric run without visiting each character', () {
-      final unguarded = _PositionProbe();
-      md.Document(
-        extensionSet: md.ExtensionSet.gitHubWeb,
-        inlineSyntaxes: [unguarded],
-        encodeHtml: false,
-      ).parse(_alphanumericRun(256));
-      // Without the guard every character is a parser position.
-      check(unguarded.tries).equals(256);
-
-      final guarded = _PositionProbe();
+      final probe = _PositionProbe();
       md.Document(
         extensionSet: conduitGitHubWebExtensionSet,
-        inlineSyntaxes: [LongAlphanumericRunSyntax(), guarded],
+        inlineSyntaxes: [LongAlphanumericRunSyntax(), probe],
         encodeHtml: false,
       ).parse('word ${_alphanumericRun(200000)} word');
 
       // Only the positions around the run remain: the two words and spaces.
-      check(guarded.tries).isLessThan(16);
+      check(probe.tries).isLessThan(16);
     });
 
     test('render exactly what the stock GitHub syntaxes render', () {

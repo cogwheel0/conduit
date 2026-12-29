@@ -26,7 +26,11 @@ final class ChatActionAvailability {
     this.regenerate = true,
     this.readAloud = true,
     this.rate = false,
+    this.takesReplies = false,
   });
+
+  /// Another person's chat takes this account's messages ([takesRepliesOf]).
+  final bool takesReplies;
 
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
   final bool fork;
@@ -436,6 +440,7 @@ Future<ChatActionAvailability> chatActionAvailability(
       );
   return ChatActionAvailability(
     continueResponse: continueResponse,
+    takesReplies: !isTemporary && takesRepliesOf(conversation, userId),
     fork: fork,
     export: menu.export,
     exportMarkdownOnly: menu.exportMarkdownOnly,

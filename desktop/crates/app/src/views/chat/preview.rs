@@ -347,50 +347,16 @@ host({type:'open',url:d.url});}\
 else if(d.type==='conduit-embed-part'){const top=Number(d.top);\
 if(Number.isFinite(top))host({type:'part',top});}});</script>";
 
-/// The core's scripts that keep the text of an answer's page readable, as on
-/// the phones: what is seen of it is told by the page itself, before its own
-/// scripts, and the page around it takes the ground for it. The core's tests
-/// hold these copies to its own.
-const EMBED_TEXT_SCRIPT: &str = include_str!("../../../assets/embed/text.js");
-const EMBED_GROUND_SCRIPT: &str = include_str!("../../../assets/embed/ground.js");
-
-/// The page for HTML or SVG a tool returned, shown inline in an answer:
-/// the Preview window's policy (no network: inline scripts and styles,
-/// `data:`/`blob:` media, nothing fetched), the markup in a
-/// `sandbox="allow-scripts allow-forms"` frame, given the tool call's
-/// arguments as `window.args` (as the phone gives them) and reporting its
-/// height. Chart.js is offered to a page that uses it, its CDN being
-/// blocked. It gets no colours of the app's, which a card of its own could
-/// swallow, but a ground its text shows on.
-pub fn embed_document(source: &str, args_text: &str, rule: &str, dark: bool) -> String {
-    let head = format!("<script>{EMBED_TEXT_SCRIPT}</script>");
-    let ground = format!("<script>{EMBED_GROUND_SCRIPT}conduitEmbedDark({dark});</script>");
-    html_document(source, args_text, rule, head, &ground)
-}
-
-/// The same for an HTML file, on the paper a browser puts behind a page that
-/// names no colour of its own.
-pub fn file_document(source: &str, rule: &str) -> String {
-    html_document(source, "", rule, String::new(), "")
-}
-
+/// The page for an HTML file: the Preview window's policy (no network: inline
+/// scripts and styles, `data:`/`blob:` media, nothing fetched), the markup in a
+/// `sandbox="allow-scripts allow-forms"` frame, reporting its height, on the
+/// paper a browser puts behind a page that names no colour of its own. Chart.js
+/// is offered to a page that uses it, its CDN being blocked.
+///
 /// `rule` ([`super::server_rule`]) comes after what the app puts into the page,
 /// which has to run under any, and before all of the page's own.
-fn html_document(
-    source: &str,
-    args_text: &str,
-    rule: &str,
-    mut head: String,
-    around: &str,
-) -> String {
-    if !args_text.trim().is_empty() {
-        head.push_str(&format!(
-            "<script>window.args = {};</script>",
-            js_string(args_text)
-        ));
-    }
-    head.push_str(PART_LINKS_HEAD);
-    head.push_str(&format!("<script>{EMBED_FRAME_SCRIPT}</script>"));
+pub fn file_document(source: &str, rule: &str) -> String {
+    let mut head = format!("{PART_LINKS_HEAD}<script>{EMBED_FRAME_SCRIPT}</script>");
     if source.contains("Chart") || source.contains("chart.js") {
         head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
     }
@@ -402,30 +368,9 @@ fn html_document(
         "light",
         CSP,
         &format!(
-            "{around}<iframe id=\"embed-frame\" sandbox=\"allow-scripts allow-forms\" \
+            "<iframe id=\"embed-frame\" sandbox=\"allow-scripts allow-forms\" \
              referrerpolicy=\"no-referrer\" srcdoc=\"{}\"></iframe>",
             escape_html(&inner)
-        ),
-    )
-}
-
-/// The page for a web page an answer embeds by its address: the page in a
-/// `sandbox="allow-scripts allow-forms"` frame, and nothing else reachable
-/// from the host page itself. The page is the network's, as on the phone.
-pub fn remote_embed_document(url: &url::Url, theme: &PreviewTheme) -> String {
-    let origin = url.origin().ascii_serialization();
-    let csp = format!(
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
-         frame-src {origin}; child-src {origin}; connect-src 'none'; \
-         form-action 'none'; base-uri 'none'"
-    );
-    embed_page(
-        theme.scheme(),
-        &csp,
-        &format!(
-            "<iframe id=\"embed-frame\" sandbox=\"allow-scripts allow-forms\" \
-             referrerpolicy=\"no-referrer\" src=\"{}\"></iframe>",
-            escape_html(url.as_str())
         ),
     )
 }
@@ -496,9 +441,9 @@ pub fn side_pane_here(
 ) -> Option<gpui_kit::Entity<crate::views::side_pane::SidePane>> {
     let state = cx.try_global::<crate::AppState>()?;
     let view = state.main_view.as_ref()?.read(cx);
-    // It stands beside a chat alone, not a channel.
+    // It stands beside a chat or the Artifacts page, not a channel.
     (state.main_window? == window.window_handle()
-        && view.shows_chat(cx)
+        && (view.shows_chat(cx) || view.lists_artifacts(cx))
         && view.side_pane_fits(window, cx))
     .then(|| view.side_pane.clone())
 }
@@ -959,10 +904,6 @@ mod tests {
         let source = "<!doctype html><html><head><script>first()</script>";
         let rule = "script-src 'none'; img-src \"x\"";
         for (page, ours) in [
-            (
-                embed_document(source, "{}", rule, false),
-                EMBED_FRAME_SCRIPT,
-            ),
             (file_document(source, rule), EMBED_FRAME_SCRIPT),
             (
                 preview_document(PreviewKind::Html, source, rule, &theme),
@@ -1232,7 +1173,6 @@ mod tests {
         let source = "<a href=\"#end\">End</a>";
         for page in [
             preview_document(PreviewKind::Html, source, "", &theme),
-            embed_document(source, "", "", false),
             file_document(source, ""),
         ] {
             assert!(page.contains(&escape_html(PART_LINKS_HEAD)));
@@ -1242,33 +1182,15 @@ mod tests {
     }
 
     #[test]
-    fn embeds_run_sandboxed_with_their_arguments_and_no_network() {
-        let doc = embed_document(
-            "<p>Board</p><script>draw(window.args)</script>",
-            "{\"port\":\"</script>\"}",
-            "",
-            false,
-        );
+    fn an_html_file_runs_sandboxed_with_no_network() {
+        let doc = file_document("<p>Board</p>", "");
         assert!(doc.contains("connect-src 'none'") && doc.contains("default-src 'none'"));
         assert!(doc.contains("sandbox=\"allow-scripts allow-forms\" referrerpolicy"));
         assert!(!doc.contains("allow-same-origin") && !doc.contains("allow-popups"));
-        // The arguments are a string the frame cannot break out of.
-        assert_eq!(
-            js_string("{\"port\":\"</script>\"}"),
-            "\"{\\\"port\\\":\\\"\\u003C/script\\u003E\\\"}\""
-        );
-        assert!(doc.contains("window.args = "));
-        assert!(!doc.contains("</script>\"}"));
         assert!(
             doc.contains("conduit-embed-height") && doc.contains("messageHandlers.conduitHost")
         );
-        let remote = remote_embed_document(
-            &url::Url::parse("https://example.com/harbour?cam=1").unwrap(),
-            &PreviewTheme::plain(true),
-        );
-        assert!(remote.contains("frame-src https://example.com;"));
-        assert!(remote.contains("src=\"https://example.com/harbour?cam=1\""));
-        assert!(remote.contains("connect-src 'none'"));
+        assert_eq!(js_string("</script>&"), "\"\\u003C/script\\u003E\\u0026\"");
     }
 
     #[test]
