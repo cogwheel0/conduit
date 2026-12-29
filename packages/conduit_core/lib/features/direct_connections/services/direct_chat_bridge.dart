@@ -952,11 +952,13 @@ List<DirectAttachment> directAttachmentsOf(ChatMessage message) {
   ];
 }
 
-/// The attachment [file], an entry of a message's files, is of.
-DirectAttachment directAttachmentOf(Map<String, dynamic> file) => (
-  reference: _directFileReference(file),
-  name: directShownFileName(file['name']) ?? '',
-);
+/// The attachment [file], an entry of a message's files, is of. One that is known by
+/// neither address nor id is told from others by its name.
+DirectAttachment directAttachmentOf(Map<String, dynamic> file) {
+  final name = directShownFileName(file['name']) ?? '';
+  final reference = _directFileReference(file);
+  return (reference: reference.isEmpty ? name : reference, name: name);
+}
 
 String _directFileReference(Map<String, dynamic> file) =>
     _normalizeDirectFileReference(_firstDirectFileReference(file));

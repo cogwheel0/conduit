@@ -149,6 +149,28 @@ HermesStoredPrompt splitHermesStoredPrompt(
   return HermesStoredPrompt._(text, List.unmodifiable(files));
 }
 
+/// The files of a [stored] prompt that a model has with it, by the names that
+/// [splitHermesStoredPrompt] gives them: [texts] whose contents are in it, and [asPages],
+/// PDFs that are among its pictures. Of any other, Hermes writes down only where it
+/// lies on its own machine (`_on_disk_reference_block` in
+/// `agent/context_references.py`).
+({Set<String> texts, Set<String> asPages}) hermesFilesInPrompt(String stored) {
+  final context = stored.indexOf(_attachedContext);
+  final words = context < 0 ? stored : stored.substring(0, context);
+  return (
+    texts: {
+      if (context >= 0)
+        for (final match in _inlinedFile.allMatches(stored, context))
+          ?_stagedAttachment(match.group(1)!)?.name,
+    },
+    asPages: {
+      for (final line in words.split('\n'))
+        if (_attachedPdf.firstMatch(line.trim())?.group(1) case final name?)
+          sanitizeHermesDocumentFilename(name),
+    },
+  );
+}
+
 /// Whether [file], a message's file, is a PDF.
 bool isHermesPdfFile(Map<String, dynamic> file) {
   final type = file['content_type'];
@@ -207,6 +229,11 @@ final RegExp _attachedPdf = RegExp(
 );
 final RegExp _attachedImageOrFile = RegExp(
   r'^\[User attached (image|file): ([^\]\n]{1,1024})\]$',
+);
+/// The head of a text file's contents (`_format_file_reference`).
+final RegExp _inlinedFile = RegExp(
+  r'^📄 (@file:[^\n]{1,4096}) \(\d+ tokens\)\n```',
+  multiLine: true,
 );
 final RegExp _imagePlaceholder = RegExp(
   r'^\[screenshot(?: detail=(?:low|high|auto))?\]$',

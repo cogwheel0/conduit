@@ -525,6 +525,101 @@ void main() {
       check(jsonEncode(history.last['content'])).contains('And tomorrow?');
     });
 
+    // As agent/context_references.py and pdf.attach write them.
+    const home = '/home/owl/.hermes';
+    const context = '\n\n--- Attached Context ---\n\n';
+    const page = 'data:image/png;base64,iVBORw0KGgo=';
+    for (final (what, stored, images, pictures, left) in [
+      (
+        'a text whose contents are in it',
+        'Summarize this.\n@file:$home/attachments/tides.txt$context'
+            '📄 @file:$home/attachments/tides.txt (5 tokens)\n'
+            '```\nHigh tide at noon.\n```',
+        const <String>[],
+        true,
+        false,
+      ),
+      (
+        'one with a blank in its name',
+        'Summarize this.\n@file:`$home/attachments/spring tides.csv`$context'
+            '📄 @file:`$home/attachments/spring tides.csv` (5 tokens)\n'
+            '```csv\nnoon,high\n```',
+        const <String>[],
+        true,
+        false,
+      ),
+      (
+        'a file that lies on its machine',
+        'Summarize this.\n@file:$home/attachments/tides.xlsx$context'
+            '📎 @file:$home/attachments/tides.xlsx (application/vnd.ms-excel, '
+            '12.0 KB) — binary file, not inlined as text. It is available on '
+            'disk at `$home/attachments/tides.xlsx`. Use your tools to work '
+            'with it.',
+        const <String>[],
+        true,
+        true,
+      ),
+      (
+        'both',
+        'Compare.\n@file:$home/attachments/a.txt\n'
+            '@file:$home/attachments/b.xlsx$context'
+            '📄 @file:$home/attachments/a.txt (2 tokens)\n```\nalpha\n```\n\n'
+            '📎 @file:$home/attachments/b.xlsx (application/vnd.ms-excel, '
+            '12.0 KB) — binary file, not inlined as text. It is available on '
+            'disk at `$home/attachments/b.xlsx`. Use your tools to work with it.',
+        const <String>[],
+        true,
+        true,
+      ),
+      (
+        'a PDF sent as pages',
+        'Summarize this.\n[User attached PDF: ferry.pdf (1 page(s))]\n'
+            '@image:$home/images/pdf_p1_1.png',
+        [page],
+        true,
+        false,
+      ),
+      (
+        'a PDF whose pages can\'t go along',
+        'Summarize this.\n[User attached PDF: ferry.pdf (1 page(s))]\n'
+            '@image:$home/images/pdf_p1_1.png',
+        [page],
+        false,
+        true,
+      ),
+    ]) {
+      test('a stored prompt with $what ${left ? 'says' : 'does not say'} that '
+          'something was left out', () {
+        final read = hermesMessagesToChatMessages([
+          {
+            'id': 1,
+            'role': 'user',
+            'content': images.isEmpty
+                ? stored
+                : [
+                    {'type': 'text', 'text': stored},
+                    for (final image in images)
+                      {
+                        'type': 'image_url',
+                        'image_url': {'url': image},
+                      },
+                  ],
+          },
+        ]);
+        check(read.single.files).isNotNull().isNotEmpty();
+        final history = buildHermesVisibleHistoryForTest(
+          read,
+          inputImagesSupported: pictures,
+        );
+        final sentence = check(jsonEncode(history.single['content']));
+        left
+            ? sentence.contains(kDirectOmittedAttachmentsReplayText)
+            : sentence.not(
+                (it) => it.contains(kDirectOmittedAttachmentsReplayText),
+              );
+      });
+    }
+
     test('direct assistant history stays raw when switching to Hermes', () {
       const raw =
           '  literal <tag data="a&b"> & &lt;entity&gt; '
@@ -578,6 +673,26 @@ void main() {
         ('', [image], const <Map<String, dynamic>>[],
             kDirectOmittedAttachmentsReplayText),
         ('', const <String>[], [file], kDirectOmittedAttachmentsReplayText),
+        (
+          '',
+          const <String>[],
+          [
+            {...file, 'source': 'hermes_local'},
+          ],
+          kDirectOmittedAttachmentsReplayText,
+        ),
+        (
+          'Summarize this.',
+          const <String>[],
+          [file],
+          'Summarize this.\n\n$kDirectOmittedAttachmentsReplayText',
+        ),
+        (
+          'Summarize this.',
+          ['file-1'],
+          const <Map<String, dynamic>>[],
+          'Summarize this.\n\n$kDirectOmittedAttachmentsReplayText',
+        ),
         ('', const <String>[], const <Map<String, dynamic>>[], null),
       ]) {
         final messages = buildHermesVisibleHistoryForTest([

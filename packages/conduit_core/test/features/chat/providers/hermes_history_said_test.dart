@@ -318,34 +318,91 @@ void main() {
     await done;
   });
 
-  test('a chat with a question of a picture alone goes on, and the answer names '
-      'the picture', () async {
-    final scope = ChatSessionScope.open(root);
-    open(scope, 'tides', [
-      _question('shown', '').copyWith(
-        files: const [
-          {
-            'type': 'image',
-            'url': 'data:image/png;base64,AQID',
-            'name': 'pier.png',
-          },
-        ],
-      ),
-      _answer('seen', 'A pier.'),
-    ]);
-    gateway.takes = true;
-    final asking = asks.future;
-    final sending = durableSend(scope.container, 'And at noon?', null);
-    (await asking).answer.complete(false);
-    await sending;
+  Map<String, dynamic> file(String name) => {
+    'type': 'file',
+    'source': 'hermes_desktop_file',
+    'name': name,
+  };
+  final words = CoreStrings.of('en');
+  for (final (what, content, files, ids, told) in [
+    (
+      'a picture alone',
+      '',
+      [
+        {
+          'type': 'image',
+          'url': 'data:image/png;base64,AQID',
+          'name': 'pier.png',
+        },
+      ],
+      const <String>[],
+      words.attachmentLeftOut('pier.png'),
+    ),
+    // Its id is no second one.
+    (
+      'words and a file',
+      'Summarize this.',
+      [file('tides.csv')],
+      ['upload-1'],
+      words.attachmentLeftOut('tides.csv'),
+    ),
+    (
+      'two files that have only names',
+      '',
+      [file('tides.csv'), file('moon.csv')],
+      const <String>[],
+      words.attachmentsLeftOut(2),
+    ),
+    (
+      'more files than are looked at',
+      '',
+      [for (var i = 0; i < 600; i++) file('$i.csv')],
+      ['upload-1'],
+      words.attachmentsLeftOut(512),
+    ),
+  ]) {
+    test('a chat with a question of $what goes on, and the answer says what '
+        'didn\'t', () async {
+      final scope = ChatSessionScope.open(root);
+      open(scope, 'tides', [
+        _question('shown', content).copyWith(files: files, attachmentIds: ids),
+        _answer('seen', 'A pier.'),
+      ]);
+      gateway.takes = true;
+      final asking = asks.future;
+      final sending = durableSend(scope.container, 'And at noon?', null);
+      (await asking).answer.complete(false);
+      await sending;
 
-    check(gateway.created)
-        .deepEquals([[kDirectOmittedAttachmentsReplayText, 'A pier.']]);
-    check([
-      for (final status
-          in scope.container.read(chatMessagesProvider).last.statusHistory)
-        if (status.action == kAttachmentsLeftOutAction) status.description,
-    ]).deepEquals([CoreStrings.of('en').attachmentLeftOut('pier.png')]);
+      check(gateway.created).deepEquals([
+        [
+          [
+            if (content.isNotEmpty) content,
+            kDirectOmittedAttachmentsReplayText,
+          ].join('\n\n'),
+          'A pier.',
+        ],
+      ]);
+      check([
+        for (final status
+            in scope.container.read(chatMessagesProvider).last.statusHistory)
+          if (status.action == kAttachmentsLeftOutAction) status.description,
+      ]).deepEquals([told]);
+    });
+  }
+
+  test('a file told of at an earlier answer hides no other', () {
+    ChatStatusUpdate? told(String name, List<ChatMessage> messages) =>
+        attachmentsLeftOutStatus(
+          [directAttachmentOf(file(name))],
+          messages: messages,
+          words: words,
+        );
+    final before = [
+      _answer('a', 'Six.').copyWith(statusHistory: [told('tides.csv', [])!]),
+    ];
+    check(told('tides.csv', before)).isNull();
+    check(told('moon.csv', before)).isNotNull();
   });
 
   // Each way a message or a new answer reaches its gateway takes its own

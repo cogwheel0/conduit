@@ -519,6 +519,12 @@ HermesChatInput _hermesInputFromPersistedMessage(
   final documentBudget = replayDocumentBudget ?? _HermesReplayDocumentBudget();
   var scannedItems = 0;
   final files = message.files ?? const <Map<String, dynamic>>[];
+  // Whether a file says what the ids that aren't pictures are of.
+  var named = false;
+  final inPrompt = message.metadata?[kHermesStoredPromptMeta] == message.content
+      ? hermesFilesInPrompt(message.content)
+      : null;
+  final asPages = <DirectAttachment>[];
   for (
     var index = 0;
     index < files.length &&
@@ -526,33 +532,38 @@ HermesChatInput _hermesInputFromPersistedMessage(
     index++, scannedItems++
   ) {
     final file = files[index];
-    if (file['source'] == 'hermes_local' &&
-        isTrustedHermesLocalDocumentDescriptor(file)) {
-      final document = _hermesDocumentFromDescriptor(file);
-      if (document != null && documentBudget.claim(document)) {
-        documents.add(document);
-      } else if (document != null) {
-        leftOut?.add(directAttachmentOf(file));
+    final type = file['type'];
+    final url = file['url'];
+    final bool goes;
+    if (type is String &&
+        type.length <= 32 &&
+        type.toLowerCase() == 'image' &&
+        url is String) {
+      if (!seenImages.add(url)) continue;
+      goes =
+          inputImagesSupported &&
+          _isHermesReplayImageUrl(url) &&
+          imageBudget.claim(url);
+      if (goes) images.add(url);
+    } else {
+      named = true;
+      HermesPreparedDocument? document;
+      if (file['source'] == 'hermes_local') {
+        // One that anybody could have written into the chat is not spoken of.
+        if (!isTrustedHermesLocalDocumentDescriptor(file)) continue;
+        document = _hermesDocumentFromDescriptor(file);
+        if (document == null) continue;
       }
-    }
-    final typeValue = file['type'];
-    final isImage =
-        typeValue is String &&
-        typeValue.length <= 32 &&
-        typeValue.toLowerCase() == 'image';
-    final urlValue = file['url'];
-    if (isImage && urlValue is String) {
-      final url = urlValue;
-      if (seenImages.add(url)) {
-        if (inputImagesSupported &&
-            _isHermesReplayImageUrl(url) &&
-            imageBudget.claim(url)) {
-          images.add(url);
-        } else {
-          leftOut?.add(directAttachmentOf(file));
-        }
+      if (inPrompt != null && inPrompt.asPages.contains(file['name'])) {
+        asPages.add(directAttachmentOf(file));
+        continue;
       }
+      goes = document != null
+          ? documentBudget.claim(document)
+          : inPrompt?.texts.contains(file['name']) ?? false;
+      if (goes && document != null) documents.add(document);
     }
+    if (!goes) leftOut?.add(directAttachmentOf(file));
   }
   final attachmentIds = message.attachmentIds ?? const <String>[];
   for (
@@ -562,31 +573,30 @@ HermesChatInput _hermesInputFromPersistedMessage(
     index++, scannedItems++
   ) {
     final value = attachmentIds[index];
-    if (_isHermesReplayImageUrl(value) && seenImages.add(value)) {
+    if (seenImages.contains(value)) continue;
+    if (_isHermesReplayImageUrl(value)) {
+      seenImages.add(value);
       if (inputImagesSupported && imageBudget.claim(value)) {
         images.add(value);
-      } else {
-        leftOut?.add((reference: value, name: ''));
+        continue;
       }
+    } else if (named) {
+      continue;
     }
+    leftOut?.add((reference: value, name: ''));
   }
+  if (images.isEmpty) leftOut?.addAll(asPages);
   final renderedDocuments = documents
       .map((document) => document.renderForPrompt())
       .join('\n\n');
   var text = renderedDocuments.isEmpty
       ? message.content
       : '${message.content}\n\n$renderedDocuments';
-  if (leftOut != null && text.trim().isEmpty && images.isEmpty) {
-    // No more than files that no request can carry again.
-    leftOut.addAll([
-      for (final file in files)
-        if (!leftOut.contains(directAttachmentOf(file)))
-          directAttachmentOf(file),
-      if (files.isEmpty && leftOut.isEmpty)
-        for (final id in attachmentIds) (reference: id, name: ''),
-    ]);
-  }
-  if (leftOut?.isNotEmpty ?? false) {
+  final saysNothing =
+      text.trim().isEmpty &&
+      images.isEmpty &&
+      (files.isNotEmpty || attachmentIds.isNotEmpty);
+  if (leftOut != null && (leftOut.isNotEmpty || saysNothing)) {
     text = text.trim().isEmpty
         ? kDirectOmittedAttachmentsReplayText
         : '$text\n\n$kDirectOmittedAttachmentsReplayText';
