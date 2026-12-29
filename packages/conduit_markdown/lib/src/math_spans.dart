@@ -216,7 +216,7 @@ final class MathTokenizer {
       result = text.replaceAllMapped(_dollarBlockPattern, (match) {
         final key = _record(
           match[0]!,
-          tex: _outOfQuote(match[1]!, _lineTo(text, match.start)).trim(),
+          tex: _outOfQuote(match[1]!, () => _lineTo(text, match.start)).trim(),
           delimiter: MathDelimiter.doubleDollar,
         );
         return '\n\n$key\n\n';
@@ -257,10 +257,12 @@ final class MathTokenizer {
 
   /// [tex], which begins behind [before] on its line, without the marks of the
   /// quote it stands in: every further line has them, too. A thought is one.
-  static String _outOfQuote(String tex, String before) {
+  /// [before] is asked only for a formula of several lines, of which one line
+  /// begins no more than one.
+  static String _outOfQuote(String tex, String Function() before) {
     if (!tex.contains('\n')) return tex;
     final marks = _quoteMark
-        .allMatches(_quoteMarks.stringMatch(before) ?? '')
+        .allMatches(_quoteMarks.stringMatch(before()) ?? '')
         .length;
     if (marks == 0) return tex;
     final mark = RegExp('^(?:[ \\t]*(?:>|&gt;)){$marks} ?');
@@ -283,7 +285,8 @@ final class MathTokenizer {
     String text,
     String open,
     String close,
-    String Function(String source, String content, String before) replace,
+    String Function(String source, String content, String Function() before)
+    replace,
   ) {
     final buffer = StringBuffer();
     var copied = 0;
@@ -300,7 +303,7 @@ final class MathTokenizer {
           replace(
             text.substring(start, end + close.length),
             text.substring(content, end),
-            _lineTo(text, start),
+            () => _lineTo(text, start),
           ),
         );
       copied = end + close.length;
