@@ -228,8 +228,22 @@ final class _LockRequests implements ConversationLocks {
       (_asked[chatId] ??= Completer<void>()).future;
 
   @override
-  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
-    final queued = inner.runExclusive(chatId, action);
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) =>
+      _noted(chatId, inner.runExclusive(chatId, action));
+
+  @override
+  Future<T> runTurnWrite<T>(String chatId, Future<T> Function() action) =>
+      _noted(chatId, inner.runTurnWrite(chatId, action));
+
+  @override
+  Future<T> runInBackground<T>(String chatId, Future<T> Function() action) =>
+      _noted(chatId, inner.runInBackground(chatId, action));
+
+  @override
+  Future<T> lend<T>(String chatId, Future<T> request) =>
+      inner.lend(chatId, request);
+
+  Future<T> _noted<T>(String chatId, Future<T> queued) {
     _asked.remove(chatId)?.complete();
     return queued;
   }

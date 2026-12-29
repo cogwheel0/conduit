@@ -727,7 +727,7 @@ class PullSync {
           changed.putIfAbsent(item.id, () => item);
           foldedArchivedCount++;
         } else {
-          await _locks.runExclusive(item.id, () async {
+          await _locks.runInBackground(item.id, () async {
             if (_locks.generation != cycleGeneration) {
               throw const StaleServerReadException();
             }
@@ -1045,7 +1045,7 @@ class PullSync {
       final id = resp['id'] is String ? resp['id'] as String : chatId;
       final ({bool readAgain, Conversation? conversation}) pulled;
       try {
-        pulled = await _locks.runExclusive(id, () async {
+        pulled = await _locks.runInBackground(id, () async {
           // Asked for by name, so what the server says now wins over a same-
           // second copy stored a moment ago (see `refreshWhenClean`).
           final merged = await _upsertServerChatUnlocked(
@@ -1175,7 +1175,7 @@ class PullSync {
         when await _db.keepsOut(_locks, resp, reader: reader)) {
       return (mustPush: false, staleRead: false, deletedHere: true);
     }
-    return _locks.runExclusive(id, () {
+    return _locks.runInBackground(id, () {
       return _upsertServerChatUnlocked(
         resp,
         listLastReadAt: listLastReadAt,

@@ -1,0 +1,197 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/scripted_openai.dart';
+
+/// A Direct message, while the server has yet to answer the save of the one
+/// before it, as with large pictures on a slow line.
+void main() {
+  late CoreRuntime runtime;
+  late ScriptedOpenAi provider;
+  late FakeOwuiAuthServer owui;
+  late TurnsService turns;
+  late AuthService auth;
+  late AccountsService accounts;
+  late String model;
+  late String chatId;
+  late Completer<void> held;
+  final finished = <String, TurnFinished>{};
+  final waiting = <String, Completer<TurnFinished>>{};
+
+  Future<TurnFinished> end(SendTurnAccepted turn) {
+    final id = turn.assistantMessageId;
+    if (finished[id] case final ended?) return Future.value(ended);
+    return (waiting[id] ??= Completer<TurnFinished>()).future;
+  }
+
+  Future<SendTurnAccepted> send(String text, {String? chat}) =>
+      turns.send(SendTurn(model: model, text: text, chatId: chat));
+
+  Future<void> signIn(String name) async {
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      PasswordLogin(username: '$name@example.com', password: 'pw-$name'),
+    );
+    final id = (await accounts.list()).activeAccountId!;
+    final certified = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !certified.isCompleted) certified.complete();
+      },
+      fireImmediately: true,
+    );
+    await certified.future;
+    watch.close();
+  }
+
+  Map<String, dynamic> stored() =>
+      ((owui.chats.stored[chatId]!['chat'] as Map)['history']
+              as Map)['messages']
+          as Map<String, dynamic>;
+
+  /// Once this device has answer [id], over, in its store.
+  Future<void> storedHere(String id) async {
+    final db = runtime.container.read(appDatabaseProvider)!;
+    final row = db.select(db.messages)..where((t) => t.id.equals(id));
+    await row.watch().firstWhere(
+      (rows) => rows.any(
+        (row) => (jsonDecode(row.payload) as Map)['isStreaming'] == false,
+      ),
+    );
+  }
+
+  /// Once the server has message [id] saying [text].
+  Future<void> arrives(String id, String text) async {
+    while ('${(stored()[id] as Map?)?['content']}' != text) {
+      await (owui.chats.chatSaved = Completer<String>()).future;
+    }
+  }
+
+  setUp(() async {
+    finished.clear();
+    waiting.clear();
+    final root = Directory.systemTemp.createTempSync('second-message');
+    addTearDown(() => root.deleteSync(recursive: true));
+    runtime = await startTestCore(root);
+    addTearDown(runtime.dispose);
+    provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    final events = EventBus();
+    final moved = Completer<String>();
+    events.tap((event, _, payload) {
+      if (event == ConduitEvents.routeRemap && !moved.isCompleted) {
+        moved.complete('${payload['toId']}');
+      }
+      if (event != ConduitEvents.turnFinished) return;
+      final ended = TurnFinished.fromJson(payload);
+      finished[ended.messageId] = ended;
+      waiting.remove(ended.messageId)?.complete(ended);
+    });
+    turns = TurnsService(runtime.container, events);
+    addTearDown(turns.dispose);
+    final chats = ChatsService(runtime.container, events: events)
+      ..turns = turns;
+    addTearDown(chats.dispose);
+    final saved = await DirectService(runtime.container).save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const ['scripted-model'],
+      ),
+    );
+    model = DirectModelId.encode(saved.connections.single.id, 'scripted-model');
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'bob@example.com': (id: 'user-bob', name: 'Bob', password: 'pw-bob'),
+      },
+    );
+    addTearDown(owui.close);
+    owui.models = const ['harbor-model'];
+    accounts = AccountsService(runtime.container, events: events, turns: turns);
+    addTearDown(accounts.dispose);
+    auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await signIn('ada');
+
+    // A chat the server has, and the save of its next turn, held there.
+    await end(await send('Which glaze?'));
+    chatId = await moved.future;
+    await runtime.container.read(syncEngineProvider.notifier).drainNow();
+    held = owui.chats.holdChatSaves = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    await end(await send('And the kiln?', chat: chatId));
+    await owui.chats.chatSaveAsked.future;
+  });
+
+  test('is asked, answered and stored at once, and arrives after', () async {
+    final second = await send('How hot?', chat: chatId);
+    check((await end(second)).ok).isTrue();
+    await storedHere(second.assistantMessageId);
+    check(stored()).not((it) => it.containsKey(second.userMessageId));
+
+    held.complete();
+    await arrives(second.assistantMessageId, 'Answer to: How hot?');
+    check((stored()[second.userMessageId] as Map)['content'])
+        .equals('How hot?');
+    check(stored()).length.equals(6);
+  });
+
+  test('is stopped at once, and what it had arrives', () async {
+    final asked = provider.asked('hold:kiln');
+    final second = await send('hold:kiln Cone six', chat: chatId);
+    await asked;
+    await turns.stop(chatId);
+    check((await end(second)).ok).isTrue();
+    await storedHere(second.assistantMessageId);
+
+    held.complete();
+    await arrives(second.userMessageId, 'hold:kiln Cone six');
+  });
+
+  test('fails at once, and its question arrives', () async {
+    final second = await send('fail', chat: chatId);
+    check((await end(second)).ok).isFalse();
+    await storedHere(second.assistantMessageId);
+    held.complete();
+    await arrives(second.userMessageId, 'fail');
+  });
+
+  test('stays with its account when that changes, and arrives once it is '
+      'back', () async {
+    final second = await send('How hot?', chat: chatId);
+    await storedHere(second.assistantMessageId);
+    final leaving = signIn('bob');
+    held.complete();
+    await leaving;
+    final before = provider.requests.length;
+    await check(send('And how long?', chat: chatId)).throws<RpcError>();
+    check(provider.requests.length).equals(before);
+
+    await signIn('ada');
+    await runtime.container.read(syncEngineProvider.notifier).drainNow();
+    await arrives(second.assistantMessageId, 'Answer to: How hot?');
+    check(stored()).length.equals(6);
+  });
+}

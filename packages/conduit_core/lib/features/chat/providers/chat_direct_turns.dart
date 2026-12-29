@@ -267,7 +267,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       orderIndex: 1,
     );
     final locks = ref.read(chatLocksProvider) as ChatLocks;
-    await locks.runExclusive(chatId, () async {
+    await locks.runTurnWrite(chatId, () async {
       _requireDirectLocationAuthSession(
         ref,
         location: existingLocation,
@@ -340,6 +340,7 @@ Future<void> _persistDirectUserMessageUpdate(
   final locks = ref.read(chatLocksProvider) as ChatLocks;
   final now = ref.read(syncClockProvider).nowEpochSeconds();
   final resolvedChatId = await persistWithResolvedDirectConversationOwner(
+    turnWrite: true,
     locks: locks,
     recordedChatId: owner.conversationId,
     resolveCurrentId: (recordedId) async {
@@ -483,6 +484,7 @@ Future<void> _settleDirectAssistantAfterAuthSessionChange(
   final now = (ref.read(syncClockProvider) as SyncClock).nowEpochSeconds();
   var settled = false;
   final resolvedChatId = await persistWithResolvedDirectConversationOwner(
+    turnWrite: true,
     locks: locks,
     recordedChatId: owner.conversationId,
     resolveCurrentId: (recordedId) => resolveDurableChatMessageOwner(
@@ -737,6 +739,7 @@ Future<void> _dispatchDirectRunFromChat(
         told: told,
         ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
         onRunStarting: onRunStarting,
+        onAnswerStored: sendHandle?._noteAnswerStored,
       );
     } finally {
       stopIndex.untrack(indexedRunKey);
@@ -783,6 +786,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   required _ToldMark told,
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
   void Function()? onRunStarting,
+  void Function()? onAnswerStored,
 }) async {
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -1881,6 +1885,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         owner: owner,
         assistant: completed,
         isCurrentGeneration: () => registry.isLatest(reservation),
+        onStored: () {
+          registry.markDurablyPersisted(reservation);
+          onAnswerStored?.call();
+        },
       );
     } on _DirectOpenWebUiAuthSessionChanged {
       registry.discardFinalizedOutput(reservation);

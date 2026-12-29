@@ -107,7 +107,7 @@ Future<int> syncServerPinsAndArchives({
     String? ownerId,
   }) async {
     try {
-      final stored = await locks.runExclusive(id, () async {
+      final stored = await locks.runInBackground(id, () async {
         if (locks.generation != generation ||
             db.chatsDao.envelopeChangedSince(id, since)) {
           return null;

@@ -6,6 +6,7 @@ Future<void> _persistCompletedDirectAssistant(
   required ChatMessage assistant,
   required bool Function() isCurrentGeneration,
   bool retainedRetry = false,
+  void Function()? onStored,
 }) async {
   // Do not consult the raw-id-only active remap here: it may belong to Hermes
   // or another colliding backend. Stored owners repair inside their database;
@@ -20,6 +21,7 @@ Future<void> _persistCompletedDirectAssistant(
   final locks = ref.read(chatLocksProvider) as ChatLocks;
   var persisted = false;
   final resolvedChatId = await persistWithResolvedDirectConversationOwner(
+    turnWrite: true,
     locks: locks,
     recordedChatId: owner.conversationId,
     resolveCurrentId: (recordedId) async {
@@ -96,6 +98,7 @@ Future<void> _persistCompletedDirectAssistant(
   _requireDirectOwnerAuthSession(ref, owner);
   if (!persisted || !isCurrentGeneration()) return;
   owner.conversationId = resolvedChatId;
+  onStored?.call();
   if (location.storage == ChatStorageKind.openWebUi) {
     try {
       _requireDirectOwnerAuthSession(ref, owner);

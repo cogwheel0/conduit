@@ -6335,7 +6335,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
       final settling = session.settling;
-      if (settling != null) await _atMost(settling, _settleTimeout);
+      if (settling != null) {
+        // A Direct answer is stored here before its chat is uploaded, which can
+        // take long. Its run uploads on in this scope, beside the new turn.
+        final stored = session.turn?.pending?.answerStored;
+        await _atMost(Future.any([settling, ?stored]), _settleTimeout);
+        if (identical(session.settling, settling)) {
+          session.holds++;
+          unawaited(settling.whenComplete(() => _release(session)));
+        }
+      }
       if (session.requestedChatId != null ||
           session.scope.conversation != null) {
         await _settleBeforeTurn(session);

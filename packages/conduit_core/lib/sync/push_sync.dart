@@ -41,6 +41,7 @@ import 'package:conduit_core/sync/refused_chat_changes.dart' show chatIsGone;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 part 'push_sync_flags.dart';
+part 'push_sync_meanwhile.dart';
 part 'push_sync_prints.dart';
 part 'push_sync_stop.dart';
 part 'push_sync_waiting.dart';
@@ -291,7 +292,8 @@ class PushSync {
   }) async {
     final client = _ownedClient(chatId);
     final tellMoveRefused = onMoveRefused?.call();
-    await _chatLocks.runExclusive(chatId, () async {
+    final meanwhile = _Meanwhile(_db, _chatLocks, chatId);
+    await _chatLocks.runInBackground(chatId, () async {
       var found = await _chatAndFolder(chatId);
       bool waitsForFolder() =>
           !found.folderGone &&
@@ -302,7 +304,7 @@ class PushSync {
         // The server may never take the folder. A chat that is gone waits for
         // none: this read says so ([saysChatIsGone]). The folder can be there
         // once it has.
-        await client.getChatRaw(chatId);
+        await meanwhile.out(client.getChatRaw(chatId));
         found = await _chatAndFolder(chatId);
       }
       final (:chat, :folderGone) = found;
@@ -328,6 +330,7 @@ class PushSync {
         );
       }
       final messages = await _db.messagesDao.getForChat(chatId);
+      meanwhile.read(messages);
       final capturedMessageIds = [for (final m in messages) m.id];
       final waiting = await _answersToCome(chatId, messages);
       // A held turn's empty answers never go back: Open WebUI answers a held
@@ -339,7 +342,7 @@ class PushSync {
         // A server that replaces its messages with the save loses what it is
         // not sent.
         if (waiting.below.isNotEmpty &&
-            await client.keepsAnswersLeftOut(again: true))
+            await meanwhile.out(client.keepsAnswersLeftOut(again: true)))
           ...waiting.below,
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
@@ -347,6 +350,7 @@ class PushSync {
       final stop = _ChatStop(
         client,
         chatId,
+        meanwhile: meanwhile,
         onAsking: () => _db.messagesDao.forgetServerCopy(chatId),
         onTaken: () => _db.chatsDao.notePushLanded(chatId),
       );
@@ -369,7 +373,7 @@ class PushSync {
           if (_endUnknown(message)) message.id,
       };
       final recovered = {...settled};
-      var keepsLeftOut = await client.keepsAnswersLeftOut();
+      var keepsLeftOut = await meanwhile.out(client.keepsAnswersLeftOut());
       // What the last save left out.
       var leftOut = const <String>{};
       rows = (await _withSettledAnswers(
@@ -391,8 +395,10 @@ class PushSync {
             )
           : const <String>{};
       if (textless.isNotEmpty) {
-        if (!await client.mergesMessageFields()) textless = const {};
-        keepsLeftOut = await client.keepsAnswersLeftOut();
+        if (!await meanwhile.out(client.mergesMessageFields())) {
+          textless = const {};
+        }
+        keepsLeftOut = await meanwhile.out(client.keepsAnswersLeftOut());
       }
 
       // With [repair] the save before took all but those of its messages: they
@@ -451,12 +457,12 @@ class PushSync {
           chatId,
           but: {...leftOut, ...textless},
         );
-        final answer = await client.updateChat(chatId, blob);
+        final answer = await meanwhile.out(client.updateChat(chatId, blob));
         textUnread = answer == null ? const {} : textless;
         if (textUnread.isEmpty) return answer;
         // The answer has these as they were sent, not with the text they keep.
         try {
-          final chat = await client.getChatRaw(chatId);
+          final chat = await meanwhile.out(client.getChatRaw(chatId));
           textUnread = const {};
           return chat;
         } catch (error) {
@@ -517,7 +523,7 @@ class PushSync {
         // Gone with what was left out, or deleted elsewhere: the answer looks
         // the same, so the server says whether it still keeps such messages.
         if (missing == _Missing.all &&
-            await client.keepsAnswersLeftOut(again: true)) {
+            await meanwhile.out(client.keepsAnswersLeftOut(again: true))) {
           missing = _Missing.nothing;
         }
         final (rows: placed, :owed) = missing == _Missing.all
@@ -540,7 +546,8 @@ class PushSync {
         textless = textless.difference(bare);
         rows = placed;
         keepsLeftOut =
-            missing != _Missing.all && await client.keepsAnswersLeftOut();
+            missing != _Missing.all &&
+            await meanwhile.out(client.keepsAnswersLeftOut());
         if (stopNow) {
           final outcome = await stop.ask(resp);
           if (outcome != _StopOutcome.taken) {
@@ -636,7 +643,9 @@ class PushSync {
         if (movedFolder &&
             !folderGone &&
             !await takes(() async {
-              moved = await client.moveChatToFolder(chatId, chat.folderId);
+              moved = await meanwhile.out(
+                client.moveChatToFolder(chatId, chat.folderId),
+              );
             })) {
           movedFolder = false;
         }
@@ -676,25 +685,31 @@ class PushSync {
           // getChatRaw; no archive liveness check is needed for a pin-only
           // delta.
           await takes(
-            () => _setChatPinned(client, chatId, desired: desiredPin),
+            () => meanwhile.out(
+              _setChatPinned(client, chatId, desired: desiredPin),
+            ),
           );
         } else if (needsArchiveCheck) {
           // A liveness fetch is needed only for archive reconciliation: the
           // archive flag rides the ChatResponse, while pin has a dedicated
           // authoritative endpoint below.
-          final liveRaw = await client.getChatRaw(chatId);
+          final liveRaw = await meanwhile.out(client.getChatRaw(chatId));
           if (liveRaw != null) {
             if (needsPinCheck) {
               await takes(
-                () => _setChatPinned(client, chatId, desired: desiredPin),
+                () => meanwhile.out(
+                  _setChatPinned(client, chatId, desired: desiredPin),
+                ),
               );
             }
             await takes(
-              () => _setChatArchived(
-                client,
-                chatId,
-                desired: chat.archived,
-                initialRaw: liveRaw,
+              () => meanwhile.out(
+                _setChatArchived(
+                  client,
+                  chatId,
+                  desired: chat.archived,
+                  initialRaw: liveRaw,
+                ),
               ),
             );
           }
@@ -708,16 +723,17 @@ class PushSync {
       }
 
       // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
-      // any row dirtied after the capture (none possible inside this single
-      // lock span, but defensively) stays dirty.
+      // what a turn wrote since is still to send, by the update it queued.
+      final here = await meanwhile.unchanged();
       final sent = [
         for (final id in capturedMessageIds)
-          if (![
-            stop.unsent,
-            kept,
-            waiting.below,
-            textUnread,
-          ].any((s) => s.contains(id)))
+          if (here.ids.contains(id) &&
+              ![
+                stop.unsent,
+                kept,
+                waiting.below,
+                textUnread,
+              ].any((s) => s.contains(id)))
             id,
       ];
       final taken = {
@@ -769,6 +785,7 @@ class PushSync {
           // next pull reads it. The date alone, when the server's messages
           // are others than here.
           chatRow:
+              here.all &&
               refused == null &&
               textUnread.isEmpty &&
               (opSeq == null ||
@@ -937,6 +954,7 @@ class PushSync {
     MessageRowData message,
     MessageRowData? copy,
     List<MessageRowData> rows,
+    _Meanwhile meanwhile,
   ) async {
     if (copy == null ||
         message.role != 'assistant' ||
@@ -954,7 +972,7 @@ class PushSync {
       taken = _marked(taken, kTakenFromServerMetadataKey);
     }
     if (_differs(taken, message)) {
-      await _db.transaction(() async {
+      await meanwhile.write(message.id, () async {
         // A rating given here meanwhile is still to be sent.
         await _db.messagesDao.upsertLocalEcho(taken, keepDirty: unknown);
         if (news) await _db.chatsDao.holdUnread(taken.chatId);
@@ -1016,15 +1034,18 @@ class PushSync {
   /// Stores [answer] finished here; with [news], text taken from the
   /// server's copy that was never shown here, its chat is held unread with
   /// it, until it is read here.
-  Future<void> _storeFinished(MessageRowData answer, {required bool news}) =>
-      _db.transaction(() async {
-        await _db.messagesDao.upsertLocalEcho(answer, keepDirty: true);
-        await (_db.update(_db.messages)..where(
-              (t) => t.chatId.equals(answer.chatId) & t.id.equals(answer.id),
-            ))
-            .write(const MessagesCompanion(dirty: Value(true)));
-        if (news) await _db.chatsDao.holdUnread(answer.chatId);
-      });
+  Future<void> _storeFinished(
+    MessageRowData answer,
+    _Meanwhile meanwhile, {
+    required bool news,
+  }) => meanwhile.write(answer.id, () async {
+    await _db.messagesDao.upsertLocalEcho(answer, keepDirty: true);
+    await (_db.update(_db.messages)..where(
+          (t) => t.chatId.equals(answer.chatId) & t.id.equals(answer.id),
+        ))
+        .write(const MessagesCompanion(dirty: Value(true)));
+    if (news) await _db.chatsDao.holdUnread(answer.chatId);
+  });
 
   /// Drops the mark of each answer [ids] of [chatId] settled here, sent and
   /// landed now: it holds what the server holds, and a later edit of it goes
