@@ -25,7 +25,8 @@ final class MathSpan {
     required this.source,
   });
 
-  /// The TeX between the delimiters. Display and `\(…\)` spans are trimmed;
+  /// The TeX between the delimiters, without the marks of a quote it stands in.
+  /// Display and `\(…\)` spans are trimmed;
   /// a `$…$` span cannot start or end with whitespace.
   ///
   /// When spans nest (a later rule matching across an earlier token), this
@@ -200,10 +201,10 @@ final class MathTokenizer {
     var result = content;
 
     if (result.contains(r'\[')) {
-      result = _replaceBetween(result, r'\[', r'\]', (source, tex) {
+      result = _replaceBetween(result, r'\[', r'\]', (source, tex, before) {
         final key = _record(
           source,
-          tex: tex.trim(),
+          tex: _outOfQuote(tex, before).trim(),
           delimiter: MathDelimiter.bracket,
         );
         return '\n\n$key\n\n';
@@ -211,10 +212,11 @@ final class MathTokenizer {
     }
 
     if (result.contains(r'$$')) {
-      result = result.replaceAllMapped(_dollarBlockPattern, (match) {
+      final text = result;
+      result = text.replaceAllMapped(_dollarBlockPattern, (match) {
         final key = _record(
           match[0]!,
-          tex: match.group(1)!.trim(),
+          tex: _outOfQuote(match[1]!, () => _lineTo(text, match.start)).trim(),
           delimiter: MathDelimiter.doubleDollar,
         );
         return '\n\n$key\n\n';
@@ -222,10 +224,10 @@ final class MathTokenizer {
     }
 
     if (result.contains(r'\(')) {
-      result = _replaceBetween(result, r'\(', r'\)', (source, tex) {
+      result = _replaceBetween(result, r'\(', r'\)', (source, tex, before) {
         return _record(
           source,
-          tex: tex.trim(),
+          tex: _outOfQuote(tex, before).trim(),
           delimiter: MathDelimiter.parenthesis,
         );
       });
@@ -244,8 +246,36 @@ final class MathTokenizer {
     return result;
   }
 
+  static String _lineTo(String text, int index) => text.substring(
+    index == 0 ? 0 : text.lastIndexOf('\n', index - 1) + 1,
+    index,
+  );
+
+  // A stored thought has its marks escaped.
+  static final _quoteMark = RegExp('>|&gt;');
+  static final _quoteMarks = RegExp(r'^[ \t]*(?:(?:>|&gt;)[ \t]*)+');
+
+  /// [tex], which begins behind [before] on its line, without the marks of the
+  /// quote it stands in: every further line has them, too. A thought is one.
+  /// [before] looks back along the line, so only a formula of several lines asks.
+  static String _outOfQuote(String tex, String Function() before) {
+    if (!tex.contains('\n')) return tex;
+    final marks = _quoteMark
+        .allMatches(_quoteMarks.stringMatch(before()) ?? '')
+        .length;
+    if (marks == 0) return tex;
+    final mark = RegExp('^(?:[ \\t]*(?:>|&gt;)){$marks} ?');
+    final [first, ...rest] = tex.split('\n');
+    if (!rest.every(mark.hasMatch)) return tex;
+    return [
+      first,
+      for (final line in rest) line.replaceFirst(mark, ''),
+    ].join('\n');
+  }
+
   /// [text] with each span from [open] to the first [close] after at least one
-  /// character replaced by what [replace] makes of it and its content.
+  /// character replaced by what [replace] makes of it, its content and what is
+  /// before it on its line.
   ///
   /// Stops at the first [open] that nothing closes, as nothing closes a later
   /// one either. A pattern runs to the end of the text for each of them, which
@@ -254,7 +284,8 @@ final class MathTokenizer {
     String text,
     String open,
     String close,
-    String Function(String source, String content) replace,
+    String Function(String source, String content, String Function() before)
+    replace,
   ) {
     final buffer = StringBuffer();
     var copied = 0;
@@ -271,6 +302,7 @@ final class MathTokenizer {
           replace(
             text.substring(start, end + close.length),
             text.substring(content, end),
+            () => _lineTo(text, start),
           ),
         );
       copied = end + close.length;

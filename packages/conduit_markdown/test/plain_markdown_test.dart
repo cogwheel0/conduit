@@ -62,6 +62,10 @@ void main() {
     test('decodes entities inside math once (stored text is escaped)', () {
       expect(plain(r'If $a &lt; b$ then'), r'If $a < b$ then');
       expect(plain(r'$a &amp;lt; b$'), r'$a &lt; b$');
+      expect(
+        plain('> So\n> \$\$\n> a &lt; b\n> \$\$'),
+        contains('\$\$\na < b\n\$\$'),
+      );
       expect(plain(r'\(x &gt; 0\)'), r'$x > 0$');
       expect(plain(r'$f&#x27;(x)$ or $f&#39;(x)$'), r"$f'(x)$ or $f'(x)$");
     });
