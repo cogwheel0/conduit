@@ -592,6 +592,18 @@ pub fn set_full_screen(full_screen: bool, cx: &mut App) {
     }
 }
 
+/// View › Show or Hide Side Pane, where the app has the pane.
+#[cfg(target_os = "macos")]
+fn side_pane_state(state: &AppState, cx: &App) -> Option<SidePaneToggle> {
+    let main = state.main_view.as_ref();
+    Some(main.map_or(SidePaneToggle::Nothing, |m| m.read(cx).side_pane_toggle(cx)))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn side_pane_state(_: &AppState, _: &App) -> Option<SidePaneToggle> {
+    None
+}
+
 /// The state the menus should show now.
 pub fn menu_state(cx: &App) -> MenuState {
     let full_screen = cx
@@ -604,14 +616,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         };
     };
     let sidebar_visible = state.layout.read(cx).state.sidebar_visible;
-    let side_pane = crate::views::side_pane::OFFERED.then(|| {
-        let open = state.layout.read(cx).state.side_pane_open;
-        #[cfg(target_os = "macos")]
-        if let Some(main) = &state.main_view {
-            return main.read(cx).side_pane_toggle(cx);
-        }
-        SidePaneToggle::Chats { open }
-    });
+    let side_pane = side_pane_state(state, cx);
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
     // Export for another user's chat: from its detail, its row listed or not.
@@ -782,21 +787,6 @@ pub fn temporary_offered(cx: &App) -> bool {
         .try_global::<AppState>()
         .and_then(|s| s.main_view.as_ref());
     view.is_none_or(|v| v.read(cx).chat_pane.read(cx).offers_temporary(cx))
-}
-
-/// View › Show or Hide Side Pane.
-#[cfg(target_os = "macos")]
-pub fn toggle_side_pane(cx: &mut App) {
-    let state = cx.try_global::<AppState>();
-    let Some((main, layout)) = state.map(|s| (s.main_view.clone(), s.layout.clone())) else {
-        return;
-    };
-    match main {
-        Some(main) => main.update(cx, |main, cx| main.toggle_side_pane(cx)),
-        None => layout.update(cx, |l, cx| {
-            l.set_side_pane_open(!l.state.side_pane_open, cx)
-        }),
-    }
 }
 
 /// Installs the menus again when what they show has changed.

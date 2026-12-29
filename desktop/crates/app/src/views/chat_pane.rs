@@ -1286,7 +1286,8 @@ impl ChatPane {
     }
 
     pub fn can_save_temporary(&self, cx: &App) -> bool {
-        !self.only_temporary(cx)
+        self.stores.navigation.read(cx).selection().is_chat()
+            && !self.only_temporary(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
                 (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary))

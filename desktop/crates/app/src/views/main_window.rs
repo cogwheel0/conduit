@@ -1082,6 +1082,7 @@ impl Render for MainWindow {
         let pane = self.chat_pane.read(cx);
         let asks_conduit = shows_main && pane.can_ask_conduit(cx);
         let reads_aloud = shows_main && pane.can_read_aloud(cx);
+        let saves_chat = shows_main && pane.can_save_temporary(cx);
         let calls =
             self.stores.call.read(cx).is_active() || (shows_main && pane.call_startable(cx));
         let chat_settings = shows_main && pane.can_open_chat_settings(cx);
@@ -1478,7 +1479,7 @@ impl Render for MainWindow {
                 },
             )
             // Save Chat: a temporary chat with messages is open.
-            .when(self.chat_pane.read(cx).can_save_temporary(cx), |d| {
+            .when(saves_chat, |d| {
                 d.on_action(cx.listener(|this, _: &SaveTemporaryChat, window, cx| {
                     this.chat_pane
                         .update(cx, |p, cx| p.save_temporary(window, cx));
@@ -1515,6 +1516,7 @@ impl Render for MainWindow {
                 }))
             })
             .map(|d| crate::menus::app_commands(d, &settings, &speech, cx))
+            .map(|d| self.takes_side_pane(d, cx))
             .relative()
             .size_full()
             // Inline web views drawn this frame (embeds in the transcript)
@@ -1645,6 +1647,7 @@ mod approvals_tests {
 #[cfg(test)]
 pub(crate) mod chat_menu_tests {
     mod main_name;
+    mod on_screen;
 
     use chrono::Local;
     use gpui_kit::{Action, Entity, TestAppContext, VisualTestContext};
@@ -3277,7 +3280,7 @@ pub(crate) mod chat_menu_tests {
     }
 
     /// The window draws what changed, then the frame after it.
-    fn redraw(vcx: &mut VisualTestContext) {
+    pub(crate) fn redraw(vcx: &mut VisualTestContext) {
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         vcx.run_until_parked();
         vcx.update(|window, cx| window.simulate_next_frame(cx));

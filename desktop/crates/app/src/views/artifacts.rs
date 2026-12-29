@@ -827,19 +827,31 @@ mod tests {
         assert!(beside(vcx).0);
         // View › Hide Side Pane is about this page, and not the chats' pane.
         let menu = |vcx: &mut VisualTestContext| {
+            // The keyboard comes back to the window in the next frame.
+            crate::views::main_window::chat_menu_tests::redraw(vcx);
             vcx.update(|_, cx| crate::menus::menu_state(cx).side_pane)
         };
         let press = |vcx: &mut VisualTestContext| {
-            view.update(vcx, |v, cx| v.toggle_side_pane(cx));
+            vcx.dispatch_action(ToggleSidePane);
             vcx.run_until_parked();
         };
         let chats =
             |vcx: &mut VisualTestContext| layout.read_with(vcx, |l, _| l.state.side_pane_open);
-        use crate::menus::SidePaneToggle as T;
+        use crate::actions::ToggleSidePane;
+        use crate::menus::{SidePaneToggle as T, appkit_enables};
+        vcx.cx.update(crate::register_actions);
         assert_eq!(menu(vcx), Some(T::Page));
+        assert!(
+            appkit_enables(vcx, &ToggleSidePane),
+            "Hide Side Pane is off"
+        );
         press(vcx);
         assert_eq!(beside(vcx), (false, false), "Hide left the page open");
         assert_eq!(menu(vcx), Some(T::Nothing));
+        assert!(
+            !appkit_enables(vcx, &ToggleSidePane),
+            "Show Side Pane is on with nothing to show"
+        );
         press(vcx);
         assert!(chats(vcx), "the chats' pane went with it");
         stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
