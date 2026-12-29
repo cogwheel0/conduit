@@ -10,7 +10,11 @@ import 'package:conduit_core/features/integrations/personal_connection_settings.
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart'
     hide PersonalConnectionTestResult;
 import 'package:conduit_core/providers/app_providers.dart'
-    show configServerDisplayName, openWebUiAccountsProvider;
+    show
+        backendConfigProvider,
+        configServerDisplayName,
+        openWebUiAccountsProvider,
+        userPermissionsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -186,6 +190,21 @@ final class IntegrationsService {
 
   Future<PersonalConnections> _read() async {
     final account = AccountScope.capture(_container);
+    // Its rule reads what could not be read as a refusal, after every try.
+    try {
+      forgetFailure(_container, backendConfigProvider);
+      await readFirstAnswer(_container, backendConfigProvider);
+      forgetFailure(_container, userPermissionsProvider);
+      await readFirstAnswer(_container, userPermissionsProvider);
+    } on Object catch (error) {
+      account.require('the personal connections are read');
+      if (!refusedByServer(error)) {
+        return const PersonalConnections(
+          access: PersonalAccess.allowed,
+          failed: true,
+        );
+      }
+    }
     final access = await _access();
     account.require('the personal connections are read');
     final moved = access.block == PersonalConnectionsBlock.movedToTether;
@@ -200,15 +219,15 @@ final class IntegrationsService {
       final PersonalConnectionsSnapshot? snapshot;
       if (moved) {
         _container.invalidate(movedPersonalConnectionsProvider);
-        snapshot = await readSettled(
+        snapshot = await readFirstAnswer(
           _container,
-          movedPersonalConnectionsProvider.future,
+          movedPersonalConnectionsProvider,
         );
       } else {
         _container.invalidate(personalConnectionsProvider);
-        snapshot = await readSettled(
+        snapshot = await readFirstAnswer(
           _container,
-          personalConnectionsProvider.future,
+          personalConnectionsProvider,
         );
       }
       account.require('the personal connections are answered');

@@ -426,6 +426,7 @@ final class ModelsService {
           if (unread(previous) && next.hasValue && !unread(next)) _announce();
         },
       ),
+      watchLibreChatRead(_container, _announce),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),
