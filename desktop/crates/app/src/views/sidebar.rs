@@ -476,6 +476,7 @@ pub fn area_label(area: Area, l: &L10n) -> String {
         Area::Chats => l.sidebar_chats_tab(),
         Area::Hermes => l.sidebar_hermes_tab(),
         Area::Notes => l.sidebar_notes_tab(),
+        Area::Artifacts => l.desktop_artifacts(),
         Area::Terminal => l.sidebar_terminal_tab(),
         Area::Channels => l.sidebar_channels_tab(),
         Area::Workspace => l.workspace_title(),
@@ -499,6 +500,7 @@ pub fn top_label(row: TopRow, l: &L10n) -> String {
 pub fn top_icon(row: TopRow) -> IconName {
     match row {
         TopRow::Notes => IconName::FileText,
+        TopRow::Artifacts => IconName::AppWindow,
         TopRow::Workspace => IconName::LayoutGrid,
         TopRow::Calendar => IconName::Calendar,
         TopRow::ScheduledTasks => IconName::CalendarClock,
@@ -525,6 +527,7 @@ pub fn workspace_label(section: WorkspaceSection, l: &L10n) -> String {
 pub fn item_icon(item: &AreaItem) -> IconName {
     match item {
         AreaItem::AllNotes => IconName::NotebookPen,
+        AreaItem::Artifacts => IconName::AppWindow,
         AreaItem::Note(_) => IconName::FileText,
         AreaItem::Channel(_) => IconName::Hash,
         AreaItem::HermesSession(_) => IconName::Sparkles,
@@ -557,6 +560,7 @@ pub fn item_title(item: &AreaItem, listed: Option<&str>, l: &L10n) -> String {
         AreaItem::Automations => l.desktop_scheduled_tasks_all(),
         AreaItem::HermesHidden => l.hermes_hidden_chats_title(),
         AreaItem::AllNotes => l.desktop_all_notes(),
+        AreaItem::Artifacts => l.desktop_artifacts(),
         AreaItem::HermesJobs => l.hermes_scheduled_agents_title(),
         AreaItem::HermesCapabilities => l.hermes_capabilities_title(),
         AreaItem::HermesSession(_) => named
@@ -1202,6 +1206,7 @@ impl SidebarView {
         match row {
             TopRow::Channels => None,
             TopRow::Notes => Some(AreaItem::AllNotes),
+            TopRow::Artifacts => Some(AreaItem::Artifacts),
             TopRow::Calendar => Some(AreaItem::Calendar),
             TopRow::ScheduledTasks => Some(AreaItem::Automations),
             TopRow::Workspace => Some(
@@ -6432,6 +6437,7 @@ pub fn area_item_id(item: &AreaItem) -> String {
         AreaItem::Terminal(id) => format!("terminal-{id}"),
         AreaItem::TerminalServers => "terminal".into(),
         AreaItem::Calendar => "calendar".into(),
+        AreaItem::Artifacts => "artifacts".into(),
         AreaItem::Automations => "automations".into(),
     }
 }

@@ -25,48 +25,19 @@
 use std::collections::{BTreeSet, HashMap};
 
 use conduit_protocol::{
-    Capabilities, ChannelSummary, Event, HermesMarkedAllRead, HermesSessionDto, HermesSessions,
-    NoParams, NoteQuery, NoteSummary, RpcError, TerminalScope, TerminalServerDto, events, methods,
+    ChannelSummary, Event, HermesMarkedAllRead, HermesSessionDto, HermesSessions, NoParams,
+    NoteQuery, NoteSummary, RpcError, TerminalScope, TerminalServerDto, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
-use super::navigation::{Area, WorkspaceSection};
+use super::navigation::Area;
 use super::rpc::Rpc;
 use super::session::{Backend, Route};
 
-/// The areas `capabilities` lets the account use, in the sidebar's order.
-pub fn visible_areas(capabilities: &Capabilities) -> Vec<Area> {
-    Area::ALL
-        .into_iter()
-        .filter(|area| match area {
-            Area::Chats => !capabilities.hermes_only,
-            Area::Hermes => capabilities.hermes,
-            Area::Notes => capabilities.notes,
-            Area::Terminal => capabilities.terminal,
-            Area::Channels => capabilities.channels,
-            Area::Workspace => capabilities.workspace,
-            Area::Calendar => capabilities.calendar,
-            // As the phone offers them: with Settings' Advanced on.
-            Area::Automations => capabilities.scheduled_tasks,
-        })
-        .collect()
-}
-
-/// The workspace sections the account may manage, in the workspace's order.
-pub fn workspace_sections(capabilities: &Capabilities) -> Vec<WorkspaceSection> {
-    WorkspaceSection::ALL
-        .into_iter()
-        .filter(|section| match section {
-            WorkspaceSection::Models => capabilities.workspace_models,
-            WorkspaceSection::Knowledge => capabilities.workspace_knowledge,
-            WorkspaceSection::Prompts => capabilities.workspace_prompts,
-            WorkspaceSection::Tools => capabilities.workspace_tools,
-            WorkspaceSection::Skills => capabilities.workspace_skills,
-        })
-        .collect()
-}
+mod offered;
+pub use offered::{visible_areas, workspace_sections};
 
 /// Whether `chat_id` is a Hermes session's chat (the daemon's
 /// `local:hermes_<session>`).
@@ -551,7 +522,11 @@ impl AreasStore {
                 })
             }
             // These areas load their lists in their own stores and panes.
-            Area::Chats | Area::Workspace | Area::Calendar | Area::Automations => return,
+            Area::Chats
+            | Area::Artifacts
+            | Area::Workspace
+            | Area::Calendar
+            | Area::Automations => return,
         };
         self.fetches.insert(area, task);
     }
@@ -663,9 +638,11 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use conduit_protocol::Capabilities;
     use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
     use super::*;
+    use crate::stores::navigation::WorkspaceSection;
     use crate::stores::rpc::fake::FakeDaemon;
 
     fn note(id: &str, pinned: bool) -> NoteSummary {
@@ -679,6 +656,7 @@ mod tests {
     fn areas_follow_the_capabilities_in_the_sidebars_order() {
         let open_webui = Capabilities {
             notes: true,
+            artifacts: true,
             channels: true,
             terminal: true,
             workspace: true,
@@ -692,6 +670,7 @@ mod tests {
             [
                 Area::Chats,
                 Area::Notes,
+                Area::Artifacts,
                 Area::Terminal,
                 Area::Channels,
                 Area::Workspace,

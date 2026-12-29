@@ -31,6 +31,7 @@ use crate::shell::sheet::{SheetCloser, SheetSpec, present_sheet_closable};
 use crate::shell::sso::{NoPage, tailscale_proxy};
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
+use crate::stores::artifacts::SavedArtifactsStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::rpc::Rpc;
 use crate::stores::toasts::ToastStore;
@@ -94,6 +95,7 @@ pub struct MadePage {
     pub artifact: MadeArtifactDto,
     rpc: Rpc,
     toasts: Entity<ToastStore>,
+    artifacts: Entity<SavedArtifactsStore>,
     session: InSession,
     /// The daemon no longer has it.
     ended: bool,
@@ -129,6 +131,35 @@ impl SidePane {
         let Some(rpc) = self.chat.as_ref().map(|c| c.read(cx).rpc()) else {
             return;
         };
+        self.listed = false;
+        self.show_page(artifact, rpc, cx);
+        self.layout
+            .update(cx, |l, cx| l.set_side_pane_open(true, cx));
+    }
+
+    /// The same beside the Artifacts page's list. The chats' pane stays open
+    /// or closed as it was.
+    pub fn show_listed(&mut self, artifact: MadeArtifactDto, cx: &mut Context<Self>) {
+        let rpc = self.stores.connection.read(cx).rpc();
+        self.listed = true;
+        self.show_page(artifact, rpc, cx);
+    }
+
+    /// A page of the Artifacts page's list is open.
+    pub fn has_listed(&self) -> bool {
+        self.listed && self.made.is_some()
+    }
+
+    /// Lets go of a page of the Artifacts page's list: `id`'s, or any.
+    pub fn close_listed(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let of = |page: &MadePage| id.is_none_or(|id| page.artifact.id == id);
+        let listed = self.listed;
+        if (self.made.take_if(|(page, _)| listed && of(page.read(cx)))).is_some() {
+            cx.notify();
+        }
+    }
+
+    fn show_page(&mut self, artifact: MadeArtifactDto, rpc: Rpc, cx: &mut Context<Self>) {
         let same = |page: &MadePage| page.opening() && page.artifact == artifact;
         if !self.made.as_ref().is_some_and(|(p, _)| same(p.read(cx))) {
             let session = InSession::now(&self.stores.accounts, cx);
@@ -138,8 +169,6 @@ impl SidePane {
             self.made = Some((page, changes));
         }
         self.drop_page();
-        self.layout
-            .update(cx, |l, cx| l.set_side_pane_open(true, cx));
         cx.notify();
     }
 
@@ -151,6 +180,11 @@ impl SidePane {
             page.update(cx, |page, cx| page.say_unsettled(cx));
         }
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn layout_for_test(&self) -> Entity<crate::stores::layout::LayoutStore> {
+        self.layout.clone()
     }
 
     #[cfg(test)]
@@ -188,7 +222,14 @@ impl MadePage {
             let page = match asked.await {
                 Ok(page) => page,
                 Err(e) => {
-                    let _ = this.update(cx, |s, cx| s.refuse(Refusal::of(&e, cx.l10n()), cx));
+                    let gone = e.args.get("reason").is_some_and(|r| r == "gone");
+                    let _ = this.update(cx, |s, cx| {
+                        s.refuse(Refusal::of(&e, cx.l10n()), cx);
+                        if gone {
+                            // The daemon's list is without it by now.
+                            s.artifacts.update(cx, |a, cx| a.read_again(cx));
+                        }
+                    });
                     return;
                 }
             };
@@ -211,6 +252,7 @@ impl MadePage {
             artifact,
             rpc: rpc.clone(),
             toasts: stores.toasts.clone(),
+            artifacts: stores.artifacts.clone(),
             session,
             ended: false,
             dark,

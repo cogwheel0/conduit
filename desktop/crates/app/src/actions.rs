@@ -242,6 +242,14 @@ pub struct TaskMenu {
     pub id: String,
 }
 
+/// A command from an artifact's menu (`open`, `browser`, `delete`).
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = conduit, no_json)]
+pub struct ArtifactMenu {
+    pub command: String,
+    pub id: String,
+}
+
 /// The GPUI action a shortcut dispatches.
 pub fn for_shortcut(action: ShortcutAction) -> Box<dyn Action> {
     use ShortcutAction as S;

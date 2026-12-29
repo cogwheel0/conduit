@@ -1,4 +1,5 @@
-//! The side pane beside the chat, and the sidebar's edge.
+//! The side pane beside the chat or the Artifacts page's list, and the
+//! sidebar's edge.
 
 use super::*;
 
@@ -30,8 +31,9 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// The side pane beside the chat, when it is open and the window has
-    /// room for it beside a chat column ([`crate::views::side_pane::fitted_width`]);
+    /// The side pane, when it belongs beside what shows
+    /// ([`Self::side_pane_wanted`]) and the window has room for it beside a chat
+    /// column ([`crate::views::side_pane::fitted_width`]);
     /// otherwise its page is let go.
     #[cfg(target_os = "macos")]
     pub(super) fn side_pane(
@@ -40,8 +42,12 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let open = self.layout.read(cx).state.side_pane_open;
-        let width = open
+        // Its page goes with the list it was opened from.
+        if !self.lists_artifacts(cx) && self.side_pane.read(cx).has_listed() {
+            self.release_side_pane(cx);
+        }
+        let width = self
+            .side_pane_wanted(cx)
             .then(|| self.side_pane_width(reveal, window, cx))
             .flatten();
         match width {
@@ -56,6 +62,22 @@ impl MainWindow {
         }
     }
 
+    /// Whether the side pane belongs beside what shows now: a chat while it is
+    /// open, and the Artifacts page while one of its list is.
+    #[cfg(target_os = "macos")]
+    fn side_pane_wanted(&self, cx: &App) -> bool {
+        if self.shows_chat(cx) {
+            self.layout.read(cx).state.side_pane_open
+        } else {
+            self.lists_artifacts(cx) && self.side_pane.read(cx).has_listed()
+        }
+    }
+
+    /// Whether the Artifacts page shows.
+    pub fn lists_artifacts(&self, cx: &App) -> bool {
+        *self.stores.navigation.read(cx).selection() == Selection::Area(AreaItem::Artifacts)
+    }
+
     /// The width the side pane takes in this window, open or not, with the
     /// sidebar showing `reveal` of itself; `None` when the window has no
     /// room for it beside a chat column.
@@ -67,7 +89,7 @@ impl MainWindow {
         crate::views::side_pane::fitted_width(available, wanted)
     }
 
-    /// The side pane's width beside the chat this frame, when it shows.
+    /// The side pane's width this frame, when it shows.
     #[cfg(target_os = "macos")]
     pub(super) fn side_pane_beside_chat(
         &self,
@@ -75,7 +97,7 @@ impl MainWindow {
         window: &Window,
         cx: &App,
     ) -> Option<f32> {
-        (self.shows_chat(cx) && self.layout.read(cx).state.side_pane_open)
+        self.side_pane_wanted(cx)
             .then(|| self.side_pane_width(reveal, window, cx))
             .flatten()
     }

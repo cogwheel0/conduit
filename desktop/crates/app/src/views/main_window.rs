@@ -770,18 +770,8 @@ impl MainWindow {
             side,
         )));
         let content: AnyElement = if self.shows_chat(cx) {
-            let chat = self.chat_pane.clone().into_any_element();
-            match self.side_pane(reveal, window, cx) {
-                Some(pane) => div()
-                    .size_full()
-                    .flex()
-                    .child(div().flex_1().min_w_0().h_full().child(chat))
-                    .child(pane)
-                    .into_any_element(),
-                None => chat,
-            }
+            self.chat_pane.clone().into_any_element()
         } else {
-            self.release_side_pane(cx);
             // Under the page, in the layout: over nothing of it, its own
             // message box included. Over a console's bottom edge instead,
             // above its ports: fewer rows would redraw a full-screen
@@ -808,6 +798,15 @@ impl MainWindow {
                     })
                 }))
                 .into_any_element()
+        };
+        let content = match self.side_pane(reveal, window, cx) {
+            Some(pane) => div()
+                .size_full()
+                .flex()
+                .child(div().flex_1().min_w_0().h_full().child(content))
+                .child(pane)
+                .into_any_element(),
+            None => content,
         };
         let mut frame = MainWindowFrame::new(content)
             .sidebar_reveal(reveal)

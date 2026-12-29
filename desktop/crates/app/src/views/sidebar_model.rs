@@ -404,6 +404,8 @@ pub enum Hint {
 pub enum TopRow {
     /// Every note: the notes list pane.
     Notes,
+    /// The artifacts the account's server keeps.
+    Artifacts,
     /// One row for the workspace: the section last opened.
     Workspace,
     Calendar,
@@ -422,8 +424,9 @@ pub enum TopRow {
 
 impl TopRow {
     /// The destinations, in the order the rows show them.
-    pub const DESTINATIONS: [Self; 6] = [
+    pub const DESTINATIONS: [Self; 7] = [
         Self::Notes,
+        Self::Artifacts,
         Self::Workspace,
         Self::Calendar,
         Self::ScheduledTasks,
@@ -435,6 +438,7 @@ impl TopRow {
     pub fn area(self) -> Option<Area> {
         match self {
             Self::Notes => Some(Area::Notes),
+            Self::Artifacts => Some(Area::Artifacts),
             Self::Workspace => Some(Area::Workspace),
             Self::Calendar => Some(Area::Calendar),
             Self::ScheduledTasks => Some(Area::Automations),
@@ -456,6 +460,7 @@ impl TopRow {
     pub fn of_item(item: &AreaItem) -> Option<Self> {
         match item {
             AreaItem::AllNotes | AreaItem::Note(_) => Some(Self::Notes),
+            AreaItem::Artifacts => Some(Self::Artifacts),
             AreaItem::Workspace(_) | AreaItem::WorkspaceSections => Some(Self::Workspace),
             AreaItem::Calendar => Some(Self::Calendar),
             AreaItem::Automations => Some(Self::ScheduledTasks),
@@ -479,6 +484,7 @@ impl TopRow {
     pub fn id(self) -> &'static str {
         match self {
             Self::Notes => "notes",
+            Self::Artifacts => "artifacts",
             Self::Workspace => "workspace",
             Self::Calendar => "calendar",
             Self::ScheduledTasks => "scheduled-tasks",
@@ -566,6 +572,7 @@ impl History {
                 | AreaItem::HermesCapabilities
                 | AreaItem::HermesHidden => Some(Self::Hermes),
                 AreaItem::AllNotes
+                | AreaItem::Artifacts
                 | AreaItem::Workspace(_)
                 | AreaItem::WorkspaceSections
                 | AreaItem::Terminal(_)
@@ -644,7 +651,8 @@ pub fn list_areas(areas: &[Area], notes: Option<&[NoteSummary]>) -> Vec<Area> {
         .filter(|area| match area {
             Area::Notes => pinned,
             // Under the Channels row, not a section of their own.
-            Area::Workspace
+            Area::Artifacts
+            | Area::Workspace
             | Area::Calendar
             | Area::Automations
             | Area::Terminal
@@ -1131,7 +1139,9 @@ pub fn area_rows<Tz: TimeZone>(
         }
         Area::Hermes => hermes_rows(lists, missing(area), session, now),
         // Top rows, not sections of the list ([`list_areas`]).
-        Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => vec![],
+        Area::Artifacts | Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => {
+            vec![]
+        }
     }
 }
 

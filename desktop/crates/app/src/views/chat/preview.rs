@@ -496,9 +496,9 @@ pub fn side_pane_here(
 ) -> Option<gpui_kit::Entity<crate::views::side_pane::SidePane>> {
     let state = cx.try_global::<crate::AppState>()?;
     let view = state.main_view.as_ref()?.read(cx);
-    // It stands beside a chat alone, not a channel.
+    // It stands beside a chat or the Artifacts page, not a channel.
     (state.main_window? == window.window_handle()
-        && view.shows_chat(cx)
+        && (view.shows_chat(cx) || view.lists_artifacts(cx))
         && view.side_pane_fits(window, cx))
     .then(|| view.side_pane.clone())
 }
