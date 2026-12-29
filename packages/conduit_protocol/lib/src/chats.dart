@@ -104,6 +104,10 @@ abstract class ChatMenuAbilities with _$ChatMenuAbilities {
     /// Export as a JSON backup or a Markdown transcript.
     @Default(false) bool export,
 
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    @Default(false) bool exportMarkdownOnly,
+
     /// Tags… (an Open WebUI chat the server holds).
     @Default(false) bool tags,
 
@@ -571,6 +575,10 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
     /// Desktop exports it).
     @Default(false) bool exportJsonOnly,
+
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    @Default(false) bool exportMarkdownOnly,
 
     /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
     /// at and restore (`hermes.rollback.*`).
@@ -1264,45 +1272,6 @@ abstract class ChatForked with _$ChatForked {
 
   factory ChatForked.fromJson(Map<String, dynamic> json) =>
       _$ChatForkedFromJson(json);
-}
-
-/// What `chats.export` writes.
-enum ChatExportFormat {
-  /// The whole chat, every branch, as the JSON Open WebUI imports.
-  json,
-
-  /// The branch the transcript shows, as readable Markdown.
-  markdown,
-}
-
-/// Params for `chats.export`.
-@freezed
-abstract class ExportChat with _$ExportChat {
-  const factory ExportChat({
-    required String chatId,
-    required ChatExportFormat format,
-  }) = _ExportChat;
-
-  factory ExportChat.fromJson(Map<String, dynamic> json) =>
-      _$ExportChatFromJson(json);
-}
-
-/// Reply to `chats.export`: the file to save, read from the chat's stored
-/// copy. The window asks where to save it.
-@freezed
-abstract class ChatExportFile with _$ChatExportFile {
-  const factory ChatExportFile({
-    /// The name the save panel suggests: the title, then a stamp.
-    required String fileName,
-    required String content,
-    required String mimeType,
-
-    /// Edits made here that have not reached the server yet are in it.
-    @Default(false) bool hasUnsyncedChanges,
-  }) = _ChatExportFile;
-
-  factory ChatExportFile.fromJson(Map<String, dynamic> json) =>
-      _$ChatExportFileFromJson(json);
 }
 
 /// How `chats.generateTitle` ended.

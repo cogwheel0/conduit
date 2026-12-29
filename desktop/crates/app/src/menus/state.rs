@@ -37,6 +37,8 @@ pub struct MenuState {
     pub chat: Option<ChatMenuState>,
     /// The open chat is another user's, and may still be exported.
     pub read_only_export: bool,
+    /// But as a transcript alone.
+    pub read_only_transcripts: bool,
     /// The open Hermes session, whose commands the Chat menu has instead.
     pub hermes: Option<conduit_protocol::HermesSessionDto>,
     /// Chats are chosen in the sidebar: Archive, Move to and Delete… act
@@ -106,6 +108,7 @@ impl Default for MenuState {
             full_screen: false,
             chat: None,
             read_only_export: false,
+            read_only_transcripts: false,
             hermes: None,
             choosing: false,
             deletes: false,

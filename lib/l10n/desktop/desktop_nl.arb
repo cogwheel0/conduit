@@ -157,6 +157,7 @@
   "desktopUnread": "Ongelezen",
   "desktopMarkAsRead": "Markeren als gelezen",
   "desktopMenuShowBranches": "Vertakkingen tonen…",
+  "desktopChatExportWithoutThinking": "Transcript zonder redeneren (Markdown)",
   "desktopChatExported": "‘{name}’ geëxporteerd",
   "desktopChatSaved": "Chat opgeslagen",
   "desktopShareChatSheet": "Chat delen…",

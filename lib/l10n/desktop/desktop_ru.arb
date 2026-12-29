@@ -157,6 +157,7 @@
   "desktopUnread": "Непрочитанный",
   "desktopMarkAsRead": "Отметить как прочитанный",
   "desktopMenuShowBranches": "Показать ветви…",
+  "desktopChatExportWithoutThinking": "Расшифровка без рассуждений (Markdown)",
   "desktopChatExported": "Экспортировано: «{name}»",
   "desktopChatSaved": "Чат сохранён",
   "desktopShareChatSheet": "Поделиться чатом…",

@@ -150,11 +150,12 @@ actions!(
     ]
 );
 
-/// Chat › Export › Backup (JSON)… or Transcript (Markdown)….
+/// Chat › Export › Backup (JSON)…, Transcript (Markdown)… or that without
+/// thinking.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit, no_json)]
 pub struct ExportChatAs {
-    pub format: conduit_protocol::ChatExportFormat,
+    pub kind: crate::views::chat::export::ExportKind,
 }
 
 // Go › Back (⌘[) and Forward (⌘]): what the main window showed before,

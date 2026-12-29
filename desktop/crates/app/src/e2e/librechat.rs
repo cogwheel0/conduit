@@ -29,6 +29,7 @@ use serde_json::Value;
 
 use super::chat::{chat_store, in_pane, pane, send, wait_answer, wait_models};
 use super::*;
+use crate::views::chat::export::ExportKind;
 use crate::views::librechat_sign_in::{LibreChatSignInView, Step};
 
 /// What the pass says when the fake's env file is missing.
@@ -942,15 +943,22 @@ async fn list_actions(fake: &Fake, dir: &Path, cx: &mut AsyncApp) -> bool {
                 .any(|(_, c)| matches!(c, ChatCommand::MoveTo(_) | ChatCommand::GenerateTitle)),
     );
     // The core's rule for a LibreChat chat, from the daemon: none of Open
-    // WebUI's server actions (unread mark, export).
+    // WebUI's unread mark, and no backup, which only Open WebUI reads.
     pass &= ok(
-        "a LibreChat chat's menu has no Mark as Unread or Export",
-        !items.iter().any(|(_, c)| {
-            matches!(
-                c,
-                ChatCommand::MarkUnread | ChatCommand::MarkRead | ChatCommand::Export(_)
-            )
-        }),
+        "a LibreChat chat's menu has no Mark as Unread, and transcripts alone to export",
+        !items
+            .iter()
+            .any(|(_, c)| matches!(c, ChatCommand::MarkUnread | ChatCommand::MarkRead))
+            && items
+                .iter()
+                .filter_map(|(_, c)| match c {
+                    ChatCommand::Export(kind) => Some(*kind),
+                    _ => None,
+                })
+                .eq([
+                    ExportKind::Transcript,
+                    ExportKind::TranscriptWithoutThinking,
+                ]),
     );
 
     let renamed = cx.update(|cx| {
@@ -1381,8 +1389,8 @@ async fn chats(dir: &Path, cx: &mut AsyncApp) -> bool {
         &format!("the answer names the spec ({answer:?})"),
         answer.contains("Quick Notes answers"),
     );
-    // The open chat's Chat menu follows the core's rule too: Duplicate,
-    // and no unread mark, generated title or export.
+    // The open chat's Chat menu follows the core's rule too: Duplicate and
+    // the transcripts, and no unread mark, generated title or backup.
     pass &= ok(
         "the Chat menu offers a LibreChat chat's commands",
         wait_until(cx, Duration::from_secs(10), |cx| {
@@ -1391,7 +1399,8 @@ async fn chats(dir: &Path, cx: &mut AsyncApp) -> bool {
                 c.offered.duplicate
                     && !c.offered.mark_unread
                     && !c.offered.generate_title
-                    && !c.offered.export
+                    && c.offered.export
+                    && c.offered.export_markdown_only
                     && !c.offered.r#move
             })
         })

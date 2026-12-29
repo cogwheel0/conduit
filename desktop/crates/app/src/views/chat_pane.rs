@@ -3917,39 +3917,43 @@ impl ChatPane {
     /// (the core's rule), listed in the sidebar or not (its shared folder
     /// closed): More and Chat › Export Chat offer it from the detail.
     pub fn read_only_export(&self, cx: &App) -> Option<String> {
+        self.read_only_menu(cx)?;
         let store = self.chat.as_ref()?.store.read(cx);
-        let export = store.detail.as_ref()?.summary.menu.export;
-        (store.read_only() && export).then(|| store.chat_id().to_string())
+        Some(store.chat_id().to_string())
+    }
+
+    /// What that chat's detail offers.
+    pub fn read_only_menu<'a>(
+        &self,
+        cx: &'a App,
+    ) -> Option<&'a conduit_protocol::ChatMenuAbilities> {
+        let store = self.chat.as_ref()?.store.read(cx);
+        let menu = &store.detail.as_ref()?.summary.menu;
+        (store.read_only() && menu.export).then_some(menu)
     }
 
     /// More's Export items for another user's chat that has no sidebar row
     /// to build More's menu from, as that row's menu offers them.
     fn unlisted_export_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
-        let Some(chat_id) = self.read_only_export(cx) else {
+        let (Some(chat_id), Some(menu)) = (self.read_only_export(cx), self.read_only_menu(cx))
+        else {
             return vec![];
         };
-        let l = cx.l10n();
         // Aimed at the chat, as the row's menu is: it exports this chat
         // whatever the sidebar is choosing.
-        let item = |label: String, format| -> (String, Box<dyn gpui_kit::Action>) {
-            (
-                format!("{label}…"),
-                Box::new(crate::views::sidebar::ChatMenu {
-                    chat_id: chat_id.clone(),
-                    command: crate::views::sidebar::ChatCommand::Export(format),
-                }),
-            )
-        };
-        vec![
-            item(
-                l.chat_export_json(),
-                conduit_protocol::ChatExportFormat::Json,
-            ),
-            item(
-                l.chat_export_markdown(),
-                conduit_protocol::ChatExportFormat::Markdown,
-            ),
-        ]
+        crate::views::chat::export::ExportKind::ALL
+            .into_iter()
+            .filter(|kind| kind.offered(menu))
+            .map(|kind| -> (String, Box<dyn gpui_kit::Action>) {
+                (
+                    kind.label(cx.l10n()),
+                    Box::new(crate::views::sidebar::ChatMenu {
+                        chat_id: chat_id.clone(),
+                        command: crate::views::sidebar::ChatCommand::Export(kind),
+                    }),
+                )
+            })
+            .collect()
     }
 
     /// The open chat is a Hermes session whose context window can be read.
@@ -8093,50 +8097,55 @@ mod tests {
 
         /// Another user's chat whose sidebar row is not listed (its shared
         /// folder is closed, or it was opened before the list was read)
-        /// still has More, whose own menu offers Export in both formats:
-        /// the chat's detail says it may be exported.
+        /// still has More, whose own menu offers Export in every format
+        /// the chat's detail says it has.
         #[gpui_kit::test]
         fn export_is_offered_without_the_chats_row(cx: &mut TestAppContext) {
+            use crate::views::chat::export::ExportKind;
             use crate::views::sidebar::{ChatCommand, ChatMenu};
-            use conduit_protocol::ChatExportFormat;
             let (daemon, stores, pane, vcx) = bench(cx);
-            let mut chat = chat_a(serde_json::json!([]));
-            if let Some(d) = chat.chat.as_mut() {
-                d.summary.read_only = true;
-                d.summary.menu.export = true;
-            }
-            daemon.returns::<methods::ChatsGet>(chat);
-            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
-            vcx.run_until_parked();
-            let listed = stores
-                .chat_list
-                .read_with(vcx, |l, _| l.find("chat-a").is_some());
-            assert!(!listed, "the chat has a row in this test");
-            assert_eq!(
-                pane.read_with(vcx, |p, cx| p.read_only_export(cx)),
-                Some("chat-a".to_string()),
-                "Export was not offered"
-            );
-            // Each item is aimed at the chat itself.
-            let items: Vec<ChatMenu> = pane.read_with(vcx, |p, cx| {
-                p.unlisted_export_items(cx)
+            for (markdown_only, kinds) in [
+                (false, &ExportKind::ALL[..]),
+                // A LibreChat chat, say: no backup.
+                (true, &ExportKind::ALL[1..]),
+            ] {
+                let mut chat = chat_a(serde_json::json!([]));
+                if let Some(d) = chat.chat.as_mut() {
+                    d.summary.read_only = true;
+                    d.summary.menu.export = true;
+                    d.summary.menu.export_markdown_only = markdown_only;
+                }
+                daemon.returns::<methods::ChatsGet>(chat);
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                let listed = stores
+                    .chat_list
+                    .read_with(vcx, |l, _| l.find("chat-a").is_some());
+                assert!(!listed, "the chat has a row in this test");
+                assert_eq!(
+                    pane.read_with(vcx, |p, cx| p.read_only_export(cx)),
+                    Some("chat-a".to_string()),
+                    "Export was not offered"
+                );
+                // Each item is aimed at the chat itself.
+                let items: Vec<ChatMenu> = pane.read_with(vcx, |p, cx| {
+                    p.unlisted_export_items(cx)
+                        .iter()
+                        .filter_map(|(_, a)| a.as_any().downcast_ref::<ChatMenu>())
+                        .cloned()
+                        .collect()
+                });
+                let expected: Vec<ChatMenu> = kinds
                     .iter()
-                    .filter_map(|(_, a)| a.as_any().downcast_ref::<ChatMenu>())
-                    .cloned()
-                    .collect()
-            });
-            let export = |format| ChatMenu {
-                chat_id: "chat-a".into(),
-                command: ChatCommand::Export(format),
-            };
-            assert_eq!(
-                items,
-                [
-                    export(ChatExportFormat::Json),
-                    export(ChatExportFormat::Markdown)
-                ],
-                "More's own menu has no Export"
-            );
+                    .map(|kind| ChatMenu {
+                        chat_id: "chat-a".into(),
+                        command: ChatCommand::Export(*kind),
+                    })
+                    .collect();
+                assert_eq!(items, expected, "markdown only: {markdown_only}");
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
         }
 
         /// Another user's chat has none of the chat's own commands in More

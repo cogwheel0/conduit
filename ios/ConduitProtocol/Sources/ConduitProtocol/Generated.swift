@@ -12534,6 +12534,127 @@ public struct ChannelPosted: Codable, Equatable, Sendable {
   }
 }
 
+/// What `chats.export` writes.
+public enum ChatExportFormat: Codable, Hashable, Sendable {
+  /// The whole chat, every branch, as the JSON Open WebUI imports.
+  case json
+  /// The branch the transcript shows, as readable Markdown.
+  case markdown
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "json": self = .json
+    case "markdown": self = .markdown
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .json: return "json"
+    case .markdown: return "markdown"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Params for `chats.export`.
+public struct ExportChat: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var format: ChatExportFormat
+  /// Whether a Markdown transcript has what the models wrote before their
+  /// answers. A JSON backup always does.
+  public var thinking: Bool
+
+  public init(
+    chatId: String,
+    format: ChatExportFormat,
+    thinking: Bool = true
+  ) {
+    self.chatId = chatId
+    self.format = format
+    self.thinking = thinking
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case format
+    case thinking
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.format = try container.decode(ChatExportFormat.self, forKey: .format)
+    self.thinking = try container.decodeIfPresent(Bool.self, forKey: .thinking) ?? true
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.format, forKey: .format)
+    try container.encode(self.thinking, forKey: .thinking)
+  }
+}
+
+/// Reply to `chats.export`: the file to save, read from the chat's stored
+/// copy. The window asks where to save it.
+public struct ChatExportFile: Codable, Equatable, Sendable {
+  /// The name the save panel suggests: the title, then a stamp.
+  public var fileName: String
+  public var content: String
+  public var mimeType: String
+  /// Edits made here that have not reached the server yet are in it.
+  public var hasUnsyncedChanges: Bool
+
+  public init(
+    fileName: String,
+    content: String,
+    mimeType: String,
+    hasUnsyncedChanges: Bool = false
+  ) {
+    self.fileName = fileName
+    self.content = content
+    self.mimeType = mimeType
+    self.hasUnsyncedChanges = hasUnsyncedChanges
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case fileName
+    case content
+    case mimeType
+    case hasUnsyncedChanges
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.fileName = try container.decode(String.self, forKey: .fileName)
+    self.content = try container.decode(String.self, forKey: .content)
+    self.mimeType = try container.decode(String.self, forKey: .mimeType)
+    self.hasUnsyncedChanges = try container.decodeIfPresent(Bool.self, forKey: .hasUnsyncedChanges) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.fileName, forKey: .fileName)
+    try container.encode(self.content, forKey: .content)
+    try container.encode(self.mimeType, forKey: .mimeType)
+    try container.encode(self.hasUnsyncedChanges, forKey: .hasUnsyncedChanges)
+  }
+}
+
 /// What an Open WebUI prompt asks for.
 public enum ChatPromptKind: Codable, Hashable, Sendable {
   /// Questions for the user (Open WebUI's `ask_user`, or a coding agent's
@@ -14393,6 +14514,9 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
   public var generateTitle: Bool
   /// Export as a JSON backup or a Markdown transcript.
   public var export: Bool
+  /// Export offers the Markdown transcript only: a chat with a Direct,
+  /// Apple or LibreChat model, which Open WebUI could not import.
+  public var exportMarkdownOnly: Bool
   /// Tags… (an Open WebUI chat the server holds).
   public var tags: Bool
   /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
@@ -14407,6 +14531,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     markUnread: Bool = false,
     generateTitle: Bool = false,
     export: Bool = false,
+    exportMarkdownOnly: Bool = false,
     tags: Bool = false,
     delete: Bool = false
   ) {
@@ -14416,6 +14541,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.markUnread = markUnread
     self.generateTitle = generateTitle
     self.export = export
+    self.exportMarkdownOnly = exportMarkdownOnly
     self.tags = tags
     self.delete = delete
   }
@@ -14427,6 +14553,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     case markUnread
     case generateTitle
     case export
+    case exportMarkdownOnly
     case tags
     case delete
   }
@@ -14439,6 +14566,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.markUnread = try container.decodeIfPresent(Bool.self, forKey: .markUnread) ?? false
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
+    self.exportMarkdownOnly = try container.decodeIfPresent(Bool.self, forKey: .exportMarkdownOnly) ?? false
     self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
     self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? false
   }
@@ -14451,6 +14579,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     try container.encode(self.markUnread, forKey: .markUnread)
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.export, forKey: .export)
+    try container.encode(self.exportMarkdownOnly, forKey: .exportMarkdownOnly)
     try container.encode(self.tags, forKey: .tags)
     try container.encode(self.delete, forKey: .delete)
   }
@@ -15427,6 +15556,9 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
   /// Desktop exports it).
   public var exportJsonOnly: Bool
+  /// Export offers the Markdown transcript only: a chat with a Direct,
+  /// Apple or LibreChat model, which Open WebUI could not import.
+  public var exportMarkdownOnly: Bool
   /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
   /// at and restore (`hermes.rollback.*`).
   public var rollback: Bool
@@ -15495,6 +15627,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     openWebUi: Bool = false,
     export: Bool = false,
     exportJsonOnly: Bool = false,
+    exportMarkdownOnly: Bool = false,
     rollback: Bool = false,
     merge: Bool = false,
     branch: Bool = false,
@@ -15521,6 +15654,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.openWebUi = openWebUi
     self.export = export
     self.exportJsonOnly = exportJsonOnly
+    self.exportMarkdownOnly = exportMarkdownOnly
     self.rollback = rollback
     self.merge = merge
     self.branch = branch
@@ -15549,6 +15683,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case openWebUi
     case export
     case exportJsonOnly
+    case exportMarkdownOnly
     case rollback
     case merge
     case branch
@@ -15578,6 +15713,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.openWebUi = try container.decodeIfPresent(Bool.self, forKey: .openWebUi) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.exportJsonOnly = try container.decodeIfPresent(Bool.self, forKey: .exportJsonOnly) ?? false
+    self.exportMarkdownOnly = try container.decodeIfPresent(Bool.self, forKey: .exportMarkdownOnly) ?? false
     self.rollback = try container.decodeIfPresent(Bool.self, forKey: .rollback) ?? false
     self.merge = try container.decodeIfPresent(Bool.self, forKey: .merge) ?? false
     self.branch = try container.decodeIfPresent(Bool.self, forKey: .branch) ?? false
@@ -15607,6 +15743,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.openWebUi, forKey: .openWebUi)
     try container.encode(self.export, forKey: .export)
     try container.encode(self.exportJsonOnly, forKey: .exportJsonOnly)
+    try container.encode(self.exportMarkdownOnly, forKey: .exportMarkdownOnly)
     try container.encode(self.rollback, forKey: .rollback)
     try container.encode(self.merge, forKey: .merge)
     try container.encode(self.branch, forKey: .branch)
@@ -17082,119 +17219,6 @@ public struct ChatForked: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
-  }
-}
-
-/// What `chats.export` writes.
-public enum ChatExportFormat: Codable, Hashable, Sendable {
-  /// The whole chat, every branch, as the JSON Open WebUI imports.
-  case json
-  /// The branch the transcript shows, as readable Markdown.
-  case markdown
-  /// A value this build does not know, from a newer core, kept as it came.
-  case unknown(String)
-
-  public init(rawValue: String) {
-    switch rawValue {
-    case "json": self = .json
-    case "markdown": self = .markdown
-    default: self = .unknown(rawValue)
-    }
-  }
-
-  /// The value as it goes on the wire.
-  public var rawValue: String {
-    switch self {
-    case .json: return "json"
-    case .markdown: return "markdown"
-    case .unknown(let raw): return raw
-    }
-  }
-
-  public init(from decoder: Decoder) throws {
-    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.singleValueContainer()
-    try container.encode(rawValue)
-  }
-}
-
-/// Params for `chats.export`.
-public struct ExportChat: Codable, Equatable, Sendable {
-  public var chatId: String
-  public var format: ChatExportFormat
-
-  public init(
-    chatId: String,
-    format: ChatExportFormat
-  ) {
-    self.chatId = chatId
-    self.format = format
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case chatId
-    case format
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.chatId = try container.decode(String.self, forKey: .chatId)
-    self.format = try container.decode(ChatExportFormat.self, forKey: .format)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.chatId, forKey: .chatId)
-    try container.encode(self.format, forKey: .format)
-  }
-}
-
-/// Reply to `chats.export`: the file to save, read from the chat's stored
-/// copy. The window asks where to save it.
-public struct ChatExportFile: Codable, Equatable, Sendable {
-  /// The name the save panel suggests: the title, then a stamp.
-  public var fileName: String
-  public var content: String
-  public var mimeType: String
-  /// Edits made here that have not reached the server yet are in it.
-  public var hasUnsyncedChanges: Bool
-
-  public init(
-    fileName: String,
-    content: String,
-    mimeType: String,
-    hasUnsyncedChanges: Bool = false
-  ) {
-    self.fileName = fileName
-    self.content = content
-    self.mimeType = mimeType
-    self.hasUnsyncedChanges = hasUnsyncedChanges
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case fileName
-    case content
-    case mimeType
-    case hasUnsyncedChanges
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.fileName = try container.decode(String.self, forKey: .fileName)
-    self.content = try container.decode(String.self, forKey: .content)
-    self.mimeType = try container.decode(String.self, forKey: .mimeType)
-    self.hasUnsyncedChanges = try container.decodeIfPresent(Bool.self, forKey: .hasUnsyncedChanges) ?? false
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.fileName, forKey: .fileName)
-    try container.encode(self.content, forKey: .content)
-    try container.encode(self.mimeType, forKey: .mimeType)
-    try container.encode(self.hasUnsyncedChanges, forKey: .hasUnsyncedChanges)
   }
 }
 
@@ -61265,7 +61289,7 @@ let wireEntries: [UInt64] = [
   0xab22fc01d0c4, // dto ChannelTyping
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
-  0x1a7168a42986, // dto ChatAbilities
+  0xb5a86adbaab3, // dto ChatAbilities
   0x2ee814e793ca, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
@@ -61279,7 +61303,7 @@ let wireEntries: [UInt64] = [
   0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
-  0xa2d7dab0204b, // dto ChatMenuAbilities
+  0x7bfaabf4cc08, // dto ChatMenuAbilities
   0xed6c6b26e195, // dto ChatMessageDto
   0xc481f948f081, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
@@ -61382,7 +61406,7 @@ let wireEntries: [UInt64] = [
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
   0xe40540ba1423, // dto EventSubscription
-  0x8d2ae13c3d56, // dto ExportChat
+  0x8fcc45e5c2b4, // dto ExportChat
   0x62f848522534, // dto ExternalAuthCompletion
   0x4ebd93d6c606, // dto FetchUrl
   0x56e3925128c9, // dto FetchedUrl

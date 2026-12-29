@@ -1607,17 +1607,10 @@ impl ChatListStore {
     /// Export: the chat as a file to save, read from its stored copy.
     pub fn export(
         &self,
-        id: &str,
-        format: conduit_protocol::ChatExportFormat,
+        request: &conduit_protocol::ExportChat,
         cx: &App,
     ) -> Task<Result<conduit_protocol::ChatExportFile, RpcError>> {
-        let call = self
-            .rpc
-            .call::<methods::ChatsExport>(&conduit_protocol::ExportChat {
-                chat_id: id.into(),
-                format,
-            });
-        cx.background_spawn(call)
+        cx.background_spawn(self.rpc.call::<methods::ChatsExport>(request))
     }
 
     /// `chats.tags.all`: every tag the account has, by name.

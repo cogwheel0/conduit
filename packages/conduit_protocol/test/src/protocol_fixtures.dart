@@ -3224,6 +3224,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     id: 'direct-local:chat-91d3',
     title: 'Packing list',
     updatedAtMs: 1758413000000,
+    menu: ChatMenuAbilities(export: true, exportMarkdownOnly: true),
     archived: true,
     onDevice: true,
     answering: true,
@@ -4616,6 +4617,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'exportChat': const ExportChat(
     chatId: 'chat-9a2e4d1b',
     format: ChatExportFormat.markdown,
+    thinking: false,
   ),
   'chatExportFile': const ChatExportFile(
     fileName: 'Pond liner sizes-1758412900000.md',

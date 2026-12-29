@@ -1480,6 +1480,7 @@ pub fn owui_chat_menu() -> conduit_protocol::ChatMenuAbilities {
         mark_unread: true,
         generate_title: true,
         export: true,
+        export_markdown_only: false,
         tags: true,
         delete: true,
     }

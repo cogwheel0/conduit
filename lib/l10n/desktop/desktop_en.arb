@@ -6186,6 +6186,10 @@
   "@desktopMenuShowBranches": {
     "description": "Chat menu item that opens the sheet with every branch of the open chat as a tree. Title Case."
   },
+  "desktopChatExportWithoutThinking": "Transcript Without Thinking (Markdown)",
+  "@desktopChatExportWithoutThinking": {
+    "description": "Item of the Export submenu, after chatExportMarkdown (\"Transcript (Markdown)\"): the same readable file without what the model wrote while it was thinking. Shown with … after it."
+  },
   "desktopChatExported": "Exported “{name}”",
   "@desktopChatExported": {
     "description": "Toast after a chat was exported to a file; {name} is the file's name.",

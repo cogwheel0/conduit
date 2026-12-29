@@ -709,6 +709,44 @@ void main() {
   });
   }
 
+  test('a chat with a Direct model is exported as its transcript alone',
+      () async {
+    open('export');
+    final sent = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'export', <String>[sent.chatId]);
+    await heard(
+      'export',
+      (envelope) => envelope.event == ConduitEvents.turnCompleted,
+    );
+    await turns.settled(sent.chatId);
+    final chat = (await chats.get(sent.chatId))!;
+    for (final (export, markdownOnly) in [
+      (chat.abilities.export, chat.abilities.exportMarkdownOnly),
+      (chat.summary.menu.export, chat.summary.menu.exportMarkdownOnly),
+    ]) {
+      expect((export, markdownOnly), (true, true));
+    }
+
+    final file = await chats.export(
+      ExportChat(chatId: sent.chatId, format: ChatExportFormat.markdown),
+    );
+    expect(file.fileName, endsWith('.md'));
+    expect(file.content, contains('## User\n\nwren\n\n## Assistant ('));
+    expect(file.content, endsWith(')\n\nAnswer to: wren\n'));
+    await expectLater(
+      chats.export(
+        ExportChat(chatId: sent.chatId, format: ChatExportFormat.json),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (error) => error.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      ),
+    );
+  });
+
   test('an edit that is stored and fails before it is asked counts as taken',
       () async {
     open('unread-file');

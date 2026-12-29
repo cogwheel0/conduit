@@ -157,6 +157,7 @@
   "desktopUnread": "未读",
   "desktopMarkAsRead": "标记为已读",
   "desktopMenuShowBranches": "显示分支…",
+  "desktopChatExportWithoutThinking": "不含思考的对话记录（Markdown）",
   "desktopChatExported": "已导出“{name}”",
   "desktopChatSaved": "聊天已保存",
   "desktopShareChatSheet": "分享聊天…",

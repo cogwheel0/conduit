@@ -5,6 +5,7 @@
   "markUnread": true,
   "generateTitle": true,
   "export": true,
+  "exportMarkdownOnly": false,
   "tags": true,
   "delete": false
 }

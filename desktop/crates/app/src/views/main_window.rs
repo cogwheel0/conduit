@@ -57,6 +57,7 @@ use crate::stores::navigation::{Area, AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
+use crate::views::chat::export::ExportKind;
 use crate::views::chat_pane::ChatPane;
 use crate::views::hermes_sessions::{self, HermesCommand, HermesMenu};
 use crate::views::palette::PaletteView;
@@ -1433,14 +1434,11 @@ impl Render for MainWindow {
                 }))
             })
             .when(
-                (offered.export
-                    && acts(ChatCommand::Export(
-                        conduit_protocol::ChatExportFormat::Json,
-                    )))
+                (offered.export && acts(ChatCommand::Export(ExportKind::Backup)))
                     || (read_only_export && !choosing),
                 |d| {
                     d.on_action(cx.listener(|this, a: &ExportChatAs, window, cx| {
-                        let command = ChatCommand::Export(a.format);
+                        let command = ChatCommand::Export(a.kind);
                         match this.read_only_export(cx) {
                             Some(id) => this
                                 .sidebar
@@ -2648,7 +2646,7 @@ pub(crate) mod chat_menu_tests {
 
     fn json_export() -> ExportChatAs {
         ExportChatAs {
-            format: conduit_protocol::ChatExportFormat::Json,
+            kind: ExportKind::Backup,
         }
     }
 

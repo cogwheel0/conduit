@@ -17,12 +17,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         OpenWebUiAccountChangedException,
         renameLibreChatConversation,
         renameOpenWebUiConversation,
-        captureChatMutationOwner,
         chatActionAvailability,
         chatMenuAvailability,
         deleteConversationShareLink,
-        exportOpenWebUiChat,
-        exportOpenWebUiChatTranscript,
         forkChatAtMessage,
         cloneChatOnServer,
         editChatAnswer,
@@ -66,7 +63,6 @@ import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
-import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show serverWrittenRows;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
@@ -187,6 +183,7 @@ import 'chat_settings_service.dart';
 import 'chat_versions.dart';
 import 'direct_files_service.dart';
 import 'event_bus.dart';
+import 'exported_chat.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
 import 'server_rules.dart';
@@ -255,6 +252,7 @@ ChatMenuAbilities chatMenuAbilitiesOf(
       markUnread: offered.markUnread,
       generateTitle: offered.generateTitle,
       export: offered.export,
+      exportMarkdownOnly: offered.exportMarkdownOnly,
       tags: offered.tags,
       delete: offered.delete,
     );
@@ -1185,6 +1183,7 @@ final class ChatsService {
       return ChatAbilities(
         fork: offered.fork,
         export: offered.export,
+        exportMarkdownOnly: offered.exportMarkdownOnly,
         merge: offered.merge,
         branch: offered.branch,
         deleteMessages: offered.deleteMessages,
@@ -2530,7 +2529,8 @@ final class ChatsService {
   }
 
   /// [ExportChat.chatId] as a file: the JSON backup Open WebUI imports, every
-  /// branch, or the shown branch as Markdown, read from the stored copy.
+  /// branch, or the shown branch as Markdown, read from the stored copy. A
+  /// Direct, Apple or LibreChat model's chat has the Markdown alone.
   Future<ChatExportFile> export(ExportChat request) async {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2548,38 +2548,8 @@ final class ChatsService {
       return _hermes.export(sessionId, now: _now());
     }
     final conversation = await _load(request.chatId);
-    final owner = captureChatMutationOwner(_container, conversation);
-    final now = _now();
     try {
-      switch (request.format) {
-        case ChatExportFormat.json:
-          final export = await exportOpenWebUiChat(
-            _container,
-            conversation: conversation,
-            owner: owner,
-          );
-          return ChatExportFile(
-            fileName: chatExportFileName(
-              export.title.isEmpty ? conversation.title : export.title,
-              now,
-              'json',
-            ),
-            content: export.toJson(),
-            mimeType: 'application/json',
-            hasUnsyncedChanges: export.hasUnsyncedChanges,
-          );
-        case ChatExportFormat.markdown:
-          final markdown = await exportOpenWebUiChatTranscript(
-            _container,
-            conversation: conversation,
-            owner: owner,
-          );
-          return ChatExportFile(
-            fileName: chatExportFileName(conversation.title, now, 'md'),
-            content: markdown,
-            mimeType: 'text/markdown',
-          );
-      }
+      return await exportedChat(_container, conversation, request, _now());
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }

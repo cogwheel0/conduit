@@ -157,6 +157,7 @@
   "desktopUnread": "읽지 않음",
   "desktopMarkAsRead": "읽음으로 표시",
   "desktopMenuShowBranches": "분기 보기…",
+  "desktopChatExportWithoutThinking": "추론을 뺀 대화 기록(Markdown)",
   "desktopChatExported": "‘{name}’ 내보냄",
   "desktopChatSaved": "채팅 저장됨",
   "desktopShareChatSheet": "채팅 공유…",
