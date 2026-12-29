@@ -2111,7 +2111,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (_) => regenerateHistoricalMessageById(
           session.scope.container,
           request.messageId,
-          model: turn,
+          model: switch (session.scope.conversation) {
+            final chat? when request.model != null => turnModelNamed(
+              session.scope.container,
+              chat,
+              modelId: model.id,
+              question: target.userMessage,
+            ),
+            _ => turn,
+          },
           onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );
