@@ -1,0 +1,27 @@
+//! A chat that takes long to read says that it is being read.
+
+use super::*;
+
+#[gpui_kit::test]
+fn a_chat_says_that_it_is_being_read_until_it_is_there(cx: &mut TestAppContext) {
+    let messages = vec![message("u1", "user", "How far is the moon?")];
+    let (_, _, cx, daemon) = open_with(messages, cx);
+    let read = daemon.hold::<methods::ChatsGet>();
+    let subscribe: Subscribe = Rc::new(|_, _| {});
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+    let host = RowHost {
+        store: store.downgrade(),
+        pane: RowSink::None,
+        server_id: None,
+        composer: None,
+    };
+    let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+    cx.run_until_parked();
+    draw(&transcript, cx);
+    assert!(cx.debug_bounds("chat-opening").is_some(), "an empty page");
+    drop(read);
+    cx.run_until_parked();
+    draw(&transcript, cx);
+    assert!(cx.debug_bounds("chat-opening").is_none());
+}

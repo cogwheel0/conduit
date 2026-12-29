@@ -1951,6 +1951,27 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
     }
 }
 
+/// The chat is being read. Most are there at once: it comes in after a moment,
+/// so as not to flash.
+fn opening_mark(l10n: &crate::l10n::L10n, color: gpui_kit::Hsla) -> impl IntoElement {
+    use gpui_kit::AnimationExt as _;
+    let wait = gpui_kit::Animation::new(std::time::Duration::from_millis(600));
+    div()
+        .id("chat-opening")
+        .debug_selector(|| "chat-opening".into())
+        .role(Role::Status)
+        .aria_label(SharedString::from(l10n.loading_content()))
+        .absolute()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(super::blocks::spinner("chat-opening-spinner", 20., color))
+        .with_animation("chat-opening-wait", wait, |d, passed| {
+            d.opacity((passed * 2. - 1.).max(0.))
+        })
+}
+
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.set_global(CitationTarget(cx.entity().downgrade()));
@@ -1964,6 +1985,7 @@ impl Render for Transcript {
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let store = self.store.read(cx);
+        let opening = store.loading && store.rows().is_empty();
         let has_older = store.has_older();
         let loading_older = store.loading_older();
         let content = r.content;
@@ -2136,6 +2158,7 @@ impl Render for Transcript {
                 .absolute()
                 .size_full(),
             )
+            .children(opening.then(|| opening_mark(&l10n, r.text_subtle)))
             .children(older)
             .children(scroll_button)
             .children(popover)
@@ -2148,6 +2171,7 @@ mod tests {
     mod ask_again;
     mod auto_scroll;
     mod follow;
+    mod opening;
     mod pictures;
     mod ran_out;
     mod time_lines;
