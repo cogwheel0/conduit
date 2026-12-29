@@ -9,12 +9,19 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show defaultModelProvider, modelsProvider;
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+
+/// When Stop comes: as the message fails, as the app sees that it is offline
+/// and the message only waits, and once the windows show it as queued.
+enum _Stopped { atOnce, asItComesToWait, onceQueued }
 
 /// What a window is told of a chat while its Open WebUI server is away, or
 /// doesn't take what it is sent.
@@ -135,10 +142,13 @@ void main() {
     check(answer.content).equals('The kettle is on.');
   });
 
-  for (final followUp in [false, true]) {
+  for (final (followUp, stop) in [
+    for (final followUp in [false, true])
+      for (final stop in _Stopped.values) (followUp, stop),
+  ]) {
     test('Stop of a ${followUp ? 'follow-up' : 'first message'} that never '
-        'reached the server leaves the question without an answer, and Edit '
-        'sends its own words again', () async {
+        'reached the server, ${stop.name}, leaves the question without an '
+        'answer, and Edit sends its own words again', () async {
       // The model list is read, as a page has it by the time one can type.
       runtime.container
         ..listen(modelsProvider, (_, _) {})
@@ -160,6 +170,25 @@ void main() {
         chatId!,
       )).isNotEmpty;
       final before = followUp ? await shown() : <String>[];
+      final handedOff = stop == _Stopped.onceQueued ? Completer<void>() : null;
+      if (handedOff != null) {
+        // As the app has it: the service ends a turn that came to wait.
+        await turns.dispose();
+        final queued = QueuedCompletionsService(runtime.container, events);
+        addTearDown(queued.dispose);
+        turns = TurnsService(runtime.container, events, queued: queued);
+        addTearDown(turns.dispose);
+        chats.turns = turns;
+        addTearDown(
+          events.tap((event, _, payload) {
+            if (event == ConduitEvents.turnFinished &&
+                payload['queued'] == true &&
+                !handedOff.isCompleted) {
+              handedOff.complete();
+            }
+          }),
+        );
+      }
       await owui.close();
 
       final sent = await turns.send(
@@ -168,6 +197,18 @@ void main() {
       chatId = sent.chatId;
       check(await waits()).isTrue();
       check(await shown()).deepEquals([...before, 'And the tide?', '']);
+      if (stop != _Stopped.atOnce) {
+        final offline = Completer<void>();
+        final watch = runtime.container.listen(isOnlineProvider, (_, online) {
+          if (!online && !offline.isCompleted) offline.complete();
+        });
+        runtime.reportNetwork(online: false);
+        await offline.future;
+        watch.close();
+        if (stop == _Stopped.onceQueued) await handedOff!.future;
+        check(turns.isRunning(sent.chatId))
+            .equals(stop == _Stopped.asItComesToWait);
+      }
 
       final empty = <Object?>[];
       final untap = events.tap((event, _, payload) {
@@ -176,7 +217,8 @@ void main() {
       });
       await turns.stop(sent.chatId);
       untap();
-      check(empty).deepEquals([true]);
+      check(empty)
+          .deepEquals([if (stop != _Stopped.onceQueued) true]);
       check(await waits()).isFalse();
       check(await shown()).deepEquals([...before, 'And the tide?']);
 

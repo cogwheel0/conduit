@@ -2877,6 +2877,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ///
   /// Not an error when nothing is running: a stop button pressed as the last
   /// token lands is the common case, not a mistake.
+  ///
+  /// An answer whose request waits to go out, or came to wait as Stop was
+  /// pressed, is taken back as Cancel does: the core's Stop leaves it alone,
+  /// and it would go out once the server is there again.
   Future<void> stop(String chatId) async {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
@@ -2906,12 +2910,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
               pending.startsOnceTaken ||
               _stopDrops(session, pending))) {
         await _dropSend(session, pending);
+        await _takeBackWaiting(session, pending.assistantMessageId, account);
         return;
       }
       await _stopStranded(chatId, session, account);
+      await _takeBackWaiting(session, turn?.messageId, account);
       return;
     }
     await _stopTurn(session, turn);
+    await _takeBackWaiting(session, turn.messageId, account);
   }
 
   /// Stops [turn]'s answer as Stop does: its generation ends in the core,
@@ -4235,26 +4242,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await _stopAsItWent(session, ref);
         return const OkResult(ok: true);
       }
-      final removed = await _actOn(session)
-          .read(queuedCompletionActionsProvider)
-          .cancel(info);
-      // Nothing removed: the drain took the answer first, and it goes out as
-      // the queued turn still followed.
-      if (removed > 0) {
-        _queuedCompletions?.followed(
-          session.chatId ?? ref.chatId,
-          ref.messageId,
-        );
-        // Removed before its hand-off was seen: the send waiting for it ends.
-        final pending = session.pending;
-        if (pending != null &&
-            !pending.started.isCompleted &&
-            pending.assistantMessageId == ref.messageId) {
-          _endQueuedBeforeStart(session, pending, ref.messageId);
-        }
-      }
-      _announce(session.chatId ?? ref.chatId);
-      return OkResult(ok: removed > 0);
+      return OkResult(ok: await _removeWaiting(session, info));
     } finally {
       _release(session);
     }
