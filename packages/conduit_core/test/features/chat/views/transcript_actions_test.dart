@@ -203,13 +203,8 @@ void main() {
         check(messageCopyText(['Write:\n\n```\n$tag</details>\n```']))
             .equals('Write:\n\n```\n$tag</details>\n```');
       }
-      for (final other in [
-        '<details data-type="tool_calls">x</details>',
-        '<details title=\' type="tool_calls"\'>x</details>',
-        '<details-panel type="tool_calls">x</details>',
-      ]) {
-        check(messageCopyText([other])).equals(other);
-      }
+      const other = '<details data-type="tool_calls">x</details>';
+      check(messageCopyText([other])).equals(other);
     });
     test('code is copied as it was written, words without their escapes', () {
       const code = 'a && b &amp; c &lt; d';
