@@ -9,7 +9,7 @@
     {"name":"unfinished span","input":"start $z","expected":[{"text":"start $z"}]},
     {"name":"unknown placeholder stays literal","input":"\u200b\u200bLATEX_INLINE_9\u200b\u200b $v$","expected":[{"text":"\u200b\u200bLATEX_INLINE_9\u200b\u200b "},{"inline":"v"}]},
     {"name": "a stored answer's matrix and cases are written out once", "input": "$$\nA=\\begin{bmatrix}1 &amp; 2\\\\3 &amp; 4\\end{bmatrix}\n$$ and \\[|x|=\\begin{cases}x,&amp;x\\ge 0\\\\-x,&amp;x&lt;0\\end{cases}\\]", "expected": [{"text": "\n\n"}, {"display": "A=\\begin{bmatrix}1 & 2\\\\3 & 4\\end{bmatrix}"}, {"text": "\n\n and \n\n"}, {"display": "|x|=\\begin{cases}x,&x\\ge 0\\\\-x,&x<0\\end{cases}"}, {"text": "\n\n"}]},
-    {"name": "a stored answer's alignment and inequality", "input": "$$\\begin{aligned}a&amp;=b\\\\&amp;=c\\end{aligned}$$If $|r|&lt;1$ or \\(r&gt;2\\)", "expected": [{"text": "\n\n"}, {"display": "\\begin{aligned}a&=b\\\\&=c\\end{aligned}"}, {"text": "\n\nIf "}, {"inline": "|r|<1"}, {"text": " or "}, {"inline": "r>2"}]},
+    {"name": "a stored answer's alignment and inequality", "input": "$$\\begin{aligned}a&amp;=b\\\\&amp;=c\\end{aligned}$$If $|r|&lt;1$ or \\(f&#x27;(r)&gt;2\\)", "expected": [{"text": "\n\n"}, {"display": "\\begin{aligned}a&=b\\\\&=c\\end{aligned}"}, {"text": "\n\nIf "}, {"inline": "|r|<1"}, {"text": " or "}, {"inline": "f'(r)>2"}]},
     {"name": "an escape the answer itself has stays one, and none is made of others", "input": "$a &amp;lt; b$ and $c &lt d$ &amp;", "expected": [{"inline": "a &lt; b"}, {"text": " and "}, {"inline": "c &lt d"}, {"text": " &amp;"}]},
     {"name": "a formula not yet whole stays as it is stored", "input": "$$\n\\begin{cases}x,&amp;x&lt;0", "expected": [{"text": "$$\n\\begin{cases}x,&amp;x&lt;0"}]}
   ]
