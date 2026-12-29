@@ -390,13 +390,10 @@ impl ProfilePane {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(
-                    div()
-                        .px(px(12.))
-                        .text_size(px(cx.conduit().metrics.small))
-                        .text_color(cx.conduit().roles.text_subtle)
-                        .child(SharedString::from(l10n.account_status())),
-                )
+                .child(conduit_components::views::kit::group_title(
+                    l10n.account_status(),
+                    cx,
+                ))
                 .child(form_group(rows, cx))
                 .children(note)
                 .child(controls::buttons(vec![
@@ -894,13 +891,10 @@ impl ProfilePane {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(
-                div()
-                    .px(px(12.))
-                    .text_size(px(cx.conduit().metrics.small))
-                    .text_color(cx.conduit().roles.text_subtle)
-                    .child(SharedString::from(l10n.profile_details())),
-            )
+            .child(conduit_components::views::kit::group_title(
+                l10n.profile_details(),
+                cx,
+            ))
             .child(form_group(rows, cx))
             .child(form_group(vec![variables], cx))
             .children(note)
@@ -1040,13 +1034,10 @@ impl ProfilePane {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(
-                div()
-                    .px(px(12.))
-                    .text_size(px(cx.conduit().metrics.small))
-                    .text_color(cx.conduit().roles.text_subtle)
-                    .child(SharedString::from(l10n.change_password_title())),
-            )
+            .child(conduit_components::views::kit::group_title(
+                l10n.change_password_title(),
+                cx,
+            ))
             .child(form_group(rows, cx))
             .child(forms::group_footer(
                 l10n.desktop_password_change_footer(),

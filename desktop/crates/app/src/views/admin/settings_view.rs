@@ -778,33 +778,18 @@ impl AdminWindow {
                         .into_any_element(),
                 );
             }
-            let add =
-                div()
-                    .w_full()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .flex()
-                    .child(model_list_view::add_button(
-                        &add_menu(key),
-                        &ids,
-                        models,
-                        locked,
-                        &l,
-                    ));
+            let add = div().w_full().px(px(12.)).py(px(8.)).flex().child(
+                model_list_view::add_button(&add_menu(key), &ids, models, locked, &l)
+                    // Both lists hold one.
+                    .named(format!(
+                        "{}, {}",
+                        l.desktop_admin_add_model_ellipsis(),
+                        label(key, &l)
+                    )),
+            );
             rows.push(self.server_line(key, add, cx));
-            // The list as one group named for it: the section title isn't in
-            // the accessibility tree, and both lists hold an Add Model….
             sections.push(
-                div()
-                    .id(SharedString::from(format!("admin-settings-{key}-list")))
-                    .role(Role::Group)
-                    .aria_label(SharedString::from(label(key, &l)))
-                    .child(grouped_section(
-                        Some(label(key, &l).into()),
-                        rows,
-                        Some(help.into()),
-                        cx,
-                    ))
+                grouped_section(Some(label(key, &l).into()), rows, Some(help.into()), cx)
                     .into_any_element(),
             );
         }

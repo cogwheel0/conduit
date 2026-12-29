@@ -127,8 +127,9 @@ pub fn stacked_row(
 /// A section heading over a group of rows in an editor.
 pub fn group_heading(text: impl Into<SharedString>, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let t = cx.conduit();
+    let text = text.into();
     conduit_components::views::kit::heading(
-        "editor-group-heading",
+        gpui_kit::ElementId::Name(format!("editor-group-heading-{text}").into()),
         text,
         2,
         t.metrics.small + 0.5,

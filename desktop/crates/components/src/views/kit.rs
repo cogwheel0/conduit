@@ -244,6 +244,7 @@ pub enum ButtonKind {
 pub struct Button {
     id: ElementId,
     label: SharedString,
+    name: Option<SharedString>,
     kind: ButtonKind,
     leading: Option<IconName>,
     trailing_shortcut: Option<SharedString>,
@@ -261,6 +262,7 @@ impl Button {
         Self {
             id: id.into(),
             label: label.into(),
+            name: None,
             kind: ButtonKind::Secondary,
             leading: None,
             trailing_shortcut: None,
@@ -270,6 +272,12 @@ impl Button {
             disabled: false,
             on_click: None,
         }
+    }
+    /// What a screen reader says for it, where the label alone doesn't tell it from
+    /// another: that comes first in it, for who says what they see.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
     /// Corners of `radius` in place of the control radius.
     pub fn radius(mut self, radius: f32) -> Self {
@@ -370,7 +378,7 @@ impl RenderOnce for Button {
         let el = div()
             .id(self.id)
             .role(Role::Button)
-            .aria_label(self.label.clone())
+            .aria_label(self.name.unwrap_or_else(|| self.label.clone()))
             .when_some(self.trailing_shortcut.clone(), |d, k| {
                 d.aria_keyshortcuts(k)
             })

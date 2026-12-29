@@ -988,6 +988,10 @@ mod tests {
                     "Over a form's rows",
                     cx,
                 ))
+                .child(
+                    conduit_components::views::kit::Button::new("add", "Add…")
+                        .named("Add…, over a list"),
+                )
                 .child(form_row(
                     "Beside a choice",
                     conduit_components::views::kit::Segmented::new(
@@ -1031,11 +1035,14 @@ mod tests {
             ("Heading", "Over a sheet's rows"),
             // A row's own name is its control's, and no heading.
             ("RadioGroup", "Beside a choice"),
+            ("Button", "Add…, over a list"),
         ] {
             assert!(
                 nodes.contains(&(role.into(), text.into())),
                 "{text}: {nodes:?}"
             );
+            let heading = nodes.contains(&("Heading".into(), text.into()));
+            assert_eq!(heading, role == "Heading", "{text}: {nodes:?}");
         }
     }
 
