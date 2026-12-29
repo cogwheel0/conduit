@@ -5283,12 +5283,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// Whether a press on Stop now is a second one on Send. A key's is not, nor a
-  /// screen reader's: it activates what it has just named.
+  /// screen reader's, which activates what it has just named: neither comes with
+  /// a pointer. Whether one is on can't be asked: Android says so as soon as any
+  /// service, a password manager too, reads the screen.
   bool _pressMeantForSend() {
     final byPointer = _pointerOnStop;
     _pointerOnStop = false;
     return byPointer &&
-        !MediaQuery.accessibleNavigationOf(context) &&
         _sentByHand.pressMeantForSend(_box, ref);
   }
 
