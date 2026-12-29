@@ -3,6 +3,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'after_write.dart';
 import 'settled.dart';
 
 /// `memories.*`: the account's memories on its Open WebUI server and its
@@ -108,7 +109,7 @@ final class MemoriesService {
       path: edit.path,
       owner: _owner(),
     );
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> update(MemoryEdit edit) async {
@@ -128,17 +129,17 @@ final class MemoriesService {
       path: edit.path,
       owner: _owner(),
     );
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> delete(MemoryRef ref) async {
     await _memories.deleteItem(ref.id, owner: _owner());
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> clear() async {
     await _memories.clearAll(owner: _owner());
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> setEnabled(MemoryToggle toggle) async {
@@ -151,6 +152,6 @@ final class MemoriesService {
     await _container
         .read(personalizationSettingsProvider.notifier)
         .setMemoryEnabled(toggle.enabled);
-    return list();
+    return afterWrite(list);
   }
 }

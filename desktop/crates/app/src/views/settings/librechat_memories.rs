@@ -28,7 +28,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
-use crate::stores::rpc::Rpc;
+use crate::stores::rpc::{Rpc, was_written};
 use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
@@ -117,10 +117,14 @@ impl LibreChatMemoriesView {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
+                    let result = match result {
+                        Err(e) if was_written(&e) => Ok(None),
+                        result => result.map(Some),
+                    };
                     match result {
                         Ok(list) => {
-                            s.memories = Some(list);
-                            s.unread = None;
+                            s.unread = list.is_none().then_some(Unread::Failed);
+                            s.memories = list;
                             if let Some((id, sent)) = &saved {
                                 if s.holds(*id, sent, cx) {
                                     s.editor = None;
@@ -512,6 +516,36 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("librechat-memories-retry").is_none());
         view.read_with(vcx, |v, _| assert!(v.memories.is_some()));
+    }
+
+    /// A Save the server took, whose list then couldn't be read, is no failed one:
+    /// its editor closes, and the list says so itself.
+    #[gpui_kit::test]
+    fn a_memory_saved_without_its_list_is_not_saved_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::LibrechatMemoriesList>(LibreChatMemories::default());
+        let mut written = RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        written.args.insert("written".into(), "true".into());
+        daemon.once::<methods::LibrechatMemoriesSave>(Err(written));
+        cx.update(crate::views::test_globals);
+        let rpc = daemon.rpc();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            v.open_editor(None, window, cx);
+            v.key
+                .update(cx, |s, cx| s.set_value("trail_notes", window, cx));
+            v.value
+                .update(cx, |s, cx| s.set_value("Ridge loop", window, cx));
+            v.save(window, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(v.editor.is_none(), "the editor offers it again");
+            assert!(!v.failed);
+        });
+        assert!(vcx.debug_bounds("librechat-memories-retry").is_some());
     }
 
     /// Words typed while a Save is out stay: the answer closes the editor

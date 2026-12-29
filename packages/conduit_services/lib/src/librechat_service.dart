@@ -50,6 +50,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'after_write.dart';
 import 'server_said_args.dart';
 import 'account_scope.dart';
 import 'accounts_service.dart';
@@ -714,59 +715,48 @@ final class LibreChatService {
         debugMessage: 'a memory key takes lowercase letters and underscores',
       );
     }
-    await _write(
-      () => _container
-          .read(libreChatMemoriesProvider.notifier)
-          .save(
-            originalKey: draft.originalKey,
-            key: draft.key,
-            value: draft.value,
-          ),
+    return _write(
+      (memories) => memories.save(
+        originalKey: draft.originalKey,
+        key: draft.key,
+        value: draft.value,
+      ),
     );
-    return memories();
   }
 
   Future<LibreChatMemories> deleteMemory(LibreChatMemoryRef request) async {
     _requireSignedIn();
-    await _write(
-      () => _container
-          .read(libreChatMemoriesProvider.notifier)
-          .delete(request.key),
-    );
-    return memories();
+    return _write((memories) => memories.delete(request.key));
   }
 
   Future<LibreChatMemories> setMemoriesEnabled(
     LibreChatMemoryToggle request,
   ) async {
     _requireSignedIn();
-    await _write(
-      () => _container
-          .read(libreChatMemoriesProvider.notifier)
-          .setEnabled(request.enabled),
-    );
-    return memories();
+    return _write((memories) => memories.setEnabled(request.enabled));
   }
 
-  /// The memories controller lives only while read: it is read first, so a
-  /// write lands on a built one, a list that failed before is asked for again,
-  /// and refused writes leave as the server's
-  /// words. A write is the account's it was asked for: if another account
-  /// signed in while the list was read, it is refused, never sent there.
-  Future<void> _write(Future<void> Function() write) async {
+  /// Makes a write of the account in use, and answers with the list after it. It
+  /// goes out whether the list can be read or not; the controller is kept while it
+  /// does. A refused write leaves as the server's words.
+  Future<LibreChatMemories> _write(
+    Future<void> Function(LibreChatMemoriesController memories) write,
+  ) async {
     final account = _container.read(libreChatApiServiceProvider);
-    forgetFailure(_container, libreChatMemoriesProvider);
-    await readFirstAnswer(_container, libreChatMemoriesProvider);
-    _sameAccount(account);
+    final kept = _container.listen(libreChatMemoriesProvider, (_, _) {});
     try {
-      await write();
+      await write(_container.read(libreChatMemoriesProvider.notifier));
     } on LibreChatApiException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
         args: refusalArgs(error),
         debugMessage: 'LibreChat refused: ${libreChatRefusalText(error)}',
       );
+    } finally {
+      kept.close();
     }
+    _sameAccount(account);
+    return afterWrite(memories);
   }
 
   /// Refuses (session expired) once another LibreChat account than

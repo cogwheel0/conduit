@@ -26,6 +26,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::rpc::was_written;
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
@@ -203,6 +204,7 @@ impl PersonalizationPane {
                     Ok(m) => {
                         s.memories = Some(m);
                         s.memories_unread = None;
+                        s.take_made();
                     }
                     Err(e) => {
                         log::warn!("memories.list: {e}");
@@ -290,6 +292,25 @@ impl PersonalizationPane {
         .detach();
     }
 
+    /// The memory an add made (the one id the list did not have before it) is what
+    /// the editor kept open updates from now on, rather than adding another. Not
+    /// exactly one new id: none, so nothing else is ever overwritten. A list that
+    /// couldn't be read leaves it for the next one, and so does one that answers a
+    /// switch or a delete while the add is out.
+    fn take_made(&mut self) {
+        let Some(list) = &self.memories else { return };
+        let Some(editor) = (self.editor.as_mut()).filter(|e| !e.saving && e.id.is_none()) else {
+            return;
+        };
+        let Some(known) = self.editor_known.take() else {
+            return;
+        };
+        let mut new = list.items.iter().filter(|m| !known.contains(&m.id));
+        if let (Some(m), None) = (new.next(), new.next()) {
+            editor.id = Some(m.id.clone());
+        }
+    }
+
     /// Runs a `memories.*` call and shows the list it answers.
     fn memories_call(
         &mut self,
@@ -315,28 +336,14 @@ impl PersonalizationPane {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
+                    let result = match result {
+                        Err(e) if was_written(&e) => Ok(None),
+                        result => result.map(Some),
+                    };
                     match result {
                         Ok(list) => {
-                            // The memory this add made (the one id the list
-                            // did not have before it): what a kept editor
-                            // updates from now on, rather than adding another.
-                            // Not exactly one new id: none, so nothing else
-                            // is ever overwritten. Only the editor's own save
-                            // takes it: a switch or delete answered meanwhile
-                            // leaves it for the add.
-                            let known = if closes_editor {
-                                s.editor_known.take()
-                            } else {
-                                None
-                            };
-                            let made = known.and_then(|known| {
-                                let mut new = list.items.iter().filter(|m| !known.contains(&m.id));
-                                match (new.next(), new.next()) {
-                                    (Some(m), None) => Some(m.id.clone()),
-                                    _ => None,
-                                }
-                            });
-                            s.memories = Some(list);
+                            s.memories_unread = list.is_none().then_some(Unread::Failed);
+                            s.memories = list;
                             if closes_editor {
                                 // Typed on (or another type or path chosen)
                                 // while the save was out: the editor stays
@@ -344,11 +351,10 @@ impl PersonalizationPane {
                                 let now = s.editor_edit(cx);
                                 if now.is_some() && now == s.editor_saved {
                                     s.editor = None;
+                                    s.editor_known = None;
                                 } else if let Some(editor) = s.editor.as_mut() {
                                     editor.saving = false;
-                                    if editor.id.is_none() {
-                                        editor.id = made;
-                                    }
+                                    s.take_made();
                                 }
                             }
                         }
@@ -382,6 +388,7 @@ impl PersonalizationPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.editor_known = None;
         self.editor = Some(MemoryEditor {
             id: memory.map(|m| m.id.clone()),
             kind: memory
@@ -1125,11 +1132,23 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_new_memory_kept_open_after_its_save_is_updated_not_added_again(cx: &mut TestAppContext) {
+        // Also when the list after the add couldn't be read, but later.
+        for read_back in [true, false] {
+            kept_open_after_its_save(read_back, cx);
+        }
+    }
+
+    fn kept_open_after_its_save(read_back: bool, cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let empty = serde_json::json!({"available": true, "enabled": true, "items": []});
-        let e = empty.clone();
-        daemon.on::<methods::MemoriesList>(move |_| Ok(e.clone()));
-        daemon.on::<methods::MemoriesAdd>(|p| {
+        daemon.on::<methods::MemoriesList>(move |_| Ok(empty.clone()));
+        daemon.on::<methods::MemoriesAdd>(move |p| {
+            if !read_back {
+                let mut written =
+                    conduit_daemon::RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+                written.args.insert("written".into(), "true".into());
+                return Err(written);
+            }
             Ok(
                 serde_json::json!({"available": true, "enabled": true, "items": [
                     {"id": "m1", "content": p["content"], "updatedAt": 1}
@@ -1164,6 +1183,18 @@ mod tests {
         vcx.run_until_parked();
         held.release();
         vcx.run_until_parked();
+        if !read_back {
+            let now = serde_json::json!({"available": true, "enabled": true, "items": [
+                {"id": "m1", "content": "Prefers tea", "updatedAt": 1}
+            ]});
+            daemon.on::<methods::MemoriesList>(move |_| Ok(now.clone()));
+            view.update(vcx, |p, cx| {
+                assert_eq!(p.memories_unread, Some(Unread::Failed));
+                assert!(!p.memory_failed);
+                p.read_memories(cx);
+            });
+            vcx.run_until_parked();
+        }
         view.update_in(vcx, |p, window, cx| p.save_memory(window, cx));
         vcx.run_until_parked();
         assert_eq!(

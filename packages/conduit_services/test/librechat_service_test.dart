@@ -5,7 +5,6 @@ import 'dart:async';
 
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
@@ -28,19 +27,14 @@ void main() {
       final asked = Completer<void>();
       final release = Completer<void>();
       final created = <String>[];
-      // The first account's memories are read slowly: another account signs
-      // in meanwhile.
+      // The first account's write takes its time: another account signs in
+      // meanwhile.
       bench.fake
-        ..on('GET', '/api/memories', (request, _) async {
-          if (bench.fake.userFor(request)?.email == _avery &&
-              !release.isCompleted) {
-            if (!asked.isCompleted) asked.complete();
-            await release.future;
-          }
-          return _noMemories();
-        })
-        ..on('POST', '/api/memories', (request, _) {
+        ..on('GET', '/api/memories', (_, _) => _noMemories())
+        ..on('POST', '/api/memories', (request, _) async {
           created.add(bench.fake.userFor(request)!.email);
+          asked.complete();
+          await release.future;
           return FakeLibreChatResponse.json({'created': true});
         });
 
@@ -51,7 +45,7 @@ void main() {
       bench.switchToBlake();
       release.complete();
       await expectLater(saving, _refusedForTheSwitch);
-      expect(created, isEmpty, reason: 'the memory was saved for an account');
+      expect(created, [_avery]);
     },
   );
 
@@ -87,10 +81,9 @@ void main() {
     },
   );
 
-  test('a memory is saved, deleted and switched also after the list could not '
-      'be read', () async {
+  test('a memory is saved, deleted and switched while the list cannot be read, '
+      'once, and is told as written', () async {
     final bench = await _Bench.start();
-    var away = true;
     final written = <String>[];
     FakeLibreChatResponse take(String what) {
       written.add(what);
@@ -98,11 +91,11 @@ void main() {
     }
 
     bench.fake
-      ..on('GET', '/api/memories', (_, _) {
-        return away
-            ? FakeLibreChatResponse.text('', statusCode: 502)
-            : _noMemories();
-      })
+      ..on(
+        'GET',
+        '/api/memories',
+        (_, _) => FakeLibreChatResponse.text('', statusCode: 502),
+      )
       ..on('POST', '/api/memories', (_, _) => take('saved'))
       ..on('DELETE', '/api/memories/trail_notes', (_, _) => take('deleted'))
       ..on('PATCH', '/api/memories/preferences', (_, _) => take('switched'));
@@ -127,11 +120,7 @@ void main() {
       ),
     ]) {
       written.clear();
-      away = true;
-      bench.container.invalidate(libreChatMemoriesProvider);
-      await expectLater(bench.service.memories(), throwsA(anything));
-      away = false;
-      await change();
+      await expectLater(change(), _toldAsWritten);
       expect(written, [what]);
     }
   });
@@ -221,6 +210,10 @@ void main() {
 const _avery = 'avery@example.com';
 const _blake = 'blake@example.com';
 const _server = LibreChatServer(baseUrl: 'https://chat.example.com');
+
+final _toldAsWritten = throwsA(
+  isA<RpcError>().having((e) => e.args['written'], 'written', 'true'),
+);
 
 final _refusedForTheSwitch = throwsA(
   isA<RpcError>().having(

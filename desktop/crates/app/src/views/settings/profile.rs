@@ -313,7 +313,7 @@ impl ProfilePane {
                         }
                         Err(e) => {
                             log::warn!("profile.setStatus: {e}");
-                            s.status_note = Some(false);
+                            s.status_note = Some(crate::stores::rpc::was_written(&e));
                         }
                     }
                     cx.notify();
@@ -1403,13 +1403,21 @@ mod tests {
             assert!(p.status_emoji.read(cx).value().is_empty());
             assert!(p.status_message.read(cx).value().is_empty());
         });
+        // Set, with a profile that then couldn't be read: not told as failed.
+        let mut written =
+            conduit_daemon::RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        written.args.insert("written".into(), "true".into());
+        daemon.once::<methods::ProfileSetStatus>(Err(written));
+        view.update_in(vcx, |p, window, cx| p.set_status(true, window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| assert_eq!(p.status_note, Some(true)));
         // A server without statuses: Set Status does nothing.
         view.update_in(vcx, |p, window, cx| {
             p.profile.as_mut().unwrap().status_editable = false;
             p.set_status(false, window, cx);
         });
         vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 2);
+        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 3);
     }
 
     #[gpui_kit::test]
