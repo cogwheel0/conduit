@@ -12,36 +12,54 @@ final sentByHandProvider = Provider<SentByHand>((_) => SentByHand());
 final class SentByHand {
   ChatSendPlaceholderHandle? _message;
 
-  /// When Stop first took Send's place for it, in any box.
+  /// The message box that shows Stop for it: the one it was written in, then
+  /// that of the page it opened.
+  Object? _box;
+  bool _opensPage = false;
+
+  /// When Stop took Send's place for it in [_box].
   DateTime? _stopAt;
 
-  void sent(ChatSendPlaceholderHandle message) {
+  void sent(Object box, ChatSendPlaceholderHandle message) {
     _message = message;
+    _box = box;
+    _opensPage = false;
     _stopAt = null;
   }
+
+  /// The user is taken to the chat's own page: the box there has the message
+  /// from when it first shows Stop.
+  void opensPage() => _opensPage = _message != null;
 
   /// [message] was refused: Send is there for it again.
   void refused(ChatSendPlaceholderHandle message) {
     if (identical(message, _message)) _message = null;
   }
 
-  /// A box shows Stop. Only the first since the message went out counts, not
+  /// [box] shows Stop. Only the first since the message went out counts, not
   /// one that comes with a chat whose answer already runs.
-  void stopCame() {
-    if (_message != null) _stopAt ??= clock.now();
+  void stopCame(Object box) {
+    if (_message == null) return;
+    if (_opensPage && box != _box) {
+      _box = box;
+      _opensPage = false;
+      _stopAt = null;
+    }
+    if (box == _box) _stopAt ??= clock.now();
   }
 
-  /// The Stop of a box went: the next one is another answer's.
-  void stopWent() {
-    if (_stopAt != null) _message = null;
+  /// The Stop of [box] went: the next one is another answer's.
+  void stopWent(Object box) {
+    if (box == _box && _stopAt != null) _message = null;
   }
 
-  /// Whether a press on Stop now comes right after Send was in its place, in
-  /// the chat the message went to.
-  bool pressMeantForSend(WidgetRef ref) {
+  /// Whether a press on Stop in [box] now comes right after Send was in its
+  /// place, in the chat the message went to.
+  bool pressMeantForSend(Object box, WidgetRef ref) {
     final (message, at) = (_message, _stopAt);
     return message != null &&
         at != null &&
+        box == _box &&
         clock.now().difference(at) < kStopTakesSendsPlace &&
         message.ownsActiveChat(ref);
   }

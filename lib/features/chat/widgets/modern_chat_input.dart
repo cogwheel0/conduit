@@ -352,6 +352,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   String get _composerTextInsertionTargetId =>
       widget.composerTextInsertionTargetId ?? _generatedInsertionTargetId;
   late final ComposerTextInsertionNotifier _insertions;
+  late final SentByHand _sentByHand;
   late final _shownTargetId = _composerTextInsertionTargetId;
   bool _holdsText() => _controller.text.trim().isNotEmpty;
 
@@ -487,6 +488,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
     _insertions = ref.read(composerTextInsertionProvider.notifier)
       ..showComposer(_shownTargetId, _holdsText);
+    _sentByHand = ref.read(sentByHandProvider);
 
     // Apply any prefilled text on first frame (focus handled via inputFocusTrigger)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -5256,21 +5258,24 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// A finger or a pointer went down on Stop, and its press hasn't come yet.
   bool _pointerOnStop = false;
 
+  /// This message box, for [_sentByHand].
+  final Object _box = Object();
+
+  /// A send can outlast this box: nothing here asks for [ref].
   void _noteSent(ChatSendPlaceholderHandle message) {
     _sent = message;
-    final byHand = ref.read(sentByHandProvider)..sent(message);
-    if (_stopDrawn) byHand.stopCame();
+    _sentByHand.sent(_box, message);
+    if (_stopDrawn) _sentByHand.stopCame(_box);
   }
 
   void _noteStop(bool stops, {required bool refused}) {
-    final byHand = ref.read(sentByHandProvider);
     if (stops) {
-      if (!_stopDrawn) byHand.stopCame();
+      if (!_stopDrawn) _sentByHand.stopCame(_box);
     } else {
       _pointerOnStop = false;
-      if (_stopDrawn) byHand.stopWent();
+      if (_stopDrawn) _sentByHand.stopWent(_box);
       if (_sent case final sent? when refused) {
-        byHand.refused(sent);
+        _sentByHand.refused(sent);
         _sent = null;
       }
     }
@@ -5284,7 +5289,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _pointerOnStop = false;
     return byPointer &&
         !MediaQuery.accessibleNavigationOf(context) &&
-        ref.read(sentByHandProvider).pressMeantForSend(ref);
+        _sentByHand.pressMeantForSend(_box, ref);
   }
 
   Widget _buildPrimaryButton(
