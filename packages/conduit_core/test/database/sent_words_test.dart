@@ -77,17 +77,17 @@ void main() {
   for (final (what, forget) in <(String, Future<void> Function(AppDatabase))>[
     (
       'when its Hermes connection is removed',
-      (db) => db.composerDraftsDao.forgetHermesConnection('gone'),
+      (db) => db.composerDraftsDao.clearHermes((owner) => owner == 'gone'),
     ),
     (
       'at the start, when that was removed before',
-      (db) => db.composerDraftsDao.keepHermesOf({'stays'}),
+      (db) => db.composerDraftsDao.clearHermes((owner) => owner != 'stays'),
     ),
   ]) {
     test('it goes $what, and no other', () async {
       await sent('hermes:gone', 'session-1');
       await sent('new:hermes:gone:shore', '');
-      check(await db.composerDraftsDao.hermesIdentities()).deepEquals({'gone'});
+      check(await db.composerDraftsDao.hermesOwners()).deepEquals({'gone'});
       await forget(db);
       check(await nothingLeft()).isTrue();
 
