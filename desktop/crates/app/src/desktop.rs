@@ -503,9 +503,10 @@ fn start_voice_call(cx: &mut App) {
 /// A new chat in the main window with the text in the composer and the
 /// files, pictures and page text attached, with `carried` attachments
 /// already uploaded (Quick Ask's Open in Conduit), never sent; toasts for
-/// files left out. `fresh`: the new chat starts empty, as the phone's Send
-/// to Conduit, Send Link, Send Image and widget Clipboard reset it (a new
-/// chat keeps an unsent draft otherwise, as New Chat does).
+/// files left out. `fresh`: what comes from outside, as the phone's Send to
+/// Conduit, Send Link, Send Image and widget Clipboard: it goes over an unsent
+/// draft, below what came before it and is not sent yet (a new chat shows the
+/// draft otherwise, as New Chat does).
 fn open_new_chat(
     compose: Compose,
     carried: Vec<crate::stores::composer::Attachment>,
@@ -1396,7 +1397,7 @@ fn still_in_charge(
     asked: &Option<String>,
     cx: &App,
 ) -> bool {
-    let same = accounts.read(cx).scope_key() == *asked;
+    let same = !accounts.read(cx).is_another(asked);
     if !same {
         log::info!("notification: dropped, another account is in charge now");
     }

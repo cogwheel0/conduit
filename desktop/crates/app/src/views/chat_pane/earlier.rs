@@ -31,7 +31,7 @@ impl Asker {
 
     /// Whether its account is still the one in use.
     pub(super) fn in_use(&self, cx: &App) -> bool {
-        self.stores.accounts.read(cx).scope_key() == self.account
+        !self.stores.accounts.read(cx).is_another(&self.account)
     }
 
     /// Answers no, unasked, once another account is in use.

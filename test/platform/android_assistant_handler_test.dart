@@ -373,7 +373,7 @@ Future<ProviderContainer> _pumpApp(
       androidAssistantProvider.overrideWith(
         (ref) => AndroidAssistantHandler(
           ref,
-          resetChat: (_) => resets?.add(resets.length),
+          resetChat: (_, {required brings}) => resets?.add(resets.length),
         ),
       ),
       if (launcher != null) voiceCallLauncherProvider.overrideWith(launcher),

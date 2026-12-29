@@ -381,7 +381,7 @@ impl WorkspacePane {
             let mut subscriptions = subscriptions;
             subscriptions.push(cx.observe(&stores.accounts, move |this, _, cx| {
                 let now = active_account(&this.stores, cx);
-                if now != account {
+                if now != account && this.stores.accounts.read(cx).list.is_some() {
                     account = now;
                     this.reset(cx);
                 }

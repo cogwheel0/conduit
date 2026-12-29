@@ -201,7 +201,7 @@ pub fn resolve(
             log::warn!("chats.openShared: {e}");
         }
         cx.update(|cx| {
-            if stores.accounts.read(cx).scope_key() != asked {
+            if stores.accounts.read(cx).is_another(&asked) {
                 done(None, cx);
                 return;
             }
@@ -255,7 +255,7 @@ pub fn clone(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
-            Ok(_) if stores.accounts.read(cx).scope_key() != asked => done(None, cx),
+            Ok(_) if stores.accounts.read(cx).is_another(&asked) => done(None, cx),
             Ok(copy) => done(Some(copy.chat_id), cx),
             Err(e) => {
                 done(None, cx);

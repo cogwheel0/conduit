@@ -65,6 +65,8 @@ pub(super) struct Outside {
     /// The words and what is beside them, as they came in. None: not all in,
     /// or it has an earlier one's words too.
     came: Option<(String, Vec<String>)>,
+    /// The text that came last, and the words in the box with it.
+    last: (String, String),
     /// Its words, their mentions and its model while another chat is shown.
     left: (String, Vec<ComposerMentionDto>),
     model: Option<String>,
@@ -276,6 +278,20 @@ impl ComposerStore {
         if let Some(outside) = &mut self.outside {
             outside.came = Some((text.to_string(), beside));
         }
+    }
+
+    /// `text` came in, and the box says `words` with it.
+    pub fn outside_said(&mut self, text: &str, words: &str) {
+        if let Some(outside) = &mut self.outside {
+            outside.last = (text.to_string(), words.to_string());
+        }
+    }
+
+    /// Whether `text` is what came in last, and nobody changed the `words` in
+    /// the box since: it is one request, whatever was put beside them.
+    pub fn outside_said_last(&self, text: &str, words: &str) -> bool {
+        let outside = self.outside.as_ref().filter(|_| self.from_outside());
+        outside.is_some_and(|o| !text.is_empty() && o.last.0 == text && o.last.1 == words)
     }
 
     /// What is in the box from outside stays there when more comes in, as if it

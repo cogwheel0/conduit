@@ -972,9 +972,28 @@ final class ModelsService {
   /// chat: with no regular model left, the turn is refused.
   Future<String> modelFor(String? chatId, {bool temporary = false}) async {
     final account = AccountScope.capture(_container);
-    final answer = await _resolve(chatId, account, temporary: temporary);
-    if (answer.refusal case final refusal?) throw refusal;
-    final runs = answer.runs;
+    final left = beginDefaultModelWait();
+    Future<_Resolved?> resolve() async {
+      try {
+        return await _resolve(chatId, account, temporary: temporary);
+      } on RpcError {
+        rethrow;
+      } on Object {
+        // The list itself could not be read, and there is none kept.
+        if (!accountModelsUnread(_container.read)) rethrow;
+        return null;
+      }
+    }
+
+    var answer = await resolve();
+    if (answer?.refusal == null &&
+        answer?.runs == null &&
+        await readOpenWebUiModelsAnew(_container.read, limit: left())) {
+      account.require('the models are read again');
+      answer = await resolve();
+    }
+    if (answer?.refusal case final refusal?) throw refusal;
+    final runs = answer?.runs;
     if (runs == null) {
       throw noModelRefusal(_container, 'no model this chat can run with');
     }

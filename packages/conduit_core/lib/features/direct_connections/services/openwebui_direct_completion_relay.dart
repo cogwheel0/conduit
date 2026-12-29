@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -10,6 +9,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 typedef OpenWebUiDirectChannelEmitter = bool Function(
   String channel,
@@ -196,7 +196,7 @@ final class OpenWebUiDirectCompletionRelay {
         dio = clientLease.dio;
       }
       if (!transportCancelToken.isCancelled) onLeaving?.call();
-      final sinceRequest = clock.stopwatch()..start();
+      final sinceRequest = steadyStopwatch()..start();
       final response = await dio.post<ResponseBody>(
         'chat/completions',
         cancelToken: transportCancelToken,

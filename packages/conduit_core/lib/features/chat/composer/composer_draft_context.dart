@@ -12,6 +12,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
+    show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -102,20 +104,12 @@ ComposerDraftContext resolveComposerDraftContext(
   final hermes = active != null
       ? isNativeHermesConversation(active)
       : selected != null && isHermesModel(selected);
-  final hermesId = hermes ? read(hermesActiveConnectionIdProvider) : null;
-  final hermesProfile = hermes
-      ? read(hermesConnectionsProvider)
-            .where((profile) => profile.id == hermesId)
-            .firstOrNull
-      : null;
-  final hermesIdentity = hermesProfile == null
-      ? null
-      : HermesConfigController.connectionIdentityFor(hermesProfile);
+  final hermesOwner = hermes ? read(hermesDraftOwnerProvider) : null;
   final ComposerDraftOwner owner = hermes
       ? (
           backend: 'hermes',
-          account: hermesId ?? '',
-          principal: hermesIdentity ?? '',
+          account: read(hermesActiveConnectionIdProvider) ?? '',
+          principal: hermesOwner ?? '',
           session: null,
         )
       : _accountDraftOwner(read);
@@ -136,11 +130,11 @@ ComposerDraftContext resolveComposerDraftContext(
       ? 'readonly'
       : active != null
       ? hermes
-            ? 'hermes:$hermesIdentity'
+            ? 'hermes:$hermesOwner'
             : 'chat'
-      : '${hermes ? 'new:hermes:$hermesIdentity' : 'new'}:${pendingFolderId ?? ''}';
+      : '${hermes ? 'new:hermes:$hermesOwner' : 'new'}:${pendingFolderId ?? ''}';
   AppDatabase? database;
-  if (!temporary && !readOnly && !(hermes && hermesIdentity == null)) {
+  if (!temporary && !readOnly && !(hermes && hermesOwner == null)) {
     if (active != null) {
       if (chatStorageKindOf(active) == ChatStorageKind.libreChat) {
         database = read(libreChatDatabaseProvider);
@@ -205,13 +199,12 @@ Future<void> bringHermesNewChatDrafts(
   required void Function() atWrite,
 }) async {
   final folder = draft.scope.substring('new'.length);
-  final saved = HermesConnectionStore.savedIdentities();
+  final saved = HermesConnectionStore.savedDraftOwners();
   if (saved == null) return;
   await draft.store?.bring(
     where: (scope) {
-      final identity = ComposerDraftsDao.hermesIdentityOf(scope);
-      return scope == 'new:hermes:$identity$folder' &&
-          saved.contains(identity);
+      final owner = ComposerDraftsDao.hermesOwnerOf(scope);
+      return scope == 'new:hermes:$owner$folder' && saved.contains(owner);
     },
     to: draft.scope,
     atWrite: atWrite,
@@ -264,15 +257,7 @@ ComposerDraftStore? newChatDraftStore(
   if (draft.temporary || draft.chatId.isNotEmpty) return null;
   final owner = draft.owner;
   final hermes = owner.backend == 'hermes';
-  final stands = hermes
-      ? read(hermesConnectionsProvider).any(
-          (profile) =>
-              profile.id == owner.account &&
-              HermesConfigController.connectionIdentityFor(profile) ==
-                  owner.principal,
-        )
-      : owner == _accountDraftOwner(read);
-  if (!stands) return null;
+  if (!draftOwnerStands(read, owner)) return null;
   final database = _newChatDatabase(
     read,
     hermes: hermes,
@@ -285,6 +270,17 @@ ComposerDraftStore? newChatDraftStore(
   );
   return database == null ? null : read(_composerDraftStoreProvider(database));
 }
+
+/// Whether drafts of [owner] are still of who uses the app now: the account that
+/// has the chats, or a saved Hermes connection.
+bool draftOwnerStands(ComposerDraftRead read, ComposerDraftOwner owner) =>
+    owner.backend == 'hermes'
+    ? read(hermesConnectionsProvider).any(
+        (profile) =>
+            profile.id == owner.account &&
+            HermesConnectionStore.draftOwner(profile) == owner.principal,
+      )
+    : owner == _accountDraftOwner(read);
 
 bool _accountsSettled(ComposerDraftRead read) {
   final server = read(activeServerProvider);

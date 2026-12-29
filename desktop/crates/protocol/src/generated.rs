@@ -26707,13 +26707,13 @@ pub mod methods {
 
     /// Gives up a note's `NoteDetail.unsentDraft`, once the server can be read.
     ///
-    /// `notes.discardDraft`: NoteRef -> NoteResult.
+    /// `notes.discardDraft`: NoteOpen -> NoteResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct NotesDiscardDraft;
 
     impl RpcMethod for NotesDiscardDraft {
         const NAME: &'static str = "notes.discardDraft";
-        type Params = super::NoteRef;
+        type Params = super::NoteOpen;
         type Result = super::NoteResult;
     }
 
@@ -30804,7 +30804,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "notes.discardDraft",
-        params: Some("NoteRef"),
+        params: Some("NoteOpen"),
         result: Some("NoteResult"),
     },
     MethodSpec {
@@ -36108,7 +36108,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdaa245430dfb, // method notes.attach
     0x86b5f288f29b, // method notes.delete
     0x9085d6359bba, // method notes.detach
-    0x9b1229b33420, // method notes.discardDraft
+    0xf1dfd0e36724, // method notes.discardDraft
     0x35e4955f0f4f, // method notes.enhance
     0x3013dfb5e895, // method notes.generateTitle
     0xe8acbb4e5dcd, // method notes.get

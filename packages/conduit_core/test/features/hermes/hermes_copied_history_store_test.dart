@@ -221,6 +221,7 @@ void main() {
     }
 
     await store.forgetConnection(_alpha);
+    await database.composerDraftsDao.clearHermes((owner) => owner == _alpha);
 
     check(
       await store.load(connectionIdentity: _alpha, sessionId: 'copy-1'),

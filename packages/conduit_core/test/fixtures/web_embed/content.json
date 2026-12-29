@@ -12,6 +12,7 @@
   "charts": [
     {"input":"<CANVAS></CANVAS><script> a() </script><SCRIPT> b() </SCRIPT>","markup":"<CANVAS></CANVAS>","scripts":["a()","b()"],"needsCanvas":false},
     {"input":"<script> '<canvas>' </script><script> </script>","markup":"","scripts":["'<canvas>'"],"needsCanvas":true},
-    {"input":"<script src='plot.js'></script><canvasBox/>","markup":"<script src='plot.js'></script><canvasBox/>","scripts":[],"needsCanvas":true}
+    {"input":"<script src='plot.js'></script><canvasBox/>","markup":"<script src='plot.js'></script><canvasBox/>","scripts":[],"needsCanvas":true},
+    {"input":"<canvas></canvas><script type='text/javascript'>a()</script><script type=\"module\">import b from 'b'</script><script id=d type=application/json>{}</script>","markup":"<canvas></canvas><script type=\"module\">import b from 'b'</script><script id=d type=application/json>{}</script>","scripts":["a()"],"needsCanvas":false}
   ]
 }

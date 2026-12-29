@@ -1,5 +1,6 @@
 /// The inline scripts a chart renderer replays, in document order. Scripts
-/// with a source stay in the markup. The host still owns web view isolation.
+/// with a source stay in the markup, and so do modules and data, which are no
+/// plain scripts. The host still owns web view isolation.
 ({String markup, List<String> scripts, bool needsCanvas}) chartMarkup(
   String html,
 ) {
@@ -17,7 +18,9 @@
 }
 
 final _inlineScript = RegExp(
-  r'<script(?![^>]*\bsrc\b)[^>]*>([\s\S]*?)<\/script>',
+  r'<script(?![^>]*\bsrc\b)'
+  r'(?![^>]*\btype\s*=\s*[\x22\x27]?\s*(?:module|importmap|application/json))'
+  r'[^>]*>([\s\S]*?)<\/script>',
   caseSensitive: false,
 );
 final _canvas = RegExp(r'<canvas\b', caseSensitive: false);

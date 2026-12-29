@@ -110,7 +110,7 @@ impl ToolSignInsSection {
             // Gone with the account it was drawn for: nothing is asked then.
             // Another account's tool can have the same id.
             let Ok(Some(call)) = this.update(cx, |s, cx| {
-                if accounts.read(cx).scope_key() != account {
+                if accounts.read(cx).is_another(&account) {
                     return None;
                 }
                 if s.asked.insert(id.clone(), SignOut::Pending) == Some(SignOut::Pending) {
@@ -129,7 +129,7 @@ impl ToolSignInsSection {
                 return;
             };
             let answer = call.await;
-            let current = cx.update(|cx| accounts.read(cx).scope_key() == account)
+            let current = cx.update(|cx| !accounts.read(cx).is_another(&account))
                 && !answer.as_ref().is_err_and(replaced);
             match &answer {
                 Ok(_) if current => cx.update(|cx| {
