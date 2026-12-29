@@ -20,6 +20,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart'
     show InAppWebViewPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,11 +46,16 @@ void main() {
     String? transport,
     bool open = true,
     Widget? shown,
+    bool reallyWaits = false,
   }) async {
     final container = ProviderContainer(
       overrides: [
         webEmbedServerRuleProvider.overrideWith((ref) => ref.watch(_rule)),
-        webEmbedServerRuleWaitProvider.overrideWithValue(waits),
+        if (reallyWaits) ...[
+          isOnlineProvider.overrideWithValue(true),
+          openWebUiAuthSessionEpochProvider.overrideWithValue('harbour'),
+        ] else
+          webEmbedServerRuleWaitProvider.overrideWithValue(waits),
         activeConversationProvider.overrideWith(() => _Open(keeper)),
         webEmbedMediaAccountProvider.overrideWithValue(null),
         primaryAccountKindProvider.overrideWith((ref) => ref.watch(_inCharge)),
@@ -164,10 +170,17 @@ void main() {
     ('LibreChat', 'harbour', PrimaryAccountKind.libreChat),
   ]) {
     testWidgets('a page still on screen as $next takes over is not under that '
-        "one's rule, and goes", (tester) async {
+        "one's rule, and goes, waiting for nothing", (tester) async {
       final webViews = _installPages();
-      final container = await show(tester, keeper: ChatStorageKind.openWebUi);
+      final container = await show(
+        tester,
+        keeper: ChatStorageKind.openWebUi,
+        open: false,
+        reallyWaits: true,
+      );
       container.read(_rule.notifier).set(rule);
+      await tester.pump();
+      await tester.tap(find.text('Open Preview'));
       for (var frame = 0; frame < 3; frame++) {
         await tester.pump();
       }
@@ -182,6 +195,8 @@ void main() {
       }
       check(find.byKey(pageOfHeightKey).evaluate()).isEmpty();
       check(webViews.pages).length.equals(1);
+      check(unable.evaluate()).isNotEmpty();
+      check(find.byType(AdaptiveProgressIndicator).evaluate()).isEmpty();
     });
   }
 

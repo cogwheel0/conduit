@@ -69,10 +69,14 @@ class WebEmbedServerRuleWait {
   /// since another account came into use.
   bool _failed = false;
 
-  /// Whether there is anything to say of the server: a try for the rule ended
-  /// without it, or there is no connection to ask over. Else it is still being
-  /// asked for.
-  bool get unanswered => _failed || !_container.read(isOnlineProvider);
+  /// Whether a page that waits has to say so, rather than that it loads: a try
+  /// for the rule ended without it, there is no connection to ask over, or the
+  /// rule of the account in use is known. The page is another's then, whose rule
+  /// nobody asks for.
+  bool get unanswered =>
+      _failed ||
+      !_container.read(isOnlineProvider) ||
+      _container.read(webEmbedServerRuleProvider) != null;
 
   /// Tells that [unanswered] may be another.
   Stream<void> get changes => _changes.stream;
@@ -100,6 +104,7 @@ class WebEmbedServerRuleWait {
   void _hear() {
     _heard.addAll([
       _container.listen<String?>(webEmbedServerRuleProvider, (_, rule) {
+        _setFailed(false);
         rule == null ? askNow() : _rest();
       }),
       _container.listen<bool>(isOnlineProvider, (_, online) {

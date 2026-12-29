@@ -268,10 +268,12 @@ void main() {
           gone();
           page(container);
           now('a page after the last one went');
-          check(told).isGreaterThan(4);
-          hears.cancel();
-          // The last answer is still on its way.
+          final before = told;
+          config.said = const BackendConfig(serverId: 'quay', embedRule: rule);
           async.elapse(const Duration(seconds: 5));
+          now("known, so a page that still waits is another's");
+          check(told).isGreaterThan(before);
+          hears.cancel();
         },
         answer: () => Future.delayed(const Duration(seconds: 4)),
       );
@@ -284,6 +286,7 @@ void main() {
         'back: false',
         'no answer: true',
         'a page after the last one went: false',
+        "known, so a page that still waits is another's: true",
       ]);
     });
 
