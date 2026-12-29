@@ -21,6 +21,7 @@ import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.d
 import '../../l10n/app_localizations.dart';
 import '../../shared/theme/theme_extensions.dart';
 import '../../shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/settings_pages/device_palette_provider.dart';
 
 import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/model.dart';
@@ -1658,7 +1659,11 @@ class NativeSheetHydrationService {
                   kind: NativeSheetItemKind.searchablePicker,
                   value: activePalette.id,
                   options: [
-                    for (final theme in TweakcnThemes.all)
+                    for (final theme in [
+                      ...TweakcnThemes.all,
+                      if (_ref.read(devicePaletteProvider) case final device?)
+                        TweakcnThemeDefinition.fromCore(device),
+                    ])
                       NativeSheetOptionConfig(
                         id: theme.id,
                         label: theme.label(l10n),
