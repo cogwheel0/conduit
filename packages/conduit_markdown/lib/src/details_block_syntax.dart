@@ -15,7 +15,7 @@ class DetailsBlockSyntax extends md.BlockSyntax {
   const DetailsBlockSyntax();
 
   static final RegExp _blockStartPattern = RegExp(
-    r'^\s{0,3}<details(?:\s+[^>]*)?>',
+    r'^[^\S\t]{0,3}<details(?:\s+[^>]*)?>',
     caseSensitive: false,
   );
   static final RegExp _closingTagPattern = RegExp(

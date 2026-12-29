@@ -405,6 +405,13 @@ void main() {
     });
 
     test('indented code keeps everything; a lazy indented line is prose', () {
+      for (final code in [
+        '\t<details>\n\t\$5 <b>\n\t</details>',
+        // It opens nothing that a tag in the next code could end.
+        '\t<details>\n\n```\n</details>\n\$5 <b>\n```',
+      ]) {
+        expect(plain(code), code);
+      }
       expect(plain('Para\n\n    \$x\$ <i>\n'), 'Para\n\n    \$x\$ <i>\n');
       expect(plain('Para\n    \$5 <i>'), 'Para  \n    \\\$5 &lt;i>');
     });

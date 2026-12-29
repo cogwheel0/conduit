@@ -13,7 +13,7 @@ typedef _Container = ({bool quote, int width});
 typedef _Place = ({int offset, int column, int base});
 
 final _sectionOpening = RegExp(
-  r'\s{0,3}<details(?:\s[^>]*)?(?:>|$)',
+  r'[^\S\t]{0,3}<details(?:\s[^>]*)?(?:>|$)',
   caseSensitive: false,
 );
 final _sectionTag = RegExp(r'</?details(?![\w-])', caseSensitive: false);
