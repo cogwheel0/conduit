@@ -156,6 +156,44 @@ fn a_follow_up_without_a_model_list_leaves_a_composer_in_use(cx: &mut TestAppCon
     assert!(daemon.calls::<methods::TurnsSend>().is_empty());
 }
 
+/// Words for a running Hermes turn stay in the box with their file, and are
+/// said to, whichever way they were to go; without a file they go.
+#[gpui_kit::test]
+fn a_hermes_turn_is_handed_no_words_without_their_file(cx: &mut TestAppContext) {
+    use crate::stores::chat::BusyMode;
+    for mode in [BusyMode::Next, BusyMode::Steer, BusyMode::Redirect] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        daemon.returns::<methods::TurnsSteer>(conduit_protocol::SteerResult {
+            accepted: true,
+            uncertain: false,
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let words = "What does the file say?";
+        let file = Attachment::held_for_test(1, "tides.txt", "hermes-local:held-1");
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store.update(cx, |c, _| c.attachments.push(file));
+            p.steer_text(words.into(), vec![], mode, window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsSteer>().is_empty(), "{mode:?}");
+        assert_eq!(attachment_names(&pane, vcx), ["tides.txt".to_string()]);
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!(p.composer.read(cx).text(cx), words);
+            let why = crate::l10n::ActiveL10n::l10n(cx).chat_data_controls_response_running();
+            let toasts = &stores.toasts.read(cx).toasts;
+            assert!(toasts.iter().any(|t| t.message == why), "no notice");
+        });
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.remove_attachment(1, cx));
+            p.steer_text(words.into(), vec![], mode, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsSteer>().len(), 1, "{mode:?}");
+    }
+}
+
 /// Review (4875553449, 4877531528): a notice is about one chip, not
 /// a file name: two files named alike keep their own, the same
 /// words about each show twice, and each goes with its chip.

@@ -4549,23 +4549,27 @@ impl ComposerStore {
 
     /// Whether the message may be queued behind a running answer, or handed
     /// to it: not one with models of its own, which would go to the chat's;
-    /// nor with a file held on this computer for an `@` model, whose files go
-    /// with that model's own request, never the queued one.
+    /// nor with a file held on this computer for a model's own request, which
+    /// the queue does not take.
     pub fn queueable(&self) -> bool {
         !self.has_own_models()
-            && !(self.mention.is_some()
-                && self
-                    .attachments
-                    .iter()
-                    .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+            && !self
+                .attachments
+                .iter()
+                .any(|a| a.to == Some(UploadTo::Device) || (self.mention.is_some() && a.waiting()))
     }
 
     /// Says why a message that may not be queued stays in the box, behind an
     /// answer that runs, or that `waits` to be sent.
     pub fn say_not_queueable(&self, waits: bool, cx: &mut Context<Self>) {
         if !self.queueable() {
-            cx.emit(ComposerEvent::KeptForAnswer { waits });
+            self.say_kept(waits, cx);
         }
+    }
+
+    /// Says that the message stays in the box until the answer has ended.
+    pub fn say_kept(&self, waits: bool, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::KeptForAnswer { waits });
     }
 
     /// Something to send besides text.
