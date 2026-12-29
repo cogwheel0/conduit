@@ -64,6 +64,7 @@ import '../utils/model_icon_utils.dart';
 import '../utils/model_logos.dart';
 
 import 'package:conduit_core/utils/model_sort_utils.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show
         appleOnDeviceEnabledProvider,
@@ -157,6 +158,7 @@ class NativeSheetHydrationService {
       if (event is NativeSheetDismissed) {
         _appearanceDetailPresented = false;
         _openPage = null;
+        _forgetFailedReads();
         _profileRoot = null;
         _newLanguagePages = const {};
         // A Notifications load still on its way has no page left to fill,
@@ -166,12 +168,12 @@ class NativeSheetHydrationService {
         stopFollowing(nativeAccountsDetailId);
         _stopFollowingAutoSend();
       } else if (event is NativeSheetDetailLeft) {
-        if (_openPage == event.detailId) _openPage = null;
         stopFollowing(event.detailId);
       }
       _voiceSamples.handle(event);
     });
     _ref.onDispose(_voiceSamples.close);
+    _ref.onDispose(_forgetFailedReads);
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
     _ref.onDispose(_stopFollowingAutoSend);
@@ -216,6 +218,10 @@ class NativeSheetHydrationService {
 
   /// The page open in the native sheet. An iPad shows it beside the first one.
   String? _openPage;
+
+  /// The failed reads that page waits for ([_readFor]).
+  final _failedReads =
+      <ProviderBase<AsyncValue<Object?>>, ProviderSubscription<Object?>>{};
 
   /// The pages as a language chosen in the sheet has them, each until it was
   /// open since.
@@ -808,6 +814,7 @@ class NativeSheetHydrationService {
   /// the page has closed.
   Future<void> openDetail(String detailId) {
     _openPage = detailId;
+    _forgetFailedReads();
     if (detailId == NativeSheetRoutes.voice) {
       _voiceOnScreen = true;
     } else {
@@ -852,9 +859,7 @@ class NativeSheetHydrationService {
     if (l10n == null) return;
 
     // Another page on screen means the health page is not.
-    if (detailId != nativeSocketHealthDetailId) {
-      stopFollowing(nativeSocketHealthDetailId);
-    }
+    if (detailId != nativeSocketHealthDetailId) _stopFollowingHealth();
 
     for (final module in _ref.read(settingsPageModulesProvider)) {
       if (module.ownsPage(detailId)) {
@@ -1219,13 +1224,10 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final (settings, models) = await (
-        _readHeld(
-          personalizationSettingsProvider,
-          personalizationSettingsProvider.future,
-        ),
-        _readHeld(modelsProvider, modelsProvider.future),
-      ).wait;
+      final (settings, models) = await _both(
+        _readFor(NativeSheetRoutes.personalization, personalizationSettingsProvider),
+        _readFor(NativeSheetRoutes.personalization, modelsProvider),
+      );
       final memoriesPermitted = await _ref.read(
         memoriesPermittedProvider.future,
       );
@@ -1339,10 +1341,7 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final settingsFuture = _readHeld(
-        personalizationSettingsProvider,
-        personalizationSettingsProvider.future,
-      );
+      final settingsFuture = _readFor(NativeSheetRoutes.aiMemory, personalizationSettingsProvider);
       final settings = await settingsFuture;
       final memoriesPermitted = await _ref.read(
         memoriesPermittedProvider.future,
@@ -1812,10 +1811,7 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final settings = await _readHeld(
-        personalizationSettingsProvider,
-        personalizationSettingsProvider.future,
-      );
+      final settings = await _readFor('system-prompt', personalizationSettingsProvider);
       if (!context.mounted) return;
       await _applyNativeDetail(
         buildNativeSystemPromptDetail(l10n, value: settings.systemPrompt ?? ''),
@@ -1840,15 +1836,12 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final (settings, memories) = await (
-        _readHeld(
-          personalizationSettingsProvider,
-          personalizationSettingsProvider.future,
-        ),
-        _readHeld(userMemoriesProvider, userMemoriesProvider.future)
+      final (settings, memories) = await _both(
+        _readFor('personalization-memory', personalizationSettingsProvider),
+        _readFor('personalization-memory', userMemoriesProvider)
             .then<List<ServerMemory>?>((memories) => memories)
             .onError<ServerMemoriesOffException>((_, _) => null),
-      ).wait;
+      );
       if (!context.mounted) return;
       if (!await _ref.read(memoriesPermittedProvider.future)) {
         await _patchNativeDetailError(
@@ -1927,10 +1920,7 @@ class NativeSheetHydrationService {
       // another one has taken over by the time it arrives, the list is not
       // shown.
       final owner = notifier.captureOwner();
-      final memories = await _readHeld(
-        userMemoriesProvider,
-        userMemoriesProvider.future,
-      );
+      final memories = await _readFor('memory-manage', userMemoriesProvider);
       final permitted = await _ref.read(memoriesPermittedProvider.future);
       if (!context.mounted) return;
       if (owner == null || !notifier.isCurrentOwner(owner) || !permitted) {
@@ -2150,6 +2140,10 @@ class NativeSheetHydrationService {
 
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
+    if (_openPage == detailId) {
+      _openPage = null;
+      _forgetFailedReads();
+    }
     if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
     if (detailId == nativeAccountsDetailId) {
       for (final shown in _accountsShown) {
@@ -2157,7 +2151,10 @@ class NativeSheetHydrationService {
       }
       _accountsShown = const [];
     }
-    if (detailId != nativeSocketHealthDetailId) return;
+    if (detailId == nativeSocketHealthDetailId) _stopFollowingHealth();
+  }
+
+  void _stopFollowingHealth() {
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;
   }
@@ -2177,28 +2174,73 @@ class NativeSheetHydrationService {
 
   /// Loads the page [detailId] again, asked for on the page that said it
   /// couldn't be loaded.
-  Future<void> retryDetail(String detailId, AppLocalizations l10n) =>
-      detailId == NativeSheetRoutes.profile
+  Future<void> retryDetail(String detailId, AppLocalizations l10n) {
+    if (detailId == NativeSheetRoutes.profile) {
       // The sheet's own way, which hands it the profile first.
-      ? _profileRoot?.showProfile?.call() ?? hydrateFlutterProfileDetail(l10n)
-      : hydrateDetail(detailId);
-
-  /// [provider]'s value, read again when the last read failed. Held while it
-  /// is read: Riverpod retries a failed read only while something listens, and
-  /// the page would otherwise wait for it forever.
-  Future<T> _readHeld<T>(
-    ProviderBase<AsyncValue<T>> provider,
-    Refreshable<Future<T>> future,
-  ) async {
-    final held = _ref.listen(provider, (_, _) {});
-    try {
-      final state = _ref.read(provider);
-      // One that loads is asked already, or is about to be again.
-      if (state.hasError && !state.isLoading) _ref.invalidate(provider);
-      return await _ref.read(future);
-    } finally {
-      held.close();
+      return _profileRoot?.showProfile?.call() ??
+          hydrateFlutterProfileDetail(l10n);
     }
+    // Asked for now, not when they are due to be tried again.
+    final failed = _failedReads.keys.toList();
+    _forgetFailedReads();
+    for (final read in failed) {
+      forgetFailure(_ref.container, read);
+    }
+    return hydrateDetail(detailId);
+  }
+
+  /// [provider]'s value for page [detailId], read again when the last read
+  /// failed, or its error as soon as that is known. The page then says so, and
+  /// loads by itself once the value is there: it is waited for until the page
+  /// is left, and Riverpod goes on trying only while somebody does. The memories
+  /// have no such tries ([userMemoriesProvider]). They are read again once a
+  /// server that was away answers (`UnansweredReads`), and after an error of the
+  /// server's own by Retry or when the page is opened.
+  Future<T> _readFor<T>(
+    String detailId,
+    ProviderBase<AsyncValue<T>> provider,
+  ) async {
+    final state = _ref.read(provider);
+    try {
+      if (state.retrying) {
+        Error.throwWithStackTrace(state.error!, state.stackTrace!);
+      }
+      if (state.hasError && !state.isLoading) _ref.invalidate(provider);
+      final value = await readFirstAnswer(_ref.container, provider);
+      _failedReads.remove(provider)?.close();
+      return value;
+    } catch (_) {
+      if (_openPage == detailId) {
+        void take(AsyncValue<T> next) {
+          if (next is AsyncData && !next.isLoading) {
+            _failedReads.remove(provider)?.close();
+            unawaited(hydrateDetail(detailId));
+          }
+        }
+
+        _failedReads[provider]?.close();
+        final waiting = _failedReads[provider] = _ref.container.listen<AsyncValue<T>>(
+          provider,
+          (_, next) => take(next),
+        );
+        // It can have come since the failure.
+        take(waiting.read());
+      }
+      rethrow;
+    }
+  }
+
+  /// Both, or the first failure without waiting for the other.
+  Future<(A, B)> _both<A, B>(Future<A> a, Future<B> b) async {
+    await Future.wait<Object?>([a, b], eagerError: true);
+    return (await a, await b);
+  }
+
+  void _forgetFailedReads() {
+    for (final waiting in _failedReads.values) {
+      waiting.close();
+    }
+    _failedReads.clear();
   }
 
   Future<void> _applyNativeDetail(

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
+import 'package:conduit/core/utils/native_sheet_utils.dart'
+    show nativeSocketHealthDetailId;
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/text_to_speech_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -45,6 +47,11 @@ class _QuietTextToSpeechService extends Fake implements TextToSpeechService {
   @override
   Future<List<Map<String, dynamic>>> getAvailableVoices() =>
       Completer<List<Map<String, dynamic>>>().future;
+}
+
+class _Editors extends Fake implements NativeEditProfileSheetConfig {
+  @override
+  Map<String, dynamic> toMap() => const {};
 }
 
 final _applyDetailPatchChannel = BasicMessageChannel<Object?>(
@@ -235,6 +242,30 @@ void main() {
           .singleWhere((row) => row.id == 'send-on-enter')
           .title,
     ).equals(spanish.sendOnEnter);
+
+    // Connection Health is open now, and Appearance has been: drawn again
+    // with the language, that takes the page's place for no page.
+    const sheet = MethodChannel(NativeSheetBridge.nativeSheetChannelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(sheet, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(sheet, null));
+    service.rememberProfileRoot(
+      null,
+      pages: (_) => (profile: null, details: const [], editors: _Editors()),
+    );
+    await service.hydrateDetail(NativeSheetRoutes.appearance);
+    await service.openDetail(nativeSocketHealthDetailId);
+    await container
+        .read(appLocaleProvider.notifier)
+        .setLocale(const Locale('de'));
+    await tester.pumpAndSettle();
+    final german = AppLocalizations.of(NavigationService.context!)!;
+    check(
+      patches
+          .lastWhere((p) => p.detailId == nativeSocketHealthDetailId)
+          .subtitle,
+    ).equals(german.socketNotConnected);
   });
 
   testWidgets('the Voice provider page is patched alone, without the voices', (
@@ -630,9 +661,8 @@ void main() {
           .singleWhere((r) => r.id == 'composer-notes-button');
       check(notes.title).equals(l10n.showComposerNotesButton);
       check(notes.kind).equals(PlatformNativeSheetItemKind.toggle);
-      final modelName = rows(
-        chats,
-      ).singleWhere((r) => r.id == 'composer-model-name');
+      final modelName = rows(chats)
+          .singleWhere((r) => r.id == 'composer-model-name');
       check(modelName.title).equals(l10n.showModelNameInComposer);
       check(modelName.kind).equals(PlatformNativeSheetItemKind.toggle);
     });
