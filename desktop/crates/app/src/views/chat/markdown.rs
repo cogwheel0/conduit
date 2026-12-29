@@ -458,6 +458,7 @@ mod parser_tests {
             let shown = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
             assert!(shown.contains("tide"), "{start}");
             assert_eq!(shown.matches('>').count(), left, "{start}");
+            assert!(left > 0 || !shown.contains(['*', '<']), "{start}: {shown}");
             // Words are lost nowhere.
             let words = |text: &str| text.matches('a').count();
             assert_eq!(words(&shown), words(&text), "{start}");
