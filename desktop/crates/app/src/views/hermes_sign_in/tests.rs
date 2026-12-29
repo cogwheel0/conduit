@@ -44,3 +44,48 @@ fn only_a_way_that_works_from_here_is_offered() {
         assert_eq!(way(&admin), offered, "{mode} {kind} {headers}");
     }
 }
+
+/// A list that says the sign-in has ended has the connection and its status read
+/// again, once; Hermes out of reach, the connection alone.
+#[gpui_kit::test]
+fn settings_follow_an_ended_sign_in(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    let daemon = FakeDaemon::new();
+    let temp = crate::temp_dir_for_test();
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        let stores = Stores::for_test(daemon.rpc(), temp.path(), cx);
+        wire(&stores, cx);
+        stores
+    });
+    daemon
+        .on::<methods::HermesConnectionsList>(|_| Ok(json!({"enabled": true, "connections": []})));
+    daemon.on::<methods::HermesStatus>(|_| Ok(json!({"configured": true, "reachable": true})));
+    let read = || {
+        (
+            daemon.calls::<methods::HermesConnectionsList>().len(),
+            daemon.calls::<methods::HermesStatus>().len(),
+        )
+    };
+    stores.hermes_admin.update(cx, |a, cx| a.refresh_status(cx));
+    cx.run_until_parked();
+    assert_eq!(read(), (0, 1));
+    let ended = |cx: &mut gpui_kit::TestAppContext| {
+        stores.areas.update(cx, |a, cx| {
+            a.hermes_signed_out = true;
+            a.failed.insert(Area::Hermes);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    ended(cx);
+    assert_eq!(read(), (1, 2));
+    ended(cx);
+    assert_eq!(read(), (1, 2), "read again though nothing changed");
+
+    daemon.on::<methods::HermesStatus>(|_| Ok(json!({"configured": true, "reachable": false})));
+    stores.hermes_admin.update(cx, |a, cx| a.refresh_status(cx));
+    cx.run_until_parked();
+    assert_eq!(read(), (2, 3));
+}

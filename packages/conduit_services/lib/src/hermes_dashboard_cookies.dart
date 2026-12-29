@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_http_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesGateRefuses;
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
 import 'package:conduit_core/ports/cookie_jar_port.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -361,16 +363,22 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
         }
         rethrow;
       }
+      _refused.remove(_originKey(origin));
       return taken.any((cookie) => _isSessionCookie(cookie.name));
     });
   }
 
+  /// The dashboards, by origin key, whose own sign-in gate refused the session
+  /// held for them last.
+  final Set<String> _refused = {};
+
   /// Whether a dashboard session for [baseUrl]'s dashboard is held, in its
-  /// own jar.
+  /// own jar, and Hermes still takes it, as far as its last answer says.
   bool hasSession(String baseUrl) {
     final root = hermesDashboardRoot(baseUrl);
-    final jar = _jars[_originKey(root.toString())];
-    if (jar == null) return false;
+    final origin = _originKey(root.toString());
+    final jar = _jars[origin];
+    if (jar == null || _refused.contains(origin)) return false;
     final held = jar.identitiesFor(root.host);
     return jar.cookies.any(
       (cookie) =>
@@ -384,12 +392,17 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
     required Uri root,
     required Map<String, String> accessHeaders,
     HermesDashboardHttpClientFactory? httpClient,
-  }) => HermesDashboardHttpSession(
+  }) => _WatchedBridge(
+    HermesDashboardHttpSession(
+      root: root,
+      accessHeaders: accessHeaders,
+      jar: _jarFor(root.toString()),
+      beginExchange: () => _intake(root),
+      httpClient: httpClient,
+    ),
+    _refused,
     root: root,
-    accessHeaders: accessHeaders,
-    jar: _jarFor(root.toString()),
-    beginExchange: () => _intake(root),
-    httpClient: httpClient,
+    origin: _originKey(root.toString()),
   );
 
   /// Signs [root]'s dashboard session out on the server
@@ -570,4 +583,69 @@ HermesDashboardHttpClientFactory? hermesDashboardHttpClientFor(
   }
   if (!config.allowSelfSignedCertificates) return null;
   return () => hermesTlsHttpClient(config) ?? HttpClient();
+}
+
+/// Notes in [_refused] whether Hermes takes the session [_origin]'s requests
+/// carry.
+final class _WatchedBridge implements HermesDashboardBridge {
+  _WatchedBridge(
+    this._bridge,
+    this._refused, {
+    required Uri root,
+    required String origin,
+  }) : _origin = origin,
+       _guarded = [
+         for (final path in _guardedPaths) hermesDashboardUrl(root, path).path,
+       ];
+
+  /// What the app asks for often and Hermes answers only to somebody signed in.
+  /// Others say nothing of the session: some it answers to anybody, such as
+  /// `/api/status` (`hermes_cli/dashboard_auth/public_paths.py`).
+  static const _guardedPaths = [
+    '/api/auth/me',
+    '/api/auth/ws-ticket',
+    '/api/cron/jobs',
+    '/api/profiles',
+    '/api/sessions',
+  ];
+
+  final HermesDashboardBridge _bridge;
+  final Set<String> _refused;
+  final String _origin;
+  final List<String> _guarded;
+
+  bool _isGuarded(String path) => _guarded.any(
+    (guarded) => path == guarded || path.startsWith('$guarded/'),
+  );
+
+  @override
+  Future<({int status, String body})> request(
+    String method,
+    Uri url, {
+    String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
+  }) async {
+    final answer = await _bridge.request(
+      method,
+      url,
+      body: body,
+      urgent: urgent,
+      beforeSend: beforeSend,
+    );
+    if (answer.status == 401 && hermesGateRefuses(answer.body)) {
+      _refused.add(_origin);
+    } else if (answer.status >= 200 &&
+        answer.status < 300 &&
+        _isGuarded(url.path)) {
+      _refused.remove(_origin);
+    }
+    return answer;
+  }
+
+  @override
+  Future<void> reload() => _bridge.reload();
+
+  @override
+  Future<void> close() => _bridge.close();
 }
