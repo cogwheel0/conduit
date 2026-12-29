@@ -181,15 +181,21 @@ final class ProxySignInNeeded extends Notifier<String?> {
     });
     late final Future<_Answer> question;
     return question = _question = () async {
-      final answer = await _askWho(api).onError((_, _) {
-        // An answer that can't be read says nothing.
-        _seen = null;
-        return _Answer.none;
-      });
+      final answer = await _askWho(
+        api,
+      ).onError((_, _) => _Answer.unreadable);
       if (!identical(question, _question)) return _Answer.none;
       _question = null;
-      if (answer != _Answer.none && answer != _Answer.sentOn) {
-        state = answer == _Answer.proxy ? api.serverConfig.id : null;
+      final isNoSignIn =
+          answer == _Answer.noSignIn ||
+          answer == _Answer.sentOn &&
+              !serverConfigHasProxyCookie(api.serverConfig);
+      if (isNoSignIn) _isNoSignIn = true;
+      // What was seen was this question's own answer.
+      if (isNoSignIn || answer == _Answer.unreadable) _seen = null;
+      if (answer == _Answer.proxy) state = api.serverConfig.id;
+      if (answer == _Answer.server || answer == _Answer.sessionRefused) {
+        state = null;
       }
       _putQuestion(api).ignore();
       return answer;
@@ -201,18 +207,12 @@ final class ProxySignInNeeded extends Notifier<String?> {
       await api.getCurrentUser();
       return _Answer.server;
     } catch (error) {
-      final sentOn = failedForHttps(error);
-      if (sentOn || turnedAwayByProxy(error)) {
-        final renewable = serverConfigHasProxyCookie(api.serverConfig);
-        if (!sentOn && (renewable || sentToProxySignIn(error))) {
-          return _Answer.proxy;
-        }
-        if (!renewable) {
-          _isNoSignIn = true;
-          // That answer was this question's own.
-          _seen = null;
-        }
-        return sentOn ? _Answer.sentOn : _Answer.none;
+      if (failedForHttps(error)) return _Answer.sentOn;
+      if (turnedAwayByProxy(error)) {
+        return serverConfigHasProxyCookie(api.serverConfig) ||
+                sentToProxySignIn(error)
+            ? _Answer.proxy
+            : _Answer.noSignIn;
       }
       return error is DioException && isConfirmedAuthFailure(error)
           ? _Answer.sessionRefused
@@ -233,9 +233,15 @@ enum _Answer {
   /// A proxy in its place.
   proxy,
 
+  /// Somebody in its place, who leads to no proxy's sign-in.
+  noSignIn,
+
   /// Its http address, which leads to https at another port, where the question
   /// may not follow.
   sentOn,
+
+  /// Somebody whose answer can't be made sense of.
+  unreadable,
 
   /// Nobody whose answer tells: none came, or the server is in trouble.
   none,

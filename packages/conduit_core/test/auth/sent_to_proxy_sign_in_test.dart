@@ -50,6 +50,12 @@ void main() {
           true,
         ),
         (
+          'one with a capital, encoded twice',
+          302,
+          'https://idp.example/?rd=https%253A%252F%252F%2543hat.example',
+          true,
+        ),
+        (
           'one named in the path',
           302,
           'https://team.access.example/cdn-cgi/access/login/chat.example?meta=x',

@@ -72,6 +72,7 @@ void main() {
   Future<SignOutProcess> signedIn({
     ServerConfig first = account,
     bool both = false,
+    ServerConfig second = other,
     bool inPlace = true,
     String version = '0.14.1',
   }) async {
@@ -81,7 +82,7 @@ void main() {
     final process = await start(inPlace: inPlace);
     await signIn(process, 'a@example.test', 'inv-a');
     if (both) {
-      check(await process.auth.selectUnauthenticatedServerConfig(other))
+      check(await process.auth.selectUnauthenticatedServerConfig(second))
           .isTrue();
       await process.container.read(activeServerProvider.future);
       await signIn(process, 'b@example.test', 'inv-b');
@@ -199,6 +200,43 @@ void main() {
         await later();
         await ask(process);
         check(needed(process)).isNull();
+      });
+    });
+
+    test('is said for the next account, though an answer for the last one, '
+        'which led to no sign-in, comes after the change', () {
+      onFakeTime(() async {
+        final process = await signedIn(
+          first: account.copyWith(customHeaders: const {}),
+          both: true,
+          second: other.copyWith(customHeaders: const {}),
+        );
+        await later();
+        final hold = Completer<void>();
+        server
+          ..proxy = sentTo('https://moved.example/home')
+          ..openWebUiAndProxyRequests.clear()
+          ..proxied = (path) {
+            if (path == '/api/v1/auths/') server.held = hold;
+            return true;
+          };
+        await ask(process);
+        check(sessionChecks()).equals(1);
+
+        server
+          ..proxy = null
+          ..proxied = null
+          ..held = null;
+        check(await process.auth.switchToAccount('b')).isTrue();
+        await process.settled();
+        await later();
+        hold.complete();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        server.proxy = sentTo(
+          'https://idp.example/authorize?redirect_uri=https%3A%2F%2Fb.example%2F',
+        );
+        await ask(process);
+        check(needed(process)).equals('b');
       });
     });
 

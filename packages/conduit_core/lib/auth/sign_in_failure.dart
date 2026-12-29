@@ -439,9 +439,10 @@ bool sentToProxySignIn(Object error) {
 /// Whether [host] stands in [address] past its own host, however often it was
 /// encoded there.
 bool _namesInItsRest(Uri address, String host) {
-  var rest = '${address.path}?${address.query}'.toLowerCase();
+  var rest = '${address.path}?${address.query}';
   final named = RegExp(
-    '(?<![a-z0-9.-])${RegExp.escape(host.toLowerCase())}(?![a-z0-9.-])',
+    '(?<![a-z0-9.-])${RegExp.escape(host)}(?![a-z0-9.-])',
+    caseSensitive: false,
   );
   for (var i = 0; i < 3; i++) {
     if (named.hasMatch(rest)) return true;
