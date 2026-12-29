@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/services/hermes_room_projection.dar
     show formatHermesRoomElapsed;
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -26,6 +27,7 @@ const double _kMaxOutputHeightFraction = 0.4;
 Future<void> showHermesBackgroundWorkSheet(BuildContext context) =>
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       useSafeArea: true,
       constraints: BoxConstraints(
@@ -442,7 +444,10 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
     super.initState();
     _known = widget.listed;
     _steer.addListener(_changed);
+    NavigationService.unsavedHolders.add(_holdsText);
   }
+
+  bool _holdsText() => _steer.text.trim().isNotEmpty;
 
   @override
   void didUpdateWidget(_SubagentDetail old) {
@@ -452,6 +457,7 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
 
   @override
   void dispose() {
+    NavigationService.unsavedHolders.remove(_holdsText);
     _steer.dispose();
     super.dispose();
   }

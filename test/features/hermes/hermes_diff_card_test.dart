@@ -4,6 +4,7 @@ import 'package:conduit/features/chat/widgets/streaming_status_widget.dart';
 import 'package:conduit/features/hermes/widgets/hermes_diff_card.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
@@ -43,6 +44,7 @@ class _InactiveTts extends TextToSpeechController {
 }
 
 Widget _app(Widget child) => MaterialApp(
+  navigatorKey: NavigationService.navigatorKey,
   localizationsDelegates: conduitLocalizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
   theme: AppTheme.light(TweakcnThemes.t3Chat),
@@ -100,6 +102,11 @@ void main() {
     expect(find.text('docs/notes.md'), findsOneWidget);
     expect(find.text('Low tide at five.'), findsOneWidget);
     expect(find.text('    end = hours[-1]'), findsNothing);
+
+    // For a tapped notification.
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('docs/notes.md'), findsNothing);
   });
 
   testWidgets('sums up files past the first six', (tester) async {
