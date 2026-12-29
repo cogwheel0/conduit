@@ -178,6 +178,7 @@ import 'package:conduit_core/database/local_conversation_loader.dart';
 
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
+import 'package:conduit_core/sync/others_chats.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/pull_sync.dart';

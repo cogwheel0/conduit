@@ -899,6 +899,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ))
           .go();
 
+  /// Drops whatever waits to be sent for chat [chatId].
+  Future<int> purgeChat(String chatId) =>
+      (delete(outboxOps)..where((t) => t.chatId.equals(chatId))).go();
+
   /// All pending ops for [chatId] (seq ASC) — coalescing + tests (A2).
   Future<List<OutboxOp>> pendingForChat(
     String chatId, {

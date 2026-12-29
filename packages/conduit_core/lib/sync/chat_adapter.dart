@@ -87,7 +87,8 @@ class ChatAdapter
   /// already with the server is only settled here.
   @override
   Future<bool> readBeforePush(OutboxOp op) async =>
-      switch ((OutboxKind.fromName(op.kind), op.chatId)) {
+      op.chatId != null && await _pull.dropIfOthers(op.chatId!) ||
+      await switch ((OutboxKind.fromName(op.kind), op.chatId)) {
         (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
         (OutboxKind.updateChat, final id?) => _readBeforeUpdate(op, id),
         (OutboxKind.requestCompletion, final id?) => _refusedIfGone(
