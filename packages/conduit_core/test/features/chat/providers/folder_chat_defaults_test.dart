@@ -9,9 +9,12 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/draft_model.dart';
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -33,178 +36,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
-const _previous = Model(id: 'previous', name: 'Previous chat model');
-const _fallback = Model(id: 'fallback', name: 'User default');
-const _modelA = Model(id: 'm-a', name: 'Model A');
-const _modelB = Model(id: 'm-b', name: 'Model B');
-
-const _offered = [_modelA, _modelB, _fallback];
-
-enum _Wait {
-  savedPick('a saved model is about to be picked', ['m-b']),
-  retiredSaved('the user default replaces retired saved models', ['retired']),
-  serverDefault('the server default is being resolved', null),
-  defaultResolution('the user default is being resolved', null),
-  // The cache says Model A; the held answer, Model B.
-  folderDetail("the folder's own defaults are being read", ['m-a']);
-
-  const _Wait(this.label, this.saved);
-
-  final String label;
-  final List<Object?>? saved;
-}
-
-class _GatedModels extends Models {
-  _GatedModels(this.gate);
-
-  final Completer<List<Model>> gate;
-
-  @override
-  Future<List<Model>> build() => gate.future;
-}
-
-class _Selected extends SelectedModel {
-  @override
-  Model? build() => _previous;
-}
-
-class _Active extends ActiveConversationNotifier {
-  _Active(this.initial);
-
-  final Conversation? initial;
-
-  @override
-  Conversation? build() => initial;
-}
-
-class _Epoch extends Notifier<Object> {
-  @override
-  Object build() => Object();
-
-  void rotate() => state = Object();
-}
-
-class _Account extends SettledActiveAccountId {
-  @override
-  String? build() => null;
-
-  void use(String id) => state = id;
-}
-
-final _epochProvider = NotifierProvider<_Epoch, Object>(_Epoch.new);
-
-class _Storage extends Fake implements OptimizedStorageService {
-  @override
-  Future<Model?> getLocalDefaultModel() async => null;
-
-  @override
-  Future<void> saveLocalDefaultModel(Model? model) async {}
-}
-
-/// No request of a test leaves the machine: one the fake does not answer fails.
-class _NoNetwork implements HttpClientAdapter {
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) => throw StateError('not answered here: ${options.path}');
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// The server's folder-by-id answers. A folder it has no answer for is a
-/// failed request (offline), and [hold] keeps every answer back until
-/// [release].
-class _ServerApi extends ApiService {
-  _ServerApi()
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'server-a',
-          name: 'Server A',
-          url: 'https://server-a.example.test',
-        ),
-        workerManager: WorkerManager(),
-      ) {
-    dio.httpClientAdapter = _NoNetwork();
-  }
-
-  @override
-  Future<List<Model>> getModels({
-    bool includeHidden = false,
-    ApiAuthSnapshot? authSnapshot,
-  }) async => _offered;
-
-  final defaultAsked = Completer<void>();
-  final defaultAnswer = Completer<String?>();
-  int defaultAsks = 0;
-
-  /// Whether only the first question is ever answered.
-  bool answersOnce = false;
-
-  @override
-  Future<String?> getDefaultModel({List<Model>? listed}) {
-    if (!defaultAsked.isCompleted) defaultAsked.complete();
-    return ++defaultAsks > 1 && answersOnce
-        ? Completer<String?>().future
-        : defaultAnswer.future;
-  }
-
-  final answers = <String, Map<String, dynamic>>{};
-  Completer<void>? _gate;
-
-  void hold() => _gate = Completer<void>();
-
-  void release() => _gate!.complete();
-
-  @override
-  Future<Map<String, dynamic>?> getFolderById(
-    String id, {
-    ApiAuthSnapshot? authSnapshot,
-  }) async {
-    await _gate?.future;
-    final answer = answers[id];
-    if (answer != null) return answer;
-    throw DioException(
-      requestOptions: RequestOptions(path: '/api/v1/folders/$id'),
-      type: DioExceptionType.connectionError,
-    );
-  }
-}
-
-/// The project data the server holds for [id], as `GET /folders/{id}` answers.
-Map<String, dynamic> _detail(String id, {Object? modelIds}) => {
-  'id': id,
-  'name': id,
-  'created_at': 1,
-  'updated_at': 3,
-  'data': {'system_prompt': 'Folder prompt', 'model_ids': modelIds},
-};
-
-/// A listed folder. The server's real list is [lean] and has no `data` at all.
-Map<String, dynamic> _folder(
-  String id, {
-  List<Object?>? modelIds,
-  bool lean = false,
-}) => {
-  'id': id,
-  'name': id,
-  'created_at': 1,
-  'updated_at': 2,
-  if (lean) ...{
-    'meta': null,
-    'is_expanded': false,
-    'unread_count': 0,
-  } else
-    'data': {
-      'system_prompt': 'Folder prompt',
-      'files': [
-        {'type': 'collection', 'id': 'kb-1', 'name': 'Docs'},
-      ],
-      'model_ids': ?modelIds,
-    },
-};
+part 'folder_chat_defaults_fakes.dart';
 
 void main() {
   late AppDatabase db;
@@ -248,7 +80,7 @@ void main() {
         appDatabaseProvider.overrideWith((ref) => db),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
-        authTokenProvider3.overrideWithValue('token'),
+        authTokenProvider3.overrideWith((ref) => ref.watch(_tokenProvider)),
         currentUserProvider2.overrideWithValue(
           const User(
             id: 'me',
@@ -628,7 +460,7 @@ void main() {
 
     for (final (name, meanwhile) in <(String, void Function(ProviderContainer))>[
       ('a model the person picked', (c) {
-        c.read(selectedModelProvider.notifier).set(_fallback);
+        chooseModelByHand(c, _fallback);
       }),
       ('a different account signing in', (c) {
         c.read(_epochProvider.notifier).rotate();
@@ -950,6 +782,20 @@ void main() {
       return c;
     }
 
+    /// New Chat, on the usual model that it picks itself.
+    void startUsual(ProviderContainer c) => startNewChat(
+      c,
+      modelForNewConversation: _fallback,
+      pickedFor: PickedFor.usual,
+    );
+
+    /// One started for a call, on the call's model.
+    void startCall(ProviderContainer c) => startNewChat(
+      c,
+      modelForNewConversation: _fallback,
+      pickedFor: PickedFor.chatAlone,
+    );
+
     test('takes New Chat, on the first model the folder saved', () async {
       final c = await newChat(saved: ['m-b', 'm-a']);
       modelsGate.complete(_offered);
@@ -966,39 +812,366 @@ void main() {
     });
 
     test('gives a New Chat that picked its model the folder\'s, unless '
-        'another was picked since or the folder has none', () async {
-      for (final (saved, picked, takes) in [
+        'another was picked since, a call began, or the folder has none', () async {
+      for (final (saved, since, takes) in <(List<Object?>?, _Since?, Model)>[
         (['retired', 'm-b'], null, _modelB),
-        (['m-b'], _modelA, _modelA),
+        (['m-b'], (c) => chooseModelByHand(c, _modelA), _modelA),
+        (['m-b'], startCall, _fallback),
         (null, null, _fallback),
       ]) {
         modelsGate = Completer()..complete(_offered);
         final c = await newChat(saved: saved);
-        startNewChat(c, modelForNewConversation: _fallback);
+        startUsual(c);
         check(c.read(pendingFolderIdProvider)).equals('f-1');
-        final taking = takeNewChatFolderModel(c, over: _fallback);
-        if (picked != null) chooseModelByHand(c, picked);
+        final taking = takeNewChatFolderModel(c);
+        since?.call(c);
         await taking;
-        check(because: '$saved, $picked', c.read(selectedModelProvider))
+        check(because: '$saved, $since', c.read(selectedModelProvider))
             .identicalTo(takes);
       }
     });
 
-    test('changes under a New Chat that picked its model, which then takes the '
-        "model of the folder it goes in now, unless it was the user's pick",
-        () async {
-      for (final (picked, takes) in [(null, _modelA), (_modelB, _modelB)]) {
-        modelsGate = Completer()..complete(_offered);
+    /// Starts New Chat in [c], whose folder is then asked for its model: one that
+    /// picked its own first if it [picks], or any other.
+    void start(ProviderContainer c, {required bool picks}) {
+      if (picks) {
+        startUsual(c);
+        unawaited(takeNewChatFolderModel(c));
+      } else {
+        startNewChat(c);
+      }
+    }
+
+    /// [newChat], whose folder names `m-b`, started like that.
+    Future<ProviderContainer> asking({bool picks = false}) async {
+      modelsGate = Completer();
+      final c = await newChat(saved: ['m-b']);
+      start(c, picks: picks);
+      return c;
+    }
+
+    for (final picks in [true, false]) {
+      final how = picks ? 'New Chat picked a model' : 'New Chat picked none';
+
+      test('is waited for by a message and by a call, where $how', () async {
+        final c = await asking(picks: picks);
+        final shown = c.read(selectedModelProvider);
+        final asked = TurnModel.chosenNow(c, null);
+        check(asked.now(c)).identicalTo(shown);
+        final turn = Future.value(
+          asked.find(c, askedAs: captureChatMutationOwner(c, null)),
+        );
+        final call = c.read(_callProvider.future);
+        await settle();
+        modelsGate.complete(_offered);
+        check(await turn).identicalTo(_modelB);
+        check(asked.now(c)).identicalTo(_modelB);
+        check((await call).model).identicalTo(_modelB);
+      });
+
+      test('gives way to the model shown after a while, to all that wait by '
+          'then, where $how', () async {
+        modelsGate = Completer();
         final c = await newChat(saved: ['m-b']);
+        // Its one clock, which begins as the folder is asked.
+        final clocks = <void Function()>[];
+        runZoned(
+          () => start(c, picks: picks),
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, ring) {
+              if (duration == kFolderModelWait) clocks.add(ring);
+              return parent.createTimer(zone, duration, ring);
+            },
+          ),
+        );
+        final went = <Model?>[];
+        final sends = [
+          for (var i = 0; i < 2; i++)
+            Future.value(chatTurnModel(c, null)).then(went.add),
+        ];
+        await settle();
+        check(went).isEmpty();
+        clocks.single();
+        await Future.wait(sends);
+        final shown = c.read(selectedModelProvider);
+        check(went).deepEquals([shown, shown]);
+      });
+
+      test('lets a message go at once as a model is picked, where $how', () async {
+        final c = await asking(picks: picks);
+        final turn = Future.value(chatTurnModel(c, null));
+        await settle();
+        chooseModelByHand(c, _modelA);
+        check(await turn).identicalTo(_modelA);
+      });
+
+      test('holds up nothing once a model is picked, where $how', () async {
+        final c = await asking(picks: picks);
+        chooseModelByHand(c, _modelA);
+        check(chatTurnModel(c, null)).identicalTo(_modelA);
+        modelsGate.complete(_offered);
+        await settle();
+        check(chatTurnModel(c, null)).identicalTo(_modelA);
+      });
+    }
+
+    // The app sets its default by itself: that is nobody's pick.
+    for (final defaultFirst in [true, false]) {
+      test('is the new chat\'s at the start of the app, with the default there '
+          '${defaultFirst ? 'before' : 'after'} the folder\'s answer', () async {
+        await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+        modelsGate = Completer()..complete(_offered);
+        final c = await draftIn(lean: true);
+        api.answers['f-1'] = _detail('f-1', modelIds: ['m-b']);
+        api.hold();
+        c.read(pendingFolderIdProvider.notifier).clear();
+        c.read(selectedModelProvider.notifier).clear();
         c.listen(chatMessagesProvider, (_, _) {});
-        startNewChat(c, modelForNewConversation: _fallback);
-        await takeNewChatFolderModel(c, over: _fallback);
+        await c.read(foldersProvider.future);
+        await settle();
+        Future<void> byDefault() async {
+          await c.read(defaultModelProvider.future);
+          await settle();
+        }
+
+        if (defaultFirst) {
+          await byDefault();
+          check(c.read(selectedModelProvider)).identicalTo(_fallback);
+        }
+        final turn = Future.value(chatTurnModel(c, null));
+        await settle();
+        api.release();
+        check(await turn).identicalTo(_modelB);
+        await settle();
+        if (!defaultFirst) await byDefault();
         check(c.read(selectedModelProvider)).identicalTo(_modelB);
-        if (picked != null) chooseModelByHand(c, picked);
+      });
+    }
+
+    // Each comes in its own time.
+    for (final (order, start) in <(String, _Start)>[
+      (
+        'the folder and the default are there before the chat is on show',
+        (c, showChat) async {
+          await c.read(foldersProvider.future);
+          await c.read(defaultModelProvider.future);
+          await settle();
+          showChat();
+        },
+      ),
+      (
+        'the folder is there before the sign-in',
+        (c, showChat) async {
+          c.read(_tokenProvider.notifier).settle(null);
+          showChat();
+          await c.read(foldersProvider.future);
+          await settle();
+          c.read(_tokenProvider.notifier).settle('token');
+          await c.read(defaultModelProvider.future);
+        },
+      ),
+      (
+        'the session is another one while the folder is asked',
+        (c, showChat) async {
+          showChat();
+          await c.read(foldersProvider.future);
+          api.hold();
+          await settle();
+          c.read(_epochProvider.notifier).rotate();
+          await settle();
+          api.release();
+          await c.read(defaultModelProvider.future);
+        },
+      ),
+    ]) {
+      test('is the new chat\'s at the start of the app where $order', () async {
+        await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+        modelsGate = Completer()..complete(_offered);
+        final c = await draftIn(lean: true);
+        api.answers['f-1'] = _detail('f-1', modelIds: ['m-b']);
+        c.read(pendingFolderIdProvider.notifier).clear();
+        c.read(selectedModelProvider.notifier).clear();
+        await start(c, () => c.listen(chatMessagesProvider, (_, _) {}));
+        await settle();
+        check(c.read(pendingFolderIdProvider)).equals('f-1');
+        check(c.read(selectedModelProvider)).identicalTo(_modelB);
+        check((await Future.value(chatTurnModel(c, null)))?.id)
+            .equals(_modelB.id);
+      });
+    }
+
+    test('is waited for at the start of the app by a message sent before the '
+        'sign-in has said who it is', () async {
+      await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+      modelsGate = Completer()..complete(_offered);
+      final c = await draftIn(lean: true);
+      api
+        ..answers['f-1'] = _detail('f-1', modelIds: ['m-b'])
+        ..hold();
+      c.read(pendingFolderIdProvider.notifier).clear();
+      c.read(selectedModelProvider.notifier).clear();
+      c.listen(chatMessagesProvider, (_, _) {});
+      await c.read(foldersProvider.future);
+      await c.read(defaultModelProvider.future);
+      await settle();
+      final turn = captureChatSendOwner(c).model;
+      final found = <String?>[];
+      unawaited(() async {
+        for (
+          var coming = folderModelToCome(c.read);
+          coming != null;
+          coming = folderModelToCome(c.read)
+        ) {
+          await coming();
+          found.add(turn.now(c)?.id);
+        }
+      }());
+      c.read(_epochProvider.notifier).rotate();
+      await settle();
+      check(chatModelNow(c.read, null)).isA<FindingModel>();
+      api.release();
+      await settle();
+      // It goes on waiting for the answer that the session it is now gets.
+      check(found).deepEquals([_fallback.id, _modelB.id]);
+      check(turn.now(c)?.id).equals(_modelB.id);
+    });
+
+    test('is found for the new chat though the page that asked is gone',
+        () async {
+      modelsGate = Completer();
+      final c = await newChat(saved: ['m-b']);
+      final page = Provider.autoDispose<void>(
+        (ref) => unawaited(
+          Future(() => restoreFolderDraftModel(ref, 'f-1')),
+        ),
+      );
+      final shown = c.listen(page, (_, _) {});
+      await settle();
+      shown.close();
+      await settle();
+      final turn = Future.value(chatTurnModel(c, null));
+      await settle();
+      modelsGate.complete(_offered);
+      check(await turn).identicalTo(_modelB);
+    });
+
+    test('holds up no other chat session', () async {
+      final c = await asking();
+      check(folderModelToCome(c.read)).isNotNull();
+      final scope = ChatSessionScope.open(c);
+      addTearDown(scope.dispose);
+      check(folderModelToCome(scope.container.read)).isNull();
+      check(folderModelToCome(c.read)).isNotNull();
+    });
+
+    test('gives way to the model that the words there are for', () async {
+      final c = await asking();
+      final turn = Future.value(chatTurnModel(c, null));
+      final call = c.read(_callProvider.future);
+      await settle();
+      c
+          .read(waitingModelProvider.notifier)
+          .wait(storedModel(c.read, _modelA));
+      check(folderModelToCome(c.read)).isNull();
+      modelsGate.complete(_offered);
+      await turn;
+      await call;
+      await settle();
+      check(c.read(selectedModelProvider)).not((it) => it.identicalTo(_modelB));
+      check(await Future.value(chatTurnModel(c, null)))
+          .isNotNull()
+          .has((model) => model.id, 'id')
+          .equals(_modelA.id);
+    });
+
+    for (final own in [true, false]) {
+      test('is ${own ? 'not ' : ''}taken where the draft there, still being read, '
+          'then says ${own ? 'a model of its own' : 'none'}', () async {
+        modelsGate.complete(_offered);
+        final c = await newChat(saved: ['m-b']);
+        await c.read(modelsProvider.future);
+        final place = c.read(composerDraftContextProvider);
+        final store = place.store!;
+        await store.save(place.scope, place.chatId, 'High tide at noon');
+        if (own) {
+          await store.saveModel(
+            place.scope,
+            place.chatId,
+            storedModel(c.read, _modelA),
+          );
+        }
+        final held = Completer<void>();
+        final hold = db.transaction(() => held.future);
+        c.listen(newChatModelProvider, (_, _) {});
+        c.listen(chatMessagesProvider, (_, _) {});
+        start(c, picks: true);
+        await pumpEventQueue();
+        check(draftsModel(c.read).isAsked).isTrue();
+        check(folderModelToCome(c.read)).isNotNull();
+        final owner = captureChatSendOwner(c);
+        final turn = Future.value(chatTurnModel(c, null));
+        final call = c.read(_callProvider.future);
+        await settle();
+
+        held.complete();
+        await hold;
+        await settle();
+        final takes = own ? _modelA : _modelB;
+        check((await turn)?.id).equals(takes.id);
+        check((await call).model?.id).equals(takes.id);
+        await prepareChatTurnBackend(c, model: owner.model);
+        check(owner.model.now(c)?.id).equals(takes.id);
+      });
+    }
+
+    test('waits for no list that is just read again', () async {
+      modelsGate = Completer()..complete(_offered);
+      final c = await newChat(saved: ['m-b']);
+      await c.read(modelsProvider.future);
+      (c.read(modelsProvider.notifier) as _GatedModels).gate = Completer();
+      c.invalidate(modelsProvider);
+      check(c.read(modelsProvider).isLoading).isTrue();
+      startNewChat(c);
+      check(await Future.value(chatTurnModel(c, null))).identicalTo(_modelB);
+    });
+
+    for (final shown in [true, false]) {
+      test('is taken by a message sent while ${shown ? 'another' : 'no'} model '
+          'is shown', () async {
+        final c = await newChat(saved: ['m-b']);
+        startNewChat(c);
+        if (!shown) c.read(selectedModelProvider.notifier).clear();
+        final owner = captureChatSendOwner(c);
+        final taking = takeModelForSend(c, owner, stillSends: () => true);
+        await settle();
+        modelsGate.complete(_offered);
+        check(await taking).equals(ModelForSend.taken);
+        check(owner.model.now(c)).identicalTo(_modelB);
+      });
+    }
+
+    test('changes under a New Chat that picked its model, which then takes the '
+        "model of the folder it goes in now, unless it was the user's pick or a "
+        "call's", () async {
+      for (final (saved, picked, takes) in [
+        (['m-b'], null, _modelA),
+        (['m-b'], _modelB, _modelB),
+        (null, null, _modelA),
+        (null, _fallback, _fallback),
+      ]) {
+        modelsGate = Completer()..complete(_offered);
+        final c = await newChat(saved: saved);
+        c.listen(chatMessagesProvider, (_, _) {});
+        startUsual(c);
+        await takeNewChatFolderModel(c);
+        check(c.read(selectedModelProvider))
+            .identicalTo(saved == null ? _fallback : _modelB);
+        if (identical(picked, _fallback)) startCall(c);
+        if (identical(picked, _modelB)) chooseModelByHand(c, _modelB);
 
         await c.read(newChatFolderChoiceProvider.notifier).choose('f-2');
         await settle();
-        check(because: 'picked: $picked', c.read(selectedModelProvider))
+        check(because: '$saved, $picked', c.read(selectedModelProvider))
             .identicalTo(takes);
       }
     });
