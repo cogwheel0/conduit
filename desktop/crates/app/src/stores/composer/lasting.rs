@@ -500,12 +500,13 @@ impl ComposerStore {
             return;
         };
         self.lasting.saving = true;
+        let model = self.draft_model(&key, !items.is_empty());
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
             text: None,
             items: Some(items.clone()),
-            model: None,
+            model,
             account: self.accounts.in_charge.clone(),
         });
         let scope = self.scope;

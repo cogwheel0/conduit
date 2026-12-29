@@ -913,3 +913,20 @@ fn an_uploaded_picture_is_not_sent_again_for_its_copy(cx: &mut TestAppContext) {
         assert_eq!(ids(&disk.items("a")), ids(&stored));
     }
 }
+
+/// Files alone take the new chat's model along, too, and that nobody chose one: what
+/// was picked over an empty box before is not theirs.
+#[gpui_kit::test]
+fn files_alone_are_for_the_model_shown(cx: &mut TestAppContext) {
+    for picked in ["", "kestrel"] {
+        let (daemon, store, _tx) = Disk::default().run(new_chat(), cx);
+        if !picked.is_empty() {
+            store.update(cx, |s, cx| s.suggest_model(picked, cx));
+            cx.run_until_parked();
+        }
+        add(&store, "Tide.txt", cx);
+        let saves = daemon.calls::<methods::DraftsSave>();
+        let of_files = saves.iter().rfind(|save| !save["items"].is_null()).unwrap();
+        assert_eq!(of_files["model"], picked);
+    }
+}

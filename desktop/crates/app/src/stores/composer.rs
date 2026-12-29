@@ -1716,6 +1716,7 @@ impl ComposerStore {
         self.refresh_models(cx);
         self.refresh_model_options(cx);
         self.refresh_model_controls(cx);
+        self.ask_kept_model(cx);
     }
 
     /// The open chat (None for a new chat): a reasoning pick
@@ -8425,6 +8426,7 @@ mod tests {
             s.new_chat_model.own = Some(new_chat_model::OwnModel {
                 id: "gone".into(),
                 from: new_chat_model::ModelFrom::Handoff,
+                offered: true,
             })
         });
         store.read_with(cx, |s, _| {

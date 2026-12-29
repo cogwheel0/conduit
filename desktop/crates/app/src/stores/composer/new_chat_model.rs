@@ -22,12 +22,14 @@ pub(super) enum ModelFrom {
     Folder,
     /// A handoff, or a link, asked for it.
     Handoff,
+    /// The new chat's stored words are for it, whoever chose it.
+    Kept,
 }
 
 impl ModelFrom {
     /// Whether the account never chose it: it is not stored as its choice.
     pub(super) fn is_lent(self) -> bool {
-        matches!(self, Self::Folder | Self::Handoff)
+        matches!(self, Self::Folder | Self::Handoff | Self::Kept)
     }
 }
 
@@ -36,6 +38,16 @@ impl ModelFrom {
 pub(super) struct OwnModel {
     pub(super) id: String,
     pub(super) from: ModelFrom,
+    /// The daemon doesn't say that the one listed under this id is another's.
+    pub(super) offered: bool,
+}
+
+impl OwnModel {
+    /// It, as `list` has it. Only that knows the coding agents.
+    fn listed<'a>(&self, list: &'a ModelList) -> Option<&'a ModelSummary> {
+        find_model(list, &self.id)
+            .filter(|_| self.offered || list.agents.iter().any(|agent| agent.id == self.id))
+    }
 }
 
 /// The default model of the folder that says the new chat's.
@@ -79,7 +91,7 @@ impl ComposerStore {
         let chat = &self.new_chat_model;
         let offered = |id: &str, from| Some((find_model(list, id)?, from));
         if let Some(own) = &chat.own {
-            return offered(&own.id, own.from);
+            return Some((own.listed(list)?, own.from));
         }
         let folders = match &chat.folder {
             FolderModel::Is(id) => offered(id, ModelFrom::Folder),
@@ -92,7 +104,7 @@ impl ComposerStore {
     /// or not yet. Unlike a folder's, no other takes its place.
     pub(super) fn missing_model(&self) -> Option<&str> {
         let (list, own) = (self.models.as_ref()?, self.new_chat_model.own.as_ref()?);
-        find_model(list, &own.id).is_none().then_some(&own.id)
+        own.listed(list).is_none().then_some(&own.id)
     }
 
     /// Where the model shown comes from.
@@ -140,9 +152,11 @@ impl ComposerStore {
     /// `model` was picked by hand. The own model before is back when the daemon
     /// refuses it ([`Self::pick_refused`]).
     pub(super) fn picked_by_hand(&mut self, model: &str) -> Option<OwnModel> {
+        self.picked_over_own();
         self.new_chat_model.own.replace(OwnModel {
             id: model.to_string(),
             from: ModelFrom::Hand,
+            offered: true,
         })
     }
 

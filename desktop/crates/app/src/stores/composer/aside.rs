@@ -254,11 +254,13 @@ impl ComposerStore {
             (true, true) => text.to_string(),
             (true, false) => format!("{text}\n\n{draft}"),
         };
-        if row != aside.saved {
+        let changed = row != aside.saved;
+        // First: whose model goes along with the words depends on it.
+        let aside = self.aside.as_mut().expect("just read");
+        (aside.saved, aside.in_front) = (row.clone(), in_front);
+        if changed {
             self.save_now(&key, &row, cx);
         }
-        let aside = self.aside.as_mut().expect("just read");
-        (aside.saved, aside.in_front) = (row, in_front);
         // What is beside the words is stored with them, or no more.
         cx.notify();
     }
@@ -359,6 +361,7 @@ impl ComposerStore {
         self.new_chat_model.own = Some(OwnModel {
             id: id.to_string(),
             from: ModelFrom::Handoff,
+            offered: true,
         });
         self.refresh_options(cx);
         self.follow_model_options(cx);
@@ -494,6 +497,7 @@ impl ComposerStore {
     /// What the model offers what is back. Its effort can have been answered
     /// while it waited, and a read for what was shown can still be on its way.
     fn ask_what_is_back(&mut self, cx: &mut Context<Self>) {
+        self.ask_kept_model(cx);
         self.refresh_model_options(cx);
         self.follow_model_options(cx);
     }

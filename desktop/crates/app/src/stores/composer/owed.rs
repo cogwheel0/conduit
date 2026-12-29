@@ -197,12 +197,13 @@ impl ComposerStore {
         self.owed
             .drafts
             .insert(key.clone(), (save, text.to_string()));
+        let model = self.draft_model(key, !text.is_empty());
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
             text: Some(text.to_string()),
             items: None,
-            model: None,
+            model,
             account: self.accounts.in_charge.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -280,22 +281,30 @@ impl ComposerStore {
     ) -> Vec<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
         use futures::FutureExt as _;
         self.save_typed(text, cx);
+        self.keep_new_chats_model(cx);
+        let models = self.save_models_on_quit();
         let sending = &self.owed.sending;
-        let owed = (self.owed.drafts.iter()).filter(|(key, _)| !sending.contains_key(key));
-        owed.map(|(key, (_, text))| {
+        let owed: Vec<_> = (self.owed.drafts.iter())
+            .filter(|(key, _)| !sending.contains_key(key))
+            .map(|(key, (_, text))| (key.clone(), text.clone()))
+            .collect();
+        let words = owed.into_iter().map(|(key, text)| {
+            let model = self.draft_model(&key, !text.is_empty());
             let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
                 chat_id: key.chat_id.clone(),
                 folder_id: key.folder_id.clone(),
-                text: Some(text.clone()),
+                text: Some(text),
                 items: None,
-                model: None,
+                model,
                 account: self.accounts.in_charge.clone(),
             });
             async move { call.await.map(|_| ()) }.boxed()
-        })
-        .chain(self.store_items_on_quit())
-        .chain(self.keep_model_on_quit())
-        .collect()
+        });
+        // The models first: whatever is saved after that is for them.
+        let mut saves = models;
+        saves.extend(words);
+        saves.extend(self.store_items_on_quit());
+        saves
     }
 
     /// The message `used` went with was not sent: the stored draft it took is
@@ -324,6 +333,7 @@ impl ComposerStore {
     /// Asks once more for what `key`'s draft is to hold, but for one whose message
     /// is being sent: that is stored as it settles.
     fn save_again(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+        self.save_model_again(key, cx);
         if self.owed.sending.contains_key(key) {
             return;
         }
@@ -333,6 +343,7 @@ impl ComposerStore {
     }
 
     pub(crate) fn save_owed(&mut self, cx: &mut Context<Self>) {
+        self.save_owed_models(cx);
         let keys: Vec<DraftKey> = self.owed.drafts.keys().cloned().collect();
         for key in keys {
             self.save_again(&key, cx);

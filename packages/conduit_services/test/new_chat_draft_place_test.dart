@@ -752,12 +752,22 @@ void main() {
       check((await model(next))?.id).equals(agent.id);
       await next.save(const DraftSave(text: ''));
       check(await model(next)).isNull();
-      // Read as it is empty, it is forgotten: the next words are not for it.
+      // Emptied, it is forgotten: the next words are not for it.
       await next.save(const DraftSave(text: 'And terns?'));
       check(await model(next)).isNull();
       await next.save(DraftSave(model: agent.id));
       check((await model(next))?.id).equals(agent.id);
       await next.save(const DraftSave(model: ''));
+      check(await model(next)).isNull();
+      // Picked before the first word, it is there whoever reads the draft; and
+      // with the words it goes.
+      await next.save(const DraftSave(text: ''));
+      await next.save(DraftSave(model: agent.id));
+      check(await model(next)).isNull();
+      await next.save(const DraftSave(text: 'Any egrets?'));
+      check((await model(next))?.id).equals(agent.id);
+      await next.save(const DraftSave(text: ''));
+      await next.save(const DraftSave(text: 'Or storks?'));
       check(await model(next)).isNull();
     });
 
