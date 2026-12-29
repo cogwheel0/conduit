@@ -16,26 +16,38 @@ import 'package:test/test.dart';
 const _mine = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 const _shared = '7d0c6c1a-20f4-4d0b-9a52-0c1b7f0f6a11';
 
+typedef _Who = ({User? user, bool allowed});
+
+final _who = NotifierProvider<_WhoNow, _Who>(_WhoNow.new);
+
+final class _WhoNow extends Notifier<_Who> {
+  @override
+  _Who build() => (user: _user('wren'), allowed: true);
+
+  set now(_Who who) => state = who;
+}
+
+User _user(String name) => User(
+  id: 'user-$name',
+  username: name,
+  email: '$name@example.test',
+  role: 'user',
+);
+
 /// `artifacts.*`, over the core's list.
 void main() {
   late _Api api;
+  late ProviderContainer container;
   late SavedArtifactsService service;
 
   setUp(() {
     api = _Api();
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
-        artifactsAccessProvider.overrideWithValue(true),
+        artifactsAccessProvider.overrideWith((ref) => ref.watch(_who).allowed),
         authTokenProvider3.overrideWithValue('session'),
-        currentUserProvider2.overrideWithValue(
-          const User(
-            id: 'user-wren',
-            username: 'wren',
-            email: 'wren@example.test',
-            role: 'user',
-          ),
-        ),
+        currentUserProvider2.overrideWith((ref) => ref.watch(_who).user),
       ],
     );
     addTearDown(container.dispose);
@@ -92,6 +104,40 @@ void main() {
     check((await service.list(const ArtifactListQuery(refresh: true))))
       ..has((it) => it.failure, 'failure').isNull()
       ..has((it) => it.items.length, 'items').equals(2);
+  });
+
+  test('the next account gets nothing of the last one\'s: offline, signed out '
+      'or not allowed, it is only told why', () async {
+    await service.list(const ArtifactListQuery());
+    final who = container.read(_who.notifier);
+    final robin = _user('robin');
+    for (final (now, refusal, why) in [
+      ((user: robin, allowed: true), ArtifactRefusal.offline, 'offline'),
+      ((user: null, allowed: true), null, 'signedOut'),
+      ((user: robin, allowed: false), null, 'notAllowed'),
+    ]) {
+      who.now = (user: _user('wren'), allowed: true);
+      api.refusal = null;
+      final before = await service.list(const ArtifactListQuery());
+      check(because: why, before.items).length.equals(2);
+      api.refusal = refusal;
+      who.now = now;
+      for (final query in const [
+        ArtifactListQuery(),
+        ArtifactListQuery(refresh: true),
+        ArtifactListQuery(more: true),
+      ]) {
+        check(
+          because: why,
+          await service.list(query),
+        ).equals(ArtifactList(failure: why));
+      }
+    }
+    api.refusal = null;
+    who.now = (user: robin, allowed: true);
+    final own = await service.list(const ArtifactListQuery(refresh: true));
+    check(own.failure).isNull();
+    check([for (final item in own.items) item.mine]).deepEquals([false, true]);
   });
 
   test("deleting answers with the list after it; somebody else's and one the "

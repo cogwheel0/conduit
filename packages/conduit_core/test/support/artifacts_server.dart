@@ -20,6 +20,9 @@ final class ArtifactsServer {
   /// Artifacts are switched off, or the account has no right to them.
   bool refuses = false;
 
+  /// No answer gets through: the connection is cut.
+  bool offline = false;
+
   /// Before 0.14.1: it has no such routes, and answers its web page.
   bool older = false;
 
@@ -77,7 +80,11 @@ final class ArtifactsServer {
     final uri = request.uri;
     asked.add('${request.method} $uri');
     final response = request.response;
-    Future<void> json(int status, Object? body) {
+    Future<void> json(int status, Object? body) async {
+      if (offline) {
+        (await response.detachSocket(writeHeaders: false)).destroy();
+        return;
+      }
       response
         ..statusCode = status
         ..headers.contentType = ContentType.json

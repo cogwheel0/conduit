@@ -56,19 +56,20 @@ final _accountProvider =
 /// The account's list of artifacts, as its server has it. Nothing of it is
 /// kept on the device, nor for the next account. It fails with an
 /// [ArtifactRefusedException].
+///
+/// Not an [AsyncNotifier]: one that is built again keeps its last value while
+/// it loads and when it fails, which would be the last account's list.
 final savedArtifactsProvider =
-    AsyncNotifierProvider<SavedArtifacts, SavedArtifactsData>(
+    NotifierProvider<SavedArtifacts, AsyncValue<SavedArtifactsData>>(
       SavedArtifacts.new,
-      // Asked again when the user asks.
-      retry: (_, _) => null,
     );
 
-class SavedArtifacts extends AsyncNotifier<SavedArtifactsData> {
+class SavedArtifacts extends Notifier<AsyncValue<SavedArtifactsData>> {
   /// Counts what is asked of the server for the list: only the answer to the
   /// last counts.
   int _asked = 0;
 
-  /// The last [_load].
+  /// The last [_read]. It never fails: the state says how it went.
   Future<void>? _loading;
 
   /// The [_asked] of the next page on its way.
@@ -85,32 +86,30 @@ class SavedArtifacts extends AsyncNotifier<SavedArtifactsData> {
   bool _moved = false;
 
   @override
-  Future<SavedArtifactsData> build() {
+  AsyncValue<SavedArtifactsData> build() {
     ref.watch(_accountProvider);
     // Known to have none ([_api]). Not known is for the server to say.
     ref.watch(artifactsAccessProvider.select((access) => access == false));
     final hears = ref.read(artifactGoneProvider)..add(gone);
-    ref.onDispose(() => hears.remove(gone));
-    _asked++;
+    ref.onDispose(() {
+      hears.remove(gone);
+      _asked++;
+    });
     _more = null;
     _query = '';
     _shown = SavedArtifactsShown.all;
     _gone.clear();
     _moved = false;
-    return _firstRead();
+    _loading = _read(1);
+    return const AsyncLoading();
   }
 
-  Future<SavedArtifactsData> _firstRead() async {
-    final asked = _asked;
-    try {
-      final data = await _read(1);
-      if (asked == _asked) return data;
-    } on ArtifactRefusedException {
-      if (asked == _asked) rethrow;
+  /// Ends once nothing is read any more, whatever came of it.
+  Future<void> settled() async {
+    Future<void>? ended;
+    while (ended != _loading) {
+      await (ended = _loading);
     }
-    // Asked for something else meanwhile: that is the first there is.
-    await _loading;
-    return state.requireValue;
   }
 
   /// Shows the artifacts whose titles have every word of [query], of [shown]:
@@ -120,18 +119,16 @@ class SavedArtifacts extends AsyncNotifier<SavedArtifactsData> {
     if (words == _query && (shown ?? _shown) == _shown) return;
     _query = words;
     _shown = shown ?? _shown;
-    await (_loading = _load(1));
+    await _load(1);
   }
 
   /// Reads the list again, as far as it was read.
-  Future<void> refresh() => _loading = _load(state.value?.page ?? 1);
+  Future<void> refresh() => _load(state.value?.page ?? 1);
 
   /// Reads the next page.
   Future<void> loadMore() async {
     final data = state.value;
-    if (data == null || !data.hasMore || state.isLoading || _more == _asked) {
-      return;
-    }
+    if (data == null || !data.hasMore || _more == _asked) return;
     final asked = _more = ++_asked;
     final next = data.page + 1;
     try {
@@ -152,10 +149,14 @@ class SavedArtifacts extends AsyncNotifier<SavedArtifactsData> {
           );
         }
       }
-      grown ??= await _read(next);
+      grown ??= await _pages(next);
       if (asked == _asked) state = AsyncData(grown);
     } on ArtifactRefusedException catch (refused) {
-      if (asked == _asked) state = AsyncData(data.refused(refused.reason));
+      // As it is now: one can have left it meanwhile.
+      final now = state.value;
+      if (asked == _asked && now != null) {
+        state = AsyncData(now.refused(refused.reason));
+      }
     } finally {
       if (_more == asked) _more = null;
     }
@@ -192,28 +193,38 @@ class SavedArtifacts extends AsyncNotifier<SavedArtifactsData> {
     if (!_gone.add(id)) return;
     _moved = true;
     final data = state.value;
-    // Read again just now, the list does without it.
-    if (data != null && !state.isLoading) state = AsyncData(data.without(id));
+    if (data != null) state = AsyncData(data.without(id));
   }
 
-  Future<void> _load(int pages) async {
+  Future<void> _load(int pages) {
     final before = state.value;
-    final anew = before?.query != _query || before?.shown != _shown;
+    if (before?.query != _query || before?.shown != _shown) {
+      state = const AsyncLoading();
+    }
+    return _loading = _read(pages);
+  }
+
+  /// Reads the first [pages] into the state, or why not, beside the list that
+  /// stands there.
+  Future<void> _read(int pages) async {
     final asked = ++_asked;
-    if (anew) state = const AsyncLoading();
     try {
-      final data = await _read(pages);
+      final data = await _pages(pages);
       if (asked == _asked) state = AsyncData(data);
-    } on ArtifactRefusedException catch (refused, stackTrace) {
+    } on Object catch (error, stackTrace) {
       if (asked != _asked) return;
-      state = before == null || anew
+      final refused = error is ArtifactRefusedException
+          ? error
+          : const ArtifactRefusedException(ArtifactRefusal.failed);
+      final now = state.value;
+      state = now == null
           ? AsyncError(refused, stackTrace)
-          : AsyncData(before.refused(refused.reason));
+          : AsyncData(now.refused(refused.reason));
     }
   }
 
   /// The first [pages] of the list, each artifact once.
-  Future<SavedArtifactsData> _read(int pages) async {
+  Future<SavedArtifactsData> _pages(int pages) async {
     final asked = _asked;
     _moved = false;
     final items = <String, SavedArtifact>{};

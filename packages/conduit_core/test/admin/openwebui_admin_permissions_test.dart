@@ -242,6 +242,7 @@ void main() {
       enableCodeInterpreter: false,
       enableAutomations: false,
       enableCalendar: false,
+      enableArtifacts: false,
     );
     check(
       openWebUiPermissionsHidden(config: off, activeServerId: 'server-a'),
@@ -254,6 +255,9 @@ void main() {
       ('sharing', 'automations'),
       ('features', 'calendar'),
       ('sharing', 'public_calendars'),
+      ('features', 'artifacts'),
+      ('sharing', 'artifacts'),
+      ('sharing', 'public_artifacts'),
     });
     check(
       openWebUiPermissionsHidden(config: off, activeServerId: 'server-b'),
@@ -283,6 +287,11 @@ void main() {
       'enable_calendar': {
         ('features', 'calendar'),
         ('sharing', 'public_calendars'),
+      },
+      'enable_artifacts': {
+        ('features', 'artifacts'),
+        ('sharing', 'artifacts'),
+        ('sharing', 'public_artifacts'),
       },
       'enable_tools': {
         ('workspace', 'tools'),

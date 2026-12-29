@@ -17,7 +17,7 @@ import 'package:test/test.dart';
 
 import '../../support/artifacts_server.dart';
 
-typedef _Who = ({String user, String session, bool admin});
+typedef _Who = ({String? user, String session, bool admin});
 
 final _who = NotifierProvider<_WhoNow, _Who>(_WhoNow.new);
 
@@ -70,12 +70,15 @@ void main() {
         ),
         currentUserProvider2.overrideWith((ref) {
           final who = ref.watch(_who);
-          return User(
-            id: who.user,
-            username: who.user,
-            email: '${who.user}@example.test',
-            role: who.admin ? 'admin' : 'user',
-          );
+          final user = who.user;
+          return user == null
+              ? null
+              : User(
+                  id: user,
+                  username: user,
+                  email: '$user@example.test',
+                  role: who.admin ? 'admin' : 'user',
+                );
         }),
         authTokenProvider3.overrideWith((ref) => ref.watch(_who).session),
         apiServiceProvider.overrideWith((ref) {
@@ -111,8 +114,14 @@ void main() {
   List<String> ids(Iterable<int> all) => [
     for (final n in all) ArtifactsServer.idOf(n),
   ];
-  Future<SavedArtifactsData> first() =>
-      container.read(savedArtifactsProvider.future);
+  Future<SavedArtifactsData> first() async {
+    await list().settled();
+    return switch (container.read(savedArtifactsProvider)) {
+      AsyncData(:final value) => value,
+      final refused => throw refused.error!,
+    };
+  }
+
   Future<void> refused(Future<void> call, ArtifactRefusal reason) => check(call)
       .throws<ArtifactRefusedException>(
         (it) => it.has((e) => e.reason, 'reason').equals(reason),
@@ -316,6 +325,64 @@ void main() {
       ..has((it) => it.query, 'query').equals('');
   });
 
+  for (final (what, reason) in [
+    ('is offline', ArtifactRefusal.offline),
+    ('is not signed in', ArtifactRefusal.signedOut),
+    ('is not allowed any', ArtifactRefusal.notAllowed),
+  ]) {
+    test('the next account $what: it gets no row of the last one\'s, not '
+        'while its own are read, nor when it asks again', () async {
+      server.artifacts.addAll([
+        for (var n = 0; n < 70; n++) ArtifactsServer.artifact(n),
+      ]);
+      await signIn();
+      await first();
+      final permissions =
+          container.read(accountPermissionsProvider.notifier) as _Permissions;
+      final told = <AsyncValue<SavedArtifactsData>>[];
+
+      server
+        ..user = 'user-robin'
+        ..offline = reason == ArtifactRefusal.offline
+        ..artifacts.clear()
+        ..artifacts.add(
+          ArtifactsServer.artifact(200, title: 'Boat', owner: 'user-robin'),
+        );
+      container.read(_who.notifier).now = (
+        user: reason == ArtifactRefusal.signedOut ? null : 'user-robin',
+        session: 'session-2',
+        admin: false,
+      );
+      if (reason == ArtifactRefusal.notAllowed) permissions.now = _denied;
+      container.listen(
+        savedArtifactsProvider,
+        (_, now) => told.add(now),
+        fireImmediately: true,
+      );
+      await refused(first(), reason);
+      await list().refresh();
+      await refused(first(), reason);
+      await list().loadMore();
+      check(told).isNotEmpty();
+      check(told.where((state) => state.hasValue)).isEmpty();
+
+      server.offline = false;
+      permissions.now = _allowed;
+      container.read(_who.notifier).now = (
+        user: 'user-robin',
+        session: 'session-2',
+        admin: false,
+      );
+      await list().refresh();
+      check(titles()).deepEquals(['Boat']);
+      check({
+        for (final state in told)
+          for (final item in state.value?.items ?? const <SavedArtifact>[])
+            item.title,
+      }).deepEquals({'Boat'});
+    });
+  }
+
   group('refused', () {
     setUp(
       () => server.artifacts.addAll([
@@ -360,6 +427,35 @@ void main() {
         check((await first()).items).length.equals(60);
       },
     );
+
+    test('a search refused while the first read is on its way: the list '
+        'says why', () async {
+      await signIn();
+      final gate = server.gate = Completer<void>();
+      final opening = first();
+      while (server.asked.isEmpty) {
+        await pumpEventQueue();
+      }
+      server.refuses = true;
+      await list().show(query: 'boat');
+      gate.complete();
+      await refused(opening, ArtifactRefusal.notAllowed);
+    });
+
+    test('one gone while the next page is read stays gone when that page '
+        'does not come', () async {
+      await signIn();
+      await first();
+      server.onSearch = (_) {
+        list().gone(ArtifactsServer.idOf(5));
+        server.offline = true;
+      };
+      await list().loadMore();
+      check(data())
+        ..has((it) => it.items.length, 'items').equals(59)
+        ..has((it) => it.total, 'total').equals(69)
+        ..has((it) => it.refusal, 'refusal').equals(ArtifactRefusal.offline);
+    });
 
     test('an older server that was not known as one', () async {
       server.older = true;

@@ -7,7 +7,6 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
-import 'settled.dart';
 
 /// `artifacts.*`: the artifacts the account's Open WebUI server keeps, through
 /// the core's [SavedArtifacts].
@@ -15,9 +14,6 @@ final class SavedArtifactsService {
   SavedArtifactsService(this._container);
 
   final ProviderContainer _container;
-
-  /// The first call reads the list whatever it asks for.
-  bool _asked = false;
 
   SavedArtifacts get _artifacts =>
       _container.read(savedArtifactsProvider.notifier);
@@ -33,16 +29,15 @@ final class SavedArtifactsService {
             )),
     };
     final account = AccountScope.capture(_container);
-    final first = !_asked;
-    _asked = true;
-    final read = _settled();
+    // Being read already, it needs no second time.
+    final reading = _container.read(savedArtifactsProvider).isLoading;
     if (query.query != null || shown != null) {
       await _artifacts.show(query: query.query, shown: shown);
     }
-    await read;
+    await _artifacts.settled();
     if (query.more) {
       await _artifacts.loadMore();
-    } else if (query.refresh && !first) {
+    } else if (query.refresh && !reading) {
       await _artifacts.refresh();
     }
     return _listOf(account);
@@ -71,17 +66,8 @@ final class SavedArtifactsService {
         debugMessage: 'the artifact was not deleted',
       );
     }
-    await _settled();
+    await _artifacts.settled();
     return _listOf(account);
-  }
-
-  /// The first read's end, whichever: the state says how it went.
-  Future<void> _settled() async {
-    try {
-      await readSettled(_container, savedArtifactsProvider.future);
-    } on Object {
-      // The state has it.
-    }
   }
 
   /// The list as it stands, for the [account] that asked for it alone.
