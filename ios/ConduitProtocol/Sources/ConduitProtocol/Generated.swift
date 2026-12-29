@@ -43545,10 +43545,16 @@ public enum ChatTextDirectionDto: Codable, Hashable, Sendable {
 /// to the web and the phone. Each is the account's own value, else the
 /// server's default for every user, else Open WebUI's. Reply to
 /// `settings.interface` and `settings.setInterface`;
-/// `settings.interfaceChanged` follows a change from any window.
+/// `settings.interfaceChanged` follows a change, from any window or found on the
+/// server, and the server's first word since the start ([keptOnly]).
 public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
   /// An Open WebUI account is signed in, so these apply.
   public var available: Bool
+  /// These are what its server said in an earlier run, as it hasn't answered in
+  /// this one yet. What acts by itself ([responseAutoCopy],
+  /// [responseAutoPlayback], [speechAutoSend]) is off then, whatever the account
+  /// has: not to be shown as its setting.
+  public var keptOnly: Bool
   public var titleAutoGenerate: Bool
   public var autoFollowUps: Bool
   public var autoTags: Bool
@@ -43597,6 +43603,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
 
   public init(
     available: Bool = false,
+    keptOnly: Bool = false,
     titleAutoGenerate: Bool = true,
     autoFollowUps: Bool = true,
     autoTags: Bool = true,
@@ -43623,6 +43630,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     speechAutoSend: Bool = false
   ) {
     self.available = available
+    self.keptOnly = keptOnly
     self.titleAutoGenerate = titleAutoGenerate
     self.autoFollowUps = autoFollowUps
     self.autoTags = autoTags
@@ -43651,6 +43659,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case available
+    case keptOnly
     case titleAutoGenerate
     case autoFollowUps
     case autoTags
@@ -43680,6 +43689,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.keptOnly = try container.decodeIfPresent(Bool.self, forKey: .keptOnly) ?? false
     self.titleAutoGenerate = try container.decodeIfPresent(Bool.self, forKey: .titleAutoGenerate) ?? true
     self.autoFollowUps = try container.decodeIfPresent(Bool.self, forKey: .autoFollowUps) ?? true
     self.autoTags = try container.decodeIfPresent(Bool.self, forKey: .autoTags) ?? true
@@ -43709,6 +43719,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.available, forKey: .available)
+    try container.encode(self.keptOnly, forKey: .keptOnly)
     try container.encode(self.titleAutoGenerate, forKey: .titleAutoGenerate)
     try container.encode(self.autoFollowUps, forKey: .autoFollowUps)
     try container.encode(self.autoTags, forKey: .autoTags)
@@ -53727,8 +53738,9 @@ public enum Methods {
   }
 
   /// The Open WebUI account's Interface settings kept on its server (auto-
-  /// generation, display, rendering, copying, input and voice switches);
-  /// `settings.interfaceChanged` follows a change.
+  /// generation, display, rendering, copying, input and voice switches). It
+  /// answers with what is known at once, and `settings.interfaceChanged` follows
+  /// if the server says something else, or says it for the first time.
   ///
   /// `settings.interface`: no params -> InterfaceSettingsDto.
   public enum SettingsInterface: ConduitMethod {
@@ -59006,8 +59018,9 @@ public enum EventNames {
   /// Core's `AppSettings` changed, from any window or the daemon itself.
   /// No payload; `settings.get` says what they are now.
   public static let settingsChanged = "settings.changed"
-  /// The account's Interface settings changed from a window. No payload;
-  /// `settings.interface` says what they are now.
+  /// The account's Interface settings are others now, whether from a window or
+  /// found so on its server, or the server has said them for the first time since
+  /// the start. No payload; `settings.interface` says what they are now.
   public static let settingsInterfaceChanged = "settings.interfaceChanged"
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
@@ -59317,8 +59330,9 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `settings.changed`.
   case settingsChanged
-  /// The account's Interface settings changed from a window. No payload;
-  /// `settings.interface` says what they are now.
+  /// The account's Interface settings are others now, whether from a window or
+  /// found so on its server, or the server has said them for the first time since
+  /// the start. No payload; `settings.interface` says what they are now.
   ///
   /// `settings.interfaceChanged`.
   case settingsInterfaceChanged
@@ -61990,7 +62004,7 @@ let wireEntries: [UInt64] = [
   0x305f278b94da, // dto IntentChatsQuery
   0x7f5002cb70b8, // dto IntentLink
   0x62e44d9bc686, // dto IntentLinkResult
-  0x61ad289f6474, // dto InterfaceSettingsDto
+  0x76b9bbf7b09f, // dto InterfaceSettingsDto
   0x0445bc04a14e, // dto InterfaceSettingsPatch
   0x13f9518a7a4b, // dto KeptDraftFile
   0x1816ef598233, // dto KeptOnlyHereDto

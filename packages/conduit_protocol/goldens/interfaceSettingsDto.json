@@ -1,5 +1,6 @@
 {
   "available": true,
+  "keptOnly": true,
   "titleAutoGenerate": true,
   "autoFollowUps": true,
   "autoTags": false,
