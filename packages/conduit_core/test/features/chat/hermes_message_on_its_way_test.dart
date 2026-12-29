@@ -25,6 +25,7 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show HermesDesktopHttpException;
+import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -479,7 +480,15 @@ void main() {
         check(left).contains('And at noon?');
       });
 
-      for (final document in ['', '\n\n<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_1>>>x']) {
+      const tides = HermesPreparedDocument(
+        id: 'hdoc_1',
+        name: 'tides.txt',
+        mimeType: 'text/plain',
+        size: 8,
+        extractedText: 'Low: six',
+        truncated: false,
+      );
+      for (final document in ['', '\n\n${tides.renderForPrompt()}']) {
         test('one that Hermes has${document.isEmpty ? '' : ', with a document'}, though '
             'nobody heard so, is in its chat alone', () async {
           final from = await asked();

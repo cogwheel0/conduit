@@ -21,14 +21,22 @@ SentMessage? _editGoesOut(
   return sent;
 }
 
-/// [kept] goes into [session], made for it, behind what [seeded] puts there first.
+/// [kept] goes into [session], made for it on the connection in use, behind what of
+/// [seeded] is put there first.
 Future<void> _editGoesInto(
+  dynamic ref,
   SentMessage? kept,
   String session,
   HermesReplay? seeded,
 ) async {
-  final said = seeded?.history.where((entry) => entry['role'] == 'user');
-  kept?.goesInto(session, behind: said?.length ?? 0);
+  final seeds = _hermesHistoryAsText(seeded?.history ?? const []);
+  kept?.goesInto(
+    EditPlace.into(
+      session,
+      behind: seeds.where((entry) => entry['role'] == 'user').length,
+      on: ref.read(hermesDraftOwnerProvider) as String?,
+    ),
+  );
   await kept?.told;
 }
 

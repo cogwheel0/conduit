@@ -2038,7 +2038,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         return;
       }
       sessionId = createdSessionId;
-      await _editGoesInto(kept, createdSessionId, seeded ? history : null);
+      await _editGoesInto(ref, kept, createdSessionId, seeded ? history : null);
       if (documentTrustConnectionIdentity != null) {
         try {
           await HermesLocalDocumentTrustStore.prepareNewSession(
@@ -2304,7 +2304,6 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             rethrow;
           }
         }
-        if (responseStartsNewChain) kept?.goesInto(establishedSessionId);
         sessionId = establishedSessionId;
         _bindHermesSessionToConversation(
           ref,

@@ -153,10 +153,9 @@ final class SentMessage {
     told = _tell(_words.at(place));
   }
 
-  /// An edit goes into [session], made for it, [behind] so many questions that are
-  /// put there first.
-  void goesInto(String session, {int behind = 0}) {
-    if (isEdit) told = _tell(_words.at(EditPlace.into(session, behind: behind)));
+  /// An edit goes into a session made for it.
+  void goesInto(EditPlace place) {
+    if (isEdit) told = _tell(_words.at(place));
   }
 
   /// What will tell, after the app has ended, that it was safe all the same.

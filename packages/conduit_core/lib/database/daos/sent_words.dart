@@ -122,10 +122,14 @@ typedef HermesQuestion = ({int? row, String text});
 final class EditPlace {
   /// Into its chat's session, in the place of [row] and all that follows it; of none
   /// where the question never was there. [seen] is the session's last row by then.
-  const EditPlace.inside({this.row, this.seen}) : session = null, behind = 0;
+  const EditPlace.inside({this.row, this.seen})
+    : session = null,
+      behind = 0,
+      on = null;
 
-  /// Into [session], made for it alone, [behind] so many questions said before.
-  const EditPlace.into(String this.session, {this.behind = 0})
+  /// Into [session], made for it alone, [behind] so many questions said before. That
+  /// is [on] the connection whose drafts are so owned, which need not be the chat's.
+  const EditPlace.into(String this.session, {this.behind = 0, this.on})
     : row = null,
       seen = null;
 
@@ -133,6 +137,7 @@ final class EditPlace {
   final int? seen;
   final String? session;
   final int behind;
+  final String? on;
 
   /// Whether the edit to [now] is among the [questions] of its session, which are
   /// all that session has.
@@ -155,11 +160,16 @@ final class EditPlace {
     'seen': ?seen,
     'session': ?session,
     if (behind > 0) 'behind': behind,
+    'on': ?on,
   };
 
   static EditPlace? _of(Object? json) => switch (json) {
     {'session': final String session} && final Map<String, dynamic> map =>
-      EditPlace.into(session, behind: map['behind'] as int? ?? 0),
+      EditPlace.into(
+        session,
+        behind: map['behind'] as int? ?? 0,
+        on: map['on'] as String?,
+      ),
     final Map<String, dynamic> map => EditPlace.inside(
       row: map['row'] as int?,
       seen: map['seen'] as int?,

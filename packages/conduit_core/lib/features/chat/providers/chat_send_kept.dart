@@ -10,6 +10,7 @@ SentMessage? _keepSent(
   required bool fromBox,
   required Model? model,
   StoredComposerModel? waitsFor,
+  bool edits = false,
 }) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
@@ -27,7 +28,7 @@ SentMessage? _keepSent(
             temporaryEnabled: temporary,
           );
     return messages.keep(
-      from,
+      edits ? _onItsOwnConnection(ref, from, active) : from,
       message,
       model: switch ((model, active == null ? waitsFor : null)) {
         (_, final waited?) => waited,
@@ -71,7 +72,30 @@ SentMessage? _keepSentWith(
 /// is safe: who sent it says so, or that it was refused. Null where this chat keeps
 /// no drafts.
 SentMessage? keepEditedMessage(dynamic ref, String words) =>
-    _keepSent(ref, words, fromBox: false, model: null);
+    _keepSent(ref, words, fromBox: false, model: null, edits: true);
+
+/// The draft at [from], of a Hermes [chat], as it is read when that is opened from its
+/// own connection. The one in use can be another.
+ComposerDraftContext _onItsOwnConnection(
+  dynamic ref,
+  ComposerDraftContext from,
+  Conversation? chat,
+) => switch (chat?.metadata[kHermesConnectionIdentityMetadataKey]) {
+  final String identity
+      when from.store != null && isNativeHermesConversation(chat) =>
+    (
+      owner: from.owner,
+      scope: hermesChatDrafts(
+        ref.read,
+        (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+            .draftOwnerOf(identity),
+      ).scope,
+      chatId: from.chatId,
+      store: from.store,
+      temporary: from.temporary,
+    ),
+  _ => from,
+};
 
 /// Runs [send] while [sent] is kept for it, and tells it what became of the
 /// message. With [own] nobody else does.

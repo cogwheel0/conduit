@@ -11,7 +11,8 @@ library;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart';
-import 'package:conduit_core/database/daos/sent_words.dart' show HermesQuestion;
+import 'package:conduit_core/database/daos/sent_words.dart'
+    show HermesQuestion;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
@@ -31,7 +32,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesCopiedHistoryStoreProvider,
         hermesSessionNavigationEpochProvider,
         hermesSessionsProvider;
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show pushBackendFactoryProvider;
+import 'package:conduit_core/features/push/services/push_backend_factory.dart'
+    show PushBackendFactory;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -42,7 +48,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show isHermesDesktopSessionNotFound;
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
-    show hermesTranscriptRowId;
+    show hermesStoredPromptWithoutReferences, hermesTranscriptRowId;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show hermesMessagesToChatMessages;
@@ -190,17 +196,16 @@ Future<void> settleHermesEdits(
 ) async {
   if (connectionIdentity == null) return;
   try {
-    final (:scope, :store) = hermesChatDrafts(
-      ref.read,
-      _draftOwnerOf(ref, connectionIdentity),
-    );
+    final owner = _draftOwnerOf(ref, connectionIdentity);
+    final (:scope, :store) = hermesChatDrafts(ref.read, owner);
     final chatId = '$kHermesSessionConversationIdPrefix$sessionId';
     if (!await store.hasUnsettledEdits(scope, chatId)) return;
     await store.settleEdits(
       scope,
       chatId,
-      questionsOf: (session) =>
-          _hermesQuestions(service, session ?? sessionId),
+      questionsAt: (edit) => edit.on == null || edit.on == owner
+          ? _hermesQuestions(service, edit.session ?? sessionId)
+          : _hermesQuestionsElsewhere(ref, edit.on!, edit.session!),
     );
   } catch (error) {
     // They stay where they are, and are looked at when the chat is next read.
@@ -209,6 +214,32 @@ Future<void> settleHermesEdits(
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
+  }
+}
+
+/// [_hermesQuestions] of a session on the connection that [owner]'s drafts are of,
+/// which is not the one in use: none where that isn't saved any more.
+Future<List<HermesQuestion>?> _hermesQuestionsElsewhere(
+  dynamic ref,
+  String owner,
+  String sessionId,
+) async {
+  final saved = (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+      .connections
+      .where((profile) => HermesConnectionStore.draftOwner(profile) == owner)
+      .firstOrNull;
+  if (saved == null) return const [];
+  final HermesBackendService service;
+  try {
+    service = await (ref.read(pushBackendFactoryProvider) as PushBackendFactory)
+        .openHermesService(saved.id);
+  } catch (_) {
+    return null;
+  }
+  try {
+    return await _hermesQuestions(service, sessionId);
+  } finally {
+    service.close();
   }
 }
 
@@ -240,9 +271,7 @@ Future<List<HermesQuestion>?> _hermesQuestions(
         if (message.role == 'user' && message.serverWritten == null)
           (
             row: hermesTranscriptRowId(row),
-            text: message.content
-                .split('<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_')
-                .first,
+            text: hermesStoredPromptWithoutReferences(message.content),
           ),
   ];
 }
