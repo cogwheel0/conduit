@@ -174,7 +174,7 @@ pub(crate) fn pdf_label(node: &mdast::Node) -> Option<String> {
 fn node_text(node: &mdast::Node, formulas: bool) -> String {
     match node {
         // Its lines are one in a name.
-        mdast::Node::Text(t) => t.value.replace('\n', " "),
+        mdast::Node::Text(t) => t.value.replace("\r\n", " ").replace(['\r', '\n'], " "),
         mdast::Node::InlineCode(c) => c.value.clone(),
         mdast::Node::InlineMath(m) if formulas => m.value.clone(),
         mdast::Node::Break(_) => " ".into(),
@@ -597,6 +597,14 @@ mod tests {
             ),
             (
                 "[Guide\nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some("Guide to the tides"),
+            ),
+            (
+                "[Guide\r\nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some("Guide to the tides"),
+            ),
+            (
+                "[Guide\rto the tides](https://docs.example.org/guide.pdf)".into(),
                 Some("Guide to the tides"),
             ),
             (format!("[guide.pdf $x$]({FILE})"), Some("guide.pdf x")),
