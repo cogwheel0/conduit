@@ -7235,6 +7235,30 @@ const Map<String, String> protocolGoldens = <String, String>{
   "stored": false
 }''',
 
+  'draftModel': r'''
+{
+  "text": "Half a thought",
+  "stored": true,
+  "model": {
+    "id": "hermes:agent:default",
+    "name": "Harbour",
+    "state": "offered"
+  }
+}''',
+
+  'draftModelDto': r'''
+{
+  "id": "",
+  "name": "",
+  "state": "gone"
+}''',
+
+  'draftSaveModel': r'''
+{
+  "text": "Half a thought",
+  "model": "hermes:agent:default"
+}''',
+
   'composerInsertText': r'''
 {
   "chatId": "chat-7c1f0b2a",

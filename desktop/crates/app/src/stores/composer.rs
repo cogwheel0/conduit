@@ -9100,6 +9100,7 @@ mod tests {
             text: "kept".into(),
             stored: true,
             items: None,
+            model: None,
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);

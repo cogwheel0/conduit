@@ -394,7 +394,18 @@ Future<void> durableSend(
   // The voice has answered already: it is stored as said.
   sent ??
       (voice?.reply == null
-          ? _keepSent(ref, message, fromBox: contextAttachments == null)
+          ? _keepSent(
+              ref,
+              message,
+              fromBox: contextAttachments == null,
+              model:
+                  (askedBy?.model ??
+                          TurnModel.chosenNow(
+                            ref,
+                            ref.read(activeConversationProvider),
+                          ))
+                      .now(ref),
+            )
           : null),
   own: sent == null,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,

@@ -380,9 +380,9 @@ void main() {
     await device.send('What do the tides say?');
     await box.store!.saveItems(box.scope, box.chatId, const []);
     check(
-      (await device.libreChat.composerItemsDao.everyPayload()).map(
-        StoredComposerItem.keptName,
-      ),
+      (await device.libreChat.composerItemsDao.everyPayload())
+          .map(StoredComposerItem.keptName)
+          .nonNulls,
       because: 'its copy is needed meanwhile',
     ).deepEquals(['kept-tides.txt']);
 
@@ -527,7 +527,13 @@ void main() {
     // As a host does that keeps the message itself.
     final sent = device.app
         .read(sentMessagesProvider)
-        .keep(device.box, 'Who brings the long rope?', plain: true, takes: true)!;
+        .keep(
+          device.box,
+          'Who brings the long rope?',
+          model: StoredComposerModel.undecided,
+          plain: true,
+          takes: true,
+        )!;
     await check(
       durableSend(device.app, 'Who brings the long rope?', [
         'a-file-of-before',
