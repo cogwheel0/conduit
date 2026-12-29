@@ -13,6 +13,8 @@ import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
+    show resolveVoiceCallEligibility;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show TailscaleRefusalReason;
@@ -23,6 +25,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/riverpod.dart' show FutureProvider;
 import 'package:test/test.dart';
 
 import '../../../support/draft_input.dart';
@@ -168,7 +171,7 @@ void main() {
     /// The account keeps the chat, and has nothing for its server to answer.
     Future<void> noneForTheServer() async {
       final kept = await account.select(account.messages).get();
-      check(kept.map((message) => message.model).toSet()).deepEquals({localId});
+      check(kept.map((message) => message.model).nonNulls.toSet()).deepEquals({localId});
       final waiting = await account.select(account.outboxOps).get();
       check(
         waiting.map((op) => op.kind),
@@ -288,6 +291,130 @@ void main() {
           check(await sent).identicalTo(local);
         });
       }
+
+      // The drafts' storage answers late.
+      for (final (how, back) in <(String, void Function(ModelsApp, Model))>[
+        ('back from a chat', (app, _) => startNewChat(app.container)),
+        (
+          'by a New Chat that brings the usual one',
+          (app, usual) => startNewChat(
+            app.container,
+            modelForNewConversation: usual,
+            pickedFor: PickedFor.usual,
+          ),
+        ),
+      ]) {
+        for (final theirs in [true, false]) {
+          test('sent before the draft has said its model, $how, they go to '
+              '${theirs ? 'that one' : 'the one selected, as it has none'}',
+              () async {
+            final service = _Services();
+            final (:app, :box) = await run(service.overrides);
+            final usual = mint(app, 'cloud');
+            final local = mint(app, 'local');
+            app.discovery.list([usual, local]);
+            await settle();
+            if (theirs) chooseModelByHand(app.container, local);
+            box.replacePlainText('When is it low?');
+            await settle();
+            open(app, _chat.copyWith(model: usual.id));
+            await settle();
+            check(selected(app)).identicalTo(usual);
+
+            final held = Completer<void>();
+            addTearDown(() => held.isCompleted ? null : held.complete());
+            final holds = [
+              for (final drafts in [account, device])
+                drafts.transaction(() => held.future),
+            ];
+            back(app, usual);
+            await pumpEventQueue();
+            final shown = selected(app)!;
+            final asked = captureChatSendOwner(app.container);
+            check(asked.model.now(app.container)).isNull();
+            final call = app.container.read(
+              FutureProvider((ref) => resolveVoiceCallEligibility(ref)).future,
+            );
+            final sending = durableSend(
+              app.container,
+              'When is it low?',
+              null,
+              askedBy: asked,
+            );
+            await pumpEventQueue();
+            check(service.asked).isEmpty();
+            held.complete();
+            await Future.wait(holds);
+            check((await call).model?.id).equals(theirs ? localId : shown.id);
+            await sending;
+            final kept = [
+              for (final drafts in [account, device])
+                ...await drafts.select(drafts.messages).get(),
+            ];
+            check(kept.map((message) => message.model).nonNulls.toSet())
+                .deepEquals({theirs ? localId : shown.id});
+            if (theirs) check(service.asked).deepEquals(['local']);
+          });
+        }
+      }
+
+      test('one picked before the draft has said its model is taken at once',
+          () async {
+        final (:app, :box) = await run();
+        final usual = mint(app, 'cloud');
+        final local = mint(app, 'local');
+        app.discovery.list([usual, local]);
+        await settle();
+        chooseModelByHand(app.container, local);
+        box.replacePlainText('When is it low?');
+        await settle();
+        open(app, _chat.copyWith(model: local.id));
+        await settle();
+        final held = Completer<void>();
+        final holds = [
+          for (final drafts in [account, device])
+            drafts.transaction(() => held.future),
+        ];
+        startNewChat(app.container);
+        await pumpEventQueue();
+        chooseModelByHand(app.container, usual);
+        check(
+          captureChatSendOwner(app.container).model.now(app.container),
+        ).identicalTo(usual);
+        held.complete();
+        await Future.wait(holds);
+        await settle();
+        check(selected(app)).identicalTo(usual);
+      });
+
+      test('where the draft cannot be read, Send goes on, and a pick is stored '
+          'once it can', () async {
+        await written('When is it low?');
+        final drafts = signedIn ? account : device;
+        await drafts.customStatement(
+          'ALTER TABLE composer_items RENAME TO away',
+        );
+        final service = _Services();
+        final (:app, box: _) = await run(service.overrides);
+        final usual = mint(app, 'cloud');
+        app.discovery.list([usual, mint(app, 'local')]);
+        await settle();
+        final turn = captureChatSendOwner(app.container).model;
+        await prepareChatTurnBackend(app.container, model: turn);
+        check(turn.now(app.container)).isNotNull();
+
+        await drafts.customStatement(
+          'ALTER TABLE away RENAME TO composer_items',
+        );
+        chooseModelByHand(app.container, usual);
+        await settle();
+        app.container.dispose();
+        final (app: next, box: _) = await run();
+        final again = mint(next, 'cloud');
+        next.discovery.list([again, mint(next, 'local')]);
+        await settle();
+        check(selected(next)).identicalTo(again);
+      });
 
       // In the same run, and after the next start.
       for (final (how, meanwhile)
