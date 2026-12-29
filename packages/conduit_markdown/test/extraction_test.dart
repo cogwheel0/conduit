@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
@@ -118,35 +120,74 @@ void main() {
         ).trim(),
         'Hi.\n\nBye.',
       );
-      // Without its first line, this quote would hide its last one.
-      const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
-      expect(picturesByName(quoted, hidesUnused: true), quoted);
-      // And without these the code would be part of the list.
-      for (final between in ['> [b]: /x', '[b]: /x']) {
-        final parted = '- a\n\n$between\n\n  c\n\n    [d]: /y';
-        expect(picturesByName(parted, hidesUnused: true), parted);
-      }
       expect(
         ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
         isNot(contains('/x')),
       );
+      // Without its first line, this quote would hide its last one.
+      const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
+      expect(picturesByName(quoted, hidesUnused: true), quoted);
+    });
+
+    test('a definition stays between blocks that would be one without it', () {
+      for (final (above, below, stays) in [
+        ('1. a', '3. b', true),
+        ('- a', '- b', true),
+        ('- a', '* b', false),
+        ('- a', '  b', true),
+        ('- a', '  c\n\n    [d]: /y', true),
+        ('    a', '    b', true),
+        ('- a', 'b', false),
+        ('a', '- b', false),
+        ('> a', '> b', false),
+        ('> - a', '> - b', false),
+        ('| a |\n|---|\n| b |', '| c |', false),
+        ('<details>\nx\n</details>', '<details>\ny\n</details>', false),
+      ]) {
+        for (final definition in ['[m]: /m', '[m]: /m\n[n]: /n "t"']) {
+          final text = '$above\n\n$definition\n\n$below';
+          final named = picturesByName(
+            '$text\n\nz\n\n[o]: /o',
+            hidesUnused: true,
+          );
+          expect(
+            named.contains(']: /m') || named.contains(']: /n'),
+            stays,
+            reason: text,
+          );
+          // What is around it draws the same, and another elsewhere goes.
+          expect(_drawn(named), _drawn('$text\n\nz'), reason: text);
+          expect(named, isNot(contains('[o]:')), reason: text);
+        }
+      }
+      const parted = '- a\n\n> [b]: /x\n\n  c\n\n    [d]: /y';
+      expect(picturesByName(parted, hidesUnused: true), parted);
     });
 
     test('no words of a text pass for a place it is read with', () {
+      final before = placeNumbers;
+      addTearDown(() => placeNumbers = before);
       for (final number in ['0', '999', '99999999999999999999']) {
         for (final (words, kept) in [
-          ('[x](conduit-reference:$number;)', null),
-          ('![x](conduit-reference:$number;)', '*x*'),
-          ('conduit-reference:$number; and conduit-reference:$number', null),
-          ('conduit&#45;reference:$number;', null),
-          ('`conduit-reference:$number;`', null),
-          ('    conduit-reference:$number;', null),
+          ('[x](place-7:$number;)', null),
+          ('![x](place-7:$number;)', '*x*'),
+          ('place-7:$number; and place-7:$number', null),
+          ('place&#45;7:$number;', null),
+          ('`place-7:$number;`', null),
+          ('    place-7:$number;', null),
         ]) {
+          // The text has the first number that is drawn; a picture is gone then.
+          final drawn = _Drawn([7, 8, 7, 8]);
+          placeNumbers = drawn;
           expect(
-            picturesByName('$words\n\n[m]: /m\n', hidesUnused: true).trimRight(),
+            picturesByName(
+              '$words\n\n[m]: /m\n',
+              hidesUnused: true,
+            ).trimRight(),
             kept ?? words,
             reason: words,
           );
+          expect(drawn.left, kept == null ? 2 : 3, reason: words);
         }
       }
     });
@@ -246,3 +287,22 @@ void main() {
     });
   });
 }
+
+/// Gives [numbers] in their order.
+class _Drawn implements Random {
+  _Drawn(this.numbers);
+
+  final List<int> numbers;
+  int get left => numbers.length;
+
+  @override
+  int nextInt(int max) => numbers.removeAt(0);
+  @override
+  bool nextBool() => throw UnimplementedError();
+  @override
+  double nextDouble() => throw UnimplementedError();
+}
+
+String _drawn(String text) => md.HtmlRenderer().render(
+  md.Document(extensionSet: conduitGitHubWebExtensionSet).parse(text),
+);

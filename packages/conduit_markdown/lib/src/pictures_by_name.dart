@@ -105,36 +105,47 @@ final _definition = RegExp(
     return (_written(text, lines, without: markers), again: true);
   }
   if (goes.isEmpty) return (text, again: false);
-  final rest = _written(text, lines, without: goes);
-  // Without its line, the next one can be read as another thing.
-  final same =
-      !text.contains('<') && _standAlone(text, lines, goes) ||
+  // Without its line, what is around it can be read as another thing: two lists
+  // as one, or the next line as a definition.
+  final alone = text.contains('<') ? const <int>{} : _alone(text, lines, goes);
+  final apart =
+      alone.length == goes.length ||
       _read(
             _written(text, lines, without: goes, place: place),
             place,
             lines.length,
-          )?.words ==
-          read.words;
-  return (same ? rest : text, again: false);
+          )?.drawn ==
+          read.drawn;
+  return (_written(text, lines, without: apart ? goes : alone), again: false);
 }
 
-/// Whether each of the [lines] that [goes] is at the margin, and has the end, an
-/// empty line and more at the margin, or another that goes behind it: then no list
-/// or paragraph can go on over its place.
-bool _standAlone(String text, List<_Definition> lines, Set<int> goes) {
-  for (final index in goes) {
-    final (:line, :end) = lines[index];
-    if (!line[0]!.startsWith(_atMargin)) return false;
-    if (goes.contains(index + 1) && lines[index + 1].line.start == end + 1) {
+/// Those of the [lines] that [goes] whose place nothing can go on over: at the
+/// margin, below an empty line or another there, and above the end, an empty line
+/// and words at the margin, or another that [goes]. That one stands there still if
+/// it isn't one of these.
+Set<int> _alone(String text, List<_Definition> lines, Set<int> goes) {
+  final alone = <int>{};
+  var begins = -1;
+  for (final (index, (:line, :end)) in lines.indexed) {
+    if (!line[0]!.startsWith(_atMargin) ||
+        line.start != begins && !_isBlankAbove(text, line.start)) {
       continue;
     }
-    if (_emptyBehind.matchAsPrefix(text, end) == null) return false;
+    begins = end + 1;
+    if (goes.contains(index) &&
+        (goes.contains(index + 1) && lines[index + 1].line.start == begins ||
+            _wordsBehind.matchAsPrefix(text, end) != null)) {
+      alone.add(index);
+    }
   }
-  return true;
+  return alone;
 }
 
 final _atMargin = RegExp(r' {0,3}\[');
-final _emptyBehind = RegExp(r'[ \t]*\n(?:[ \t]*\n)+(?=[^ \t\n])|[ \t\n]*$');
+final _wordsBehind = RegExp(
+  r'[ \t]*\n(?:[ \t]*\n)+(?=[^ \t\n])(?!(?:[-*+]|\d{1,9}[.)])(?:[ \t\n]|$))|'
+  r'[ \t\n]*$',
+);
 
 /// [text], of whose definitions [lines] those of [without] go. With a [place], the
 /// others lead each to one of its own there, by its number.
@@ -186,9 +197,9 @@ typedef _Definition = ({RegExpMatch line, int end});
 final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
 
 /// What the parser makes of [text], of whose [many] definitions each leads to its
-/// [place] ([_written]): the words, and by their numbers those that a link leads
+/// [place] ([_written]): what is drawn, and by their numbers those that a link leads
 /// to, that are shown and that are so in code. Null where it fails.
-({String words, Set<int> linked, Set<int> shown, Set<int> inCode})? _read(
+({String drawn, Set<int> linked, Set<int> shown, Set<int> inCode})? _read(
   String text,
   String place,
   int many,
@@ -206,7 +217,7 @@ final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
     return index != null && index < many ? index : null;
   }
 
-  final words = StringBuffer();
+  final drawn = StringBuffer();
   final linked = <int>{};
   final shown = <int>{};
   final inCode = <int>{};
@@ -216,11 +227,15 @@ final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
       if (number(placed.matchAsPrefix(address)) case final index?) {
         linked.add(index);
       }
+      // A quote of definitions alone is nothing to keep.
+      if (node.tag == 'blockquote' && (node.children?.isEmpty ?? true)) return;
+      drawn.write('<${node.tag} ${node.attributes['start'] ?? ''}>');
       for (final child in node.children ?? const <md.Node>[]) {
         visit(child, code: code || node.tag == 'code' || node.tag == 'pre');
       }
+      drawn.write('</>');
     } else {
-      words.write(node.textContent);
+      drawn.write(node.textContent);
       for (final found in placed.allMatches(node.textContent)) {
         if (number(found) case final index?) (code ? inCode : shown).add(index);
       }
@@ -229,10 +244,9 @@ final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
 
   for (final node in nodes) {
     visit(node, code: false);
-    words.write('\n');
   }
   return (
-    words: '$words'.replaceAll(_space, ' ').trim(),
+    drawn: '$drawn'.replaceAll(_space, ' '),
     linked: linked,
     shown: shown,
     inCode: inCode,
@@ -245,12 +259,13 @@ final _space = RegExp(r'\s+');
 /// that no text can have the same, however it writes it.
 String _placeFor(String text) {
   while (true) {
-    final drawn = '${_random.nextInt(0x7fffffff)}';
-    if (!text.contains(drawn)) return 'place-$drawn:';
+    final number = '${placeNumbers.nextInt(0x7fffffff)}';
+    if (!text.contains(number)) return 'place-$number:';
   }
 }
 
-final _random = Random();
+@visibleForTesting
+Random placeNumbers = Random();
 
 /// One pass of [picturesByName]; the references that pictures use join [used].
 /// Where [cut] follows, a paragraph may have been cut off.
