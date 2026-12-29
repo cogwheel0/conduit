@@ -18,6 +18,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart'
     show KnowledgeUploadRefused;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1333,19 +1334,10 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
     try {
       final provider = query.isEmpty ? null : searchUserFilesProvider(query);
       if (provider == null) {
-        final listening = _ref.listen(userFilesProvider, (_, _) {});
-        try {
-          files = await _ref.read(userFilesProvider.future);
-        } finally {
-          listening.close();
-        }
+        forgetFailure(_ref.container, userFilesProvider);
+        files = await readFirstAnswer(_ref.container, userFilesProvider);
       } else {
-        final listening = _ref.listen(provider, (_, _) {});
-        try {
-          files = await _ref.read(provider.future);
-        } finally {
-          listening.close();
-        }
+        files = await readFirstAnswer(_ref.container, provider);
       }
     } catch (error, stackTrace) {
       DebugLogger.error(

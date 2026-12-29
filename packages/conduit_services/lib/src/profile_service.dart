@@ -58,10 +58,8 @@ final class ProfileService {
 
   Future<AccountMetadata> _metadata() async {
     _api();
-    final metadata = await readSettled(
-      _container,
-      accountProfileProvider.future,
-    );
+    forgetFailure(_container, accountProfileProvider);
+    final metadata = await readFirstAnswer(_container, accountProfileProvider);
     return metadata ??
         (throw const RpcError(
           code: ConduitErrorCodes.unauthenticated,

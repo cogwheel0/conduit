@@ -1,0 +1,256 @@
+@TestOn('vm')
+library;
+
+import 'dart:typed_data';
+
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show toolsListProvider;
+import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tool_sign_in_watch.dart';
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// An Open WebUI server whose [failing] path answers [status].
+final class _Server implements HttpClientAdapter {
+  String failing = '';
+  int status = 503;
+  final asked = <String>[];
+
+  int reads(String path) => asked.where((p) => p.startsWith(path)).length;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    asked.add(path);
+    final fails = failing.isNotEmpty && path.startsWith(failing);
+    return ResponseBody.fromString(
+      switch (path) {
+        _ when fails => '{}',
+        '/api/v1/channels/' => '[{"id":"c1","name":"garden-club"}]',
+        '/api/v1/tools/' => '[{"id":"ferry","name":"Ferry desk"}]',
+        '/api/v1/auths/' => '{"id":"me","name":"Robin"}',
+        '/api/v1/folders/shed' =>
+          '{"id":"shed","name":"Shed","data":{"terminal_id":"loom"}}',
+        _ => '{}',
+      },
+      fails ? status : 200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _NothingKept implements OptimizedStorageService {
+  @override
+  Future<List<Tool>> getLocalTools() async => const [];
+
+  @override
+  Future<void> saveLocalTools(List<Tool> tools) async {}
+
+  @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _NoFolders extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [];
+}
+
+/// What the Mac waits for while its first read fails, by the retry rule the
+/// app has there: told at once, and read again behind that.
+void main() {
+  late _Server server;
+
+  ProviderContainer containerOf() {
+    server = _Server();
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'home',
+        name: 'Home',
+        url: 'https://openwebui.example.com',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'token',
+    );
+    api.dio.httpClientAdapter = server;
+    addTearDown(api.dispose);
+    final container = ProviderContainer(
+      retry: daemonProviderRetry,
+      overrides: [
+        socketServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWith((ref) => 'token'),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        optimizedStorageServiceProvider.overrideWithValue(_NothingKept()),
+        foldersProvider.overrideWith(_NoFolders.new),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'me',
+            username: 'robin',
+            email: 'robin@example.com',
+            role: 'user',
+          ),
+        ),
+        userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  /// How [read] ended by now: its value, or its error.
+  Object? Function() ended(Future<Object?> read) {
+    Object? end;
+    read.then((value) => end = value, onError: (Object error) => end = error);
+    return () => end;
+  }
+
+  const moment = Duration(milliseconds: 50);
+
+  test('the channels say so at once, and come by themselves', () {
+    fakeAsync((time) {
+      final container = containerOf();
+      server.failing = '/api/v1/channels';
+      var changes = 0;
+      final channels = ChannelsService(
+        container,
+        events: EventBus()
+          ..tap((event, _, _) {
+            if (event == ConduitEventSpecs.channelsChanged.name) changes++;
+          }),
+      );
+      for (var asked = 0; asked < 2; asked++) {
+        final before = server.reads('/api/v1/channels');
+        final end = ended(channels.list());
+        time.elapse(moment);
+        expect(end(), isA<Object>(), reason: 'asked $asked');
+        expect(end(), isNot(isA<ChannelList>()), reason: 'asked $asked');
+        expect(server.reads('/api/v1/channels'), before + 1);
+      }
+      server.failing = '';
+      time.elapse(const Duration(seconds: 7));
+      expect(changes, 1);
+      final end = ended(channels.list());
+      time.elapse(moment);
+      expect((end()! as ChannelList).channels.single.name, 'garden-club');
+    });
+  });
+
+  test('the profile says so at once, and is asked for by Try Again', () {
+    fakeAsync((time) {
+      final container = containerOf();
+      server.failing = '/api/v1/auths/';
+      final profile = ProfileService(container, auth: AuthService(container));
+      for (var asked = 1; asked <= 2; asked++) {
+        final end = ended(profile.get());
+        time.elapse(moment);
+        expect(end(), isA<DioException>());
+        expect(server.reads('/api/v1/auths/'), asked);
+      }
+      server.failing = '';
+      final end = ended(profile.get());
+      time.elapse(moment);
+      expect((end()! as ProfileDto).name, 'Robin');
+    });
+  });
+
+  test('the message box opens without the tools, and hears when they are '
+      'there', () {
+    fakeAsync((time) {
+      final container = containerOf();
+      server.failing = '/api/v1/tools';
+      var heard = 0;
+      watchToolSignIns(container, () => heard++);
+      final composer = ComposerService(container);
+      List<String>? offered() {
+        final end = ended(composer.options());
+        time.elapse(moment);
+        final options = end();
+        return options is ComposerOptions
+            ? [for (final tool in options.tools) tool.name]
+            : null;
+      }
+
+      expect(offered(), isEmpty);
+      expect(heard, 0);
+      server.failing = '';
+      time.elapse(const Duration(seconds: 7));
+      expect(heard, 1);
+      expect(offered(), ['Ferry desk']);
+
+      // As after a change of account, where the list before is still held.
+      server.failing = '/api/v1/tools';
+      container.invalidate(toolsListProvider);
+      offered();
+      expect(container.read(toolsListProvider).hasError, isTrue);
+      server.failing = '';
+      time.elapse(const Duration(seconds: 7));
+      expect(container.read(toolsListProvider).hasError, isFalse);
+      expect(heard, 2);
+    });
+  });
+
+  test('tools that were refused are not asked for again', () {
+    fakeAsync((time) {
+      final container = containerOf();
+      server.failing = '/api/v1/tools';
+      container.read(toolsListProvider.future).ignore();
+      time.elapse(const Duration(seconds: 1));
+      final tries = server.reads('/api/v1/tools');
+      expect(tries, greaterThan(1));
+      server.status = 403;
+      time.elapse(const Duration(minutes: 1));
+      expect(server.reads('/api/v1/tools'), tries + 1);
+    });
+  });
+
+  test("the message box opens without the terminals' names", () {
+    fakeAsync((time) {
+      final container = containerOf();
+      server.failing = '/api/v1/users/user/settings';
+      final composer = ComposerService(container);
+      for (var asked = 0; asked < 2; asked++) {
+        final end = ended(
+          composer.options(const ComposerOptionsQuery(folderId: 'shed')),
+        );
+        time.elapse(moment);
+        expect(
+          (end() as ComposerOptions?)?.folderTerminal?.id,
+          'loom',
+          reason: 'asked $asked',
+        );
+      }
+    });
+  });
+}
+
+final class _SettledAccount extends SettledActiveAccountId {
+  @override
+  String? build() => 'home';
+}

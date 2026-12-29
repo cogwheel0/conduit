@@ -252,13 +252,15 @@ final class ChannelsService {
 
   Future<ChannelList> list() async {
     final session = _session();
-    // A read that failed for good would only hand out its error again.
-    if (_container.read(channelsListProvider) case AsyncError(
-      isLoading: false,
-    )) {
+    final known = _container.read(channelsListProvider);
+    if (known.retrying) {
+      // Not due to be tried again yet: asked for now.
+      _container.invalidate(channelsListProvider);
+    } else if (known.hasError && !known.isLoading) {
+      // A read that failed for good would only hand out its error again.
       await _container.read(channelsListProvider.notifier).refresh();
     }
-    final channels = await readSettled(_container, channelsListProvider.future);
+    final channels = await readFirstAnswer(_container, channelsListProvider);
     final canCreate = await _canCreate();
     // Read under another account: its channels, with the next one's flags,
     // are neither's.

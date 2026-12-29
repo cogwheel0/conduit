@@ -488,13 +488,14 @@ void main() {
     List<WorkspaceUploadSource> picked = const [],
     List<FileInfo> userFiles = const [],
     Object? Function()? userFilesError,
+    Duration? again,
     bool newBaseReadable = true,
     WorkspacePrincipalDirectory? directory,
   }) async {
     late final _Surface surface;
     final export = _Export();
     final container = ProviderContainer(
-      retry: (_, _) => null,
+      retry: (_, _) => again,
       overrides: [
         if (directory != null)
           workspacePrincipalDirectoryProvider.overrideWithValue(directory),
@@ -1366,13 +1367,14 @@ void main() {
       check(browser.madeIn).deepEquals(['']);
     });
 
-    testWidgets('an Attach read that fails shows Retry, not its last '
+    testWidgets('an Attach read that fails shows Retry at once, not its last '
         'answer, and Retry reads again', (tester) async {
       Object? failure;
       final rig = await pump(
         tester,
         userFiles: [_serverFile('srv-1', 'gear.md')],
         userFilesError: () => failure,
+        again: const Duration(minutes: 1),
       );
       await rig.open(_base1);
       await rig.open(_root);
