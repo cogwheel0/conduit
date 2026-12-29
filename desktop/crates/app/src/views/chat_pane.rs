@@ -67,6 +67,7 @@ use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
 };
+use crate::views::chat::rows::queued::refused_for_https;
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::Transcript;
 use crate::views::main_window::SidebarReveal;
@@ -2040,7 +2041,7 @@ impl ChatPane {
                                 reason.as_deref(),
                                 &l10n,
                             );
-                            this.tell_failure(text, cx);
+                            this.tell_failure(text, refused_for_https(args), cx);
                         }
                         // Gone (deleted elsewhere): the files its message
                         // held go with it, and what was said of them.
@@ -2462,7 +2463,7 @@ impl ChatPane {
                                 e.args.get("reason").map(String::as_str),
                                 cx.l10n(),
                             );
-                            this.toast(NoticeLevel::Warning, msg, cx);
+                            this.tell_refusal(msg, refused_for_https(&e.args), cx);
                         }
                     }
                 }

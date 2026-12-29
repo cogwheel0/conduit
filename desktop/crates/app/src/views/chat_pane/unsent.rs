@@ -10,6 +10,8 @@ use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::TurnOptions;
 use crate::stores::composer::{Along, DraftKey, OneShot};
+use crate::stores::toasts::Retry;
+use crate::views::chat::rows::queued::{https_helps, use_https_address};
 
 /// A message as the composer gave it.
 pub(super) struct NextMessage {
@@ -157,20 +159,46 @@ impl ChatPane {
 
     /// Says what failed in the open chat: not what a change of the account ends
     /// with it.
-    pub(super) fn tell_failure(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn tell_failure(&mut self, text: String, https: bool, cx: &mut Context<Self>) {
         if !self.stores.accounts.read(cx).changing() {
-            return self.toast(NoticeLevel::Warning, text, cx);
+            return self.tell_refusal(text, https, cx);
         }
         let account = self.account.clone();
         cx.spawn(async move |this, cx| {
             Self::accounts_settled(&this, cx).await;
             let _ = this.update(cx, |this, cx| {
                 if this.account == account {
-                    this.toast(NoticeLevel::Warning, text, cx);
+                    this.tell_refusal(text, https, cx);
                 }
             });
         })
         .detach();
+    }
+
+    /// Says why something was refused. With Use https where that was for the
+    /// server's `http` address (`https`), as long as it is in use: what was refused
+    /// is sent again by hand. Pressed once another account is, it moves nothing.
+    pub(super) fn tell_refusal(&self, text: String, https: bool, cx: &mut App) {
+        let refused = https_helps(cx).filter(|id| https && self.account.as_ref() == Some(id));
+        if refused.is_none() {
+            return self.toast(NoticeLevel::Warning, text, cx);
+        }
+        // The button is there: nothing sends the person to Settings.
+        let text = cx.l10n().queued_needs_https();
+        let label = cx.l10n().server_https_offer_accept();
+        // Pressed, its window is the active one, and busy until the press is over.
+        let run = Retry::new(move |cx| {
+            let refused = refused.clone();
+            cx.defer(move |cx| {
+                let Some(window) = cx.active_window().filter(|_| https_helps(cx) == refused) else {
+                    return;
+                };
+                let _ = window.update(cx, |_, window, cx| use_https_address(window, cx, |_| {}));
+            })
+        });
+        self.stores.toasts.update(cx, |t, cx| {
+            t.show_with_action(NoticeLevel::Warning, text, label, run, "use-https", cx)
+        });
     }
 
     /// The daemon refuses what the last account sent as it changes the account,

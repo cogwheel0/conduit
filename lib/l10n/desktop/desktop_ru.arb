@@ -2166,6 +2166,8 @@
   "desktopAutoSendElsewhereDescription": "Отправляет сообщение сразу после окончания диктовки в чатах, которые не используют аккаунт Open WebUI.",
   "desktopFolderAutomationBy": "Автор: {name}",
   "desktopContinueResponse": "Продолжить ответ",
+  "desktopHttpsThenSendAgain": "Этот сервер принимает сообщения только по своему адресу https. Выберите «Использовать https», затем отправьте сообщение ещё раз.",
+  "desktopHttpsNowSendAgain": "Этот сервер теперь используется по своему адресу https. Отправьте сообщение ещё раз.",
   "desktopCloneChat": "Клонировать чат",
   "desktopSharedLinkNoAccountTitle": "Нет учётной записи на {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit открывает общий чат только с сервера, на котором выполнен вход. Этот чат можно открыть в браузере.",

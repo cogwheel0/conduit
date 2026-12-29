@@ -2166,6 +2166,8 @@
   "desktopAutoSendElsewhereDescription": "Verstuurt je bericht zodra het dicteren stopt, in chats die geen Open WebUI-account gebruiken.",
   "desktopFolderAutomationBy": "Door {name}",
   "desktopContinueResponse": "Doorgaan met antwoord",
+  "desktopHttpsThenSendAgain": "Deze server neemt berichten alleen aan op zijn https-adres. Kies https gebruiken en verstuur je bericht daarna opnieuw.",
+  "desktopHttpsNowSendAgain": "Deze server wordt nu op zijn https-adres gebruikt. Verstuur je bericht opnieuw.",
   "desktopCloneChat": "Kloon chat",
   "desktopSharedLinkNoAccountTitle": "Geen account op {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit opent een gedeelde chat alleen van een server waarop je bent ingelogd. Je kunt deze in je browser openen.",

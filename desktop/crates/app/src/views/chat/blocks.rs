@@ -47,7 +47,7 @@ use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
 use super::pace::Pace;
-use super::rows::AssistantRow;
+use super::rows::{AssistantRow, queued};
 use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -1378,7 +1378,12 @@ impl AssistantRow {
                 )?
             }
             MessageBlockKind::Error => {
-                let text = error_text(block, &l10n);
+                // In place of Retry, which `http` would only send on again.
+                let https = self.https_words(block, cx);
+                let (text, https) = match https {
+                    Some(words) => (words.text, words.offered),
+                    None => (error_text(block, &l10n), false),
+                };
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)
@@ -1409,7 +1414,22 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when_some(self.run_again(), |d, run| {
+                    .when(https, |d| {
+                        let store = self.host.store.clone();
+                        d.child(
+                            div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
+                                Button::new(
+                                    ElementId::Name(format!("error-https-{key}-{i}").into()),
+                                    l10n.server_https_offer_accept(),
+                                )
+                                .disabled(queued::moving(&store, cx))
+                                .on_click(std::rc::Rc::new(
+                                    move |_, window, cx| queued::start(&store, window, cx),
+                                )),
+                            ),
+                        )
+                    })
+                    .when_some(self.run_again().filter(|_| !https), |d, run| {
                         d.child(
                             div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
                                 Button::new(
