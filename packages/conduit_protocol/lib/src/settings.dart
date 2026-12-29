@@ -435,6 +435,12 @@ abstract class InterfaceSettingsDto with _$InterfaceSettingsDto {
     /// An Open WebUI account is signed in, so these apply.
     @Default(false) bool available,
 
+    /// These are what its server said in an earlier run, as it hasn't answered in
+    /// this one yet. What acts by itself ([responseAutoCopy],
+    /// [responseAutoPlayback], [speechAutoSend]) is off then, whatever the account
+    /// has: not to be shown as its setting.
+    @Default(false) bool keptOnly,
+
     // Auto-generation: what the server writes after an answer.
     @Default(true) bool titleAutoGenerate,
     @Default(true) bool autoFollowUps,

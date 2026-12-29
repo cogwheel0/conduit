@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -54,6 +55,9 @@ final class _MayBeAway implements HttpClientAdapter {
   /// Only its `/api/config` can't be read.
   bool configAway = false;
 
+  /// What it sets for every user.
+  Map<String, dynamic> defaults = const {'widescreenMode': true};
+
   set settings(Map<String, dynamic> value) => _server.settings = value;
 
   @override
@@ -78,7 +82,9 @@ final class _MayBeAway implements HttpClientAdapter {
       return answer;
     }
     return ResponseBody.fromString(
-      '{"ui": {"default_interface_settings": {"widescreenMode": true}}}',
+      jsonEncode({
+        'ui': {'default_interface_settings': defaults},
+      }),
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -332,6 +338,8 @@ void main() {
     check(kept.chatBubble).isFalse();
     check(kept.widescreenMode).isTrue();
     acts(kept, false);
+    check(kept.keptOnly).isTrue();
+    check((await half.interface()).keptOnly).isFalse();
     // Said in this run, it holds.
     acts(await half.interface(), true);
     await check(start('orchard').interface()).throws<DioException>();
@@ -380,6 +388,50 @@ void main() {
     );
     server.away = false;
     await off.future;
+  });
+
+  test('a window hears that the server has answered in this run, also where '
+      'nothing changed', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await keepInterfaceSettings('harbour', const InterfaceSettings());
+    final server = _MayBeAway(const {'ui': <String, dynamic>{}})
+      ..defaults = const {}
+      ..away = true;
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'harbour',
+        name: 'Interface',
+        url: 'https://example.test',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    );
+    api.dio.httpClientAdapter = server;
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => api)],
+    );
+    addTearDown(container.dispose);
+    final events = EventBus();
+    final settings = CoreSettingsService(container, events: events);
+    addTearDown(settings.dispose);
+    var told = 0;
+    final heard = Completer<void>();
+    events.attach('window', (_) {
+      if (told++ == 0) heard.complete();
+    });
+
+    final kept = await settings.interface();
+    await pumpEventQueue();
+    check(kept.keptOnly).isTrue();
+    check(told).equals(0);
+
+    server.away = false;
+    check((await settings.interface()).keptOnly).isTrue();
+    await heard.future;
+    check(await settings.interface()).equals(kept.copyWith(keptOnly: false));
+    await pumpEventQueue();
+    check(told, because: 'once').equals(1);
   });
 
   group('what was asked for last holds:', () {

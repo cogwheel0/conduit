@@ -455,12 +455,13 @@ final class CoreSettingsService {
     final api = _container.read(apiServiceProvider);
     if (api == null) return const InterfaceSettingsDto();
     final account = api.serverConfig.id;
-    final known = _said[account]?.settings ?? lastInterfaceSettings(account);
+    final said = _said[account]?.settings;
+    final known = said ?? lastInterfaceSettings(account);
     final read = _readInterface(api, api.captureAuthSnapshot());
     if (known == null) return interfaceDto(await read);
     // A server that is away can take its time to say so.
     read.ignore();
-    return interfaceDto(known);
+    return interfaceDto(known).copyWith(keptOnly: said == null);
   }
 
   Future<InterfaceSettings> _readInterface(
@@ -480,7 +481,8 @@ final class CoreSettingsService {
   }
 
   /// Takes [settings], unless something asked for later than [asked] is here, and
-  /// tells the windows if that changes them. What holds then. Only the [whole] of
+  /// tells the windows if that changes them, or is the first word of this run
+  /// ([InterfaceSettingsDto.keptOnly]). What holds then. Only the [whole] of
   /// them, the server's defaults included, is kept for the next start.
   Future<InterfaceSettings> _serverSaid(
     ApiService api,
@@ -492,9 +494,7 @@ final class CoreSettingsService {
     final last = _said[account];
     if (last != null && last.asked > asked) return last.settings;
     _said[account] = (settings: settings, asked: asked);
-    if (settings != (last?.settings ?? lastInterfaceSettings(account))) {
-      _tellInterfaceChanged();
-    }
+    if (settings != last?.settings) _tellInterfaceChanged();
     if (whole) await keepInterfaceSettings(account, settings);
     return settings;
   }

@@ -515,7 +515,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto IntentChatsQuery': 0x305f278b94da,
   'dto IntentLink': 0x7f5002cb70b8,
   'dto IntentLinkResult': 0x62e44d9bc686,
-  'dto InterfaceSettingsDto': 0x61ad289f6474,
+  'dto InterfaceSettingsDto': 0x76b9bbf7b09f,
   'dto InterfaceSettingsPatch': 0x0445bc04a14e,
   'dto KeptDraftFile': 0x13f9518a7a4b,
   'dto KeptOnlyHereDto': 0x1816ef598233,

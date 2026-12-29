@@ -9508,6 +9508,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'interfaceSettingsDto': r'''
 {
   "available": true,
+  "keptOnly": true,
   "titleAutoGenerate": true,
   "autoFollowUps": true,
   "autoTags": false,

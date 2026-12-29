@@ -18486,6 +18486,12 @@ pub struct InterfaceSettingsDto {
     /// An Open WebUI account is signed in, so these apply.
     #[serde(default)]
     pub available: bool,
+    /// These are what its server said in an earlier run, as it hasn't answered in
+    /// this one yet. What acts by itself (`responseAutoCopy`,
+    /// `responseAutoPlayback`, `speechAutoSend`) is off then, whatever the account
+    /// has: not to be shown as its setting.
+    #[serde(default)]
+    pub kept_only: bool,
     #[serde(default = "default_interface_settings_dto_title_auto_generate")]
     pub title_auto_generate: bool,
     #[serde(default = "default_interface_settings_dto_auto_follow_ups")]
@@ -18561,6 +18567,7 @@ impl Default for InterfaceSettingsDto {
     fn default() -> Self {
         Self {
             available: Default::default(),
+            kept_only: Default::default(),
             title_auto_generate: default_interface_settings_dto_title_auto_generate(),
             auto_follow_ups: default_interface_settings_dto_auto_follow_ups(),
             auto_tags: default_interface_settings_dto_auto_tags(),
@@ -35596,7 +35603,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x305f278b94da, // dto IntentChatsQuery
     0x7f5002cb70b8, // dto IntentLink
     0x62e44d9bc686, // dto IntentLinkResult
-    0x61ad289f6474, // dto InterfaceSettingsDto
+    0x76b9bbf7b09f, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
     0x13f9518a7a4b, // dto KeptDraftFile
     0x1816ef598233, // dto KeptOnlyHereDto
