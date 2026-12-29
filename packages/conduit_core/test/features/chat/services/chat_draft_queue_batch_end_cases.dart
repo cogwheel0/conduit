@@ -128,6 +128,7 @@ void _batchEndCases() {
               attachmentStates: attachmentStates,
               onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
               onCommitted: onCommitted,
+              sent: kept,
             ).whenComplete(ended.complete),
           ),
         ],
@@ -142,6 +143,10 @@ void _batchEndCases() {
 
       check(s.container.read(chatDraftQueueProvider)).isEmpty();
       check((await s.sentUserRows()).single.content).equals('first\n\nsecond');
+      // As the next run reads it, which knows of nothing on its way.
+      check(
+        await ComposerDraftStore(s.db).read('chat', _Session.chatId),
+      ).isNull();
       check(await s.completions()).length.equals(1);
       check(s.engine.drains).equals(1);
       // The admitted turn stays on screen; it is not treated as one that was
