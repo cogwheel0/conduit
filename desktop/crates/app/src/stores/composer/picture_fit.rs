@@ -52,17 +52,22 @@ impl ComposerStore {
             let _ = this.update(cx, |s, cx| {
                 // Removed meanwhile, or taken elsewhere; or converted again, for
                 // another model and what that one takes.
-                let Some(judged) = s
+                let Some((judged, held_for)) = s
                     .get(id)
                     .filter(|a| a.state == UploadState::Converting && a.conversion == conversion)
-                    .map(|a| a.judged_with.clone())
+                    .map(|a| (a.judged_with.clone(), a.held_for.clone()))
                 else {
                     return;
                 };
-                // The message goes elsewhere now, or the pictures beside it
-                // changed: judged again as it was added.
+                // The message goes elsewhere now, or to another model with its
+                // own limit, or the pictures beside it changed: judged again as
+                // it was added.
                 let shown = s.attachments.iter().any(|a| a.local_id == id);
-                if !shown || s.files() != Files::Device || s.tray_changed(&judged) {
+                if !shown
+                    || s.files() != Files::Device
+                    || held_for != s.held_for_now()
+                    || s.tray_changed(&judged)
+                {
                     s.upload(id, bytes, cx);
                     return;
                 }

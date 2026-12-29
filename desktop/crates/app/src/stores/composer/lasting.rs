@@ -373,8 +373,7 @@ impl ComposerStore {
         if let Some(FileCopy::Making(copy)) = of {
             coming.push((copy.clone(), self.file_item_with(file, Some(String::new()))));
         }
-        if !matches!(of, Some(FileCopy::Kept(_)))
-            && let Some(as_added) = self.lasting.as_added.get(&file.local_id)
+        if let Some(as_added) = self.lasting.as_added.get(&file.local_id)
             && let Some(copy) = &as_added.making
         {
             coming.push((copy.clone(), as_added.file.clone()));
@@ -434,7 +433,13 @@ impl ComposerStore {
             items.extend(held.files.iter().filter_map(|file| {
                 let file = self.by_now(file);
                 if !temporary {
-                    return Some((of_file(self.file_item(file)), self.coming(file)));
+                    // A JPEG that has its copy waits for no other.
+                    let kept = self.lasting.of.get(&file.local_id);
+                    let coming = match kept {
+                        Some(FileCopy::Kept(_)) => vec![],
+                        _ => self.coming(file),
+                    };
+                    return Some((of_file(self.file_item(file)), coming));
                 }
                 let item = self.stored_as(stored, file)?;
                 // What it is stored as, and nothing that wasn't.

@@ -18,6 +18,15 @@ fn jpegs_of(size: usize) -> (Converter, Arc<Mutex<Vec<Option<String>>>>) {
     (convert, made)
 }
 
+/// The core's refusal for what the pictures weigh together, over `limit` MB.
+fn over(limit: usize) -> UploadError {
+    UploadError {
+        reason: Some("imagesTooLarge".into()),
+        limit: Some((limit * MIB) as u64),
+        ..UploadError::manual("imagesTooLarge")
+    }
+}
+
 /// The reasons files were refused for.
 fn refusals(seen: &Arc<Mutex<Vec<ComposerEvent>>>) -> Vec<String> {
     let reason = |e: &ComposerEvent| match e {
@@ -97,14 +106,9 @@ fn a_picture_with_room_again_while_converting_goes_as_it_was(cx: &mut TestAppCon
     // Its refusal is given below, to act before the conversion ends: the
     // upload's own answer never comes.
     let _unanswered = std::mem::take(&mut *gates.lock().unwrap());
-    let refusal = UploadError {
-        reason: Some("imagesTooLarge".into()),
-        limit: Some(PICTURES_BUDGET),
-        ..UploadError::manual("imagesTooLarge")
-    };
     store.update(cx, |s, cx| {
         let (heron, egret) = (s.attachments[0].local_id, s.attachments[1].local_id);
-        s.upload_failed(egret, refusal, cx);
+        s.upload_failed(egret, over(20), cx);
         assert_eq!(s.attachments[1].state, UploadState::Converting);
         s.remove_attachment(heron, cx);
     });
@@ -113,11 +117,10 @@ fn a_picture_with_room_again_while_converting_goes_as_it_was(cx: &mut TestAppCon
     assert!(done(&store, "Egret.png", cx), "converted though it fits");
 }
 
-/// A conversion from before the message went to another model, which takes less:
-/// what it made does not go there, whichever ends first (each run has its own
-/// order).
+/// Refused again while it is converted, for less: only the last conversion
+/// counts, whichever ends first (each run has its own order).
 #[gpui_kit::test(iterations = 10)]
-fn a_conversion_for_the_model_before_does_not_count(cx: &mut TestAppContext) {
+fn a_conversion_begun_before_the_last_does_not_count(cx: &mut TestAppContext) {
     let (convert, made) = jpegs_of(10 * MIB);
     let (_daemon, store, gates) = budget_store_with(Some(convert), cx);
     let seen = events(&store, cx);
@@ -125,21 +128,42 @@ fn a_conversion_for_the_model_before_does_not_count(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.add_paths(&[egret], cx));
     cx.run_until_parked();
     let _unanswered = std::mem::take(&mut *gates.lock().unwrap());
-    let refusal = |limit: usize| UploadError {
-        reason: Some("imagesTooLarge".into()),
-        limit: Some((limit * MIB) as u64),
-        ..UploadError::manual("imagesTooLarge")
-    };
     store.update(cx, |s, cx| {
         let egret = s.attachments[0].local_id;
-        s.upload_failed(egret, refusal(11), cx);
-        s.upload_failed(egret, refusal(5), cx);
+        s.upload_failed(egret, over(11), cx);
+        s.upload_failed(egret, over(5), cx);
     });
     cx.run_until_parked();
     open_all_gates(&gates, cx);
     assert_eq!(made.lock().unwrap().len(), 2);
     assert_eq!(refusals(&seen), ["fileTooLarge"]);
     store.read_with(cx, |s, _| assert_eq!(s.attachments[0].name, "Egret.png"));
+}
+
+/// Another model is chosen while a picture is converted for the one before, which
+/// takes less: that one's limit is not held against it.
+#[gpui_kit::test]
+fn a_picture_converted_for_the_model_before_is_judged_again(cx: &mut TestAppContext) {
+    let (convert, made) = jpegs_of(10 * MIB);
+    let (_daemon, store, gates) = budget_store_with(Some(convert), cx);
+    let seen = events(&store, cx);
+    let egret = a_picture("Egret.png", 12 * MIB);
+    store.update(cx, |s, cx| s.set_mention(Some(summary(APPLE, false)), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.add_paths(&[egret], cx));
+    cx.run_until_parked();
+    let _unanswered = std::mem::take(&mut *gates.lock().unwrap());
+    store.update(cx, |s, cx| {
+        s.upload_failed(s.attachments[0].local_id, over(5), cx);
+        s.set_mention(None, cx);
+        assert!(s.files() == Files::Device, "where it goes is known at once");
+        assert_eq!(s.attachments[0].state, UploadState::Converting);
+    });
+    cx.run_until_parked();
+    open_all_gates(&gates, cx);
+    assert_eq!(made.lock().unwrap().len(), 1);
+    assert_eq!(refusals(&seen), Vec::<String>::new());
+    assert!(done(&store, "Egret.png", cx), "it fits this model as it is");
 }
 
 /// What happens to the draft of a picture that became a JPEG.
@@ -282,5 +306,36 @@ fn a_restart_brings_back_the_jpeg_or_the_picture(cx: &mut TestAppContext) {
             let back = egret.bytes.as_ref().map(|b| b.len());
             assert_eq!(back, Some(size), "{then:?}");
         });
+    }
+}
+
+/// The app quits once the JPEG has its copy and the picture as it was added has
+/// not: that one is waited for where the draft names the picture, as in a chat
+/// that became temporary, and takes no JPEG's place.
+#[gpui_kit::test]
+fn a_quit_waits_for_the_pictures_copy_where_the_draft_names_it(cx: &mut TestAppContext) {
+    let cases = [(true, "Egret.png", 12 * MIB), (false, "Egret.jpg", 3 * MIB)];
+    for (temporary, name, size) in cases {
+        let disk = Disk::default();
+        let (_daemon, store, [picture, jpeg]) = egret_as_jpeg(&disk, cx);
+        store.update(cx, |s, cx| {
+            s.temporary = temporary;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        jpeg.unwrap().send(true).unwrap();
+        cx.run_until_parked();
+        let quit = store.update(cx, |s, cx| s.save_on_quit("", cx));
+        // Its own tasks store nothing any more.
+        drop(store);
+        let _ = picture.unwrap().send(true);
+        let quit = futures::future::join_all(quit);
+        for saved in cx.foreground_executor().block_test(quit) {
+            saved.unwrap();
+        }
+        let drafted = disk.items("c-direct").remove(1).file.unwrap();
+        assert_eq!(drafted.name, name);
+        let kept = drafted.kept.expect("stored without its copy");
+        assert_eq!(disk.kept.lock().unwrap()[&kept].len(), size, "{name}");
     }
 }
