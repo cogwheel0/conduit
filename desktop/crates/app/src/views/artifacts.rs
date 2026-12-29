@@ -384,7 +384,6 @@ impl ArtifactsPane {
             .h(px(ROW_HEIGHT))
             .w_full()
             .max_w(px(COLUMN))
-            .mx_auto()
             .px(px(6.))
             .py(px(2.))
             .child(
@@ -621,7 +620,13 @@ impl ArtifactsPane {
                         let items = this.items(cx);
                         range
                             .map(|i| match items.get(i) {
-                                Some(artifact) => this.row(artifact, i, window, cx),
+                                // Centred inside: the list ignores a row's own margins.
+                                Some(artifact) => div()
+                                    .w_full()
+                                    .flex()
+                                    .justify_center()
+                                    .child(this.row(artifact, i, window, cx))
+                                    .into_any_element(),
                                 None => this.more_row(cx),
                             })
                             .collect()
