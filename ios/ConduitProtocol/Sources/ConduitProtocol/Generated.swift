@@ -15336,15 +15336,17 @@ public struct ChatSourceDto: Codable, Equatable, Sendable {
 ///
 /// By id: the renderer loads it from the daemon's `/files/{server}/{id}`,
 /// which proxies it with the server's credentials, so the window never
-/// holds one. [dataUrl] is only for old conversations whose images were
-/// stored inline; a remote URL is deliberately not carried, because an
-/// image fetched from anywhere is a tracking pixel.
+/// holds one. A picture that the chat itself holds is [inChat], or a small
+/// one, and any of a host that names none, its [dataUrl]. A remote URL is
+/// deliberately not carried, because an image fetched from anywhere is a
+/// tracking pixel.
 public struct ChatFileDto: Codable, Equatable, Sendable {
   public var id: String?
   public var name: String
   public var image: Bool
   public var contentType: String?
   public var dataUrl: String?
+  public var inChat: ChatPictureDto?
   /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
   /// `collection`, the core's `LibraryAttachmentKind`) rather than a
   /// file: its [name] alone, with no [id] and nothing to open.
@@ -15360,6 +15362,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     image: Bool = false,
     contentType: String? = nil,
     dataUrl: String? = nil,
+    inChat: ChatPictureDto? = nil,
     libraryKind: String? = nil,
     terminal: ChatFileTerminalDto? = nil
   ) {
@@ -15368,6 +15371,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.image = image
     self.contentType = contentType
     self.dataUrl = dataUrl
+    self.inChat = inChat
     self.libraryKind = libraryKind
     self.terminal = terminal
   }
@@ -15378,6 +15382,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     case image
     case contentType
     case dataUrl
+    case inChat
     case libraryKind
     case terminal
   }
@@ -15389,6 +15394,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.image = try container.decodeIfPresent(Bool.self, forKey: .image) ?? false
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType)
     self.dataUrl = try container.decodeIfPresent(String.self, forKey: .dataUrl)
+    self.inChat = try container.decodeIfPresent(ChatPictureDto.self, forKey: .inChat)
     self.libraryKind = try container.decodeIfPresent(String.self, forKey: .libraryKind)
     self.terminal = try container.decodeIfPresent(ChatFileTerminalDto.self, forKey: .terminal)
   }
@@ -15400,8 +15406,43 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     try container.encode(self.image, forKey: .image)
     try container.encodeIfPresent(self.contentType, forKey: .contentType)
     try container.encodeIfPresent(self.dataUrl, forKey: .dataUrl)
+    try container.encodeIfPresent(self.inChat, forKey: .inChat)
     try container.encodeIfPresent(self.libraryKind, forKey: .libraryKind)
     try container.encodeIfPresent(self.terminal, forKey: .terminal)
+  }
+}
+
+/// A picture that a chat holds itself: read by its [name] from
+/// `GET /chat-pictures/{name}`, for the chat its message is in.
+public struct ChatPictureDto: Codable, Equatable, Sendable {
+  /// Made from what the picture is: another one has another.
+  public var name: String
+  /// In bytes.
+  public var size: Int
+
+  public init(
+    name: String,
+    size: Int
+  ) {
+    self.name = name
+    self.size = size
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case size
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.size = try container.decode(Int.self, forKey: .size)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.size, forKey: .size)
   }
 }
 
@@ -59746,6 +59787,7 @@ public enum Conformance {
     "ChatMessageDto",
     "ChatMessageVersionDto",
     "ChatOlderResult",
+    "ChatPictureDto",
     "ChatPromptAnswer",
     "ChatPromptAnswerItem",
     "ChatPromptDecision",
@@ -60648,6 +60690,7 @@ public enum Conformance {
     case "ChatMessageDto": return try json.roundTrip(ChatMessageDto.self)
     case "ChatMessageVersionDto": return try json.roundTrip(ChatMessageVersionDto.self)
     case "ChatOlderResult": return try json.roundTrip(ChatOlderResult.self)
+    case "ChatPictureDto": return try json.roundTrip(ChatPictureDto.self)
     case "ChatPromptAnswer": return try json.roundTrip(ChatPromptAnswer.self)
     case "ChatPromptAnswerItem": return try json.roundTrip(ChatPromptAnswerItem.self)
     case "ChatPromptDecision": return try json.roundTrip(ChatPromptDecision.self)
@@ -61555,7 +61598,7 @@ let wireEntries: [UInt64] = [
   0x181330a97e4f, // dto ChatElicitationFieldDto
   0xdb92df149098, // dto ChatElicitationValueDto
   0xd186d05b2f2f, // dto ChatExportFile
-  0x57c733a6d73b, // dto ChatFileDto
+  0x4d269d09f75d, // dto ChatFileDto
   0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
@@ -61563,6 +61606,7 @@ let wireEntries: [UInt64] = [
   0xed6c6b26e195, // dto ChatMessageDto
   0xc481f948f081, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
+  0x65489d1927aa, // dto ChatPictureDto
   0x2b48781db083, // dto ChatPromptAnswer
   0x7eb2e271c557, // dto ChatPromptAnswerItem
   0x54727b11d9f6, // dto ChatPromptDecision
@@ -63098,6 +63142,7 @@ let wireEntries: [UInt64] = [
   0x615d48520d99, // name ConduitEvents.voiceChanged
   0xedde06183e6e, // name ConduitEvents.workspaceChanged
   0xd5bc3dca9e5e, // name ConduitFeatures.turnDeltaAppend
+  0xe4f605d23ad0, // name ConduitHttpRoutes.chatPictures
   0x4724d0fdf55d, // name ConduitHttpRoutes.directFiles
   0x5c237e737db4, // name ConduitHttpRoutes.draftFiles
   0x33b29dd7a96a, // name ConduitHttpRoutes.hermesFiles

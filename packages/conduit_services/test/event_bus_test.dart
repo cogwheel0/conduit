@@ -22,6 +22,26 @@ void main() {
     seen = <String, List<EventEnvelope>>{};
   });
 
+  test('an event too long for a window has no number, so none is missed', () {
+    bus = EventBus(longest: 1000);
+    open('a');
+    var heard = 0;
+    bus.tap((_, _, _) => heard++);
+    for (final words in ['High tide.', 'High tide. ' * 100, 'Low tide.']) {
+      final payload = {
+        'rows': [
+          {'words': words},
+        ],
+      };
+      bus
+        ..publish(ConduitEvents.notesChanged, payload: payload)
+        ..sendTo('a', ConduitEvents.notesChanged, payload: payload);
+    }
+    expect(seqs('a'), <int>[1, 2, 3, 4]);
+    // The services have no such limit: one may wait for just this event.
+    expect(heard, 3);
+  });
+
   test('a session counts only the events it is sent', () {
     open(
       'a',

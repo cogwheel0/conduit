@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
@@ -179,6 +180,7 @@ import 'librechat_copy_error.dart';
 import 'openwebui_answers.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
+import 'chat_pictures.dart';
 import 'chat_settings_service.dart';
 import 'chat_versions.dart';
 import 'direct_files_service.dart';
@@ -360,6 +362,9 @@ final class ChatsService {
 
   /// The turns service, once the daemon has made it.
   ChatTurns? turns;
+
+  /// Names the chats' own pictures; null where they go inside their messages.
+  ChatPictures? pictures;
 
   /// Files held on this computer for a chat, let go when it is deleted.
   DirectFilesService? directFiles;
@@ -838,6 +843,49 @@ final class ChatsService {
   /// onto a chat that has since been deleted elsewhere is an ordinary thing,
   /// not an error worth a banner.
   Future<ChatDetail?> get(String id) async {
+    final account = captureAccount();
+    final chat = await _get(id);
+    final pictures = this.pictures;
+    if (chat == null || pictures == null) return chat;
+    return chat.copyWith(
+      messages: await pictures.named(
+        chat.summary.id,
+        chat.messages,
+        account: account,
+      ),
+    );
+  }
+
+  /// Chat [id]'s picture [name] ([ChatFileDto.inChat]); null when it has none.
+  Future<({String type, Uint8List bytes})?> picture(
+    String id,
+    String name,
+  ) async {
+    final pictures = this.pictures;
+    if (pictures == null) return null;
+    if (_moved(id) case final moved?) id = await moved;
+    if (!pictures.has(id, name) || !_isThere(id)) {
+      // Another chat was read since, or the window was here before this host.
+      final chat = await (_reading[id] ??= get(id).whenComplete(() {
+        _reading.remove(id);
+      }));
+      if (chat == null) {
+        pictures.forget(id);
+        return null;
+      }
+      id = chat.summary.id;
+    }
+    return pictures.read(id, name);
+  }
+
+  final _reading = <String, Future<ChatDetail?>>{};
+
+  /// Whether chat [id], if it is one that is stored nowhere, is still open.
+  bool _isThere(String id) => mutations.isSharedLinkChatId(id)
+      ? _sharedLinks.read(id) != null
+      : _temporary.now(id, isOpen: _isOpen) is! TemporaryChatEnded;
+
+  Future<ChatDetail?> _get(String id) async {
     // A shared chat opened from its link: what was read then, read-only.
     if (mutations.isSharedLinkChatId(id)) {
       final account = captureAccount();

@@ -119,6 +119,13 @@ abstract final class ConduitHttpRoutes {
   /// The phone's own host refuses both (501): its tray keeps its files.
   static const String draftFiles = '/draft-files';
 
+  /// `GET /chat-pictures/{name}`: a picture that a chat holds itself
+  /// (`ChatFileDto.inChat`), for the account in charge. Header
+  /// `x-conduit-chat`, the chat as the window names it (percent-encoded,
+  /// required). 404 when that chat has no such picture, or what it has is none
+  /// of the kind it says. A host that names no pictures so has none.
+  static const String chatPictures = '/chat-pictures';
+
   /// `POST`, the file's bytes as the raw body: a file for a message to a
   /// LibreChat model, sent at once to the LibreChat server of the account in
   /// use, which keeps it for the turn that names its `id`. Taken only for a
