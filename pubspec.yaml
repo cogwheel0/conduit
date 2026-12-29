@@ -207,6 +207,8 @@ flutter:
     - assets/computer/
     - THIRD_PARTY_NOTICES.md
     - native/tailscale/THIRD_PARTY_NOTICES.md
+    - third_party/katex/packages/katex/fonts/OFL.txt
+    - third_party/mermaid/packages/mermaid_core/lib/src/vendor/dagre/LICENSE
     - assets/icons/
     - assets/model_logos/
     - assets/release_notes/
