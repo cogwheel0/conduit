@@ -657,7 +657,7 @@ extension TurnsQueue on TurnsService {
     final sending = durableSend(
       scope,
       // By the window's model, set only once the batch was admitted.
-      queuedTextNow(scope.read, text),
+      queuedTextNow(scope, text, agreed: agreed),
       fileIds,
       agreed: agreed,
       // The window's model may have been set since the queue asked.

@@ -26,6 +26,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/openrouter_image_route.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesSyntheticModel;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
@@ -355,6 +357,38 @@ void main() {
     await send;
     check(steps).deepEquals(['placeholder', 'started']);
     check(_answering(container, chat)).isFalse();
+  });
+
+  test('a queued message goes with the names as the model selected by then '
+      'reads them', () async {
+    const marked = r'Is <@M:tide|Tide> right, and <$sk1|Tidy>?';
+    const named = r'Is @Tide right, and $Tidy?';
+    final adapter = _WaitingAdapter();
+    final container = _directContainer(adapter);
+    final direct = container.read(selectedModelProvider)!;
+    final selected = container.read(selectedModelProvider.notifier);
+    for (final (model, goes) in [
+      (direct, named),
+      (hermesSyntheticModel(), named),
+      (const Model(id: 'model-1', name: 'Model 1'), marked),
+    ]) {
+      selected.set(model);
+      check(because: model.id, queuedTextNow(container, marked)).equals(goes);
+    }
+
+    selected.set(direct);
+    final send = container.read(chatDraftQueueSendProvider)(
+      container,
+      marked,
+      null,
+      attachmentStates: const [],
+    );
+    await adapter.asked.future;
+    check(openRouterLatestWords(adapter.requests.single.messages))
+        .equals(named);
+    adapter.events.add(const DirectStreamDone());
+    await adapter.finish();
+    await send;
   });
 
   group('while it is prepared,', _changedMeanwhileCases);

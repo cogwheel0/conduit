@@ -37,10 +37,7 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
-    show
-        ComposerAvailabilityRead,
-        isHermesDesktopComposer,
-        mentionsGoAsMarkup;
+    show isHermesDesktopComposer, mentionsGoAsMarkup;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';

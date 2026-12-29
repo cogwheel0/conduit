@@ -47,10 +47,11 @@ final chatDraftQueueAdmissionWaitProvider =
 ChatDraftQueueAdmissionWait _turnGateAdmissionWait(Ref ref) =>
     () => untilChatQuietForTurn(ref);
 
-/// A batch's [text] as the model selected now reads it, which may be another
-/// than as it was queued ([mentionsGoAsMarkup]).
-String queuedTextNow(ComposerAvailabilityRead read, String text) =>
-    mentionsGoAsMarkup(read(selectedModelProvider))
+/// A batch's [text] as the model it goes to reads it, which may be another
+/// than as it was queued ([mentionsGoAsMarkup]): the one selected now, or the
+/// one the person [agreed] to.
+String queuedTextNow(dynamic ref, String text, {EarlierMessagesYes? agreed}) =>
+    mentionsGoAsMarkup(turnModelNow(ref, agreed))
     ? text
     : shownQuestionText(text);
 
@@ -68,7 +69,7 @@ Future<void> _durableQueueSend(
   ChatSendOwner? askedBy,
 }) => durableSend(
   ref,
-  queuedTextNow(ref.read, text),
+  queuedTextNow(ref, text, agreed: agreed),
   fileIds,
   attachmentStates: attachmentStates,
   toolIds: toolIds,

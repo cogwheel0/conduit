@@ -19,62 +19,37 @@ final RegExp _lineEnd = RegExp(r'[\r\n]');
 /// without its end, and a pasted text can have thousands of those.
 String shownQuestionText(String content) => _read(content).shown;
 
+/// How many places are compared to find the names of an edited text again. A
+/// pasted text can hold thousands that look like one.
+const int _mostCompared = 200000;
+
 /// [content] after an edit of it as it is drawn ([shownQuestionText]) to
 /// [edited]: each name the edit left alone is Open WebUI's markup again,
-/// wherever else and however often it was changed. As in the message box, a
-/// name with something typed right behind it is none any more. An [edited] with
+/// however often the text was changed around it. As in the message box, a name
+/// with something typed right behind it is none any more. An [edited] with
 /// markup of its own is taken as it is: it was made from [content] itself.
 String withEditedQuestionText(String content, String edited) {
   final (:shown, :mentions) = _read(content);
   if (edited == shown) return content;
   if (mentions.isEmpty || shownQuestionText(edited) != edited) return edited;
-  final names = {
-    for (final it in mentions) shown.substring(it.start, it.end),
-  }.toList()..sort((a, b) => b.length.compareTo(a.length));
-  final picked = {for (final it in mentions) it.start: it};
   final after = StringBuffer();
   var copied = 0;
-  for (final (was, now) in _pairs(
-    _namesIn(shown, names),
-    _namesIn(edited, names),
-    shown,
-    edited,
-  )) {
-    final mention = picked[was.start];
-    if (mention == null || !_endsAlike(shown, was.end, edited, now.end)) {
-      continue;
-    }
+  for (final (mention, at) in _foundAgain(mentions, shown, edited)) {
+    final end = at + mention.end - mention.start;
+    if (at < copied || !_endsAlike(shown, mention.end, edited, end)) continue;
     after
-      ..write(edited.substring(copied, now.start))
+      ..write(edited.substring(copied, at))
       ..write(mention.wireToken);
-    copied = now.end;
+    copied = end;
   }
   return (after..write(edited.substring(copied))).toString();
 }
 
-typedef _Name = ({int start, int end, String text});
-
-/// Where [names], the longest first, stand in [text].
-List<_Name> _namesIn(String text, List<String> names) {
-  final found = <_Name>[];
-  var at = 0;
-  while (at < text.length) {
-    final unit = text[at];
-    final name = unit == '@' || unit == r'$'
-        ? names.where((name) => text.startsWith(name, at)).firstOrNull
-        : null;
-    if (name != null) found.add((start: at, end: at + name.length, text: name));
-    at += name?.length ?? 1;
-  }
-  return found;
-}
-
-/// Which of the names [was] in [before] is which of [now] in [after]: those of
-/// the text both begin and end with, and between them the most that come in the
-/// same order.
-List<(_Name, _Name)> _pairs(
-  List<_Name> was,
-  List<_Name> now,
+/// Which of [mentions] in [before] are in [after], and where: those of the text
+/// both begin and end with, and between them the most that come in the same
+/// order. Where that is too much to compare, those between are left out.
+List<(ComposerMention, int)> _foundAgain(
+  List<ComposerMention> mentions,
   String before,
   String after,
 ) {
@@ -88,52 +63,82 @@ List<(_Name, _Name)> _pairs(
       before[before.length - 1 - tail] == after[after.length - 1 - tail]) {
     tail++;
   }
-  final pairs = <(_Name, _Name)>[];
-  var first = 0;
-  while (first < was.length &&
-      first < now.length &&
-      was[first].end <= head &&
-      now[first].end <= head) {
-    pairs.add((was[first], now[first]));
-    first++;
-  }
-  final ending = <(_Name, _Name)>[];
-  var lastWas = was.length;
-  var lastNow = now.length;
-  while (lastWas > first &&
-      lastNow > first &&
-      was[lastWas - 1].start >= before.length - tail &&
-      now[lastNow - 1].start >= after.length - tail) {
-    ending.add((was[--lastWas], now[--lastNow]));
-  }
-  // How many can be paired from each place on.
-  final best = [
-    for (var i = first; i <= lastWas; i++) List.filled(lastNow - first + 1, 0),
+  final grown = after.length - before.length;
+  final starting = [
+    for (final it in mentions)
+      if (it.end <= head) (it, it.start),
   ];
-  for (var i = lastWas - 1; i >= first; i--) {
-    for (var j = lastNow - 1; j >= first; j--) {
-      final [row, below] = [best[i - first], best[i - first + 1]];
-      final k = j - first;
-      row[k] = was[i].text == now[j].text
-          ? below[k + 1] + 1
-          : below[k] > row[k + 1]
-          ? below[k]
-          : row[k + 1];
+  final ending = [
+    for (final it in mentions)
+      if (it.end > head && it.start >= before.length - tail)
+        (it, it.start + grown),
+  ];
+  final between = mentions.sublist(
+    starting.length,
+    mentions.length - ending.length,
+  );
+  if (between.isEmpty) return [...starting, ...ending];
+
+  // The changed part of each text: every name in it that was typed counts
+  // among those of [before], or it would be taken for a picked one.
+  final from = starting.lastOrNull?.$1.end ?? 0;
+  final to = ending.firstOrNull;
+  final signsBefore = _signs(before, from, to?.$1.start ?? before.length);
+  final signsAfter = _signs(after, from, to?.$2 ?? after.length);
+  if (signsBefore.length * signsAfter.length > _mostCompared) {
+    return [...starting, ...ending];
+  }
+  final names = {
+    for (final it in between) before.substring(it.start, it.end),
+  }.toList()..sort((a, b) => b.length.compareTo(a.length));
+  final picked = {for (final it in between) it.start: it};
+  final was = <(String, ComposerMention?)>[];
+  var passed = from;
+  for (final at in signsBefore) {
+    if (at < passed) continue;
+    final mention = picked[at];
+    final name = mention != null
+        ? before.substring(mention.start, mention.end)
+        : names.where((name) => before.startsWith(name, at)).firstOrNull;
+    if (name == null) continue;
+    was.add((name, mention));
+    passed = at + name.length;
+  }
+  // How many can be found again from each place on.
+  final best = [
+    for (var i = 0; i <= was.length; i++) List.filled(signsAfter.length + 1, 0),
+  ];
+  bool same(int i, int j) => after.startsWith(was[i].$1, signsAfter[j]);
+  for (var i = was.length - 1; i >= 0; i--) {
+    for (var j = signsAfter.length - 1; j >= 0; j--) {
+      final skipped = best[i + 1][j] > best[i][j + 1]
+          ? best[i + 1][j]
+          : best[i][j + 1];
+      final paired = same(i, j) ? best[i + 1][j + 1] + 1 : 0;
+      best[i][j] = paired > skipped ? paired : skipped;
     }
   }
-  var (i, j) = (first, first);
-  while (i < lastWas && j < lastNow) {
-    if (was[i].text == now[j].text) {
-      pairs.add((was[i++], now[j++]));
-    } else if (best[i - first + 1][j - first] >=
-        best[i - first][j - first + 1]) {
+  final found = <(ComposerMention, int)>[];
+  var (i, j) = (0, 0);
+  while (i < was.length && j < signsAfter.length) {
+    if (same(i, j) && best[i][j] == best[i + 1][j + 1] + 1) {
+      if (was[i].$2 case final mention?) found.add((mention, signsAfter[j]));
+      i++;
+      j++;
+    } else if (best[i + 1][j] >= best[i][j + 1]) {
       i++;
     } else {
       j++;
     }
   }
-  return pairs..addAll(ending.reversed);
+  return [...starting, ...found, ...ending];
 }
+
+/// Where a name can begin in [text] between [from] and [to].
+List<int> _signs(String text, int from, int to) => [
+  for (var at = from; at < to; at++)
+    if (text[at] == '@' || text[at] == r'$') at,
+];
 
 /// Whether what follows the name ending at [end] in [text] is what followed it
 /// before, or the space that ends a name.

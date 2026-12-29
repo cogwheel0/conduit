@@ -62,6 +62,16 @@ void main() {
         'So @Tide and <@M:tide|Tide> then',
       ),
       (
+        'Ask <@M:t|Tide> bell or <@M:tb|Tide bell> now',
+        'Ask @Tide bell or @Tide bell now, please',
+        'Ask <@M:t|Tide> bell or <@M:tb|Tide bell> now, please',
+      ),
+      (
+        'Ask <@M:t|Tide> bell or <@M:tb|Tide bell> now',
+        'So ask @Tide bell or @Tide bell then',
+        'So ask <@M:t|Tide> bell or <@M:tb|Tide bell> then',
+      ),
+      (
         'a <@M:tide|Tide> b <@M:tide|Tide> c',
         'x b @Tide y',
         'x b <@M:tide|Tide> y',
@@ -69,6 +79,15 @@ void main() {
     ]) {
       check(because: edited, withEditedQuestionText(sent, edited)).equals(after);
     }
+  });
+
+  test('an edit of a text with thousands of names is taken as it is', () {
+    final pasted = '@Tide ' * 10000;
+    final edited = 'So @Tide $pasted then';
+    final clock = Stopwatch()..start();
+    check(withEditedQuestionText('a <@M:tide|Tide> $pasted now', edited))
+        .equals(edited);
+    check(clock.elapsed).isLessThan(const Duration(seconds: 2));
   });
 
   test('what the message box writes reads as it was picked', () {

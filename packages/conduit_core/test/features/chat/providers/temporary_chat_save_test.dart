@@ -60,11 +60,8 @@ void main() {
       final long = 'x' * 60;
       check(temporaryChatTitle([_message('user', long)]))
           .equals('${'x' * 50}...');
-    });
-
-    test('names a picked model, and cuts what is drawn', () {
-      final rest = 'x' * 60;
-      check(temporaryChatTitle([_message('user', '<@M:tide|Tide> $rest')]))
+      // What is drawn, with the name of a picked model.
+      check(temporaryChatTitle([_message('user', '<@M:tide|Tide> $long')]))
           .equals('@Tide ${'x' * 44}...');
     });
 
