@@ -209,9 +209,33 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     // The draft's own can still have to be found: the one shown meanwhile is not
     // the call's, and nothing takes the place of one that is gone.
     if (waitingModel(ref.read) case final own?) {
-      final refused = await cancellation.wait(
-        _whyNotDraftsModel(ref, own, readinessTimeout),
+      final limit = DateTime.now().add(readinessTimeout);
+      Future<VoiceCallEligibility?> ask() => cancellation.wait(
+        _whyNotDraftsModel(ref, own, _remainingReadinessTime(limit)),
       );
+      var refused = await ask();
+      // As the app starts, whether it is signed in may still be read.
+      final signingIn = authNavigationStateProvider.select(
+        (state) => state == AuthNavigationState.loading,
+      );
+      if (refused?.refusal == VoiceCallRefusal.signInRequired &&
+          ref.read(signingIn)) {
+        final loaded = Completer<void>();
+        final watching = ref.listen(signingIn, (_, still) {
+          if (!still && !loaded.isCompleted) loaded.complete();
+        });
+        try {
+          await cancellation.wait(
+            loaded.future.timeout(
+              _remainingReadinessTime(limit),
+              onTimeout: () {},
+            ),
+          );
+        } finally {
+          watching.close();
+        }
+        refused = await ask();
+      }
       if (refused != null) return refused;
     }
   }
@@ -320,7 +344,8 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
 }
 
 /// Why the model [own] of the new chat's draft can't be called [within] this
-/// time. Null once it is the one selected.
+/// time. Null once it is the one selected, and only then: the call goes to the
+/// one selected.
 Future<VoiceCallEligibility?> _whyNotDraftsModel(
   Ref ref,
   StoredComposerModel own,
@@ -331,21 +356,29 @@ Future<VoiceCallEligibility?> _whyNotDraftsModel(
     await Future.value(chatTurnModel(ref, null)).timeout(within);
     return null;
   } on ChatBackendNotReadyException catch (error) {
-    if (error.reason == ChatBackendNotReady.modelsUnread) {
-      refusal = VoiceCallRefusal.modelsUnread;
-    } else if (error.reason.isModelGone) {
-      refusal = DirectModelId.decode(own.id) == null
-          ? VoiceCallRefusal.modelRequired
-          : VoiceCallRefusal.directUnavailable;
-    } else {
-      return null;
-    }
+    refusal = switch (error.reason) {
+      ChatBackendNotReady.openWebUiSignedOut => VoiceCallRefusal.signInRequired,
+      ChatBackendNotReady.hermesNotConfigured ||
+      ChatBackendNotReady.hermesTurnedOff ||
+      ChatBackendNotReady.hermesAwaitsSignIn =>
+        VoiceCallRefusal.hermesUnavailable,
+      ChatBackendNotReady.libreChatSignedOut =>
+        VoiceCallRefusal.backendUnsupported,
+      ChatBackendNotReady.modelsUnread => VoiceCallRefusal.modelsUnread,
+      _ when DirectModelId.decode(own.id) != null =>
+        VoiceCallRefusal.directUnavailable,
+      // Not in a list nobody could read is not gone.
+      _ when openWebUiModelsUnread(ref.read) => VoiceCallRefusal.modelsUnread,
+      _ => VoiceCallRefusal.modelRequired,
+    };
   } on Object {
     // Not found in time, or another chat is there by now.
     refusal = VoiceCallRefusal.modelsUnread;
   }
   return VoiceCallEligibility.blocked(
-    reason: VoiceCallEligibilityReason.backendUnavailable,
+    reason: refusal == VoiceCallRefusal.signInRequired
+        ? VoiceCallEligibilityReason.authenticationRequired
+        : VoiceCallEligibilityReason.backendUnavailable,
     refusal: refusal,
   );
 }

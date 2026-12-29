@@ -27,7 +27,19 @@ class _GatedModels extends Models {
   Completer<List<Model>> gate;
 
   @override
-  Future<List<Model>> build() => gate.future;
+  Future<List<Model>> build() async {
+    final models = await gate.future;
+    _read = true;
+    return models;
+  }
+
+  var _read = false;
+
+  /// Whether a list that came counts as the server's own.
+  static var fromServer = false;
+
+  @override
+  bool get openWebUiHasAnswered => fromServer && _read;
 }
 
 class _Selected extends SelectedModel {

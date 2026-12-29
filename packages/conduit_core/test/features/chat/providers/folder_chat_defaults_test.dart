@@ -1164,6 +1164,22 @@ void main() {
       check((await (await written(_modelA)).read(_hastyCall.future)).refusal)
           .equals(VoiceCallRefusal.modelsUnread);
 
+      // Its list could not be read; read, and without it.
+      _GatedModels.fromServer = true;
+      addTearDown(() => _GatedModels.fromServer = false);
+      for (final (list, told) in [
+        (null, VoiceCallRefusal.modelsUnread),
+        (const [_modelB], VoiceCallRefusal.modelRequired),
+      ]) {
+        final c = await written(_modelA);
+        final call = c.read(_callProvider.future);
+        await settle();
+        list == null
+            ? modelsGate.completeError(StateError('models unavailable'))
+            : modelsGate.complete(list);
+        check((await call).refusal).equals(told);
+      }
+
       final gone = await written(Model(id: localId, name: 'Local'));
       modelsGate.complete(_offered);
       check((await gone.read(_callProvider.future)).refusal)
