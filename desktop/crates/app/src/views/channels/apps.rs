@@ -27,7 +27,7 @@ use gpui_kit::{
     px, rgb,
 };
 
-use crate::l10n::L10n;
+use crate::l10n::{ActiveL10n as _, L10n};
 
 /// Makes (or finds) the TextView state for some markdown, by key.
 pub type TextFor<'a, V> = dyn FnMut(&str, &str, &mut Context<V>) -> Entity<TextViewState> + 'a;
@@ -175,7 +175,11 @@ fn embed_card<V: 'static>(
     if !embed.description.trim().is_empty() {
         let state = text(&format!("{key}-description"), &embed.description, cx);
         body = body.child(div().text_size(px(m.small)).text_color(r.text).child(
-            crate::views::chat::markdown::server_text(&state, format!("{key}-description").into()),
+            crate::views::chat::markdown::server_text(
+                &state,
+                format!("{key}-description").into(),
+                cx.l10n(),
+            ),
         ));
     }
     if !embed.fields.is_empty() {
@@ -205,6 +209,7 @@ fn embed_card<V: 'static>(
                         crate::views::chat::markdown::server_text(
                             &state,
                             format!("{key}-field{n}").into(),
+                            cx.l10n(),
                         ),
                     )),
             );
@@ -286,7 +291,7 @@ pub fn private_reply<V: 'static>(
     if !reply.content.trim().is_empty() && reply.kind != ChannelAppReplyKind::Download {
         let state = text(&format!("{key}-content"), &reply.content, cx);
         column = column.child(div().text_size(px(m.body)).text_color(r.text).child(
-            crate::views::chat::markdown::server_text(&state, format!("{key}-content").into()),
+            crate::views::chat::markdown::server_text(&state, format!("{key}-content").into(), l),
         ));
     }
     for (n, embed) in reply.embeds.iter().enumerate() {

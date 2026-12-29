@@ -35,6 +35,7 @@ pub mod live_connection;
 pub mod made_artifact_chip;
 mod made_item_chip;
 pub mod markdown;
+mod note_title;
 pub mod pace;
 pub mod page_holes;
 mod page_message;
