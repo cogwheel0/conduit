@@ -284,11 +284,12 @@ impl ChatPane {
         let Some(key) = self.composer_store.read(cx).home_of(&chat, &used.along) else {
             return self.not_sent(vec![used], cx);
         };
-        // Back where it was written, it is in a chat that stores its draft.
-        let temporary = home.temporary && key == chat;
+        let temporary = home.temporary;
         let shown = (key.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
         let store = self.composer_store.read(cx);
-        let in_box = store.finds_back(&key, shown, temporary, &mut used);
+        // Words of a temporary chat are stored nowhere: they go to no box that is.
+        let unstored = !temporary || key == chat || store.is_temporary();
+        let in_box = unstored && store.finds_back(&key, shown, temporary, &mut used);
         if !in_box && (temporary || !store.takes_back(&used)) {
             return self.not_sent(vec![used], cx);
         }

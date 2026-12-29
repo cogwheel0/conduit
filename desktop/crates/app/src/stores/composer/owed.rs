@@ -208,6 +208,22 @@ impl OneShot {
         })
     }
 
+    /// What was picked for one message gives way to what `newer` has of its kind.
+    fn leaves_picks_of(&mut self, newer: &Self) {
+        if !newer.knowledge.is_empty() {
+            self.knowledge.clear();
+        }
+        if !newer.context.is_empty() {
+            self.context.clear();
+        }
+        if newer.mention.is_some() {
+            self.mention = None;
+        }
+        if !newer.compare_with.is_empty() {
+            self.compare_with.clear();
+        }
+    }
+
     fn holds_nothing(&self) -> bool {
         self.attachments.is_empty()
             && self.knowledge.is_empty()
@@ -510,8 +526,13 @@ impl ComposerStore {
     ) {
         let own = self.still_out(&used.along).contains(&self.owed.now(&key));
         // A stored draft is words alone.
-        let used = used.with_mentions(vec![]).with_along(Along::default());
-        self.hold_unsent(key.clone().into(), used, cx);
+        let mut used = used.with_mentions(vec![]).with_along(Along::default());
+        // What was chosen there since is newer, and stays.
+        let home = Home::from(key.clone());
+        if let Some(newer) = self.owed.unsent.get(&home) {
+            used.leaves_picks_of(newer);
+        }
+        self.hold_unsent(home, used, cx);
         if own {
             // It has these words already, as far as they were stored.
             self.save_now(&self.owed.now(&key), text, cx);
