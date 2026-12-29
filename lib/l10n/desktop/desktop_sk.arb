@@ -2166,6 +2166,8 @@
   "desktopAutoSendElsewhereDescription": "Odošle správu hneď po skončení diktovania v chatoch, ktoré nepoužívajú účet Open WebUI.",
   "desktopFolderAutomationBy": "Vytvoril(a) {name}",
   "desktopContinueResponse": "Pokračovať v odpovedi",
+  "desktopHttpsThenSendAgain": "Tento server prijíma správy len na svojej adrese https. Zvoľte Použiť https a potom správu odošlite znova.",
+  "desktopHttpsNowSendAgain": "Tento server sa teraz používa na svojej adrese https. Odošlite správu znova.",
   "desktopCloneChat": "Klonovať chat",
   "desktopSharedLinkNoAccountTitle": "Žiadny účet na {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit otvorí zdieľaný chat len zo servera, do ktorého ste prihlásení. Tento môžete otvoriť v prehliadači.",

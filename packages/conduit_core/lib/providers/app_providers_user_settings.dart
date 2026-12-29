@@ -730,8 +730,9 @@ class UserMemories extends _$UserMemories {
       state.asData?.value ?? const <ServerMemory>[];
 
   void _replaceState(List<ServerMemory> memories) {
-    // A list on its way was asked for before the change: it is read anew.
-    if (state.isLoading) {
+    // A list on its way was asked for before the change, and one that failed holds
+    // none of the others: it is read anew.
+    if (state is! AsyncData<List<ServerMemory>> || state.isLoading) {
       ref.invalidateSelf();
       return;
     }

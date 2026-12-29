@@ -88,14 +88,12 @@ pub fn column_width_for(settings: &conduit_protocol::InterfaceSettingsDto) -> f3
 /// Widescreen Mode's column: wider than any window.
 pub const WIDESCREEN_COLUMN: f32 = 100_000.;
 
-/// The text of the last fenced code block in `markdown`, if any: as it is drawn,
-/// without the marks and the indent of the list or quote it stands in.
+/// The text of the last code block in `markdown`, if any, fenced or indented: as
+/// it is drawn, without the marks and the indent of what it stands in.
 pub fn last_code_block(markdown: &str) -> Option<String> {
     let blocks = diagrams::code_blocks(markdown).into_iter();
-    let mut fenced = blocks.filter(|(code, source)| {
-        source.starts_with(['`', '~']) && diagrams::fence_closed(source, code)
-    });
-    Some(fenced.next_back()?.0)
+    let mut whole = blocks.filter(|(code, source)| diagrams::fence_closed(source, code));
+    Some(whole.next_back()?.0)
 }
 
 #[cfg(test)]
@@ -114,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_fenced_block_is_found() {
+    fn the_last_code_block_is_found() {
         let md = "Intro\n```rust\nfn a() {}\n```\nthen\n~~~\nplain\n~~~\nend";
         assert_eq!(last_code_block(md).as_deref(), Some("plain"));
         let md = "```py\nprint(1)\n```";
@@ -129,6 +127,10 @@ mod tests {
             "1. ```sh\n   a\n     b\n   ```\n\nEnd.",
             "> ```sh\n> a\n>   b\n> ```\n\nEnd.",
             "```js\nx\n```\n\n- > ```\n  > a\n  >   b\n  > ```",
+            // One by its indent is drawn as one, too.
+            "```js\nx\n```\n\nThen:\n\n    a\n      b\n\nEnd.",
+            "```js\nx\n```\n\n- Then:\n\n      a\n        b",
+            "```js\nx\n```\n\nThen:\n\n\ta\n\t  b\n\n```sh\nhalf",
         ] {
             assert_eq!(last_code_block(md).as_deref(), Some("a\n  b"), "{md}");
         }

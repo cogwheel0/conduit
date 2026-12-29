@@ -405,9 +405,10 @@ final class CoreSettingsService {
     if (_container.read(apiServiceProvider) == null) {
       return const AccountSettingsDto();
     }
-    final settings = await readSettled(
+    forgetFailure(_container, personalizationSettingsProvider);
+    final settings = await readFirstAnswer(
       _container,
-      personalizationSettingsProvider.future,
+      personalizationSettingsProvider,
     );
     return AccountSettingsDto(
       available: true,

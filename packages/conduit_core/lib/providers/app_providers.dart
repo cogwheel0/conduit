@@ -174,6 +174,7 @@ import 'package:conduit_core/database/database_manager.dart'
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';

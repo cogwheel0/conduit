@@ -284,8 +284,13 @@ final class ModelsService {
   /// may move, captured before any wait (a pick made while the turn waits
   /// is not its), then, from a new chat, that pick checked against the
   /// terminals ([_checkNewChat]) whether or not the turn names a model: an
-  /// agent whose terminal went is not carried to the chat it makes.
-  Future<ModelSend> sending(String? fromChat, {bool temporary = false}) async {
+  /// agent whose terminal went is not carried to the chat it makes. [picked] is
+  /// what the turn says of its box ([SendTurn.picked]).
+  Future<ModelSend> sending(
+    String? fromChat, {
+    bool temporary = false,
+    String? picked,
+  }) async {
     final account = AccountScope.capture(_container);
     final slot = _slotOf(fromChat, temporary: temporary);
     final send = ModelSend._(
@@ -295,9 +300,22 @@ final class ModelsService {
       fromChat == null ? _picksOf(account)[slot] : null,
       _revision,
     );
-    if (fromChat == null) await _checkNewChat(account, temporary: temporary);
+    if (fromChat != null) return send;
+    await _checkNewChat(account, temporary: temporary);
+    if (picked == null || send._slot?.model?.id == picked) return send;
+    // What waits in the slot is another box's, and stays there.
+    send._slot = null;
+    if (picked.isEmpty) return send;
+    // Another box's pick took the place of this one's.
+    send._picked = isTerminalAgentModelId(picked)
+        ? _agentById(picked)
+        : await _model(picked);
     return send;
   }
+
+  /// A coding agent known by its id alone.
+  static core.Model _agentById(String id) =>
+      core.Model(id: id, name: terminalAgentDisplayName(id) ?? id);
 
   /// [send] was admitted and went to [toChat], with [model].
   ///
@@ -324,20 +342,17 @@ final class ModelsService {
       picks[send._slotKey] = _Pick(null, ++_revision);
       _announce();
     }
-    final taken = slot == null || slot.gone ? null : slot.model;
+    final taken = slot == null || slot.gone ? send._picked : slot.model;
     final made = taken != null
         // A coding agent New Chat picked, as New Chat's terminal offered it:
         // the chat knows it by its id alone, its controls asked of its own.
-        ? _Pick(taken, slot!.revision, idOnly: isTerminalAgentModelId(taken.id))
-        : model != null && isTerminalAgentModelId(model)
         ? _Pick(
-            core.Model(
-              id: model,
-              name: terminalAgentDisplayName(model) ?? model,
-            ),
-            send._revision,
-            idOnly: true,
+            taken,
+            slot?.revision ?? send._revision,
+            idOnly: isTerminalAgentModelId(taken.id),
           )
+        : model != null && isTerminalAgentModelId(model)
+        ? _Pick(_agentById(model), send._revision, idOnly: true)
         : null;
     if (made != null) _land(picks, toChat, made);
   }
@@ -1455,6 +1470,9 @@ final class ModelSend {
 
   /// Where the pick it may take is kept ([ModelsService._slotOf]).
   final String? _slotKey;
-  final _Pick? _slot;
+  _Pick? _slot;
+
+  /// Its own box's pick, where that is not the one kept there.
+  core.Model? _picked;
   final int _revision;
 }

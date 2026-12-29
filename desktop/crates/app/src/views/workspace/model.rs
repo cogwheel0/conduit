@@ -29,6 +29,8 @@ use gpui_kit::{
     div, img, px, relative,
 };
 
+mod options;
+
 use super::editor::{self, EditorEvent, Frame, ItemEditor, refused_text};
 use super::{WorkspacePane, prompt::command_from_name};
 use crate::actions::SettingsChoice;
@@ -38,6 +40,7 @@ use crate::stores::media;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::not_loaded;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 
@@ -261,6 +264,7 @@ pub struct ModelEditor {
     initial_params: String,
     initial_builtin: String,
     options: Option<WorkspaceModelOptions>,
+    options_unread: Option<not_loaded::Unread>,
     name: Entity<InputState>,
     model_id: Entity<InputState>,
     description: Entity<InputState>,
@@ -376,6 +380,7 @@ impl ModelEditor {
             initial_params: String::new(),
             initial_builtin: String::new(),
             options: None,
+            options_unread: None,
             name,
             model_id,
             description,
@@ -405,32 +410,6 @@ impl ModelEditor {
             this.reload(window, cx);
         }
         this
-    }
-
-    fn load_options(&mut self, cx: &mut Context<Self>) {
-        let call = self
-            .rpc
-            .call::<methods::WorkspaceModelOptions>(&conduit_protocol::NoParams);
-        self._options = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    match result {
-                        Ok(options) => {
-                            // A new model starts on the first base model.
-                            if s.id.is_none() && s.model.base_model_id.is_none() {
-                                s.model.base_model_id =
-                                    options.base_models.first().map(|b| b.id.clone());
-                                s.initial.base_model_id = s.model.base_model_id.clone();
-                            }
-                            s.options = Some(options);
-                        }
-                        Err(e) => log::warn!("workspace.modelOptions: {e}"),
-                    }
-                    cx.notify();
-                });
-            }),
-        );
     }
 
     /// Where the saved model's picture is on its server, when the window
@@ -1649,10 +1628,7 @@ impl Render for ModelEditor {
         );
 
         // Relationships.
-        let relations: Vec<AnyElement> = Relation::ALL
-            .into_iter()
-            .map(|rel| self.relation_row(rel, &l, cx))
-            .collect();
+        let relations = self.relation_rows(&l, cx);
         body.push(
             grouped_section(
                 Some(l.desktop_workspace_model_section_relationships().into()),

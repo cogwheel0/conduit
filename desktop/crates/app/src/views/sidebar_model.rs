@@ -788,7 +788,7 @@ pub struct AreaLists<'a> {
     pub hermes: Option<&'a HermesSessions>,
     /// Somebody waits for it and the archived ones: neither's failure shows.
     pub hermes_asked: bool,
-    /// Its list could not be read as the sign-in there has ended.
+    /// One of its lists could not be read as the sign-in there has ended.
     pub hermes_signed_out: bool,
     /// The Hermes connection in use, by name, and how many are saved: the
     /// section's switcher row.
@@ -1020,11 +1020,10 @@ pub fn area_rows<Tz: TimeZone>(
     now: &DateTime<Tz>,
 ) -> Vec<SidebarItem> {
     let missing = |area: Area| {
-        if lists.failed.contains(&area) {
-            match area == Area::Hermes && lists.hermes_signed_out {
-                true => AreaHint::SignedOut,
-                false => AreaHint::Failed,
-            }
+        if area == Area::Hermes && lists.hermes_signed_out {
+            AreaHint::SignedOut
+        } else if lists.failed.contains(&area) {
+            AreaHint::Failed
         } else {
             AreaHint::Loading
         }

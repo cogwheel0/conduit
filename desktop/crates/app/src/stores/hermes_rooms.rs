@@ -155,6 +155,9 @@ pub struct HermesRoomsStore {
     /// back ([`HermesRoomsStore::read_failed_again`]).
     bots_failed: bool,
     rooms_failed: bool,
+    /// Each failed as the sign-in at Hermes has ended.
+    bots_signed_out: bool,
+    rooms_signed_out: bool,
     /// A read of each list is out.
     bots_out: bool,
     rooms_out: bool,
@@ -722,6 +725,12 @@ impl HermesRoomsStore {
             && !(self.rooms_out && self.rooms_asked)
     }
 
+    /// Whether one of the two could not be read as the sign-in at Hermes has
+    /// ended.
+    pub fn signed_out(&self) -> bool {
+        self.bots_signed_out && self.bots_missing() || self.rooms_signed_out && self.rooms_missing()
+    }
+
     fn read_bots(&mut self, cx: &mut Context<Self>) {
         if !self.wanted {
             return;
@@ -755,6 +764,7 @@ impl HermesRoomsStore {
                         Err(e) => {
                             log::warn!("hermes.bots.list: {e}");
                             s.bots_failed = true;
+                            s.bots_signed_out = super::hermes_signed_out(&e);
                         }
                     }
                     s.changed(cx);
@@ -789,12 +799,14 @@ impl HermesRoomsStore {
                             // Out of reach, the daemon answers with the
                             // list it had, marked failed.
                             s.rooms_failed = rooms.failed;
+                            s.rooms_signed_out = false;
                             s.held_read(&mut rooms);
                             s.rooms = Some(rooms);
                         }
                         Err(e) => {
                             log::warn!("hermes.rooms.list: {e}");
                             s.rooms_failed = true;
+                            s.rooms_signed_out = super::hermes_signed_out(&e);
                             if let Some(rooms) = &mut s.rooms {
                                 rooms.failed = true;
                             }

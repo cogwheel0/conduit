@@ -1,6 +1,6 @@
-//! Where fenced code begins and ends in a message's markdown, read line by
-//! line as CommonMark does: in list items and quotes too, whose marks and
-//! indent are no part of the code.
+//! Where fenced code and display math begin and end in a message's markdown,
+//! read line by line as CommonMark does: in list items and quotes too, whose
+//! marks and indent are no part of the code.
 
 /// Reads a text line by line, and says of each what it is to a fence.
 #[derive(Clone, Debug, Default)]
@@ -12,6 +12,7 @@ pub struct Fences {
     paragraph: bool,
     /// The last line was a list item's mark alone: a blank one ends that item.
     bare_item: bool,
+    /// The marks that opened the code or the math the next line stands in.
     fence: Option<(u8, usize)>,
 }
 
@@ -34,6 +35,8 @@ pub enum Line<'a> {
         closing: bool,
     },
     Closing,
+    /// A line of display math, its `$$` too.
+    Math,
 }
 
 /// A place in a line, behind the marks of some containers. `base` is the column
@@ -46,9 +49,14 @@ struct Place {
 }
 
 impl Fences {
-    /// Whether the next line stands in fenced code.
-    pub fn in_code(&self) -> bool {
+    /// Whether the next line stands in fenced code or display math.
+    pub fn in_block(&self) -> bool {
         self.fence.is_some()
+    }
+
+    /// Whether it stands in display math.
+    pub fn in_math(&self) -> bool {
+        self.fence.is_some_and(|(mark, _)| mark == b'$')
     }
 
     /// Takes in the next line, with or without its end.
@@ -61,8 +69,14 @@ impl Fences {
                 let text = &line[offset..];
                 let marks = marks(text, mark);
                 let alone = indent < 4 && text[marks..].trim().is_empty();
-                if alone && marks >= run {
+                let closes = alone && marks >= run;
+                if closes {
                     self.fence = None;
+                }
+                if mark == b'$' {
+                    return Line::Math;
+                }
+                if closes {
                     return Line::Closing;
                 }
                 let closing = alone && marks > 0;
@@ -104,7 +118,11 @@ impl Fences {
             if let Some(fence) = opening(rest) {
                 self.leave(depth);
                 self.fence = Some(fence);
-                return Line::Opening;
+                return if fence.0 == b'$' {
+                    Line::Math
+                } else {
+                    Line::Opening
+                };
             }
             let underlines = self.paragraph && !lazy && is_underline(rest);
             if underlines || is_rule(rest) || is_heading(rest) {
@@ -241,8 +259,14 @@ fn marks(text: &str, mark: u8) -> usize {
 fn opening(text: &str) -> Option<(u8, usize)> {
     let mark = *text.as_bytes().first()?;
     let run = marks(text, mark);
-    // Backticks with more of them on the line are a code span.
-    let opens = run > 2 && (mark == b'~' || mark == b'`' && !text[run..].contains('`'));
+    // Backticks with more of them on the line are a code span, and dollars a
+    // formula in the text.
+    let opens = match mark {
+        b'~' => run > 2,
+        b'`' => run > 2 && !text[run..].contains('`'),
+        b'$' => run > 1 && !text[run..].contains('$'),
+        _ => false,
+    };
     opens.then_some((mark, run))
 }
 
@@ -281,7 +305,7 @@ mod tests {
     use super::*;
 
     /// What each line of `text` is: `.` outside, `[` opening, `x` code, `]`
-    /// closing.
+    /// closing, `$` math.
     fn roles(text: &str) -> String {
         let mut fences = Fences::default();
         let role = |line| match fences.read(line) {
@@ -289,6 +313,7 @@ mod tests {
             Line::Opening => '[',
             Line::Code { .. } => 'x',
             Line::Closing => ']',
+            Line::Math => '$',
         };
         text.split('\n').map(role).collect()
     }
@@ -322,6 +347,14 @@ mod tests {
             ("- ```\n  a\nb", "[x."),
             ("> ```\n> a\nb", "[x."),
             ("> ```\n\n```\na", "[.[x"),
+            // Display math is no text: what looks like an item, a quote or a
+            // fence in it is none, and it ends the paragraph before it.
+            ("$$\n- x\n$$\n  ```\na\n  ```", "$$$[x]"),
+            ("a\n$$\nx\n$$\n2. ```\n   b\n   ```", ".$$$[x]"),
+            ("$$ x\n> y\n```\n   $$\n    $$\nb", "$$$$.."),
+            ("- $$\n  x\n  $$$\n  ```", "$$$["),
+            ("> $$\n> x\n```", "$$["),
+            ("$$x$$\n```\n$\n```", ".[x]"),
             // No fence.
             ("text\n``\n```a``` b\n-```\n1```\n- - -\n**a**", "......."),
         ] {

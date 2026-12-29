@@ -8,10 +8,20 @@ use gpui_kit::{AnyElement, App, Div, SharedString, div, px};
 
 use crate::l10n::ActiveL10n as _;
 
-fn try_again(id: &'static str, retry: ClickHandler, cx: &App) -> impl IntoElement {
-    div()
-        .debug_selector(move || id.into())
-        .child(Button::new(id, cx.l10n().desktop_try_again()).on_click(retry))
+/// Something whose first read failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    Failed,
+    /// Try Again was pressed.
+    AskedAgain,
+}
+
+fn try_again(id: &'static str, asked: bool, retry: ClickHandler, cx: &App) -> impl IntoElement {
+    div().debug_selector(move || id.into()).child(
+        Button::new(id, cx.l10n().desktop_try_again())
+            .disabled(asked)
+            .on_click(retry),
+    )
 }
 
 /// `text` where the content would be, in a sheet or a pane. `id` is the
@@ -33,12 +43,29 @@ pub fn line(id: &'static str, text: String, retry: ClickHandler, cx: &App) -> Di
                 .text_color(t.roles.text_subtle)
                 .child(text),
         )
-        .child(try_again(id, retry, cx))
+        .child(try_again(id, false, retry, cx))
 }
 
 /// `text` as a row of a settings group.
 pub fn row(id: &'static str, text: String, retry: ClickHandler, cx: &App) -> AnyElement {
-    settings_row(None, text, None, try_again(id, retry, cx), cx).into_any_element()
+    unread_row(id, text, Unread::Failed, retry, cx)
+}
+
+/// [`row`], which says that it loads once it was asked again.
+pub fn unread_row(
+    id: &'static str,
+    text: String,
+    unread: Unread,
+    retry: ClickHandler,
+    cx: &App,
+) -> AnyElement {
+    let asked = unread == Unread::AskedAgain;
+    let says = if asked {
+        cx.l10n().desktop_loading()
+    } else {
+        text
+    };
+    settings_row(None, says, None, try_again(id, asked, retry, cx), cx).into_any_element()
 }
 
 /// The settings group `title` when what it shows couldn't be read.
@@ -49,5 +76,18 @@ pub fn section(
     retry: ClickHandler,
     cx: &App,
 ) -> AnyElement {
-    settings_section(title, None, vec![row(id, text, retry, cx)], cx).into_any_element()
+    unread_section(id, title, text, Unread::Failed, retry, cx)
+}
+
+/// [`section`], with [`unread_row`] in it.
+pub fn unread_section(
+    id: &'static str,
+    title: String,
+    text: String,
+    unread: Unread,
+    retry: ClickHandler,
+    cx: &App,
+) -> AnyElement {
+    let row = unread_row(id, text, unread, retry, cx);
+    settings_section(title, None, vec![row], cx).into_any_element()
 }

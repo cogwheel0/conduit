@@ -21,6 +21,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'accounts_service.dart';
+import 'after_write.dart';
 import 'auth_service.dart';
 import 'settled.dart';
 
@@ -337,7 +338,7 @@ final class ProfileService {
     );
     _stillIn(session, api);
     _container.invalidate(accountProfileProvider);
-    return _dto(await _metadata(), session, api);
+    return afterWrite(() async => _dto(await _metadata(), session, api));
   }
 
   Future<ProfileDto> removeImage() {

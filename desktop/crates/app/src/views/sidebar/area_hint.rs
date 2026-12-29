@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
 use conduit_components::views::kit::Button;
-use gpui_kit::ElementId;
+use gpui_kit::{App, ElementId};
 
-use crate::l10n::L10n;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::navigation::Area;
+use crate::views::hermes_sign_in;
 use crate::views::sidebar_model::AreaHint;
 
 /// What an area says instead of rows.
@@ -28,20 +29,16 @@ pub(super) fn area_hint_text(area: Area, hint: AreaHint, l: &L10n) -> String {
 }
 
 /// What helps against `hint`: Try Again, as the phone's archived row has it, or
-/// Open Settings, where the connection is signed in to.
-pub(super) fn area_hint_button(area: Area, hint: AreaHint, stores: &Stores, l: &L10n) -> Button {
+/// signing in again.
+pub(super) fn area_hint_button(area: Area, hint: AreaHint, stores: &Stores, cx: &App) -> Button {
+    let id = ElementId::Name(format!("retry-{}", area.id()).into());
+    if hint == AreaHint::SignedOut {
+        return hermes_sign_in::button(id, stores, cx).ghost();
+    }
     let stores = stores.clone();
-    let settings = hint == AreaHint::SignedOut;
-    Button::new(
-        ElementId::Name(format!("retry-{}", area.id()).into()),
-        match settings {
-            true => l.open_settings(),
-            false => l.desktop_try_again(),
-        },
-    )
-    .ghost()
-    .on_click(Rc::new(move |_, window, cx| match settings {
-        true => window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx),
-        false => stores.try_area_again(area, hint, cx),
-    }))
+    Button::new(id, cx.l10n().desktop_try_again())
+        .ghost()
+        .on_click(Rc::new(move |_, _, cx| {
+            stores.try_area_again(area, hint, cx)
+        }))
 }

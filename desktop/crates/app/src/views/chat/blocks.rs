@@ -47,7 +47,7 @@ use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
 use super::pace::Pace;
-use super::rows::AssistantRow;
+use super::rows::{AssistantRow, queued};
 use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -564,9 +564,26 @@ impl AssistantRow {
                 "newChat" => std::rc::Rc::new(|window, cx| {
                     window.dispatch_action(Box::new(crate::actions::NewChat), cx)
                 }),
-                "signInToGateway" => std::rc::Rc::new(|window, cx| {
-                    window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
-                }),
+                "signInToGateway" if self.flags.hermes_sign_in => {
+                    let (store, pane, key) = (store.clone(), pane.clone(), key.clone());
+                    std::rc::Rc::new(move |window, cx| {
+                        let Some(stores) = pane.stores(cx) else {
+                            return;
+                        };
+                        let card = crate::views::hermes_sign_in::Card {
+                            store: store.clone(),
+                            pane: pane.clone(),
+                            key: key.clone(),
+                        };
+                        crate::views::hermes_sign_in::again(&stores, Some(card), window, cx)
+                    })
+                }
+                "signInToGateway" => {
+                    let open: super::hermes_blocks::Run = std::rc::Rc::new(|window, cx| {
+                        window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
+                    });
+                    return Some((l10n.open_settings(), open));
+                }
                 _ => continue,
             };
             return Some((label, run));
@@ -1361,7 +1378,12 @@ impl AssistantRow {
                 )?
             }
             MessageBlockKind::Error => {
-                let text = error_text(block, &l10n);
+                // In place of Retry, which `http` would only send on again.
+                let https = self.https_words(block, cx);
+                let (text, https) = match https {
+                    Some(words) => (words.text, words.offered),
+                    None => (error_text(block, &l10n), false),
+                };
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)
@@ -1392,7 +1414,22 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when_some(self.run_again(), |d, run| {
+                    .when(https, |d| {
+                        let store = self.host.store.clone();
+                        d.child(
+                            div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
+                                Button::new(
+                                    ElementId::Name(format!("error-https-{key}-{i}").into()),
+                                    l10n.server_https_offer_accept(),
+                                )
+                                .disabled(queued::moving(&store, cx))
+                                .on_click(std::rc::Rc::new(
+                                    move |_, window, cx| queued::start(&store, window, cx),
+                                )),
+                            ),
+                        )
+                    })
+                    .when_some(self.run_again().filter(|_| !https), |d, run| {
                         d.child(
                             div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
                                 Button::new(
@@ -1806,21 +1843,6 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
     ((width * scale).round(), (height * scale).round())
 }
 
-/// Each of `files`' pictures carried as a `data:` URL, decoded (None for
-/// any other file, or one that does not decode), in `files`' order.
-fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit::Image>>> {
-    files
-        .iter()
-        .map(|f| {
-            f.data_url
-                .as_deref()
-                .filter(|_| f.image)
-                .and_then(decode_data_image)
-                .map(std::sync::Arc::new)
-        })
-        .collect()
-}
-
 /// Files on a message: images inline, other files as chips that open in
 /// their app, or a page here ([`held_file`]).
 ///
@@ -1840,7 +1862,7 @@ pub fn file_list(
     let m = t.metrics;
     let mut children: Vec<AnyElement> = Vec::with_capacity(files.len());
     // Each `data:` picture decoded once, for both the viewer and its tile.
-    let decoded = decoded_pictures(files);
+    let decoded = pictures::kept_pictures(id, files, window, cx);
     // The message's pictures, for the viewer to step through.
     let gallery: Vec<(usize, crate::views::image_viewer::ViewerImage)> = files
         .iter()
@@ -2200,5 +2222,6 @@ fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
     (streaming && !paced, streaming)
 }
 
+pub(crate) mod pictures;
 #[cfg(test)]
 mod tests;

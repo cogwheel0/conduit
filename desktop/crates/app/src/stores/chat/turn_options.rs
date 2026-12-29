@@ -41,6 +41,8 @@ pub struct TurnOptions {
     pub compare_models: Vec<String>,
     /// A new chat made in this folder (New Chat in Folder).
     pub folder_id: Option<String>,
+    /// The model picked by hand in its message box ([`SendTurn::picked`]).
+    pub picked: Option<String>,
     /// A new chat's own settings (Chat Settings on a new chat).
     pub chat_params: Option<serde_json::Value>,
     /// It is what the draft stored for its message box holds.
@@ -90,6 +92,7 @@ impl TurnOptions {
             },
             temporary,
             folder_id: self.folder_id,
+            picked: self.picked,
             chat_params: self.chat_params,
             // Only the phone's app has an open chat of its own.
             open_chat: false,

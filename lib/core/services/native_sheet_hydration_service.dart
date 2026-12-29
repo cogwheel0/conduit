@@ -385,7 +385,7 @@ class NativeSheetHydrationService {
       unawaited(_ref.read(modelsProvider.notifier).readAgain());
       return modelsAsync.requireValue;
     }
-    if (modelsAsync.hasError && refreshOnError) {
+    if (modelsAsync.hasError && !modelsAsync.isLoading && refreshOnError) {
       await _ref.read(modelsProvider.notifier).refresh();
     }
     return _ref.read(modelsProvider.future);

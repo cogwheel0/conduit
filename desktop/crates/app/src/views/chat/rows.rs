@@ -107,6 +107,26 @@ impl RowSink {
         }
     }
 
+    /// The window's stores.
+    pub fn stores(&self, cx: &App) -> Option<crate::stores::Stores> {
+        match self {
+            Self::Pane(p) => Some(p.upgrade()?.read(cx).stores().clone()),
+            Self::QuickAsk(q) => Some(q.upgrade()?.read(cx).stores().clone()),
+            Self::None => None,
+        }
+    }
+
+    /// Whether `store`'s chat is the one open there.
+    pub fn has_open(&self, store: &WeakEntity<ChatStore>, cx: &App) -> bool {
+        match self {
+            Self::Pane(p) => p.upgrade().is_some_and(|p| p.read(cx).has_open(store, cx)),
+            Self::QuickAsk(q) => q.upgrade().is_some_and(|q| {
+                (q.read(cx).chat.as_ref()).is_some_and(|chat| chat.store.downgrade() == *store)
+            }),
+            Self::None => false,
+        }
+    }
+
     /// Sends `text`, a follow-up question, alone: what the composer holds stays
     /// for the person's own next message.
     pub fn send(&self, text: String, window: &mut Window, cx: &mut App) {
@@ -201,6 +221,8 @@ pub struct RowFlags {
     /// A Hermes session's chat: its answers are not rated, nor run again
     /// with another model (the agent is the model).
     pub hermes: bool,
+    /// A card can sign in to the Hermes in use; else it opens its settings.
+    pub hermes_sign_in: bool,
     /// A coding agent answers the chat (`ComposerOptions.agentChat`): Open
     /// WebUI takes only a new message at its end, so no answer is run
     /// again (Regenerate, Retry) and no message is edited.
