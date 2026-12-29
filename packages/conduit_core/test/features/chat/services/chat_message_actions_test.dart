@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -335,6 +336,16 @@ void main() {
       check(await resendEditedUserMessage(ref, messageId: 'nope', newText: 'x'))
           .isFalse();
       check(ref.read(chatMessagesProvider)).length.equals(4);
+
+      // The server still answers it.
+      final [...before, question, _] = _linearChat();
+      ref.read(chatMessagesProvider.notifier).setMessages([
+        ...before,
+        question.copyWith(metadata: {kMessageHeldByServerMetadataKey: true}),
+      ]);
+      check(
+        await resendEditedUserMessage(ref, messageId: 'u2', newText: 'user u2'),
+      ).isFalse();
     });
 
     // Nothing could send it: the transcript is not cut for a send that fails.
@@ -347,6 +358,14 @@ void main() {
       ).throws<StateError>();
 
       check(ref.read(chatMessagesProvider)).length.equals(4);
+
+      // So are a question's own words, sent again for want of an answer.
+      final unanswered = _linearChat().take(3).toList();
+      ref.read(chatMessagesProvider.notifier).setMessages(unanswered);
+      await check(
+        resendEditedUserMessage(ref, messageId: 'u2', newText: 'user u2'),
+      ).throws<StateError>();
+      check(ref.read(chatMessagesProvider)).length.equals(3);
     });
 
     test('is a message on its way from its first wait on', () async {

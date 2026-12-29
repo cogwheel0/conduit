@@ -1,0 +1,41 @@
+{
+  "about": "Invented wallpapers, as Android gives their colours: each family from 0 (white) to 1000 (black), system_accent1_0, _10, _50, _100, _200 and so on.",
+  "wallpapers": {
+    "sea": {
+      "accent1": ["FFFFFF", "FCFCFF", "E8F1FF", "CFE5FF", "9DCBFB", "81AFDF", "6795C2", "4B7AA6", "31628D", "124A73", "003355", "001D34", "000000"],
+      "accent2": ["FFFFFF", "FCFCFF", "E8F1FF", "D5E4F7", "B9C8DA", "9EADBE", "8492A3", "697788", "526070", "3A4857", "243240", "0E1D2A", "000000"],
+      "neutral1": ["FFFFFF", "FCFCFF", "EFF1F6", "E0E2E8", "C4C6CC", "A9ABB1", "8E9196", "73767B", "5B5F63", "44474C", "2D3135", "181C20", "000000"],
+      "neutral2": ["FFFFFF", "FCFCFF", "EDF1F9", "DEE3EB", "C2C7CF", "A7ABB3", "8C9199", "71767E", "5A5F66", "42474E", "2C3137", "171C22", "000000"]
+    },
+    "stone, without a hue": {
+      "accent1": ["FFFFFF", "FCFCFC", "F1F1F1", "E2E2E2", "C6C6C6", "ABABAB", "919191", "767676", "5E5E5E", "474747", "303030", "1B1B1B", "000000"],
+      "accent2": ["FFFFFF", "FCFCFC", "F1F1F1", "E2E2E2", "C6C6C6", "ABABAB", "919191", "767676", "5E5E5E", "474747", "303030", "1B1B1B", "000000"],
+      "neutral1": ["FFFFFF", "FCFCFC", "F1F1F1", "E2E2E2", "C6C6C6", "ABABAB", "919191", "767676", "5E5E5E", "474747", "303030", "1B1B1B", "000000"],
+      "neutral2": ["FFFFFF", "FCFCFC", "F1F1F1", "E2E2E2", "C6C6C6", "ABABAB", "919191", "767676", "5E5E5E", "474747", "303030", "1B1B1B", "000000"]
+    },
+    "lemon, very bright": {
+      "accent1": ["FFFFFF", "FFFBFF", "FFF647", "F1E800", "D4CB00", "B7AF00", "9A9400", "7E7900", "656100", "4C4900", "343200", "1E1C00", "000000"],
+      "accent2": ["FFFFFF", "FFFBFF", "FBF58F", "EDE682", "D0CA6A", "B4AE51", "99943A", "7D7921", "656105", "4C4900", "343200", "1E1C00", "000000"],
+      "neutral1": ["FFFFFF", "FFFBFF", "F6F1DA", "E7E3CC", "CBC7B1", "AFAC97", "94917D", "797764", "615F4D", "494737", "323121", "1D1C0E", "000000"],
+      "neutral2": ["FFFFFF", "FFFBFF", "F7F2CE", "E8E4C1", "CCC8A6", "B0AC8C", "959273", "7A775A", "625F44", "4A482E", "333119", "1E1C07", "000000"]
+    },
+    "poppy, very bright": {
+      "accent1": ["FFFFFF", "FFFBFF", "FFEDEA", "FFDAD5", "FFB4A8", "FF8A79", "FF5542", "ED0004", "C00003", "930001", "690001", "410000", "000000"],
+      "accent2": ["FFFFFF", "FFFBFF", "FFEDEA", "FFDAD5", "FFB4A8", "F09284", "D1786B", "B15F53", "94483D", "763128", "591B14", "3D0603", "000000"],
+      "neutral1": ["FFFFFF", "FFFBFF", "FFEDEA", "F9DCD8", "DCC0BC", "BFA5A1", "A38B87", "87716D", "6E5A56", "55423F", "3D2C2A", "271815", "000000"],
+      "neutral2": ["FFFFFF", "FFFBFF", "FFEDEA", "FFDAD5", "E5BDB7", "C8A39D", "AC8883", "8F6E69", "765752", "5C403B", "432A26", "2B1612", "000000"]
+    },
+    "moss": {
+      "accent1": ["FFFFFF", "F6FFEF", "C9FFBE", "B8F1AD", "9CD593", "82B97A", "689E62", "4E8249", "376934", "1E511E", "023909", "002203", "000000"],
+      "accent2": ["FFFFFF", "F6FFEF", "E4F6DC", "D6E8CE", "BACCB3", "9FB098", "85957F", "6A7B65", "53634F", "3B4B38", "253423", "111F0F", "000000"],
+      "neutral1": ["FFFFFF", "FAFDF4", "EFF2E9", "E0E4DA", "C4C8BF", "A9ACA4", "8E928A", "737770", "5B6058", "444841", "2D322B", "191D17", "000000"],
+      "neutral2": ["FFFFFF", "F8FEF1", "EDF3E6", "DEE5D8", "C2C8BD", "A7ADA2", "8C9388", "72786E", "5A6057", "424940", "2C322A", "171D16", "000000"]
+    },
+    "heather": {
+      "accent1": ["FFFFFF", "FFFBFF", "FEEBFF", "F8D8FF", "EBB2FF", "D195E8", "B47BCB", "9860AE", "7E4895", "64307B", "4B1662", "320047", "000000"],
+      "accent2": ["FFFFFF", "FFFBFF", "FEEBFF", "F7D8FF", "DABDE2", "BEA2C6", "A388AA", "876D8F", "6E5676", "553F5D", "3E2846", "27132F", "000000"],
+      "neutral1": ["FFFFFF", "FFFBFF", "F9EDF8", "EBDFE9", "CEC3CD", "B2A8B2", "978E97", "7C737C", "645C65", "4C444D", "352E36", "1F1A21", "000000"],
+      "neutral2": ["FFFFFF", "FFFBFF", "FCECFD", "EEDDEE", "D1C2D2", "B5A7B7", "9A8C9C", "7F7281", "665A69", "4E4351", "372D3A", "211824", "000000"]
+    }
+  }
+}

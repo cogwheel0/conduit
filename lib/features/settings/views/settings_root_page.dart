@@ -191,7 +191,7 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
 
   /// Makes the root's pages known, built for the account signed in now. The
   /// Profile page stays loading until it appears and reads the profile the
-  /// server has now: its editors save every field.
+  /// server has now: its editors start from that.
   void _register() {
     final l10n = AppLocalizations.of(context);
     if (l10n == null) return;

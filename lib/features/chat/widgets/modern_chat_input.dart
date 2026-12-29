@@ -1,6 +1,7 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -1663,7 +1664,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final committed = await send(
       wireText,
       files,
-      (handle) => _draftSendOwner = handle,
+      (handle) {
+        _draftSendOwner = handle;
+        _noteSent(handle);
+      },
     );
     if (committed != null) {
       await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
@@ -5244,6 +5248,57 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return enabled ? secondary : secondary.withValues(alpha: Alpha.disabled);
   }
 
+  /// The message that went out from here, until Stop comes for it: none for a
+  /// command the app answers itself.
+  ChatSendPlaceholderHandle? _justSent;
+  bool _stopDrawn = false;
+
+  /// When Stop took Send's place, and for which message.
+  ({DateTime at, ChatSendPlaceholderHandle message})? _sendsPlaceTaken;
+
+  /// A finger or a pointer went down on Stop, and its press hasn't come yet.
+  bool _pointerOnStop = false;
+
+  void _noteSent(ChatSendPlaceholderHandle message) {
+    _justSent = message;
+    if (_stopDrawn) _noteSendsPlaceTaken();
+  }
+
+  /// Notes when Stop comes. Not one that comes with a chat whose answer
+  /// already runs.
+  void _noteStop(bool stops, {required bool refused}) {
+    if (!stops) {
+      _sendsPlaceTaken = null;
+      _pointerOnStop = false;
+      if (refused) _justSent = null;
+    } else if (!_stopDrawn) {
+      _noteSendsPlaceTaken();
+    }
+    _stopDrawn = stops;
+  }
+
+  void _noteSendsPlaceTaken() {
+    final message = _justSent;
+    _justSent = null;
+    _sendsPlaceTaken = message == null
+        ? null
+        : (at: clock.now(), message: message);
+  }
+
+  /// Whether a press on Stop now is a second one on Send, in the chat its
+  /// message went to. A key's is not, nor a screen reader's: it activates what
+  /// it has just named.
+  bool _pressMeantForSend() {
+    final byPointer = _pointerOnStop;
+    _pointerOnStop = false;
+    final taken = _sendsPlaceTaken;
+    return byPointer &&
+        taken != null &&
+        clock.now().difference(taken.at) < kStopTakesSendsPlace &&
+        taken.message.ownsActiveChat(ref) &&
+        !MediaQuery.accessibleNavigationOf(context);
+  }
+
   Widget _buildPrimaryButton(
     bool hasDraft,
     bool isGenerating,
@@ -5278,28 +5333,35 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Generating -> STOP variant, for a reply this account may stop. Another
     // person's reply leaves the draft to Queue, and Send waits for it.
-    if (isGenerating && canStop) {
+    final stops = isGenerating && canStop;
+    _noteStop(stops, refused: enabled && !_sendingDraft);
+    if (stops) {
       final stopLabel = AppLocalizations.of(context)!.stopGenerating;
       return AdaptiveTooltip(
         message: stopLabel,
         excludeFromSemantics: true,
-        child: _buildComposerIconButton(
-          key: const ValueKey('primary-btn-stop'),
-          onPressed: () {
-            ConduitHaptics.lightImpact();
-            stopGeneration();
-          },
-          size: buttonSize,
-          visualSize: primaryVisualSize,
-          semanticLabel: stopLabel,
-          iosSymbolSize: primaryIconSize,
-          isProminent: true,
-          iosSymbol: 'stop.fill',
-          iosSymbolColor: context.conduitTheme.buttonPrimaryText,
-          child: ConduitSystemAdaptiveIcon(
-            Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
-            size: primaryIconSize,
-            color: context.conduitTheme.buttonPrimaryText,
+        child: Listener(
+          onPointerDown: (_) => _pointerOnStop = true,
+          onPointerCancel: (_) => _pointerOnStop = false,
+          child: _buildComposerIconButton(
+            key: const ValueKey('primary-btn-stop'),
+            onPressed: () {
+              if (_pressMeantForSend()) return;
+              ConduitHaptics.lightImpact();
+              stopGeneration();
+            },
+            size: buttonSize,
+            visualSize: primaryVisualSize,
+            semanticLabel: stopLabel,
+            iosSymbolSize: primaryIconSize,
+            isProminent: true,
+            iosSymbol: 'stop.fill',
+            iosSymbolColor: context.conduitTheme.buttonPrimaryText,
+            child: ConduitSystemAdaptiveIcon(
+              Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
+              size: primaryIconSize,
+              color: context.conduitTheme.buttonPrimaryText,
+            ),
           ),
         ),
       );

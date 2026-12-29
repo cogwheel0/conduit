@@ -40,6 +40,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         selectChatBranch,
         shareConversationLink,
         lookUpChatShareLink,
+        ChatShareForbiddenException,
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -71,7 +72,7 @@ import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
-    show messageCopyText;
+    show messageCopyText, messageCopyTextWithThinking;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show
         transcriptRowIsSkipped,
@@ -161,6 +162,8 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         chatRunsCode,
         codeExecutionAvailableProvider,
         runCodeOnServer;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner;
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show anyDetailsBlocks, withoutBlocks;
@@ -624,12 +627,13 @@ final class ChatsService {
         return;
       }
     }
+    // A window came to the front, among others.
+    readRightsAgain(_container, asked: false);
     final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
-    // No announcement of its own. If the pull changes the list, the
-    // projection listener above says so, and if it changes nothing there is
-    // nothing to say.
+    // No announcement of its own: the projection listener above says what the
+    // pull changes.
     unawaited(_pullForList(scope));
   }
 
@@ -714,8 +718,7 @@ final class ChatsService {
   /// its own failures, but a refusal of a server set to Always fails the
   /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
-    // The phone's pull to refresh reads the models too.
-    readModelsAgain(_container);
+    readOffersAgain(_container);
     final scope = captureAccount();
     // The list a window asks for next is this one: no pull of its own, from
     // now on, as what this one brings is announced before it is done.
@@ -1163,8 +1166,13 @@ final class ChatsService {
     // An Open WebUI chat, as Run tells it: a temporary one (no storage to
     // tell by) is one when no answer came to it as a Direct or Hermes one.
     final openWebUiChat = _runsCode(conversation, temporary: temporary);
+    // Whose it is says more: the account's too once the account answered in it,
+    // whoever else did.
+    final owner = _temporary.ownerNow(conversation, temporary: temporary);
     final openWebUi =
-        _container.read(apiServiceProvider) != null && !native && openWebUiChat;
+        _container.read(apiServiceProvider) != null &&
+        !native &&
+        owner == ChatOwner.openWebUi;
     try {
       final offered = await chatActionAvailability(
         _container,
@@ -2410,11 +2418,14 @@ final class ChatsService {
 
   /// What Copy and Share give for a message, a version shown in an
   /// answer's place, or a grouped response's answers in order: the core's
-  /// [messageCopyText] over the transcript [get] answers with, so a page
-  /// copies what it was given to draw.
+  /// [messageCopyText], or [messageCopyTextWithThinking], over the transcript
+  /// [get] answers with, so a page copies what it was given to draw.
   Future<MessageCopyText> copyText(MessageCopyRef request) async {
     final ids = request.messageIds;
     final version = request.version;
+    final copied = request.withThinking
+        ? messageCopyTextWithThinking
+        : messageCopyText;
     if (ids.isEmpty || (version != null && (ids.length > 1 || version < 0))) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -2466,7 +2477,7 @@ final class ChatsService {
         );
       }
       return MessageCopyText(
-        text: messageCopyText([stripAssistantContentPlaceholders(content)]),
+        text: copied([stripAssistantContentPlaceholders(content)]),
       );
     }
     if (messages.any((message) => message.role != 'assistant')) {
@@ -2476,7 +2487,7 @@ final class ChatsService {
       );
     }
     return MessageCopyText(
-      text: messageCopyText([for (final message in messages) message.content]),
+      text: copied([for (final message in messages) message.content]),
     );
   }
 
@@ -3072,10 +3083,7 @@ final class ChatsService {
       );
     }
     if (request.publish && !state.canPublish) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unauthorized,
-        debugMessage: 'this account may not make a link to that chat',
-      );
+      throw _mayNotShare;
     }
     String? shareId;
     String? url;
@@ -3091,6 +3099,8 @@ final class ChatsService {
         shareId = link.shareId;
         url = link.url;
         confirmed = true;
+      } on ChatShareForbiddenException {
+        throw _mayNotShare;
       } on Object catch (error) {
         throw RpcError(
           code: failedOrNotReachedCode(error),

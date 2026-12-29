@@ -406,6 +406,8 @@ impl AccountSecurityPane {
         (self.stores.accounts.read(cx).scope_key(), self.key_round)
     }
 
+    /// Not while nobody is known to be in charge, either: a key is shown to its
+    /// account alone.
     fn key_current(&self, asked: &Asked, cx: &App) -> bool {
         *asked == self.key_asked(cx)
     }

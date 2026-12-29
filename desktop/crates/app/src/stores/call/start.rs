@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::stores::chat::EarlierMessages;
+use crate::views::chat_pane::send_refusal::no_model_text;
 
 impl CallStore {
     /// Starts a call in `chat_id` (a new chat when None) with `model`, where
@@ -92,26 +93,41 @@ impl CallStore {
 /// What the window says of a `calls.*` call refused with `error`.
 fn refusal_text(error: &conduit_daemon::RpcError, l10n: &crate::l10n::L10n) -> String {
     match error.args.get("reason").map(String::as_str) {
-        Some("temporaryChatCannotGoOn") => l10n.temporary_chat_cannot_go_on(),
-        _ => l10n.voice_call_failed(),
+        Some("modelsUnread") => l10n.voice_call_models_unread(),
+        _ => no_model_text(&error.args, l10n).unwrap_or_else(|| l10n.voice_call_failed()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::refusal_text;
+    use crate::shared_cases::file;
 
     #[test]
-    fn a_call_says_that_the_account_may_not_have_the_chat() {
+    fn a_call_that_has_no_model_says_why_and_never_the_words_for_the_log() {
         let l10n = crate::l10n::L10n::new("en");
-        let mut error = conduit_daemon::protocol::error("unsupported", "not allowed");
-        assert_eq!(refusal_text(&error, &l10n), l10n.voice_call_failed());
-        error
-            .args
-            .insert("reason".into(), "temporaryChatCannotGoOn".into());
+        let of = |args: &serde_json::Value| {
+            let mut error = conduit_daemon::protocol::error("serverError", "Bad state: x");
+            error.args = serde_json::from_value(args.clone()).unwrap();
+            refusal_text(&error, &l10n)
+        };
+        let none = serde_json::json!({});
+        assert_eq!(of(&none), l10n.voice_call_failed());
         assert_eq!(
-            refusal_text(&error, &l10n),
+            of(&serde_json::json!({"reason": "temporaryChatCannotGoOn"})),
             l10n.temporary_chat_cannot_go_on()
         );
+        for case in file("transcript/backend_refusals.json")["cases"]
+            .as_array()
+            .unwrap()
+        {
+            let said = of(&case["args"]);
+            assert_ne!(said, l10n.voice_call_failed(), "{case}");
+            match case["name"].as_str().unwrap() {
+                "modelsUnread" => assert_eq!(said, l10n.voice_call_models_unread()),
+                "modelUnavailable" => assert_eq!(said, l10n.chat_backend_model_unavailable()),
+                _ => {}
+            }
+        }
     }
 }

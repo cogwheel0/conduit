@@ -253,11 +253,18 @@ void main() {
             ? server.holdNext()
             : null;
         final shown = <TerminalListState>[];
-        container.listen(
-          terminalAvailableServersProvider,
-          (_, servers) => shown.add(terminalServerListState(servers, null)),
-          fireImmediately: true,
-        );
+        // The first read's session is over by its end. The next one begins
+        // without a token, and is refused for that alone.
+        final refusals = Set<Object>.identity();
+        final refusedWithoutToken = Completer<void>();
+        container.listen(terminalAvailableServersProvider, (_, servers) {
+          shown.add(terminalServerListState(servers, null));
+          if (servers.error case final error?) refusals.add(error);
+          if ((refusals.length == 2 || servers.hasValue) &&
+              !refusedWithoutToken.isCompleted) {
+            refusedWithoutToken.complete();
+          }
+        }, fireImmediately: true);
         await version.reached;
         if (first != null) {
           version.answerWith([]);
@@ -267,7 +274,7 @@ void main() {
         if (noToken) {
           api.updateAuthToken(null);
           version.answerWith([]);
-          await pumpEventQueue(times: 200);
+          await refusedWithoutToken.future;
           expect(shown.toSet(), {TerminalListState.loading}, reason: settles);
           settle();
         } else if (asMade) {

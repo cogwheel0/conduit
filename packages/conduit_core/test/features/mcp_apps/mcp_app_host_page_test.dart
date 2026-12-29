@@ -60,15 +60,40 @@ void main() {
     expect(page.policies.first, _serverPolicy);
     page.expectOnlyItsScripts(hosts: ['blob:', 'https://cdn.tides.example']);
     // Its page as written, after the host's tags.
-    expect(page.frame, startsWith('<!doctype html>'));
-    expect(page.frame, endsWith('<html><head><script>start()</script></head>'
-        '<body><script src="https://cdn.tides.example/a.js"></script></body></html>'));
+    expect(
+      page.frame,
+      endsWith(
+        '<!doctype html><html><head><script>start()</script></head>'
+        '<body><script src="https://cdn.tides.example/a.js"></script></body></html>',
+      ),
+    );
     // The one of its own comes first, and is marked: nothing else marks it.
     expect(
       RegExp('<script[^>]*>').firstMatch(page.frame)![0],
       '<script nonce="conduit">',
     );
   });
+
+  for (final (what, beginning) in [
+    ('with its doctype', '<!doctype html>'),
+    ('without one', ''),
+    ('with an old one', '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2//EN">'),
+    ('with one that comes late', '<p>0</p><!doctype html>'),
+    ('with a doctype and a script', '<!doctype html><script>0</script>'),
+  ]) {
+    test('the host\'s tags stand first in a page $what', () {
+      final html = '$beginning<p>Tides</p>';
+      final page = ComposedPage(_page(html: html));
+      final own = page.frame.substring(0, page.frame.length - html.length);
+      expect(page.frame, '$own$html');
+      expect(own, startsWith('<meta http-equiv="X-DNS-Prefetch-Control"'));
+      expect(own, endsWith('</script>'));
+      expect(
+        'http-equiv="Content-Security-Policy"'.allMatches(own),
+        hasLength(page.policies.length),
+      );
+    });
+  }
 
   test('what is no host adds nothing to the policy', () {
     final page = ComposedPage(
@@ -246,7 +271,10 @@ listener({source: {}, data: 'conduit:app', ports: []}); note();
 listener({source: app, data: 'conduit:app', ports: [port]}); note();
 seen.join(' ')''');
       if (grounds == null) return;
-      expect(grounds, 'chat chat #fff chat #fff #fff chat chat #121212 chat #fff #fff chat');
+      expect(
+        grounds,
+        'chat chat #fff chat #fff #fff chat chat #121212 chat #fff #fff chat',
+      );
     },
   );
 

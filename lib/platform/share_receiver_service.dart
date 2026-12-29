@@ -9,6 +9,7 @@ import 'package:path/path.dart' as path;
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/ports/share_staging_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -523,11 +524,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (taking != null && taking.id != importId) return;
 
     if (await revealChatForIncomingShare(ref)) {
-      if (!imports.unsentIsOpen) {
-        final moved = ref.read(frontRequestsProvider).moving();
-        startNewChat(ref);
-        moved();
-      }
+      ref.read(fromOutsideProvider).openNewChat();
       if (importId != null) {
         preparedShareImportIds.add(importId);
       }

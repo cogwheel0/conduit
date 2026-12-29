@@ -43,6 +43,10 @@ enum AnswerErrorCode {
 
   /// The server sends its http address on to https, and only reads follow.
   httpsOnly,
+
+  /// The same of a LibreChat server, whose address is no setting of its
+  /// account: what is left is to sign in at the other one.
+  libreChatHttpsOnly,
   hermesReadOnly,
   hermesChatGone,
 

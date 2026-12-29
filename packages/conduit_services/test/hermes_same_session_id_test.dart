@@ -7,8 +7,8 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show directLocalDatabaseProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
-    show hermesConnectionIdentityInUseProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
+    show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
@@ -270,21 +270,19 @@ void main() {
     final bench = await _Bench.start();
     bench.harbour.fake.rest['DELETE /api/sessions/$_session'] = (_, _) =>
         (200, {'ok': true});
-    final identity = bench.container.read(
-      hermesConnectionIdentityInUseProvider,
-    );
+    final owner = bench.container.read(hermesDraftOwnerProvider);
     final drafts = ComposerDraftStore(
       bench.container.read(directLocalDatabaseProvider),
     );
     Future<void> write() =>
-        drafts.save('hermes:$identity', _chat, 'Half a thought');
+        drafts.save('hermes:$owner', _chat, 'Half a thought');
     await write();
     await bench.hermes.delete(_session);
     await expectLater(write(), throwsStateError);
     // Another Hermes app still had it open, and wrote to it.
     expect(await bench.hermes.transcript(_session), hasLength(2));
     await write();
-    expect(await drafts.read('hermes:$identity', _chat), 'Half a thought');
+    expect(await drafts.read('hermes:$owner', _chat), 'Half a thought');
 
     // Deleted while it was read: that read knows nothing of it since.
     final hold = (

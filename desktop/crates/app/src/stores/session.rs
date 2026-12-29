@@ -54,6 +54,7 @@ use conduit_protocol::{
 use gpui_kit::{AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use serde_json::Value;
 
+mod account_rule;
 mod server_status;
 
 use super::accounts::AccountsStore;
@@ -433,7 +434,7 @@ impl SessionStore {
             self.capabilities_failed = false;
             cx.notify();
         }
-        let call = self.rpc.call::<methods::SystemCapabilities>(&NoParams);
+        let call = account_rule::capabilities(self.rpc.clone(), self.facts_for.clone());
         self._capabilities = Some(self.read(
             call,
             |s, result, cx| match result {

@@ -1481,6 +1481,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Farby zariadenia",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Farby motívu vášho zariadenia.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "themeLight": "Svetlý",
   "@themeLight": {
     "description": "Theme label for light appearance."
@@ -7762,6 +7770,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané priame pripojenie nie je k dispozícii.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "Zoznam modelov sa nepodarilo načítať. Skúste to znova.",
   "voiceCallNotAllowed": "Váš účet nemôže na tomto serveri začínať hlasové hovory.",
   "voiceCallSignInRequired": "Ak chcete začať hlasový hovor, prihláste sa.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -8278,7 +8287,7 @@
   "appleIntelligenceUnsupported": "Toto zariadenie nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Ak chcete používať Apple On-Device, zapnite Apple Intelligence.",
   "appleOnDeviceNotReady": "Model Apple v zariadení sa ešte sťahuje alebo ešte nie je pripravený.",
-  "serverTakesChangesHttpsOnly": "Tento server prijíma zmeny len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
+  "answerErrorLibreChatHttpsOnly": "Tento server prijíma správy, zmeny a súbory len na svojej adrese https. Prihláste sa tam znova v Nastavenia › Účty › Pridať účet.",
   "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
   "shortcutFocusMessageBox": "Prejsť do poľa správy",
   "shortcutDictate": "Spustiť alebo zastaviť diktovanie"

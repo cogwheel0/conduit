@@ -464,7 +464,7 @@ impl ChannelTimeline {
                 older_row(&l, &t)
             }
             TimelineRow::Day(day) => day_row(*day, &l, &t),
-            TimelineRow::Empty => empty_row(&l, &t),
+            TimelineRow::Empty => empty_row(self.store.read(cx).nothing_here(&l), &t),
             TimelineRow::RepliesDivider => self.replies_divider(&l, &t, cx),
             TimelineRow::Message { id, group_start } => {
                 self.message_row(id, *group_start, false, window, cx)
@@ -1305,11 +1305,11 @@ fn older_failed_row(
         .into_any_element()
 }
 
-fn empty_row(l: &L10n, t: &ConduitTheme) -> AnyElement {
+fn empty_row(says: String, t: &ConduitTheme) -> AnyElement {
     div()
         .id("empty")
         .role(Role::Status)
-        .aria_label(SharedString::from(l.channel_no_messages()))
+        .aria_label(SharedString::from(says.clone()))
         .py(px(48.))
         .flex()
         .flex_col()
@@ -1320,7 +1320,7 @@ fn empty_row(l: &L10n, t: &ConduitTheme) -> AnyElement {
             div()
                 .text_size(px(t.metrics.body))
                 .text_color(t.roles.text_subtle)
-                .child(SharedString::from(l.channel_no_messages())),
+                .child(SharedString::from(says)),
         )
         .into_any_element()
 }

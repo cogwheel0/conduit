@@ -2109,8 +2109,13 @@ class RpcSession {
     });
     _on(
       ConduitMethodSpecs.notesDiscardDraft,
-      (ref) async =>
-          NoteResult(note: await _requireNotes().discardDraft(ref.id)),
+      (open) async =>
+          NoteResult(
+            note: await _requireNotes().discardDraft(
+              open.id,
+              pageId: open.pageId,
+            ),
+          ),
     );
     _on(
       ConduitMethodSpecs.notesGenerateTitle,

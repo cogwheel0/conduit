@@ -721,11 +721,6 @@ extension _QueuedAnswers on TurnsService {
     queuedCompletionInfoByMessageProvider.future,
   ))[messageId];
 
-  Future<QueuedCompletionInfo> _queuedInfo(
-    _ChatSession session,
-    String messageId,
-  ) async => await _queuedInfoOrNull(session, messageId) ?? _throwNotQueued();
-
   Never _throwNotQueued() => throw const RpcError(
     code: ConduitErrorCodes.notFound,
     debugMessage: 'that answer is not waiting to go out',

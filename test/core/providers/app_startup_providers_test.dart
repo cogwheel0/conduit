@@ -315,7 +315,7 @@ void main() {
       container.read(appStartupFlowProvider.notifier).activateForTesting();
       await pumpEventQueue();
       // It looks there first, and then takes its turn.
-      await device.composerDraftsDao.hermesIdentities();
+      await device.composerDraftsDao.hermesOwners();
       await pumpEventQueue();
       // In turn with the changes of connections, so this one is after it.
       await container.read(hermesConfigProvider.notifier).setEnabled(false);

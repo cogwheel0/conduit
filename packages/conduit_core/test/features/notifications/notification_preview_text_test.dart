@@ -67,14 +67,28 @@ void main() {
       'whitespace': ' ' * megabyte,
     };
     for (final MapEntry(key: name, value: text) in pathological.entries) {
-      test('of $name is cleaned fast', () {
-        final watch = Stopwatch()..start();
-        notificationPreviewText(text);
-        check(watch.elapsed).isLessThan(const Duration(milliseconds: 500));
+      test('of $name is read only at its start', () {
+        final cleaned = cleanNotificationText(text);
+        check(cleaned).equals(
+          cleanNotificationText(
+            text.substring(0, 2 * notificationCleanInputLimit),
+          ),
+        );
+        // And the ellipsis: no pattern had more than that to look at.
+        check(cleaned.runes.length)
+            .isLessOrEqual(notificationCleanInputLimit + 1);
+        // Nor does what stands right after come through, where the rest is
+        // cleaned to nothing.
+        const past = notificationCleanInputLimit + 9;
+        final at = text.contains('<') ? text.indexOf('<', past) : past;
+        check(cleanNotificationText(text.replaceRange(at, at, ' heron ')))
+            .equals(cleaned);
       });
     }
 
-    test('of unclosed links takes linear time even without the cut', () {
+    // Without the cut before them. Where each attempt could run on to the end,
+    // this would take hours, not fail.
+    test('of unclosed links stays as it is', () {
       for (final pattern in [
         notificationImagePattern,
         notificationLinkPattern,
@@ -86,10 +100,10 @@ void main() {
           'nested targets',
         ]) {
           final text = pathological[name]!;
-          final watch = Stopwatch()..start();
-          text.replaceAll(pattern, '');
-          check(because: '${pattern.pattern} $name', watch.elapsed)
-              .isLessThan(const Duration(milliseconds: 500));
+          check(
+            because: '${pattern.pattern} $name',
+            text.replaceAll(pattern, '') == text,
+          ).isTrue();
         }
       }
     });

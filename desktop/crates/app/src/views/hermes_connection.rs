@@ -1197,6 +1197,9 @@ impl HermesConnectionSheet {
                             Some(Ok(DashboardOutcome::TimedOut)) => {
                                 s.error = Some(l.desktop_hermes_dashboard_timed_out());
                             }
+                            Some(Ok(DashboardOutcome::ServersUnread)) => {
+                                s.error = Some(l.desktop_embed_servers_unread());
+                            }
                             Some(Ok(DashboardOutcome::Failed(e))) => {
                                 log::info!("hermes dashboard: {e}");
                                 s.error = Some(l.desktop_hermes_dashboard_failed());

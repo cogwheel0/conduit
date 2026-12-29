@@ -223,6 +223,26 @@ void main() {
       expect(answer.outcome, IntentAskOutcome.queued);
     });
 
+    test('a question stopped before anything came has no answer', () async {
+      final intents = service(
+        send: scriptedSend(
+          events: <(String, Object)>[
+            (
+              ConduitEvents.turnFinished,
+              const TurnFinished(
+                chatId: 'c1',
+                messageId: 'a1',
+                ok: true,
+                stoppedEmpty: true,
+              ),
+            ),
+          ],
+        ),
+      );
+      final answer = await intents.ask(const IntentAsk(text: 'Never mind'));
+      expect(answer.outcome, IntentAskOutcome.failed);
+    });
+
     test(
       'an answer slower than the wait gives the chat and the text so far',
       () {

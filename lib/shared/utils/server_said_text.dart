@@ -3,7 +3,6 @@ import 'package:conduit/features/chat/services/tailscale_held_answer.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorSentence;
 import 'package:conduit_core/l10n/core_strings.dart';
-import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
 import 'package:conduit_core/services/server_said.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
@@ -32,8 +31,6 @@ String libreChatRefusalSentence(
   l10n,
   tailscaleHeldAnswerText(l10n, error) ??
       switch (refusalCode(error, aMessage: aMessage)) {
-        AnswerErrorCode.httpsOnly when !aMessage =>
-          l10n.serverTakesChangesHttpsOnly,
         final code? => answerErrorSentence(
           code,
           strings: CoreStrings.of(l10n.localeName),

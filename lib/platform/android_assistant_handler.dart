@@ -8,6 +8,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
@@ -106,18 +107,21 @@ class ScreenRequestNotifier extends Notifier<ScreenRequest?> {
 class AndroidAssistantHandler {
   static const platform = MethodChannel('app.cogwheel.conduit/assistant');
   final Ref _ref;
-  final void Function(Ref ref) _resetChat;
+  final void Function(Ref ref, {required bool brings}) _resetChat;
 
   AndroidAssistantHandler(
     this._ref, {
-    @visibleForTesting void Function(Ref ref) resetChat = _newChatFromOutside,
+    @visibleForTesting
+    void Function(Ref ref, {required bool brings}) resetChat =
+        _newChatFromOutside,
   }) : _resetChat = resetChat {
     platform.setMethodCallHandler(_handleMethodCall);
     unawaited(_takePendingAction());
   }
 
-  static void _newChatFromOutside(Ref ref) =>
-      startNewChat(ref);
+  /// A new chat; for something it [brings], the one that goes into.
+  static void _newChatFromOutside(Ref ref, {required bool brings}) =>
+      brings ? ref.read(fromOutsideProvider).openNewChat() : startNewChat(ref);
 
   /// Runs what the assistant asked for before this handler listened. A cold
   /// start delivers the request before Dart runs, so Android holds it (#514).
@@ -218,8 +222,7 @@ class AndroidAssistantHandler {
       if (!await _showChat(request)) return;
       if (NavigationService.currentRoute != Routes.chat) return;
 
-      // Start a fresh chat context
-      _resetChat(_ref);
+      _resetChat(_ref, brings: true);
 
       // Add screenshot as attachment
       final file = File(screenshotPath);
@@ -305,7 +308,7 @@ class AndroidAssistantHandler {
       }
 
       if (!await _showChat(request)) return;
-      _resetChat(_ref);
+      _resetChat(_ref, brings: false);
       if (focusComposer) {
         // Opening the sidebar turns composer autofocus off, and the composer
         // ignores a focus request until it is back on.

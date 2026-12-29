@@ -250,6 +250,11 @@ Future<void> _sendLibreChatMessage(
       ? libreChatToolSelectionFor(toolIds ?? const <String>[])
       : const LibreChatToolSelection();
   final mutationOwner = captureChatMutationOwner(ref, active);
+  // One that failed is kept until this one is safe, which it becomes.
+  final again = replacing == null
+      ? null
+      : (ref.read(sentMessagesProvider) as SentMessages).again(replacing.id) ??
+            _keepSent(ref, message, fromBox: false);
   if (replacing != null) _dropUnsentLibreChatTurn(ref, replacing);
   final existing = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final parentId = active == null ? null : _libreChatParentFor(existing);
@@ -310,6 +315,7 @@ Future<void> _sendLibreChatMessage(
     assistantMessageId: assistantId,
     mutationOwner: mutationOwner,
   );
+  if (again != null) handle._keptAs(again);
   onAssistantPlaceholderCreated?.call(handle);
 
   final request = LibreChatTurnRequest(
@@ -326,18 +332,40 @@ Future<void> _sendLibreChatMessage(
     ephemeralAgent: tools.toEphemeralAgent(),
     parameters: target.turnParameters,
   );
+  final account = ref.read(activeLibreChatAccountProvider) as LibreChatAccount?;
+  handle._sent?.known(
+    said: message,
+    parentId: parentId,
+    before: [
+      for (final shown in existing)
+        if (shown.role == 'user' &&
+            message_tree.chatMessageParentId(shown) == parentId)
+          shown.id,
+    ],
+    startsChat: active != null || account == null
+        ? null
+        : libreChatConversationStartedBy(
+            userId: account.userId,
+            clientRequestId: request.clientRequestId,
+          ),
+  );
   final registry =
       ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;
-  await _runLibreChatTurn(
-    registry,
-    streams: streams,
-    owner: _LibreChatConversationOwner(active),
-    request: request,
-    user: user,
-    assistant: placeholder,
-    model: model,
-    sendHandle: handle,
-  );
+  try {
+    await _runLibreChatTurn(
+      registry,
+      streams: streams,
+      owner: _LibreChatConversationOwner(active),
+      request: request,
+      user: user,
+      assistant: placeholder,
+      model: model,
+      sendHandle: handle,
+    );
+  } catch (_) {
+    if (again != null) standsFailed(again, _shownIn(ref));
+    rethrow;
+  }
   handle.accepted = true;
   // Spent once the server has the turn. A refused one keeps them, for the
   // draft that is sent again. Read through the registry: the page that sent

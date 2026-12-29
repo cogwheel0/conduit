@@ -1,3 +1,4 @@
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 typedef AssistantRegenerationTarget = ({
@@ -8,6 +9,16 @@ typedef AssistantRegenerationTarget = ({
 
 int indexOfMessageId(List<ChatMessage> messages, String messageId) {
   return messages.indexWhere((message) => message.id == messageId);
+}
+
+/// Whether question [messageId] ends the chat with no answer and none owed by
+/// the server: Edit then sends it again even with its words unchanged.
+bool isUnansweredQuestion(List<ChatMessage> messages, String messageId) {
+  final last = messages.lastOrNull;
+  return last != null &&
+      last.id == messageId &&
+      last.role == 'user' &&
+      !last.isHeldByServer;
 }
 
 AssistantRegenerationTarget? resolveAssistantRegenerationTarget(

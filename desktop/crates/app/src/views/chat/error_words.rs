@@ -88,6 +88,7 @@ fn failure_sentence(code: &str, name: &str, l10n: &L10n) -> Option<String> {
         "optionsConflict" => l10n.answer_error_options_conflict(),
         "accountBlocked" => l10n.answer_error_account_blocked(name),
         "httpsOnly" => l10n.server_takes_https_only(),
+        "libreChatHttpsOnly" => l10n.answer_error_libre_chat_https_only(),
         "hermesReadOnly" => l10n.answer_error_hermes_read_only(),
         "hermesChatGone" => l10n.answer_error_hermes_chat_gone(),
         "hermesUnsure" => l10n.answer_error_hermes_unsure(),
@@ -133,11 +134,8 @@ pub fn with_server_words(
 /// why (`failure`, about `name`), that sentence takes the place of `sentence`.
 pub fn refusal_text(sentence: String, error: &RpcError, l10n: &L10n) -> String {
     let arg = |key: &str| error.args.get(key).map(String::as_str);
-    let why = tailscale_always_refusal(error, l10n).or_else(|| match arg("failure")? {
-        // The other sentence is about messages.
-        "httpsOnly" => Some(l10n.server_takes_changes_https_only()),
-        code => failure_sentence(code, arg("name")?, l10n),
-    });
+    let why = tailscale_always_refusal(error, l10n)
+        .or_else(|| failure_sentence(arg("failure")?, arg("name")?, l10n));
     with_server_words(why.unwrap_or(sentence), arg("name"), arg("detail"), l10n)
 }
 
@@ -177,7 +175,10 @@ mod tests {
                 l10n.answer_error_account_blocked("LibreChat"),
             ),
             ("unreachable", l10n.answer_error_unreachable("LibreChat")),
-            ("httpsOnly", l10n.server_takes_changes_https_only()),
+            (
+                "libreChatHttpsOnly",
+                l10n.answer_error_libre_chat_https_only(),
+            ),
             ("ofANewerDaemon", "Not saved.".into()),
         ] {
             let args = [("failure", code), ("name", "LibreChat")];

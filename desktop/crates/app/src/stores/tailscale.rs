@@ -309,6 +309,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let rule = TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,

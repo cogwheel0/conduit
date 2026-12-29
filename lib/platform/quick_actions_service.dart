@@ -144,11 +144,16 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
     final titles = _resolveTitles();
     try {
       await QuickActionsBootstrap.quickActions.setShortcutItems([
-        ShortcutItem(type: _quickActionNewChat, localizedTitle: titles.newChat),
+        ShortcutItem(
+          type: _quickActionNewChat,
+          localizedTitle: titles.newChat,
+          icon: _picture('ic_shortcut_new_chat'),
+        ),
         if (ref.read(voiceCallAllowedProvider))
           ShortcutItem(
             type: _quickActionVoiceCall,
             localizedTitle: titles.voiceCall,
+            icon: _picture('ic_shortcut_voice_call'),
           ),
       ]);
     } catch (error, stackTrace) {
@@ -160,6 +165,10 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
       );
     }
   }
+
+  /// Android's drawable [name], which `res/raw/keep.xml` keeps in the release
+  /// build. The iPhone's app has no such pictures.
+  static String? _picture(String name) => Platform.isAndroid ? name : null;
 
   _QuickActionTitles _resolveTitles() {
     final l10n = currentAppLocalizations();

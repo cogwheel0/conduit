@@ -1481,6 +1481,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Barvy zařízení",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Barvy motivu vašeho zařízení.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "themeLight": "Světlý",
   "@themeLight": {
     "description": "Theme label for light appearance."
@@ -7762,6 +7770,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Vybrané přímé připojení není k dispozici.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "Seznam modelů se nepodařilo načíst. Zkuste to znovu.",
   "voiceCallNotAllowed": "Váš účet nemůže na tomto serveru zahajovat hlasové hovory.",
   "voiceCallSignInRequired": "Pro zahájení hlasového hovoru se přihlaste.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -8278,7 +8287,7 @@
   "appleIntelligenceUnsupported": "Toto zařízení nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Chcete-li používat Apple On-Device, zapněte Apple Intelligence.",
   "appleOnDeviceNotReady": "Model Apple v zařízení se stále stahuje nebo ještě není připraven.",
-  "serverTakesChangesHttpsOnly": "Tento server přijímá změny jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
+  "answerErrorLibreChatHttpsOnly": "Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.",
   "serverTakesFilesHttpsOnly": "Tento server přijímá soubory jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "shortcutFocusMessageBox": "Přejít do pole zprávy",
   "shortcutDictate": "Spustit nebo zastavit diktování"

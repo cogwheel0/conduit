@@ -6,9 +6,11 @@ import 'package:checks/checks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/palettes.dart';
+
 void main() {
   test('sidebar tint keeps legible accents and softens saturated ones', () {
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final sidebar = SidebarThemeExtension.fromVariant(
           definition.variantFor(brightness),
@@ -52,7 +54,7 @@ void main() {
   });
 
   test('text tiers step down from primary and stay readable', () {
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final theme = brightness == Brightness.dark
             ? AppTheme.dark(definition)
@@ -91,7 +93,7 @@ void main() {
   });
 
   test('grouped cards on the plain page never match the page', () {
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final theme = brightness == Brightness.dark
             ? AppTheme.dark(definition)

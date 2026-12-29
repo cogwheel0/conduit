@@ -411,6 +411,8 @@ void main() {
         replaceContent: (text) => message = withCorrectedText(message, text),
         appendStatus: (_) {},
         updateMessage: (update) => message = update(message),
+        // Who waits for that can be gone: the run goes on.
+        onTurnAccepted: () => throw StateError('gone'),
         finishStreaming: () {},
         completeStreamingUi: () {},
       );

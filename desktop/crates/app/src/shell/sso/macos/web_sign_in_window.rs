@@ -11,6 +11,7 @@ use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, Entity, Task, WindowBound
 use gpui_webview::WebView;
 
 use super::{SsoWindow, close, tailscale_proxy};
+use crate::shell::sso::NoPage;
 use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::tool_sign_in;
 use crate::shell::sso::web_sign_in::{
@@ -49,7 +50,7 @@ pub fn run(
             attempt.opened(page.handle);
             follow_page(page, rpc, end, attempt, cx)
         },
-        WebSignInOutcome::Failed,
+        WebSignInOutcome::from,
     )
 }
 
@@ -71,7 +72,7 @@ fn follow_page(
             cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT),
             refused,
             WebSignInOutcome::TimedOut,
-            WebSignInOutcome::Failed,
+            WebSignInOutcome::from,
         );
         let complete = |callback_url| {
             attempt.answered();
@@ -120,7 +121,7 @@ pub fn run_tool(
                     cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT),
                     page.refused,
                     tool_sign_in::PageEnd::TimedOut,
-                    tool_sign_in::PageEnd::Failed,
+                    tool_sign_in::PageEnd::from,
                 );
                 let closed = page.closed.map(|_| ());
                 let end = tool_sign_in::follow(page.callbacks, closed, stop, ended).await;
@@ -128,7 +129,7 @@ pub fn run_tool(
                 end
             })
         },
-        tool_sign_in::PageEnd::Failed,
+        tool_sign_in::PageEnd::from,
     )
 }
 
@@ -138,7 +139,7 @@ struct Page {
     handle: AnyWindowHandle,
     callbacks: mpsc::UnboundedReceiver<String>,
     closed: oneshot::Receiver<()>,
-    refused: oneshot::Receiver<String>,
+    refused: oneshot::Receiver<NoPage>,
 }
 
 /// Opens a window at `start`, which asks `rule` about each navigation.
@@ -151,7 +152,7 @@ fn open_page(
 ) -> Result<Page, String> {
     let (callbacks_tx, callbacks) = mpsc::unbounded::<String>();
     let (closed_tx, closed) = oneshot::channel::<()>();
-    let (refuse, refused) = oneshot::channel::<String>();
+    let (refuse, refused) = oneshot::channel::<NoPage>();
     let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -231,6 +232,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::TailscaleWebviewProxy>(TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: false,
             host: "127.0.0.1".into(),
             port: 0,

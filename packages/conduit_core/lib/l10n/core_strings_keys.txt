@@ -154,6 +154,7 @@ themePaletteClaudeLabel
 themePaletteT3ChatLabel
 themePaletteCatppuccinLabel
 themePaletteTangerineLabel
+themePaletteDeviceLabel
 citationBackground
 citationBackgroundDescription
 slidingSidebar
@@ -288,8 +289,9 @@ answerErrorProvider
 directModelToolsUnsupported
 directModelTooManyImages
 
-# A call the server has switched off, for the Mac's window
-# (packages/conduit_services, calls_service.dart).
+# A call the server has switched off, or whose models could not be read, for
+# the Mac's window (packages/conduit_services, calls_service.dart).
+voiceCallModelsUnread
 voiceCallNotAllowed
 
 # A realtime call an Open WebUI server did not take, over the server's words
@@ -326,5 +328,6 @@ continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
+answerErrorLibreChatHttpsOnly
 voiceCallNoticeTranscriptNotSaved
 voiceCallNoticeWordsWait

@@ -233,7 +233,6 @@ final class ProfileService {
     if (edit.accountId case final accountId?) {
       _stillIn(session, _apiFor(accountId));
     }
-    final m = await _metadata();
     final clear = edit.clear.toSet();
     for (final field in clear) {
       if (!const <String>{'bio', 'gender', 'dateOfBirth'}.contains(field)) {
@@ -243,16 +242,16 @@ final class ProfileService {
         );
       }
     }
-    final name = (edit.name ?? m.name).trim();
-    if (name.isEmpty) {
+    final name = edit.name?.trim();
+    if (name != null && name.isEmpty) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'the name cannot be empty',
       );
     }
-    String? pick(String field, String? edited, String? stored) =>
-        clear.contains(field) ? null : (edited ?? stored);
-    final birth = pick('dateOfBirth', edit.dateOfBirth, m.dateOfBirth);
+    String? pick(String field, String? edited) =>
+        clear.contains(field) ? '' : edited;
+    final birth = pick('dateOfBirth', edit.dateOfBirth);
     if (birth != null && birth.trim().isNotEmpty) {
       final parsed = parseProfileBirthDate(birth);
       // A day or month past its end ("2020-01-42") parses as another date:
@@ -266,17 +265,17 @@ final class ProfileService {
       }
     }
     return _save(
-      m,
       session,
-      name: name,
-      keep: false,
-      bio: pick('bio', edit.bio, m.bio),
-      gender: pick('gender', edit.gender, m.gender),
-      dateOfBirth: birth == null || birth.trim().isEmpty
-          ? null
-          : formatProfileBirthDate(
-              clampProfileBirthDate(parseProfileBirthDate(birth)!),
-            ),
+      AccountProfileChange(
+        name: name,
+        bio: pick('bio', edit.bio),
+        gender: pick('gender', edit.gender),
+        dateOfBirth: birth == null || birth.trim().isEmpty
+            ? birth
+            : formatProfileBirthDate(
+                clampProfileBirthDate(parseProfileBirthDate(birth)!),
+              ),
+      ),
     );
   }
 
@@ -286,10 +285,9 @@ final class ProfileService {
   }
 
   Future<ProfileDto> _setImage(ProfileImageEdit edit, Object session) async {
-    final m = await _metadata();
     final String image;
     if (edit.initials) {
-      image = initialsAvatarDataUrl(m.displayName);
+      image = initialsAvatarDataUrl((await _metadata()).displayName);
     } else {
       final path = edit.path;
       if (path == null || path.isEmpty) {
@@ -313,7 +311,7 @@ final class ProfileService {
             debugMessage: 'not an image this app can read',
           ));
     }
-    return _save(m, session, image: image);
+    return _save(session, AccountProfileChange(profileImageUrl: image));
   }
 
   /// Sets the account's status, or clears it when both are empty. The
@@ -347,25 +345,16 @@ final class ProfileService {
   Future<ProfileDto> removeImage() {
     final session = _session();
     return _oneAtATime(
-      () async =>
-          _save(await _metadata(), session, image: kDefaultProfileImagePath),
+      () => _save(
+        session,
+        const AccountProfileChange(profileImageUrl: kDefaultProfileImagePath),
+      ),
     );
   }
 
-  /// Saves the profile with [name], [image] and the details given, each
-  /// left as it is stored when not given ([keep] details on a photo
-  /// change). [m] was read in [session]: once another account (or a new
-  /// sign-in) is in use, nothing is written.
-  Future<ProfileDto> _save(
-    AccountMetadata m,
-    Object session, {
-    String? name,
-    String? image,
-    bool keep = true,
-    String? bio,
-    String? gender,
-    String? dateOfBirth,
-  }) async {
+  /// Saves [change], asked for in [session], with the rest as the server has
+  /// it: once another account (or a new sign-in) is in use, nothing is written.
+  Future<ProfileDto> _save(Object session, AccountProfileChange change) async {
     if (!identical(session, _session())) {
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
@@ -373,31 +362,26 @@ final class ProfileService {
       );
     }
     // Core refreshes the account's sign-in after saving (a new session
-    // epoch, the same account): what is shown after it is checked against
-    // the account, its server and the signed-in user, not the epoch.
+    // epoch, the same sign-in): what is shown after it is checked against
+    // the account and core's own idea of the session, not the epoch.
     final accountId = currentPreferenceAccountId();
-    final server = _api().serverConfig.id;
-    final userId = _container.read(currentUserProvider2)?.id;
-    final updated = await _container
-        .read(accountProfileProvider.notifier)
-        .save(
-          name: name ?? m.name,
-          profileImageUrl: image ?? normalizeProfileImageUrl(m.profileImageUrl),
-          bio: keep ? m.bio : bio,
-          gender: keep ? m.gender : gender,
-          dateOfBirth: keep ? m.dateOfBirth : dateOfBirth,
-        );
-    final api = _container.read(apiServiceProvider);
-    if (accountId != currentPreferenceAccountId() ||
-        api == null ||
-        api.serverConfig.id != server ||
-        userId == null ||
-        _container.read(currentUserProvider2)?.id != userId) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed while the profile was saved',
-      );
+    final profiles = _container.read(accountProfileProvider.notifier);
+    final asked = profiles.session;
+    bool changed() =>
+        accountId != currentPreferenceAccountId() || profiles.session != asked;
+    const expired = RpcError(
+      code: ConduitErrorCodes.sessionExpired,
+      debugMessage: 'the account changed while the profile was saved',
+    );
+    final AccountMetadata updated;
+    try {
+      updated = await profiles.edit(change);
+    } catch (_) {
+      if (changed()) throw expired;
+      rethrow;
     }
+    final api = _container.read(apiServiceProvider);
+    if (changed() || api == null) throw expired;
     return _dto(updated, _session(), api);
   }
 

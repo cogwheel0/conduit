@@ -2010,9 +2010,9 @@ abstract final class ConduitMethodSpecs {
     params: NoteRef.fromJson,
     result: DeletedResult.fromJson,
   );
-  static const notesDiscardDraft = ConduitMethodSpec<NoteRef, NoteResult>(
+  static const notesDiscardDraft = ConduitMethodSpec<NoteOpen, NoteResult>(
     ConduitMethods.notesDiscardDraft,
-    params: NoteRef.fromJson,
+    params: NoteOpen.fromJson,
     result: NoteResult.fromJson,
   );
   static const notesSetPinned = ConduitMethodSpec<NotePin, NoteSummary>(

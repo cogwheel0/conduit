@@ -52,6 +52,9 @@ AnswerErrorCode? libreChatFailureCode(LibreChatApiException error) =>
     switch (error) {
       LibreChatSessionExpiredException() => AnswerErrorCode.signedOut,
       LibreChatBannedException() => AnswerErrorCode.accountBlocked,
+      // It has a status, too, which says less.
+      LibreChatApiException(needsHttps: true) =>
+        AnswerErrorCode.libreChatHttpsOnly,
       LibreChatApiException(:final reason) => reason,
     };
 

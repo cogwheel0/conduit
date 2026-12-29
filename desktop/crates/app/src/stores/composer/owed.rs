@@ -32,6 +32,12 @@ pub(super) struct Owed {
     saves: u64,
     /// The drafts last stored as none.
     emptied: HashSet<DraftKey>,
+    /// The drafts whose message is being sent, with the number of that send (of
+    /// more than one, the one whose words are stored). They
+    /// are shown as empty; what is stored of them stays until it is known whether
+    /// the message was taken, or newer words are stored there. The daemon has it
+    /// from there meanwhile.
+    pub(super) sending: HashMap<DraftKey, u64>,
     /// What was typed for drafts that could not be read, and left: it goes
     /// below them once they can be.
     below: HashMap<DraftKey, String>,
@@ -72,6 +78,7 @@ impl Owed {
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
         self.emptied.clear();
+        self.sending.clear();
         self.below.clear();
         self.moved.clear();
         self.gone.clear();
@@ -98,6 +105,14 @@ impl Owed {
         {
             home.draft = self.now(&home.draft);
             self.unsent.insert(home, used);
+        }
+        for (key, send) in self
+            .sending
+            .extract_if(|key, _| old(key))
+            .collect::<Vec<_>>()
+        {
+            let key = self.now(&key);
+            self.sending.insert(key, send);
         }
         for (key, owed) in self
             .drafts
@@ -171,6 +186,7 @@ impl ComposerStore {
         if self.owed.is_gone(key) {
             return;
         }
+        self.owed.sending.remove(key);
         if text.is_empty() {
             self.owed.emptied.insert(key.clone());
         } else {
@@ -196,6 +212,43 @@ impl ComposerStore {
             });
         })
         .detach();
+    }
+
+    /// The message in `key`'s draft goes out: that is empty here from now on. For
+    /// [`Self::draft_settled`]. `words`: it has some stored.
+    pub(super) fn send_draft(&mut self, key: &DraftKey, words: bool) -> (DraftKey, u64) {
+        self.owed.saves += 1;
+        let send = self.owed.saves;
+        if !words {
+            // What is stored can be the words of a message still on its way.
+            self.owed.sending.entry(key.clone()).or_insert(send);
+        } else {
+            self.owed.sending.insert(key.clone(), send);
+            let emptied = (send, String::new());
+            self.owed.drafts.insert(key.clone(), emptied);
+            self.owed.emptied.insert(key.clone());
+        }
+        (key.clone(), send)
+    }
+
+    /// The message with `along` was `taken`, and its draft is stored as empty;
+    /// or it was not, and that is still as it was.
+    pub(crate) fn draft_settled(&mut self, along: &Along, taken: bool, cx: &mut Context<Self>) {
+        let Some((key, send)) = &along.sending else {
+            return;
+        };
+        let key = self.owed.now(key);
+        if self.owed.sending.get(&key) != Some(send) {
+            return;
+        }
+        self.owed.sending.remove(&key);
+        if taken {
+            self.save_now(&key, "", cx);
+        } else {
+            self.owed.drafts.remove(&key);
+            self.owed.emptied.remove(&key);
+        }
+        self.store_items(cx);
     }
 
     /// The box holds `text`, and may be gone before typing has stopped long
@@ -226,7 +279,8 @@ impl ComposerStore {
     ) -> Vec<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
         use futures::FutureExt as _;
         self.save_typed(text, cx);
-        let owed = self.owed.drafts.iter();
+        let sending = &self.owed.sending;
+        let owed = (self.owed.drafts.iter()).filter(|(key, _)| !sending.contains_key(key));
         owed.map(|(key, (_, text))| {
             let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
                 chat_id: key.chat_id.clone(),
@@ -264,13 +318,18 @@ impl ComposerStore {
         }
     }
 
+    /// Asks once more for what `key`'s draft is to hold, but for one whose message
+    /// is being sent: that is stored as it settles.
     fn save_again(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+        if self.owed.sending.contains_key(key) {
+            return;
+        }
         if let Some((_, text)) = self.owed.drafts.get(key).cloned() {
             self.save_now(key, &text, cx);
         }
     }
 
-    pub(super) fn save_owed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn save_owed(&mut self, cx: &mut Context<Self>) {
         let keys: Vec<DraftKey> = self.owed.drafts.keys().cloned().collect();
         for key in keys {
             self.save_again(&key, cx);
@@ -454,6 +513,7 @@ impl ComposerStore {
         let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
         self.owed.gone.insert(id.to_string());
         self.owed.drafts.retain(|key, _| !of_it(key));
+        self.owed.sending.retain(|key, _| !of_it(key));
         self.owed.below.retain(|key, _| !of_it(key));
         if self.draft.as_ref().is_some_and(of_it) {
             self.discard_message(cx);
@@ -642,6 +702,58 @@ mod tests {
         (store, kept, read)
     }
 
+    /// A message that is being sent is in its stored draft until the daemon has
+    /// it, also as the app quits; not taken, it stays there.
+    #[gpui_kit::test]
+    fn a_sent_draft_is_stored_until_its_message_is_taken(cx: &mut TestAppContext) {
+        for taken in [true, false] {
+            let (store, kept, read) = on_a_stored_draft(cx);
+            let along = store.update(cx, |s, cx| s.clear_draft(cx));
+            store.update(cx, |s, cx| {
+                assert!(s.save_on_quit("", cx).is_empty());
+                s.reconnected(cx);
+                s.switch_draft(chat("b"), "", cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(kept.lock().unwrap().1, "Old words");
+            store.update(cx, |s, cx| s.switch_draft(chat("a"), "", cx));
+            cx.run_until_parked();
+            assert_eq!(*read.borrow(), "", "it is in the chat meanwhile");
+
+            store.update(cx, |s, cx| s.draft_settled(&along, taken, cx));
+            cx.run_until_parked();
+            let left = if taken { "" } else { "Old words" };
+            assert_eq!(kept.lock().unwrap().1, left);
+        }
+    }
+
+    /// Of two messages sent one after the other the first one's words are stored:
+    /// they go, or stay, with that one alone, whichever is settled first.
+    #[gpui_kit::test]
+    fn a_second_message_leaves_the_firsts_stored_words(cx: &mut TestAppContext) {
+        for (taken, other_taken, other_first) in (0..8).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0)) {
+            let (store, kept, _) = on_a_stored_draft(cx);
+            let along = store.update(cx, |s, cx| s.clear_draft(cx));
+            let other = store.update(cx, |s, cx| s.clear_draft(cx));
+            if other_first {
+                store.update(cx, |s, cx| s.draft_settled(&other, other_taken, cx));
+                cx.run_until_parked();
+                assert_eq!(kept.lock().unwrap().1, "Old words", "still on its way");
+            }
+            store.update(cx, |s, cx| s.draft_settled(&along, taken, cx));
+            if !other_first {
+                store.update(cx, |s, cx| s.draft_settled(&other, other_taken, cx));
+            }
+            cx.run_until_parked();
+            let left = if taken { "" } else { "Old words" };
+            assert_eq!(
+                kept.lock().unwrap().1,
+                left,
+                "{taken} {other_taken} {other_first}"
+            );
+        }
+    }
+
     /// The stored copy of a sent draft could not be cleared: its words are not
     /// shown again, and it is cleared when its draft is read or the daemon is
     /// back.
@@ -651,7 +763,8 @@ mod tests {
             let (store, kept, read) = on_a_stored_draft(cx);
             kept.lock().unwrap().0 = true;
             store.update(cx, |s, cx| {
-                s.clear_draft(cx);
+                let along = s.clear_draft(cx);
+                s.draft_settled(&along, true, cx);
                 s.switch_draft(chat("b"), "", cx);
             });
             cx.run_until_parked();

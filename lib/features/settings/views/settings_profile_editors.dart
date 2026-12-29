@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
+import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_date_time_picker.dart';
@@ -33,12 +34,8 @@ const settingsProfileEditorIds = {
   'profile-details',
 };
 
-/// Edits the field behind Profile row [rowId] and saves the whole profile,
-/// as the native editors save every field at once.
-///
-/// The fields not edited come from the profile as it is once the edit is
-/// done, not as it was when the editor opened, so a save never writes back a
-/// copy older than the one the app holds; and nothing is saved once another
+/// Edits the field behind Profile row [rowId] and saves that field, with the
+/// rest as the server has it ([AccountProfile.edit]); nothing once another
 /// account has taken over.
 ///
 /// The profile the page shows may be the copy kept from before a refresh
@@ -50,9 +47,10 @@ Future<void> editSettingsProfileField(
   String rowId,
 ) async {
   final l10n = AppLocalizations.of(context)!;
-  final account = _ProfileAccount.read(ref);
-  final profile = account?.profileIn(ref);
-  if (account == null || profile == null) {
+  final profiles = ref.read(accountProfileProvider.notifier);
+  final session = profiles.session;
+  final profile = _profileHeld(ref);
+  if (profile == null) {
     UiUtils.showMessage(context, l10n.unableToLoadProfile);
     return;
   }
@@ -61,37 +59,20 @@ Future<void> editSettingsProfileField(
     'profile-about' => _editAbout(context, l10n, profile),
     'profile-details' => _editDetails(context, l10n, profile),
     'profile-photo' => _editPhoto(context, ref, l10n, profile),
-    _ => Future<_ProfileEdit?>.value(),
+    _ => Future<AccountProfileChange?>.value(),
   };
   final change = await edit;
-  if (change == null || !context.mounted) return;
-  // Refreshed while the editor was open, the profile may hold newer fields;
-  // and the edit is for the account the editor opened on, or for none.
-  final latest = account == _ProfileAccount.read(ref)
-      ? account.profileIn(ref)
-      : null;
-  if (latest == null || latest.id != profile.id) {
+  if (change == null || !_differs(change, profile) || !context.mounted) return;
+  // The edit is for the sign-in the editor opened in, or for none.
+  if (session != profiles.session) {
     UiUtils.showMessage(context, l10n.unableToLoadProfile);
     return;
   }
   try {
-    final saved = await ref
-        .read(accountProfileProvider.notifier)
-        .save(
-          name: change.name ?? latest.name,
-          profileImageUrl:
-              change.profileImageUrl ??
-              normalizeProfileImageUrl(latest.profileImageUrl),
-          bio: change.bio ?? latest.bio ?? '',
-          gender: change.clearsGender ? null : change.gender ?? latest.gender,
-          dateOfBirth: change.clearsBirthDate
-              ? null
-              : change.dateOfBirth ?? latest.dateOfBirth,
-          timezone: latest.timezone,
-        );
-    // Another account took over while it was sent: its Profile page is not
-    // this one's.
-    if (account != _ProfileAccount.read(ref)) return;
+    final saved = profiles.withEdits(await profiles.edit(change));
+    // Settings is gone, or another account took over while it was sent: its
+    // Profile page is not this one's.
+    if (!context.mounted || session != profiles.session) return;
     // This page only: the native sheet's editors hold a profile of their own.
     ref
         .read(settingsPagesProvider.notifier)
@@ -106,7 +87,7 @@ Future<void> editSettingsProfileField(
             accountProfile: saved,
           ),
         );
-    if (context.mounted) UiUtils.showMessage(context, l10n.profileUpdated);
+    UiUtils.showMessage(context, l10n.profileUpdated);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'settings-profile-save-failed',
@@ -114,69 +95,43 @@ Future<void> editSettingsProfileField(
       error: error,
       stackTrace: stackTrace,
     );
-    if (context.mounted) UiUtils.showMessage(context, l10n.errorMessage);
+    if (!context.mounted) return;
+    UiUtils.showMessage(context, l10n.artifactSaveFailed);
+    if (session != profiles.session) return;
+    // What the server still has.
+    await ref
+        .read(nativeSheetHydrationServiceProvider)
+        .hydrateFlutterProfileDetail(l10n);
   }
 }
 
-/// The account a Profile edit is for: the user signed in, on the server
-/// they are signed in to.
-@immutable
-final class _ProfileAccount {
-  const _ProfileAccount(this.userId, this.serverId);
-
-  /// The account signed in now, or null with none.
-  static _ProfileAccount? read(WidgetRef ref) {
-    final userId = ref.read(currentUserProvider2)?.id;
-    final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
-    if (userId == null || serverId == null) return null;
-    return _ProfileAccount(userId, serverId);
-  }
-
-  final String userId;
-  final String serverId;
-
-  /// The profile the app holds for this account. The copy kept from before a
-  /// refresh counts, but never one left from another account.
-  AccountMetadata? profileIn(WidgetRef ref) {
-    final profile = ref
-        .read(accountProfileProvider.notifier)
-        .profileOn(serverId);
-    return profile?.id == userId ? profile : null;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is _ProfileAccount &&
-      other.userId == userId &&
-      other.serverId == serverId;
-
-  @override
-  int get hashCode => Object.hash(userId, serverId);
+/// Whether [change] is more than what its editor opened with, in [profile].
+bool _differs(AccountProfileChange change, AccountMetadata profile) {
+  bool other(String? to, String? from) =>
+      to != null && to != (from ?? '').trim();
+  return other(change.name, profile.name) ||
+      other(change.bio, profile.bio) ||
+      other(change.gender, profile.gender) ||
+      other(change.dateOfBirth, profile.dateOfBirth) ||
+      other(
+        change.profileImageUrl,
+        normalizeProfileImageUrl(profile.profileImageUrl),
+      );
 }
 
-/// One edit to the profile. Null fields keep what the profile holds; the
-/// gender and birth date can also be cleared.
-final class _ProfileEdit {
-  const _ProfileEdit({
-    this.name,
-    this.bio,
-    this.profileImageUrl,
-    this.gender,
-    this.dateOfBirth,
-    this.clearsGender = false,
-    this.clearsBirthDate = false,
-  });
-
-  final String? name;
-  final String? bio;
-  final String? profileImageUrl;
-  final String? gender;
-  final String? dateOfBirth;
-  final bool clearsGender;
-  final bool clearsBirthDate;
+/// The profile the app holds for the account signed in, with the edits on
+/// their way. The copy kept from before a refresh counts, but never one left
+/// from another account.
+AccountMetadata? _profileHeld(WidgetRef ref) {
+  final userId = ref.read(currentUserProvider2)?.id;
+  final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
+  if (userId == null || serverId == null) return null;
+  final profiles = ref.read(accountProfileProvider.notifier);
+  final profile = profiles.profileOn(serverId);
+  return profile?.id == userId ? profiles.withEdits(profile!) : null;
 }
 
-Future<_ProfileEdit?> _editName(
+Future<AccountProfileChange?> _editName(
   BuildContext context,
   AppLocalizations l10n,
   AccountMetadata profile,
@@ -193,10 +148,10 @@ Future<_ProfileEdit?> _editName(
     UiUtils.showMessage(context, l10n.nameRequired);
     return null;
   }
-  return _ProfileEdit(name: name.trim());
+  return AccountProfileChange(name: name.trim());
 }
 
-Future<_ProfileEdit?> _editAbout(
+Future<AccountProfileChange?> _editAbout(
   BuildContext context,
   AppLocalizations l10n,
   AccountMetadata profile,
@@ -208,11 +163,11 @@ Future<_ProfileEdit?> _editAbout(
     initialValue: profile.bio ?? '',
   );
   if (bio == null) return null;
-  return _ProfileEdit(bio: bio.trim());
+  return AccountProfileChange(bio: bio.trim());
 }
 
 /// Gender, then birthday: the two fields the Profile details row sums up.
-Future<_ProfileEdit?> _editDetails(
+Future<AccountProfileChange?> _editDetails(
   BuildContext context,
   AppLocalizations l10n,
   AccountMetadata profile,
@@ -242,7 +197,7 @@ Future<_ProfileEdit?> _editDetails(
         ],
       );
       if (action == null || !context.mounted) return null;
-      if (action == 'clear') return const _ProfileEdit(clearsBirthDate: true);
+      if (action == 'clear') return const AccountProfileChange(dateOfBirth: '');
     }
     final initial = clampProfileBirthDate(
       parseProfileBirthDate(profile.dateOfBirth ?? '') ?? DateTime(1990),
@@ -255,7 +210,7 @@ Future<_ProfileEdit?> _editDetails(
       title: l10n.birthDateLabel,
     );
     if (picked == null || !context.mounted) return null;
-    return _ProfileEdit(dateOfBirth: formatProfileBirthDate(picked));
+    return AccountProfileChange(dateOfBirth: formatProfileBirthDate(picked));
   }
   final gender = await _pick(
     context,
@@ -269,8 +224,8 @@ Future<_ProfileEdit?> _editDetails(
     ],
   );
   if (gender == null || !context.mounted) return null;
-  if (gender.isEmpty) return const _ProfileEdit(clearsGender: true);
-  if (gender != 'custom') return _ProfileEdit(gender: gender);
+  if (gender.isEmpty) return const AccountProfileChange(gender: '');
+  if (gender != 'custom') return AccountProfileChange(gender: gender);
   final custom = await ThemedDialogs.promptTextInput(
     context,
     title: l10n.customGenderLabel,
@@ -282,10 +237,10 @@ Future<_ProfileEdit?> _editDetails(
     UiUtils.showMessage(context, l10n.customGenderRequired);
     return null;
   }
-  return _ProfileEdit(gender: resolveProfileGender('custom', custom));
+  return AccountProfileChange(gender: resolveProfileGender('custom', custom));
 }
 
-Future<_ProfileEdit?> _editPhoto(
+Future<AccountProfileChange?> _editPhoto(
   BuildContext context,
   WidgetRef ref,
   AppLocalizations l10n,
@@ -304,9 +259,11 @@ Future<_ProfileEdit?> _editPhoto(
   if (choice == null || !context.mounted) return null;
   switch (choice) {
     case 'remove':
-      return const _ProfileEdit(profileImageUrl: kDefaultProfileImagePath);
+      return const AccountProfileChange(
+        profileImageUrl: kDefaultProfileImagePath,
+      );
     case 'initials':
-      return _ProfileEdit(
+      return AccountProfileChange(
         profileImageUrl: await _initialsAvatarDataUrl(profile.name),
       );
   }
@@ -334,7 +291,7 @@ Future<_ProfileEdit?> _editPhoto(
       }
       return null;
     }
-    return _ProfileEdit(profileImageUrl: dataUrl);
+    return AccountProfileChange(profileImageUrl: dataUrl);
   } catch (_) {
     if (context.mounted) UiUtils.showMessage(context, l10n.avatarUploadFailed);
     return null;

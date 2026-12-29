@@ -14,5 +14,6 @@
   "temporary": false,
   "openChat": false,
   "followUp": false,
+  "fromDraft": false,
   "earlierMessages": "account local:harbour msg-1"
 }

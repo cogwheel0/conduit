@@ -11,11 +11,13 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
@@ -391,21 +393,64 @@ void main() {
       expect(_composerText(tester), 'The tide list.\n\nThe lamp list.');
       expect(picks.conversation, same(chat));
 
-      // Nor does another chat looked at in between change that.
-      chats.set(
-        Conversation(
-          id: 'chat-1',
-          title: 'Routing',
-          createdAt: DateTime(2026),
-          updatedAt: DateTime(2026),
-        ),
+      // Nor does another chat looked at in between change that, and what was
+      // picked for it is there again.
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      container.read(selectedModelProvider.notifier).set(_coder);
+      container.read(webSearchEnabledProvider.notifier).set(true);
+      container.read(selectedToolIdsProvider.notifier).set(['tides']);
+      container
+          .read(pendingOpenWebUiChatSettingsProvider.notifier)
+          .replace({'system': 'Be brief.'});
+      final other = Conversation(
+        id: 'chat-1',
+        title: 'Routing',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
       );
+      void open() {
+        container.read(draftBoxesProvider).opening(other);
+        clearSelectedFiltersForConversationBoundary(container);
+        chats.set(other);
+        container.read(selectedModelProvider.notifier).set(_general);
+        container.read(selectedToolIdsProvider.notifier).set([]);
+      }
+
+      open();
       await settle();
+      expect(container.read(webSearchEnabledProvider), isFalse);
       await take('The net list.');
       expect(
         _composerText(tester),
         'The tide list.\n\nThe lamp list.\n\nThe net list.',
       );
+      expect(container.read(selectedModelProvider), _coder);
+      expect(container.read(webSearchEnabledProvider), isTrue);
+      expect(container.read(selectedToolIdsProvider), ['tides']);
+      expect(container.read(pendingOpenWebUiChatSettingsProvider), {
+        'system': 'Be brief.',
+      });
+
+      // A handoff's goes below them as well, with its own model.
+      open();
+      await settle();
+      final reply = container
+          .read(chatHandoffCoordinatorProvider)
+          .handle(
+            chatId: 'chat-1',
+            messageId: 'message-1',
+            data: const {'model_id': 'coder', 'prompt': 'Review this diff'},
+          );
+      await settle();
+      await tester.tap(find.text('Start New Chat'));
+      await settle();
+      expect(await reply, {'handled': true});
+      expect(
+        _composerText(tester),
+        'The tide list.\n\nThe lamp list.\n\nThe net list.\n\n'
+        'Review this diff',
+      );
+      expect(container.read(webSearchEnabledProvider), isFalse);
 
       // Emptied, the user's own words are back, and the next one is alone.
       await tester.enterText(find.byType(TextField), '');

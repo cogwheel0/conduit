@@ -275,6 +275,12 @@ pub struct ChatComposer {
     leaving_picker: Option<Picker>,
     /// An answer is being written: Stop instead of Send.
     pub streaming: bool,
+    /// A message went out from here, and Stop hasn't come for it yet.
+    just_sent: bool,
+    /// The round button was Stop when last drawn.
+    stop_drawn: bool,
+    /// When Stop took Send's place, as drawn.
+    stop_since: Option<std::time::Instant>,
     /// It only waits to be sent ([`crate::stores::chat::ChatStore::answer_waits`]):
     /// there is nothing to stop.
     pub waits: bool,
@@ -465,6 +471,7 @@ impl ChatComposer {
                         this.form = None;
                         this.prompt_request += 1;
                         this.panel = None;
+                        this.forget_sent();
                         // Dictation for the last draft (or account) ends
                         // now: its words never reach this one.
                         this.sync_dictation_target(cx);
@@ -653,6 +660,9 @@ impl ChatComposer {
             picker: None,
             leaving_picker: None,
             streaming: false,
+            just_sent: false,
+            stop_drawn: false,
+            stop_since: None,
             waits: false,
             follow_ups: true,
             offline: false,
@@ -1193,7 +1203,7 @@ impl ChatComposer {
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.menu = None;
         let after = self.composer.read(cx).takes_recordings_after();
-        self.along.draft = self.composer.update(cx, |c, cx| c.clear_draft(cx));
+        self.along = self.composer.update(cx, |c, cx| c.clear_draft(cx));
         // The draft's recordings go with it, as on the phone, once it is
         // taken ([`Self::take_along`]).
         if let Some(store) = self.dictation.clone() {
@@ -1345,6 +1355,8 @@ impl ChatComposer {
         used: &crate::stores::composer::OneShot,
         cx: &mut Context<Self>,
     ) {
+        self.composer
+            .update(cx, |c, cx| c.draft_settled(&used.along, true, cx));
         if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, true, cx));
         }
@@ -1356,7 +1368,10 @@ impl ChatComposer {
         used: &crate::stores::composer::OneShot,
         cx: &mut Context<Self>,
     ) {
-        self.composer.update(cx, |c, cx| c.put_draft_back(used, cx));
+        self.composer.update(cx, |c, cx| {
+            c.put_draft_back(used, cx);
+            c.draft_settled(&used.along, false, cx);
+        });
         if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
@@ -3123,6 +3138,9 @@ impl ChatComposer {
     /// Clears the field after its text was kept as a note.
     pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.take_text(window, cx);
+        let along = self.along.clone();
+        self.composer
+            .update(cx, |c, cx| c.draft_settled(&along, true, cx));
         cx.notify();
     }
 
@@ -4392,14 +4410,14 @@ impl Render for ChatComposer {
             frame.radius
         };
 
-        let button = self.round_button(cx);
+        let button = self.round_button_drawn(cx);
         let send: AnyElement = if button == RoundButton::Stop {
             let stop = SendDisc::new("stop", DiscState::Streaming, l10n.desktop_stop_generating())
                 .shortcut(conduit_components::views::focus::hints(cx).stop)
                 .on_click(Rc::new({
                     let weak = cx.entity().downgrade();
-                    move |_, _, cx| {
-                        let _ = weak.update(cx, |_, cx| cx.emit(ChatComposerEvent::Stop));
+                    move |e, _, cx| {
+                        let _ = weak.update(cx, |c, cx| c.stop_pressed(e, cx));
                     }
                 }));
             // A message typed meanwhile: Queue (Open WebUI) or Steer and

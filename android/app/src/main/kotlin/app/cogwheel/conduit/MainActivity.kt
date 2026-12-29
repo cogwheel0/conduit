@@ -3,6 +3,7 @@ package app.cogwheel.conduit
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import androidx.activity.enableEdgeToEdge
@@ -327,6 +328,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val permissionQuestions = PermissionQuestions()
     private val sharedTexts = SharedTexts()
     private val keyboardShortcuts = KeyboardShortcuts()
+    private var environmentChannel: MethodChannel? = null
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
         get() = PendingShareImportRuntime.isImportInProgress
@@ -448,13 +450,16 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        MethodChannel(
+        val environment = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             PLATFORM_ENVIRONMENT_CHANNEL
-        ).setMethodCallHandler { call, result ->
+        )
+        environmentChannel = environment
+        environment.setMethodCallHandler { call, result ->
             when (call.method) {
                 "displayCornerRadius" -> result.success(displayCornerRadius())
                 "sdkInt" -> result.success(Build.VERSION.SDK_INT)
+                "deviceColors" -> result.success(deviceColors(this))
                 else -> result.notImplemented()
             }
         }
@@ -535,6 +540,12 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         browserAuthBridge.onResume()
+    }
+
+    /** A new wallpaper's colours come this way too (`assetsPaths`). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        environmentChannel?.invokeMethod("configurationChanged", null)
     }
 
     override fun onPause() {

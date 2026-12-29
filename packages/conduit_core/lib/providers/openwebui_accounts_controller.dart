@@ -64,6 +64,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 export 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef;
@@ -237,7 +238,7 @@ class ReplyStops {
 
 class _Leave {
   /// How long it has waited for its stops so far.
-  final waited = clock.stopwatch();
+  final waited = steadyStopwatch();
   bool over = false;
 }
 

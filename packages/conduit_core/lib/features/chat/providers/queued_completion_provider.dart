@@ -31,8 +31,8 @@ import 'package:conduit_core/sync/sync_engine.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
-import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
-
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kSettledHereMetadataKey;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
@@ -42,12 +42,22 @@ import 'chat_providers.dart'
         conversationUsesOpenWebUiStorage,
         errorMentionsReasoningEffort,
         followedMessages,
-        stopAnswerProvider;
+        stopAnswerProvider,
+        takeUnsentAnswersOffPage;
 import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
 
 enum QueuedCompletionPhase { pending, failed }
+
+/// What came of a Retry on a queued answer.
+enum QueuedRetry {
+  /// Its request goes out now, is on its way, or has gone out.
+  asked,
+
+  /// It has no request that can go out: none was there, or it was taken back.
+  notWaiting,
+}
 
 /// A pending completion is only surfaced as "queued" once it has failed at least
 /// this many attempts (i.e. a retry is genuinely pending), so a single transient
@@ -556,6 +566,13 @@ Map<String, Map<String, AnswerState>> answerStates(
   return states;
 }
 
+/// Only a chat's own ops hold its answers up: a note or folder op that shares
+/// the id runs in its own domain.
+bool _isOfChat(OutboxOp op) {
+  final kind = OutboxKind.fromName(op.kind);
+  return kind != null && !kind.isFolderKind && !kind.isNoteKind;
+}
+
 /// Each request-completion in [ops] that shows, with what it shows and the
 /// earlier op of its chat that holds it up, if any, in order
 /// ([queuedCompletionDisplaysOf]).
@@ -593,12 +610,8 @@ _queuedCompletionDisplayEntries(
         yield (op: op, shown: shown, blocker: blocker);
       }
     }
-    // Only the chat's own ops hold its answers up: a note or folder op that
-    // shares the id runs in its own domain.
-    final kind = OutboxKind.fromName(op.kind);
-    final chatDomain = kind != null && !kind.isFolderKind && !kind.isNoteKind;
     if (chatId != null &&
-        chatDomain &&
+        _isOfChat(op) &&
         !stuck.containsKey(chatId) &&
         (op.status != OutboxStatus.inFlight ||
             op.lastError == kRefusedRunsAgain) &&
@@ -726,89 +739,178 @@ class QueuedCompletionActions {
 
   final Ref _ref;
 
-  Future<void> retry(QueuedCompletionInfo info) async {
-    final db = _ref.read(appDatabaseProvider);
-    if (info.parentGone ||
-        db == null ||
-        !identical(info._databaseOwner, db) ||
-        !info._isCurrent(_ref)) {
-      return;
-    }
-
-    final result = await _runSessionAtomicMutation<bool>(
-      info: info,
-      database: db,
-      mutation: () async {
-        if (await _parentGone(db, info.seq)) return false;
-        await _rearm(db, info);
-        return true;
-      },
-      afterCommit: () async {
-        if (!info._isCurrent(_ref)) return;
-        await _ref.read(syncEngineProvider.notifier).drainNowForDatabase(db);
-      },
-    );
-    if (!result.committed) return;
-  }
-
-  /// Re-arms [info]'s request, and first the op that holds it up: neither
-  /// one refused, as stored now, for a gone parent (sent again it would be
-  /// refused again). Each re-arm touches the op only in the state it names.
-  Future<void> _rearm(AppDatabase db, QueuedCompletionInfo info) async {
-    final now = _ref.read(syncClockProvider).nowEpochSeconds();
-    if (info.blockedBySeq case final blocker?) {
-      if (await _parentGone(db, blocker)) return;
-      await db.outboxDao.noteRetryAsked(blocker);
-      await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
-      await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
-    }
-    if (info.phase == QueuedCompletionPhase.failed) {
-      await db.outboxDao.noteRetryAsked(info.seq);
-      await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
-    } else {
-      await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
-    }
-  }
+  /// [retryAnswer], for the answer that shows [info].
+  Future<QueuedRetry> retry(QueuedCompletionInfo info) async =>
+      info._isCurrent(_ref)
+      ? await retryAnswer(info.chatId, info.assistantMessageId)
+      : QueuedRetry.notWaiting;
 
   /// Manual retry without the frozen `reasoning_effort` (issue #779
   /// recovery): freezes an explicit automatic into the queued completion's
   /// settings snapshot before re-arming, so the replay can neither resend
   /// the rejected value nor fall back to the admitted global default.
   /// Plain [retry] replays the stored snapshot verbatim.
-  Future<void> retryWithoutReasoningEffort(QueuedCompletionInfo info) async {
-    final db = _ref.read(appDatabaseProvider);
-    if (db == null ||
-        !identical(info._databaseOwner, db) ||
-        !info._isCurrent(_ref)) {
-      return;
-    }
+  Future<QueuedRetry> retryWithoutReasoningEffort(
+    QueuedCompletionInfo info,
+  ) async => info._isCurrent(_ref)
+      ? await retryAnswer(
+          info.chatId,
+          info.assistantMessageId,
+          withoutReasoningEffort: true,
+        )
+      : QueuedRetry.notWaiting;
 
-    final result = await _runSessionAtomicMutation<bool>(
-      info: info,
-      database: db,
-      mutation: () async {
-        if (await _parentGone(db, info.seq)) return false;
-        if (!await db.outboxDao.freezeAutomaticReasoningEffortOnCompletion(
-          info.seq,
-        )) {
-          return false;
-        }
-        await _rearm(db, info);
-        return true;
-      },
-      afterCommit: () async {
-        if (!info._isCurrent(_ref)) return;
-        await _ref.read(syncEngineProvider.notifier).drainNowForDatabase(db);
-      },
-    );
-    if (!result.committed) return;
+  /// Whether answer [messageId] of [chatId] has a request still to be sent.
+  Future<bool> hasRequest(String chatId, String messageId) async {
+    final db = _ref.read(appDatabaseProvider);
+    return db != null &&
+        _requestIn(await _queueOf(db, chatId), messageId) != null;
   }
 
-  /// Whether request [seq] was refused, as stored now, because the message
-  /// it follows is gone: a [QueuedCompletionInfo] read before that refusal
-  /// still offers Retry, and sent again it would be refused again.
-  static Future<bool> _parentGone(AppDatabase db, int seq) async =>
-      (await db.outboxDao.opBySeq(seq))?.lastError == kStaleParentError;
+  /// Sends the request of answer [messageId] again now, and first the ops of
+  /// the chat that hold it up. An attempt under way of a change it goes behind
+  /// is waited for: it can't be brought forward, and what comes of it is
+  /// retried. An earlier answer being written is not.
+  ///
+  /// The queue as it is once nothing of that is being sent decides. What was
+  /// read before is old by then: the chat may have another id, the answer may
+  /// have failed, gone out or been taken back, and the client may be another
+  /// one of the same account.
+  Future<QueuedRetry> retryAnswer(
+    String chatId,
+    String messageId, {
+    bool withoutReasoningEffort = false,
+  }) async {
+    final db = _ref.read(appDatabaseProvider);
+    if (db == null || !await hasRequest(chatId, messageId)) {
+      return QueuedRetry.notWaiting;
+    }
+    final session = captureOpenWebUiConversationRead(_ref, database: db);
+    if (session == null) return QueuedRetry.notWaiting;
+    while (true) {
+      final ops = await _queueOf(db, chatId);
+      if (_changeBeingSent(ops, messageId)) {
+        await db.outboxDao
+            .watchChatQueuesWithCompletions(chatId: ops.first.chatId)
+            .firstWhere(
+              (ops) => !_changeBeingSent(ops, messageId),
+              orElse: () => const [],
+            );
+      }
+      var rearmed = false;
+      final result = await _runSessionAtomicMutation<QueuedRetry?>(
+        isCurrent: () =>
+            openWebUiConversationReadIsCurrent(_ref, session, anyClient: true),
+        database: db,
+        mutation: () async {
+          final ops = await _queueOf(db, chatId);
+          // Another one began just now.
+          if (_changeBeingSent(ops, messageId)) return null;
+          final request = _requestIn(ops, messageId);
+          if (request == null) {
+            return await _wentOut(db, chatId, messageId)
+                ? QueuedRetry.asked
+                : QueuedRetry.notWaiting;
+          }
+          if (requestCompletionStopped(request.payload)) {
+            return QueuedRetry.notWaiting;
+          }
+          // One the server took and that failed for good since is looked for
+          // again, not sent again.
+          if (request.status == OutboxStatus.inFlight ||
+              request.status != OutboxStatus.failed &&
+                  requestCompletionSubmitted(request.payload)) {
+            return QueuedRetry.asked;
+          }
+          final ahead = [
+            for (final op in ops)
+              if (op.seq < request.seq &&
+                  _isOfChat(op) &&
+                  (op.status == OutboxStatus.pending ||
+                      op.status == OutboxStatus.failed &&
+                          OutboxDao.parkedOpHoldsUpLaterOps(op)))
+                op,
+          ];
+          // Refused for a gone parent, it would be refused again.
+          if ([...ahead, request].any((op) => op.lastError == kStaleParentError)) {
+            return QueuedRetry.notWaiting;
+          }
+          if (withoutReasoningEffort) {
+            await db.outboxDao.freezeAutomaticReasoningEffortOnCompletion(
+              request.seq,
+            );
+          }
+          final now = _ref.read(syncClockProvider).nowEpochSeconds();
+          for (final op in [...ahead, request]) {
+            if (op.status == OutboxStatus.failed) {
+              await db.outboxDao.noteRetryAsked(op.seq);
+              await db.outboxDao.requeueParked(op.seq, nowEpochSeconds: now);
+            } else {
+              await db.outboxDao.retryPendingNow(op.seq, nowEpochSeconds: now);
+            }
+          }
+          rearmed = true;
+          return QueuedRetry.asked;
+        },
+        afterCommit: () async {
+          if (!rearmed) return;
+          await _ref.read(syncEngineProvider.notifier).drainNowForDatabase(db);
+        },
+      );
+      if (!result.committed) return QueuedRetry.notWaiting;
+      if (result.value case final said?) return said;
+    }
+  }
+
+  /// The queue of [chatId], under the id the chat has by now.
+  static Future<List<OutboxOp>> _queueOf(AppDatabase db, String chatId) async =>
+      db.outboxDao.chatQueueWithCompletions(await _idNow(db, chatId));
+
+  static Future<String> _idNow(AppDatabase db, String chatId) async =>
+      await db.syncMetaDao.getChatRemapTarget(chatId) ?? chatId;
+
+  static OutboxOp? _requestIn(List<OutboxOp> ops, String messageId) => ops
+      .where(
+        (op) =>
+            op.kind == OutboxKind.requestCompletion.name &&
+            requestCompletionAnswerIds(op.payload).contains(messageId),
+      )
+      .firstOrNull;
+
+  /// Whether a change that [messageId]'s request goes behind is on its way.
+  static bool _changeBeingSent(List<OutboxOp> ops, String messageId) {
+    final request = _requestIn(ops, messageId);
+    return request != null &&
+        ops.any(
+          (op) =>
+              op.seq < request.seq &&
+              op.status == OutboxStatus.inFlight &&
+              _isOfChat(op) &&
+              op.kind != OutboxKind.requestCompletion.name,
+        );
+  }
+
+  /// Whether the request of answer [messageId], which has none left, was sent,
+  /// and not taken back. The server's copy of the answer has no mark of the
+  /// request, but it is over; one taken back is over by this device's word.
+  static Future<bool> _wentOut(
+    AppDatabase db,
+    String chatId,
+    String messageId,
+  ) async {
+    final row = await db.messagesDao.getMessage(
+      await _idNow(db, chatId),
+      messageId,
+    );
+    if (row == null) return false;
+    final payload = jsonDecode(row.payload) as Map;
+    final metadata = payload['metadata'];
+    if (metadata is Map) {
+      if (metadata['completionSubmitted'] == true) return true;
+      if (metadata[kSettledHereMetadataKey] == true) return false;
+    }
+    return payload['done'] == true || row.content.trim().isNotEmpty;
+  }
 
   Future<int> cancel(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);
@@ -819,7 +921,7 @@ class QueuedCompletionActions {
     }
 
     final result = await _runSessionAtomicMutation<int>(
-      info: info,
+      isCurrent: () => info._isCurrent(_ref),
       database: db,
       mutation: () => db.chatsDao.cancelQueuedCompletion(
         info.chatId,
@@ -834,30 +936,8 @@ class QueuedCompletionActions {
     if (removed == 0) return await _stoppedOnItsWay(info) ? 1 : 0;
     if (!info._isCurrent(_ref)) return removed;
 
-    final active = _ref.read(activeConversationProvider);
-    if (active != null && info._ownsActiveConversation(_ref)) {
-      final messages = _ref.read(chatMessagesProvider);
-      // One that a message follows stays, ended, as it does in storage.
-      final followed = messages.any(
-        (m) => m.metadata?['parentId'] == info.assistantMessageId,
-      );
-      final updatedMessages = [
-        for (final message in messages)
-          if (message.id != info.assistantMessageId)
-            message
-          else if (followed)
-            message.copyWith(isStreaming: false),
-      ];
-      if (followed || updatedMessages.length != messages.length) {
-        _ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
-      }
-
-      final updatedActive = inheritNativeHermesConversationProvenance(
-        active,
-        active.copyWith(messages: updatedMessages, updatedAt: DateTime.now()),
-      );
-      _ref.read(activeConversationProvider.notifier).set(updatedActive);
-      _ref.read(conversationsProvider.notifier).recordActivity(updatedActive);
+    if (info._ownsActiveConversation(_ref)) {
+      takeUnsentAnswersOffPage(_ref, {info.assistantMessageId});
     }
 
     DebugLogger.log(
@@ -891,7 +971,7 @@ class QueuedCompletionActions {
   /// for this lease, then the account-isolation coordinator purges it before a
   /// different owner can be certified.
   Future<({bool committed, T? value})> _runSessionAtomicMutation<T>({
-    required QueuedCompletionInfo info,
+    required bool Function() isCurrent,
     required AppDatabase database,
     required Future<T> Function() mutation,
     Future<void> Function()? afterCommit,
@@ -904,25 +984,25 @@ class QueuedCompletionActions {
     }
 
     try {
-      if (!info._isCurrent(_ref)) {
+      if (!isCurrent()) {
         return (committed: false, value: null);
       }
       try {
         final value = await database.transaction<T>(() async {
-          if (!info._isCurrent(_ref)) {
+          if (!isCurrent()) {
             throw const _QueuedCompletionSessionRetired();
           }
           await _ref.read(queuedCompletionMutationAdmissionProvider)();
-          if (!info._isCurrent(_ref)) {
+          if (!isCurrent()) {
             throw const _QueuedCompletionSessionRetired();
           }
           final value = await mutation();
-          if (!info._isCurrent(_ref)) {
+          if (!isCurrent()) {
             throw const _QueuedCompletionSessionRetired();
           }
           return value;
         });
-        if (info._isCurrent(_ref)) {
+        if (isCurrent()) {
           await afterCommit?.call();
         }
         return (committed: true, value: value);

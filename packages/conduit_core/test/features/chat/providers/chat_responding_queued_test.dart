@@ -520,6 +520,88 @@ void main() {
     });
   }
 
+  for (final (name, step, followed, left) in [
+    ('was not sent', (int _) async {}, false, ['q1', 'a0', 'q2']),
+    ('is being sent', (int _) => claim(), false, ['q1', 'a0', 'q2', 'a1']),
+    (
+      'was not sent, with a message behind it',
+      (int _) async {},
+      true,
+      ['q1', 'a0', 'q2', 'a1', 'q3'],
+    ),
+  ]) {
+    test('Stop of an answer whose request $name leaves on the page what it '
+        'leaves in the store', () async {
+      serverAt(_Server());
+      final parents = {
+        'q1': null,
+        'a0': 'q1',
+        'q2': 'a0',
+        'a1': 'q2',
+        if (followed) 'q3': 'a1',
+      };
+      final shownMessages = [
+        for (final MapEntry(key: id, value: parent) in parents.entries)
+          (id.startsWith('q') ? _question(id) : _answer(id)).copyWith(
+            content: id == 'a1' ? '' : 'Rows of $id',
+            isStreaming: id == 'a1',
+            metadata: {'parentId': ?parent},
+          ),
+      ];
+      await db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'c1',
+              title: 'Seeds',
+              createdAt: 1,
+              updatedAt: 1,
+              currentMessageId: Value(shownMessages.last.id),
+              bodySynced: const Value(true),
+            ),
+          );
+      for (final (index, message) in shownMessages.indexed) {
+        await db
+            .into(db.messages)
+            .insert(
+              MessagesCompanion.insert(
+                id: message.id,
+                chatId: 'c1',
+                parentId: Value(parents[message.id]),
+                role: message.role,
+                content: message.content,
+                createdAt: index,
+                orderIndex: index,
+                payload: jsonEncode({
+                  'id': message.id,
+                  'role': message.role,
+                  'parentId': parents[message.id],
+                  'content': message.content,
+                }),
+              ),
+            );
+      }
+      final seq = await request('a1');
+      open('c1');
+      show(shownMessages);
+      await step(seq);
+      await pumpEventQueue();
+
+      check(await container.read(stopGenerationSettledProvider)()).isTrue();
+
+      final stored = await db.select(db.messages).get();
+      check({for (final row in stored) row.id}).deepEquals(left.toSet());
+      for (final messages in [
+        container.read(chatMessagesProvider),
+        if (!left.contains('a1'))
+          container.read(activeConversationProvider)!.messages,
+      ]) {
+        check([for (final message in messages) message.id]).deepEquals(left);
+        check(messages.any((message) => message.isStreaming)).isFalse();
+      }
+    });
+  }
+
   test('Stop leaves the next request alone when the answer it stops ends '
       'before the chat is free', () async {
     serverAt(_Server());
@@ -581,10 +663,13 @@ void main() {
       ]);
       await pumpEventQueue();
       check(shown().stop).isTrue();
+      final marked = container.read(activeChatIdsProvider.notifier)
+        ..setActive('c1');
 
       await container.read(stop)();
 
       check(await requests()).deepEquals({'a1': true});
+      check(marked.endedHere).deepEquals({'c1'});
       check({
         for (final message in container.read(chatMessagesProvider))
           if (message.role == 'assistant') message.id: message.isStreaming,
