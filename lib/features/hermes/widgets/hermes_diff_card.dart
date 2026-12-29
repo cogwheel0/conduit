@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/middle_ellipsis_text.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -285,6 +286,7 @@ Future<void> showHermesDiffSheet(
   int initialIndex = 0,
 }) => ThemedSheets.showSurface<void>(
   context: context,
+  routeSettings: const ClosesForChat(),
   isScrollControlled: true,
   useSafeArea: true,
   constraints: BoxConstraints(
