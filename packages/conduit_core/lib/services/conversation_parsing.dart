@@ -367,10 +367,9 @@ _parseOpenWebUiFiles(Object? raw) {
     // attachmentIds is Conduit's legacy uploaded-file projection. Derive it
     // independently so that its requirements never decide whether a complete
     // Open WebUI descriptor survives the conversation round-trip.
-    if (descriptor['file_id'] != null) {
-      attachmentIds.add(descriptor['file_id'].toString());
-    } else if (descriptor['type'] != null && descriptor['url'] != null) {
-      final url = descriptor['url'].toString();
+    if (descriptor['file_id'] case final String fileId) {
+      attachmentIds.add(fileId);
+    } else if (descriptor case {'type': _?, 'url': final String url}) {
       // Handle all URL formats:
       // 1. /api/v1/files/{id} and /api/v1/files/{id}/content (old format)
       // 2. Just a file ID like "abc-123-def" (new OpenWebUI format)
