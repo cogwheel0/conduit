@@ -1806,21 +1806,6 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
     ((width * scale).round(), (height * scale).round())
 }
 
-/// Each of `files`' pictures carried as a `data:` URL, decoded (None for
-/// any other file, or one that does not decode), in `files`' order.
-fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit::Image>>> {
-    files
-        .iter()
-        .map(|f| {
-            f.data_url
-                .as_deref()
-                .filter(|_| f.image)
-                .and_then(decode_data_image)
-                .map(std::sync::Arc::new)
-        })
-        .collect()
-}
-
 /// Files on a message: images inline, other files as chips that open in
 /// their app, or a page here ([`held_file`]).
 ///
@@ -1840,7 +1825,7 @@ pub fn file_list(
     let m = t.metrics;
     let mut children: Vec<AnyElement> = Vec::with_capacity(files.len());
     // Each `data:` picture decoded once, for both the viewer and its tile.
-    let decoded = decoded_pictures(files);
+    let decoded = pictures::kept_pictures(id, files, window, cx);
     // The message's pictures, for the viewer to step through.
     let gallery: Vec<(usize, crate::views::image_viewer::ViewerImage)> = files
         .iter()
@@ -2200,5 +2185,6 @@ fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
     (streaming && !paced, streaming)
 }
 
+pub(crate) mod pictures;
 #[cfg(test)]
 mod tests;

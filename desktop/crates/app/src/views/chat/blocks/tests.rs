@@ -388,7 +388,7 @@ fn data_pictures_are_decoded_once_each() {
         library_kind: None,
         terminal: None,
     };
-    let decoded = decoded_pictures(&[
+    let decoded = super::pictures::decoded_pictures(&[
         picture(Some("data:image/png;base64,AAAA"), true),
         picture(Some("data:image/png;base64,AAAA"), false),
         picture(None, true),

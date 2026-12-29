@@ -2129,6 +2129,7 @@ mod tests {
     mod ask_again;
     mod auto_scroll;
     mod follow;
+    mod pictures;
     mod ran_out;
     mod time_lines;
     use std::rc::Rc;
