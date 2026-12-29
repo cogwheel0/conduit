@@ -33,6 +33,11 @@ impl HermesAdminStore {
         known.is_none() || self.named.is_none() || known == self.named
     }
 
+    /// Whether [`Self::read_failed_jobs_again`] has something to read.
+    pub fn jobs_failed(&self) -> bool {
+        self.jobs_unread || !self.in_use_known()
+    }
+
     /// Reads the jobs again if their last read failed and none is out. A list
     /// read before that stays shown meanwhile. Not known whose they would be,
     /// the connections are read instead, and the jobs follow from those.
