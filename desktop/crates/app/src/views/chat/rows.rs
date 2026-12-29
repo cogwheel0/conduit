@@ -140,6 +140,23 @@ impl RowSink {
             Self::None => {}
         }
     }
+
+    /// [`Self::send`], or nothing at all where it can't go out now. What it gives
+    /// says whether the chat took it.
+    pub fn send_alone(
+        &self,
+        text: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<gpui_kit::Task<bool>> {
+        match self {
+            Self::Pane(p) => p.update(cx, |p, cx| p.send_alone(text, window, cx)),
+            Self::QuickAsk(q) => q.update(cx, |q, cx| q.send_alone(text, window, cx)),
+            Self::None => return None,
+        }
+        .ok()
+        .flatten()
+    }
 }
 
 /// What a row acts through.
@@ -814,6 +831,8 @@ pub struct AssistantRow {
     /// goes on from: the row's own actions (which act on that answer) wait
     /// for its tab.
     tab_off_current: bool,
+    /// The charts and diagrams it draws.
+    pub(super) drawings: super::visualization::row::Drawings,
     /// Rich content in the answer, by its place (kept across frames, so
     /// an opened page stays open).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
@@ -903,6 +922,7 @@ impl AssistantRow {
             compare_shown: None,
             tab_off_current: false,
             embeds: HashMap::new(),
+            drawings: Default::default(),
             places: HashMap::new(),
             revealing_until: None,
             selection_now: None,
@@ -1100,6 +1120,7 @@ impl AssistantRow {
         // its own until it has faded.
         let keep = super::blocks::embed_ids(&self.item.blocks);
         self.embeds.retain(|id, _| keep.contains(id));
+        self.drawings.keep(&self.item, self.leaving.is_some());
         cx.notify();
     }
 
@@ -1975,7 +1996,8 @@ impl AssistantRow {
                 Some(group) => Some(self.section_group(group, &run, window, cx)),
                 None => self.render_block(i, n, block, window, cx),
             };
-            parts.extend(el.map(|el| (is_activity(block.kind), el)));
+            let activity = is_activity(block.kind) && !super::visualization::row::drawn_in(block);
+            parts.extend(el.map(|el| (activity, el)));
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
         // A comparison's columns are built once the row's own actions are,

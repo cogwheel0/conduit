@@ -154,5 +154,9 @@ required-features = ["harness"]
 name = "web_media"
 required-features = ["harness"]
 
+[[test]]
+name = "chart_page"
+required-features = ["harness"]
+
 [lints]
 workspace = true
