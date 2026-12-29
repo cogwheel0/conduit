@@ -339,3 +339,38 @@ fn a_quit_waits_for_the_pictures_copy_where_the_draft_names_it(cx: &mut TestAppC
         assert_eq!(disk.kept.lock().unwrap()[&kept].len(), size, "{name}");
     }
 }
+
+/// In a chat that became temporary the draft names the picture as it was added.
+/// The save that says so is refused, and its copy is there all the same as the
+/// app quits.
+#[gpui_kit::test]
+fn the_pictures_copy_stays_though_its_save_is_refused(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, [picture, jpeg]) = egret_as_jpeg(&disk, cx);
+    store.update(cx, |s, cx| {
+        s.temporary = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    jpeg.unwrap().send(true).unwrap();
+    cx.run_until_parked();
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": false})));
+    picture.unwrap().send(true).unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        picture_given_back(&daemon),
+        0,
+        "nothing else has the picture"
+    );
+
+    disk.answer_drafts(&daemon);
+    let quit = store.update(cx, |s, cx| s.save_on_quit("", cx));
+    let quit = futures::future::join_all(quit);
+    for saved in cx.foreground_executor().block_test(quit) {
+        saved.unwrap();
+    }
+    let drafted = disk.items("c-direct").remove(1).file.unwrap();
+    assert_eq!(drafted.name, "Egret.png");
+    let kept = drafted.kept.expect("stored without its copy");
+    assert_eq!(disk.kept.lock().unwrap()[&kept].len(), 12 * MIB);
+}

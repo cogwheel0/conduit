@@ -532,15 +532,19 @@ impl ComposerStore {
         .detach();
     }
 
-    /// Gives back what is not needed and no stored draft names. Not before: a
-    /// save under way may still store its name, and the one that leaves it out
-    /// may fail.
+    /// Gives back what is not needed and no draft names, as it is stored or as it
+    /// is to be. Not before: a save under way may still store its name, and the
+    /// one that leaves it out may fail. One that was refused is tried again as the
+    /// app quits.
     fn give_back_unneeded(&mut self, cx: &mut Context<Self>) {
         if self.lasting.unneeded.is_empty() {
             return;
         }
-        let stored = self.lasting.stored.values();
-        let named: HashSet<String> = stored.flat_map(|items| copies_of(items)).collect();
+        let drafts = self.lasting.stored.iter();
+        let named: HashSet<String> = drafts
+            .flat_map(|(key, stored)| [copies_of(stored), copies_of(&self.items(key))])
+            .flatten()
+            .collect();
         let free = self
             .lasting
             .unneeded
