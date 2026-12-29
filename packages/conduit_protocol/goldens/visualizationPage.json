@@ -1,0 +1,6 @@
+{
+  "html": "<!doctype html><iframe sandbox=allow-scripts></iframe>",
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]",
+  "purifier": "window.DOMPurify = {};"
+}

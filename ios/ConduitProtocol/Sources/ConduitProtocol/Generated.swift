@@ -21780,6 +21780,146 @@ public struct ArtifactPageAnswer: Codable, Equatable, Sendable, CustomStringConv
   }
 }
 
+/// Params for `embeds.visualization`: a chart or diagram an answer draws
+/// ([VisualizationDto]).
+public struct VisualizationPageQuery: Codable, Equatable, Sendable {
+  /// What the page's frame is called, for a screen reader:
+  /// [VisualizationDto.title], or the UI's word for a visualization.
+  public var title: String
+
+  public init(
+    title: String
+  ) {
+    self.title = title
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.title = try container.decode(String.self, forKey: .title)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+  }
+}
+
+/// Reply to `embeds.visualization`: the page a visualization is drawn in, with
+/// nothing of it yet. It is the same for each of them, and nothing is kept of it.
+/// It is under the rule of the server's admin, and refused while that isn't known,
+/// as `embeds.document` is.
+///
+/// The page posts to the web view's message handler `conduitHost`, from its main
+/// frame, and takes messages by its function `conduitDeliver`: the messages of
+/// `visualizations/messages.json` in the core's fixtures. It comes from the
+/// account's own server and the app; what it draws was written by a model.
+///
+/// The account's server gives the scripts, these and
+/// `embeds.visualizationLibrary`'s: refused with `args.reason`
+/// `librariesUnavailable` where it doesn't, as offline.
+public struct VisualizationPage: Codable, Equatable, Sendable {
+  /// The page, to load as a string, with no address.
+  public var html: String
+  /// Run this in every frame, before the page's own scripts.
+  public var frameScripts: String
+  /// WebKit content rules (a rule list's JSON) that let it load nothing: set
+  /// them before the page loads, and load none where they can't be set.
+  public var contentRules: String
+  /// The sanitizer's source, for the page's first message.
+  public var purifier: String
+
+  public init(
+    html: String,
+    frameScripts: String,
+    contentRules: String,
+    purifier: String
+  ) {
+    self.html = html
+    self.frameScripts = frameScripts
+    self.contentRules = contentRules
+    self.purifier = purifier
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case html
+    case frameScripts
+    case contentRules
+    case purifier
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.html = try container.decode(String.self, forKey: .html)
+    self.frameScripts = try container.decode(String.self, forKey: .frameScripts)
+    self.contentRules = try container.decode(String.self, forKey: .contentRules)
+    self.purifier = try container.decode(String.self, forKey: .purifier)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.html, forKey: .html)
+    try container.encode(self.frameScripts, forKey: .frameScripts)
+    try container.encode(self.contentRules, forKey: .contentRules)
+    try container.encode(self.purifier, forKey: .purifier)
+  }
+}
+
+/// Params for `embeds.visualizationLibrary`.
+public struct VisualizationLibraryQuery: Codable, Equatable, Sendable {
+  /// `chartjs`, for an accepted visualization with
+  /// [VisualizationDto.chartjs].
+  public var library: String
+
+  public init(
+    library: String
+  ) {
+    self.library = library
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case library
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.library = try container.decode(String.self, forKey: .library)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.library, forKey: .library)
+  }
+}
+
+/// Reply to `embeds.visualizationLibrary`: a script the page is handed as text.
+public struct VisualizationLibrarySource: Codable, Equatable, Sendable {
+  public var source: String
+
+  public init(
+    source: String
+  ) {
+    self.source = source
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case source
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.source = try container.decode(String.self, forKey: .source)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.source, forKey: .source)
+  }
+}
+
 /// Wrapper around every notification payload.
 ///
 /// One envelope shape for all events means the client can dispatch, order, and
@@ -55131,6 +55271,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ArtifactPageAnswer
   }
 
+  /// `embeds.visualization`: VisualizationPageQuery -> VisualizationPage.
+  public enum EmbedsVisualization: ConduitMethod {
+    public static let name = "embeds.visualization"
+    public typealias Params = ConduitProtocol.VisualizationPageQuery
+    public typealias Result = ConduitProtocol.VisualizationPage
+  }
+
+  /// `embeds.visualizationLibrary`: VisualizationLibraryQuery -> VisualizationLibrarySource.
+  public enum EmbedsVisualizationLibrary: ConduitMethod {
+    public static let name = "embeds.visualizationLibrary"
+    public typealias Params = ConduitProtocol.VisualizationLibraryQuery
+    public typealias Result = ConduitProtocol.VisualizationLibrarySource
+  }
+
   /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
   /// Flutter page draws with. Refused `rpc.invalidParams` with
   /// `args.reason` `syntax` (with `line` when known), `unsupported` or
@@ -57866,6 +58020,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "embeds.htmlFile", params: "HtmlFileQuery", result: "HtmlFileDocument"),
   MethodSpec(name: "embeds.artifact", params: "ArtifactDocumentQuery", result: "ArtifactDocument"),
   MethodSpec(name: "embeds.artifactMessage", params: "ArtifactPageMessage", result: "ArtifactPageAnswer"),
+  MethodSpec(name: "embeds.visualization", params: "VisualizationPageQuery", result: "VisualizationPage"),
+  MethodSpec(name: "embeds.visualizationLibrary", params: "VisualizationLibraryQuery", result: "VisualizationLibrarySource"),
   MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
@@ -59721,6 +59877,10 @@ public enum Conformance {
     "ValvesRef",
     "ValvesSave",
     "VisualizationDto",
+    "VisualizationLibraryQuery",
+    "VisualizationLibrarySource",
+    "VisualizationPage",
+    "VisualizationPageQuery",
     "VoiceModel",
     "VoiceModelRef",
     "VoiceModels",
@@ -60612,6 +60772,10 @@ public enum Conformance {
     case "ValvesRef": return try json.roundTrip(ValvesRef.self)
     case "ValvesSave": return try json.roundTrip(ValvesSave.self)
     case "VisualizationDto": return try json.roundTrip(VisualizationDto.self)
+    case "VisualizationLibraryQuery": return try json.roundTrip(VisualizationLibraryQuery.self)
+    case "VisualizationLibrarySource": return try json.roundTrip(VisualizationLibrarySource.self)
+    case "VisualizationPage": return try json.roundTrip(VisualizationPage.self)
+    case "VisualizationPageQuery": return try json.roundTrip(VisualizationPageQuery.self)
     case "VoiceModel": return try json.roundTrip(VoiceModel.self)
     case "VoiceModelRef": return try json.roundTrip(VoiceModelRef.self)
     case "VoiceModels": return try json.roundTrip(VoiceModels.self)
@@ -61516,6 +61680,10 @@ let wireEntries: [UInt64] = [
   0x240df4c5d1b7, // dto ValvesRef
   0xa91b37c5ff25, // dto ValvesSave
   0xf6a02eff0f07, // dto VisualizationDto
+  0x83ef2863e123, // dto VisualizationLibraryQuery
+  0x2218b6574590, // dto VisualizationLibrarySource
+  0x1efb0e2d3899, // dto VisualizationPage
+  0xe8d9835f76e2, // dto VisualizationPageQuery
   0xc9fe878ea33b, // dto VoiceModel
   0xe8c54ff858e6, // dto VoiceModelRef
   0xb09866081f12, // dto VoiceModels
@@ -61999,6 +62167,8 @@ let wireEntries: [UInt64] = [
   0x6b55f6df3e70, // method embeds.artifactMessage
   0xc7f68b3b8907, // method embeds.document
   0x4e244ef1fc23, // method embeds.htmlFile
+  0x2e0c4d0bf647, // method embeds.visualization
+  0xef6a2328c6f3, // method embeds.visualizationLibrary
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
   0xaaf4d81c969e, // method files.releaseHeld
@@ -62674,6 +62844,8 @@ let wireEntries: [UInt64] = [
   0xdcef53795d97, // name ConduitMethods.embedsDocument
   0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
   0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
+  0x73be30480088, // name ConduitMethods.embedsVisualization
+  0x2e042724b02d, // name ConduitMethods.embedsVisualizationLibrary
   0x117b5e850531, // name ConduitMethods.eventsSubscribe
   0x0f9ffe22f422, // name ConduitMethods.filesList
   0x971f5138b1a1, // name ConduitMethods.filesPrefix

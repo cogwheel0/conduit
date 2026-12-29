@@ -1,0 +1,397 @@
+{
+  "about": "The messages between a visualization's page (visualizationHostPage) and the app around it, for every UI that hosts one. `fromPage`: `payload` is what the page posts, or `object` as JSON, whose `fill.field` is `fill.text` repeated `fill.times` times; `message` is what it is read as, null for one that is dropped. A `messageFill` fills the message likewise. Lengths count UTF-16 units. A null `text` is refused without asking the person. `toPage`: `make` is what the app has to say, colours as AARRGGBB, `json` the message.",
+  "maxMessageLength": 131072,
+  "maxSendLength": 16000,
+  "maxErrorLength": 500,
+  "fromPage": [
+    {
+      "name": "connected",
+      "payload": "{\"type\":\"connected\"}",
+      "message": {
+        "type": "connected"
+      }
+    },
+    {
+      "name": "ready",
+      "payload": "{\"type\":\"ready\"}",
+      "message": {
+        "type": "ready"
+      }
+    },
+    {
+      "name": "initialized",
+      "payload": "{\"type\":\"initialized\"}",
+      "message": {
+        "type": "initialized"
+      }
+    },
+    {
+      "name": "a height",
+      "payload": "{\"type\":\"height\",\"value\":312}",
+      "message": {
+        "type": "height",
+        "value": 312
+      }
+    },
+    {
+      "name": "no height at all",
+      "payload": "{\"type\":\"height\",\"value\":0}",
+      "message": {
+        "type": "height",
+        "value": 0
+      }
+    },
+    {
+      "name": "a height below zero",
+      "payload": "{\"type\":\"height\",\"value\":-1}",
+      "message": null
+    },
+    {
+      "name": "a height as text",
+      "payload": "{\"type\":\"height\",\"value\":\"312\"}",
+      "message": null
+    },
+    {
+      "name": "a height without one",
+      "payload": "{\"type\":\"height\"}",
+      "message": null
+    },
+    {
+      "name": "a height past every number",
+      "payload": "{\"type\":\"height\",\"value\":1e999}",
+      "message": null
+    },
+    {
+      "name": "an error",
+      "payload": "{\"type\":\"error\",\"message\":\"Chart is not defined\"}",
+      "message": {
+        "type": "error",
+        "message": "Chart is not defined"
+      }
+    },
+    {
+      "name": "a long error is cut",
+      "object": {
+        "type": "error"
+      },
+      "fill": {
+        "field": "message",
+        "text": "x",
+        "times": 600
+      },
+      "message": {
+        "type": "error"
+      },
+      "messageFill": {
+        "field": "message",
+        "text": "x",
+        "times": 500
+      }
+    },
+    {
+      "name": "a long error of characters of two units each",
+      "object": {
+        "type": "error"
+      },
+      "fill": {
+        "field": "message",
+        "text": "🌊",
+        "times": 300
+      },
+      "message": {
+        "type": "error"
+      },
+      "messageFill": {
+        "field": "message",
+        "text": "🌊",
+        "times": 250
+      }
+    },
+    {
+      "name": "an error that is no text",
+      "payload": "{\"type\":\"error\",\"message\":{\"stack\":\"x\"}}",
+      "message": null
+    },
+    {
+      "name": "a message to send",
+      "object": {
+        "type": "send-message",
+        "requestId": "1",
+        "text": "Show June"
+      },
+      "message": {
+        "type": "send-message",
+        "requestId": "1",
+        "text": "Show June"
+      }
+    },
+    {
+      "name": "one with nothing in it",
+      "object": {
+        "type": "send-message",
+        "requestId": "2",
+        "text": "   "
+      },
+      "message": {
+        "type": "send-message",
+        "requestId": "2",
+        "text": null
+      }
+    },
+    {
+      "name": "one that is no text",
+      "object": {
+        "type": "send-message",
+        "requestId": "3",
+        "text": 7
+      },
+      "message": {
+        "type": "send-message",
+        "requestId": "3",
+        "text": null
+      }
+    },
+    {
+      "name": "one as long as may be",
+      "object": {
+        "type": "send-message",
+        "requestId": "4"
+      },
+      "fill": {
+        "field": "text",
+        "text": "y",
+        "times": 16000
+      },
+      "message": {
+        "type": "send-message",
+        "requestId": "4"
+      },
+      "messageFill": {
+        "field": "text",
+        "text": "y",
+        "times": 16000
+      }
+    },
+    {
+      "name": "one that is too long",
+      "object": {
+        "type": "send-message",
+        "requestId": "5"
+      },
+      "fill": {
+        "field": "text",
+        "text": "y",
+        "times": 16001
+      },
+      "message": {
+        "type": "send-message",
+        "requestId": "5",
+        "text": null
+      }
+    },
+    {
+      "name": "a request with too long a name",
+      "object": {
+        "type": "send-message",
+        "text": "a"
+      },
+      "fill": {
+        "field": "requestId",
+        "text": "r",
+        "times": 81
+      },
+      "message": null
+    },
+    {
+      "name": "a request whose name is no text",
+      "object": {
+        "type": "send-message",
+        "requestId": 5,
+        "text": "a"
+      },
+      "message": null
+    },
+    {
+      "name": "anything else it might ask for",
+      "payload": "{\"type\":\"navigate\",\"url\":\"https://example.com\"}",
+      "message": null
+    },
+    {
+      "name": "a message of the app's own",
+      "payload": "{\"type\":\"init\"}",
+      "message": null
+    },
+    {
+      "name": "a list",
+      "payload": "[\"height\", 3]",
+      "message": null
+    },
+    {
+      "name": "no JSON",
+      "payload": "not json",
+      "message": null
+    },
+    {
+      "name": "nothing",
+      "payload": "",
+      "message": null
+    },
+    {
+      "name": "more than a message may be",
+      "object": {
+        "type": "error"
+      },
+      "fill": {
+        "field": "message",
+        "text": "z",
+        "times": 131072
+      },
+      "message": null
+    }
+  ],
+  "toPage": [
+    {
+      "name": "first",
+      "make": {
+        "message": "init",
+        "purifier": "window.DOMPurify = {};",
+        "context": {
+          "dark": true,
+          "language": "de-DE",
+          "rightToLeft": false,
+          "reducedMotion": true,
+          "textScale": 1.25,
+          "colors": {
+            "background": "FF101214",
+            "surface": "FF1B1E21",
+            "text": "FFF2F3F5",
+            "muted": "FF9AA0A6",
+            "border": "33FFFFFF",
+            "accent": "FF4C8DFF"
+          }
+        }
+      },
+      "json": {
+        "type": "init",
+        "purifierSource": "window.DOMPurify = {};",
+        "context": {
+          "theme": "dark",
+          "language": "de-DE",
+          "direction": "ltr",
+          "reducedMotion": true,
+          "textScale": "1.25"
+        },
+        "colors": {
+          "background": "#101214ff",
+          "surface": "#1b1e21ff",
+          "text": "#f2f3f5ff",
+          "muted": "#9aa0a6ff",
+          "border": "#ffffff33",
+          "accent": "#4c8dffff"
+        }
+      }
+    },
+    {
+      "name": "the surroundings changed",
+      "make": {
+        "message": "context",
+        "context": {
+          "dark": false,
+          "language": "ar",
+          "rightToLeft": true,
+          "reducedMotion": false,
+          "textScale": 1,
+          "colors": {
+            "background": "FF101214",
+            "surface": "FF1B1E21",
+            "text": "FFF2F3F5",
+            "muted": "FF9AA0A6",
+            "border": "33FFFFFF",
+            "accent": "FF4C8DFF"
+          }
+        }
+      },
+      "json": {
+        "type": "context",
+        "context": {
+          "theme": "light",
+          "language": "ar",
+          "direction": "rtl",
+          "reducedMotion": false,
+          "textScale": "1"
+        },
+        "colors": {
+          "background": "#101214ff",
+          "surface": "#1b1e21ff",
+          "text": "#f2f3f5ff",
+          "muted": "#9aa0a6ff",
+          "border": "#ffffff33",
+          "accent": "#4c8dffff"
+        }
+      }
+    },
+    {
+      "name": "what is there so far",
+      "make": {
+        "message": "preview",
+        "html": "<p>High tide</p>"
+      },
+      "json": {
+        "type": "preview",
+        "html": "<p>High tide</p>"
+      }
+    },
+    {
+      "name": "the whole, once",
+      "make": {
+        "message": "finalize",
+        "html": "<p>x</p>"
+      },
+      "json": {
+        "type": "finalize",
+        "html": "<p>x</p>",
+        "executeScripts": true
+      }
+    },
+    {
+      "name": "with Chart.js",
+      "make": {
+        "message": "finalize",
+        "html": "<p>x</p>",
+        "chart": "window.Chart = 1;"
+      },
+      "json": {
+        "type": "finalize",
+        "html": "<p>x</p>",
+        "chartSource": "window.Chart = 1;",
+        "executeScripts": true
+      }
+    },
+    {
+      "name": "sent",
+      "make": {
+        "message": "sendResult",
+        "requestId": "1",
+        "sent": true
+      },
+      "json": {
+        "type": "send-message-result",
+        "requestId": "1",
+        "sent": true
+      }
+    },
+    {
+      "name": "not sent",
+      "make": {
+        "message": "sendResult",
+        "requestId": "2",
+        "sent": false
+      },
+      "json": {
+        "type": "send-message-result",
+        "requestId": "2",
+        "sent": false
+      }
+    }
+  ]
+}

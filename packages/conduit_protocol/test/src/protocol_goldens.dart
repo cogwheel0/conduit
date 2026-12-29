@@ -9982,6 +9982,29 @@ const Map<String, String> protocolGoldens = <String, String>{
   "showsToolRow": true
 }''',
 
+  'visualizationPageQuery': r'''
+{
+  "title": "Tide heights"
+}''',
+
+  'visualizationPage': r'''
+{
+  "html": "<!doctype html><iframe sandbox=allow-scripts></iframe>",
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]",
+  "purifier": "window.DOMPurify = {};"
+}''',
+
+  'visualizationLibraryQuery': r'''
+{
+  "library": "chartjs"
+}''',
+
+  'visualizationLibrarySource': r'''
+{
+  "source": "window.Chart = {};"
+}''',
+
   'toolCallWithEmbeds': r'''
 {
   "id": "call_b1",

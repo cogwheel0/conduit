@@ -9502,6 +9502,59 @@ impl std::fmt::Debug for ArtifactPageAnswer {
     }
 }
 
+/// Params for `embeds.visualization`: a chart or diagram an answer draws
+/// (`VisualizationDto`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationPageQuery {
+    /// What the page's frame is called, for a screen reader:
+    /// `VisualizationDto.title`, or the UI's word for a visualization.
+    pub title: String,
+}
+
+/// Reply to `embeds.visualization`: the page a visualization is drawn in, with
+/// nothing of it yet. It is the same for each of them, and nothing is kept of it.
+/// It is under the rule of the server's admin, and refused while that isn't known,
+/// as `embeds.document` is.
+///
+/// The page posts to the web view's message handler `conduitHost`, from its main
+/// frame, and takes messages by its function `conduitDeliver`: the messages of
+/// `visualizations/messages.json` in the core's fixtures. It comes from the
+/// account's own server and the app; what it draws was written by a model.
+///
+/// The account's server gives the scripts, these and
+/// `embeds.visualizationLibrary`'s: refused with `args.reason`
+/// `librariesUnavailable` where it doesn't, as offline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationPage {
+    /// The page, to load as a string, with no address.
+    pub html: String,
+    /// Run this in every frame, before the page's own scripts.
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that let it load nothing: set
+    /// them before the page loads, and load none where they can't be set.
+    pub content_rules: String,
+    /// The sanitizer's source, for the page's first message.
+    pub purifier: String,
+}
+
+/// Params for `embeds.visualizationLibrary`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationLibraryQuery {
+    /// `chartjs`, for an accepted visualization with
+    /// `VisualizationDto.chartjs`.
+    pub library: String,
+}
+
+/// Reply to `embeds.visualizationLibrary`: a script the page is handed as text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationLibrarySource {
+    pub source: String,
+}
+
 /// Wrapper around every notification payload.
 ///
 /// One envelope shape for all events means the client can dispatch, order, and
@@ -25785,6 +25838,26 @@ pub mod methods {
         type Result = super::ArtifactPageAnswer;
     }
 
+    /// `embeds.visualization`: VisualizationPageQuery -> VisualizationPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsVisualization;
+
+    impl RpcMethod for EmbedsVisualization {
+        const NAME: &'static str = "embeds.visualization";
+        type Params = super::VisualizationPageQuery;
+        type Result = super::VisualizationPage;
+    }
+
+    /// `embeds.visualizationLibrary`: VisualizationLibraryQuery -> VisualizationLibrarySource.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsVisualizationLibrary;
+
+    impl RpcMethod for EmbedsVisualizationLibrary {
+        const NAME: &'static str = "embeds.visualizationLibrary";
+        type Params = super::VisualizationLibraryQuery;
+        type Result = super::VisualizationLibrarySource;
+    }
+
     /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
     /// Flutter page draws with. Refused `rpc.invalidParams` with
     /// `args.reason` `syntax` (with `line` when known), `unsupported` or
@@ -30433,6 +30506,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ArtifactPageAnswer"),
     },
     MethodSpec {
+        name: "embeds.visualization",
+        params: Some("VisualizationPageQuery"),
+        result: Some("VisualizationPage"),
+    },
+    MethodSpec {
+        name: "embeds.visualizationLibrary",
+        params: Some("VisualizationLibraryQuery"),
+        result: Some("VisualizationLibrarySource"),
+    },
+    MethodSpec {
         name: "diagrams.render",
         params: Some("DiagramQuery"),
         result: Some("DiagramSceneDto"),
@@ -33651,6 +33734,10 @@ pub mod conformance {
         "ValvesRef",
         "ValvesSave",
         "VisualizationDto",
+        "VisualizationLibraryQuery",
+        "VisualizationLibrarySource",
+        "VisualizationPage",
+        "VisualizationPageQuery",
         "VoiceModel",
         "VoiceModelRef",
         "VoiceModels",
@@ -34566,6 +34653,10 @@ pub mod conformance {
             "ValvesRef" => roundtrip::<super::ValvesRef>(json),
             "ValvesSave" => roundtrip::<super::ValvesSave>(json),
             "VisualizationDto" => roundtrip::<super::VisualizationDto>(json),
+            "VisualizationLibraryQuery" => roundtrip::<super::VisualizationLibraryQuery>(json),
+            "VisualizationLibrarySource" => roundtrip::<super::VisualizationLibrarySource>(json),
+            "VisualizationPage" => roundtrip::<super::VisualizationPage>(json),
+            "VisualizationPageQuery" => roundtrip::<super::VisualizationPageQuery>(json),
             "VoiceModel" => roundtrip::<super::VoiceModel>(json),
             "VoiceModelRef" => roundtrip::<super::VoiceModelRef>(json),
             "VoiceModels" => roundtrip::<super::VoiceModels>(json),
@@ -35470,6 +35561,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x240df4c5d1b7, // dto ValvesRef
     0xa91b37c5ff25, // dto ValvesSave
     0xf6a02eff0f07, // dto VisualizationDto
+    0x83ef2863e123, // dto VisualizationLibraryQuery
+    0x2218b6574590, // dto VisualizationLibrarySource
+    0x1efb0e2d3899, // dto VisualizationPage
+    0xe8d9835f76e2, // dto VisualizationPageQuery
     0xc9fe878ea33b, // dto VoiceModel
     0xe8c54ff858e6, // dto VoiceModelRef
     0xb09866081f12, // dto VoiceModels
@@ -35953,6 +36048,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55f6df3e70, // method embeds.artifactMessage
     0xc7f68b3b8907, // method embeds.document
     0x4e244ef1fc23, // method embeds.htmlFile
+    0x2e0c4d0bf647, // method embeds.visualization
+    0xef6a2328c6f3, // method embeds.visualizationLibrary
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
@@ -36628,6 +36725,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdcef53795d97, // name ConduitMethods.embedsDocument
     0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
+    0x73be30480088, // name ConduitMethods.embedsVisualization
+    0x2e042724b02d, // name ConduitMethods.embedsVisualizationLibrary
     0x117b5e850531, // name ConduitMethods.eventsSubscribe
     0x0f9ffe22f422, // name ConduitMethods.filesList
     0x971f5138b1a1, // name ConduitMethods.filesPrefix
