@@ -4,7 +4,9 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show settledActiveAccountIdProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
+import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit/shared/widgets/sidebar_layout_constants.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +14,43 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
+final _account = NotifierProvider<_Account, PrimaryAccountRef>(_Account.new);
+
+final class _Account extends Notifier<PrimaryAccountRef> {
+  @override
+  PrimaryAccountRef build() => const PrimaryAccountRef.openWebUi('harbour');
+  void use(PrimaryAccountRef account) => state = account;
+}
+
 void main() {
   tearDown(PreferencesStore.debugReset);
+
+  test('the words in the search field go with their account', () async {
+    final container = ProviderContainer(
+      overrides: [
+        primaryAccountProvider.overrideWith((ref) => ref.watch(_account)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final field = container.read(sidebarSearchFieldControllerProvider);
+    Future<void> use(PrimaryAccountRef account) async {
+      field.text = 'low tide';
+      container.read(_account.notifier).use(account);
+      await container.pump();
+    }
+
+    await use(const PrimaryAccountRef.openWebUi('harbour'));
+    check(field.text).equals('low tide');
+    for (final account in const [
+      PrimaryAccountRef.openWebUi('orchard'),
+      PrimaryAccountRef.libreChat('orchard'),
+      // Hermes alone.
+      PrimaryAccountRef.openWebUi(null),
+    ]) {
+      await use(account);
+      check(because: '$account', field.text).isEmpty();
+    }
+  });
 
   test('restores a stable sidebar tab identity', () async {
     SharedPreferences.setMockInitialValues({
