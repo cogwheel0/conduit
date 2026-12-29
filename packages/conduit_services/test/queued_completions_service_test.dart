@@ -265,6 +265,20 @@ void main() {
       ),
       const QueuedCompletionDto(failed: true),
     );
+
+    // Tailscale's refusal is said over the proxy, still without a connection.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a1',
+          phase: QueuedCompletionPhase.pending,
+          isOffline: true,
+        ),
+        alwaysRefused: 'off',
+        proxyAsks: true,
+      ),
+      const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
+    );
   });
 
   test('an answer waiting for its server set to Always while Tailscale is '

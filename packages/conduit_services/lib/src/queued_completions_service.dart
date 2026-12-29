@@ -286,7 +286,8 @@ final class QueuedCompletionsService {
 /// none, without the account's [secrets]
 /// ([QueuedCompletionReason.serverWords]).
 /// [alwaysRefused] and [proxyAsks] are said only for an answer still waiting,
-/// not one that failed.
+/// not one that failed, and [alwaysRefused] over [proxyAsks], as the core's
+/// `queuedCard` has it.
 QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
@@ -294,7 +295,8 @@ QueuedCompletionDto queuedCompletionDto(
   Iterable<String> secrets = const <String>[],
   bool proxyAsks = false,
 }) {
-  final proxySignIn = proxyAsks && !display.showsFailed;
+  final proxySignIn =
+      proxyAsks && !display.showsFailed && alwaysRefused == null;
   return QueuedCompletionDto(
     failed: display.showsFailed,
     // A connection coming back would not send it.

@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -76,19 +77,20 @@ void main() {
       ),
     );
     await tester.pump();
+    int shown(String text) => find.text(text).evaluate().length;
 
-    expect(find.text('Queued for Sending'), findsOneWidget);
-    expect(find.text('Your proxy sign-in has ended.'), findsOneWidget);
-    expect(find.text('Sign In to Proxy Again'), findsOneWidget);
-    expect(find.text('Cancel'), findsOneWidget);
-    expect(find.text('Retry'), findsNothing);
+    check(shown('Queued for Sending')).equals(1);
+    check(shown('Your proxy sign-in has ended.')).equals(1);
+    check(shown('Sign In to Proxy Again')).equals(1);
+    check(shown('Cancel')).equals(1);
+    check(shown('Retry')).equals(0);
 
     ProviderScope.containerOf(
       tester.element(find.byType(AssistantMessageWidget)),
     ).read(_asks.notifier).letThrough();
     await tester.pump();
-    expect(find.text('Queued Offline'), findsOneWidget);
-    expect(find.text('Sign In to Proxy Again'), findsNothing);
-    expect(find.text('Retry'), findsOneWidget);
+    check(shown('Queued Offline')).equals(1);
+    check(shown('Sign In to Proxy Again')).equals(0);
+    check(shown('Retry')).equals(1);
   });
 }

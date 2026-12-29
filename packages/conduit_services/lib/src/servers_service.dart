@@ -1211,7 +1211,7 @@ final class ServersService {
         if (health == HealthCheckResult.unreachable) {
           return _unreachable(activeId, null);
         }
-        _noteProxySession(health, account);
+        _noteProxySession(health, account, api);
       } on Object catch (error) {
         return _unreachable(activeId, error);
       }
@@ -1262,9 +1262,17 @@ final class ServersService {
   /// sign-in page: the core says so in place where the host has a place for
   /// it, else as a connection issue. The account keeps its session.
   ///
-  /// Another account's server answering meanwhile is no word on this one's.
-  void _noteProxySession(HealthCheckResult health, AccountScope account) {
-    if (!account.isCurrent) return;
+  /// Another account's server answering meanwhile is no word on this one's,
+  /// nor is an answer to [asked] once another connection took its place.
+  void _noteProxySession(
+    HealthCheckResult health,
+    AccountScope account,
+    ApiService asked,
+  ) {
+    if (!account.isCurrent ||
+        !identical(asked, _container.read(apiServiceProvider))) {
+      return;
+    }
     final server = _container.read(activeServerProvider).asData?.value;
     final auth = _container.read(authStateManagerProvider).asData?.value;
     if (auth == null ||

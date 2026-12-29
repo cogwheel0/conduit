@@ -87,6 +87,11 @@
       "expected": {"title": "pending", "line": "tailscaleNotConnected"}
     },
     {
+      "name": "Tailscale's refusal is said over the proxy without a connection, too",
+      "waits": {"offline": true, "alwaysRefused": "off", "proxyAsks": true},
+      "expected": {"title": "offline", "line": "tailscaleNotConnected"}
+    },
+    {
       "name": "stopped trying, whatever the proxy does now",
       "waits": {"failed": true, "proxyAsks": true},
       "expected": {"title": "failed", "line": "failed"}
@@ -117,6 +122,11 @@
       "name": "Tailscale's refusal is said over https",
       "waits": {"alwaysRefused": "off", "httpsOnly": true},
       "expected": {"title": "pending", "line": "tailscaleNotConnected", "button": "retry"}
+    },
+    {
+      "name": "the proxy is said over https",
+      "waits": {"httpsOnly": true, "proxyAsks": true},
+      "expected": {"title": "pending", "line": "proxySignIn", "button": "signInToProxy"}
     }
   ],
   "notAllowedCases": [

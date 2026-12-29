@@ -192,11 +192,12 @@ fn the_core_shared_queued_card_cases() {
                 failed: on("failed"),
                 parent_gone: on("parentGone"),
                 offline: on("offline"),
+                // In the order the daemon asks them.
                 error_type: [
+                    ("proxyAsks", "proxySignIn"),
                     ("settingsUnread", "settingsUnread"),
                     ("httpsOnly", "httpsOnly"),
                     ("notAllowed", "notAllowed"),
-                    ("proxyAsks", "proxySignIn"),
                 ]
                 .into_iter()
                 .find(|(waits, _)| on(waits))

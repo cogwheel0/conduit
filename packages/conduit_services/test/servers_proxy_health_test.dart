@@ -69,6 +69,18 @@ void main() {
     check(manager.issues).isEmpty();
   });
 
+  test("a proxy refusal of a connection replaced meanwhile is not the new "
+      "one's", () async {
+    final replaced = api;
+    final status = ServersService(container).status();
+    await replaced.asked.future;
+    api = _Api();
+    container.invalidate(apiServiceProvider);
+    replaced.health.complete(HealthCheckResult.proxyAuthRequired);
+    await status;
+    check(manager.issues).isEmpty();
+  });
+
   // #1860: the probe's client refused it before it left the device; the
   // status says so rather than "could not connect".
   test('a server Tailscale refused is told as such in the status', () async {
