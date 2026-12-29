@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/chat_database_repository.dart' show ChatStorageKind;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -21,6 +22,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -380,6 +382,62 @@ void main() {
     check((await drafts.save(const DraftSave(text: 'Two herons'))).stored)
         .isTrue();
     check(await words(drafts)).equals('Two herons');
+  });
+
+  test('of a chat is read once the sign-in has settled, too, and not said to be '
+      'empty before', () async {
+    final db = database();
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'reeds',
+            title: 'Reeds',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    await db.composerDraftsDao.saveDraft(
+      scope: 'chat',
+      chatId: 'reeds',
+      content: 'Any herons?',
+      updatedAt: 1,
+    );
+    AppDatabase? opened;
+    var signIn = AuthNavigationState.loading;
+    final (:container, :drafts) = start(
+      accountDb: db,
+      storage: (_) => opened,
+      signIn: (_) => signIn,
+      also: [
+        loadConversationProvider.overrideWith((_, id) async {
+          if (opened == null) throw StateError('not open');
+          return withChatStorageProvenance(
+            Conversation(
+              id: id,
+              title: 'Reeds',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+            ChatStorageKind.openWebUi,
+          );
+        }),
+      ],
+    );
+    Draft? read;
+    final reading = drafts
+        .get(const DraftRef(chatId: 'reeds'))
+        .then((draft) => read = draft);
+    await pumpEventQueue();
+    check(read).isNull();
+
+    (opened, signIn) = (db, AuthNavigationState.authenticated);
+    container
+      ..invalidate(appDatabaseProvider)
+      ..invalidate(authNavigationStateProvider);
+    await reading;
+    check(read!.text).equals('Any herons?');
+    check(read!.stored).isTrue();
   });
 
   test('of a LibreChat account is read once its storage is open, and nothing '

@@ -354,9 +354,8 @@ final class DraftsService {
     String? chatId,
     String? folderId,
   ) async {
-    if (!_windowsPickModels || chatId != null) {
-      return _context(chatId, folderId);
-    }
+    if (!_windowsPickModels) return _context(chatId, folderId);
+    if (chatId != null) return _ofChat(chatId);
     final (:draft, :account) = await _newChat(folderId);
     void sameAccount() => _checkAccount(account);
     try {
@@ -373,6 +372,30 @@ final class DraftsService {
     return draft;
   }
 
+  /// Where the stored chat [chatId] keeps its draft. As a new chat's ([_newChat]), one
+  /// that the account has is waited for: a process just started would say that
+  /// nothing is stored.
+  Future<ComposerDraftContext> _ofChat(String chatId) {
+    if (chatId.startsWith('direct-local:') ||
+        hermesSessionOf(chatId) != null ||
+        _temporary.contains(chatId)) {
+      return _context(chatId, null);
+    }
+    return _inTime((inTime) async {
+      final asked = _account();
+      await _signInSettled(inTime);
+      _checkAccount(asked, settling: true);
+      await inTime(accountStoreForRead(_container) ?? Future<void>.value());
+      final draft = await _context(chatId, null);
+      if (draft.store == null && _storageToCome()) throw _notOpenYet;
+      return draft;
+    });
+  }
+
+  static final _notOpenYet = TimeoutException(
+    "the account's storage is not open yet",
+  );
+
   /// How long a read waits for the account: nobody can type in its box
   /// meanwhile. As long as a new chat waits for the account's rights.
   static const Duration _settling = kAccountRightsWait;
@@ -384,16 +407,9 @@ final class DraftsService {
   Future<({ComposerDraftContext draft, _Account account})> _newChat(
     String? folderId, {
     bool settled = true,
-  }) async {
+  }) {
     final asked = _account();
-    final late = Completer<void>();
-    late.future.ignore();
-    final limit = Timer(
-      _settling,
-      () => late.completeError(TimeoutException('the account is not settled')),
-    );
-    Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
-    try {
+    return _inTime((inTime) async {
       var account = asked;
       if (settled) {
         await _signInSettled(inTime);
@@ -407,10 +423,23 @@ final class DraftsService {
       }
       account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
-      if (draft.store == null && _storageToCome()) {
-        throw TimeoutException("the account's storage is not open yet");
-      }
+      if (draft.store == null && _storageToCome()) throw _notOpenYet;
       return (draft: draft, account: account);
+    });
+  }
+
+  /// Runs [work], whose waits end after [_settling]: it fails then.
+  Future<T> _inTime<T>(
+    Future<T> Function(Future<void> Function(Future<void> wait) inTime) work,
+  ) async {
+    final late = Completer<void>();
+    late.future.ignore();
+    final limit = Timer(
+      _settling,
+      () => late.completeError(TimeoutException('the account is not settled')),
+    );
+    try {
+      return await work((wait) => Future.any([wait, late.future]));
     } on TimeoutException {
       throw const RpcError(
         code: ConduitErrorCodes.timeout,
@@ -428,13 +457,14 @@ final class DraftsService {
       ? _container.read(libreChatDatabaseProvider) == null &&
             _container.read(libreChatAuthNavigationStateProvider) !=
                 AuthNavigationState.needsLogin
-      : _container.read(activeServerProvider).value != null &&
-                // Not said to be there while its sign-in is still read.
-                _container.read(authNavigationStateProvider) ==
-                    AuthNavigationState.loading ||
-            _container.read(openWebUiAccountAvailableProvider) &&
-                _container.read(openWebUiDatabaseAccessProvider) !=
-                    OpenWebUiDatabaseAccessPhase.closed;
+      : _container.read(appDatabaseProvider) == null &&
+            (_container.read(activeServerProvider).value != null &&
+                    // Not said to be there while its sign-in is still read.
+                    _container.read(authNavigationStateProvider) ==
+                        AuthNavigationState.loading ||
+                _container.read(openWebUiAccountAvailableProvider) &&
+                    _container.read(openWebUiDatabaseAccessProvider) !=
+                        OpenWebUiDatabaseAccessPhase.closed);
 
   Future<void> _serverKnown() async {
     try {
