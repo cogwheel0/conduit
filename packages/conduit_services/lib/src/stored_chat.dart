@@ -4,6 +4,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show SharedChatRefusal, sharedChatRefusal, takesRepliesOf;
+import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
+    show undecidedRepliesProvider;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead;
 import 'package:conduit_core/models/conversation.dart';
@@ -22,23 +24,34 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'settled.dart';
 
-/// The share addresses of the chats read that took the account's replies.
+/// The chats read that took the account's replies: whose each is, and its share
+/// address, which one has that is shared by its link.
 final _tookReplies =
-    Expando<Map<String, ({AccountScope account, String shareId})>>();
+    Expando<
+      Map<String, ({AccountScope account, String owner, String? shareId})>
+    >();
 
-/// The share address of chat [chatId], if it is another person's that took the
-/// replies of the account in charge as it was read last.
-String? _shareIdOfReplied(ProviderContainer container, String chatId) {
+/// Chat [chatId], if it is another person's that took the replies of the account
+/// in charge as it was read last.
+({AccountScope account, String owner, String? shareId})? _replied(
+  ProviderContainer container,
+  String chatId,
+) {
   final was = _tookReplies[container]?[chatId];
-  return was != null && was.account.isCurrent ? was.shareId : null;
+  return was != null && was.account.isCurrent ? was : null;
 }
+
+/// Who owns chat [chatId], if that is known to be another person's while it can't
+/// be read: one that took the account's replies.
+String? ownerOfReplied(ProviderContainer container, String chatId) =>
+    _replied(container, chatId)?.owner;
 
 /// Whether [error] is the server's word that chat [chatId], which took the
 /// account's replies as it was read last, isn't there for it any more.
 bool repliesEnded(ProviderContainer container, String chatId, Object error) =>
     error is DioException &&
     sharedChatRefusal(error) == SharedChatRefusal.unavailable &&
-    _shareIdOfReplied(container, chatId) != null;
+    _replied(container, chatId) != null;
 
 /// Chat [chatId] as the core loads it, once the account's store is open to
 /// the sign-in that just ended ([accountStoreForRead]). One that isn't kept
@@ -68,23 +81,30 @@ Future<Conversation> readStoredChat(
     final chat = await (once
         ? loadConversationOnce(container, chatId)
         : readSettled(container, loadConversationProvider(chatId).future));
-    final shareId = chat.shareId;
-    if (shareId != null &&
-        shareId.isNotEmpty &&
-        account.isCurrent &&
+    if (account.isCurrent &&
         takesRepliesOf(chat, container.read(currentUserProvider2)?.id)) {
       (_tookReplies[container] ??= {})[chatId] = (
         account: account,
-        shareId: shareId,
+        owner: chat.userId!,
+        shareId: chat.shareId,
       );
     }
     return chat;
   } on DioException catch (error) {
     final api = container.read(apiServiceProvider);
-    if (api == null || !repliesEnded(container, chatId, error)) rethrow;
-    final shared = await api.getSharedChatRaw(
-      _shareIdOfReplied(container, chatId)!,
+    final shareId = _replied(container, chatId)?.shareId ?? '';
+    if (api == null ||
+        shareId.isEmpty ||
+        !repliesEnded(container, chatId, error)) {
+      rethrow;
+    }
+    final undecided = container.read(undecidedRepliesProvider);
+    final shared = await api.getSharedChatRaw(shareId);
+    // It can be an older copy, so it doesn't say that a reply did not arrive.
+    return undecided.settle(
+      parseFullConversationModel(shared).copyWith(id: chatId),
+      shared,
+      const [],
     );
-    return parseFullConversationModel(shared).copyWith(id: chatId);
   }
 }

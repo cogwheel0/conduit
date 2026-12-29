@@ -507,6 +507,11 @@ final class DraftsService {
           ? withChatStorageProvenance(bare, ChatStorageKind.openWebUi)
           : bare;
     }
+    // Another person's stays theirs, also while it can't be read: nothing of it is
+    // stored.
+    if (ownerOfReplied(_container, chatId) case final owner?) {
+      return bare.copyWith(userId: owner);
+    }
     try {
       return await readStoredChat(_container, chatId);
     } on Object {

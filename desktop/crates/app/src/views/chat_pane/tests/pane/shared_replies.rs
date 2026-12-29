@@ -112,10 +112,21 @@ fn unsent_words_go_with_their_account(cx: &mut TestAppContext) {
 }
 
 /// The read before a send can show that an earlier reply did not arrive: its
-/// words are in the box once the send is over, behind what was typed since.
+/// words are in the box of the chat it was sent in once the send is over, whichever
+/// chat is shown by then, and in none of another account.
 #[gpui_kit::test]
 fn words_of_a_reply_that_did_not_arrive_come_back(cx: &mut TestAppContext) {
+    for then in ["stays", "leaves", "another account"] {
+        words_come_back(then, cx);
+    }
+}
+
+fn words_come_back(then: &str, cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
     let (daemon, stores, pane, vcx) = bench(cx);
+    let first = list(vec![account("a", "Avery", true, true)]);
+    stores.accounts.update(vcx, |a, cx| a.adopt(first, cx));
+    vcx.run_until_parked();
     daemon.returns::<methods::ChatsGet>(shared(true));
     daemon
         .on::<methods::DraftsSave>(|p| Ok(serde_json::json!({"text": p["text"], "stored": false})));
@@ -128,14 +139,40 @@ fn words_of_a_reply_that_did_not_arrive_come_back(cx: &mut TestAppContext) {
         }))
         .unwrap(),
     );
-    daemon.on::<methods::DraftsGet>(|_| {
-        Ok(serde_json::json!({"text": "And storks?", "stored": false}))
-    });
+    let held = daemon.hold::<methods::TurnsSend>();
     pane.update_in(vcx, |p, window, cx| {
         p.send_text("Or egrets?".into(), vec![], window, cx);
     });
     vcx.run_until_parked();
-    pane.read_with(vcx, |p, cx| {
-        assert_eq!(p.composer.read(cx).text(cx), "And storks?");
+    match then {
+        "leaves" => {
+            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+            vcx.run_until_parked();
+        }
+        "another account" => switch_account(&stores, vcx),
+        _ => {}
+    }
+    // The daemon gives them once, and only for that chat.
+    let left = std::sync::Mutex::new(Some("And storks?"));
+    daemon.on::<methods::DraftsGet>(move |p| {
+        let of_it = p["chatId"] == "chat-a";
+        let words = of_it.then(|| left.lock().unwrap().take()).flatten();
+        Ok(serde_json::json!({"text": words.unwrap_or_default(), "stored": false}))
     });
+    let asked = daemon.calls::<methods::DraftsGet>().len();
+    held.release();
+    vcx.run_until_parked();
+    let text =
+        |vcx: &mut VisualTestContext| pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+    if then == "another account" {
+        assert_eq!(text(vcx), "");
+        assert_eq!(daemon.calls::<methods::DraftsGet>().len(), asked);
+        return;
+    }
+    if then == "leaves" {
+        assert_eq!(text(vcx), "", "the words are in another chat's box");
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+    }
+    assert_eq!(text(vcx), "And storks?", "{then}");
 }

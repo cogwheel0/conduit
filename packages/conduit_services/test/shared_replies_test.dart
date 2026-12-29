@@ -260,6 +260,46 @@ void main() {
     });
   }
 
+  test('words written once its replies ended are stored nowhere', () async {
+    final row = shareByLink();
+    final drafts = DraftsService(
+      runtime.container,
+      temporary: turns.temporary,
+      windowsPickModels: true,
+    );
+    final db = runtime.container.read(appDatabaseProvider)!;
+    Future<void> stays(String words) async {
+      final kept = await drafts.save(DraftSave(chatId: _chat, text: words));
+      check(because: words, kept.stored).isFalse();
+      check(await db.select(db.composerDrafts).get()).isEmpty();
+      await pumpEventQueue();
+    }
+
+    await chats.get(_chat);
+    row.remove('write_access');
+    await pumpEventQueue();
+    await stays('And storks?');
+    owui.chats.shares.clear();
+    await stays('And gulls?');
+
+    // Not one shared by its link, but by its folder.
+    row
+      ..['write_access'] = true
+      ..remove('share_id');
+    await chats.get(_chat);
+    row.remove('write_access');
+    await pumpEventQueue();
+    await stays('And terns?');
+    check((await refused()).args).deepEquals({'reason': 'sharedReplies'});
+
+    // The server can't be reached.
+    owui.chats
+      ..dropHeldChats = true
+      ..holdChatReads = (Completer<void>()..complete());
+    row['write_access'] = true;
+    await stays('And egrets?');
+  });
+
   test('one that may have arrived waits in the chat, for every opening', () async {
     owui.chats
       ..turnRefusal = {'detail': 'Bad gateway'}
@@ -296,6 +336,19 @@ void main() {
       ]);
       check(jsonEncode(messages.last.blocks)).contains('maybeSent');
     }
+
+    // Its replies ended meanwhile, it waits there, too.
+    final row = shareByLink();
+    check((await chats.get(_chat))!.abilities.takesReplies).isTrue();
+    row.remove('write_access');
+    await pumpEventQueue();
+    final ended = (await chats.get(_chat))!;
+    check(ended.abilities.takesReplies).isFalse();
+    check([for (final m in ended.messages) m.content]).deepEquals([
+      'Any herons?', 'And storks?', '', //
+    ]);
+    row['write_access'] = true;
+    await pumpEventQueue();
 
     owui.chats
       ..turnRefusal = null

@@ -596,12 +596,22 @@ impl ComposerStore {
         self.lasting.forget();
     }
 
-    /// A send in another person's chat is over: the read before it may have shown
-    /// that an earlier reply did not arrive, whose words go into the box.
-    pub(crate) fn ask_returned_words(&mut self, cx: &mut Context<Self>) {
-        let Some(key) = self.draft.clone().filter(|_| self.draft_reading.is_none()) else {
+    /// The account and the draft shown, for [`Self::ask_returned_words`].
+    pub(crate) fn sent_from(&self) -> Option<(u64, DraftKey)> {
+        Some((self.scope, self.draft.clone()?))
+    }
+
+    /// A send in another person's chat is over, the one of `sent_from`: the read
+    /// before it may have shown that an earlier reply did not arrive, whose words
+    /// go into that chat's box.
+    pub(crate) fn ask_returned_words(
+        &mut self,
+        (scope, key): (u64, DraftKey),
+        cx: &mut Context<Self>,
+    ) {
+        if self.scope != scope {
             return;
-        };
+        }
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -612,17 +622,20 @@ impl ComposerStore {
                 return;
             }
             let _ = this.update(cx, |s, cx| {
+                if s.scope != scope {
+                    return;
+                }
                 s.items_back(&key, &draft.items.unwrap_or_default(), cx);
                 if draft.text.is_empty() {
                     return;
                 }
-                if s.draft.as_ref() == Some(&key) {
+                if s.draft.as_ref() == Some(&key) && s.draft_reading.is_none() {
                     cx.emit(ComposerEvent::DraftLoaded {
                         key,
                         text: draft.text,
                     });
                 } else {
-                    // Left meanwhile: behind what is kept for it.
+                    // Left, or just opened again: behind what is kept for it.
                     let kept = s
                         .owed
                         .drafts
