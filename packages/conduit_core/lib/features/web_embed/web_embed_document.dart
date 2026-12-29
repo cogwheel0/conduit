@@ -323,9 +323,19 @@ final String _partLinksScript =
     '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);';
 
 /// The script for every frame of a page that says what a tapped link does.
-/// [held], for a [WebEmbedNetwork.blocked] page.
-String webEmbedLinksScript({required bool held, required bool android}) =>
+/// [held], for a [WebEmbedNetwork.blocked] page. With [tellsParts] that one says
+/// too where the part of it stands that a link led to ([kWebEmbedPartHandler]), for
+/// a page shown at its own height: its host brings the part into view.
+String webEmbedLinksScript({
+  required bool held,
+  required bool android,
+  bool tellsParts = false,
+}) =>
     switch ((held, android)) {
+      (true, _) when tellsParts => _blockedLinksScript(
+        android ? _androidWindow : 'url',
+        reached: webEmbedTellPartScript,
+      ),
       (true, true) => webEmbedBlockedLinksScriptForAndroid,
       (true, false) => webEmbedBlockedLinksScript,
       (false, true) => _allowedLinksScript(_androidWindow),
@@ -348,7 +358,7 @@ String webEmbedWindowLink(String address) {
   }
 }
 
-String _blockedLinksScript(String address) =>
+String _blockedLinksScript(String address, {String reached = 'undefined'}) =>
     '''
 (() => {
   const open = window.open.bind(window);
@@ -356,7 +366,8 @@ String _blockedLinksScript(String address) =>
   // page can't have.
   const start = document.baseURI;
   const base = () => document.baseURI === start ? undefined : document.baseURI;
-  ($pageLinksFunction)((url) => open($address, '_blank'), base);
+  ($pageLinksFunction)((url) => open($address, '_blank'), base, undefined,
+    $reached);
 })();
 ''';
 
@@ -486,6 +497,49 @@ const String kWebEmbedHeightHandler = 'conduitEmbedHeight';
 /// call it with any number: the host asks for a tap that it saw itself.
 const String kWebEmbedPartHandler = 'conduitEmbedPart';
 
+/// The page's message to its host that a load of the page was stopped, with
+/// whether the page asked for it by itself while it started. Its word alone: a
+/// host offers to open the page with everything, and loads nothing for it.
+const String kWebEmbedStoppedHandler = 'conduitEmbedStopped';
+
+/// First in a [WebEmbedNetwork.blocked] page: tells the page around it of loads
+/// that were stopped, once for those of its start and once for those after. A
+/// touch ends the start, or two seconds after all is there: from then on
+/// somebody reads the page.
+///
+/// Only addresses of the web count, and only what nothing but the app's own
+/// policy stops: what another one stops as well, the server's rule or the page's
+/// own, stays stopped however the page is opened. The app's is known by its text,
+/// which every engine gives back alike. A rule's may come in other lines, or in
+/// parts.
+final String _stoppedLoadsScript =
+    '''
+(() => {
+  const one = (policy) => String(policy).replace(/\\s+/g, ' ').trim();
+  const own = one(${jsonForInlineScript(_blockedInlinePolicy)});
+  const told = new Set();
+  const elsewhere = new Set();
+  let started = false;
+  addEventListener('load', () => setTimeout(() => { started = true; }, 2000));
+  document.addEventListener('securitypolicyviolation', (event) => {
+    if (!/^(https?|wss?):/i.test(event.blockedURI)) return;
+    // An address can be asked for as a picture and as data.
+    const load = `\${event.effectiveDirective} \${event.blockedURI}`;
+    if (one(event.originalPolicy) !== own) {
+      elsewhere.add(load);
+      return;
+    }
+    const early = !started && !navigator.userActivation?.hasBeenActive;
+    // Several policies may stop it, and each says so by itself.
+    setTimeout(() => {
+      if (elsewhere.has(load) || told.has(early)) return;
+      told.add(early);
+      parent.postMessage({type: 'conduit-embed-stopped', early}, '*');
+    }, 50);
+  });
+})();
+''';
+
 /// Tells the page around the frame where a part of it stands, once nothing moves
 /// any more: a page may scroll slowly, and pause on the way. Only the last tap
 /// counts. Nothing is told where that takes longer than the host still knows of
@@ -602,6 +656,9 @@ $webEmbedAllFrameBootstrapScript
 /// [serverRule] is a policy it is under besides, before anything of its own
 /// (`webEmbedServerRuleProvider`). It holds for the page alone: Conduit's own
 /// scripts in the frame come before it, and tell the page's height under any.
+///
+/// With [tellsStoppedLoads] a [WebEmbedNetwork.blocked] page tells its host of
+/// loads that were stopped ([kWebEmbedStoppedHandler]).
 String wrapSandboxedHtmlDocument(
   String source, {
   String argsText = '',
@@ -610,6 +667,7 @@ String wrapSandboxedHtmlDocument(
   bool onAppGround = false,
   bool? dark,
   String serverRule = '',
+  bool tellsStoppedLoads = false,
 }) {
   // Without scripts a page can still send itself elsewhere.
   if (serverRule == unreadableEmbedRule) network = WebEmbedNetwork.blocked;
@@ -617,9 +675,13 @@ String wrapSandboxedHtmlDocument(
     _injectSandboxBootstrap(source, argsText: argsText),
     serverRule,
   );
-  final sandboxedSource = onAppGround
+  final readable = onAppGround
       ? _withFirstScript(own, webEmbedTextScript)
       : own;
+  final sandboxedSource =
+      tellsStoppedLoads && network == WebEmbedNetwork.blocked
+      ? _withFirstScript(readable, _stoppedLoadsScript)
+      : readable;
   final encodedSource = escapeHtmlAttribute(
     network == WebEmbedNetwork.blocked
         ? sandboxedSource
@@ -700,6 +762,10 @@ $policyMeta    <style>
           if (data.type === 'conduit-embed-part' && !fillAvailableHeight) {
             window.flutter_inappwebview?.callHandler?.('$kWebEmbedPartHandler',
               Number(data.top));
+          }
+          if (data.type === 'conduit-embed-stopped') {
+            window.flutter_inappwebview?.callHandler?.('$kWebEmbedStoppedHandler',
+              data.early === true);
           }
           if (data.type !== 'conduit-embed-height') return;
 

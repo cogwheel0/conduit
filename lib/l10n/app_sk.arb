@@ -8007,6 +8007,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Táto stránka chce niečo načítať z internetu. Tlačidlo Otvoriť ukážku jej dovolí načítať všetko, o čo požiada.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Vložený obsah sa nepodarilo načítať.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."

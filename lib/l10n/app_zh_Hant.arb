@@ -5858,6 +5858,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "此頁面想從網際網路載入內容。點一下「開啟預覽」後，它可以載入所需的一切內容。",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "無法載入嵌入內容。",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."

@@ -96,6 +96,7 @@ Future<void> _pumpReply(
                   {'src': _page},
                 ],
               ),
+              isStreaming: metadata['responseDone'] == false,
               showFollowUps: false,
               animateOnMount: false,
               onCopy: () {},
@@ -125,6 +126,19 @@ void main() {
       ..not((it) => it.contains('/api/v1/files/'));
   });
 
+  testWidgets('its page is drawn by itself once the reply is finished', (
+    tester,
+  ) async {
+    bool opensItself() => tester
+        .widget<WebContentEmbed>(find.byType(WebContentEmbed))
+        .opensItself;
+
+    await _pumpReply(tester, _chat('c1'), metadata: {'responseDone': false});
+    check(opensItself()).isFalse();
+    await _pumpReply(tester, _chat('c1'));
+    check(opensItself()).isTrue();
+  });
+
   testWidgets("another backend's reply keeps its page as written", (
     tester,
   ) async {
@@ -142,4 +156,13 @@ void main() {
     check(find.byType(WebEmbedMediaPlayer).evaluate()).isEmpty();
     check(_framePage(tester)).equals(_page);
   });
+
+  testWidgets("another backend's reply has its page drawn by itself too, as "
+      'written, and it loads nothing', (tester) async {
+    await _pumpReply(tester, _chat('${kHermesSessionConversationIdPrefix}s1'));
+    check(find.byType(WebEmbedMediaPlayer).evaluate()).isEmpty();
+    check(_framePage(tester))
+      ..contains('/api/v1/files/a1/content')
+      ..contains("connect-src 'none'");
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

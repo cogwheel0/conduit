@@ -5858,6 +5858,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Diese Seite möchte etwas aus dem Internet laden. Mit „Vorschau öffnen“ darf sie alles laden, was sie anfordert.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Eingebetteter Inhalt konnte nicht geladen werden.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."

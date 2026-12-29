@@ -1742,12 +1742,6 @@ exceptions:
     owner: shared-widgets
     reason: "Existing use awaiting migration to the platform UI seam"
     removal: platform-ui-migration
-  - path: lib/shared/widgets/markdown/markdown_config.dart
-    symbol: "TextButton"
-    count: 2
-    owner: shared-widgets
-    reason: "Existing use awaiting migration to the platform UI seam"
-    removal: platform-ui-migration
   - path: lib/shared/widgets/markdown/markdown_loading_skeleton.dart
     package: "package:material_ui/material_ui.dart"
     count: 1
@@ -2020,12 +2014,6 @@ exceptions:
     removal: platform-ui-migration
   - path: lib/shared/widgets/web_content_embed.dart
     package: "package:material_ui/material_ui.dart"
-    count: 1
-    owner: shared-widgets
-    reason: "Existing use awaiting migration to the platform UI seam"
-    removal: platform-ui-migration
-  - path: lib/shared/widgets/web_content_embed.dart
-    symbol: "TextButton"
     count: 1
     owner: shared-widgets
     reason: "Existing use awaiting migration to the platform UI seam"

@@ -7701,6 +7701,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "このページはインターネットから何かを読み込もうとしています。「プレビューを開く」を押すと、ページが求めるものをすべて読み込めるようになります。",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "埋め込みコンテンツを読み込めませんでした。",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
