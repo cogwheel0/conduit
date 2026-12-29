@@ -3937,6 +3937,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     };
   }
 
+  /// The chats whose owner is known, and another than [accountId].
+  Future<List<String>> idsOwnedByOthers(String accountId) =>
+      (selectOnly(chats)
+            ..addColumns([chats.id])
+            ..where(chats.userId.equals(accountId).not()))
+          .map((row) => row.read(chats.id)!)
+          .get();
+
   /// Row delete; FK cascades messages; one tx.
   Future<void> hardDelete(String chatId) async {
     noteEnvelopeChanged(chatId, deleted: true);

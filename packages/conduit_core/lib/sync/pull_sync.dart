@@ -20,6 +20,7 @@ import 'package:conduit_core/services/answer_landing.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'package:conduit_core/sync/others_chats.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
@@ -781,6 +782,7 @@ class PullSync {
     // fetches, whose copies are newer. Never holds the watermark.
     final accountId = _readerAccountId?.call();
     if (accountId != null && accountId.isNotEmpty) {
+      await _db.dropOthers(_locks, accountId);
       await syncServerPinsAndArchives(
         client: _client,
         db: _db,
@@ -1027,7 +1029,13 @@ class PullSync {
       if (resp == null) return null;
       if ((storeIf != null && !storeIf(resp)) ||
           isUnlistedChatResponse(resp) ||
-          await _isNotOf(reader, resp)) {
+          _readerAccountId != null &&
+              await _db.keepsOut(
+                _locks,
+                '${resp['id']}',
+                owner: resp['user_id'],
+                reader: reader,
+              )) {
         final fetchedGeneration = _generationsAtFetch[resp];
         bool outdated() =>
             fetchedGeneration != null && fetchedGeneration != _locks.generation;
@@ -1080,16 +1088,10 @@ class PullSync {
     }
   }
 
-  /// Whether [resp] is another person's chat than [reader]'s, who it was asked
-  /// for and may have left since: never stored, whoever asks, as its rows would
-  /// be pushed as this account's. One stored here already is not.
-  Future<bool> _isNotOf(String? reader, Map<String, dynamic> resp) async {
-    final owner = resp['user_id'];
-    return reader != null &&
-        owner is String &&
-        owner != reader &&
-        await _db.chatsDao.getChat('${resp['id']}') == null;
-  }
+  /// Whether chat [id] is somebody else's, stored as the account's once: it is
+  /// gone then.
+  Future<bool> dropIfOthers(String id) =>
+      _db.dropIfOthers(_locks, id, reader: _readerAccountId?.call());
 
   /// [resp], a copy of chat [id], parsed without the messages whose delete
   /// waits or has landed here, as `readChatWithoutUnsentDeletes` reads a chat
