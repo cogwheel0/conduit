@@ -735,6 +735,14 @@ impl ConduitTheme {
         }
     }
 
+    /// `color` of highlighted code as it reads on its panel, wherever that is.
+    /// The highlighter's colours are one set for every palette, made for a white
+    /// page.
+    pub fn code_color(&self, color: Hsla) -> Hsla {
+        let fills = [self.code_fill(false), self.code_fill(true)];
+        legible_lightness(color, &fills, self.dark, 4.5)
+    }
+
     /// Radius for cards, disclosures and code blocks.
     pub fn card_radius(&self) -> Pixels {
         px(self.radius.clamp(6., 12.))
