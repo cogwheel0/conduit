@@ -20,6 +20,27 @@ import 'package:conduit_core/features/workspace/providers/workspace_session.dart
 
 part 'workspace_providers.g.dart';
 
+/// Reads a section anew once the server took a delete. A failure here is the
+/// list's own, kept in its state, never the delete's; [idle] ends the wait.
+Future<void> _refreshAfterWrite(
+  WorkspaceSessionIdentity session,
+  Ref ref,
+  String section,
+  Future<void> Function() refresh,
+  void Function() idle,
+) async {
+  try {
+    await refresh();
+  } catch (error) {
+    DebugLogger.warning(
+      'post-write refresh failed',
+      scope: 'workspace/$section',
+      data: {'error': '${error.runtimeType}'},
+    );
+    if (session.isCurrent(ref)) idle();
+  }
+}
+
 /// The active server's reported Open WebUI version, or null when unknown.
 ///
 /// Surfaced as a standalone provider so the tools editor can gate saves on the
@@ -540,7 +561,11 @@ class WorkspaceKnowledge extends _$WorkspaceKnowledge {
       await session.api.deleteKnowledgeBase(id);
       session.ensureCurrent(ref);
       ref.invalidate(workspaceKnowledgeDetailProvider(id));
-      await refresh();
+      await _refreshAfterWrite(session, ref, 'knowledge', refresh, () {
+        state = AsyncData(
+          (state.asData?.value ?? current).copyWith(isBusy: false),
+        );
+      });
     } catch (error, stackTrace) {
       if (session.isCurrent(ref)) {
         state = AsyncData(current.copyWith(isBusy: false, error: error));
@@ -777,7 +802,11 @@ class WorkspacePrompts extends _$WorkspacePrompts {
       await session.api.deletePrompt(id);
       session.ensureCurrent(ref);
       ref.invalidate(workspacePromptDetailProvider(id));
-      await refresh();
+      await _refreshAfterWrite(session, ref, 'prompts', refresh, () {
+        state = AsyncData(
+          (state.asData?.value ?? current).copyWith(isBusy: false),
+        );
+      });
     } catch (error, stackTrace) {
       if (session.isCurrent(ref)) {
         state = AsyncData(current.copyWith(isBusy: false, error: error));
@@ -1015,7 +1044,11 @@ class WorkspaceTools extends _$WorkspaceTools {
       }
       await ref.read(toolsListProvider.notifier).removeDeleted(id);
       session.ensureCurrent(ref);
-      await refresh();
+      await _refreshAfterWrite(session, ref, 'tools', refresh, () {
+        state = AsyncData(
+          (state.asData?.value ?? current).copyWith(isBusy: false),
+        );
+      });
     } catch (error, stackTrace) {
       if (session.isCurrent(ref)) {
         state = AsyncData(current.copyWith(isBusy: false, error: error));
