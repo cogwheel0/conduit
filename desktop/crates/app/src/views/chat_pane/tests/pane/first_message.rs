@@ -589,14 +589,6 @@ fn what_waits_is_never_sent_as_another_account(cx: &mut TestAppContext) {
     }
 }
 
-/// Queues `text` past what the message box itself holds back.
-fn queue_directly(text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
-    pane.update_in(vcx, |p, window, cx| {
-        p.queue_text(text.into(), vec![], window, cx)
-    });
-    vcx.run_until_parked();
-}
-
 /// A waiting message taken away lets go of its file.
 #[gpui_kit::test]
 fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
@@ -614,7 +606,7 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
             c.hold_for_test(7, "Heron.png", "direct-local:held-7")
         })
     });
-    queue_directly("And egrets?", &pane, vcx);
+    type_and_send("And egrets?", &pane, vcx);
     assert_eq!(shown(&pane, vcx).1, ["And egrets?"]);
     assert!(daemon.calls::<methods::FilesReleaseHeld>().is_empty());
     pane.update(vcx, |p, cx| p.remove_queued("0", cx));
@@ -623,6 +615,165 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
         daemon.calls::<methods::FilesReleaseHeld>(),
         [serde_json::json!({"ids": ["direct-local:held-7"]})]
     );
+}
+
+/// Where the chat is by the time its queue refuses a file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ByThen {
+    /// Shown, and its own verdict on files is in: what was held for New Chat is
+    /// held anew.
+    Shown,
+    Elsewhere,
+    /// Shown again, its draft still being read.
+    Reading,
+}
+
+/// Files held on this computer wait with their messages. One the queue has no
+/// room for is back with its words, wherever its chat is by then, and says why on
+/// its own chip; the file of the message the queue took is the queue's.
+fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    // Each chat's draft is what was saved of it last.
+    let drafts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        Default::default();
+    let of = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
+    daemon.on::<methods::DraftsGet>({
+        let drafts = drafts.clone();
+        move |p| {
+            let text = drafts.lock().unwrap().get(&of(p)).cloned();
+            Ok(serde_json::json!({"text": text.unwrap_or_default()}))
+        }
+    });
+    daemon.on::<methods::DraftsSave>(move |p| {
+        if let Some(text) = p["text"].as_str() {
+            drafts.lock().unwrap().insert(of(p), text.to_string());
+        }
+        Ok(serde_json::json!({"text": p["text"].as_str().unwrap_or_default()}))
+    });
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+    });
+    daemon.returns::<methods::FilesReleaseHeld>(conduit_protocol::OkResult { ok: true });
+    daemon.on::<methods::QueueAdd>(|add| {
+        if add["fileIds"] != serde_json::json!(["direct-local:held-8"]) {
+            return Ok(
+                serde_json::to_value(crate::stores::chat::empty_queue("c1".into())).unwrap(),
+            );
+        }
+        let mut full = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::InvalidParams);
+        for (key, value) in [
+            ("reason", "tooManyDocuments"),
+            ("limit", "4"),
+            ("fileId", "direct-local:held-8"),
+        ] {
+            full.args.insert(key.into(), value.into());
+        }
+        Err(full)
+    });
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+    });
+    vcx.run_until_parked();
+    for (id, text) in [(7, "And egrets?"), (8, "Or a nightjar?")] {
+        pane.update(vcx, |p, cx| {
+            p.composer_store.update(cx, |c, _| {
+                c.hold_for_test(id, "Heron.txt", &format!("direct-local:held-{id}"))
+            })
+        });
+        type_and_send(text, &pane, vcx);
+    }
+    let adding = daemon.hold::<methods::QueueAdd>();
+    held.release();
+    vcx.run_until_parked();
+    pane.read_with(vcx, |p, cx| {
+        let store = p.composer_store.read(cx);
+        assert_eq!(store.chat_id().as_deref(), Some("c1"));
+        assert_eq!(store.files(), crate::stores::composer::Files::Device);
+    });
+    let open = |chat: &str, vcx: &mut VisualTestContext| {
+        stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        vcx.run_until_parked();
+    };
+    let reading = (by_then != ByThen::Shown).then(|| {
+        open("c9", vcx);
+        let reading = daemon.hold::<methods::DraftsGet>();
+        if by_then == ByThen::Reading {
+            open("c1", vcx);
+        }
+        reading
+    });
+    adding.release();
+    vcx.run_until_parked();
+
+    let files: Vec<_> = (daemon.calls::<methods::QueueAdd>().iter())
+        .map(|add| add["fileIds"].clone())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            serde_json::json!(["direct-local:held-7"]),
+            serde_json::json!(["direct-local:held-8"])
+        ]
+    );
+    let (why, failed) = pane.read_with(vcx, |_, cx| {
+        let l10n = crate::l10n::ActiveL10n::l10n(cx);
+        (
+            l10n.desktop_direct_file_too_many_documents(4),
+            l10n.desktop_action_failed(),
+        )
+    });
+    let said = stores.toasts.read_with(vcx, |t, _| {
+        t.toasts
+            .iter()
+            .map(|t| t.message.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(said.iter().filter(|t| **t == why).count(), 1, "{said:?}");
+    assert!(!said.contains(&failed), "{said:?}");
+    if by_then == ByThen::Elsewhere {
+        assert_eq!(typed(&pane, vcx), "");
+        assert!(pane.read_with(vcx, |p, cx| {
+            p.composer_store.read(cx).attachments.is_empty()
+        }));
+    }
+    if let Some(reading) = reading {
+        reading.release();
+        vcx.run_until_parked();
+    }
+    if by_then == ByThen::Elsewhere {
+        // Its words are stored with its draft first.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        open("c1", vcx);
+    }
+    the_file_failed(&pane, vcx);
+    pane.read_with(vcx, |p, cx| {
+        assert_eq!(
+            p.composer_store.read(cx).attachments[0].refusal(),
+            Some(crate::stores::composer::Refusal::NotYetForModel)
+        );
+    });
+    assert_eq!(typed(&pane, vcx), "Or a nightjar?");
+    assert_eq!(
+        daemon.calls::<methods::FilesReleaseHeld>(),
+        [serde_json::json!({"ids": ["direct-local:held-8"]})]
+    );
+}
+
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_and_says_why_in_the_chat_shown(cx: &mut TestAppContext) {
+    a_refused_file_is_back(ByThen::Shown, cx);
+}
+
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_and_says_why_from_elsewhere(cx: &mut TestAppContext) {
+    a_refused_file_is_back(ByThen::Elsewhere, cx);
+}
+
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_and_says_why_as_the_draft_is_read(cx: &mut TestAppContext) {
+    a_refused_file_is_back(ByThen::Reading, cx);
 }
 
 /// New Chat while a first message is on its way begins another chat, with what
@@ -909,7 +1060,7 @@ fn what_waits_behind_an_older_first_message_is_told_of_too(cx: &mut TestAppConte
                 c.hold_for_test(id, "Heron.png", &format!("direct-local:held-{id}"))
             })
         });
-        queue_directly(text, &pane, vcx);
+        type_and_send(text, &pane, vcx);
         assert_eq!(shown(&pane, vcx).1, [text]);
     };
     daemon.on::<methods::ComposerOptions>(|_| {

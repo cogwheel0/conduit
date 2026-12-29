@@ -1285,8 +1285,13 @@ impl ChatPane {
         cx.notify();
     }
 
-    pub fn can_save_temporary(&self, cx: &App) -> bool {
+    /// The window shows this pane, not an area over it.
+    fn on_screen(&self, cx: &App) -> bool {
         self.stores.navigation.read(cx).selection().is_chat()
+    }
+
+    pub fn can_save_temporary(&self, cx: &App) -> bool {
+        self.on_screen(cx)
             && !self.only_temporary(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
@@ -3191,11 +3196,11 @@ impl ChatPane {
     }
 
     /// A call can start here now, as the composer's call button would
-    /// take it: the pane shows the composer, the core admits a call with the
+    /// take it: the window shows the composer, the core admits a call with the
     /// chosen model, and the window is online.
     pub fn call_startable(&self, cx: &App) -> bool {
         let composer = self.composer.read(cx);
-        self.takes_calls(cx) && composer.call_ready && !composer.offline
+        self.on_screen(cx) && self.takes_calls(cx) && composer.call_ready && !composer.offline
     }
 
     /// Chat › Start Voice Call, or End Voice Call while one is on.
@@ -3756,12 +3761,14 @@ impl ChatPane {
     /// for: not a new chat whose first message is on its way (its settings
     /// went with it, and the chat it makes is not open yet).
     pub fn can_open_chat_settings(&self, cx: &App) -> bool {
-        self.more_items(cx).iter().any(|i| {
-            matches!(
-                i,
-                more_items::MoreItem::ChatSettings | more_items::MoreItem::ChatSettingsApplied
-            )
-        }) && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
+        self.on_screen(cx)
+            && self.more_items(cx).iter().any(|i| {
+                matches!(
+                    i,
+                    more_items::MoreItem::ChatSettings | more_items::MoreItem::ChatSettingsApplied
+                )
+            })
+            && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
     }
 
     /// Chat › Chat Settings… (⌘I): the open chat's settings, or the new
@@ -3804,13 +3811,18 @@ impl ChatPane {
         );
     }
 
+    /// Chat › Tool Settings… has something to show for the chat on screen.
+    pub fn can_open_tool_settings(&self, cx: &App) -> bool {
+        self.on_screen(cx) && !self.settings_offer.tool_targets.is_empty()
+    }
+
     /// Chat › Tool Settings…: the user's own settings for the tools,
     /// filters and pipe this chat uses.
     pub fn open_tool_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = self.settings_offer.tool_targets.clone();
-        if targets.is_empty() {
+        if !self.can_open_tool_settings(cx) {
             return;
         }
+        let targets = self.settings_offer.tool_targets.clone();
         let stores = self.stores.clone();
         crate::views::sheet::open(window, crate::views::valves::WIDTH, cx, move |w, cx| {
             crate::views::valves::ValvesSheet::new(stores, targets, w, cx)
@@ -3836,7 +3848,7 @@ impl ChatPane {
                 Box::new(crate::actions::ChatSettings),
             ));
         }
-        if !self.settings_offer.tool_targets.is_empty() {
+        if self.can_open_tool_settings(cx) {
             items.push((
                 l10n.desktop_tool_settings_menu(),
                 Box::new(crate::actions::ToolSettings),

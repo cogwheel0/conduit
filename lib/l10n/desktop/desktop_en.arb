@@ -4610,6 +4610,10 @@
   "@desktopQuickAskEmpty": {
     "description": "Empty state of the Quick Ask window before the first question."
   },
+  "desktopQuickAskEmptyNotSaved": "Ask anything. The answer shows here.",
+  "@desktopQuickAskEmptyNotSaved": {
+    "description": "Empty state of the Quick Ask window before the first question, where the answer is not saved: the server allows this account temporary chats only."
+  },
   "desktopOpenInConduit": "Open in Conduit",
   "@desktopOpenInConduit": {
     "description": "Button in the Quick Ask window that shows the main window on the same conversation."

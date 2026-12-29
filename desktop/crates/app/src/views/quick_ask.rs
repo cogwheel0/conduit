@@ -142,7 +142,7 @@ impl QuickAskView {
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
             c.set_prefs(prefs, cx);
-            // Quick Ask's chats are ordinary chats, not temporary ones.
+            // Quick Ask asks for no temporary chat; a server may make it one.
             c.saves_without_draft = true;
         });
         let placeholder = cx.l10n().message_hint_text();
@@ -964,10 +964,10 @@ impl QuickAskView {
             chrome.sync_fade(None, 0., 0.);
         }
         let ready = self.ready(cx);
-        let text = if ready {
-            l10n.desktop_quick_ask_empty()
-        } else {
-            l10n.desktop_quick_ask_needs_setup()
+        let text = match (ready, self.answer_saved(cx)) {
+            (true, true) => l10n.desktop_quick_ask_empty(),
+            (true, false) => l10n.desktop_quick_ask_empty_not_saved(),
+            (false, _) => l10n.desktop_quick_ask_needs_setup(),
         };
         div()
             .id("quick-ask-empty")

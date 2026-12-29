@@ -147,6 +147,7 @@ pub fn action_failure_text(
 ) -> String {
     match (action, reason) {
         (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
+        (ChatAction::Queue, Some("fileRefused")) => queued_file_refusal_text(args, l10n),
         (_, Some("fileRefused")) => file_refusal_text(args, l10n),
         (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
         _ => known_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
@@ -161,7 +162,7 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .refusal_args
         .as_ref()
         .and_then(|args| match args.get("reason").map(String::as_str) {
-            Some("fileRefused") => file_refusal_text(args, l10n),
+            Some("fileRefused") => queued_file_refusal_text(args, l10n),
             Some("earlierMessagesNotSent") => EarlierMessages::of(args).map(|e| e.goes_to(l10n)),
             None if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
             reason => known_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
@@ -221,6 +222,16 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,
     })
+}
+
+/// [`file_refusal_text`] for a file of a queued message, to which nothing can be
+/// attached again.
+fn queued_file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    if args.get("refusal").map(String::as_str) != Some("attachedForAnotherModel") {
+        return file_refusal_text(args, l10n);
+    }
+    let name = (args.get("name").cloned()).unwrap_or_else(|| l10n.attachment_label());
+    Some(l10n.queued_file_for_another_model(&name))
 }
 
 /// What is wrong with the attached file `name`, as its chip and its notice
@@ -571,6 +582,18 @@ mod tests {
             ]),
             l10n.file_refusal_file_too_large("tides.txt", 8)
         );
+        // Nothing can be attached to a queued message again.
+        let other = [
+            ("reason", "fileRefused"),
+            ("refusal", "attachedForAnotherModel"),
+            ("name", "tides.txt"),
+        ];
+        let choose = l10n.queued_file_for_another_model("tides.txt");
+        assert_eq!(said(&other), choose);
+        let args = BTreeMap::from(other.map(|(k, v)| (k.to_string(), v.to_string())));
+        let send_now =
+            action_failure_text(ChatAction::Queue, Some("fileRefused"), &args, None, &l10n);
+        assert_eq!(send_now, choose);
         assert_eq!(
             said(&[("reason", "fileRefused"), ("refusal", "aLaterReason")]),
             "Sent as text"

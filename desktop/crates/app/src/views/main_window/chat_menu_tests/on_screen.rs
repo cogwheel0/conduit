@@ -1,5 +1,6 @@
-//! Commands for what is on screen, as AppKit asks: Chat › Save Chat and View ›
-//! Show or Hide Side Pane.
+//! Commands for what is on screen, as AppKit asks: Chat › Save Chat, Chat
+//! Settings…, Tool Settings… and Start Voice Call, and View › Show or Hide Side
+//! Pane.
 
 use super::*;
 use crate::actions::ToggleSidePane;
@@ -7,13 +8,14 @@ use crate::menus::appkit_enables;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::session::Route;
 
-/// Both are on in a temporary chat with messages. They are off while an area, or
+/// All are on in a temporary chat with messages. They are off while an area, or
 /// a status screen, has taken its place, and leave what they would act on as it
-/// is.
+/// is. Only a call that is on can be ended from anywhere.
 #[gpui_kit::test]
-fn save_chat_and_side_pane_are_on_only_while_the_chat_is_on_screen(cx: &mut TestAppContext) {
+fn a_chats_commands_are_on_only_while_the_chat_is_on_screen(cx: &mut TestAppContext) {
     use conduit_protocol::{Capabilities, methods};
     let daemon = chats();
+    offer_everything(&daemon);
     daemon.on::<methods::ChatsGet>(|_| {
         Ok(serde_json::json!({"chat": {
             "temporary": true,
@@ -39,6 +41,8 @@ fn save_chat_and_side_pane_are_on_only_while_the_chat_is_on_screen(cx: &mut Test
         });
         cx.notify();
     });
+    let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
+    list_models_online(&pane, vcx);
     let layout = main.read_with(vcx, |m, _| m.layout.clone());
     let chat = || Selection::Chat("chat-a".into());
     let area = Selection::Area;
@@ -74,6 +78,13 @@ fn save_chat_and_side_pane_are_on_only_while_the_chat_is_on_screen(cx: &mut Test
             shown
         );
         assert_eq!(appkit_enables(vcx, &SaveTemporaryChat), on, "Save: {at}");
+        for (name, action) in [
+            ("Chat Settings", &ChatSettings as &dyn Action),
+            ("Tool Settings", &ToolSettings),
+            ("Start Voice Call", &VoiceCall),
+        ] {
+            assert_eq!(appkit_enables(vcx, action), on, "{name}: {at}");
+        }
         let pane_on = on && cfg!(target_os = "macos");
         assert_eq!(appkit_enables(vcx, &ToggleSidePane), pane_on, "Pane: {at}");
         let open =
@@ -83,4 +94,16 @@ fn save_chat_and_side_pane_are_on_only_while_the_chat_is_on_screen(cx: &mut Test
         vcx.run_until_parked();
         assert_eq!(open(vcx) != before, pane_on, "⌥⌘0: {at}");
     }
+
+    daemon.returns::<methods::CallsStart>(
+        serde_json::from_value(serde_json::json!({"phase": "starting", "call": 1})).unwrap(),
+    );
+    vcx.dispatch_action(VoiceCall);
+    vcx.run_until_parked();
+    assert!(stores.call.read_with(vcx, |c, _| c.is_active()));
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    redraw(vcx);
+    assert!(appkit_enables(vcx, &VoiceCall), "End Voice Call over Notes");
 }

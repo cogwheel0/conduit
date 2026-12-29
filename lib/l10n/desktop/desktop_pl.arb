@@ -1610,6 +1610,7 @@
     }
   },
   "desktopQuickAskEmpty": "Zapytaj o cokolwiek. Odpowiedź pojawi się tutaj i zostanie zapisana z twoimi czatami.",
+  "desktopQuickAskEmptyNotSaved": "Zapytaj o cokolwiek. Odpowiedź pojawi się tutaj.",
   "desktopOpenInConduit": "Otwórz w Conduit",
   "desktopOpenFilesTooMany": "{count, plural, one{Nie dołączono jeszcze 1 pliku: możesz otworzyć naraz najwyżej {max}.} few{Nie dołączono jeszcze {count} plików: możesz otworzyć naraz najwyżej {max}.} many{Nie dołączono jeszcze {count} plików: możesz otworzyć naraz najwyżej {max}.} other{Nie dołączono jeszcze {count} pliku: możesz otworzyć naraz najwyżej {max}.}}",
   "@desktopOpenFilesTooMany": {
