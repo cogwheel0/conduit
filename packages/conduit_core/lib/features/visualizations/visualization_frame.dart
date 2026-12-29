@@ -16,6 +16,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../web_embed/page_message.dart' show kPageMessageMaxChars;
 import '../web_embed/page_scripts.dart' show kPageScriptNonce, pageScriptPolicy;
 import '../web_embed/web_embed_document.dart'
     show escapeHtmlAttribute, withWebEmbedServerRule;
@@ -42,8 +43,8 @@ const String _hostPolicy =
 /// request's text (16,000 characters) with room for escaping.
 const int kVisualizationMaxMessageChars = 128 * 1024;
 
-/// The longest text a sendMessage request may carry.
-const int kVisualizationMaxSendMessageChars = 16000;
+/// The most of a failure's words the frame hands on, in UTF-16 units.
+const int kVisualizationMaxErrorChars = 500;
 
 const String _frameStyles =
     ':root{color-scheme:light;--owui-background:#fff;--owui-surface:#f5f5f5;'
@@ -91,7 +92,7 @@ final String _frameRuntime =
   let heightFrame = 0, lastHeight = 0, requestSequence = 0;
   const requests = new Map();
   const send = (data) => { if (port) port.postMessage(data); };
-  const fail = (message) => send({ type: 'error', message: String(message).slice(0, 500) });
+  const fail = (message) => send({ type: 'error', message: String(message).slice(0, __MAX_ERROR__) });
 
   function appendScript(source, placeholder) {
     const script = document.createElement('script');
@@ -301,7 +302,8 @@ final String _frameRuntime =
   parent.postMessage({ type: 'visualization:connect-ready' }, '*');
 })();
 '''
-        .replaceFirst('__NONCE__', kPageScriptNonce);
+        .replaceFirst('__NONCE__', kPageScriptNonce)
+        .replaceFirst('__MAX_ERROR__', '$kVisualizationMaxErrorChars');
 
 /// The frame's document: the policy, the styles and the runtime, with no
 /// content. Content arrives over the port. All of it is under [serverRule] too,
@@ -423,7 +425,9 @@ sealed class VisualizationFrameMessage {
         final message = data['message'];
         if (message is! String) return null;
         return VisualizationError(
-          message.length > 500 ? message.substring(0, 500) : message,
+          message.length > kVisualizationMaxErrorChars
+              ? message.substring(0, kVisualizationMaxErrorChars)
+              : message,
         );
       case 'send-message':
         final requestId = data['requestId'];
@@ -434,7 +438,7 @@ sealed class VisualizationFrameMessage {
           text:
               text is String &&
                   text.trim().isNotEmpty &&
-                  text.length <= kVisualizationMaxSendMessageChars
+                  text.length <= kPageMessageMaxChars
               ? text
               : null,
         );
@@ -472,8 +476,8 @@ final class VisualizationHeight extends VisualizationFrameMessage {
   int get hashCode => value.hashCode;
 }
 
-/// Something in the frame failed, in the frame's words (at most 500
-/// characters): untrusted text, to show as plain text only.
+/// Something in the frame failed, in the frame's words (at most
+/// [kVisualizationMaxErrorChars]): untrusted text, to show as plain text only.
 final class VisualizationError extends VisualizationFrameMessage {
   const VisualizationError(this.message);
 
@@ -488,9 +492,9 @@ final class VisualizationError extends VisualizationFrameMessage {
 }
 
 /// The visualization asks to send [text] as the user's next message
-/// (`openwebui.sendMessage`). The host sends it only once the user agrees,
-/// and answers with [VisualizationHostMessage.sendResult] either way. A null
-/// [text] (blank, too long, not text) is refused without asking.
+/// (`openwebui.sendMessage`), by the rule of `PageMessages`. The host answers
+/// with [VisualizationHostMessage.sendResult] either way. A null [text] (blank,
+/// too long, not text) is refused without asking.
 final class VisualizationSendMessage extends VisualizationFrameMessage {
   const VisualizationSendMessage({required this.requestId, required this.text});
 

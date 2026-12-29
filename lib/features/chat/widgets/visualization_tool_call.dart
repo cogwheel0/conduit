@@ -28,6 +28,7 @@ import 'package:conduit/shared/widgets/web_embed_rule_wait.dart';
 import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show webEmbedShownHeight;
+import 'package:conduit_core/features/web_embed/page_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -69,13 +70,6 @@ bool visualizationFrameNearViewport({
   final margin = viewportHeight / 2;
   return bottom >= -margin && top <= viewportHeight + margin;
 }
-
-/// The visualizations, by their block's state id, whose request to send a
-/// message the user declined. They ask no more while the app runs, whatever
-/// page they start again in.
-final _declinedVisualizationSendsProvider = Provider<Set<String>>(
-  (ref) => <String>{},
-);
 
 /// The answer around a visualization: what it recorded for the
 /// visualizations it may run, and how it sends the user's next message.
@@ -219,26 +213,6 @@ class VisualizationRows {
   final _drawn = <String>{};
 }
 
-/// Sends [text], which a visualization asked to send (`openwebui.sendMessage`),
-/// as the user's next message, only once [confirm] says the user agreed, and
-/// only into the chat that was open when it asked ([currentChat]) while it
-/// may take one ([sender]). Whether the chat took it.
-@visibleForTesting
-Future<bool> sendVisualizationMessage({
-  required String? text,
-  required String? Function() currentChat,
-  required Future<bool> Function(String text)? Function() sender,
-  required Future<bool> Function(String text) confirm,
-}) async {
-  if (text == null) return false;
-  final chat = currentChat();
-  if (chat == null || sender() == null) return false;
-  if (!await confirm(text)) return false;
-  final send = sender();
-  if (currentChat() != chat || send == null) return false;
-  return send(text);
-}
-
 /// A chart, diagram or explainer the model drew with Open WebUI's
 /// `render_visualization` tool, in its place in the answer, as the web
 /// client's `VisualizationToolCall.svelte` draws it.
@@ -336,7 +310,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   /// Bumped whenever the page goes, so late answers for it are dropped.
   int _generation = 0;
   bool _confirming = false;
-  bool _declinedHere = false;
+  final _gone = Completer<void>();
+
+  /// Stands for it where it has no [VisualizationToolCall.heightKey].
+  final Object _own = Object();
 
   bool _everInitialized = false;
 
@@ -409,6 +386,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
 
   @override
   void dispose() {
+    _gone.complete();
     _previewTimer?.cancel();
     _startTimer?.cancel();
     _generation++;
@@ -720,51 +698,45 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
 
   Future<void> _requestSend(VisualizationSendMessage request) async {
     final generation = _generation;
+    final container = ProviderScope.containerOf(context, listen: false);
     var sent = false;
-    final declined = ref.read(_declinedVisualizationSendsProvider);
-    final key = widget.heightKey;
-    if (!_confirming &&
-        !_declinedHere &&
-        !(key != null && declined.contains(key))) {
-      _confirming = true;
-      final container = ProviderScope.containerOf(context, listen: false);
-      final l10n = AppLocalizations.of(context)!;
-      try {
-        sent = await sendVisualizationMessage(
-          text: request.text,
-          currentChat: () => mounted && generation == _generation
-              ? container.read(activeConversationProvider)?.id
-              : null,
-          sender: () => mounted ? VisualizationMessageScope.of(context) : null,
-          confirm: (text) async {
-            final agreed =
-                mounted &&
-                await ThemedDialogs.confirm(
+    try {
+      sent = await ref
+          .read(pageMessagesProvider)
+          .request(
+            page: widget.heightKey ?? _own,
+            text: request.text,
+            chat: () => mounted && generation == _generation
+                ? container.read(activeConversationProvider)?.id
+                : null,
+            sender: () => mounted ? VisualizationMessageScope.of(context) : null,
+            pageGone: _gone.future,
+            confirm: (text) async {
+              final l10n = AppLocalizations.of(context)!;
+              // The page stays while the person is asked.
+              _confirming = true;
+              try {
+                return await ThemedDialogs.ask(
                   context,
-                  title: l10n.visualizationSendMessageTitle,
+                  title: l10n.answerSendMessageTitle,
                   message: text,
                   confirmText: l10n.send,
+                  goesWithPage: true,
                 );
-            // Once declined, the chart asks no more this session, so
-            // repeated prompts cannot wear the user down.
-            if (!agreed) {
-              _declinedHere = true;
-              if (key != null) declined.add(key);
-            }
-            return agreed;
-          },
+              } finally {
+                _confirming = false;
+              }
+            },
+          );
+    } finally {
+      if (generation == _generation) {
+        _deliver(
+          VisualizationHostMessage.sendResult(
+            requestId: request.requestId,
+            sent: sent,
+          ),
         );
-      } finally {
-        _confirming = false;
       }
-    }
-    if (generation == _generation) {
-      _deliver(
-        VisualizationHostMessage.sendResult(
-          requestId: request.requestId,
-          sent: sent,
-        ),
-      );
     }
   }
 

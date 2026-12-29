@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The yes/no questions on iOS 26: a destructive one is a system action sheet,
@@ -228,4 +231,94 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
+
+  testWidgets('on iOS 26 one that goes with its page is closed with it, without '
+      'an answer, and one answered before is not', (tester) async {
+    // As the plugin does: a new alert takes down the one there, unanswered, and
+    // one without an action is refused.
+    Completer<Object?>? standing;
+    messenger.setMockMethodCallHandler(alertChannel, (call) {
+      alertCalls.add(call);
+      standing?.complete(null);
+      standing = null;
+      if ((call.arguments as Map)['actions'] == null) {
+        return Future.error(PlatformException(code: 'no_enabled_action'));
+      }
+      return (standing = Completer<Object?>()).future;
+    });
+    final router = _twoPages();
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    final answers = <bool?>[];
+    Future<void> ask() async {
+      unawaited(
+        ThemedDialogs.ask(
+          tester.element(find.text('Chat')),
+          title: 'Send this?',
+          message: 'Show June',
+          goesWithPage: true,
+        ).then(answers.add),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await ask();
+    expect((alertCalls.single.arguments as Map)['message'], 'Show June');
+    expect(answers, isEmpty);
+    router.go('/other');
+    await tester.pumpAndSettle();
+    expect(answers, [null]);
+    expect(standing, isNull);
+
+    router.go('/chat');
+    await tester.pumpAndSettle();
+    await ask();
+    standing!.complete({'index': 1});
+    standing = null;
+    await tester.pumpAndSettle();
+    alertCalls.clear();
+    router.go('/other');
+    await tester.pumpAndSettle();
+    expect(answers, [null, true]);
+    expect(alertCalls, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('a tap beside the question says no, and one that goes with its page '
+      'has no answer', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    PlatformUiCapabilities.debugNativeIOS26Override = false;
+    final router = _twoPages();
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    final answers = <bool?>[];
+    Future<void> ask() async {
+      unawaited(
+        ThemedDialogs.ask(
+          tester.element(find.text('Chat')),
+          title: 'Send this?',
+          message: 'Show June',
+        ).then(answers.add),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await ask();
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    await ask();
+    router.go('/other');
+    await tester.pumpAndSettle();
+    expect(answers, [false, null]);
+  });
+}
+
+/// The chat, and another place to go to.
+GoRouter _twoPages() {
+  final router = GoRouter(
+    initialLocation: '/chat',
+    routes: [
+      GoRoute(path: '/chat', builder: (_, _) => const Text('Chat')),
+      GoRoute(path: '/other', builder: (_, _) => const Text('Other')),
+    ],
+  );
+  addTearDown(router.dispose);
+  return router;
 }

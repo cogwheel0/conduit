@@ -20,6 +20,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -249,26 +250,45 @@ void main() {
     final l10n = await pump(tester, {_card: 'Gift card'});
     await tester.tap(find.text('Gift card'));
     await tester.pumpAndSettle();
-    // Its own alert would stay.
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
     addTearDown(PlatformUiCapabilities.resetDebugOverrides);
     expect(PlatformUiCapabilities.usesNativeIOS26, isTrue);
+    // As the plugin does: another alert takes down the one there, and one
+    // without an action never shows.
+    final alerts = <Map>[];
+    Completer<Object?>? standing;
+    const channel = MethodChannel('cn_alert');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) {
+      standing?.complete(null);
+      standing = null;
+      final alert = call.arguments as Map;
+      if (alert['actions'] == null) return null;
+      alerts.add(alert);
+      return (standing = Completer<Object?>()).future;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
     tester.widget<WebContentFrame>(find.byType(WebContentFrame))
       ..onLink!(
         Uri.parse('https://chat.example.com/view/opened-now/about.html'),
       )
       ..onLink!(Uri.parse('https://tides.example/b'));
     await tester.pumpAndSettle();
-    expect(find.text(l10n.mcpAppOpenLinkTitle), findsOneWidget);
+    expect(alerts.single['title'], l10n.mcpAppOpenLinkTitle);
     expect(
-      find.text('https://chat.example.com/artifacts/$_card'),
-      findsOneWidget,
+      alerts.single['message'],
+      'https://chat.example.com/artifacts/$_card',
     );
+    expect(standing, isNotNull);
 
     container.read(_session.notifier).next();
     await tester.pumpAndSettle();
-    expect(find.text(l10n.mcpAppOpenLinkTitle), findsNothing);
+    expect(standing, isNull);
     expect(find.byType(ArtifactPageView), findsNothing);
     expect(find.byType(MadeArtifacts), findsOneWidget);
     expect(find.text(l10n.artifactSaveFailed), findsNothing);
