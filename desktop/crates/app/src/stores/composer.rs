@@ -68,6 +68,7 @@ pub use aside::RequestTicket;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
+pub use owed::WayHome;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;

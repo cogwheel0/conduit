@@ -462,8 +462,15 @@ impl ChatComposer {
                     }
                     ComposerEvent::DraftSwitched => {
                         // What waits is the draft's it was given for.
-                        let store = store.read(cx);
-                        this.waiting.retain(|(ticket, _)| store.keeps(*ticket));
+                        let (stay, left): (Vec<_>, Vec<_>) = std::mem::take(&mut this.waiting)
+                            .into_iter()
+                            .partition(|(ticket, _)| store.read(cx).keeps(*ticket));
+                        this.waiting = stay;
+                        for (_, given) in left {
+                            if let Given::Refused(text, used, Some(way)) = given {
+                                store.update(cx, |s, cx| s.box_left(way, &text, *used, cx));
+                            }
+                        }
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
                         this.menu = None;
                         // The last draft's prompt form and panel go with it:
@@ -1312,12 +1319,24 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.give_home(text, used, None, window, cx);
+    }
+
+    /// [`Self::give_back`], on its `way` home from other drafts.
+    pub fn give_home(
+        &mut self,
+        text: &str,
+        used: crate::stores::composer::OneShot,
+        way: Option<crate::stores::composer::WayHome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Not sent: what was its draft's stays, whoever's draft it is now.
         self.message_kept(&used, cx);
         let ticket = self.composer.read(cx).goes_back_to(&used);
         self.give_for(
             ticket,
-            Given::Refused(text.into(), Box::new(used)),
+            Given::Refused(text.into(), Box::new(used), way),
             window,
             cx,
         );
@@ -1348,7 +1367,7 @@ impl ChatComposer {
     ) -> bool {
         let mut waits = false;
         for (_, given) in &mut self.waiting {
-            if let Given::Refused(_, used) = given {
+            if let Given::Refused(_, used, _) = given {
                 waits |= used.refused_at_send(error);
             }
         }

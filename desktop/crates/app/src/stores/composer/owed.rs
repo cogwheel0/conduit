@@ -58,6 +58,9 @@ pub(super) struct Owed {
     returned: HashMap<DraftKey, (String, Vec<DraftItemDto>)>,
     /// The temporary chat Save Chat is on its way for, and the words of its box.
     pub(super) saving: Option<(String, String)>,
+    /// Messages whose home is to be stored with them, each with the number of the last
+    /// save before that ([`ComposerStore::let_go_once_stored`]).
+    leaving: Vec<(WayHome, u64)>,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -89,6 +92,7 @@ impl Owed {
         self.gone.clear();
         self.returned.clear();
         self.saving = None;
+        self.leaving.clear();
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -233,6 +237,16 @@ impl OneShot {
     }
 }
 
+/// Where a message that was not sent goes ([`ComposerStore::way_home`]).
+#[derive(Clone, Debug)]
+pub struct WayHome {
+    home: DraftKey,
+    /// Its home has these words already, as far as they were stored.
+    has: bool,
+    /// The other drafts that it went out from, each with the number of that send.
+    from: Vec<(DraftKey, u64)>,
+}
+
 /// A file that was refused as its message was sent, or by a queue
 /// ([`OneShot::refused_by_queue`]).
 pub struct RefusedFile {
@@ -271,6 +285,7 @@ impl ComposerStore {
         self.owed
             .drafts
             .insert(key.clone(), (save, text.to_string()));
+        let home = key.clone();
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -281,15 +296,20 @@ impl ComposerStore {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            let _ = this.update(cx, |s, _| match result {
+            let _ = this.update(cx, |s, cx| match result {
                 // Words nothing stores stay owed, which keeps them while the app
                 // runs: another person's chat. Not a temporary one, which leaves
                 // nothing behind.
-                Ok(draft) => (s.owed.drafts).retain(|key, (last, words)| {
-                    let id = key.chat_id.as_deref();
-                    let on_server = id.is_some_and(|id| !id.starts_with("local:"));
-                    *last != save || !draft.stored && !words.is_empty() && on_server
-                }),
+                Ok(draft) => {
+                    (s.owed.drafts).retain(|key, (last, words)| {
+                        let id = key.chat_id.as_deref();
+                        let on_server = id.is_some_and(|id| !id.starts_with("local:"));
+                        *last != save || !draft.stored && !words.is_empty() && on_server
+                    });
+                    if draft.stored {
+                        s.is_stored(&home, save, cx);
+                    }
+                }
                 Err(e) => log::warn!("drafts.save: {e}"),
             });
         })
@@ -352,13 +372,78 @@ impl ComposerStore {
         homes.find(|key| !self.owed.is_gone(key))
     }
 
-    /// A message that was not sent goes back to its `home` ([`Self::home_of`]): the
-    /// drafts of others that it went out from hold its words no longer.
-    pub fn leaves_others(&mut self, home: &DraftKey, along: &Along, cx: &mut Context<Self>) {
+    /// The way of a message that was not sent to its `home` ([`Self::home_of`]). The
+    /// other drafts that `along` went out from go on standing as they are stored.
+    pub fn way_home(&self, home: &DraftKey, along: &mut Along) -> WayHome {
         let home = self.owed.now(home);
-        for key in self.still_out(along) {
-            if key != home {
-                self.save_now(&key, "", cx);
+        let has = self.still_out(along).contains(&home);
+        let (own, from) = (std::mem::take(&mut along.sending).into_iter())
+            .partition(|(key, _)| self.owed.now(key) == home);
+        along.sending = own;
+        WayHome { home, has, from }
+    }
+
+    /// The box shown, of the message's home, has it, and holds `text`.
+    pub fn box_has(&mut self, way: WayHome, text: &str, cx: &mut Context<Self>) {
+        if way.from.is_empty() {
+            return;
+        }
+        self.let_go_once_stored(way);
+        // Of a draft that wasn't read yet, once it is.
+        self.save_typed(text, cx);
+    }
+
+    /// The box was left before it got the message `text`, with what that `used`.
+    pub fn box_left(&mut self, way: WayHome, text: &str, used: OneShot, cx: &mut Context<Self>) {
+        if self.takes_back(&used) {
+            // It can have its server's id by now.
+            let (home, has) = (self.owed.now(&way.home), way.has);
+            self.let_go_once_stored(way);
+            self.keep(home, text, used, has, cx);
+        }
+    }
+
+    /// The drafts a message went out from let go of its words once its home is stored
+    /// anew, with them ([`Self::is_stored`]). Until then, and if Conduit quits before,
+    /// they stand there.
+    pub fn let_go_once_stored(&mut self, way: WayHome) {
+        if !way.from.is_empty() {
+            self.owed.leaving.push((way, self.owed.saves));
+        }
+    }
+
+    /// `key`'s draft is stored as the save of that number said.
+    fn is_stored(&mut self, key: &DraftKey, save: u64, cx: &mut Context<Self>) {
+        let key = self.owed.now(key);
+        self.leave(true, cx, |way, before, owed| {
+            save > before && owed.now(&way.home) == key
+        });
+    }
+
+    /// The drafts that messages went out from let go of their words, or have them
+    /// again, for each on the way that `is_over`.
+    fn leave(
+        &mut self,
+        let_go: bool,
+        cx: &mut Context<Self>,
+        is_over: impl Fn(&WayHome, u64, &Owed) -> bool,
+    ) {
+        let leaving = std::mem::take(&mut self.owed.leaving).into_iter();
+        let (over, on): (Vec<_>, Vec<_>) =
+            leaving.partition(|(way, before)| is_over(way, *before, &self.owed));
+        self.owed.leaving = on;
+        for (way, _) in over {
+            let along = Along {
+                sending: way.from,
+                ..Along::default()
+            };
+            let again = (self.still_out(&along).into_iter())
+                .find(|key| !let_go && self.draft.as_ref() == Some(key) && !self.from_outside());
+            self.draft_settled(&along, let_go, cx);
+            // The box shown was empty meanwhile.
+            if let Some(key) = again {
+                self._draft = None;
+                self.read_draft(key, cx);
             }
         }
     }
@@ -524,7 +609,20 @@ impl ComposerStore {
         used: OneShot,
         cx: &mut Context<Self>,
     ) {
-        let own = self.still_out(&used.along).contains(&self.owed.now(&key));
+        let has = self.still_out(&used.along).contains(&self.owed.now(&key));
+        self.keep(key, text, used, has, cx);
+    }
+
+    /// [`Self::keep_unsent`]; `has`: its draft has these words already, as far as they
+    /// were stored.
+    fn keep(
+        &mut self,
+        key: DraftKey,
+        text: &str,
+        used: OneShot,
+        has: bool,
+        cx: &mut Context<Self>,
+    ) {
         // A stored draft is words alone.
         let mut used = used.with_mentions(vec![]).with_along(Along::default());
         // What was chosen there since is newer, and stays.
@@ -533,8 +631,7 @@ impl ComposerStore {
             used.leaves_picks_of(newer);
         }
         self.hold_unsent(home, used, cx);
-        if own {
-            // It has these words already, as far as they were stored.
+        if has {
             self.save_now(&self.owed.now(&key), text, cx);
         } else {
             self.save_below(key, text, cx);
@@ -652,6 +749,7 @@ impl ComposerStore {
             self.let_go_left(used, cx);
         }
         self.lasting.deleted(of_it);
+        self.leave(false, cx, |way, _, owed| owed.is_gone(&owed.now(&way.home)));
     }
 
     /// [`Self::let_go`] for a message whose files may be on their way: those are
