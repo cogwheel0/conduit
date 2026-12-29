@@ -433,7 +433,8 @@ fn a_call_goes_to_the_folder_on_its_model(cx: &mut TestAppContext) {
 }
 
 /// The folder named at the message box follows the sidebar's: renamed, only to
-/// be read, or gone.
+/// be read, or gone. With no folder left to choose there is no row, as where none
+/// was ever chosen.
 #[gpui_kit::test]
 fn the_folder_named_follows_the_list(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = folders_bench(cx);
@@ -446,6 +447,12 @@ fn the_folder_named_follows_the_list(cx: &mut TestAppContext) {
     let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = drawn.clone();
     let _watch = vcx.update(|_, cx| cx.observe(&pane, move |_, _| count.set(count.get() + 1)));
+    // None: no row. Some(None): a row that says No Folder.
+    let row = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            p.new_chat_folder(cx).map(|row| row.folder.map(|f| f.1))
+        })
+    };
     let folder =
         |name: &str, can_write: bool| json!([{"id": "boats", "name": name, "canWrite": can_write}]);
     for (folders, named) in [
@@ -461,9 +468,177 @@ fn the_folder_named_follows_the_list(cx: &mut TestAppContext) {
         stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
         vcx.run_until_parked();
         assert!(drawn.get() > before, "{folders}: not drawn anew");
-        let shown = pane.read_with(vcx, |p, cx| {
-            p.new_chat_folder(cx).and_then(|f| f.folder).map(|f| f.1)
-        });
-        assert_eq!(shown.as_deref(), named, "{folders}");
+        assert_eq!(row(vcx), named.map(|name| Some(name.into())), "{folders}");
     }
+    // Taken out of a folder that is there, the row stays, and says so.
+    daemon.on::<methods::ChatsList>(move |_| {
+        Ok(json!({"chats": [], "folders": [{"id": "boats", "name": "Boats"}]}))
+    });
+    stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+    pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+    vcx.run_until_parked();
+    assert_eq!(row(vcx), Some(None));
+}
+
+/// The switch moved while a call waits for the folder's model: it is the same
+/// new chat, and the call starts in it as it is by then.
+#[gpui_kit::test]
+fn a_call_that_waits_goes_with_the_temporary_switch(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = folders_bench(cx);
+    let lookup = daemon.hold::<methods::FoldersDraftModel>();
+    usually("boats", &stores, vcx);
+    pane.update(vcx, |p, cx| p.call_in_new_chat(cx));
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    vcx.run_until_parked();
+    assert!(daemon.calls::<methods::CallsStart>().is_empty());
+    lookup.release();
+    vcx.run_until_parked();
+    let calls = daemon.calls::<methods::CallsStart>();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["model"], "o");
+    assert_eq!(calls[0]["temporary"], true);
+}
+
+/// Taken out of its folder, the chat ends keeping that folder's model as new
+/// chats go elsewhere, and as New Chat is pressed: nobody picked it.
+#[gpui_kit::test]
+fn a_chat_taken_out_ends_its_model_with_the_usual_folder(cx: &mut TestAppContext) {
+    for (elsewhere, pressed) in [("kites", false), ("", false), ("", true)] {
+        let (_daemon, stores, pane, vcx) = folders_bench(cx);
+        usually("boats", &stores, vcx);
+        pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+        vcx.run_until_parked();
+        assert_eq!(next(&pane, vcx), goes("o", ""));
+        usually(elsewhere, &stores, vcx);
+        if pressed {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+        }
+        assert_eq!(next(&pane, vcx), goes("k", ""), "{elsewhere:?} {pressed}");
+    }
+}
+
+/// A call waits in the new chat it was asked for in, and is gone with it:
+/// another account, what comes in from outside, and New Chat, temporary or not,
+/// each show another one.
+#[gpui_kit::test]
+fn a_call_that_waits_is_gone_with_its_new_chat(cx: &mut TestAppContext) {
+    let mut started = vec![];
+    for shown in [
+        "account",
+        "account, before the rest hears",
+        "handoff",
+        "temporary",
+        "new chat",
+    ] {
+        let (daemon, stores, pane, vcx) = folders_bench(cx);
+        // They have the navigation start over for another account.
+        if shown != "account, before the rest hears" {
+            vcx.update(|_, cx| {
+                crate::stores::chat_list::wire(&stores, cx);
+                crate::stores::app_settings::wire(&stores, cx);
+            });
+        }
+        stores.accounts.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        if shown == "temporary" {
+            store_of(&pane, vcx).update(vcx, |c, _| c.prefs.temporary_by_default = true);
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+        }
+        let lookup = daemon.hold::<methods::FoldersDraftModel>();
+        usually("boats", &stores, vcx);
+        pane.update(vcx, |p, cx| p.call_in_new_chat(cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::CallsStart>().is_empty(), "{shown}");
+        match shown {
+            "account" | "account, before the rest hears" => {
+                stores.accounts.update(vcx, |a, cx| {
+                    a.adopt(
+                        list(vec![
+                            account("a", "Avery", false, true),
+                            account("b", "Blake", true, true),
+                        ]),
+                        cx,
+                    );
+                });
+            }
+            "handoff" => {
+                pane.update_in(vcx, |p, window, cx| {
+                    p.open_handoff(None, Some("Go on".into()), window, cx);
+                });
+            }
+            _ => {
+                let temporary = shown == "temporary";
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.new_chat(temporary, cx));
+            }
+        }
+        vcx.run_until_parked();
+        lookup.release();
+        vcx.run_until_parked();
+        if !daemon.calls::<methods::CallsStart>().is_empty() {
+            started.push(shown);
+        }
+    }
+    assert!(started.is_empty(), "started for another one: {started:?}");
+}
+
+fn put_in(folder: Option<&str>, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    let folder = folder.map(str::to_string);
+    pane.update(vcx, |p, cx| p.file_new_chat_in(folder, cx));
+    vcx.run_until_parked();
+}
+
+fn own_page(folder: &str, stores: &Stores, vcx: &mut VisualTestContext) {
+    let folder = folder.to_string();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder(folder, cx));
+    vcx.run_until_parked();
+}
+
+/// Put back into the folder whose page it is, a chat is on that one's model when
+/// new chats go elsewhere.
+#[gpui_kit::test]
+fn a_chat_put_back_goes_by_its_folder(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    own_page("boats", &stores, vcx);
+    put_in(None, &pane, vcx);
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+    usually("kites", &stores, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+}
+
+/// New Chat, pressed over a chat that was put into the usual folder on the model
+/// it had, is on the folder's.
+#[gpui_kit::test]
+fn new_chat_goes_by_the_usual_folder_it_was_in_already(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    usually("boats", &stores, vcx);
+    own_page("kites", &stores, vcx);
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("k", "boats"), "on the model it had");
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+}
+
+/// New Chat pressed while an empty one shows already: taken out of its folder,
+/// that chat keeps the folder's model as any other does.
+#[gpui_kit::test]
+fn new_chat_pressed_twice_is_put_elsewhere_on_its_model(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    usually("boats", &stores, vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    put_in(None, &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", ""));
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
 }

@@ -223,8 +223,23 @@ pub struct OpenRequested {
 /// How many steps Back remembers.
 pub const HISTORY_LIMIT: usize = 64;
 
+/// Where a new chat is made, and which one it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewChatPlace {
+    /// Another one for each new chat shown. It stays as this one turns temporary
+    /// or back, or is put in another folder.
+    pub id: u64,
+    pub folder: Option<String>,
+    /// The folder new chats usually go to.
+    pub usual: Option<String>,
+    /// Whether this one goes there as they do, not put elsewhere.
+    pub usually: bool,
+}
+
 pub struct NavigationStore {
     selection: Selection,
+    /// The new chat shown, or shown next ([`NewChatPlace::id`]).
+    new_chat: u64,
     /// The folder whose own new chat shows (its "New Chat in Folder"): what
     /// is written there is that folder's draft, not New Chat's.
     new_chat_folder: Option<String>,
@@ -244,6 +259,7 @@ impl Default for NavigationStore {
     fn default() -> Self {
         Self {
             selection: Selection::New { temporary: false },
+            new_chat: 0,
             new_chat_folder: None,
             usual_folder: None,
             chosen_folder: None,
@@ -314,12 +330,13 @@ impl NavigationStore {
     }
 
     fn open_new_chat(&mut self, temporary: bool, from_outside: bool, cx: &mut Context<Self>) {
-        // A new chat shown already is another one without its folder.
-        let left = self.new_chat_folder.take().is_some();
-        if self.chosen_folder.take().is_some() || left {
-            cx.notify();
-        }
+        self.new_chat += 1;
+        self.new_chat_folder = None;
+        self.chosen_folder = None;
         self.open_as(Selection::New { temporary }, true, from_outside, cx);
+        // Also over a new chat shown already: it is another one now. Those who
+        // hear of the request make room for it first.
+        cx.notify();
     }
 
     /// The new chat's Temporary switch: the same new chat, in the same
@@ -331,6 +348,7 @@ impl NavigationStore {
     /// A new chat that is filed in `folder_id` once it exists.
     pub fn new_chat_in_folder(&mut self, folder_id: String, cx: &mut Context<Self>) {
         self.set(Selection::New { temporary: false }, cx);
+        self.new_chat += 1;
         self.new_chat_folder = Some(folder_id);
         self.chosen_folder = None;
         cx.notify();
@@ -362,6 +380,16 @@ impl NavigationStore {
             (Some(chosen), _) => (chosen.as_deref(), false),
             (None, Some(own)) => (Some(own), false),
             (None, None) => (self.usual_folder.as_deref(), true),
+        }
+    }
+
+    pub fn new_chat_place(&self) -> NewChatPlace {
+        let (folder, usually) = self.filing_folder();
+        NewChatPlace {
+            id: self.new_chat,
+            folder: folder.map(str::to_string),
+            usual: self.usual_folder.clone(),
+            usually,
         }
     }
 
@@ -421,6 +449,7 @@ impl NavigationStore {
     /// Another account, or no account: nothing selected carries over, and
     /// neither does history.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
+        self.new_chat += 1;
         self.new_chat_folder = None;
         self.usual_folder = None;
         self.chosen_folder = None;
@@ -512,6 +541,7 @@ impl NavigationStore {
 
     fn announce(&mut self, selection: Selection, cx: &mut Context<Self>) {
         if !matches!(selection, Selection::New { .. }) {
+            self.new_chat += 1;
             self.new_chat_folder = None;
             self.chosen_folder = None;
         }

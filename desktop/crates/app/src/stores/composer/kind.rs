@@ -76,7 +76,7 @@ impl ComposerStore {
                     temporary,
                 }));
             }
-            self.keep_model();
+            self.take_model_along();
         }
         let by_hand = temporary && !self.temporary && self.asked_temporary();
         if by_hand {

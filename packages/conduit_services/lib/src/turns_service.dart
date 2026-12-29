@@ -3316,6 +3316,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             givenUp: session.pending?.drop.future,
           );
           refuseIfStopped();
+          // As it is by now: the call can have begun long before.
+          final folderId = choice == null
+              ? null
+              : await folderForNewChat(_container, choice.folderId);
+          account.require('the call\'s folder was read');
+          refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {
@@ -3323,10 +3329,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               scope
                   .read(temporaryChatEnabledProvider.notifier)
                   .set(choice.temporary);
-              final folderId = choice.folderId;
-              if (folderId != null) {
-                scope.read(pendingFolderIdProvider.notifier).set(folderId);
-              }
+              scope.read(pendingFolderIdProvider.notifier).set(folderId);
             } else {
               session.callNewChat = null;
             }

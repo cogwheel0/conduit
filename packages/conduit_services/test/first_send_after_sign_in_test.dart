@@ -13,6 +13,8 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, startNewChat;
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
+    show chatVoiceSendProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -267,6 +269,34 @@ void main() {
       expect(scope.read(pendingFolderIdProvider), goesTo, reason: folder);
     }
   });
+
+  // Its chat is made with its first words, which can be long after its start.
+  for (final deleted in [true, false]) {
+    test('a call whose folder ${deleted ? 'is gone' : 'became read-only'} '
+        'before its first words makes its chat in none', () async {
+      const kiln = {'id': 'folder-kiln', 'name': 'Kiln'};
+      owui.folders = const [kiln];
+      final opened = Completer<AppDatabase>();
+      app.listen(appDatabaseProvider, (_, store) {
+        if (store != null && !opened.isCompleted) opened.complete(store);
+      });
+      cleared.complete();
+      final folders = (await opened.future).foldersDao;
+      await folders.watchFolders().firstWhere((all) => all.isNotEmpty);
+      final hold = await turns.holdForCall(
+        model: 'gpt-5',
+        folderId: 'folder-kiln',
+      );
+      addTearDown(hold.release);
+      await folders.replaceServerFolders([
+        if (!deleted) {...kiln, 'shared': true, 'permission': 'read'},
+      ]);
+      await pumpEventQueue();
+      final say = hold.scope.container.read(chatVoiceSendProvider);
+      await say(null, 'Herons?');
+      expect(owui.chats.stored.values.single['folder_id'], isNull);
+    });
+  }
 
   test('one that names no model goes to the one it was sent to, whichever is '
       'picked meanwhile', () async {
