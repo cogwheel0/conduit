@@ -8,6 +8,16 @@ part of 'turns_service.dart';
 /// app's own, on a phone), and how its batch goes out through
 /// [TurnsService]'s turns.
 extension TurnsQueue on TurnsService {
+  /// The windows' chats that a change of account closes, their queues with
+  /// them.
+  Iterable<ProviderContainer> get chatsAnAccountChangeEnds => [
+    for (final session in _sessions)
+      if (!session.root &&
+          !session.scope.isDisposed &&
+          _endedBy(AccountChange.chatsAccount, session))
+        session.scope.container,
+  ];
+
   /// [chatId]'s queue: the core's [ChatDraftQueueController] in the chat's
   /// scope. A chat with no scope has no answer running and nothing queued.
   QueueState queueGet(String chatId) {

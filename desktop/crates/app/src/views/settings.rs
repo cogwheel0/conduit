@@ -101,7 +101,8 @@ use crate::stores::connection::ConnectionStore;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
 use crate::views::accounts::{
-    accounts_sections, kept_only_here, remove_account, sign_out_message, sign_outs,
+    accounts_sections, kept_only_here, leaving_all_sheet, remove_account, sign_out_message,
+    sign_outs,
 };
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
@@ -2498,17 +2499,9 @@ impl SettingsView {
                         {
                             let again = cx.update(|window, cx| {
                                 let l10n = cx.l10n().clone();
-                                present_sheet(
-                                    window,
-                                    SheetSpec::new(
-                                        l10n.desktop_reply_in_progress(),
-                                        sign_out_all_message(&l10n),
-                                        l10n.desktop_sign_out_anyway(),
-                                        l10n.cancel(),
-                                    )
-                                    .destructive(),
-                                    cx,
-                                )
+                                let removes = sign_out_all_message(&l10n);
+                                let spec = leaving_all_sheet(r.leaving.as_ref(), removes, &l10n);
+                                present_sheet(window, spec, cx)
                             });
                             let Ok(task) = again else { return };
                             if !task.await {

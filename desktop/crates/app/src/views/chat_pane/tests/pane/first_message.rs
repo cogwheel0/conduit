@@ -941,6 +941,7 @@ fn a_refusal_before_the_accounts_are_read_again_waits_for_them(cx: &mut TestAppC
     daemon.returns::<methods::AccountsSwitch>(conduit_protocol::AccountChangeResult {
         outcome: conduit_protocol::AccountChangeOutcome::Done,
         accounts: to.clone(),
+        leaving: None,
     });
     let switching = daemon.hold::<methods::AccountsSwitch>();
     let reading = daemon.hold::<methods::AccountsList>();
@@ -1018,6 +1019,7 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
                 false => conduit_protocol::AccountChangeOutcome::BlockedByActiveReply,
             },
             accounts: to,
+            leaving: None,
         });
         let mut held = Some(held);
         let adding = daemon.hold::<methods::QueueAdd>();

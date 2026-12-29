@@ -76,6 +76,7 @@ import 'turns_service.dart';
 import 'ui_requests_service.dart';
 import 'valves_service.dart';
 import 'voice_service.dart';
+import 'waiting_messages.dart';
 import 'web_search_service.dart';
 import 'webhooks_service.dart';
 import 'window_ports.dart';
@@ -288,8 +289,16 @@ final class ProtocolServices {
       claims: (chatId) => turns.hasScope(chatId) || events.watches(chatId),
     );
     ports.window.handoff.attach(handoff);
+    final waiting = shared
+        ? null
+        : WaitingMessages(
+            container,
+            chats: () => turns.chatsAnAccountChangeEnds,
+            draftOf: (chatId) => _drafts!.contextFor(chatId, null),
+          );
     _drafts = DraftsService(
       container,
+      waiting: waiting,
       temporary: temporary,
       windowsPickModels: !shared,
       items: _draftItems = shared ? null : DraftItemsService(container),
@@ -308,6 +317,7 @@ final class ProtocolServices {
       container,
       events: events,
       turns: turns,
+      waiting: waiting,
       sharesAppContainer: shared,
     );
     final temporaryChat = (

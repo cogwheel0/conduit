@@ -156,9 +156,10 @@ bool draftIsBlank(String? draft) {
 }
 
 /// The draft stored as [row] with messages behind it that were written, but not
-/// sent: [texts], as they would go out, a blank line between them. [plain] where
-/// the host's drafts are plain texts. Of a text that covers a draft, they are
-/// behind the text, which is what the box shows.
+/// sent: [texts], as they would go out, a blank line between them. [plain] is
+/// for a host whose drafts are plain texts, with what was picked by its name. Of
+/// a text that covers a draft, they are behind the text, which is what the box
+/// shows.
 String draftWithMessages(
   String row,
   Iterable<String> texts, {
@@ -166,7 +167,12 @@ String draftWithMessages(
 }) {
   final written = texts.where((text) => text.trim().isNotEmpty);
   if (written.isEmpty) return row;
-  if (plain) return [if (row.trim().isNotEmpty) row, ...written].join('\n\n');
+  if (plain) {
+    return [
+      if (row.trim().isNotEmpty) row,
+      for (final text in written) text.replaceAllMapped(_picked, _shownName),
+    ].join('\n\n');
+  }
   final (:shown, :covered) = uncoverDraft(row);
   final below = written
       .map(_draftOfMessage)
@@ -177,6 +183,9 @@ String draftWithMessages(
 /// What was picked in the box as the message has it (`ComposerMention.wireToken`).
 final _picked = RegExp(r'<(?:@([MUC]):|\$)([^|>]+)\|([^>]+)>');
 
+String _shownName(Match picked) =>
+    '${picked[1] == null ? r'$' : '@'}${picked[3]}';
+
 String _draftOfMessage(String message) {
   final text = StringBuffer();
   final mentions = <Map<String, Object?>>[];
@@ -186,7 +195,7 @@ String _draftOfMessage(String message) {
     from = match.end;
     final (idType, id, label) = (match[1], match[2]!, match[3]!);
     final start = text.length;
-    text.write('${idType == null ? r'$' : '@'}$label');
+    text.write(_shownName(match));
     mentions.add({
       'start': start,
       'end': text.length,
