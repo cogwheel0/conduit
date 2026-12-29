@@ -57,6 +57,7 @@ export 'src/mcp_service.dart';
 export 'src/notes_service.dart';
 export 'src/ports/open_url.dart';
 export 'src/ports/ui_requests.dart';
+export 'src/rpc_message_limit.dart';
 export 'src/rpc_session.dart';
 export 'src/mermaid_scene.dart';
 export 'src/models_service.dart';
