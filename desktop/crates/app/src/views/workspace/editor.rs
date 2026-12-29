@@ -125,15 +125,19 @@ pub fn stacked_row(
 }
 
 /// A section heading over a group of rows in an editor.
-pub fn group_heading(text: impl Into<SharedString>, cx: &App) -> gpui_kit::Div {
-    let t = cx.conduit().clone();
-    div()
-        .px(px(12.))
-        .pt(px(6.))
-        .text_size(px(t.metrics.small + 0.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.roles.text_subtle)
-        .child(text.into())
+pub fn group_heading(text: impl Into<SharedString>, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let t = cx.conduit();
+    let text = text.into();
+    conduit_components::views::kit::heading(
+        gpui_kit::ElementId::Name(format!("editor-group-heading-{text}").into()),
+        text,
+        2,
+        t.metrics.small + 0.5,
+        FontWeight::SEMIBOLD,
+        t.roles.text_subtle,
+    )
+    .px(px(12.))
+    .pt(px(6.))
 }
 
 /// The frame's state, from the editor.
