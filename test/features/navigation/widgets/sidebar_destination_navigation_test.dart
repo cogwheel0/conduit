@@ -1140,6 +1140,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
+    // The server's answer, not a search that failed.
+    expect(find.text('No results'), findsOneWidget);
     expect(tester.widget<TextField>(mainSearch).controller!.text, 'unmatched');
     await tester.tapAt(const Offset(380, 420));
     await tester.pumpAndSettle();

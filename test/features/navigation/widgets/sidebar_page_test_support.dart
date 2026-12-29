@@ -15,7 +15,9 @@ import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -307,7 +309,13 @@ Widget sidebarTestBuildHarness({
             ? apiService ??
                   SidebarTestSidebarApiService(
                     loadServerDefaultModel: loadServerDefaultModel,
-                    serverConfig: apiServerConfig,
+                    serverConfig:
+                        apiServerConfig ??
+                        ServerConfig(
+                          id: openWebUiServerId ?? 'server',
+                          name: 'Server',
+                          url: 'https://chat.example',
+                        ),
                   )
             : null,
       ),
@@ -448,17 +456,26 @@ class SidebarTestSidebarApiService extends Mock implements ApiService {
   SidebarTestSidebarApiService({
     this.loadServerDefaultModel,
     ServerConfig? serverConfig,
-  }) : _serverConfig = serverConfig;
+  }) : serverConfig =
+           serverConfig ??
+           const ServerConfig(
+             id: 'server',
+             name: 'Server',
+             url: 'https://chat.example',
+           );
 
   final Future<String?> Function()? loadServerDefaultModel;
-  final ServerConfig? _serverConfig;
 
-  /// Left unset like other lightweight fakes unless a test builds the chat
-  /// transcript, which reads it.
   @override
-  ServerConfig get serverConfig => _serverConfig ?? super.noSuchMethod(
-    Invocation.getter(#serverConfig),
-  ) as ServerConfig;
+  final ServerConfig serverConfig;
+
+  static final _snapshots = ApiService(
+    serverConfig: const ServerConfig(id: 's', name: 'S', url: 'http://s'),
+    workerManager: WorkerManager(),
+  );
+
+  @override
+  ApiAuthSnapshot captureAuthSnapshot() => _snapshots.captureAuthSnapshot();
 
   @override
   Iterable<String> get sentSecrets => const [];
