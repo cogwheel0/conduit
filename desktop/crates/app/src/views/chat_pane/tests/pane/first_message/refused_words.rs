@@ -298,47 +298,165 @@ fn refused_words_are_stored_whenever_conduit_quits(cx: &mut TestAppContext) {
 }
 
 /// Their chat is opened, and left again while its draft is read: the box never got
-/// them, and they are stored with it all the same.
+/// them, and they are stored with it all the same, also when it got its server's id
+/// meanwhile.
 #[gpui_kit::test]
 fn refused_words_are_stored_though_their_chat_is_left_as_it_is_read(cx: &mut TestAppContext) {
-    let (daemon, stores, pane, held, vcx) = sent(false, cx);
-    refuse_the_queue(&daemon);
-    let drafts = keeps_drafts(&daemon);
-    let adding = waits_for_a_chat_left(&daemon, &stores, &pane, held, vcx);
-    let reading = daemon.hold::<methods::DraftsGet>();
-    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-    vcx.run_until_parked();
-    adding.release();
-    vcx.run_until_parked();
-    assert_eq!(typed(&pane, vcx), "", "not waiting for the draft");
-    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
-    vcx.run_until_parked();
-    reading.release();
-    seconds(8, vcx);
-    let stored = drafts.lock().unwrap().clone();
-    assert_eq!(stored.get("c1").map(String::as_str), Some("And egrets?"));
-    assert_eq!(stored.get("").map_or("", String::as_str), "");
-    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-    vcx.run_until_parked();
-    assert_eq!(typed(&pane, vcx), "And egrets?");
+    for id in ["c1", "of-the-server"] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        let adding = waits_for_a_chat_left(&daemon, &stores, &pane, held, vcx);
+        let reading = daemon.hold::<methods::DraftsGet>();
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        adding.release();
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "", "not waiting for the draft");
+        if id != "c1" {
+            pane.update(vcx, |p, cx| {
+                p.composer_store
+                    .update(cx, |c, cx| c.rekey_chat("c1", id, cx))
+            });
+        }
+        stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+        vcx.run_until_parked();
+        reading.release();
+        seconds(8, vcx);
+        let stored = drafts.lock().unwrap().clone();
+        assert_eq!(stored.get(id).map(String::as_str), Some("And egrets?"));
+        assert_eq!(stored.get("").map_or("", String::as_str), "");
+        stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "And egrets?");
+    }
 }
 
-/// Their chat is deleted before it has them: they are where they were written.
+/// Their chat is deleted before it has them: they are where they were written,
+/// also in New Chat's box if that is shown.
 #[gpui_kit::test]
 fn refused_words_stay_where_they_were_if_their_chat_is_deleted_meanwhile(cx: &mut TestAppContext) {
+    for shown in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        let adding = waits_for_a_chat_left(&daemon, &stores, &pane, held, vcx);
+        adding.release();
+        vcx.run_until_parked();
+        let new_chat = |vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+        };
+        if shown {
+            new_chat(vcx);
+            assert_eq!(typed(&pane, vcx), "", "on their way");
+        }
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.chat_deleted("c1", cx))
+        });
+        seconds(8, vcx);
+        assert_eq!(drafts.lock().unwrap()[""], "And egrets?");
+        if !shown {
+            new_chat(vcx);
+        }
+        assert_eq!(typed(&pane, vcx), "And egrets?");
+    }
+}
+
+/// A chat's own message, stored as it was typed or not, is refused as the chat is read
+/// again, and that is left before: its words are in the chat's draft, once.
+#[gpui_kit::test]
+fn a_chats_own_words_are_stored_though_it_is_left_as_it_is_read(cx: &mut TestAppContext) {
+    for stored_before in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        held.release();
+        vcx.run_until_parked();
+        type_text("And egrets?", &pane, vcx);
+        if stored_before {
+            seconds(3, vcx);
+        }
+        let adding = daemon.hold::<methods::QueueAdd>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                (c.streaming, c.queue_offer) = (true, true);
+                c.submit(window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        assert_eq!(queued(&daemon).len(), 1, "not on its way");
+        assert_eq!(drafts.lock().unwrap().contains_key("c1"), stored_before);
+        let open = |chat: &str, vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+            vcx.run_until_parked();
+        };
+        open("c9", vcx);
+        let reading = daemon.hold::<methods::DraftsGet>();
+        open("c1", vcx);
+        adding.release();
+        vcx.run_until_parked();
+        open("c9", vcx);
+        reading.release();
+        seconds(8, vcx);
+        let stored = drafts.lock().unwrap().get("c1").cloned();
+        assert_eq!(stored.as_deref(), Some("And egrets?"), "{stored_before}");
+    }
+}
+
+/// The chat's draft can't be read at first: its box has the words, and they are where
+/// they were written until it is stored with them, and there alone after that.
+#[gpui_kit::test]
+fn refused_words_leave_once_a_draft_that_could_not_be_read_has_them(cx: &mut TestAppContext) {
     let (daemon, stores, pane, held, vcx) = sent(false, cx);
     refuse_the_queue(&daemon);
     let drafts = keeps_drafts(&daemon);
     let adding = waits_for_a_chat_left(&daemon, &stores, &pane, held, vcx);
+    daemon.on::<methods::DraftsGet>(|_| {
+        Err(conduit_daemon::protocol::error("internal", "unreadable"))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
     adding.release();
     vcx.run_until_parked();
-    pane.update(vcx, |p, cx| {
-        p.composer_store
-            .update(cx, |c, cx| c.chat_deleted("c1", cx))
-    });
-    seconds(8, vcx);
-    assert_eq!(drafts.lock().unwrap()[""], "And egrets?");
-    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
-    vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "And egrets?");
+    seconds(3, vcx);
+    let new_chats = |drafts: &Drafts| drafts.lock().unwrap()[""].clone();
+    assert_eq!(new_chats(&drafts), "And egrets?", "let go too soon");
+    daemon.returns::<methods::DraftsGet>(Default::default());
+    seconds(12, vcx);
+    assert_eq!(drafts.lock().unwrap()["c1"], "And egrets?");
+    assert_eq!(new_chats(&drafts), "");
+}
+
+/// What was typed in their chat is still being stored as they are refused: that save
+/// has not the words, and they stand where they were written after it, too.
+#[gpui_kit::test]
+fn an_older_save_of_their_chat_does_not_let_refused_words_go(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    refuse_the_queue(&daemon);
+    let drafts = keeps_drafts(&daemon);
+    let adding = waits_for_a_chat_left(&daemon, &stores, &pane, held, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let saving = daemon.hold::<methods::DraftsSave>();
+    type_text("Low tide?", &pane, vcx);
+    seconds(1, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    adding.release();
+    vcx.run_until_parked();
+    saving.release();
+    vcx.run_until_parked();
+    let stored = |chat: &str| drafts.lock().unwrap().get(chat).cloned();
+    assert_eq!(stored("c1").as_deref(), Some("Low tide?"));
+    assert_eq!(
+        stored("").as_deref(),
+        Some("And egrets?"),
+        "let go too soon"
+    );
+    seconds(8, vcx);
+    assert_eq!(stored("c1").as_deref(), Some("Low tide?\n\nAnd egrets?"));
+    assert_eq!(stored("").as_deref(), Some(""));
 }

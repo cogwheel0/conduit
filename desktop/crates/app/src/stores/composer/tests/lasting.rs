@@ -199,8 +199,8 @@ fn what_a_refused_message_held_is_stored_with_its_chat(cx: &mut TestAppContext) 
     let home = chat("a").unwrap();
     store.update(cx, |s, cx| {
         let way = s.way_home(&home, &mut used.along);
+        s.let_go_once_stored(way);
         s.keep_unsent(home, "Look", used, cx);
-        s.let_go_once_stored(way, cx);
     });
     // Its chat's draft is read first.
     for _ in 0..5 {

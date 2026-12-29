@@ -300,10 +300,10 @@ impl ChatPane {
         }
         // First: it knows by the draft's send which words are there.
         self.composer_store.update(cx, |c, cx| {
-            c.keep_unsent(key, text, used.clone(), cx);
             if let Some(way) = way {
-                c.let_go_once_stored(way, cx);
+                c.let_go_once_stored(way);
             }
+            c.keep_unsent(key, text, used.clone(), cx)
         });
         self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
     }
