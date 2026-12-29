@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
@@ -200,7 +201,7 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   );
   // As a message from the new chat on show waits for what its draft says, then
   // for its folder's model.
-  final limit = DateTime.now().add(readinessTimeout);
+  DateTime? limit;
   while (ref.read(activeConversationProvider) == null) {
     final draft = draftsModel(ref.read);
     if (draft.isAsked) await cancellation.wait(draft.answered);
@@ -211,6 +212,8 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     // the call's, and nothing takes the place of one that is gone.
     final own = waitingModel(ref.read);
     if (own == null) break;
+    // The model's own time, with nothing taken off for those waits.
+    limit ??= clock.now().add(readinessTimeout);
     final asked = _signInStanding(ref);
     final refused = await cancellation.wait(
       _whyNotDraftsModel(ref, own, _remainingReadinessTime(limit)),
@@ -230,7 +233,7 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     }
     await _nextSignInChange(ref, limit, cancellation);
   }
-  final deadline = DateTime.now().add(readinessTimeout);
+  final deadline = clock.now().add(readinessTimeout);
 
   while (true) {
     cancellation.throwIfRequested();
@@ -484,7 +487,7 @@ bool _voiceCallNeedsHermesHydration(Ref ref) {
 }
 
 Duration _remainingReadinessTime(DateTime deadline) {
-  final remaining = deadline.difference(DateTime.now());
+  final remaining = deadline.difference(clock.now());
   return remaining.isNegative ? Duration.zero : remaining;
 }
 

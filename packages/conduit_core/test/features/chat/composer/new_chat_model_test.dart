@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -314,6 +315,42 @@ void main() {
       }
 
       if (signedIn) {
+        test('a call has its whole time for the model after a slow read of the '
+            'draft', () async {
+          await written('When is it low?');
+          final held = Completer<void>();
+          addTearDown(() => held.isCompleted ? null : held.complete());
+          final holds = [
+            for (final drafts in [account, device])
+              drafts.transaction(() => held.future),
+          ];
+          final (:app, box: _) = await run();
+          await pumpEventQueue();
+          check(draftsModel(app.container.read).isAsked).isTrue();
+
+          var now = DateTime.utc(2026);
+          VoiceCallEligibility? told;
+          final call = withClock(
+            Clock(() => now),
+            () => app.container
+                .read(
+                  FutureProvider(
+                    (ref) => resolveVoiceCallEligibility(ref),
+                  ).future,
+                )
+                .then((it) => told = it),
+          );
+          await pumpEventQueue();
+          now = now.add(const Duration(seconds: 10));
+          held.complete();
+          await Future.wait(holds);
+          await settle();
+          check(told).isNull();
+          final local = mint(app, 'local');
+          app.discovery.list([mint(app, 'cloud'), local]);
+          check((await call).model).identicalTo(local);
+        });
+
         // Not among the models kept from the last run.
         const kestrel = Model(id: 'kestrel', name: 'Kestrel');
         for (final (what, change, goesTo) in [
