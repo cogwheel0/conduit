@@ -4,13 +4,14 @@
 use conduit_protocol::{RefreshModels, methods};
 use gpui_kit::{AppContext as _, Context};
 
-use super::{ComposerEvent, ComposerStore};
+use super::{Attachment, ComposerEvent, ComposerStore, UploadState};
 
 impl ComposerStore {
     /// Send, or a follow-up, while the open chat's list read has failed:
     /// asks for it again. One still on its way is waited for. In a new chat
     /// without a model the servers are asked again, and what to do is said if
-    /// there was a message to send.
+    /// there was a message to send. A chat whose own model is gone sends, and is
+    /// told so, but not while a file waits for a model: it is told the same here.
     pub fn ask_list_again(&mut self, had_message: bool, cx: &mut Context<Self>) {
         if self.lacks_model() {
             self.ask_servers_for_models(true, cx);
@@ -20,6 +21,13 @@ impl ComposerStore {
                     .is_some_and(|l| !l.models.is_empty() || !l.agents.is_empty());
                 cx.emit(ComposerEvent::NoModelChosen { any });
             }
+        } else if had_message
+            && self.shows_no_model()
+            && self.attachments.iter().any(Attachment::waiting)
+        {
+            self.ask_servers_for_models(true, cx);
+            self.said_no_model = true;
+            cx.emit(ComposerEvent::OwnModelGone);
         } else if self.channel.is_none()
             && !self.list_answered()
             && self.list_failed.as_ref() == Some(&self.list_query())
@@ -41,11 +49,44 @@ impl ComposerStore {
     /// A new chat whose list answered and names no model for it, as while the
     /// account's own can't be read.
     pub(super) fn lacks_model(&self) -> bool {
+        self.shows_no_model() && !self.keeps_own_model()
+    }
+
+    /// The chat's list answered and names no model for it.
+    fn shows_no_model(&self) -> bool {
         self.channel.is_none()
             && self.list_answered()
             && self.next_model().is_none()
             && !self.folder_model_out()
-            && !self.keeps_own_model()
+    }
+
+    /// Without a model a file waits for one, unless the account may add none:
+    /// the + menu, a paste and a drop all go by this.
+    pub(super) fn refused_before_model(&self) -> bool {
+        self.route().is_some_and(|r| r.destination == "pending")
+            && self.answered_options().is_some_and(|o| {
+                let offered = &o.attachments;
+                !offered.files && !offered.images
+            })
+    }
+
+    /// Files taken before the options said that the account may add none are
+    /// refused once they do.
+    pub(super) fn refuse_what_waits(&mut self, cx: &mut Context<Self>) {
+        if !self.refused_before_model() {
+            return;
+        }
+        let waits: Vec<u64> = (self.attachments.iter())
+            .filter(|a| a.to.is_none())
+            .filter(|a| matches!(a.state, UploadState::Reading | UploadState::Converting))
+            .map(|a| a.local_id)
+            .collect();
+        for id in &waits {
+            self.remove_attachment(*id, cx);
+        }
+        if !waits.is_empty() {
+            cx.emit(ComposerEvent::FilesNotAllowed);
+        }
     }
 
     pub fn new_chat_folder(&self) -> Option<&str> {
@@ -66,7 +107,7 @@ impl ComposerStore {
 
     /// A model may have come: what Send said without one is taken back.
     pub(super) fn model_may_have_come(&mut self, cx: &mut Context<Self>) {
-        if self.said_no_model && self.list_answered() && !self.lacks_model() {
+        if self.said_no_model && self.list_answered() && !self.shows_no_model() {
             self.said_no_model = false;
             cx.emit(ComposerEvent::ModelChosen);
         }

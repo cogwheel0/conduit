@@ -1114,10 +1114,15 @@ impl ChatComposer {
     /// and Send Next need no more: they go to the turn or chat already
     /// running, not to a model the list names.
     fn has_message(&self, cx: &App) -> bool {
+        !self.composer.read(cx).uploading() && self.has_something_to_send(cx)
+    }
+
+    /// [`Self::has_message`], a file still on its way or not: without a model
+    /// it waits for one, which Send then says.
+    fn has_something_to_send(&self, cx: &App) -> bool {
         let composer = self.composer.read(cx);
         let has_text = !self.text(cx).trim().is_empty();
         !self.offline
-            && !composer.uploading()
             && !composer.send_blocked()
             && !composer.draft_reading()
             && !composer.awaiting_content()
@@ -1243,7 +1248,7 @@ impl ChatComposer {
         if !self.can_send(cx) {
             // No list for the chat (it failed, or a new daemon session has
             // not answered): Send asks for it again.
-            let had_message = self.has_message(cx);
+            let had_message = self.has_something_to_send(cx);
             self.composer
                 .update(cx, |c, cx| c.ask_list_again(had_message, cx));
             if self.streaming && self.has_message(cx) {
@@ -4574,7 +4579,7 @@ impl Render for ChatComposer {
                     gpui_kit::MouseButton::Left,
                     cx.listener(|c, _, _, cx| {
                         if !c.send_offered(cx) {
-                            let had_message = c.has_message(cx);
+                            let had_message = c.has_something_to_send(cx);
                             c.composer
                                 .update(cx, |s, cx| s.ask_list_again(had_message, cx));
                         }
@@ -5310,6 +5315,7 @@ mod tests {
     mod keyboard;
     mod mcp_content;
     mod menu_keys;
+    mod no_model;
     mod placeholder;
     mod waiting_answer;
 
