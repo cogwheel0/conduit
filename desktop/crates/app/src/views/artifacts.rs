@@ -832,6 +832,35 @@ mod tests {
         assert!(!beside(vcx).0, "a deleted page stays open");
     }
 
+    /// A page the server was away for is asked for once more when it gives the
+    /// list again, and not while it is still away.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn a_page_the_server_was_away_for_opens_with_the_list(cx: &mut TestAppContext) {
+        let daemon = chats();
+        daemon.on::<methods::ArtifactsList>(|_| Ok(rows(0, 3, false)));
+        daemon.on::<methods::EmbedsArtifact>(|_| {
+            let mut away = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::Offline);
+            away.args.insert("reason".into(), "offline".into());
+            Err(away)
+        });
+        let (stores, _, pane, vcx) = bench(&daemon, cx);
+        pane.update_in(vcx, |p, window, cx| p.open("a0", window, cx));
+        vcx.run_until_parked();
+        let mut asked = vec![daemon.calls::<methods::EmbedsArtifact>().len()];
+        for failure in [Some("offline"), None, None] {
+            daemon.on::<methods::ArtifactsList>(move |_| {
+                let mut list = rows(0, 3, false);
+                list["failure"] = json!(failure);
+                Ok(list)
+            });
+            stores.artifacts.update(vcx, |a, cx| a.refresh(cx));
+            vcx.run_until_parked();
+            asked.push(daemon.calls::<methods::EmbedsArtifact>().len());
+        }
+        assert_eq!(asked, [1, 1, 2, 3]);
+    }
+
     /// Only the account's own is deleted, and only on a yes; where it isn't
     /// known whether it was, that is said, and the list read again.
     #[gpui_kit::test]

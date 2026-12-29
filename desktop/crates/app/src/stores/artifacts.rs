@@ -22,6 +22,8 @@ pub struct SavedArtifactsStore {
     pub loading_more: bool,
     /// The last call itself was refused.
     pub failed: bool,
+    /// How often the server gave a list.
+    pub reads: u64,
     /// The search and the choice last asked for, shown while their list loads.
     pub query: String,
     pub shown: String,
@@ -41,6 +43,7 @@ impl SavedArtifactsStore {
             loading: false,
             loading_more: false,
             failed: false,
+            reads: 0,
             query: String::new(),
             shown: SHOWN[0].into(),
             wanted: false,
@@ -148,7 +151,10 @@ impl SavedArtifactsStore {
         self.loading_more = false;
         self.failed = answer.is_err();
         match answer {
-            Ok(list) => self.list = Some(list),
+            Ok(list) => {
+                self.reads += u64::from(list.failure.is_none());
+                self.list = Some(list);
+            }
             Err(e) => log::warn!("artifacts.list: {}", e.code.as_str()),
         }
         cx.notify();

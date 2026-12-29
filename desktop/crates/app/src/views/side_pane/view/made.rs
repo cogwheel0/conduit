@@ -99,6 +99,8 @@ pub struct MadePage {
     session: InSession,
     /// The daemon no longer has it.
     ended: bool,
+    /// Refused because the server was away: how often it had given the list.
+    away_at: Option<u64>,
     dark: bool,
     state: State,
     kept: Kept,
@@ -165,11 +167,28 @@ impl SidePane {
             let session = InSession::now(&self.stores.accounts, cx);
             let stores = self.stores.clone();
             let page = cx.new(|cx| MadePage::new(artifact, &rpc, session, &stores, cx));
-            let changes = cx.observe(&page, |this, _, cx| this.drop_ended(cx));
+            let mut changes = cx.observe(&page, |this, _, cx| this.drop_ended(cx));
+            if self.listed {
+                let list = cx.observe(&stores.artifacts, |this, _, cx| this.open_again(cx));
+                changes = Subscription::join(changes, list);
+            }
             self.made = Some((page, changes));
         }
         self.drop_page();
         cx.notify();
+    }
+
+    /// The server has given the list since it was away for the page beside it:
+    /// the page is asked for once more.
+    fn open_again(&mut self, cx: &mut Context<Self>) {
+        let reads = self.stores.artifacts.read(cx).reads;
+        let again = (self.made.as_ref()).and_then(|(page, _)| {
+            let page = page.read(cx);
+            (page.away_at.is_some_and(|at| reads > at)).then(|| page.artifact.clone())
+        });
+        if let Some(artifact) = again {
+            self.show_listed(artifact, cx);
+        }
     }
 
     /// Takes away a page whose account is no longer the one in charge, and
@@ -222,8 +241,10 @@ impl MadePage {
             let page = match asked.await {
                 Ok(page) => page,
                 Err(e) => {
-                    let gone = e.args.get("reason").is_some_and(|r| r == "gone");
+                    let is = |reason: &str| e.args.get("reason").is_some_and(|r| r == reason);
+                    let (gone, away) = (is("gone"), is("offline"));
                     let _ = this.update(cx, |s, cx| {
+                        s.away_at = away.then(|| s.artifacts.read(cx).reads);
                         s.refuse(Refusal::of(&e, cx.l10n()), cx);
                         if gone {
                             // The daemon's list is without it by now.
@@ -255,6 +276,7 @@ impl MadePage {
             artifacts: stores.artifacts.clone(),
             session,
             ended: false,
+            away_at: None,
             dark,
             state: State::Opening,
             kept: Kept::default(),
