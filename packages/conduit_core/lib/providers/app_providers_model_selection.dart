@@ -203,6 +203,7 @@ class IsManualModelSelection extends _$IsManualModelSelection {
     final chat = value ? ref.read(activeConversationProvider) : null;
     _chat = chat == null ? null : captureChatMutationOwner(ref, chat);
     _model = value ? ref.read(selectedModelProvider) : null;
+    if (value) ref.read(waitingModelProvider.notifier).picked();
     state = value;
   }
 

@@ -140,6 +140,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart'
     show draftBoxesProvider;
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show FileUploadState, queuedDraftAttachmentsProvider;

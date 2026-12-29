@@ -423,7 +423,13 @@ class ComposerDraftStore {
     List<String> items,
   ) async {
     final model = StoredComposerModel.among(items);
-    return model == null || await _isIdle(scope, chatId, items) ? null : model;
+    if (model == null || await _isIdle(scope, chatId, items)) return null;
+    // Still in the box of a message that is on its way, they are no more unsent.
+    final row = await _database.composerDraftsDao.readDraft(scope, chatId);
+    final onTheWay = await _database.sentWordsFrom(scope, chatId, ids: _going);
+    return onTheWay.any((words) => _shows(row?.content ?? '', words))
+        ? null
+        : model;
   }
 
   /// Whether nothing is unsent there. A recording alone is something.
@@ -433,6 +439,16 @@ class ComposerDraftStore {
         (await _database.composerDraftsDao.readDraft(scope, chatId))?.content,
       ) &&
       !await recordings.listsAny(scope, chatId);
+
+  /// The model of [scope]/[chatId] goes where nothing is unsent, so that it is not
+  /// taken for that of the next words there.
+  Future<void> forgetModelOfNothing(String scope, String chatId) => _queue(
+    () => _database.transaction(() async {
+      final items = await _database.composerItemsDao.read(scope, chatId);
+      if (items.isEmpty || !await _isIdle(scope, chatId, items)) return;
+      await _database.composerItemsDao.discardChat(scope, chatId);
+    }),
+  );
 
   /// What is unsent in [scope]/[chatId] is for [model], or for the usual one: that
   /// is not stored, as nobody picked it.

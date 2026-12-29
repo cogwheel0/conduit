@@ -287,6 +287,7 @@ Future<ModelsApp> start({
   PreferredBackend? primary,
   bool gateway = false,
   AppDatabase? database,
+  bool accountStorage = true,
   List<Override> overrides = const [],
 }) async {
   _Api.more = const [];
@@ -317,7 +318,10 @@ Future<ModelsApp> start({
       socketServiceProvider.overrideWithValue(null),
       appSettingsProvider.overrideWith(_Settings.new),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
-      ...openWebUiStorageOpenOverrides(database: database),
+      if (accountStorage)
+        ...openWebUiStorageOpenOverrides(database: database)
+      else
+        appDatabaseProvider.overrideWithValue(null),
       activeConversationProvider.overrideWith(_OpenChat.new),
       hermesConfigProvider.overrideWith(
         gateway || primary == PreferredBackend.hermes
@@ -348,6 +352,9 @@ Future<ModelsApp> start({
     ..listen(defaultModelSettingSelectionProvider, (_, _) {});
   return (container: container, discovery: discovery, registry: registry);
 }
+
+/// What the server offers beside its list from now on.
+void hide(List<Model> models) => _Api.hidden = models;
 
 void open(ModelsApp app, Conversation chat) =>
     app.container.read(activeConversationProvider.notifier).set(chat);

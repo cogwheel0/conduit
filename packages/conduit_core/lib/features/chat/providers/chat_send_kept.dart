@@ -28,13 +28,15 @@ SentMessage? _keepSent(
     return messages.keep(
       from,
       message,
-      model: model == null
-          ? StoredComposerModel.undecided
-          : storedModel(
-              ref.read,
-              model,
-              usual: !(ref.read(isManualModelSelectionProvider) as bool),
-            ),
+      model: switch ((model, active == null ? waitingModel(ref.read) : null)) {
+        (_, final waited?) => waited,
+        (final model?, _) => storedModel(
+          ref.read,
+          model,
+          usual: !(ref.read(isManualModelSelectionProvider) as bool),
+        ),
+        _ => StoredComposerModel.undecided,
+      },
       plain: windows,
       withItems: fromBox,
       boxHasIt: fromBox && !windows,
