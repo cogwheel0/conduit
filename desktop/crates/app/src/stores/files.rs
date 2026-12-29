@@ -312,12 +312,17 @@ pub fn file_image_state(
 ) -> Option<Result<Tile, ImageCacheError>> {
     let port = cx.try_global::<FileAccess>().and_then(|a| a.port)?;
     let state = window.use_asset::<DaemonFileImage>(&(port, file.clone()), cx);
-    // What was read and isn't shown stays so, however often it is read.
-    if let Some(Err(e)) = &state
-        && !crate::stores::media::is_untrusted_svg(e)
-        && !(cx.try_global::<FailedImages>()).is_some_and(|failed| failed.0.contains(file))
-    {
-        cx.default_global::<FailedImages>().0.insert(file.clone());
+    let marked = (cx.try_global::<FailedImages>()).is_some_and(|failed| failed.0.contains(file));
+    match &state {
+        // What was read and isn't shown stays so, however often it is read.
+        Some(Err(e)) if !marked && !crate::stores::media::is_untrusted_svg(e) => {
+            cx.default_global::<FailedImages>().0.insert(file.clone());
+        }
+        // It failed under the last daemon.
+        Some(Ok(_)) if marked => {
+            cx.global_mut::<FailedImages>().0.remove(file);
+        }
+        _ => {}
     }
     state
 }

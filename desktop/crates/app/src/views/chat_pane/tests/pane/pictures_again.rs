@@ -14,11 +14,11 @@ use crate::stores::session::SessionEvent;
 fn a_failed_picture_is_asked_for_as_its_chat_opens_and_the_server_is_back(cx: &mut TestAppContext) {
     let (daemon, stores, _pane, vcx) = bench(cx);
     vcx.update(|_, cx| files::wire(&stores, cx));
-    let access = |http: Option<HttpClient>, vcx: &mut VisualTestContext| {
+    let access = |port: u16, http: Option<HttpClient>, vcx: &mut VisualTestContext| {
         vcx.update(|_, cx| {
             cx.set_global(FileAccess {
                 http,
-                port: Some(1),
+                port: Some(port),
                 ..Default::default()
             })
         })
@@ -46,14 +46,15 @@ fn a_failed_picture_is_asked_for_as_its_chat_opens_and_the_server_is_back(cx: &m
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
     let bytes = std::sync::Arc::new(png.into_inner());
+    let other = std::sync::Arc::new(bytes.to_vec());
     let held = held_pictures::named(&bytes);
     let loaded = serde_json::json!({"name": "pier.png", "image": true, "inChat": held});
-    access(Some(HttpClient::new(1, "token")), vcx);
+    access(1, Some(HttpClient::new(1, "token")), vcx);
     open("chat-a", loaded.clone(), vcx);
     assert_eq!(asked(vcx).len(), 1, "the loaded one");
 
     // The server is away.
-    access(None, vcx);
+    access(1, None, vcx);
     let away = serde_json::json!({"id": "lamp", "name": "lamp.png", "image": true});
     open("chat-b", away.clone(), vcx);
     assert_eq!(asked(vcx), ["lamp"]);
@@ -69,8 +70,31 @@ fn a_failed_picture_is_asked_for_as_its_chat_opens_and_the_server_is_back(cx: &m
 
     open("chat-a", loaded, vcx);
     assert!(asked(vcx).is_empty(), "the loaded one again");
-    open("chat-b", away, vcx);
+    open("chat-b", away.clone(), vcx);
     assert_eq!(asked(vcx), ["lamp"], "its chat opened again");
+
+    // The pane keeps the chat while another area shows.
+    let notes = crate::stores::navigation::AreaItem::AllNotes;
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(notes.clone(), cx));
+    asked(vcx);
+    open("chat-b", away.clone(), vcx);
+    assert_eq!(asked(vcx), ["lamp"], "back from Notes");
+    open("chat-b", away, vcx);
+    assert!(asked(vcx).is_empty(), "the chat already shown");
+
+    // It fails, and loads from the daemon that took the last one's place.
+    let quay = held_pictures::named(&other);
+    let quay = serde_json::json!({"name": "quay.png", "image": true, "inChat": quay});
+    open("chat-c", quay, vcx);
+    assert_eq!(asked(vcx).len(), 1);
+    access(2, Some(HttpClient::new(1, "token")), vcx);
+    assert_eq!(asked(vcx).len(), 1, "the new daemon");
+    stores
+        .session
+        .update(vcx, |_, cx| cx.emit(SessionEvent::ServerBack));
+    assert!(asked(vcx).is_empty(), "loaded since");
 }
 
 /// The server was away for a moment, which only the message noticed: it waited,
@@ -86,9 +110,9 @@ fn a_failed_picture_is_asked_for_once_a_message_that_waited_is_answered(cx: &mut
             ..Default::default()
         })
     });
-    let reads = |state: &str| {
+    let reads = |state: &serde_json::Value| {
         let mut answer = serde_json::json!({"id": "answer", "role": "assistant", "timestampMs": 2});
-        let fields = told[state].as_object().unwrap().clone();
+        let fields = state.as_object().unwrap().clone();
         answer.as_object_mut().unwrap().extend(fields);
         daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
             {"id": "u1", "role": "user", "content": "What is this?", "timestampMs": 1,
@@ -113,7 +137,7 @@ fn a_failed_picture_is_asked_for_once_a_message_that_waited_is_answered(cx: &mut
     let changed = || serde_json::json!({"chatId": "chat-a"});
     ASKED.take();
 
-    reads("waits");
+    reads(&told["waits"]);
     stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
     assert_eq!(asked(vcx), ["lamp"]);
     let waits = |vcx: &mut VisualTestContext| {
@@ -126,7 +150,7 @@ fn a_failed_picture_is_asked_for_once_a_message_that_waited_is_answered(cx: &mut
     hear("chats.changed", changed(), vcx);
     assert!(asked(vcx).is_empty(), "while it waits");
 
-    reads("answered");
+    reads(&told["answered"]);
     for event in told["heard"].as_array().unwrap() {
         hear(
             event["event"].as_str().unwrap(),
@@ -139,4 +163,23 @@ fn a_failed_picture_is_asked_for_once_a_message_that_waited_is_answered(cx: &mut
     assert!(!waits(vcx));
     hear("chats.changed", changed(), vcx);
     assert!(asked(vcx).is_empty(), "a later read");
+
+    // Answered without a word, or refused.
+    let calls = serde_json::json!([{"kind": "toolCalls", "calls": []}]);
+    let error = serde_json::json!([{"kind": "error", "error": "No such model."}]);
+    let chart = serde_json::json!([{"id": "chart", "name": "chart.csv"}]);
+    for (what, field, value, again) in [
+        ("a file alone", "files", chart, true),
+        ("a tool alone", "blocks", calls, true),
+        ("an error alone", "blocks", error, false),
+    ] {
+        reads(&told["waits"]);
+        hear("chats.changed", changed(), vcx);
+        assert!(asked(vcx).is_empty(), "{what}: while it waits");
+        assert!(waits(vcx), "{what}: the answer doesn't wait");
+        reads(&serde_json::json!({"content": "", field: value}));
+        hear("chats.changed", changed(), vcx);
+        assert_eq!(asked(vcx).len(), usize::from(again), "{what}");
+        assert!(!waits(vcx), "{what}");
+    }
 }

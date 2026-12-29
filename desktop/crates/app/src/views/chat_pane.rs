@@ -1464,6 +1464,17 @@ impl ChatPane {
         self.report_shown(cx);
     }
 
+    /// The kept chat is the one selected: whether it comes back on the screen
+    /// with that, where its failed pictures are asked for as in one opened.
+    fn back_from_area(&mut self, cx: &mut Context<Self>) -> bool {
+        let back = !self.chat_on_screen && self.window_shown;
+        self.chat_on_screen = self.window_shown;
+        if back {
+            crate::stores::files::retry_failed_images(cx);
+        }
+        back
+    }
+
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
         self.new_chat_shown = self.new_chat_selected(cx);
         let selection = self.stores.navigation.read(cx).selection().clone();
@@ -1481,9 +1492,7 @@ impl ChatPane {
                     if current == id {
                         // Back from another area's item: shown again, and
                         // read as an opened chat is.
-                        let back = !self.chat_on_screen && self.window_shown;
-                        self.chat_on_screen = self.window_shown;
-                        if back {
+                        if self.back_from_area(cx) {
                             self.stores
                                 .chat_list
                                 .update(cx, |c, cx| c.mark_read(&id, cx));
@@ -1492,7 +1501,7 @@ impl ChatPane {
                     }
                     if resolved == id {
                         self.chat_moved(&current, &id, cx);
-                        self.chat_on_screen = self.window_shown;
+                        self.back_from_area(cx);
                         return;
                     }
                 }
