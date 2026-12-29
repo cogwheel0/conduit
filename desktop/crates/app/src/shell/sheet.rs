@@ -114,6 +114,7 @@ fn held(
             let _ = end.send(());
         }));
     }
+    let closer = closer.cloned();
     let token = hold_question(window, cx);
     Some(cx.spawn(async move |cx| {
         let ended = async {
@@ -126,6 +127,8 @@ fn held(
             yes = rx.fuse() => yes.unwrap_or(false),
             _ = std::pin::pin!(ended.fuse()) => false,
         };
+        // Closed first, a yes comes too late, as in the app's own prompt.
+        let yes = yes && !closer.is_some_and(|closer| closer.is_closed());
         drop(token);
         cx.update(|cx| crate::views::sheet::question_answered(asked, yes, cx));
         yes
@@ -745,6 +748,27 @@ mod tests {
         assert!(closer.is_closed());
         assert_eq!(answer.get(), Some(false));
         assert!(!prompt_up(vcx));
+    }
+
+    /// One a test holds is closed as the others are, also where the test has said
+    /// yes before the close is heard.
+    #[gpui_kit::test]
+    fn a_held_question_closed_first_takes_no_yes(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        cx.set_global(HeldAnswers::default());
+        let (_, vcx) = cx.add_window_view(|_, _| Blank);
+        for closed in [true, false] {
+            let (answer, closer) = ask(vcx, true);
+            vcx.update(|_, cx| {
+                if closed {
+                    closer.unwrap().close(cx);
+                }
+                let held = cx.global_mut::<HeldAnswers>().0.remove(0);
+                let _ = held.send(true);
+            });
+            vcx.run_until_parked();
+            assert_eq!(answer.get(), Some(!closed));
+        }
     }
 
     /// With no native sheet to attach it to (Windows and Linux, or a window

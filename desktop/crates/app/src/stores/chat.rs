@@ -3732,6 +3732,7 @@ impl ChatStore {
                             cx.emit(ChatStoreEvent::AsksEarlier { earlier, again });
                         }
                     } else {
+                        s.not_asked_again(&old, before, cx);
                         s.failed(ChatAction::Regenerate, &e, cx);
                     }
                     s.rebuild(cx);
@@ -4402,8 +4403,9 @@ impl ChatStore {
 /// Whether the stored transcript has `message_id`'s answer: the message
 /// with content, an error or blocks and no longer streaming (and not still
 /// the `stale` text a same-id regenerate replaces), a version of another
-/// message with content, or the answer queued (its request waits to go
-/// out, which the stored row shows).
+/// message with content (one of its own under its id is what it said before),
+/// or the answer queued (its request waits to go out, which the stored row
+/// shows).
 pub fn stored_has_answer(
     messages: &[ChatMessageDto],
     message_id: &str,
@@ -4415,9 +4417,10 @@ pub fn stored_has_answer(
                 && !m.streaming
                 && stale.is_none_or(|old| old != m.content)
                 && (!m.content.trim().is_empty() || m.error_code.is_some() || !m.blocks.is_empty()))
-            || m.versions
-                .iter()
-                .any(|v| v.id == message_id && !v.content.trim().is_empty())
+            || (m.id != message_id
+                && m.versions
+                    .iter()
+                    .any(|v| v.id == message_id && !v.content.trim().is_empty()))
     })
 }
 

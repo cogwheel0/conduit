@@ -114,7 +114,8 @@ impl ChatStore {
         }
     }
 
-    /// Nothing was asked again: a yes is waited for, and a no changes nothing.
+    /// Nothing was asked again: it was refused, or a yes is waited for, and a no
+    /// changes nothing.
     pub(super) fn not_asked_again(
         &mut self,
         answer: &str,

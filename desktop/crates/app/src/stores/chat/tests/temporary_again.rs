@@ -185,16 +185,36 @@ fn answers_with_one_id_are_stepped_through_and_a_question_changes_nothing(cx: &m
     cx.run_until_parked();
     assert_eq!(asks.get(), 1);
     assert_eq!(kept_of(&store, cx), before);
+
+    // So does any other refusal, which is told.
+    daemon.on::<methods::TurnsRegenerate>(|_| {
+        Err(conduit_daemon::protocol::error("server.error", "not now"))
+    });
+    store.update(cx, |s, cx| s.regenerate("a2", None, cx));
+    cx.run_until_parked();
+    assert_eq!(kept_of(&store, cx), before);
 }
 
 /// Asked again before the stored copy of the answer that just ended is here, a
 /// question leaves that answer's words on screen; once the copy is here, they are
-/// its.
+/// its. An older version under the same id is not that copy.
 #[gpui_kit::test]
 fn a_question_leaves_the_answer_that_just_ended(cx: &mut TestAppContext) {
+    let stored = |says: &str, before: &[&str]| {
+        let mut answer = message("a1", "assistant", says);
+        answer.versions = (before.iter())
+            .map(|said| ChatMessageVersionDto {
+                id: "a1".into(),
+                content: said.to_string(),
+                ..serde_json::from_value(json!({"id": "", "content": "", "timestampMs": 1}))
+                    .unwrap()
+            })
+            .collect();
+        temporary(answer)
+    };
     for copy_comes in [false, true] {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(temporary(message("a1", "assistant", "At six.")));
+        daemon.returns::<methods::ChatsGet>(stored("At six.", &["At five."]));
         daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
             chat_id: "c1".into(),
             user_message_id: "u1".into(),
@@ -236,7 +256,7 @@ fn a_question_leaves_the_answer_that_just_ended(cx: &mut TestAppContext) {
         daemon.on::<methods::TurnsRegenerate>(|_| Err(not_agreed()));
         store.update(cx, |s, cx| s.regenerate("a1", None, cx));
         if copy_comes {
-            daemon.returns::<methods::ChatsGet>(temporary(message("a1", "assistant", "At seven.")));
+            daemon.returns::<methods::ChatsGet>(stored("At seven.", &["At five.", "At six."]));
             store.update(cx, |s, cx| s.fetch(cx));
         }
         cx.run_until_parked();
@@ -244,6 +264,7 @@ fn a_question_leaves_the_answer_that_just_ended(cx: &mut TestAppContext) {
             assert_eq!(shown(s), "At seven.");
             assert_eq!(s.rows().len(), 2);
             assert!(!s.is_streaming());
+            assert_eq!(s.live.is_some(), !copy_comes);
         });
     }
 }
