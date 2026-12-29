@@ -40,8 +40,9 @@ abstract class EmbedDocument with _$EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     @Default('') String pageScript,
 
-    /// Run this too in every frame, before the page's own scripts; empty where
-    /// the host's network setting lets a page load.
+    /// Run this too in every frame, before the page's own scripts: what keeps a
+    /// page that may load nothing from loading, and what tells the height when
+    /// it was asked for. Empty when there is neither.
     @Default('') String frameScripts,
 
     /// WebKit content rules (a rule list's JSON) that let the page load

@@ -21673,8 +21673,9 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   /// Runs in every frame before the page's own scripts
   /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
   public var pageScript: String
-  /// Run this too in every frame, before the page's own scripts; empty where
-  /// the host's network setting lets a page load.
+  /// Run this too in every frame, before the page's own scripts: what keeps a
+  /// page that may load nothing from loading, and what tells the height when
+  /// it was asked for. Empty when there is neither.
   public var frameScripts: String
   /// WebKit content rules (a rule list's JSON) that let the page load
   /// nothing: set them before it loads, and load none where they can't be

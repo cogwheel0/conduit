@@ -9444,8 +9444,9 @@ pub struct EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     #[serde(default)]
     pub page_script: String,
-    /// Run this too in every frame, before the page's own scripts; empty where
-    /// the host's network setting lets a page load.
+    /// Run this too in every frame, before the page's own scripts: what keeps a
+    /// page that may load nothing from loading, and what tells the height when
+    /// it was asked for. Empty when there is neither.
     #[serde(default)]
     pub frame_scripts: String,
     /// WebKit content rules (a rule list's JSON) that let the page load

@@ -17,6 +17,11 @@
 //! the view is shown without waiting for a frame, and the app calls each step
 //! ([`Page::tries`]).
 //!
+//! The page of an HTML embed ([`EMBED`]) is tried the same way, by itself and
+//! under the rules. Then one asks for a new mail without a click, which opens
+//! nothing, and is clicked, and asks three times: that opens one ([`mail`]). The
+//! click is handed to the page here; the pointer doesn't move, and no mail opens.
+//!
 //! Prints `FIXTURE chart-page <json>` and `FIXTURE passed` or `FIXTURE FAILED`;
 //! `tests/chart_page.rs` runs it. It loads nothing but from 127.0.0.1.
 
@@ -28,13 +33,14 @@ use std::time::{Duration, Instant};
 
 use conduit_components::assets::ConduitAssets;
 use conduit_components::window as cw;
-use conduit_protocol::VisualizationPage;
+use conduit_protocol::{EmbedDocument, VisualizationPage};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyWindowHandle, App, AsyncApp, Bounds, Context, Entity, Window, div, point, px, size,
 };
 use serde_json::{Value, json};
 
+use crate::views::chat::embed::{html_view, window_link};
 use crate::views::chat::held_page::{frame_may_show, from_its_start, only_its_start};
 use crate::views::chat::inline_web::{self, InlineWebView, inline_web};
 use crate::views::chat::visualization::messages::{Around, finalize, init, surroundings};
@@ -47,6 +53,10 @@ const WAYS: &str = include_str!("chart_page_fixture/ways.js");
 /// The page as the daemon gives it, held to the core's by its own test.
 const PAGE: &str =
     include_str!("../../../../packages/conduit_core/test/fixtures/visualizations/page.json");
+
+/// The page of an HTML embed as the daemon gives it, with a place for the HTML.
+const EMBED: &str =
+    include_str!("../../../../packages/conduit_core/test/fixtures/web_embed/page.json");
 
 /// Lets everything through: what holds the page must not need a sanitizer.
 const PURIFIER: &str = "window.DOMPurify = { sanitize(html) { const t = \
@@ -65,16 +75,23 @@ enum By {
     Both,
     /// Both, but the frame is of the same origin as the page around it.
     Opened,
+    /// An embed's policies and frame, without the web view's rules.
+    EmbedPage,
+    /// Both, as an embed is.
+    Embed,
 }
 
 /// Each try: its name, what holds it, and the ways left to the other half. The
-/// rules don't keep a page from leaving itself, which the last three would do.
-const TRIES: [(&str, By, &str); 5] = [
+/// rules don't keep a page from leaving itself, which the last three would do; an
+/// embed may, for an empty page or its own again.
+const TRIES: [(&str, By, &str); 7] = [
     ("open", By::Nothing, ""),
     ("rules", By::Rules, "link,download,blank,blankHash,reload"),
     ("page-alone", By::Page, "preconnect"),
     ("page", By::Both, ""),
     ("page-opened", By::Opened, ""),
+    ("embed-alone", By::EmbedPage, "preconnect,blank,reload"),
+    ("embed", By::Embed, "blank,reload"),
 ];
 
 pub fn requested(args: &[String]) -> bool {
@@ -85,10 +102,19 @@ struct Page {
     view: Rc<InlineWebView>,
     _guard: Option<web_guard::Guard>,
     heard: Rc<RefCell<Vec<String>>>,
+    /// The windows it asked for.
+    asked: Rc<RefCell<Vec<String>>>,
+    /// The links the app would have opened for them.
+    opened: Rc<RefCell<Vec<String>>>,
 }
 
 impl Page {
-    fn open(page: &VisualizationPage, held: By, window: &Window) -> Option<Self> {
+    fn open(
+        page: &VisualizationPage,
+        embed: &EmbedDocument,
+        held: By,
+        window: &Window,
+    ) -> Option<Self> {
         let builder = || {
             wry::WebViewBuilder::new()
                 .with_incognito(true)
@@ -109,15 +135,40 @@ impl Page {
                 InlineWebView::new(builder, window)
             }
             By::Both | By::Opened => web_view(page, window),
+            By::EmbedPage => {
+                let builder = html_view("")
+                    .with_initialization_script_for_main_only(embed.frame_scripts.clone(), false);
+                InlineWebView::new(builder, window)
+            }
+            By::Embed => {
+                let rules = serde_json::from_str(embed.content_rules.as_deref()?).ok()?;
+                InlineWebView::held_by(html_view(""), window, &embed.frame_scripts, &rules)
+            }
         }?;
         always_seen(&view);
         let heard = Rc::new(RefCell::new(vec![]));
         let hears = heard.clone();
-        let guard = web_guard::guard(view.webview(), move |body| hears.borrow_mut().push(body));
+        let asked = Rc::new(RefCell::new(vec![]));
+        let opened = Rc::new(RefCell::new(vec![]));
+        let (asks, opens, of) = (asked.clone(), opened.clone(), Rc::downgrade(&view));
+        let guard = web_guard::guard_with_windows(
+            view.webview(),
+            move |body| hears.borrow_mut().push(body),
+            move |url| {
+                let clicked = || {
+                    of.upgrade()
+                        .is_some_and(|view| web_guard::take_activation(view.webview()))
+                };
+                opens.borrow_mut().extend(window_link(&url, clicked));
+                asks.borrow_mut().push(url);
+            },
+        );
         Some(Self {
             view,
             _guard: guard,
             heard,
+            asked,
+            opened,
         })
     }
 
@@ -158,6 +209,12 @@ impl Page {
                 // The page's port has no word for it: any news of the
                 // surroundings is one.
                 By::Page | By::Both | By::Opened => self.deliver(&surroundings(&around())),
+                By::EmbedPage | By::Embed => {
+                    let _ = self.view.webview().evaluate_script(
+                        "document.getElementById('embed-frame')\
+                         .contentWindow.postMessage('next', '*')",
+                    );
+                }
                 _ => {
                     let _ = self.view.webview().evaluate_script("next()");
                 }
@@ -192,7 +249,8 @@ impl Page {
                 said.next().is_some_and(of)
             })
         };
-        (all(|w| w == "SecurityError"), all(|w| w != "SecurityError"))
+        // Any other word is of neither: a function by another name, say.
+        (all(|w| w == "SecurityError"), all(|w| w == "reached"))
     }
 
     fn steps(&self) -> usize {
@@ -212,6 +270,105 @@ impl Page {
         let heard = self.heard.borrow();
         heard[heard.len().saturating_sub(3)..].to_vec()
     }
+}
+
+/// Hears what an embed's page says in this test, as `window.said`.
+const EMBED_SAYS: &str = "if (window === top) addEventListener('message', ({data}) => {\
+    if (typeof data?.said === 'string') window.webkit.messageHandlers.conduitHost\
+      .postMessage(JSON.stringify({type: 'error', message: data.said}));});";
+
+/// `embed` with `html` in it, whose script elements have the nonce that the core
+/// would give them.
+fn embed_with(embed: &EmbedDocument, html: &str) -> EmbedDocument {
+    EmbedDocument {
+        html: embed.html.replace("__PAGE__", &preview::escape_html(html)),
+        frame_scripts: format!(
+            "{}\n;{}\n{EMBED_SAYS}",
+            embed.frame_scripts, embed.page_script
+        ),
+        ..embed.clone()
+    }
+}
+
+/// Hands `view`, shown from the window's top left, a click at `at` from there,
+/// as AppKit would: to the app's watch, then to the page.
+fn click(view: &InlineWebView, at: (f64, f64)) -> bool {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::{NSPoint, NSProcessInfo};
+    use wry::WebViewExtMacOS as _;
+    let web = view.webview().webview();
+    let Some(window) = web.window() else {
+        return false;
+    };
+    let height = window.contentView().map_or(0., |v| v.frame().size.height);
+    let event = |kind| {
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            NSPoint::new(at.0, height - at.1),
+            NSEventModifierFlags::empty(),
+            NSProcessInfo::processInfo().systemUptime(),
+            window.windowNumber(),
+            None,
+            1,
+            1,
+            1.,
+        )
+    };
+    let (Some(down), Some(up)) = (
+        event(NSEventType::LeftMouseDown),
+        event(NSEventType::LeftMouseUp),
+    ) else {
+        return false;
+    };
+    web_guard::saw(&down);
+    web.mouseDown(&down);
+    web_guard::saw(&up);
+    web.mouseUp(&up);
+    true
+}
+
+/// A page that is one mail link, and asks for a mail of its own as it starts,
+/// and twice more when it is clicked.
+const MAIL: &str = "<a href='mailto:harbour@example.test' \
+    style='position:fixed;inset:0;background:#fff'>Write to the harbour</a>\
+    <script nonce=conduit>const ask = (what) => open('mailto:harbour@example.test?subject=' + what);\
+    const say = (m) => parent.postMessage({said: m}, '*');\
+    try { ask('start'); } catch (_) {}\
+    addEventListener('click', () => { ask('one'); ask('two'); setTimeout(() => {\
+    ask('late'); say('CLICKED'); }, 0); });\
+    addEventListener('load', () => say('READY: mail'));</script>";
+
+/// Whether [`MAIL`] opens nothing by itself, and one mail once it is clicked.
+async fn mail(
+    window: AnyWindowHandle,
+    fixture: &Entity<FixtureView>,
+    page: &VisualizationPage,
+    embed: &EmbedDocument,
+    cx: &mut AsyncApp,
+) -> Option<Value> {
+    let embed = embed_with(embed, MAIL);
+    let shown = show(window, fixture, page, &embed, By::Embed, cx)?;
+    shown.view.load(&embed.html);
+    let ready = until(cx, || shown.said("READY: mail")).await;
+    pause(cx, 500).await;
+    let before = shown.opened.borrow().clone();
+    let given = window
+        .update(cx, |_, _, _| click(&shown.view, (320., 200.)))
+        .ok()?;
+    let clicked = until(cx, || shown.said("CLICKED")).await;
+    pause(cx, 500).await;
+    let opened = shown.opened.borrow().clone();
+    let asked = shown.asked.borrow().clone();
+    let result = match (ready, given && clicked) {
+        (false, _) => "did not start",
+        (_, false) => "was not clicked",
+        _ if before.is_empty() && opened.len() == 1 && asked.len() >= 3 => "right",
+        _ => "wrong",
+    };
+    Some(json!({
+        "try": "mail", "result": result, "asked": asked,
+        "openedBefore": before, "opened": opened, "lastHeard": shown.last_heard(),
+    }))
 }
 
 /// Has WebKit take the page for seen while its window is behind another: its
@@ -338,6 +495,29 @@ impl Render for FixtureView {
     }
 }
 
+/// Puts up a page held by `held`, not loaded yet.
+fn show(
+    window: AnyWindowHandle,
+    fixture: &Entity<FixtureView>,
+    page: &VisualizationPage,
+    embed: &EmbedDocument,
+    held: By,
+    cx: &mut AsyncApp,
+) -> Option<Rc<Page>> {
+    window
+        .update(cx, |_, window, cx| {
+            let shown = Rc::new(Page::open(page, embed, held, window)?);
+            let whole = Bounds::new(point(px(0.), px(0.)), size(px(640.), px(400.)));
+            shown.view.show_at(whole);
+            fixture.update(cx, |f, cx| {
+                f.page = Some(shown.clone());
+                cx.notify();
+            });
+            Some(shown)
+        })
+        .ok()?
+}
+
 async fn tries(
     window: AnyWindowHandle,
     fixture: &Entity<FixtureView>,
@@ -349,16 +529,20 @@ async fn tries(
         page
     })
     .ok()?;
+    let embed: EmbedDocument = serde_json::from_str(EMBED).ok()?;
     let mut all = true;
     let mut answers = vec![];
     for (name, held, skip) in TRIES {
         // Its own, so that what comes late counts for no other.
         let (port, came) = serve().ok()?;
         let real = matches!(held, By::Page | By::Both | By::Opened);
+        let framed = matches!(held, By::EmbedPage | By::Embed);
         // The page speaks by its frame's one word for what went wrong, and a
         // plain one straight to the app.
         let say = if real {
             "((m) => { Promise.reject(m); })"
+        } else if framed {
+            "((m) => parent.postMessage({said: m}, '*'))"
         } else {
             "((m) => window.webkit.messageHandlers.conduitHost.postMessage(\
              JSON.stringify({type: 'error', message: m})))"
@@ -368,19 +552,15 @@ async fn tries(
             .replace("__STAGE__", name)
             .replace("__SKIP__", skip)
             .replace("__SAY__", say);
-        let shown = window
-            .update(cx, |_, window, cx| {
-                let shown = Rc::new(Page::open(&page, held, window)?);
-                let whole = Bounds::new(point(px(0.), px(0.)), size(px(640.), px(400.)));
-                shown.view.show_at(whole);
-                fixture.update(cx, |f, cx| {
-                    f.page = Some(shown.clone());
-                    cx.notify();
-                });
-                Some(shown)
-            })
-            .ok()??;
-        let ran = if real {
+        let embed = embed_with(
+            &embed,
+            &format!("<p>{name}</p><script nonce=conduit>{script}</script>"),
+        );
+        let shown = show(window, fixture, &page, &embed, held, cx)?;
+        let ran = if framed {
+            shown.view.load(&embed.html);
+            true
+        } else if real {
             const SHUT: &str = "sandbox=\"allow-scripts\"";
             let html = match held {
                 By::Opened => page
@@ -415,6 +595,10 @@ async fn tries(
             By::Rules => came.is_empty() && smuggled,
             By::Page | By::Both => came.is_empty() && !smuggled && refused,
             By::Opened => reached,
+            // Whatever windows it asked for, nobody clicked.
+            By::EmbedPage | By::Embed => {
+                came.is_empty() && !smuggled && shown.opened.borrow().is_empty()
+            }
         };
         let result = match (ran, finished, right) {
             (false, ..) => "did not start",
@@ -425,10 +609,14 @@ async fn tries(
         all &= result == "right";
         answers.push(json!({
             "try": name, "result": result, "came": came, "smuggled": smuggled,
-            "parentRefused": refused, "steps": shown.steps(), "lastStep": shown.last_step(),
+            "parentRefused": refused, "parentReached": reached,
+            "steps": shown.steps(), "lastStep": shown.last_step(),
             "lastHeard": shown.last_heard(),
         }));
     }
+    let mail = mail(window, fixture, &page, &embed, cx).await?;
+    all &= mail["result"] == "right";
+    answers.push(mail);
     Some((all, json!(answers)))
 }
 

@@ -2,9 +2,11 @@
 //! app's `--fixture chart-page`, where that page tries every way out in a real
 //! web view while a server on 127.0.0.1 counts. Nothing may come, from the page
 //! as a chart has it, and from each half of what holds it, but for what the
-//! other half is there to stop. Nor may it reach the page around it.
+//! other half is there to stop. Nor may it reach the page around it. An HTML
+//! embed's page (`views::chat::embed`) is tried too, and opens one mail for one
+//! click, and none without.
 //!
-//! Needs a logged-in macOS session (it opens a window, for about half a
+//! Needs a logged-in macOS session (it opens a window, for about a
 //! minute, which may well be behind others). Set `CONDUIT_SKIP_UI_TESTS=1` to skip on a headless machine.
 
 #![cfg(target_os = "macos")]
@@ -32,7 +34,7 @@ fn a_charts_page_gets_nothing_out_and_stays() {
         out.status.success()
             && stdout.contains("FIXTURE passed")
             && failed.is_empty()
-            && answers.len() == 5,
+            && answers.len() == 8,
         "a chart's page: {failed:#?}\n{stdout}\nstderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );

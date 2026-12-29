@@ -256,17 +256,23 @@ void main() {
 
     test('a page tells its height only to a window that asks', () async {
       const tides = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
-      for (final asks in [true, false]) {
-        final document = await page(
-          tides,
-          network: WebEmbedNetwork.blocked,
-          reportsHeight: asks,
-        );
-        expect(document.html.contains('messageHandlers.conduitHost'), asks);
-        expect(
-          document.frameScripts.contains(webEmbedAllFrameBootstrapScript),
-          asks,
-        );
+      for (final network in WebEmbedNetwork.values) {
+        for (final asks in [true, false]) {
+          final document = await page(
+            tides,
+            network: network,
+            reportsHeight: asks,
+          );
+          expect(document.html.contains('messageHandlers.conduitHost'), asks);
+          expect(
+            document.frameScripts.contains(webEmbedAllFrameBootstrapScript),
+            asks,
+          );
+          expect(
+            document.frameScripts.contains(webEmbedBlockedNetworkScript),
+            network == WebEmbedNetwork.blocked,
+          );
+        }
       }
     });
 

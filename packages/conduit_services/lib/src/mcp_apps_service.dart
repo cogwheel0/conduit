@@ -330,9 +330,11 @@ final class McpAppsService {
     return EmbedDocument(
       html: html,
       baseUrl: webEmbedBaseUrl(source),
-      frameScripts: blocked
-          ? webEmbedFrameScripts(source, reportsHeight: request.reportsHeight)
-          : '',
+      frameScripts: webEmbedFrameScripts(
+        source,
+        network: embedNetwork,
+        reportsHeight: request.reportsHeight,
+      ),
       contentRules: blocked && !remotePage
           ? jsonEncode(webViewHostRules())
           : null,
@@ -341,6 +343,7 @@ final class McpAppsService {
         webEmbedLinksScript(
           held: blocked && !remotePage,
           android: false,
+          tellsParts: request.reportsHeight,
         ),
         tailscalePageScript(
           _container.read(tailscaleRouterProvider),
