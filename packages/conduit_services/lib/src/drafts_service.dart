@@ -56,12 +56,20 @@ final class DraftsService {
     required TemporaryChats temporary,
     bool windowsPickModels = false,
     DraftItemsService? items,
+    void Function()? modelsChanged,
   }) : _temporary = temporary,
+       _modelsChanged = modelsChanged,
        _items = items,
        _windowsPickModels = windowsPickModels;
 
   final ProviderContainer _container;
   final TemporaryChats _temporary;
+
+  /// Tells the windows that what was said of a model may be another now.
+  final void Function()? _modelsChanged;
+
+  /// The drafts' models that are being looked for.
+  final _lookedFor = <String>{};
 
   /// None where the app's own composer stores what it holds.
   final DraftItemsService? _items;
@@ -75,16 +83,18 @@ final class DraftsService {
     final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
+    final stored = await store.readAll(context.scope, context.chatId);
     return Draft(
-      text: await store.read(context.scope, context.chatId) ?? '',
-      items: await _items?.read(context),
-      model: ref.chatId == null ? await _modelOf(context) : null,
+      text: stored.text,
+      items: _items == null ? null : DraftItemsService.told(stored.items),
+      model: switch (stored.model) {
+        final model? when ref.chatId == null => _told(model),
+        _ => null,
+      },
     );
   }
 
-  Future<DraftModelDto?> _modelOf(ComposerDraftContext context) async {
-    final model = await context.store?.readModel(context.scope, context.chatId);
-    if (model == null) return null;
+  DraftModelDto _told(StoredComposerModel model) {
     return DraftModelDto(
       id: model.id,
       name: model.name,
@@ -92,13 +102,41 @@ final class DraftsService {
           ? 'gone'
           : switch (draftModelNow(_container.read, model)) {
               UsesModel() => 'offered',
-              FindingModel() => 'looking',
+              FindingModel(:final find) => _look(model, find),
               NoModel() => 'gone',
             },
     );
   }
 
-  StoredComposerModel _picked(String id) {
+  /// Has [model] looked for, once at a time: a list doesn't always come by itself,
+  /// and of a model it leaves out only the server can tell. Nobody waits for it
+  /// with the words; the windows ask again once it is known.
+  String _look(StoredComposerModel model, Future<void> Function() find) {
+    final looked = model.encode();
+    if (_lookedFor.add(looked)) {
+      unawaited(
+        find()
+            .then((_) => _modelsChanged?.call())
+            // Nobody can say now: the next that asks tries again.
+            .catchError((Object _) {})
+            .whenComplete(() => _lookedFor.remove(looked)),
+      );
+    }
+    return 'looking';
+  }
+
+  /// The model [request] goes to, whichever box it was written in.
+  StoredComposerModel _sentTo(SendTurn request) {
+    if (request.compareModels.isNotEmpty) return StoredComposerModel.undecided;
+    // What New Chat is on while nobody picked one there.
+    final usual = _container.read(selectedModelProvider)?.id;
+    final id = request.model ?? usual;
+    return id == null
+        ? StoredComposerModel.undecided
+        : _picked(id, usual: id == usual);
+  }
+
+  StoredComposerModel _picked(String id, {bool usual = false}) {
     final listed = [
       ...?_container.read(modelsProvider).value,
       ...?_container.read(directModelDiscoveryProvider).value?.models,
@@ -107,6 +145,7 @@ final class DraftsService {
       _container.read,
       listed ?? Model(id: id, name: id),
       listed: listed != null,
+      usual: usual,
     );
   }
 
@@ -172,6 +211,7 @@ final class DraftsService {
           .keep(
             await contextFor(request.chatId, request.folderId),
             request.text,
+            model: _sentTo(request),
             plain: _windowsPickModels,
             withItems: fromBox || request.fromDraft,
             takes: request.fromDraft,

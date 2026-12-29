@@ -6,7 +6,7 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart'
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show chatRefusalOwnerProvider;
-import 'package:conduit_protocol/conduit_protocol.dart' show HostNamespace;
+import 'package:conduit_protocol/conduit_protocol.dart' show ConduitEventSpecs, HostNamespace;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -281,6 +281,7 @@ final class ProtocolServices {
       temporary: temporary,
       windowsPickModels: !shared,
       items: _draftItems = shared ? null : DraftItemsService(container),
+      modelsChanged: () => events.emit(ConduitEventSpecs.modelsChanged, null),
     );
     turns.keepsSent = drafts.keepSent;
     _mcpApps = McpAppsService(

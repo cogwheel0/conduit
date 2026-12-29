@@ -16347,7 +16347,8 @@ pub struct DraftModelDto {
     pub id: String,
     #[serde(default)]
     pub name: String,
-    /// `offered`; `looking` while a list is on its way or could not be read; or
+    /// `offered`; `looking` while that is asked, or could not be found out
+    /// (`models.changed` once there is another answer: ask again); or
     /// `gone`, also from its own service while another has one of that id. A
     /// coding agent is always `gone` here: only a window's list
     /// (`ModelList.agents`) has those.

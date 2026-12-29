@@ -1,16 +1,23 @@
+import 'package:riverpod/riverpod.dart';
+
 import '../../../models/model.dart';
+import '../../hermes/models/hermes_model.dart' show kHermesDefaultModelId;
 import '../../hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
+import '../../hermes/providers/hermes_providers.dart'
+    show hermesDesktopModelsProvider;
 import '../providers/chat_providers.dart';
 import '../services/chat_model_service.dart';
 import 'stored_composer_item.dart';
 
 /// [model] as a new chat's draft keeps it, for its words to wait for. Its id says
-/// whose it is where [listed] is false: it is in no list now.
+/// whose it is where [listed] is false: it is in no list now. [usual]:
+/// [StoredComposerModel.usual].
 StoredComposerModel storedModel(
   ChatModelRead read,
   Model model, {
   bool listed = true,
+  bool usual = false,
 }) {
   final service = listed
       ? ModelService.of(model)
@@ -20,6 +27,7 @@ StoredComposerModel storedModel(
     name: model.name,
     service: service.storedAs,
     hermesOwner: service.isHermes ? read(hermesDraftOwnerProvider) : null,
+    usual: usual,
   );
 }
 
@@ -32,6 +40,15 @@ ChatModel draftModelNow(ChatModelRead read, StoredComposerModel draft) {
   if (draft.isUndecided ||
       service.isHermes && draft.hermesOwner != read(hermesDraftOwnerProvider)) {
     return const NoModel();
+  }
+  if (service.isHermes && draft.id != kHermesDefaultModelId) {
+    final listed = read(hermesDesktopModelsProvider);
+    // Its gateway was not to be reached: nobody can say that it is gone.
+    if (listed.hasError) {
+      return FindingModel(
+        () => Future<void>.error(listed.error!, listed.stackTrace),
+      );
+    }
   }
   return switch (offeredNow(read, draft.id, service, byWireId: false)) {
     UsesModel(:final model?) when ModelService.of(model) == service =>

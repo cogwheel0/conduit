@@ -109,10 +109,8 @@ final class DraftItemsService {
   bool _isAwaited(String name) =>
       _making.contains(name) || (_made[name]?.isSameAccount ?? false);
 
-  /// Null from a draft that is kept nowhere.
-  Future<List<DraftItemDto>?> read(ComposerDraftContext draft) async {
-    final stored = await draft.store?.readItems(draft.scope, draft.chatId);
-    if (stored == null) return null;
+  /// What a draft holds that is [stored] so.
+  static List<DraftItemDto> told(List<String> stored) {
     return [
       for (final payload in stored)
         ?switch (StoredComposerItem.decode(payload)) {

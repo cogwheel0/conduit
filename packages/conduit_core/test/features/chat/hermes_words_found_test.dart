@@ -258,7 +258,11 @@ void main() {
       'a message that never got to Hermes',
       () => app
           .read(sentMessagesProvider)
-          .keep(box(agent), 'When is it low?')!
+          .keep(
+            box(agent),
+            'When is it low?',
+            model: StoredComposerModel.undecided,
+          )!
           .stored,
     ),
   ]) {
