@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show FenceRole, FenceScanner, fenceBehindWords;
+    show FenceRole, FenceScanner, farthestFence, fenceBehindWords;
 
 import 'semantic_message_builder.dart' show escapedContainerMarks;
 
@@ -119,6 +119,7 @@ final class _AnswerTailLine {
     this.paragraphMayContinueCodeSpan = false,
     this.htmlSeen = false,
     this.fences,
+    this.behindFence = 0,
     this.text = '',
     this.stableLength = 0,
     this.unstableRenderedLength = 0,
@@ -136,6 +137,8 @@ final class _AnswerTailLine {
   final bool htmlSeen;
   // Null as the answer begins.
   final FenceScanner? fences;
+  // How many lines it is behind the last one with a fence in it.
+  final int behindFence;
   final String text;
   final int stableLength;
   // Length of the emitted rendering of `text.substring(stableLength)`; null
@@ -163,6 +166,9 @@ final class _AnswerTailLine {
         (htmlSeen || _readFences(updated).mended)) {
       return null;
     }
+
+    // The line that ends the wait for a fence can make words of code.
+    if (!emitted && htmlSeen && behindFence == farthestFence + 1) return null;
 
     // Fenced lines, closing fence included, are emitted verbatim: nothing
     // already emitted can change, so the whole line is stable.
@@ -246,17 +252,23 @@ final class _AnswerTailLine {
     final line = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
     final (:fences, :mended) = _readFences(line);
     final html = htmlSeen || _cursorDetailsTag.hasMatch(line) || mended;
+    final behindFence = _cursorFence.hasMatch(line) ? 1 : this.behindFence + 1;
     final openFence = fenceChar;
     if (openFence != null) {
       final run = _cursorClosingFence.firstMatch(line)?.group(1);
       if (run != null && run[0] == openFence && run.length >= fenceLength) {
-        return _AnswerTailLine(htmlSeen: html, fences: fences);
+        return _AnswerTailLine(
+          htmlSeen: html,
+          fences: fences,
+          behindFence: behindFence,
+        );
       }
       return _AnswerTailLine(
         fenceChar: openFence,
         fenceLength: fenceLength,
         htmlSeen: html,
         fences: fences,
+        behindFence: behindFence,
       );
     }
     final open =
@@ -269,10 +281,15 @@ final class _AnswerTailLine {
         fenceLength: run.length,
         htmlSeen: html,
         fences: fences,
+        behindFence: behindFence,
       );
     }
     if (_cursorBlankLine.hasMatch(line)) {
-      return _AnswerTailLine(htmlSeen: html, fences: fences);
+      return _AnswerTailLine(
+        htmlSeen: html,
+        fences: fences,
+        behindFence: behindFence,
+      );
     }
     return _AnswerTailLine(
       paragraphMayContinueCodeSpan:
@@ -280,6 +297,7 @@ final class _AnswerTailLine {
           line.replaceAll(_cursorSafeInlineMarkdown, '').contains('`'),
       htmlSeen: html,
       fences: fences,
+      behindFence: behindFence,
     );
   }
 
@@ -325,6 +343,7 @@ final class _AnswerTailLine {
     paragraphMayContinueCodeSpan: paragraphMayContinueCodeSpan,
     htmlSeen: html,
     fences: fences,
+    behindFence: behindFence,
     text: text,
     stableLength: stableLength ?? this.stableLength,
     unstableRenderedLength: unstableRenderedLength,
