@@ -419,6 +419,11 @@ class AvailableToolsNotifier extends Notifier<List<String>> {
   void set(List<String> tools) => state = List<String>.from(tools);
 }
 
+bool _webSearchForTurn(dynamic ref, Model? model) =>
+    webSearchAvailableFor(ref.read, model) &&
+    (ref.read(webSearchEnabledProvider.notifier) as WebSearchEnabledNotifier)
+        .enabledForModel(model);
+
 /// Web search for the chat on screen. Open WebUI 0.12.5 keeps a feature
 /// the user turned on or off in a chat through a switch of model, and applies
 /// the new model's default otherwise; a new chat starts from the defaults.
@@ -472,6 +477,40 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   // provider recompute and filter unchanged choices itself.
   @override
   bool updateShouldNotify(bool previous, bool next) => true;
+
+  /// Regeneration can answer with a different model from the composer.
+  bool enabledForModel(Model? model) {
+    if (model == null) return false;
+    if (identical(model, ref.read(selectedModelProvider))) return state;
+    final registry = ref.read(directModelRegistryProvider);
+    final id = registry.deviceModelPreferenceId(model);
+    final key = id == null
+        ? null
+        : '${PreferenceKeys.directWebSearchPrefix}$id';
+    if (key == _directKey) return state;
+    final defaults = _resolveChatFeatureDefaults(
+      appSettings: ref.read(appSettingsProvider),
+      userSettings: key == null
+          ? ref.read(rawUserSettingsProvider).asData?.value
+          : null,
+      model: model,
+    );
+    if (key == null) return _serverPick ?? defaults.webSearchEnabled;
+    final enabled =
+        _directPicks[key] ??
+        PreferencesStore.getBool(key) ??
+        defaults.webSearchEnabled;
+    if (!enabled) return false;
+    final mode = directWebSearchModeFor(
+      binding: registry.resolve(model)!,
+      model: model,
+    );
+    return mode == DirectWebSearchMode.onDevice ||
+        (mode == DirectWebSearchMode.providerHosted &&
+            !ref
+                .read(selectedToolIdsProvider)
+                .any((id) => id.startsWith(kDirectMcpToolIdPrefix)));
+  }
 
   /// A comparison belongs to Open WebUI even if the composer has since
   /// switched to a device model with its own Web Search choice.

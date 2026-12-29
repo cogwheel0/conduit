@@ -34,9 +34,11 @@ final class _DefaultOn extends WebSearchEnabledNotifier {
 final class _FailingStore extends InMemoryKeyValueStore {
   String? blocked;
   void Function()? onRemove;
+  Completer<void>? removalGate;
   @override
   Future<bool> remove(String key) async {
     onRemove?.call();
+    if (removalGate != null) await removalGate!.future;
     if (key == blocked) throw StateError('Removal failed');
     return super.remove(key);
   }
@@ -172,8 +174,12 @@ void main() {
     selection.choose(models.first);
     check(container.read(search)).isFalse();
     await container.read(search.notifier).setFromComposer(true);
+    final notifier = container.read(search.notifier);
+    check(notifier.enabledForModel(models.last)).isFalse();
+    check(notifier.enabledForModel(server)).isFalse();
     selection.choose(models.last);
     check(container.read(search)).isFalse();
+    check(notifier.enabledForModel(models.first)).isTrue();
     selection.choose(models.first);
     check(container.read(search)).isTrue();
     selection.choose(server);
@@ -207,6 +213,77 @@ void main() {
     selection.choose(replacement.last);
     check(container.read(search)).isFalse();
     check(PreferencesStore.getBool(store.blocked!)).equals(true);
+  });
+
+  test('retired search cannot return and cleanup does not block another profile', () async {
+    final store = _FailingStore();
+    PreferencesStore.debugOverride(store);
+    final registry = DirectModelRegistry();
+    final container = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        selectedModelProvider.overrideWith(_Selection.new),
+        directModelRegistryProvider.overrideWithValue(registry),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(directConnectionProfilesProvider.future);
+    final profiles = container.read(directConnectionProfilesProvider.notifier);
+    DirectConnectionProfile profile(String id) => DirectConnectionProfile(
+      id: id,
+      name: 'Test',
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: 'https://example.test',
+    );
+    final original = profile('one');
+    await profiles.upsert(original);
+    await profiles.upsert(profile('two'));
+    final remote = [
+      DirectRemoteModel(
+        id: 'a',
+        capabilities: const {'ollama_cloud': true, 'web_search': true},
+      ),
+    ];
+    final selection =
+        container.read(selectedModelProvider.notifier) as _Selection;
+    selection.choose(registry.replaceProfileModels(original, remote).single);
+    final search = webSearchEnabledProvider;
+    await container.read(search.notifier).setFromComposer(true);
+    final oldKey = PreferencesStore.keys().singleWhere(
+      (k) => k.startsWith(PreferenceKeys.directWebSearchPrefix),
+    );
+    store.blocked = oldKey;
+    final started = Completer<void>();
+    store.onRemove = started.complete;
+    final gate = store.removalGate = Completer<void>();
+    final edit = profiles.upsert(
+      original.copyWith(baseUrl: 'https://replacement.test'),
+    );
+    await started.future;
+    try {
+      await profiles
+          .setEnabled('two', false)
+          .timeout(const Duration(seconds: 3));
+    } finally {
+      gate.complete();
+    }
+    await edit;
+    store.onRemove = null;
+    await profiles.upsert(original);
+    final returned = (await container.read(
+      directConnectionProfilesProvider.future,
+    )).firstWhere((p) => p.id == 'one');
+    selection.choose(const Model(id: 'server', name: 'Server'));
+    container.read(search);
+    final restored = registry.replaceProfileModels(returned, remote).single;
+    selection.choose(restored);
+    check(PreferencesStore.getBool(oldKey)).equals(true);
+    check(container.read(search)).isFalse();
+    check(
+      PreferencesStore.getBool(
+        '${PreferenceKeys.directWebSearchPrefix}${registry.deviceModelPreferenceId(restored)}',
+      ),
+    ).isNull();
   });
 
   test('endpoint replacement and deletion clear only the affected choices', () async {

@@ -1,6 +1,8 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
+
 import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
@@ -113,6 +115,7 @@ final class DirectConnectionProfile {
     required this.name,
     required this.adapterKey,
     required this.baseUrl,
+    this.endpointRevision,
     this.openAiApiMode = DirectOpenAiApiMode.chatCompletions,
     this.apiKeyAuthMode = DirectApiKeyAuthMode.bearer,
     String? apiVersion,
@@ -168,6 +171,10 @@ final class DirectConnectionProfile {
   /// adapters without changing the persisted schema.
   final String adapterKey;
   final String baseUrl;
+
+  /// Rotates with an endpoint edit in the same secure write. Returning to a
+  /// previous URL must not reactivate its retired tool preferences.
+  final String? endpointRevision;
   final DirectOpenAiApiMode openAiApiMode;
   final DirectApiKeyAuthMode apiKeyAuthMode;
 
@@ -373,6 +380,7 @@ final class DirectConnectionProfile {
     name: name,
     adapterKey: adapterKey,
     baseUrl: baseUrl,
+    endpointRevision: endpointRevision,
     openAiApiMode: openAiApiMode,
     apiKeyAuthMode: apiKeyAuthMode,
     apiVersion: apiVersion,
@@ -398,6 +406,11 @@ final class DirectConnectionProfile {
     bool secretsConfirmedForNewOrigin = false,
     bool certificateConfirmedForNewOrigin = false,
   }) {
+    final changed = previous.baseUrl != next.baseUrl ||
+        previous.adapterKey != next.adapterKey;
+    next = next.copyWith(
+      endpointRevision: changed ? const Uuid().v4() : previous.endpointRevision,
+    );
     if (sameNetworkOrigin(previous.origin, next.origin)) {
       return next;
     }
@@ -413,6 +426,7 @@ final class DirectConnectionProfile {
     String? name,
     String? adapterKey,
     String? baseUrl,
+    Object? endpointRevision = _keep,
     DirectOpenAiApiMode? openAiApiMode,
     DirectApiKeyAuthMode? apiKeyAuthMode,
     Object? apiVersion = _keep,
@@ -437,6 +451,9 @@ final class DirectConnectionProfile {
     name: name ?? this.name,
     adapterKey: adapterKey ?? this.adapterKey,
     baseUrl: baseUrl ?? this.baseUrl,
+    endpointRevision: identical(endpointRevision, _keep)
+        ? this.endpointRevision
+        : endpointRevision as String?,
     openAiApiMode: openAiApiMode ?? this.openAiApiMode,
     apiKeyAuthMode: apiKeyAuthMode ?? this.apiKeyAuthMode,
     apiVersion: identical(apiVersion, _keep)
@@ -479,6 +496,7 @@ final class DirectConnectionProfile {
     'name': name,
     'adapterKey': adapterKey,
     'baseUrl': baseUrl,
+    if (endpointRevision != null) 'endpointRevision': endpointRevision,
     'openAiApiMode': openAiApiMode.storageValue,
     'apiKeyAuthMode': apiKeyAuthMode.storageValue,
     'apiVersion': apiVersion,
@@ -513,6 +531,7 @@ final class DirectConnectionProfile {
       name: _requiredString(json, 'name'),
       adapterKey: _requiredString(json, 'adapterKey'),
       baseUrl: _requiredString(json, 'baseUrl'),
+      endpointRevision: _optionalString(json['endpointRevision']),
       openAiApiMode: DirectOpenAiApiMode.fromStorage(json['openAiApiMode']),
       apiKeyAuthMode: DirectApiKeyAuthMode.fromStorage(json['apiKeyAuthMode']),
       apiVersion: _optionalString(json['apiVersion']),

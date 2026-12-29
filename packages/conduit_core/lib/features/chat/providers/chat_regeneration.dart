@@ -1486,8 +1486,7 @@ Future<void> regenerateMessage(
     // The composer's switches, as far as the model that answers has them.
     final webSearchEnabled =
         choices?.webSearch ??
-        ref.read(webSearchEnabledProvider) &&
-            webSearchAvailableFor(ref.read, selectedModel);
+        _webSearchForTurn(ref, selectedModel);
     final imageGenerationEnabled = forceImageGeneration
         ? imageRetryAvailableFor(ref.read, selectedModel)
         : choices?.imageGeneration ??

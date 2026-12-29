@@ -176,7 +176,15 @@ final class DirectModelRegistry {
   /// endpoint must not inherit them while the old preferences are removed.
   /// Keep the URL and credentials out of preference keys.
   static String endpointScope(DirectConnectionProfile profile) => sha256
-      .convert(utf8.encode(jsonEncode([profile.adapterKey, profile.baseUrl])))
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            profile.adapterKey,
+            profile.baseUrl,
+            if (profile.endpointRevision != null) profile.endpointRevision,
+          ]),
+        ),
+      )
       .toString();
 
   String? deviceModelPreferenceId(Model model) {

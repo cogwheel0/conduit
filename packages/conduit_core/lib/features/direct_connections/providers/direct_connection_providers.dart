@@ -601,8 +601,9 @@ class DirectConnectionProfilesController
     bool certificateConfirmedForNewOrigin = false,
   }) async {
     final resources = _captureMutationResources();
-    await _serializeMutation(
-      () => _upsert(
+    DirectConnectionProfile? retired;
+    await _serializeMutation(() async {
+      retired = await _upsert(
         profile,
         resources: resources,
         save: () => resources.store.upsert(
@@ -611,11 +612,13 @@ class DirectConnectionProfilesController
           secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
           certificateConfirmedForNewOrigin: certificateConfirmedForNewOrigin,
         ),
-      ),
-    );
+      );
+    });
+    // A slow preference backend must not hold the profile mutation queue.
+    if (retired != null) await _forgetWebSearch(profile.id, retired: retired);
   }
 
-  Future<void> _upsert(
+  Future<DirectConnectionProfile?> _upsert(
     DirectConnectionProfile profile, {
     required _DirectProfileMutationResources resources,
     Future<List<DirectConnectionProfile>> Function()? save,
@@ -656,8 +659,9 @@ class DirectConnectionProfilesController
     if (previous != null &&
         (previous.baseUrl != persistedProfile.baseUrl ||
             previous.adapterKey != persistedProfile.adapterKey)) {
-      await _forgetWebSearch(profile.id, retired: previous);
+      return previous;
     }
+    return null;
   }
 
   void _publishConflictWinner({
@@ -718,7 +722,7 @@ class DirectConnectionProfilesController
       final updated = current
           .where((profile) => profile.id != profileId)
           .toList(growable: false);
-      if (updated.length == current.length) return _forgetWebSearch(profileId);
+      if (updated.length == current.length) return;
       final persisted = await resources.store.save(updated);
       _invalidateDirectProfileTransportBestEffort(
         resources.clientPool,
@@ -727,8 +731,8 @@ class DirectConnectionProfilesController
       _removeProfileModelsBestEffort(resources.modelRegistry, profileId);
       if (ref.mounted) state = AsyncValue.data(persisted);
       _cancelProfileRunsBestEffort(resources.runRegistry, profileId);
-      await _forgetWebSearch(profileId);
     });
+    await _forgetWebSearch(profileId);
   }
 
   Future<void> setEnabled(String profileId, bool enabled) async {

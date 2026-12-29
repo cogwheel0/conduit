@@ -644,8 +644,7 @@ Future<void> durableSend(
     selectedTerminalId: selectedTerminalId,
   );
   final webSearchEnabled =
-      ref.read(webSearchEnabledProvider) &&
-      webSearchAvailableFor(ref.read, selectedModel);
+      _webSearchForTurn(ref, selectedModel);
   final imageGenerationEnabled =
       ref.read(imageGenerationEnabledProvider) &&
       imageGenerationAvailableFor(ref.read, selectedModel);
