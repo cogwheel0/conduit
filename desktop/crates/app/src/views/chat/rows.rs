@@ -3381,8 +3381,8 @@ impl Render for UserRow {
         let text: Option<AnyElement> = (!item.text.is_empty()).then(|| {
             if interface.render_markdown_in_user_messages && self.find.is_empty() {
                 let state = self.markdown_state(&shown, cx);
-                super::markdown::chat_text(&state, SharedString::from(format!("user-{key}")))
-                    .into_any_element()
+                let key = SharedString::from(format!("user-{key}"));
+                super::markdown::chat_question_text(&state, key, bubbles).into_any_element()
             } else {
                 gpui_kit::StyledText::new(SharedString::from(shown.clone()))
                     .with_highlights(self.find.iter().map(|(range, fill)| {

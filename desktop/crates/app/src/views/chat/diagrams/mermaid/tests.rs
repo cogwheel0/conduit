@@ -212,7 +212,8 @@ impl gpui_kit::Render for Row {
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl gpui_kit::IntoElement {
         use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _, div, px};
-        let block = super::super::diagram_block("a1", 0, DiagramKind::Mermaid, self.0, window, cx);
+        let block =
+            super::super::diagram_block("a1", 0, DiagramKind::Mermaid, self.0, false, window, cx);
         div()
             .flex()
             .flex_col()
