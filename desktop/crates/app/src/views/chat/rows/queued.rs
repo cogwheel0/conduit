@@ -142,7 +142,7 @@ pub(in crate::views::chat) fn start(
 }
 
 /// Moves the address in use of the account's server to its `https` one, asking
-/// what the core asks, and tells `ended`: moved, not before the account in charge
+/// what the core asks, and tells `ended`: moved, not before the account
 /// says so, or the old address would be offered to be moved again. What went wrong
 /// is said, also when what it was pressed on is gone by then.
 pub fn use_https_address(
@@ -159,7 +159,7 @@ pub fn use_https_address(
     let l10n = cx.l10n().clone();
     let rpc = stores.connection.read(cx).rpc();
     let request = ServerUseHttpsRequest {
-        account_id: Some(account_id),
+        account_id: Some(account_id.clone()),
         server: None,
         address: None,
         confirmation_id: None,
@@ -171,7 +171,7 @@ pub fn use_https_address(
             let moved = use_https(&rpc, request, &l10n, cx).await;
             stores.accounts.update(cx, |a, cx| a.refresh(cx));
             if matches!(moved, Moved::Done) {
-                address_known(&stores.accounts, cx).await;
+                address_known(&stores.accounts, account_id, cx).await;
             }
             // Also once the window is gone.
             gpui_kit::AsyncApp::update(cx, ended);
@@ -184,14 +184,16 @@ pub fn use_https_address(
         .detach();
 }
 
-/// Waits until the account in charge has no `http` address any more.
-async fn address_known(accounts: &Entity<AccountsStore>, cx: &mut AsyncApp) {
+/// Waits until `account`, just moved, is no longer in charge at an `http` address.
+/// A list that couldn't be read ends it, too: nothing else is on its way.
+async fn address_known(accounts: &Entity<AccountsStore>, account: String, cx: &mut AsyncApp) {
     let (tell, told) = oneshot::channel();
     let mut tell = Some(tell);
     let heard = cx.update(|cx| {
-        https_can_help(cx).then(|| {
-            cx.observe(accounts, move |_, cx| {
-                if !https_can_help(cx)
+        (https_helps(cx).as_ref() == Some(&account)).then(|| {
+            cx.observe(accounts, move |accounts, cx| {
+                let old = https_helps(cx).as_ref() == Some(&account);
+                if (!old || accounts.read(cx).load_error.is_some())
                     && let Some(tell) = tell.take()
                 {
                     let _ = tell.send(());
