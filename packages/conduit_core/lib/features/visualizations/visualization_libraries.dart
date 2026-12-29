@@ -86,7 +86,7 @@ final class VisualizationLibraries {
 }
 
 /// The active Open WebUI server's [VisualizationLibraries]: a new set for
-/// another account, or for the same account at another address.
+/// another account, of the same server too, or for one at another address.
 final visualizationLibrariesProvider = Provider<VisualizationLibraries>((ref) {
   final server = ref.watch(
     apiServiceProvider.select(

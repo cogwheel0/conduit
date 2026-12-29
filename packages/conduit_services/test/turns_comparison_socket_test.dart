@@ -118,6 +118,24 @@ void main() {
     });
   }
 
+  test('a comparison is told as finished once, with its last answer, and the '
+      "server's own word of each answer is no other", () async {
+    final c = await compare();
+    bool told(int slot) => c.turns.announced(c.server.compared[slot]);
+    int finished() =>
+        c.events.where((e) => e.event == ConduitEvents.turnFinished).length;
+    // Before either has ended: the server may say so before the turn does.
+    expect([told(0), told(1)], [true, true]);
+    c.say(1, {'done': true, 'content': 'An egret.'});
+    await c.heard(ConduitEvents.turnCompleted, slot: 1);
+    expect(finished(), 0);
+    c.say(0, {'done': true, 'content': 'A heron.'});
+    await c.heard(ConduitEvents.turnFinished);
+    await c.turns.settled(c.chatId);
+    expect(finished(), 1);
+    expect([told(0), told(1)], [true, true]);
+  });
+
   test('a first answer whose tool waits for the user ends once the server has '
       'gone on after it', () async {
     final c = await compare();

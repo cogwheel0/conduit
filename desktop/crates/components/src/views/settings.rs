@@ -705,11 +705,13 @@ fn section_with_inset(
         .when_some(footer, |d, footer| {
             d.child(
                 div()
+                    .id(ElementId::Name(format!("settings-footer-{footer}").into()))
+                    .role(Role::Label)
                     .px(px(12.))
                     .text_size(px(11.))
                     .line_height(relative(1.35))
                     .text_color(r.text_subtle)
-                    .child(footer),
+                    .says(footer),
             )
         })
 }

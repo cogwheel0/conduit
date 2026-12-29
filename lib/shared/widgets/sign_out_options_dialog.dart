@@ -14,11 +14,12 @@ import 'themed_dialogs.dart';
 
 /// That a sign-out deletes for good what is [onlyHere]; null where nothing is.
 String? signOutDeletesMessage(AppLocalizations l10n, KeptOnlyHere onlyHere) =>
-    onlyHere.notes
-    ? l10n.signOutDeletesChatsAndNotesHere
-    : onlyHere.chats
-    ? l10n.signOutDeletesChatsHere
-    : null;
+    switch (onlyHere) {
+      (chats: true, notes: true) => l10n.signOutDeletesChatsAndNotesHere,
+      (chats: true, notes: false) => l10n.signOutDeletesChatsHere,
+      (chats: false, notes: true) => l10n.signOutDeletesNotesHere,
+      (chats: false, notes: false) => null,
+    };
 
 /// What signing out of every account takes along: first what is [onlyHere];
 /// [messagesWait] adds the messages that wait in their chats.

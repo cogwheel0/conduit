@@ -1379,25 +1379,13 @@ class BlockRenderer {
     final alertType = _parseAlertType(cls);
     final config = _alertConfig(alertType);
 
-    final children = element.children;
-    final contentNodes = <CompiledMarkdownNode>[];
-    String? titleText;
-
-    // The first child is typically a <p> containing
-    // the alert title marker.
-    for (final child in children) {
-      if (child is CompiledMarkdownElement &&
-          child.tag == 'p' &&
-          titleText == null) {
-        titleText = _extractAlertTitle(child, alertType);
-        // Remaining paragraph content after the title
-        // marker is part of the body.
-        final remaining = _remainingAlertContent(child);
-        if (remaining != null) contentNodes.add(remaining);
-      } else {
-        contentNodes.add(child);
-      }
-    }
+    // The parser begins a note with a title of its own, always in English.
+    final contentNodes = [
+      for (final child in element.children)
+        if (child is! CompiledMarkdownElement ||
+            child.attributes['class'] != 'markdown-alert-title')
+          child,
+    ];
 
     final inner = _nested(nodePath);
 
@@ -1420,7 +1408,7 @@ class BlockRenderer {
                   Icon(config.icon, color: config.color, size: 18),
                   const SizedBox(width: 6),
                   Text(
-                    titleText ?? config.label,
+                    config.label,
                     style: style.body.copyWith(
                       fontWeight: FontWeight.w600,
                       color: config.color,
@@ -1476,66 +1464,6 @@ class BlockRenderer {
         label: l10n.alertNote,
       ),
     };
-  }
-
-  /// Known alert marker strings used in GitHub-style
-  /// blockquote alerts.
-  static const _alertMarkers = [
-    '[!NOTE]',
-    '[!TIP]',
-    '[!IMPORTANT]',
-    '[!WARNING]',
-    '[!CAUTION]',
-  ];
-
-  String? _extractAlertTitle(CompiledMarkdownElement paragraph, String type) {
-    final children = paragraph.children;
-    if (children.isEmpty) return null;
-
-    final firstChild = children.first;
-    final text = firstChild is CompiledMarkdownText
-        ? firstChild.text.trim()
-        : paragraph.textContent.trim();
-
-    for (final marker in _alertMarkers) {
-      if (text.startsWith(marker)) {
-        return marker.replaceAll('[!', '').replaceAll(']', '');
-      }
-    }
-    return null;
-  }
-
-  /// Strips the alert marker from the first text node of
-  /// [paragraph] and returns the remaining content as a
-  /// new paragraph element, preserving inline formatting
-  /// (bold, italic, links) in subsequent child nodes.
-  CompiledMarkdownElement? _remainingAlertContent(
-    CompiledMarkdownElement paragraph,
-  ) {
-    final children = paragraph.children;
-    if (children.isEmpty) return null;
-
-    final firstChild = children.first;
-    if (firstChild is! CompiledMarkdownText) return paragraph;
-
-    final text = firstChild.text.trim();
-    for (final marker in _alertMarkers) {
-      if (text.startsWith(marker)) {
-        final remaining = text.substring(marker.length).trim();
-        final newChildren = <CompiledMarkdownNode>[
-          if (remaining.isNotEmpty) CompiledMarkdownText(remaining),
-          ...children.skip(1),
-        ];
-        if (newChildren.isEmpty) return null;
-        return CompiledMarkdownElement(
-          tag: 'p',
-          attributes: const <String, String>{},
-          children: newChildren,
-        );
-      }
-    }
-    // No marker found; return the whole paragraph.
-    return paragraph;
   }
 
   // -- Section (footnotes) --

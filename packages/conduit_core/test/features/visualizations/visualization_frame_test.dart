@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
+import 'package:conduit_core/features/web_embed/page_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -13,6 +15,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../support/composed_page.dart';
+import '../../support/run_node.dart';
 
 final _activeApiProvider = NotifierProvider<_ActiveApi, ApiService?>(
   _ActiveApi.new,
@@ -83,6 +86,38 @@ void main() {
       expect(frame.outerHtml, contains("script.nonce = 'conduit';"));
     });
 
+    test('tell why something failed, no more of it than fits', () {
+      final script = ComposedPage(page).frame.split('<script nonce="conduit">');
+      final said = runNode('''
+const hears = {}, said = [];
+const hear = (type, run) => (hears[type] ??= new Set()).add(run);
+const window = {addEventListener: hear, removeEventListener() {}};
+const parent = {postMessage() {}};
+const document = {addEventListener() {}, getElementById: () => ({}),
+  createElement: () => { throw new Error('No sanitizer here'); }};
+class ResizeObserver { observe() {} }
+new Function('window', 'document', 'parent', 'ResizeObserver',
+  ${jsonEncode(script.last.split('</script>').first)})(
+  window, document, parent, ResizeObserver);
+const say = (type, event) => { for (const run of hears[type]) run(event); };
+const port = {postMessage: (data) => said.push(data)};
+say('message', {source: parent, data: {type: 'visualization:connect'}, ports: [port]});
+port.onmessage({data: {type: 'init', purifierSource: ''}});
+say('error', {message: 'tides is not defined'});
+say('unhandledrejection', {reason: 'x'.repeat(${kVisualizationMaxErrorChars + 1})});
+console.log(JSON.stringify(said));
+''');
+      if (said == null) return;
+      expect(said, [
+        for (final message in [
+          'No sanitizer here',
+          'tides is not defined',
+          'x' * kVisualizationMaxErrorChars,
+        ])
+          {'type': 'error', 'message': message},
+      ]);
+    });
+
     test('name nothing to load from anywhere', () {
       for (final document in [page, frameElement.attributes['srcdoc']!]) {
         expect(document, isNot(contains('http://')));
@@ -96,129 +131,107 @@ void main() {
     });
   });
 
-  group('a message from the frame', () {
-    final long = 'x' * 600;
-    final cases = <(String, VisualizationFrameMessage?)>[
-      ('{"type":"connected"}', const VisualizationConnected()),
-      ('{"type":"ready"}', const VisualizationReady()),
-      ('{"type":"initialized"}', const VisualizationInitialized()),
-      ('{"type":"height","value":312}', const VisualizationHeight(312)),
-      ('{"type":"height","value":0}', const VisualizationHeight(0)),
-      ('{"type":"height","value":-1}', null),
-      ('{"type":"height","value":"312"}', null),
-      ('{"type":"height"}', null),
-      (
-        '{"type":"error","message":"Chart is not defined"}',
-        const VisualizationError('Chart is not defined'),
-      ),
-      (
-        jsonEncode({'type': 'error', 'message': long}),
-        VisualizationError('x' * 500),
-      ),
-      ('{"type":"error","message":{"stack":"x"}}', null),
-      (
-        '{"type":"send-message","requestId":"1","text":"Show June"}',
-        const VisualizationSendMessage(requestId: '1', text: 'Show June'),
-      ),
-      (
-        '{"type":"send-message","requestId":"2","text":"   "}',
-        const VisualizationSendMessage(requestId: '2', text: null),
-      ),
-      (
-        jsonEncode({
-          'type': 'send-message',
-          'requestId': '3',
-          'text': 'y' * (kVisualizationMaxSendMessageChars + 1),
-        }),
-        const VisualizationSendMessage(requestId: '3', text: null),
-      ),
-      (
-        '{"type":"send-message","requestId":"4","text":7}',
-        const VisualizationSendMessage(requestId: '4', text: null),
-      ),
-      (
-        jsonEncode({
-          'type': 'send-message',
-          'requestId': 'r' * 81,
-          'text': 'a',
-        }),
-        null,
-      ),
-      ('{"type":"send-message","requestId":5,"text":"a"}', null),
-      ('{"type":"navigate","url":"https://example.com"}', null),
-      ('{"type":"init"}', null),
-      ('["height", 3]', null),
-      ('not json', null),
-      ('', null),
-      (
-        jsonEncode({
-          'type': 'error',
-          'message': 'z' * kVisualizationMaxMessageChars,
-        }),
-        null,
-      ),
-    ];
-    for (final (payload, expected) in cases) {
-      test(payload.length > 60 ? '${payload.substring(0, 60)}…' : payload, () {
-        expect(VisualizationFrameMessage.parse(payload), expected);
+  group('the messages every UI shares', () {
+    final cases = jsonDecode(
+      File('test/fixtures/visualizations/messages.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    Map<String, dynamic> filled(Object? object, Object? fill) => {
+      ...object! as Map<String, dynamic>,
+      if (fill case {
+        'field': final String field,
+        'text': final String text,
+        'times': final int times,
+      })
+        field: text * times,
+    };
+
+    test('keep to the same limits', () {
+      expect(cases['maxMessageLength'], kVisualizationMaxMessageChars);
+      expect(cases['maxSendLength'], kPageMessageMaxChars);
+      expect(cases['maxErrorLength'], kVisualizationMaxErrorChars);
+    });
+
+    for (final item in cases['fromPage'] as List) {
+      final each = item as Map<String, dynamic>;
+      test('from the page: ${each['name']}', () {
+        final payload =
+            each['payload'] as String? ??
+            jsonEncode(filled(each['object'], each['fill']));
+        final read = switch (VisualizationFrameMessage.parse(payload)) {
+          null => null,
+          VisualizationConnected() => {'type': 'connected'},
+          VisualizationReady() => {'type': 'ready'},
+          VisualizationInitialized() => {'type': 'initialized'},
+          VisualizationHeight(:final value) => {
+            'type': 'height',
+            'value': value,
+          },
+          VisualizationError(:final message) => {
+            'type': 'error',
+            'message': message,
+          },
+          VisualizationSendMessage(:final requestId, :final text) => {
+            'type': 'send-message',
+            'requestId': requestId,
+            'text': text,
+          },
+        };
+        expect(
+          read,
+          each['message'] == null
+              ? isNull
+              : filled(each['message'], each['messageFill']),
+        );
       });
     }
-  });
 
-  group('a message to the frame', () {
-    const context = VisualizationContext(
-      dark: true,
-      language: 'de-DE',
-      rightToLeft: false,
-      reducedMotion: true,
-      textScale: 1.25,
-      colors: VisualizationColors(
-        background: 0xFF101214,
-        surface: 0xFF1B1E21,
-        text: 0xFFF2F3F5,
-        muted: 0xFF9AA0A6,
-        border: 0x33FFFFFF,
-        accent: 0xFF4C8DFF,
-      ),
-    );
-
-    test('carries the context the visualization reads and its colours', () {
-      expect(jsonDecode(VisualizationHostMessage.context(context)), {
-        'type': 'context',
-        'context': {
-          'theme': 'dark',
-          'language': 'de-DE',
-          'direction': 'ltr',
-          'reducedMotion': true,
-          'textScale': '1.25',
-        },
-        'colors': {
-          'background': '#101214ff',
-          'surface': '#1b1e21ff',
-          'text': '#f2f3f5ff',
-          'muted': '#9aa0a6ff',
-          'border': '#ffffff33',
-          'accent': '#4c8dffff',
-        },
-      });
-    });
-
-    test('sends Chart.js only to a visualization that asked for it', () {
-      expect(jsonDecode(VisualizationHostMessage.finalize(html: '<p>x</p>')), {
-        'type': 'finalize',
-        'html': '<p>x</p>',
-        'executeScripts': true,
-      });
-      expect(
-        jsonDecode(
-          VisualizationHostMessage.finalize(
-            html: '<p>x</p>',
-            chartSource: 'window.Chart = 1;',
-          ),
-        )['chartSource'],
-        'window.Chart = 1;',
+    VisualizationContext context(Object? from) {
+      final it = from! as Map<String, dynamic>;
+      final colors = it['colors'] as Map<String, dynamic>;
+      int color(String name) => int.parse(colors[name] as String, radix: 16);
+      return VisualizationContext(
+        dark: it['dark'] as bool,
+        language: it['language'] as String,
+        rightToLeft: it['rightToLeft'] as bool,
+        reducedMotion: it['reducedMotion'] as bool,
+        textScale: (it['textScale'] as num).toDouble(),
+        colors: VisualizationColors(
+          background: color('background'),
+          surface: color('surface'),
+          text: color('text'),
+          muted: color('muted'),
+          border: color('border'),
+          accent: color('accent'),
+        ),
       );
-    });
+    }
+
+    for (final item in cases['toPage'] as List) {
+      final each = item as Map<String, dynamic>;
+      test('to the page: ${each['name']}', () {
+        final make = each['make'] as Map<String, dynamic>;
+        final made = switch (make['message']) {
+          'init' => VisualizationHostMessage.init(
+            purifierSource: make['purifier'] as String,
+            context: context(make['context']),
+          ),
+          'context' => VisualizationHostMessage.context(
+            context(make['context']),
+          ),
+          'preview' => VisualizationHostMessage.preview(make['html'] as String),
+          'finalize' => VisualizationHostMessage.finalize(
+            html: make['html'] as String,
+            chartSource: make['chart'] as String?,
+          ),
+          'sendResult' => VisualizationHostMessage.sendResult(
+            requestId: make['requestId'] as String,
+            sent: make['sent'] as bool,
+          ),
+          final other => fail('no message $other'),
+        };
+        expect(jsonDecode(made), each['json']);
+      });
+    }
   });
 
   group('the libraries', () {

@@ -894,7 +894,7 @@ pub struct ChatStore {
     /// A Compare Models turn's models, in order: the other answers' names
     /// while they stream.
     pub compare_hint: Vec<String>,
-    pub detail: Option<ChatDetail>,
+    pub detail: names::Held,
     pub loading: bool,
     pub missing: bool,
     /// Why the chat couldn't be read, while the page has nothing of it to show.
@@ -1104,7 +1104,7 @@ impl ChatStore {
             temporary: false,
             model_hint: None,
             compare_hint: vec![],
-            detail: None,
+            detail: names::Held::default(),
             loading: true,
             missing: false,
             load_failed: None,
@@ -1654,7 +1654,7 @@ impl ChatStore {
                 // gateway, which could not be read: what it showed before is
                 // not shown as current.
                 if e.args.get("reason").map(String::as_str) == Some("staleNotRead")
-                    && let Some(detail) = self.detail.as_mut()
+                    && let Some(detail) = self.detail.get_mut()
                 {
                     detail.messages.clear();
                 }
@@ -1684,7 +1684,7 @@ impl ChatStore {
     /// the overlay stays until the stored copy has caught up (or a few
     /// fetches later, when the stored copy wins).
     fn settle(&mut self) -> bool {
-        let Some(detail) = &self.detail else {
+        let Some(detail) = self.detail.as_ref() else {
             return false;
         };
         let messages = &detail.messages;
@@ -2719,7 +2719,7 @@ impl ChatStore {
             Ok(page) => {
                 self.older_known(&page.messages);
                 self.remote_has_older = page.has_older;
-                if let Some(detail) = &mut self.detail {
+                if let Some(detail) = self.detail.get_mut() {
                     detail.has_older = page.has_older;
                     if page.reset {
                         detail.messages = page.messages;
@@ -3107,8 +3107,15 @@ impl ChatStore {
                         .into_iter()
                         .map(|c| {
                             if l.replaces.as_deref() == Some(c.answer_id.as_str()) {
+                                // Its words are the model's that answers now.
+                                let (model, model_name) = match &l.model {
+                                    Some(model) => (Some(model.clone()), l.model_name.clone()),
+                                    None => (c.model.clone(), c.model_name.clone()),
+                                };
                                 CompareColumn {
                                     answer_id: l.message_id.clone(),
+                                    model,
+                                    model_name,
                                     text: l.text.clone(),
                                     blocks: blocks.clone(),
                                     open_web_ui_links: l.open_web_ui_links,

@@ -706,10 +706,12 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
 
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
-    /// the server takes messages at its https address only, or `notAllowed`
-    /// when it stopped as the account may not do this there. A type a screen
-    /// does not know reads as none. Absent otherwise.
+    /// `MessageBlockDto.type` names it: `settingsUnread`; `httpsOnly` while
+    /// the server takes messages at its https address only; `proxySignIn`
+    /// while it waits behind a proxy that asks for its sign-in
+    /// (`AuthSnapshot.proxyAsks`); or `notAllowed` when it stopped as the
+    /// account may not do this there. A type a screen does not know reads as
+    /// none. Absent otherwise.
     String? errorType,
 
     /// The provider refused the reasoning effort it was sent with: Retry

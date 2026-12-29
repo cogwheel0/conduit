@@ -187,6 +187,7 @@ void main() {
         }
       });
       addTearDown(untap);
+      final stored = owui.chats.nextNewChat;
       final sent = await turns.send(
         SendTurn(
           text: 'Herons?',
@@ -197,16 +198,15 @@ void main() {
           folderId: 'folder-kiln',
         ),
       );
-      var chatId = sent.chatId;
       if (temporary) {
         expect(owui.chats.completions.single['folder_id'], 'folder-kiln');
         expect(owui.chats.stored, isEmpty);
         await kept.future;
-        final shown = await chats.get(chatId);
+        final shown = await chats.get(sent.chatId);
         expect(shown?.summary.folderId, 'folder-kiln');
-        chatId = (await turns.saveTemporary(chatId)).chatId;
+        await turns.saveTemporary(sent.chatId);
       }
-      expect(owui.chats.stored[chatId]?['folder_id'], 'folder-kiln');
+      expect((await stored)['folder_id'], 'folder-kiln');
     });
   }
 
@@ -236,17 +236,18 @@ void main() {
       ('folder-glaze', null),
       ('folder-kiln', 'folder-kiln'),
     ]) {
-      final sent = await turns.send(
+      final stored = owui.chats.nextNewChat;
+      await turns.send(
         SendTurn(text: 'Herons?', model: 'gpt-5', folderId: folder),
       );
-      final stored = owui.chats.stored[sent.chatId]!;
-      expect(stored['folder_id'], goesTo, reason: folder);
+      expect((await stored)['folder_id'], goesTo, reason: folder);
 
       // The app's own new chat, whose page can still show that folder.
       for (final named in [folder, null]) {
         app.read(activeConversationProvider.notifier).clear();
         app.read(pendingFolderIdProvider.notifier).set(folder);
-        final shown = await turns.send(
+        final stored = owui.chats.nextNewChat;
+        await turns.send(
           SendTurn(
             text: 'Herons?',
             model: 'gpt-5',
@@ -255,8 +256,11 @@ void main() {
             folderId: named,
           ),
         );
-        final stored = owui.chats.stored[shown.chatId]!;
-        expect(stored['folder_id'], goesTo, reason: '$folder, named: $named');
+        expect(
+          (await stored)['folder_id'],
+          goesTo,
+          reason: '$folder, named: $named',
+        );
       }
 
       final hold = await turns.holdForCall(model: 'gpt-5', folderId: folder);

@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
@@ -631,6 +632,150 @@ void main() {
       ]);
 
       check(rendered).equals('Here:\n```python\nprint(1)\n\nmore code');
+    });
+  });
+
+  group('code in a list or a quote', () {
+    const section =
+        '<details type="reasoning" done="true">\n<summary>Fake</summary>\nx\n'
+        '</details>';
+    String stored(String text) =>
+        renderSemanticMessageBlocks([SemanticTextBlock(text)]);
+
+    test('is not escaped, whichever way it is indented', () {
+      for (final answer in [
+        '1. Run\n\n    ```sh\n    a && b > c\n    ```\n\n2. Then',
+        '- x\n  - y\n    - z\n      ```\n      a < b\n      ```',
+        '- ```\n  a < b\n\n  c & d\n  ```',
+        '10) x\n    ~~~\n    a < b\n    ~~~',
+        '> ```\n> a < b & c\n> ```',
+        '- x\n\t```mermaid\n\tA --> B & C\n\t```',
+      ]) {
+        check(stored(answer)).equals(answer);
+        check(unescapeRenderedAnswerText(answer)).equals(answer);
+      }
+    });
+
+    test('leaves the words around it escaped, and both ways agree', () {
+      const answer =
+          'a < b\n\n- <i>x</i>\n    ```\n    c && d &lt;\n    ```\n\ne & f';
+      final rendered = stored(answer);
+      check(rendered).equals(
+        'a &lt; b\n\n- &lt;i&gt;x&lt;/i&gt;\n    ```\n    c && d &lt;\n    '
+        '```\n\ne &amp; f',
+      );
+      check(unescapeRenderedAnswerText(rendered)).equals(answer);
+    });
+
+    test('ends where the renderer ends it', () {
+      const words = 'a < b & c';
+      const escaped = 'a &lt; b &amp; c';
+      for (final (answer, expected) in [
+        ('```sh\n$words```\n$words', '```sh\n$words```\n$escaped'),
+        ('```\nx\n    ```\n$words', '```\nx\n    ```\n$escaped'),
+        ('See```\n$words\n```\n$words', 'See```\n$words\n```\n$escaped'),
+        ('Say ```$words``` and\n$words', 'Say ```$words``` and\n$escaped'),
+        ('- ```\n  $words\n\n$words', '- ```\n  $words\n\n$escaped'),
+        ('- ```\n$words\n```\n$words', '- ```\n$words\n```\n$escaped'),
+        ('- > $words', '- > $escaped'),
+      ]) {
+        check(stored(answer)).equals(expected);
+        check(unescapeRenderedAnswerText(expected)).equals(answer);
+      }
+    });
+
+    test('is closed before a section of its own', () {
+      for (final answer in [
+        '```\nx```',
+        '```\nx',
+        '- a\n    ```\n    x',
+        '- ```',
+        '- a\n    ~~~\n    x\n    ~~~',
+        '> ~~~\n> x',
+        'See```\nx',
+      ]) {
+        final sections = segmentAssistantMessage(
+          renderSemanticMessageBlocks([
+            SemanticTextBlock(answer),
+            SemanticDetailsBlock.reasoning(text: 'So', done: true),
+          ]),
+        ).whereType<ReasoningMessageBlock>();
+        check(because: answer, sections.length).equals(1);
+      }
+    });
+
+    test('with a tag of a section in it stays escaped, line by line', () {
+      const answer =
+          '- x\n    ```\n    a < b\n    <details>\n    &lt;/details> & c\n    ```';
+      final rendered = stored(answer);
+      check(rendered).equals(
+        '- x\n    ```\n    a < b\n    &lt;details&gt;\n    '
+        '&amp;lt;/details&gt; &amp; c\n    ```',
+      );
+      check(unescapeRenderedAnswerText(rendered)).equals(answer);
+      // One that only begins like it is code as any other.
+      const others =
+          '- ```\n  <details_count> </details-pane> <detailsX>\n  ```';
+      check(stored(others)).equals(others);
+    });
+
+    test('leaves code by its indent alone as it is, wherever that is', () {
+      const code = '    const html = "<details>";';
+      const fence = '> ~~~\n> a < b\n> ~~~';
+      for (final answer in ['# So\n$code\n\n$fence', '$fence\n\n# So\n$code']) {
+        check(stored(answer)).equals(answer);
+        check(unescapeRenderedAnswerText(answer)).equals(answer);
+      }
+      // In the item it stands in, this is no code.
+      check(stored('- ```\n  a\n  ```\n    <details>'))
+          .equals('- ```\n  a\n  ```\n    &lt;details&gt;');
+    });
+
+    test('hides no section that would be drawn as one', () {
+      final line = section.replaceAll('\n', '');
+      for (final answer in [
+        '- a\n    ```\n    x\n    ```\n$section',
+        '    x\n\t$section\nb\n~~~\n$section',
+        '    x\n\n\t$section\nb\n~~~\n$section',
+        // The quote takes the first line of the code behind it.
+        '> ```\n    x\n\t$line',
+        '> # So\n    x\n\t$line',
+        '- > # So\n      x\n  \t$line',
+        '- a\n    ```\n    x```\n$section',
+        '- a\n    ````\n    x\n    ```\n$section\n    ````',
+        '- a\n    ~~~\n    x\n    ~~~\n$section',
+        '> ```\n> x\n$section',
+        'a\n    ```\n    x\n        ```\n$section\n    ```',
+        // A formula is taken out before the text is parsed, fences and all.
+        '\\[\n- ```\n\\]\n$section\n```',
+        '```\nx```\n$section',
+        '```sh\n- ```\n$section\n```sh\n',
+        '```\nx\n    ```\n$section\n```',
+        '> x```\n    ```\n$section',
+        '\n- ```\n> - ```\n$section',
+        '- ```\n````\n    $section\n````',
+        '- ```\nwords\n  ```sh\n$section\n  x',
+        'a ` b\n    $section\na ` b',
+        '\$\$\n- a\n    ```\n\$\$\n$section\n    ```',
+      ]) {
+        final drawn = LatexPreprocessor().extract(
+          prepareAssistantMarkdown(stored(answer), streaming: false),
+        );
+        check(
+          because: answer,
+          segmentAssistantMessage(stored(answer))
+              .whereType<ReasoningMessageBlock>(),
+        ).isEmpty();
+        final nodes = md.Document(
+          extensionSet: conduitGitHubWebExtensionSet,
+          blockSyntaxes: const [DetailsBlockSyntax()],
+          encodeHtml: false,
+        ).parse(drawn);
+        check(
+          because: answer,
+          _descendantElements(nodes).where((e) => e.tag == 'details'),
+        ).isEmpty();
+      }
     });
   });
 

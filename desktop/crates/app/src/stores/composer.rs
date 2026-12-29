@@ -193,7 +193,15 @@ pub enum Retry {
     /// the user tries again (Try Again).
     Manual,
     /// [`Self::Manual`], as the server takes files at its https address only.
-    HttpsOnly,
+    HttpsOnly(HttpsOnly),
+}
+
+/// Whose server takes files at its https address only: where that address is
+/// given differs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HttpsOnly {
+    OpenWebUi,
+    LibreChat,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,7 +240,10 @@ impl UploadError {
         let retry = match e.args.get("retry").map(String::as_str) {
             Some("offline") => Retry::Offline,
             Some("retryable") => Retry::Retryable,
-            _ if super::rpc::file_needs_https(e) => Retry::HttpsOnly,
+            _ if super::rpc::file_needs_https(e) => Retry::HttpsOnly(HttpsOnly::OpenWebUi),
+            _ if (e.args.get("failure")).is_some_and(|why| why == "libreChatHttpsOnly") => {
+                Retry::HttpsOnly(HttpsOnly::LibreChat)
+            }
             _ => Retry::Manual,
         };
         let wait = e
@@ -807,7 +818,7 @@ pub enum ComposerEvent {
     AttachmentFailed {
         id: Option<u64>,
         name: String,
-        https_only: bool,
+        https_only: Option<HttpsOnly>,
     },
     /// A file attached for another model (or held for another destination)
     /// stays out of the next message, which goes elsewhere now: Try Again
@@ -3634,7 +3645,7 @@ impl ComposerStore {
             cx.emit(ComposerEvent::AttachmentFailed {
                 id: None,
                 name: file.name.clone(),
-                https_only: false,
+                https_only: None,
             });
             return;
         }
@@ -3728,7 +3739,7 @@ impl ComposerStore {
     }
 
     fn fail(&mut self, id: u64, error: String, retry: bool, cx: &mut Context<Self>) {
-        self.fail_for(id, error, retry, false, cx);
+        self.fail_for(id, error, retry, None, cx);
     }
 
     fn fail_for(
@@ -3736,7 +3747,7 @@ impl ComposerStore {
         id: u64,
         error: String,
         retry: bool,
-        https_only: bool,
+        https_only: Option<HttpsOnly>,
         cx: &mut Context<Self>,
     ) {
         if let Some(a) = self.get(id) {
@@ -4234,7 +4245,10 @@ impl ComposerStore {
                 cx.notify();
             }
             (retry, bytes) => {
-                let https_only = retry == Retry::HttpsOnly;
+                let https_only = match retry {
+                    Retry::HttpsOnly(whose) => Some(whose),
+                    _ => None,
+                };
                 self.fail_for(id, e.message, bytes.is_some(), https_only, cx)
             }
         }
@@ -9102,6 +9116,7 @@ mod tests {
             text: "kept".into(),
             stored: true,
             items: None,
+            model: None,
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);

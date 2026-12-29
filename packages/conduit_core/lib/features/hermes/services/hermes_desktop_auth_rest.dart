@@ -26,10 +26,17 @@ Iterable<String> hermesSentSecrets(HermesBackendService service) sync* {
 /// A dashboard sign-in the gateway refused (401 or 403) after it was
 /// reloaded. A [StateError] still, as callers caught it before.
 final class HermesDashboardSignInExpired extends StateError {
-  HermesDashboardSignInExpired(this.status, {this.detail})
-    : super('Hermes dashboard sign-in expired.');
+  HermesDashboardSignInExpired(
+    this.status, {
+    this.detail,
+    this.signedOut = false,
+  }) : super('Hermes dashboard sign-in expired.');
 
   final int status;
+
+  /// Whether Hermes itself said that nobody is signed in: only signing in again
+  /// helps. Not for a proxy in front of it, or a refusal of one request.
+  final bool signedOut;
 
   /// The bounded `detail` Hermes gave, when it gave one; kept in core.
   final String? detail;
@@ -45,6 +52,26 @@ final class HermesDesktopHttpException implements Exception {
 
   @override
   String toString() => 'Hermes dashboard request failed ($status).';
+}
+
+/// Whether [error] says that this connection's sign-in at Hermes has ended,
+/// whichever way it signs in.
+bool hermesSignedOut(Object? error) =>
+    error is HermesGatewaySignInRequired ||
+    error is HermesDashboardSignInExpired && error.signedOut;
+
+/// Whether [body] is the 401 of Hermes' own sign-in gate
+/// (`hermes_cli/dashboard_auth/middleware.py`). It has tried to renew the
+/// session by then.
+bool _hermesGateRefuses(String body) {
+  try {
+    return switch (jsonDecode(body)) {
+      {'error': 'session_expired' || 'unauthenticated'} => true,
+      _ => false,
+    };
+  } on FormatException {
+    return false;
+  }
 }
 
 /// Whether [error] says Hermes' gateway is not ready yet: a gateway's own
@@ -664,7 +691,11 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
     if (response.status == 401 ||
         (response.status == 403 &&
             _hermesDesktopErrorDetail(response.body) != 'permission_denied')) {
-      if (retry < 2) {
+      final signedOut =
+          response.status == 401 && _hermesGateRefuses(response.body);
+      // Loaded once more, the page may sign in by itself, with an identity
+      // provider that still knows the person.
+      if (retry < (signedOut ? 1 : 2)) {
         await bridge.reload();
         return _requestDashboardJson(
           method,
@@ -680,6 +711,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
       throw HermesDashboardSignInExpired(
         response.status,
         detail: _hermesDesktopErrorDetail(response.body),
+        signedOut: signedOut,
       );
     }
     if (response.status < 200 || response.status >= 300) {

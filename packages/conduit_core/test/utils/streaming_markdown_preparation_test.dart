@@ -421,6 +421,14 @@ result
           'Then read the output.\n\nIt lists **failures** first.\n\n'
           '```sh\nnpm test\n```\n\nDone.',
       '- Run ```npm test```\n\n  Then read it.\n\n```sh\nnpm test\n```\n\nDone.',
+      '1. Fill it:\n    - Run this:\n\n      ```sh\n      make tide\n\n      ls **a\n'
+          '      ```\n\n    - Draw it:\n\n      ```mermaid\n      A --> B\n      ```\n\n'
+          '> Quoted:\n>\n> ```sh\n> cat a\n>\n> ls\n> ```\n\nAfter **bold** text.',
+      '- One\n  ```sh\ncode\n\nmore\n  ```\n\nAfter **bold** text.\n\nEnd.',
+      '1. ```js\n   a\n```\n2. Two\n\nAfter **bold** text.\n\n```js\nb\n```\n\nEnd.',
+      '> ```\n> open\n\nAfter **bold** text.\n\n```sh\nx\n```\n\nEnd.',
+      '- a\n  ```\n  open\n\nAfter **bold** text.\n\n```\nx\n```\n\nEnd.',
+      'So:\n        ```sh\n        a\n        ```\n\nAfter **bold** text.\n\nEnd.',
     ];
 
     for (

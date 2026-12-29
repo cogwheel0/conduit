@@ -1279,7 +1279,14 @@ impl KnowledgeEditor {
                 l.desktop_workspace_knowledge_files_title(),
                 cx,
             ))
-            .child(div().flex().items_center().gap(px(8.)).children(actions))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .children(actions),
+            )
             .when_some(busy, |d, busy| {
                 d.child(
                     div()

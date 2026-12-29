@@ -917,6 +917,64 @@ public struct AccountRef: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `accounts.keptOnlyHere`: the account [accountId], or every one.
+public struct KeptOnlyHereQuery: Codable, Equatable, Sendable {
+  public var accountId: String?
+
+  public init(
+    accountId: String? = nil
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Whether there are [chats] and [notes] that no server has and that a sign-out
+/// deletes for good. A recording that waits for its note counts as a note.
+/// Where it can't be told, both are true.
+public struct KeptOnlyHereDto: Codable, Equatable, Sendable {
+  public var chats: Bool
+  public var notes: Bool
+
+  public init(
+    chats: Bool,
+    notes: Bool
+  ) {
+    self.chats = chats
+    self.notes = notes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chats
+    case notes
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chats = try container.decode(Bool.self, forKey: .chats)
+    self.notes = try container.decode(Bool.self, forKey: .notes)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chats, forKey: .chats)
+    try container.encode(self.notes, forKey: .notes)
+  }
+}
+
 /// Params for `accounts.signOut`: signs out of the active account.
 public struct AccountSignOut: Codable, Equatable, Sendable {
   public var force: Bool
@@ -15652,10 +15710,12 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   public var error: String?
   /// Why it stopped retrying, or why its last try failed while it waits for
   /// the next, when the apps have their own words for that, as
-  /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
-  /// the server takes messages at its https address only, or `notAllowed`
-  /// when it stopped as the account may not do this there. A type a screen
-  /// does not know reads as none. Absent otherwise.
+  /// `MessageBlockDto.type` names it: `settingsUnread`; `httpsOnly` while
+  /// the server takes messages at its https address only; `proxySignIn`
+  /// while it waits behind a proxy that asks for its sign-in
+  /// (`AuthSnapshot.proxyAsks`); or `notAllowed` when it stopped as the
+  /// account may not do this there. A type a screen does not know reads as
+  /// none. Absent otherwise.
   public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
@@ -21777,6 +21837,146 @@ public struct ArtifactPageAnswer: Codable, Equatable, Sendable, CustomStringConv
     try container.encodeIfPresent(self.ask, forKey: .ask)
     try container.encode(self.closed, forKey: .closed)
     try container.encodeIfPresent(self.link, forKey: .link)
+  }
+}
+
+/// Params for `embeds.visualization`: a chart or diagram an answer draws
+/// ([VisualizationDto]).
+public struct VisualizationPageQuery: Codable, Equatable, Sendable {
+  /// What the page's frame is called, for a screen reader:
+  /// [VisualizationDto.title], or the UI's word for a visualization.
+  public var title: String
+
+  public init(
+    title: String
+  ) {
+    self.title = title
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.title = try container.decode(String.self, forKey: .title)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+  }
+}
+
+/// Reply to `embeds.visualization`: the page a visualization is drawn in, with
+/// nothing of it yet. It is the same for each of them, and nothing is kept of it.
+/// It is under the rule of the server's admin, and refused while that isn't known,
+/// as `embeds.document` is.
+///
+/// The page posts to the web view's message handler `conduitHost`, from its main
+/// frame, and takes messages by its function `conduitDeliver`: the messages of
+/// `visualizations/messages.json` in the core's fixtures. It comes from the
+/// account's own server and the app; what it draws was written by a model.
+///
+/// The account's server gives the scripts, these and
+/// `embeds.visualizationLibrary`'s: refused with `args.reason`
+/// `librariesUnavailable` where it doesn't, as offline.
+public struct VisualizationPage: Codable, Equatable, Sendable {
+  /// The page, to load as a string, with no address.
+  public var html: String
+  /// Run this in every frame, before the page's own scripts.
+  public var frameScripts: String
+  /// WebKit content rules (a rule list's JSON) that let it load nothing: set
+  /// them before the page loads, and load none where they can't be set.
+  public var contentRules: String
+  /// The sanitizer's source, for the page's first message.
+  public var purifier: String
+
+  public init(
+    html: String,
+    frameScripts: String,
+    contentRules: String,
+    purifier: String
+  ) {
+    self.html = html
+    self.frameScripts = frameScripts
+    self.contentRules = contentRules
+    self.purifier = purifier
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case html
+    case frameScripts
+    case contentRules
+    case purifier
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.html = try container.decode(String.self, forKey: .html)
+    self.frameScripts = try container.decode(String.self, forKey: .frameScripts)
+    self.contentRules = try container.decode(String.self, forKey: .contentRules)
+    self.purifier = try container.decode(String.self, forKey: .purifier)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.html, forKey: .html)
+    try container.encode(self.frameScripts, forKey: .frameScripts)
+    try container.encode(self.contentRules, forKey: .contentRules)
+    try container.encode(self.purifier, forKey: .purifier)
+  }
+}
+
+/// Params for `embeds.visualizationLibrary`.
+public struct VisualizationLibraryQuery: Codable, Equatable, Sendable {
+  /// `chartjs`, for an accepted visualization with
+  /// [VisualizationDto.chartjs].
+  public var library: String
+
+  public init(
+    library: String
+  ) {
+    self.library = library
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case library
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.library = try container.decode(String.self, forKey: .library)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.library, forKey: .library)
+  }
+}
+
+/// Reply to `embeds.visualizationLibrary`: a script the page is handed as text.
+public struct VisualizationLibrarySource: Codable, Equatable, Sendable {
+  public var source: String
+
+  public init(
+    source: String
+  ) {
+    self.source = source
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case source
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.source = try container.decode(String.self, forKey: .source)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.source, forKey: .source)
   }
 }
 
@@ -38051,13 +38251,15 @@ public struct PasswordChangeResult: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `profile.signOutAll`: signs out of every saved Open WebUI
-/// account (the phone's "Sign Out of All Accounts"), each as Sign Out signs
-/// out of one: its chats on this computer go with it. Direct and Hermes
-/// connections stay; Settings › Data › Clear Local Data removes those too.
+/// Params for `profile.signOutAll`: signs out of every saved Open WebUI and
+/// LibreChat account, each as Sign Out signs out of one: its chats and notes on
+/// this computer go with it, also those its server never got
+/// (`accounts.keptOnlyHere`). Chats with Direct connections, Apple's models and
+/// Hermes stay, and so do the Direct and Hermes connections; Settings › Data ›
+/// Clear Local Data removes what of those is on this computer.
 public struct SignOutAll: Codable, Equatable, Sendable {
   /// Stops an answer being written, which otherwise refuses the sign-out
-  /// (`blockedByActiveReply`).
+  /// before any account is gone (`blockedByActiveReply`).
   public var force: Bool
 
   public init(
@@ -38699,6 +38901,11 @@ public struct DraftSave: Codable, Equatable, Sendable {
   public var text: String?
   /// All that the message holds beside its words, in order.
   public var items: [DraftItemDto]?
+  /// The id of the model that somebody picked for this new chat, by hand, by a
+  /// handoff or a link; empty where nobody did, on whatever model it stands.
+  /// Null for one that came with the draft and is not offered now
+  /// ([DraftModelDto.state]): sent as an id, it is picked anew.
+  public var model: String?
   /// The account that had the chats as it was written, of either server:
   /// refused (`auth.sessionExpired`) once another one has them.
   public var account: String?
@@ -38708,12 +38915,14 @@ public struct DraftSave: Codable, Equatable, Sendable {
     folderId: String? = nil,
     text: String? = nil,
     items: [DraftItemDto]? = nil,
+    model: String? = nil,
     account: String? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
     self.text = text
     self.items = items
+    self.model = model
     self.account = account
   }
 
@@ -38722,6 +38931,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     case folderId
     case text
     case items
+    case model
     case account
   }
 
@@ -38731,6 +38941,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
+    self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
   }
 
@@ -38740,6 +38951,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encodeIfPresent(self.text, forKey: .text)
     try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.account, forKey: .account)
   }
 }
@@ -38754,21 +38966,28 @@ public struct Draft: Codable, Equatable, Sendable {
   /// What it holds beside its words. Null from a host that keeps that
   /// itself, and in the reply to `drafts.save`.
   public var items: [DraftItemDto]?
+  /// The model that somebody picked for a new chat, in the reply to
+  /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
+  /// then.
+  public var model: DraftModelDto?
 
   public init(
     text: String = "",
     stored: Bool = true,
-    items: [DraftItemDto]? = nil
+    items: [DraftItemDto]? = nil,
+    model: DraftModelDto? = nil
   ) {
     self.text = text
     self.stored = stored
     self.items = items
+    self.model = model
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
     case stored
     case items
+    case model
   }
 
   public init(from decoder: Decoder) throws {
@@ -38776,6 +38995,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
+    self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -38783,6 +39003,51 @@ public struct Draft: Codable, Equatable, Sendable {
     try container.encode(self.text, forKey: .text)
     try container.encode(self.stored, forKey: .stored)
     try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encodeIfPresent(self.model, forKey: .model)
+  }
+}
+
+/// The model that a new chat's unsent words are for. No other takes its place by
+/// itself.
+public struct DraftModelDto: Codable, Equatable, Sendable {
+  /// Empty where words for more than one met: somebody has to pick.
+  public var id: String
+  public var name: String
+  /// `offered`; `looking` while that is asked, or could not be found out
+  /// (`models.changed` once there is another answer: ask again); or
+  /// `gone`, also from its own service while another has one of that id. A
+  /// coding agent is always `gone` here: only a window's list
+  /// (`ModelList.agents`) has those.
+  public var state: String
+
+  public init(
+    id: String,
+    name: String = "",
+    state: String = "gone"
+  ) {
+    self.id = id
+    self.name = name
+    self.state = state
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case state
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.state = try container.decodeIfPresent(String.self, forKey: .state) ?? "gone"
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.state, forKey: .state)
   }
 }
 
@@ -52648,6 +52913,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AccountChangeResult
   }
 
+  /// What signing out deletes that no server has ([KeptOnlyHereDto]).
+  ///
+  /// `accounts.keptOnlyHere`: KeptOnlyHereQuery -> KeptOnlyHereDto.
+  public enum AccountsKeptOnlyHere: ConduitMethod {
+    public static let name = "accounts.keptOnlyHere"
+    public typealias Params = ConduitProtocol.KeptOnlyHereQuery
+    public typealias Result = ConduitProtocol.KeptOnlyHereDto
+  }
+
   /// Edits the server an account is on: name, address, TLS and headers.
   /// Secret fields left null keep their value. Every account on that server
   /// keeps its session. The id may also be a saved server's (its
@@ -55131,6 +55405,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ArtifactPageAnswer
   }
 
+  /// `embeds.visualization`: VisualizationPageQuery -> VisualizationPage.
+  public enum EmbedsVisualization: ConduitMethod {
+    public static let name = "embeds.visualization"
+    public typealias Params = ConduitProtocol.VisualizationPageQuery
+    public typealias Result = ConduitProtocol.VisualizationPage
+  }
+
+  /// `embeds.visualizationLibrary`: VisualizationLibraryQuery -> VisualizationLibrarySource.
+  public enum EmbedsVisualizationLibrary: ConduitMethod {
+    public static let name = "embeds.visualizationLibrary"
+    public typealias Params = ConduitProtocol.VisualizationLibraryQuery
+    public typealias Result = ConduitProtocol.VisualizationLibrarySource
+  }
+
   /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
   /// Flutter page draws with. Refused `rpc.invalidParams` with
   /// `args.reason` `syntax` (with `line` when known), `unsupported` or
@@ -57608,6 +57896,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "accounts.switch", params: "AccountRef", result: "AccountChangeResult"),
   MethodSpec(name: "accounts.remove", params: "AccountRef", result: "AccountChangeResult"),
   MethodSpec(name: "accounts.signOut", params: "AccountSignOut", result: "AccountChangeResult"),
+  MethodSpec(name: "accounts.keptOnlyHere", params: "KeptOnlyHereQuery", result: "KeptOnlyHereDto"),
   MethodSpec(name: "servers.update", params: "ServerDraft", result: "ServerSummary"),
   MethodSpec(name: "servers.addresses.list", params: "ServerRef", result: "ServerAddresses"),
   MethodSpec(name: "servers.addresses.check", params: "ServerAddressCheckRequest", result: "ServerAddressCheckResult"),
@@ -57866,6 +58155,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "embeds.htmlFile", params: "HtmlFileQuery", result: "HtmlFileDocument"),
   MethodSpec(name: "embeds.artifact", params: "ArtifactDocumentQuery", result: "ArtifactDocument"),
   MethodSpec(name: "embeds.artifactMessage", params: "ArtifactPageMessage", result: "ArtifactPageAnswer"),
+  MethodSpec(name: "embeds.visualization", params: "VisualizationPageQuery", result: "VisualizationPage"),
+  MethodSpec(name: "embeds.visualizationLibrary", params: "VisualizationLibraryQuery", result: "VisualizationLibrarySource"),
   MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
@@ -59207,6 +59498,7 @@ public enum Conformance {
     "Draft",
     "DraftFileDto",
     "DraftItemDto",
+    "DraftModelDto",
     "DraftRef",
     "DraftSave",
     "EditAnswer",
@@ -59405,6 +59697,8 @@ public enum Conformance {
     "InterfaceSettingsDto",
     "InterfaceSettingsPatch",
     "KeptDraftFile",
+    "KeptOnlyHereDto",
+    "KeptOnlyHereQuery",
     "KnowledgeList",
     "KnowledgeQuery",
     "KnowledgeSummary",
@@ -59721,6 +60015,10 @@ public enum Conformance {
     "ValvesRef",
     "ValvesSave",
     "VisualizationDto",
+    "VisualizationLibraryQuery",
+    "VisualizationLibrarySource",
+    "VisualizationPage",
+    "VisualizationPageQuery",
     "VoiceModel",
     "VoiceModelRef",
     "VoiceModels",
@@ -60098,6 +60396,7 @@ public enum Conformance {
     case "Draft": return try json.roundTrip(Draft.self)
     case "DraftFileDto": return try json.roundTrip(DraftFileDto.self)
     case "DraftItemDto": return try json.roundTrip(DraftItemDto.self)
+    case "DraftModelDto": return try json.roundTrip(DraftModelDto.self)
     case "DraftRef": return try json.roundTrip(DraftRef.self)
     case "DraftSave": return try json.roundTrip(DraftSave.self)
     case "EditAnswer": return try json.roundTrip(EditAnswer.self)
@@ -60296,6 +60595,8 @@ public enum Conformance {
     case "InterfaceSettingsDto": return try json.roundTrip(InterfaceSettingsDto.self)
     case "InterfaceSettingsPatch": return try json.roundTrip(InterfaceSettingsPatch.self)
     case "KeptDraftFile": return try json.roundTrip(KeptDraftFile.self)
+    case "KeptOnlyHereDto": return try json.roundTrip(KeptOnlyHereDto.self)
+    case "KeptOnlyHereQuery": return try json.roundTrip(KeptOnlyHereQuery.self)
     case "KnowledgeList": return try json.roundTrip(KnowledgeList.self)
     case "KnowledgeQuery": return try json.roundTrip(KnowledgeQuery.self)
     case "KnowledgeSummary": return try json.roundTrip(KnowledgeSummary.self)
@@ -60612,6 +60913,10 @@ public enum Conformance {
     case "ValvesRef": return try json.roundTrip(ValvesRef.self)
     case "ValvesSave": return try json.roundTrip(ValvesSave.self)
     case "VisualizationDto": return try json.roundTrip(VisualizationDto.self)
+    case "VisualizationLibraryQuery": return try json.roundTrip(VisualizationLibraryQuery.self)
+    case "VisualizationLibrarySource": return try json.roundTrip(VisualizationLibrarySource.self)
+    case "VisualizationPage": return try json.roundTrip(VisualizationPage.self)
+    case "VisualizationPageQuery": return try json.roundTrip(VisualizationPageQuery.self)
     case "VoiceModel": return try json.roundTrip(VoiceModel.self)
     case "VoiceModelRef": return try json.roundTrip(VoiceModelRef.self)
     case "VoiceModels": return try json.roundTrip(VoiceModels.self)
@@ -60999,11 +61304,12 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0xb0c68103c25f, // dto Draft
+  0x28cdc6d37f34, // dto Draft
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
+  0xbf6f48210bbf, // dto DraftModelDto
   0xa8d70f7a0ad8, // dto DraftRef
-  0xd7b3754345c0, // dto DraftSave
+  0x41160ffc543a, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xd7f9d2c2fc75, // dto EmbedDocument
@@ -61200,6 +61506,8 @@ let wireEntries: [UInt64] = [
   0x61ad289f6474, // dto InterfaceSettingsDto
   0x0445bc04a14e, // dto InterfaceSettingsPatch
   0x13f9518a7a4b, // dto KeptDraftFile
+  0x1816ef598233, // dto KeptOnlyHereDto
+  0xedf5c4f94a29, // dto KeptOnlyHereQuery
   0x6464f5a92cc9, // dto KnowledgeList
   0xd04cdfd85c65, // dto KnowledgeQuery
   0xe9fd47c7e746, // dto KnowledgeSummary
@@ -61516,6 +61824,10 @@ let wireEntries: [UInt64] = [
   0x240df4c5d1b7, // dto ValvesRef
   0xa91b37c5ff25, // dto ValvesSave
   0xf6a02eff0f07, // dto VisualizationDto
+  0x83ef2863e123, // dto VisualizationLibraryQuery
+  0x2218b6574590, // dto VisualizationLibrarySource
+  0x1efb0e2d3899, // dto VisualizationPage
+  0xe8d9835f76e2, // dto VisualizationPageQuery
   0xc9fe878ea33b, // dto VoiceModel
   0xe8c54ff858e6, // dto VoiceModelRef
   0xb09866081f12, // dto VoiceModels
@@ -61796,6 +62108,7 @@ let wireEntries: [UInt64] = [
   0x382d7a73958d, // method access.set
   0xd6a04fe10cca, // method accounts.add
   0x12cae14e1677, // method accounts.cancelAdd
+  0x8ae75c677fbc, // method accounts.keptOnlyHere
   0x62e4f7778fb2, // method accounts.list
   0xdf4a911535b6, // method accounts.remove
   0x90cf39e2c962, // method accounts.signOut
@@ -61999,6 +62312,8 @@ let wireEntries: [UInt64] = [
   0x6b55f6df3e70, // method embeds.artifactMessage
   0xc7f68b3b8907, // method embeds.document
   0x4e244ef1fc23, // method embeds.htmlFile
+  0x2e0c4d0bf647, // method embeds.visualization
+  0xef6a2328c6f3, // method embeds.visualizationLibrary
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
   0xaaf4d81c969e, // method files.releaseHeld
@@ -62450,6 +62765,7 @@ let wireEntries: [UInt64] = [
   0x69bbe6ce4b50, // name ConduitMethods.accessSet
   0xda46adcb10aa, // name ConduitMethods.accountsAdd
   0x98e6387113f3, // name ConduitMethods.accountsCancelAdd
+  0x9828e476f001, // name ConduitMethods.accountsKeptOnlyHere
   0xa10f9982e8a7, // name ConduitMethods.accountsList
   0x95ce9abff397, // name ConduitMethods.accountsPrefix
   0x1d780699416a, // name ConduitMethods.accountsRemove
@@ -62674,6 +62990,8 @@ let wireEntries: [UInt64] = [
   0xdcef53795d97, // name ConduitMethods.embedsDocument
   0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
   0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
+  0x73be30480088, // name ConduitMethods.embedsVisualization
+  0x2e042724b02d, // name ConduitMethods.embedsVisualizationLibrary
   0x117b5e850531, // name ConduitMethods.eventsSubscribe
   0x0f9ffe22f422, // name ConduitMethods.filesList
   0x971f5138b1a1, // name ConduitMethods.filesPrefix

@@ -26,6 +26,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 
 import '../../navigation/providers/chat_back_provider.dart';
 import '../../navigation/widgets/conversation_tile.dart';
+import 'hermes_list_load_error.dart' show sayHermesNotOpened;
 
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatPageMoreItem, hermesSessionRowItems;
@@ -607,10 +608,13 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
         },
       );
       if (context.mounted) {
-        UiUtils.showMessage(
+        sayHermesNotOpened(
           context,
-          hermesSessionLoadFailureMessage(AppLocalizations.of(context)!, error),
-          isError: true,
+          error,
+          other: hermesSessionLoadFailureMessage(
+            AppLocalizations.of(context)!,
+            error,
+          ),
         );
       }
       return HermesSessionOpenOutcome.failed;

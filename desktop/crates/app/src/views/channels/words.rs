@@ -310,7 +310,8 @@ fn say_https_only(
                 toasts.update(cx, |t, cx| t.dismiss_about(&about, cx))
             }
             ComposerEvent::AttachmentFailed {
-                https_only: true, ..
+                https_only: Some(_),
+                ..
             } => {
                 if let Some(text) = composer_notice(&cx.l10n().clone(), event) {
                     toasts.update(cx, |t, cx| {

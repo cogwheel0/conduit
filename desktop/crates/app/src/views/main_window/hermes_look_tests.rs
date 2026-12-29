@@ -10,8 +10,8 @@ use crate::stores::rpc::fake::FakeDaemon;
 use crate::views::sidebar_model::{AreaHint, SidebarItem};
 
 /// They are read again as the sidebar opens on them and as the window comes
-/// to the front, one read at a time; not by themselves, and not while the
-/// sidebar is closed. A failure keeps the rows.
+/// to the front, one read at a time, and not while the sidebar is closed. A
+/// failure keeps the rows.
 #[gpui_kit::test]
 fn failed_hermes_lists_are_read_again_when_looked_at(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
@@ -92,11 +92,6 @@ fn failed_hermes_lists_are_read_again_when_looked_at(cx: &mut TestAppContext) {
         .areas
         .read_with(vcx, |a, _| assert!(a.hermes.is_some()));
     let before = asked();
-    vcx.executor()
-        .advance_clock(std::time::Duration::from_secs(60));
-    vcx.run_until_parked();
-    assert_eq!(asked(), before, "asked by themselves");
-
     // Another area is on screen, then Hermes again.
     view.update_in(vcx, |v, window, cx| v.go_to_section(1, window, cx));
     vcx.run_until_parked();
@@ -171,6 +166,41 @@ fn failed_hermes_lists_are_read_again_when_looked_at(cx: &mut TestAppContext) {
     stores.chat_list.update(vcx, |c, cx| c.set_query("", cx));
     vcx.run_until_parked();
     assert_eq!(asked(), next(before));
+
+    // Looked at without a click, they come back by themselves: after 5 s, then
+    // 10 s. Not while the sidebar shows something else.
+    let wait = |seconds: u64, vcx: &mut gpui_kit::VisualTestContext| {
+        for _ in 0..seconds {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            vcx.run_until_parked();
+        }
+    };
+    vcx.update(|_, cx| crate::stores::list_retry::wire_in(&stores, |_| true, cx));
+    fail(vcx);
+    let before = asked();
+    daemon.once::<methods::HermesSessions>(Err(unreachable()));
+    daemon.once::<methods::HermesBotsList>(Err(unreachable()));
+    daemon.once::<methods::HermesRoomsList>(Err(unreachable()));
+    wait(4, vcx);
+    assert_eq!(asked(), before);
+    wait(1, vcx);
+    assert_eq!(asked(), next(before));
+    assert!(failed(vcx));
+    layout.update(vcx, |l, cx| l.toggle_sidebar(cx));
+    wait(300, vcx);
+    assert_eq!(asked(), next(before), "asked behind a closed sidebar");
+    layout.update(vcx, |l, cx| l.toggle_sidebar(cx));
+    vcx.run_until_parked();
+    assert!(!failed(vcx));
+
+    fail(vcx);
+    let before = asked();
+    wait(5, vcx);
+    assert_eq!(asked(), next(before));
+    assert!(!failed(vcx));
+    wait(300, vcx);
+    assert_eq!(asked(), next(before), "asked though they were read");
 }
 
 /// Try Again reads what failed, once, however often it is clicked.
