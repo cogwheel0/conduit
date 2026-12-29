@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -11,6 +12,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -27,6 +29,22 @@ final class _KeptBack extends HermesSessionsController {
 
   @override
   Future<List<HermesSessionSummary>> build() async => throw error;
+}
+
+/// A browser closed without signing in.
+final class _ClosedBrowser implements BrowserAuthPort {
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<BrowserAuthResult> authorize(
+    Uri url, {
+    required Uri redirectUri,
+    bool preferEphemeral = false,
+  }) async => const BrowserAuthResult(outcome: BrowserAuthOutcome.cancelled);
+
+  @override
+  Future<void> cancel() async {}
 }
 
 /// A Desktop Gateway's sessions in the windows: search, read state,
@@ -363,6 +381,45 @@ void main() {
         }
       },
     );
+
+    test('a browser closed without signing in is no sign-in', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write('{"auth_required": true, "auth_flows": ["native_pkce"]}')
+          ..close();
+      });
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          mode: HermesBackendMode.desktopGateway,
+          baseUrl: 'http://127.0.0.1:${server.port}',
+          desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+        ),
+        browserAuth: _ClosedBrowser(),
+      );
+      addTearDown(service.close);
+      final container = ProviderContainer(
+        overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      final hermes = HermesService(container, events: events);
+      addTearDown(hermes.dispose);
+      await expectLater(
+        hermes.signIn(
+          HermesSignInRequest(connection: hermes.connection.current),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.cancelled,
+          ),
+        ),
+      );
+    });
 
     test('a list Hermes keeps back says when its sign-in ended', () async {
       for (final (error, code, args) in [
