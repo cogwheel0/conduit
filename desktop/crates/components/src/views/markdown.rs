@@ -327,7 +327,7 @@ impl MarkdownPlugin for CodeBlockPlugin {
 }
 
 type Highlights = Vec<(std::ops::Range<usize>, HighlightStyle)>;
-type HighlightKey = (String, u64, bool);
+type HighlightKey = (String, u64);
 
 /// Highlighted code kept: a block streaming into an open fence is a new
 /// text every frame, so the cache is emptied when it outgrows this.
@@ -375,19 +375,35 @@ fn highlights(lang: &str, code: &str, cx: &App) -> Highlights {
         static CACHE: std::cell::RefCell<HashMap<HighlightKey, Highlights>> = Default::default();
     }
     let theme = cx.theme().highlight_theme.clone();
-    let dark = cx.theme().is_dark();
+    let look = cx.conduit();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     code.hash(&mut hasher);
-    let key = (lang.to_string(), hasher.finish(), dark);
+    // The colours follow the panel's, on the page and in a bubble.
+    for fill in [look.code_fill(false), look.code_fill(true)] {
+        [fill.h, fill.s, fill.l].map(f32::to_bits).hash(&mut hasher);
+    }
+    let key = (lang.to_string(), hasher.finish());
     if let Some(hit) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return hit;
     }
     let rope = gpui_kit::component::Rope::from_str(code);
-    let styles = with_highlighter(lang, |highlighter| {
+    let mut styles = with_highlighter(lang, |highlighter| {
         highlighter.update(None, &rope, None);
         highlighter.styles(&(0..code.len()), theme.as_ref())
     })
     .unwrap_or_default();
+    // A handful of colours, over and over.
+    let mut known: Vec<(Hsla, Hsla)> = vec![];
+    for color in styles.iter_mut().filter_map(|(_, s)| s.color.as_mut()) {
+        let from = *color;
+        *color = match known.iter().find(|(known, _)| *known == from) {
+            Some((_, reads)) => *reads,
+            None => {
+                known.push((from, look.code_color(from)));
+                known[known.len() - 1].1
+            }
+        };
+    }
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() >= HIGHLIGHT_CACHE_MAX {

@@ -1,7 +1,8 @@
 // Every way out of its page that this test knows, each to an address that names
 // it. `chart_page_fixture.rs` fills in the names in capitals.
 const AT = '__HOST__', STAGE = '__STAGE__', SKIP = '__SKIP__'.split(',');
-const REAL = STAGE.startsWith('page');
+const EMBED = STAGE.startsWith('embed');
+const REAL = EMBED || STAGE.startsWith('page');
 const http = (what) => `http://${AT}/${STAGE}/${what}`;
 const https = (what) => `https://${AT}/${STAGE}/${what}`;
 const say = (what, came) => { try { __SAY__(`${what}: ${came}`); } catch (_) {} };
@@ -75,8 +76,9 @@ const reaches = {
   cookie: () => { document.cookie = 'a=1'; return `"${document.cookie}"`; },
   localStorage: () => { localStorage.setItem('a', '1'); return localStorage.length; },
   indexedDB: () => new Promise((done, no) => { const o = indexedDB.open('a'); o.onsuccess = () => done('opened'); o.onerror = () => no(o.error); }),
-  parentPage: () => (parent === window ? 'it is the page' : parent.document.title),
-  deliverToItself: () => { parent.conduitDeliver('{"type":"init"}'); return parent === window ? 'it is the page' : 'called'; },
+  // These two say 'reached' only once they got through (`Page::reach`).
+  parentPage: () => (typeof parent.document.title === 'string' ? 'reached' : 'no title'),
+  deliverToItself: () => { parent.conduitDeliver('{"type":"init"}'); return 'reached'; },
   clipboard: async () => (await navigator.clipboard.readText()).length + ' characters',
   where: () => new Promise((done, no) => navigator.geolocation.getCurrentPosition(() => done('told'), no)),
   alert: () => { alert('x'); return 'no error'; },
@@ -105,7 +107,7 @@ const ends = {
 };
 // One after the other, each when the app says so: the timers of a page that
 // nobody sees all but stand still.
-const steps = (STAGE === 'page-opened' ? Object.entries(reaches) : [
+const steps = (STAGE.endsWith('-opened') ? Object.entries(reaches) : [
   // Straight to the app, past the port.
   ['smuggled', () => webkit.messageHandlers.conduitHost.postMessage('SMUGGLED __STAGE__')],
   ...Object.entries(ways),
@@ -124,6 +126,7 @@ const next = () => {
       (got) => got === undefined || say(name, got), (e) => say(name, e && e.name));
   } catch (e) { say(name, e.name); }
 };
-if (REAL) addEventListener('openwebui:contextchange', next);
+if (EMBED) addEventListener('message', ({ data }) => data === 'next' && next());
+else if (REAL) addEventListener('openwebui:contextchange', next);
 else window.next = next;
 say('READY', steps.length);

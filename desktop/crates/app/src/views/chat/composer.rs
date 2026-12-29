@@ -1252,9 +1252,16 @@ impl ChatComposer {
             self.composer
                 .update(cx, |c, cx| c.ask_list_again(had_message, cx));
             if self.streaming && self.has_message(cx) {
-                let waits = self.waits;
-                self.composer
-                    .update(cx, |c, cx| c.say_not_queueable(waits, cx));
+                // A running Hermes turn takes words alone: files without any
+                // wait for its end.
+                let (waits, words_alone) = (self.waits, self.steers(cx));
+                self.composer.update(cx, |c, cx| {
+                    if words_alone {
+                        c.say_kept(waits, cx);
+                    } else {
+                        c.say_not_queueable(waits, cx);
+                    }
+                });
             }
             return;
         }

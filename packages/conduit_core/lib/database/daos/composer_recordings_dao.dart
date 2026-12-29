@@ -151,6 +151,12 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
         .write(ComposerRecordingsCompanion(scope: Value(to)));
   }
 
+  Future<void> moveChat(String scope, String chatId, String toScope) async {
+    await (update(composerRecordings)
+          ..where((r) => r.scope.equals(scope) & r.chatId.equals(chatId)))
+        .write(ComposerRecordingsCompanion(scope: Value(toScope)));
+  }
+
   Future<void> remap(String scope, String from, String to) async {
     await (update(composerRecordings)
           ..where((r) => r.scope.equals(scope) & r.chatId.equals(from)))

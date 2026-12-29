@@ -324,7 +324,7 @@ impl MainWindow {
                     crate::views::side_pane::SidePane::new(stores, settings, layout, on_screen, cx)
                 })
             };
-            subscriptions.push(cx.observe(&pane, |_, _, cx| cx.notify()));
+            subscriptions.push(side_pane_beside::follow(&pane, cx));
             // The pane follows the chat the chat pane shows, at once: the one
             // it opened as it was made (the chat restored at launch), then
             // each it opens.
@@ -742,7 +742,7 @@ impl MainWindow {
         if !self.shows_main(cx) {
             return;
         }
-        let order = self.sidebar.read(cx).areas(cx);
+        let order = crate::stores::areas::go_order(self.sidebar.read(cx).areas(cx));
         let Some(area) = index.checked_sub(1).and_then(|i| order.get(i)).copied() else {
             return;
         };
@@ -770,18 +770,8 @@ impl MainWindow {
             side,
         )));
         let content: AnyElement = if self.shows_chat(cx) {
-            let chat = self.chat_pane.clone().into_any_element();
-            match self.side_pane(reveal, window, cx) {
-                Some(pane) => div()
-                    .size_full()
-                    .flex()
-                    .child(div().flex_1().min_w_0().h_full().child(chat))
-                    .child(pane)
-                    .into_any_element(),
-                None => chat,
-            }
+            self.chat_pane.clone().into_any_element()
         } else {
-            self.release_side_pane(cx);
             // Under the page, in the layout: over nothing of it, its own
             // message box included. Over a console's bottom edge instead,
             // above its ports: fewer rows would redraw a full-screen
@@ -808,6 +798,15 @@ impl MainWindow {
                     })
                 }))
                 .into_any_element()
+        };
+        let content = match self.side_pane(reveal, window, cx) {
+            Some(pane) => div()
+                .size_full()
+                .flex()
+                .child(div().flex_1().min_w_0().h_full().child(content))
+                .child(pane)
+                .into_any_element(),
+            None => content,
         };
         let mut frame = MainWindowFrame::new(content)
             .sidebar_reveal(reveal)
@@ -1728,6 +1727,7 @@ pub(crate) mod chat_menu_tests {
                 notes: true,
                 calendar: true,
                 channels: true,
+                artifacts: true,
                 ..Default::default()
             },
             vcx,
@@ -1752,8 +1752,9 @@ pub(crate) mod chat_menu_tests {
                 Selection::Area(AreaItem::Calendar)
             )
         );
-        let before = go(4, vcx);
-        assert_eq!(go(5, vcx), before, "⌘5 names nothing");
+        let before = go(5, vcx);
+        assert_eq!(before.0, Some(KeyRow::Top(TopRow::Artifacts)));
+        assert_eq!(go(6, vcx), before, "⌘6 names nothing");
         // A destination's number ends a search, as a section's does.
         let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
         sidebar.update_in(vcx, |s, window, cx| {

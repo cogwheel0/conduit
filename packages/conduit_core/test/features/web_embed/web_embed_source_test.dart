@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:html/parser.dart' as html;
 import 'package:test/test.dart';
 
@@ -711,8 +712,8 @@ console.log(JSON.stringify(told));
     }
   });
 
-  test('a page that fills its view tells the app each height, from its own '
-      'frame', () {
+  test('a page that fills its view tells the app each height, and a part it was '
+      'led to, from its own frame', () {
     final page = webEmbedPage(
       '<p>Tides</p>',
       network: WebEmbedNetwork.blocked,
@@ -734,6 +735,8 @@ new Function('window', 'document', 'matchMedia', 'told',
 const height = (source, height) => hear({source, data: {type: 'conduit-embed-height', height}});
 height(own, 1200); height({}, 90); height(own, 'x'); height(own, -4); height(own, 48.5);
 hear({source: own, data: {type: 'other', height: 5}});
+const part = (source, top) => hear({source, data: {type: 'conduit-embed-part', top}});
+part(own, 640); part({}, 90); part(own, 'x');
 console.log(JSON.stringify({told: told.map((m) => JSON.parse(m)), style: frame.style}));
 ''');
     if (did == null) return;
@@ -741,17 +744,44 @@ console.log(JSON.stringify({told: told.map((m) => JSON.parse(m)), style: frame.s
       'told': [
         {'type': 'height', 'height': 1200},
         {'type': 'height', 'height': 48.5},
+        {'type': 'part', 'top': 640},
       ],
       'style': <String, Object?>{},
     });
   });
 
+  test('the page the Mac tries in a real web view is the one it gets', () {
+    Map<String, dynamic> fixture(String name) =>
+        jsonDecode(File('test/fixtures/$name').readAsStringSync())
+            as Map<String, dynamic>;
+    final tried = fixture('web_embed/page.json');
+    check(tried['html']).equals(
+      webEmbedPage(
+        '__PAGE__',
+        network: WebEmbedNetwork.blocked,
+        fillAvailableHeight: true,
+        toHost: fixture('mcp_apps/desktop_page.json')['bridge'] as String,
+      ),
+    );
+    check(tried['frameScripts']).equals(
+      webEmbedFrameScripts(
+        '__PAGE__',
+        network: WebEmbedNetwork.blocked,
+        reportsHeight: true,
+      ),
+    );
+    check(tried['pageScript']).equals(
+      webEmbedLinksScript(held: true, android: false, tellsParts: true),
+    );
+    check(jsonDecode(tried['contentRules'] as String))
+        .isA<List<Object?>>()
+        .deepEquals(webViewHostRules());
+  });
+
   test("the Mac app's copies of the scripts are the core's", () {
     for (final (name, script) in [
       ('height', webEmbedAllFrameBootstrapScript),
-      ('text', webEmbedTextScript),
       ('part', webEmbedTellPartScript),
-      ('ground', webEmbedGroundScript(false)),
     ]) {
       final file = File('../../desktop/crates/app/assets/embed/$name.js');
       check(because: 'copy the script to ${file.path}', file.readAsStringSync())

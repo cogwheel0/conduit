@@ -567,7 +567,7 @@ impl AssistantRow {
                 }),
                 "signInToGateway" if self.flags.hermes_sign_in => {
                     let (store, pane, key) = (store.clone(), pane.clone(), key.clone());
-                    std::rc::Rc::new(move |window, cx| {
+                    std::rc::Rc::new(move |_, cx| {
                         let Some(stores) = pane.stores(cx) else {
                             return;
                         };
@@ -576,7 +576,7 @@ impl AssistantRow {
                             pane: pane.clone(),
                             key: key.clone(),
                         };
-                        crate::views::hermes_sign_in::again(&stores, Some(card), window, cx)
+                        crate::views::hermes_sign_in::again(&stores, Some(card), cx)
                     })
                 }
                 "signInToGateway" => {
@@ -2079,7 +2079,8 @@ fn image_tile(
             let picture = match size {
                 Some((w, h)) => img(source).w(px(w)).h(px(h)),
                 None => img(source).max_w(px(IMAGE_MAX.0)).max_h(px(IMAGE_MAX.1)),
-            };
+            }
+            .rounded(super::remote_image::inside_card(t));
             div()
                 .id(element_id)
                 .role(Role::Image)

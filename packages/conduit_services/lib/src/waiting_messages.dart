@@ -13,6 +13,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'direct_files_service.dart';
+
 /// What waits behind the answers of the windows' chats as their account is
 /// left: it goes into the chats' stored drafts, where it is again with the
 /// account.
@@ -27,14 +29,19 @@ final class WaitingMessages {
     this._container, {
     required Iterable<ProviderContainer> Function() chats,
     required Future<ComposerDraftContext> Function(String chatId) draftOf,
+    required Future<String> Function(String name, Stream<List<int>> bytes) copy,
   }) : _chats = chats,
-       _draftOf = draftOf;
+       _draftOf = draftOf,
+       _copy = copy;
 
   final ProviderContainer _container;
 
   /// The chats that a change of account closes.
   final Iterable<ProviderContainer> Function() _chats;
   final Future<ComposerDraftContext> Function(String chatId) _draftOf;
+
+  /// Makes a draft's own copy of a file, and names it.
+  final Future<String> Function(String name, Stream<List<int>> bytes) _copy;
 
   final _kept = <MessagesInDraft>[];
 
@@ -99,6 +106,12 @@ final class WaitingMessages {
     final store = draft.store;
     if (store == null) return false;
     final account = _container.read(primaryAccountProvider);
+    // Held here for its message alone, a file goes with that.
+    final copies = {
+      for (final file in files)
+        if (DirectFilesService.holds(file.fileId ?? ''))
+          file.fileId: await _copied(file),
+    };
     try {
       await inDraft(draft, (before) async {
         final (:scope, :chatId, store: _, owner: _, temporary: _) = draft;
@@ -126,9 +139,16 @@ final class WaitingMessages {
               StoredComposerFile(
                 name: file.fileName,
                 size: file.fileSize,
-                fileId: file.fileId,
+                kept: copies[file.fileId],
+                fileId: copies.containsKey(file.fileId) ? null : file.fileId,
+                // Its name at least, to attach it again.
+                failed:
+                    copies.containsKey(file.fileId) &&
+                    copies[file.fileId] == null,
                 isImage: file.isImage,
-                destination: queue.kind == ChatDraftQueueChat.libreChat
+                destination: copies.containsKey(file.fileId)
+                    ? AttachmentDestination.device
+                    : queue.kind == ChatDraftQueueChat.libreChat
                     ? AttachmentDestination.libreChat
                     : AttachmentDestination.openWebUi,
                 account: account.id,
@@ -147,6 +167,19 @@ final class WaitingMessages {
       // Its chat was deleted: there is no draft for it.
     }
     return false;
+  }
+
+  Future<String?> _copied(FileUploadState file) async {
+    try {
+      return await _copy(file.fileName, file.file.openRead());
+    } on Exception catch (error) {
+      DebugLogger.warning(
+        'waiting-file-not-copied',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
   }
 
   /// Whether the chat that [kept] waited in is open still, with its queue. An

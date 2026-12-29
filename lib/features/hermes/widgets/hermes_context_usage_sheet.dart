@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -26,6 +27,7 @@ Future<void> showHermesContextUsageSheet(
   required String sessionId,
 }) => ThemedSheets.showSurface<void>(
   context: context,
+  routeSettings: const ClosesForChat(),
   isScrollControlled: true,
   useSafeArea: true,
   constraints: BoxConstraints(
@@ -83,7 +85,10 @@ class _HermesContextUsageSheetState
   void initState() {
     super.initState();
     _service = ref.read(hermesApiServiceProvider);
+    NavigationService.unsavedHolders.add(_holdsText);
   }
+
+  bool _holdsText() => _focus.text.trim().isNotEmpty;
 
   HermesContextReportKey get _reportKey =>
       (service: _service, sessionId: widget.sessionId);
@@ -100,6 +105,7 @@ class _HermesContextUsageSheetState
 
   @override
   void dispose() {
+    NavigationService.unsavedHolders.remove(_holdsText);
     _focus.dispose();
     super.dispose();
   }

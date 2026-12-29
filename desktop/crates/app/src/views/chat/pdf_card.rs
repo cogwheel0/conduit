@@ -367,6 +367,7 @@ fn card(
         .items_center()
         .justify_center()
         .overflow_hidden()
+        .rounded_t(super::remote_image::inside_card(t))
         .bg(if matches!(preview, Preview::Ready(_)) {
             gpui_kit::white()
         } else {
@@ -379,7 +380,8 @@ fn card(
                 img(ImageSource::Render(p.page))
                     .w_full()
                     .h(px(PREVIEW_HEIGHT))
-                    .object_fit(ObjectFit::Cover),
+                    .object_fit(ObjectFit::Cover)
+                    .rounded_t(super::remote_image::inside_card(t)),
             )
             .into_any_element(),
         Preview::Loading => area

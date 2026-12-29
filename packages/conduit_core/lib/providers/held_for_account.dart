@@ -42,7 +42,7 @@ final class _AccountInUse extends Notifier<ListAccount> {
     final before = _known;
     if (before == null || !_isSame(before, now)) {
       _known = now;
-      return _account = ListAccount._().._isKnown = now.user != null;
+      return _account = ListAccount._().._isKnown = _names(now);
     }
     _known = (
       server: now.server ?? before.server,
@@ -50,8 +50,11 @@ final class _AccountInUse extends Notifier<ListAccount> {
       session: now.session ?? before.session,
       libreChat: now.libreChat,
     );
-    return _account.._isKnown = _known!.user != null;
+    return _account.._isKnown = _names(_known!);
   }
+
+  /// LibreChat's account names itself.
+  static bool _names(_Known who) => who.user != null || who.libreChat != null;
 
   _Known _now() {
     final libreChat =

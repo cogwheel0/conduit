@@ -152,6 +152,7 @@ fn chat_value() -> Value {
                 merged: None,
                 answer: None,
                 question_actions: None,
+                author_name: None,
                 retry_without_effort: false,
                 comparison: vec![],
                 mergeable_ids: vec![],

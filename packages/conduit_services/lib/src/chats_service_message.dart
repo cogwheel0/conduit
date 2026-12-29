@@ -3,6 +3,11 @@ part of 'chats_service.dart';
 /// One message of a chat as the windows show it: its versions, whether it is
 /// being written or waits to be sent, and what its row offers.
 extension _ChatsServiceMessage on ChatsService {
+  String? _otherAuthor(core.ChatMessage question) {
+    final me = _container.read(currentUserProvider2);
+    return question.otherAuthorName(me?.id, me?.name ?? me?.username);
+  }
+
   ChatMessageDto _message(
     core.ChatMessage message, {
     required int index,
@@ -54,6 +59,7 @@ extension _ChatsServiceMessage on ChatsService {
       model: message.model,
       modelName: answers.modelNameOf(message),
       questionActions: answers.questionActionsAt(index),
+      authorName: message.role == 'user' ? _otherAuthor(message) : null,
       streaming: written.contains(message.id),
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,

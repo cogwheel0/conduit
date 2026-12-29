@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/chat/widgets/chat_draft_queue_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
@@ -33,6 +34,26 @@ void main() {
       );
       expect(find.text(en.queuedDraftSendNow), findsNothing);
       expect(find.text(en.hermesQueueEditMovesLast), findsOneWidget);
+    });
+
+    testWidgets('its sheet closes for a tapped notification, but not while a '
+        'message is edited', (tester) async {
+      await _pumpHermesQueue(tester);
+      await _openHermesSheet(tester);
+      await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+      await tester.pumpAndSettle();
+      final editor = find.byKey(const Key('hermes-queued-editor-adm-2'));
+      await tester.enterText(editor, 'Evening ferry times');
+      expect(NavigationService.closeOverChat(), isFalse);
+      await tester.pumpAndSettle();
+      expect(find.text('Evening ferry times'), findsOneWidget);
+
+      await tester.tap(find.text(en.cancel));
+      await tester.pumpAndSettle();
+      expect(NavigationService.closeOverChat(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('hermes-queue-sheet')), findsNothing);
+      expect(_container(tester).read(composerTextInsertionProvider), isNull);
     });
 
     // The same words saved again are the same edit, under its id; other
@@ -476,6 +497,7 @@ Future<_FakeHermesQueue> _pumpHermesQueue(WidgetTester tester) async {
         ),
       ],
       child: MaterialApp(
+        navigatorKey: NavigationService.navigatorKey,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const Scaffold(

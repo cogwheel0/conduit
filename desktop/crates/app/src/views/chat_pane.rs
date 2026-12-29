@@ -2748,7 +2748,10 @@ impl ChatPane {
     ) {
         if self.chat.is_none() {
             // Hermes has no turn to hand it to before the chat is made.
-            return self.keep_words(&text, &mentions, window, cx);
+            self.keep_words(&text, &mentions, window, cx);
+            self.composer_store
+                .update(cx, |c, cx| c.say_kept(false, cx));
+            return;
         }
         // A side question or another command the window answers goes as
         // that, not to the turn.
@@ -3028,8 +3031,11 @@ impl ChatPane {
             if s.shared_link().is_some() {
                 return ComposerPlace::SharedLinkNotice;
             }
-            if s.read_only() {
+            if s.read_only() && !s.takes_replies() {
                 return ComposerPlace::ReadOnlyNotice;
+            }
+            if s.never_there() {
+                return ComposerPlace::Nothing;
             }
         }
         if self.call_here(cx) && !self.stores.call.read(cx).collapsed {
@@ -3051,13 +3057,21 @@ impl ChatPane {
     }
 
     /// The pane shows a composer: a new chat, or a chat that takes
-    /// messages (a temporary or Hermes chat too). Another user's chat, or a
-    /// Hermes session another Hermes app owns, shows a notice instead.
+    /// messages (a temporary or Hermes chat too, and another user's shared with
+    /// replies). Any other chat of another user, or a Hermes session another
+    /// Hermes app owns, shows a notice instead.
     pub fn has_composer(&self, cx: &App) -> bool {
         !self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
-            s.read_only() || s.hermes_read_only()
+            s.read_only() && !s.takes_replies() || s.hermes_read_only() || s.never_there()
         })
+    }
+
+    /// A call can be had here: not in another user's chat, as what is said in
+    /// one is stored, and nothing of such a chat is.
+    fn takes_calls(&self, cx: &App) -> bool {
+        let shared = (self.chat.as_ref()).is_some_and(|c| c.store.read(cx).takes_replies());
+        self.has_composer(cx) && !shared
     }
 
     /// Chat › Ask Conduit has a composer to give the selection to, in a
@@ -3170,7 +3184,7 @@ impl ChatPane {
     /// chosen model, and the window is online.
     pub fn call_startable(&self, cx: &App) -> bool {
         let composer = self.composer.read(cx);
-        self.has_composer(cx) && composer.call_ready && !composer.offline
+        self.takes_calls(cx) && composer.call_ready && !composer.offline
     }
 
     /// Chat › Start Voice Call, or End Voice Call while one is on.
@@ -3221,7 +3235,7 @@ impl ChatPane {
     /// model (`ComposerOptions::voice_call`, the phone's rule: a Hermes
     /// chat's call is a Standard one).
     fn sync_call_offer(&mut self, cx: &mut Context<Self>) {
-        let offer = self.has_composer(cx);
+        let offer = self.takes_calls(cx);
         let on = self.stores.call.read(cx).is_active();
         let ready = !on && self.composer_store.read(cx).call_ready();
         self.composer.update(cx, |c, cx| {
@@ -4769,6 +4783,8 @@ enum ComposerPlace {
     SharedLinkNotice,
     /// Another user's chat.
     ReadOnlyNotice,
+    /// The chat was gone as it was opened: the page says so.
+    Nothing,
 }
 
 impl Render for ChatPane {
@@ -4792,7 +4808,7 @@ impl Render for ChatPane {
                         .unwrap_or_else(|| l10n.desktop_new_conversation()),
                     s.temporary,
                     s.missing,
-                    s.read_only(),
+                    s.read_only() && !s.takes_replies(),
                     s.hermes().cloned(),
                 )
             }
@@ -5288,6 +5304,8 @@ impl Render for ChatPane {
                                     &t,
                                 )
                                 .into_any_element()
+                            } else if place == ComposerPlace::Nothing {
+                                gpui_kit::Empty.into_any_element()
                             } else {
                                 call_strip
                                     .take()
@@ -7654,6 +7672,7 @@ mod tests {
         mod files;
         mod first_message;
         mod settings;
+        mod shared_replies;
         mod stop_after_send;
         mod stored_chat_files;
         mod temporary_off;

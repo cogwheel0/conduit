@@ -172,6 +172,43 @@ fn a_message_with_a_held_file_waits_in_the_box(cx: &mut TestAppContext) {
     });
 }
 
+/// Files without words are nothing for a running Hermes turn: they stay in the
+/// box, and Enter says why, also while the chat is still being made.
+#[gpui_kit::test]
+fn files_alone_for_a_hermes_turn_wait_in_the_box(cx: &mut TestAppContext) {
+    use crate::stores::composer::{Attachment, ComposerEvent};
+    let daemon = FakeDaemon::new();
+    daemon.returns::<conduit_protocol::methods::ComposerOptions>(
+        serde_json::from_value(serde_json::json!({
+            "steer": true, "attachmentRoute": {"destination": "openWebUi"},
+        }))
+        .unwrap(),
+    );
+    let (view, cx, seen) = composer_on(daemon, cx);
+    let said = Rc::new(RefCell::new(0));
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let _said = cx.update(|_, cx| {
+        let said = said.clone();
+        cx.subscribe(&store, move |_, event: &ComposerEvent, _| {
+            if matches!(event, ComposerEvent::KeptForAnswer { waits: false }) {
+                *said.borrow_mut() += 1;
+            }
+        })
+    });
+    view.update(cx, |c, cx| {
+        c.streaming = true;
+        let file = Attachment::uploaded_for_test(1, "tides.txt", "hermes-local:held-1");
+        c.composer.update(cx, |s, _| s.attachments.push(file));
+        assert!(c.steers(cx) && c.has_message(cx));
+    });
+    cx.simulate_keystrokes("enter");
+    assert_eq!(*said.borrow(), 1);
+    assert!(seen.borrow().is_empty());
+    view.read_with(cx, |c, cx| {
+        assert_eq!(c.composer.read(cx).attachments.len(), 1);
+    });
+}
+
 /// A model picked for this message alone.
 fn owl() -> conduit_protocol::ModelSummary {
     serde_json::from_value(serde_json::json!({"id": "owl", "name": "Owl"})).unwrap()

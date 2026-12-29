@@ -1149,7 +1149,8 @@ final class ModelsService {
           if (attempt == _resolveAttempts) throw _keptChanging;
           continue;
         }
-        final savedId = read.chat?.model?.trim();
+        final chatRead = read.chat ?? conversation;
+        final savedId = chatRead?.model?.trim();
         final savedAgent = savedId != null && isTerminalAgentModelId(savedId)
             ? savedId
             : null;
@@ -1161,7 +1162,14 @@ final class ModelsService {
                         // connection's, picked by hand.
                         (chatId != null || directBindingOf(gonePick) != null) ||
                     savedAgent == null && (savedId ?? '').isNotEmpty)
-            ? await _ownModel(chatId, read, gonePick, account, waitForLibreChat)
+            ? await _ownModel(
+                chatId,
+                chatRead,
+                read,
+                gonePick,
+                account,
+                waitForLibreChat,
+              )
             : null;
         // The account's selection, else its default. A new chat shows the
         // model a turn there would run on; a chat with none selected shows
@@ -1199,7 +1207,7 @@ final class ModelsService {
             refusal: own?.refusal,
             record: read.pick,
             listed: models,
-            conversation: read.chat ?? conversation,
+            conversation: chatRead,
           );
         }
         if (attempt == _resolveAttempts) throw _keptChanging;

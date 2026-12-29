@@ -3,6 +3,7 @@ import 'package:conduit/features/hermes/widgets/hermes_background_work_chip.dart
 import 'package:conduit/features/hermes/widgets/hermes_background_work_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -113,6 +114,7 @@ void main() {
       hermesSubagentTailProvider.overrideWith2(_FakeTail.new),
     ],
     child: MaterialApp(
+      navigatorKey: NavigationService.navigatorKey,
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -368,6 +370,35 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('closes for a tapped notification, but not with words for a '
+        'subagent in it', (tester) async {
+      await tester.pumpWidget(
+        app(const SizedBox(), _work(subagents: [_survey])),
+      );
+      Future<void> open() async {
+        showHermesBackgroundWorkSheet(NavigationService.context!).ignore();
+        await tester.pumpAndSettle();
+      }
+
+      final row = find.byKey(const ValueKey('hermes-subagent-row-sa-1'));
+      await open();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.enterText(steerField(), 'Only check May');
+      check(NavigationService.closeOverChat()).isFalse();
+      await tester.pumpAndSettle();
+      expect(find.text('Only check May'), findsOneWidget);
+
+      await tester.enterText(steerField(), '');
+      check(NavigationService.closeOverChat()).isTrue();
+      await tester.pumpAndSettle();
+      expect(steerField(), findsNothing);
+      // Nothing of the closed one holds.
+      await open();
+      expect(row, findsOneWidget);
+      check(NavigationService.closeOverChat()).isTrue();
     });
 
     testWidgets('reads, steers and stops a subagent', (tester) async {

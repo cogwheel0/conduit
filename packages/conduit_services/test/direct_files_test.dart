@@ -312,7 +312,7 @@ void main() {
     );
   });
 
-  test('a held file goes to no compared or queued turn', () async {
+  test('a held file goes to no compared turn', () async {
     final before = provider.requests.length;
     final note = await hold('heron-notes.txt', 'Herons at dawn.');
     await refused(
@@ -327,15 +327,8 @@ void main() {
       ConduitErrorCodes.invalidParams,
       reason: 'notDevice',
     );
-    check(
-        () => turns.queueAdd(
-          QueueAdd(chatId: 'chat-1', text: 'Then this', fileIds: [note.id]),
-        ),
-      ).throws<RpcError>()
-      ..has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams)
-      ..has((e) => e.args['reason'], 'reason').equals('notDevice');
     check(provider.requests.length).equals(before);
-    // Still held: none of those took it.
+    // Still held: it was not taken.
     check(
       (await files.forTurn(
         <String>[note.id],

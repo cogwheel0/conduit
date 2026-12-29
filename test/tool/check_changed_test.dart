@@ -216,7 +216,7 @@ void main() {
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
 
-    final embed = _plan(['desktop/crates/app/assets/embed/text.js']);
+    final embed = _plan(['desktop/crates/app/assets/embed/height.js']);
     check(_names(embed))
         .deepEquals(['Embed scripts', 'Desktop format', 'Desktop build']);
     check(embed.steps.first.directory).equals('packages/conduit_core');

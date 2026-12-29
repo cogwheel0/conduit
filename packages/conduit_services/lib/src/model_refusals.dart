@@ -95,9 +95,10 @@ RpcError noModelRefusal(ProviderContainer container, String debugMessage) =>
 Map<String, String> answerFailureArgs(
   Object error, {
   required AnswerSource source,
-}) => _failureArgs(chatMessageErrorFor(error, source).failure);
+}) => failureArgs(chatMessageErrorFor(error, source).failure);
 
-Map<String, String> _failureArgs(AnswerFailure? failure) {
+/// [answerFailureArgs] of what is known already.
+Map<String, String> failureArgs(AnswerFailure? failure) {
   final code = failure?.known;
   return code == null || code == AnswerErrorCode.unknown
       ? const {}
@@ -112,7 +113,7 @@ Map<String, String> _failureArgs(AnswerFailure? failure) {
 /// The refusal of a new chat's first message whose answer ended with [error]
 /// and no chat: whoever makes the chat (Hermes) never got it.
 RpcError chatNotMade(ChatMessageError? error) {
-  final args = _failureArgs(error?.failure);
+  final args = failureArgs(error?.failure);
   final detail = error?.content ?? 'the message made no chat';
   return RpcError(
     code: switch (error?.failure?.known) {
