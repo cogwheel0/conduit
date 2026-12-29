@@ -1790,10 +1790,7 @@ impl AssistantRow {
         let id = format!("{}-{i}", self.item.key);
         let shown = terminal_file_chips(&id, files, &self.host, l10n, t);
         let chat = self.host.chat_id(cx);
-        let of = FilesOf {
-            server: self.host.server_id.as_deref(),
-            chat: chat.as_deref(),
-        };
+        let of = self.host.files_of(&chat);
         file_list(&id, files, of, l10n, t, window, cx).children(shown)
     }
 }

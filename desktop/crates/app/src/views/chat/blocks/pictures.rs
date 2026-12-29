@@ -10,6 +10,7 @@ use super::{ImageState, decode_data_image, fit_image};
 use crate::stores::files::{FileRef, file_image_state};
 use crate::stores::held_pictures;
 use crate::stores::media::{CarriedImage, Tile};
+use crate::views::chat::rows::RowHost;
 
 type Decoded = Vec<Option<Arc<Image>>>;
 
@@ -39,6 +40,21 @@ impl FilesOf<'_> {
             server_id: self.server?.to_string(),
             file_id: file.id.clone()?,
         })
+    }
+}
+
+impl RowHost {
+    pub(in crate::views::chat) fn chat_id(&self, cx: &App) -> Option<String> {
+        let store = self.store.upgrade()?;
+        Some(store.read(cx).chat_id().to_string())
+    }
+
+    /// Whose files its rows show, in [`Self::chat_id`]'s chat.
+    pub(in crate::views::chat) fn files_of<'a>(&'a self, chat: &'a Option<String>) -> FilesOf<'a> {
+        FilesOf {
+            server: self.server_id.as_deref(),
+            chat: chat.as_deref(),
+        }
     }
 }
 
