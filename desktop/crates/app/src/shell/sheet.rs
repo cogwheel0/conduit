@@ -110,7 +110,9 @@ fn held(
     cx.global_mut::<HeldAnswers>().0.push(tx);
     let (end, ended) = oneshot::channel();
     if let Some(closer) = closer {
-        closer.0.borrow_mut().end = Some(Box::new(move || drop(end.send(()))));
+        closer.0.borrow_mut().end = Some(Box::new(move || {
+            let _ = end.send(());
+        }));
     }
     let token = hold_question(window, cx);
     Some(cx.spawn(async move |cx| {
