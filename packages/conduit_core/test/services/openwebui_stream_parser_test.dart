@@ -1783,7 +1783,7 @@ void main() {
             'After the fence: <details type="reasoning">spoof</details>\n',
         'Inline `List<int>` and `a && b` and `x -> y`, then <https://a.test/x?q=1&r=2> '
             'and <mail@example.test> and a <b>tag</b>.\n',
-        '> quoted `code` with a > b\n> > nested & deeper\n>not spaced < x\n',
+        '> quoted `code` with a > b\n> > nested & deeper\n>not spaced < x\n\n- > e < f\n\n```sh\na && b```\nc < d\n\ne > f\n',
         '- item `one`\n    indented < code & more\n\n    real indented <b>\n\n'
             'para after\n',
         'Start of `a multi\nline span < x` and after & more\n\nnext para `x`\n',

@@ -572,11 +572,19 @@ List<AssistantBlock> _assemble({
     // Images first, then videos, then the rest, each in their own order,
     // as the mobile app draws them.
     blocks.add(
-      AssistantFilesBlock([
-        ...shownFiles.where(isImageFile),
-        ...shownFiles.where((file) => !isImageFile(file) && isVideoFile(file)),
-        ...shownFiles.where((file) => !isImageFile(file) && !isVideoFile(file)),
-      ], terminalFiles: terminalFiles, model: model),
+      AssistantFilesBlock(
+        [
+          ...shownFiles.where(isImageFile),
+          ...shownFiles.where(
+            (file) => !isImageFile(file) && isVideoFile(file),
+          ),
+          ...shownFiles.where(
+            (file) => !isImageFile(file) && !isVideoFile(file),
+          ),
+        ],
+        terminalFiles: terminalFiles,
+        model: model,
+      ),
     );
   }
 
@@ -584,10 +592,7 @@ List<AssistantBlock> _assemble({
   if (shownEmbeds.isNotEmpty) blocks.add(AssistantEmbedsBlock(shownEmbeds));
 
   final (:timeline, :leftOut) = splitAttachmentsLeftOut(statusHistory);
-  final statuses = filterVisibleStatusUpdates(
-    timeline,
-    isStreaming: streaming,
-  );
+  final statuses = filterVisibleStatusUpdates(timeline, isStreaming: streaming);
   if (statuses.isNotEmpty) {
     final hermesTools = statuses.where(isHermesToolStatus).toList();
     final grouped = hermesTools.length > 1;
@@ -995,9 +1000,7 @@ final class AnswerCompactions {
         if (tail.trim().isNotEmpty) (text: tail, compaction: null),
       ];
     }
-    return [
-      if (content.trim().isNotEmpty) (text: content, compaction: null),
-    ];
+    return [if (content.trim().isNotEmpty) (text: content, compaction: null)];
   }
 }
 
@@ -1131,7 +1134,8 @@ final class StreamingContentBlocks {
         ConduitMarkdownPreprocessor.hasLinkReferenceDefinitionLine(content);
     if (!const ListEquality<int>().equals(sourceNumbers, _sourceNumbers) ||
         references ||
-        !content.startsWith(_prefix)) {
+        !content.startsWith(_prefix) ||
+        !_scanner.goesOn(content)) {
       _reset(sourceNumbers);
       if (references) return _parse(content, streaming: streaming);
     }
@@ -1209,15 +1213,6 @@ final RegExp _htmlBlockOpen = RegExp(
 );
 final RegExp _tildeFence = RegExp(r'^\s*(~{3,})');
 
-// The lines the preprocessor counts as backtick fences when it decides
-// whether to close an unclosed one at the end: a line starting with one, a
-// closing run at a line's end, and one after a list marker.
-final RegExp _fenceAtStart = RegExp(r'^\s*```');
-final RegExp _fenceAtEnd = RegExp(r'[^`]```\s*$');
-final RegExp _fenceAfterBullet = RegExp(
-  r'^\s*(?:[*+-]|\d+\.)\s+```[^\s`]*\s*$',
-);
-
 /// Finds the last place a streaming answer can be cut: the start of a line
 /// that follows exactly one empty line, where everything before is closed.
 ///
@@ -1242,8 +1237,14 @@ final class _CutScanner {
   /// The tilde fence's length, or 0.
   int _tildes = 0;
 
-  /// Lines the preprocessor counts as fences; it closes an odd count.
-  int _fenceLines = 0;
+  /// Where the fences are, in list items and quotes too.
+  final _fences = FenceScanner();
+
+  /// Whether a fence has to be mended: a line further on can have a say in how.
+  bool _mended = false;
+
+  /// What was read.
+  String _seen = '';
 
   /// `<details>` sections open outside code. Inside code a tag is text, to
   /// the segmenter as to the mobile renderer.
@@ -1268,6 +1269,7 @@ final class _CutScanner {
   /// Only a line that has its newline counts; the one being written does
   /// not.
   int advance(String content) {
+    final from = _offset;
     while (true) {
       final newline = content.indexOf('\n', _offset);
       if (newline < 0) break;
@@ -1276,8 +1278,13 @@ final class _CutScanner {
       _read(line);
       _offset = newline + 1;
     }
+    if (_offset > from) _seen = content.substring(0, _offset);
     return _cut;
   }
+
+  /// Whether [content] goes on from what was read. The end of an answer is
+  /// written anew as more of it comes, and can be shorter then.
+  bool goesOn(String content) => content.startsWith(_seen);
 
   /// Whether the answer can be cut right before [line]: it follows exactly
   /// one empty line, after a line with no trailing whitespace, with nothing
@@ -1293,7 +1300,8 @@ final class _CutScanner {
     }
     if (_ticks != 0 ||
         _tildes != 0 ||
-        _fenceLines.isOdd ||
+        _fences.fence != null ||
+        _mended ||
         _details != 0 ||
         _toolCallOpen ||
         _doubleDollars.isOdd ||
@@ -1321,11 +1329,7 @@ final class _CutScanner {
     _previous = line;
     _followToolCalls(line);
 
-    if (line.contains('```')) {
-      if (_fenceAtStart.hasMatch(line)) _fenceLines++;
-      if (_fenceAtEnd.hasMatch(line)) _fenceLines++;
-      if (_fenceAfterBullet.hasMatch(line)) _fenceLines++;
-    }
+    _readFences(line);
 
     if (line.trim().isEmpty) {
       // A blank line ends a paragraph, and a code span with it.
@@ -1414,6 +1418,17 @@ final class _CutScanner {
     _details += _detailsOpen.allMatches(text).length;
     _details -= _detailsClose.allMatches(text).length;
     if (_details < 0) _details = 0;
+  }
+
+  void _readFences(String line) {
+    final wasCode = _fences.fence != null;
+    final (:indent, :content, offset: _, depth: _) = _fences.place(line);
+    final role = _fences.read(line);
+    final isCode = role == FenceRole.code || role == FenceRole.closing;
+    _mended |=
+        wasCode && !isCode ||
+        fenceBehindWords.hasMatch(line) ||
+        indent > 3 && content.startsWith('```') && role != FenceRole.closing;
   }
 
   /// Follows tool-call sections as the streaming strip sees them: the last

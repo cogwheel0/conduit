@@ -362,10 +362,10 @@ void main() {
           isStreaming: true,
         ),
       ).cast<AssistantStatusBlock>();
-      expect([for (final block in shown) block.lines.single.description], [
-        'Searching',
-        'No heron',
-      ]);
+      expect(
+        [for (final block in shown) block.lines.single.description],
+        ['Searching', 'No heron'],
+      );
       expect([for (final block in shown) block.pending], [true, false]);
     });
 
@@ -921,6 +921,36 @@ void main() {
         }
       }
     }
+
+    test('matches a whole parse where a fence is nested or mended', () {
+      for (final content in [
+        '- ```\n\nText.\n\n> 1. b\n\nEnd.\n',
+        '1. Run:\n   ```sh\nmake\n\nls\n   ```\n\nText.\n\nEnd.\n',
+        '> ```sh\n> a\n>\n> b\n> ```\n\nText.\n\nEnd.\n',
+        'x```\n```sh\n\na\n\nEnd.\n',
+      ]) {
+        expectSameAsWholeParse(content, content, sources: 0);
+      }
+    });
+
+    test('starts over when the end of the answer gets shorter', () {
+      final live = StreamingContentBlocks();
+      for (final content in [
+        'See ` one &lt; two\nmore &amp; more\n',
+        'See ` one < two\nmore` & ',
+      ]) {
+        expect(
+          canonical(live.blocks(content, sourceNumbers: const [])),
+          canonical(
+            plainMarkdownContentBlocks(
+              content,
+              streaming: true,
+              sourceNumbers: const [],
+            ),
+          ),
+        );
+      }
+    });
 
     test('matches a whole parse at every length of the corpus', () {
       final corpus = (jsonDecode(

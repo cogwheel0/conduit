@@ -844,6 +844,10 @@ int _lastSafeRawBoundary(String input) {
   var openTicks = 0;
   var detailsDepth = 0;
   var lastBoundary = 0;
+  // One behind a list item is one only if the text doesn't go on in the item,
+  // which what comes after it couldn't tell alone.
+  int? behindItem;
+  final containers = FenceScanner();
   var lineStart = 0;
 
   while (lineStart < input.length) {
@@ -853,6 +857,15 @@ int _lastSafeRawBoundary(String input) {
     final lower = line.toLowerCase();
 
     if (_referenceDefinitionStartPattern.hasMatch(line)) break;
+
+    if (behindItem != null && line.trim().isNotEmpty) {
+      if (containers.place(line).depth == 0) lastBoundary = behindItem;
+      behindItem = null;
+    }
+    // Of code that ends without its fence, one further on can still say more.
+    final wasCode = containers.fence != null;
+    final role = containers.read(line);
+    if (wasCode && role != FenceRole.code && role != FenceRole.closing) break;
 
     // Counting the partial `<details\b` (vs the parser's complete-tag
     // count) can only overcount, which keeps content mutable longer —
@@ -884,12 +897,17 @@ int _lastSafeRawBoundary(String input) {
     final endsWithNewline = newline != -1;
     if (endsWithNewline &&
         line.trim().isEmpty &&
+        containers.fence == null &&
         completionBoundaries.contains(newline + 1)) {
       // No fence is open at a completion boundary and no code span crosses
       // a blank line, so a backtick still counted open here is a stray one.
       openTicks = 0;
       if (detailsDepth == 0 && !lower.contains('<details')) {
-        lastBoundary = newline + 1;
+        if (containers.inContainer) {
+          behindItem = newline + 1;
+        } else {
+          lastBoundary = newline + 1;
+        }
       }
     }
     if (!endsWithNewline) break;
