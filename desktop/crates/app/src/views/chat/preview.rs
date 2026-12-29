@@ -9,8 +9,9 @@
 //! * Model-written HTML runs inside an `<iframe sandbox="allow-scripts"
 //!   srcdoc>`: an opaque origin with no same-origin access, top
 //!   navigation, popups or forms, which inherits the page's policy.
-//! * Mermaid and Chart.js are bundled (`assets/preview`, and the repo's
-//!   `assets/chartjs.min.js`), never loaded from a CDN.
+//! * Chart.js is bundled (the repo's `assets/chartjs.min.js`), never loaded
+//!   from a CDN. A Mermaid diagram is laid out by the core and stands in its
+//!   page as a drawing ([`super::diagrams::mermaid`]), without a script.
 //! * Every navigation away from the document is refused, and so are new
 //!   windows.
 //! * The web view is held to no host at all ([`super::held_page`]); in the
@@ -23,17 +24,11 @@
 
 use gpui_kit::{App, AppContext as _, Entity, WeakEntity, Window};
 
+use super::diagrams::mermaid;
 use super::held_page::NETWORK_SCRIPT;
 use super::server_rule;
 use crate::stores::chat::{AccountMark, ChatStore};
 
-/// mermaid 12.2.0, pinned by its SHA-256 in `assets/preview/README.md`.
-/// The inline diagram renderer ([`super::diagram`]) uses this copy too.
-/// Statics, not consts: a const's 5.5 MB literal is copied into each
-/// codegen unit that uses it, and the binary carried it twice.
-pub(crate) static MERMAID_JS: &str = include_str!("../../../assets/preview/mermaid.min.js");
-/// The colours a Mermaid diagram is drawn in, its own among them.
-pub(crate) const DIAGRAM_THEME_JS: &str = include_str!("../../../assets/preview/diagram-theme.js");
 /// Chart.js 4.5.0, the copy the mobile app ships.
 pub(crate) static CHART_JS: &str = include_str!("../../../../../../assets/chartjs.min.js");
 
@@ -126,24 +121,6 @@ impl PreviewTheme {
         }
     }
 
-    /// As [`DIAGRAM_THEME_JS`] reads them, with the other appearance's for a
-    /// diagram that brings such a ground.
-    pub(crate) fn json(&self) -> serde_json::Value {
-        let colours = |t: &Self| {
-            serde_json::json!({
-                "dark": t.dark,
-                "bg": t.background,
-                "text": t.text,
-                "line": t.line,
-                "fill": t.fill,
-                "fillAlt": t.fill_alt,
-            })
-        };
-        let mut all = colours(self);
-        all["other"] = colours(&Self::plain(!self.dark));
-        all
-    }
-
     /// Plain black-on-white or white-on-black (tests and fallbacks).
     pub fn plain(dark: bool) -> Self {
         let s = |v: &str| v.to_string();
@@ -213,6 +190,12 @@ pub fn own_document(url: &str) -> bool {
         || url.starts_with("data:")
 }
 
+/// The page of a Mermaid diagram: `body` is its drawing, or what is said in its
+/// place.
+pub fn diagram_document(body: &str, theme: &PreviewTheme) -> String {
+    page(theme, "", &format!("<div class=\"wrap\">{body}</div>"))
+}
+
 /// The page that previews `code` as `kind`, somebody else's under `rule`
 /// ([`super::server_rule`]).
 pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &PreviewTheme) -> String {
@@ -244,28 +227,10 @@ pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &Previ
                 ),
             )
         }
-        // Monochrome, in the window's own greys, but for a diagram's own
-        // colours; the ground it was made for fills the window.
-        PreviewKind::Mermaid => page(
-            theme,
-            &format!(
-                "<script>{}</script><script>{DIAGRAM_THEME_JS}</script>",
-                script_safe(MERMAID_JS)
-            ),
-            &format!(
-                "<div class=\"wrap\"><pre class=\"mermaid\">{code}</pre></div>\
-                 <script>(async()=>{{try{{\
-                 const pre=document.querySelector('pre.mermaid');\
-                 const ground=await conduitDiagramTheme(pre.textContent,{colours});\
-                 if(ground)for(const part of [document.documentElement,document.body])\
-                 part.style.backgroundColor=ground;\
-                 await mermaid.run({{nodes:[pre]}});}}catch(e){{\
-                 document.body.innerHTML='<p class=error></p>';\
-                 document.querySelector('.error').textContent=String(e);}}}})();</script>",
-                code = escape_html(code),
-                colours = theme.json(),
-            ),
-        ),
+        // As its source: [`super::diagrams::mermaid`] has the drawing.
+        PreviewKind::Mermaid => {
+            diagram_document(&format!("<pre>{}</pre>", escape_html(code)), theme)
+        }
         PreviewKind::Chart => {
             // A Chart.js config as JSON, or a script that draws into
             // `#chart`.
@@ -767,8 +732,13 @@ pub fn open_preview_themed(
     // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (subtitle, page, theme);
-        open_in_browser(&title, &html, cx);
+        let _ = (subtitle, html);
+        let (own, dark) = (code.to_string(), theme.dark);
+        let shown = move |cx: &mut App| {
+            let html = shown_document(kind, &own, page.rule(), &theme, cx);
+            open_in_browser(&title, &html, cx);
+        };
+        mermaid::once_known(kind, code, dark, shown, cx);
         None
     }
 }
@@ -798,16 +768,16 @@ pub fn rule_for(kind: PreviewKind, code: &str, place: &Place, cx: &App) -> Optio
     }
 }
 
-/// [`preview_document`], or why there is none while its rule isn't known.
+/// [`mermaid::document`], or why there is none while its rule isn't known.
 fn shown_document(
     kind: PreviewKind,
     code: &str,
     rule: Option<&str>,
     theme: &PreviewTheme,
-    cx: &App,
+    cx: &mut App,
 ) -> String {
     match rule {
-        Some(rule) => preview_document(kind, code, rule, theme),
+        Some(rule) => mermaid::document(kind, code, rule, theme, cx),
         None => page(
             theme,
             "",
@@ -1194,29 +1164,6 @@ mod tests {
 
     use super::*;
 
-    /// The vendored mermaid is the version its README pins: the file's
-    /// SHA-256 is the one written there.
-    #[test]
-    fn the_bundled_mermaid_is_the_pinned_one() {
-        use sha2::{Digest as _, Sha256};
-        let readme = include_str!("../../../assets/preview/README.md");
-        let pinned = readme
-            .split("SHA-256 of the file:")
-            .nth(1)
-            .and_then(|rest| rest.split('`').nth(1))
-            .expect("the README names the file's SHA-256");
-        let actual: String = Sha256::digest(MERMAID_JS.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        assert_eq!(
-            actual, pinned,
-            "assets/preview/mermaid.min.js changed: update its version and \
-             SHA-256 in assets/preview/README.md with it"
-        );
-        assert!(readme.contains("mermaid 12.2.0"));
-    }
-
     #[test]
     fn a_block_saves_as_its_kind_named_after_the_chat() {
         assert_eq!(
@@ -1325,20 +1272,7 @@ mod tests {
     }
 
     #[test]
-    fn mermaid_and_chart_pages_bundle_their_scripts() {
-        let m = preview_document(
-            PreviewKind::Mermaid,
-            "graph TD\nA-->B",
-            "",
-            &PreviewTheme::plain(true),
-        );
-        assert!(m.contains("securityLevel: 'strict'") && m.contains("startOnLoad: false"));
-        // Monochrome: the window's greys, never Mermaid's lavender.
-        assert!(m.contains("\"dark\":true") && m.contains("\"fill\":\"#1c1c1c\""));
-        assert!(m.contains("A--&gt;B"));
-        // The ground a diagram brings goes on below a tall one.
-        assert!(m.contains("[document.documentElement,document.body]"));
-        assert!(m.len() > 1_000_000, "mermaid is inlined");
+    fn a_chart_page_bundles_its_script() {
         let c = preview_document(
             PreviewKind::Chart,
             "{\"type\":\"bar\",\"data\":{}}",
@@ -1356,9 +1290,8 @@ mod tests {
         );
         assert!(script.contains("draw(&#39;&lt;\\/SCRIPT&gt;&#39;)"));
         assert!(!script.contains("draw('</SCRIPT>')"));
-        // Other `</` stay as they are (regex literals in the bundles).
+        // Other `</` stay as they are (regex literals in the bundle).
         assert_eq!(script_safe("a=/^</,b=\"</div>\""), "a=/^</,b=\"</div>\"");
-        assert!(m.contains("startAngleBracket:/^</,"));
     }
 
     #[test]

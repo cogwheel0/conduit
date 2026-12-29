@@ -19995,7 +19995,7 @@ public enum DiagramOpKind: Codable, Hashable, Sendable {
   case ellipse
   /// A path ([DiagramOpDto.path]).
   case path
-  /// Text, wrapped to its box's width and drawn inside the box.
+  /// Text, its lines broken to fit its box's width, drawn inside the box.
   case text
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)

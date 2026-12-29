@@ -76,10 +76,30 @@ mermaid.RenderScene layOutMermaid(
         _over(own.lineColor, _over(background ?? page, page)),
       ),
     ),
+    // The engine has lines in black or grey, whatever the ground is, and the
+    // dark theme has points as dark as what they stand on.
+    mermaid.DiagramType.timeline ||
+    mermaid.DiagramType.journey when forDark => each(
+      (node) => _recoloured(node, mermaid.Color.black, own.lineColor),
+    ),
+    mermaid.DiagramType.c4 when forDark => each(
+      (node) => _recoloured(node, _c4Grey, own.textColor),
+    ),
+    mermaid.DiagramType.quadrant
+        when forDark && own.quadrantPointFill == theme.quadrantPointFill =>
+      each(
+        (node) => _recoloured(
+          node,
+          own.quadrantPointFill,
+          own.quadrantPointTextFill,
+          points: true,
+        ),
+      ),
     _ => drawn(scene.nodes),
   };
 }
 
+const _c4Grey = mermaid.Color(0xff444444);
 const _titleGrey = mermaid.Color(0xff333333);
 
 /// The ground Mermaid's dark theme is made for.
@@ -196,6 +216,44 @@ mermaid.SceneNode _numberOnBadge(
     _ => node,
   };
 }
+
+/// [node] with [to] for its lines, arrows and words in [from], or for its
+/// [points] alone.
+mermaid.SceneNode _recoloured(
+  mermaid.SceneNode node,
+  mermaid.Color from,
+  mermaid.Color to, {
+  bool points = false,
+}) => switch (node) {
+  mermaid.SceneGroup() => mermaid.SceneGroup(
+    id: node.id,
+    role: node.role,
+    semanticLabel: node.semanticLabel,
+    link: node.link,
+    tooltip: node.tooltip,
+    edge: node.edge,
+    children: [
+      for (final child in node.children)
+        _recoloured(child, from, to, points: points),
+    ],
+  ),
+  mermaid.SceneShape(:final geometry, :final fill, :final stroke)
+      when (geometry is mermaid.CircleGeometry) == points =>
+    node.copyWith(
+      fill: fill?.color == from ? mermaid.Fill(to) : fill,
+      stroke: stroke?.color == from
+          ? mermaid.Stroke(
+              color: to,
+              width: stroke!.width,
+              dash: stroke.dash,
+            )
+          : stroke,
+    ),
+  mermaid.SceneText() when !points && node.color == from => node.copyWith(
+    color: to,
+  ),
+  _ => node,
+};
 
 /// The words on a line between entities as on any other diagram's line: the
 /// engine has them in the border's colour on the light theme's own yellow.

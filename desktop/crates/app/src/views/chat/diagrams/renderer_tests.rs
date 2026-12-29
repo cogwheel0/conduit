@@ -45,7 +45,7 @@ fn a_diagram_without_a_size_it_can_draw_fails() {
 fn a_refused_page_shows_the_code_at_once(cx: &mut gpui_kit::TestAppContext) {
     const WINDOW: u64 = u64::MAX - 383;
     let key = Key {
-        kind: DiagramKind::Mermaid,
+        kind: DiagramKind::Chart,
         code: 383,
         theme: 0,
         scale: 100,
@@ -53,8 +53,7 @@ fn a_refused_page_shows_the_code_at_once(cx: &mut gpui_kit::TestAppContext) {
     let job = Job {
         id: 1,
         key: key.clone(),
-        kind: DiagramKind::Mermaid,
-        code: "graph TD".into(),
+        code: "{}".into(),
         theme: String::new(),
         scale: 1.,
     };

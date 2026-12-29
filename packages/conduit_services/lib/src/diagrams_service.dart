@@ -128,14 +128,12 @@ final class DiagramsService {
     port.send(reply);
   }
 
+  static const _measurer = mermaid.ApproximateTextMeasurer();
+
   /// [code] laid out and flattened to what a host draws, in order. Throws
   /// what the engine throws, and `tooLarge` past [maxOps].
   static DiagramSceneDto layOut(String code, {required bool dark}) {
-    final scene = layOutMermaid(
-      code,
-      measurer: const mermaid.ApproximateTextMeasurer(),
-      dark: dark,
-    );
+    final scene = layOutMermaid(code, measurer: _measurer, dark: dark);
     final size = scene.size;
     if (size.width > maxSide ||
         size.height > maxSide ||
@@ -264,13 +262,38 @@ final class DiagramsService {
     };
   }
 
+  /// [text] with the line breaks its box was made for: the engine leaves some
+  /// labels in one line that it gave the height of two.
+  static String _lines(mermaid.SceneText text) {
+    final lineHeight =
+        text.style.fontSize * mermaid.ApproximateTextMeasurer.lineHeightFactor;
+    final fits = (text.bounds.height / lineHeight).round();
+    if (text.text.split('\n').length >= fits) return text.text;
+    double width(String line) => _measurer.measure(line, text.style).width;
+    final lines = <String>[];
+    for (final paragraph in text.text.split('\n')) {
+      var line = '';
+      for (final word in paragraph.split(' ')) {
+        final longer = line.isEmpty ? word : '$line $word';
+        if (line.isNotEmpty && width(longer) > text.bounds.width) {
+          lines.add(line);
+          line = word;
+        } else {
+          line = longer;
+        }
+      }
+      lines.add(line);
+    }
+    return lines.join('\n');
+  }
+
   static DiagramOpDto _text(mermaid.SceneText text) => DiagramOpDto(
     kind: DiagramOpKind.text,
     x: text.bounds.left,
     y: text.bounds.top,
     width: text.bounds.width,
     height: text.bounds.height,
-    text: text.text,
+    text: _lines(text),
     fontSize: text.style.fontSize,
     fontWeight: text.style.fontWeight,
     italic: text.style.italic,

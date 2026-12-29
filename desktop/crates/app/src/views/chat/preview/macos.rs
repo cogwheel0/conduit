@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use gpui_webview::WebView;
 
+use super::super::diagrams::mermaid;
 use super::super::held_page::{self, HeldPage};
 use super::super::web_guard;
 use super::PreviewKind;
@@ -51,11 +52,12 @@ struct PreviewWindow {
     /// Open in Browser couldn't write its page: said where a failed
     /// Save… is.
     browser_failed: bool,
-    /// The colours its page was last loaded in, while it follows the
-    /// app's; `None` for a page in colours of its own.
-    theme: Option<super::PreviewTheme>,
+    /// Its page follows the app's colours: one in colours of its own doesn't.
+    follows: bool,
     /// The colours its page was last loaded in.
     drawn_in: super::PreviewTheme,
+    /// How far its diagram was then ([`mermaid::stage`]).
+    stage: u8,
     /// Wait for the rule its page is under.
     _rule: Vec<gpui_kit::Subscription>,
     _asks: Option<Task<()>>,
@@ -63,7 +65,11 @@ struct PreviewWindow {
 }
 
 impl PreviewWindow {
-    fn document(&self, theme: &super::PreviewTheme, cx: &App) -> String {
+    fn stage(&self, theme: &super::PreviewTheme, cx: &mut App) -> u8 {
+        mermaid::stage(self.opened.kind, &self.opened.code, theme.dark, cx)
+    }
+
+    fn document(&self, theme: &super::PreviewTheme, cx: &mut App) -> String {
         let rule = self.opened.page.rule();
         super::shown_document(self.opened.kind, &self.opened.code, rule, theme, cx)
     }
@@ -130,10 +136,17 @@ impl PreviewWindow {
         );
     }
 
+    /// Whether there is a page yet: the browser's would stay without one.
+    fn has_page(&self, cx: &mut App) -> bool {
+        let Opened {
+            page, kind, code, ..
+        } = &self.opened;
+        page.rule().is_some() && mermaid::settled(*kind, code, self.drawn_in.dark, cx)
+    }
+
     /// Open in Browser: the same sandboxed, network-less page.
     fn open_in_browser(&mut self, cx: &mut Context<Self>) {
-        // There is no page yet, and the browser's would stay without one.
-        if self.opened.page.rule().is_none() {
+        if !self.has_page(cx) {
             return;
         }
         self.browser_failed = !super::open_in_browser(&self.opened.title, &self.opened.html, cx);
@@ -143,15 +156,16 @@ impl PreviewWindow {
 
 impl Render for PreviewWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(loaded) = &self.theme {
-            let now = super::PreviewTheme::from_theme(cx.conduit());
-            if &now != loaded {
-                let html = self.document(&now, cx);
-                self.page.load(&html);
-                self.opened.html = html;
-                self.drawn_in = now.clone();
-                self.theme = Some(now);
-            }
+        let now = match self.follows {
+            true => super::PreviewTheme::from_theme(cx.conduit()),
+            false => self.drawn_in.clone(),
+        };
+        if now != self.drawn_in || self.stage(&now, cx) != self.stage {
+            let html = self.document(&now, cx);
+            self.stage = self.stage(&now, cx);
+            self.page.load(&html);
+            self.opened.html = html;
+            self.drawn_in = now;
         }
         let t = cx.conduit().clone();
         let r = t.roles;
@@ -251,7 +265,7 @@ impl Render for PreviewWindow {
                 )
                 .size(30., 16.)
                 .round()
-                .disabled(self.opened.page.rule().is_none())
+                .disabled(!self.has_page(cx))
                 .on_click(act(Self::open_in_browser)),
             );
         div()
@@ -309,8 +323,8 @@ pub fn open(
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.window_min_size = Some(size(px(360.), px(280.)));
-    let kept = follows.then(|| theme.clone());
     let drawn_in = theme.clone();
+    let stage = mermaid::stage(opened.kind, &opened.code, theme.dark, cx);
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let builder = wry::WebViewBuilder::new()
             .with_incognito(true)
@@ -356,6 +370,7 @@ pub fn open(
                 }))
                 .collect(),
             drawn_in,
+            stage,
             opened,
             webview,
             _guard: guard,
@@ -378,7 +393,7 @@ pub fn open(
             copied: false,
             save_failed: false,
             browser_failed: false,
-            theme: kept,
+            follows,
             _reset: None,
         })
     });

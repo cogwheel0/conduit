@@ -1,7 +1,7 @@
 #!/bin/bash
 # Generates THIRD_PARTY_NOTICES.md for Conduit Desktop: the components bundled
 # directly (the vendored crates, Sparkle or WinSparkle, whisper.cpp, SQLite,
-# the Dart runtime, mermaid, Chart.js, noVNC, Lucide, KaTeX fonts), the Rust crates in
+# the Dart runtime, Chart.js, noVNC, Lucide, KaTeX fonts), the Rust crates in
 # the conduit-desktop binary (cargo-about) and the Dart packages in conduitd.
 #
 #   desktop/packaging/notices/notices.sh [--out FILE] [--target TRIPLE]
