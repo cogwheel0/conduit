@@ -74,7 +74,7 @@ final class FenceReader {
   /// The list items and quotes that are open once it is [settled].
   FenceScanner get containers => _repair._scanner;
 
-  /// How often a line was read: once, and once more if it waited.
+  /// How often a line was read, or gone over for the next fence.
   @visibleForTesting
   int get linesRead => _repair._linesRead;
 
@@ -143,20 +143,28 @@ final class _FenceRepair {
   late List<({_Next fence, int at})> _next;
 
   List<({_Next fence, int at})> _nextFences() {
+    _linesRead += _lines.length;
     final next = List.filled(_lines.length, (fence: _Next.none, at: 0));
     for (var index = _lines.length - 2; index >= 0; index--) {
-      final line = _lines[index + 1];
-      final at = _behindMarks.matchAsPrefix(line)!.end;
-      next[index] = !line.contains('```')
+      final fence = _fenceOf(_lines[index + 1]);
+      next[index] = fence == _Next.none
           ? next[index + 1]
-          : _fenceAlone.matchAsPrefix(line, at) != null ||
-                fenceBehindWords.hasMatch(line)
-          ? (fence: _Next.bare, at: index + 1)
-          : _fenceOpening.matchAsPrefix(line, at) != null
-          ? (fence: _Next.opening, at: index + 1)
-          : next[index + 1];
+          : (fence: fence, at: index + 1);
     }
     return next;
+  }
+
+  /// What [line] is to one before it that looks for the next fence.
+  static _Next _fenceOf(String line) {
+    if (!line.contains('```')) return _Next.none;
+    final at = _behindMarks.matchAsPrefix(line)!.end;
+    if (_fenceAlone.matchAsPrefix(line, at) != null ||
+        fenceBehindWords.hasMatch(line)) {
+      return _Next.bare;
+    }
+    return _fenceOpening.matchAsPrefix(line, at) != null
+        ? _Next.opening
+        : _Next.none;
   }
 
   /// The next fence behind the line at [index], as the one numbered [from] sees
@@ -183,7 +191,7 @@ final class _FenceRepair {
     }
     final waitsFrom = _waitsFrom;
     if (waitsFrom != null &&
-        !line.contains('```') &&
+        _fenceOf(line) == _Next.none &&
         _first + _lines.length - 1 - waitsFrom <= farthestFence) {
       return const [];
     }

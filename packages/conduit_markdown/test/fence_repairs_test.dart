@@ -65,7 +65,7 @@ void main() {
     }
   });
 
-  test('a line is read once, and once more if it waited', () {
+  test('a line is read a few times at most, however long it waits', () {
     for (final block in [
       '- ```\n',
       '- ```sh\n- ```py\n',
@@ -73,6 +73,7 @@ void main() {
       '1. ```sh\nls\n```\n',
       '1. Run\n   ```sh\n   ls\n2. Then\n',
       '- ````md\nword\n      ```\n',
+      'word ```inline``` word\n',
     ]) {
       for (final opening in ['', '```md\n', '- ```sh\nword\n']) {
         final lines = '$opening${block * 500}'.split('\n');
@@ -80,7 +81,7 @@ void main() {
         lines.forEach(reader.add);
         expect(
           reader.linesRead,
-          lessThanOrEqualTo(2 * lines.length),
+          lessThanOrEqualTo(4 * lines.length),
           reason: '$opening$block',
         );
       }
