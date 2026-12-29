@@ -186,15 +186,23 @@ impl ChatStore {
             .filter_map(|turn| {
                 let id = &turn.message_id;
                 let messages = self.messages();
-                let (text, failed, blocks) = match messages.iter().find(|m| m.id == *id) {
+                let (text, failed, blocks, versions) = match messages.iter().find(|m| m.id == *id) {
                     Some(m) if m.streaming || m.queued.is_some() => return None,
-                    Some(m) => (&m.content, m.error_code.is_some(), &m.blocks),
-                    None => (messages.iter().flat_map(|m| &m.versions))
-                        .find(|v| v.id == *id && !v.streaming)
-                        .map(|v| (&v.content, v.error_code.is_some(), &v.blocks))?,
+                    Some(m) => (
+                        &m.content,
+                        m.error_code.is_some(),
+                        &m.blocks,
+                        m.versions.len(),
+                    ),
+                    // The last under its id: those before it are its own.
+                    None => messages.iter().find_map(|m| {
+                        let mut versions = m.versions.iter().enumerate();
+                        let (at, v) = versions.rfind(|(_, v)| v.id == *id && !v.streaming)?;
+                        Some((&v.content, v.error_code.is_some(), &v.blocks, at))
+                    })?,
                 };
-                if turn.stale.as_ref().is_some_and(|old| old.says(text))
-                    || turn.before.as_ref() == Some(text)
+                let mut old = turn.stale.iter().chain(&turn.before);
+                if old.any(|old| old.is_after(versions, text))
                     || text.trim_end().len() < turn.text.trim_end().len()
                     || (!failed && text.trim().is_empty())
                 {
