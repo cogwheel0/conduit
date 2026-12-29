@@ -54,7 +54,13 @@ List<String> selectedFilterIdsForModel(dynamic ref, Model model) {
 }
 
 /// Start a new chat (unified function for both "New Chat" button and home screen)
-void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
+///
+/// On [modelForNewConversation], if given: [pickedFor] says for what.
+void startNewChat(
+  dynamic ref, {
+  Model? modelForNewConversation,
+  PickedFor pickedFor = PickedFor.words,
+}) {
   (ref.read(launchHoldProvider) as LaunchHold).end();
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);
@@ -73,7 +79,9 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
     // Voice startup admits a concrete transport before this reset. Keep that
     // exact model pinned so the asynchronous default restore cannot switch the
     // first voice turn to a different, potentially unauthenticated backend.
-    ref.read(isManualModelSelectionProvider.notifier).set(true);
+    ref
+        .read(isManualModelSelectionProvider.notifier)
+        .set(true, pickedFor: pickedFor);
     ref
         .read(selectedModelProvider.notifier)
         .set(modelForNewConversation, allowHidden: true);
@@ -89,10 +97,15 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
 }
 
 /// [startNewChat] by the app itself, for something asked for from outside it:
-/// what waits for the front takes that for no choice of the user's.
+/// what waits for the front takes that for no choice of the user's, and a model it
+/// starts on, a call's, is not for the words waiting in New Chat.
 void startNewChatUnchosen(Ref ref, {Model? modelForNewConversation}) {
   final moved = ref.read(frontRequestsProvider).moving();
-  startNewChat(ref, modelForNewConversation: modelForNewConversation);
+  startNewChat(
+    ref,
+    modelForNewConversation: modelForNewConversation,
+    pickedFor: PickedFor.chatAlone,
+  );
   moved();
 }
 

@@ -125,6 +125,36 @@ void main() {
     }
   });
 
+  test('nor where a file or a recording is beside the same words', () async {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const words = '{"v":1,"text":"When is it low?"}';
+    await store.save('new:', '', words);
+    await store.saveItems('new:', '', [file]);
+    await store.saveModel('new:', '', hermes);
+    Future<String?> left() async =>
+        (await store.readModel('new:', ''))?.encode();
+    await store.sending(id, 'new:', '', const SentWords('When is it low?'));
+    check(await left(), because: 'its own file').isNull();
+    final another = const StoredComposerFile(
+      id: 'file-2',
+      name: 'ropes.txt',
+      size: 5,
+    ).encode();
+    await store.saveItems('new:', '', [file, another]);
+    check(await left()).equals(hermes.encode());
+    await store.saveItems('new:', '', [file]);
+    check(await left()).isNull();
+    final writer = await store.recordings.begin(
+      id: 'recording-1',
+      scope: 'new:',
+      chatId: '',
+      onFailure: () {},
+    );
+    writer.add(Uint8List(3200));
+    await writer.close();
+    check(await left()).equals(hermes.encode());
+  });
+
   test('nobody picked one: there is none', () async {
     await store.saveModel('new:', '', hermes);
     await store.save('new:', '', 'Ferry?');

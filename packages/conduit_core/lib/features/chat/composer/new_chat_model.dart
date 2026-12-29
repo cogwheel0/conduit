@@ -62,7 +62,9 @@ final newChatModelProvider = Provider<void>((ref) {
     container.listen(composerDraftContextProvider, (_, _) => keeper.look()),
     container.listen(chatPicksSessionProvider, (_, _) => keeper.look()),
     container.listen(selectedModelProvider, (_, _) => keeper.keep()),
-    container.listen(isManualModelSelectionProvider, (_, _) => keeper.keep()),
+    container.listen(isManualModelSelectionProvider, (_, picked) {
+      picked ? keeper.keep() : keeper.ask();
+    }),
     container.listen(activeConversationProvider, (_, _) => keeper.used()),
   ];
   ref.onDispose(() {
@@ -78,6 +80,12 @@ final class _Keeper {
 
   final Ref _ref;
   ({ComposerDraftKey place, Object conversation})? _shown;
+
+  /// Whether the draft on show has said which model its words are for. Until then
+  /// nothing is stored over that: here alone it is asked, as New Chat comes on show
+  /// and once a pick in it doesn't count any more, whoever ended that.
+  bool _known = false;
+  int _asked = 0;
 
   /// The model used last in this run: picked, or that of the last chat shown.
   String? _used;
@@ -96,13 +104,17 @@ final class _Keeper {
         : draft;
   }
 
-  Model? get _picked => _read(isManualModelSelectionProvider)
-      ? _read(selectedModelProvider)
+  /// What the model selected was picked for, if it was.
+  PickedFor? get _pickedFor => _read(isManualModelSelectionProvider)
+      ? _read(isManualModelSelectionProvider.notifier).pickedFor
       : null;
+
+  Model? get _picked =>
+      _pickedFor == PickedFor.words ? _read(selectedModelProvider) : null;
 
   /// [_picked], or the one used last where that goes on ([newChatModelProvider]).
   Model? _chosenFor(ComposerDraftContext place) {
-    if (_picked case final picked?) return picked;
+    if (_pickedFor != null) return _picked;
     final shown = _read(selectedModelProvider);
     return place.owner.account == 'local' && shown?.id == _used ? shown : null;
   }
@@ -124,22 +136,38 @@ final class _Keeper {
           );
     if (shown == _shown) return;
     _shown = shown;
-    if (place == null) return;
-    unawaited(_quietly(() => _show(place, shown!)));
+    ask();
   }
 
-  Future<void> _show(
-    ComposerDraftContext place,
-    ({ComposerDraftKey place, Object conversation}) shown,
-  ) async {
+  void ask() {
+    _known = false;
+    final asked = ++_asked;
+    if (_place case final place?) {
+      unawaited(_quietly(() => _show(place, asked)));
+    }
+  }
+
+  Future<void> _show(ComposerDraftContext place, int asked) async {
     final store = place.store!;
     final model = await store.readModel(place.scope, place.chatId);
     if (model == null) {
       await store.forgetModelOfNothing(place.scope, place.chatId);
     }
-    if (!_ref.mounted || _shown != shown || _place == null) return;
-    // One picked meanwhile is for these words, too.
-    if (_picked != null) return keep();
+    if (!_ref.mounted || _asked != asked || _place == null) return;
+    _known = true;
+    switch (_pickedFor) {
+      case null:
+        break;
+      // One picked meanwhile is for these words, too.
+      case PickedFor.words:
+        return keep();
+      case PickedFor.chatAlone:
+        return;
+      case PickedFor.usual:
+        // It gives way, and the draft is asked again.
+        if (model == null) return;
+        return _read(isManualModelSelectionProvider.notifier).set(false);
+    }
     final waiting = _read(waitingModelProvider.notifier);
     if (model == null) {
       // The last place's, of the same new chat.
@@ -155,6 +183,7 @@ final class _Keeper {
   void keep() {
     used();
     if (_picked case final picked?) _used = picked.id;
+    if (!_known) return;
     final place = _place;
     final model = place == null ? null : _chosenFor(place);
     if (place == null || model == null || waitingModel(_read) != null) return;

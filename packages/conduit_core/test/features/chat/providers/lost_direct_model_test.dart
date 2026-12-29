@@ -57,6 +57,8 @@ import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:drift/native.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason;
 import 'package:riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -173,8 +175,14 @@ final class _Discovery extends DirectModelDiscoveryController {
   @override
   Future<void> refresh() async {}
 
-  void list(List<Model> models) {
-    final next = DirectModelDiscoveryState(models: models);
+  void list(
+    List<Model> models, {
+    Map<String, TailscaleRefusalReason> refused = const {},
+  }) {
+    final next = DirectModelDiscoveryState(
+      models: models,
+      alwaysRefused: refused,
+    );
     if (first.isCompleted) {
       state = AsyncData(next);
     } else {
@@ -303,6 +311,11 @@ Future<ModelsApp> start({
   List<Override> overrides = const [],
   List<Model> more = const [],
 }) async {
+  final (more: listed, :hidden) = (more: _Api.more, hidden: _Api.hidden);
+  addTearDown(() {
+    _Api.more = listed;
+    _Api.hidden = hidden;
+  });
   _Api.more = more;
   _Api.hidden = const [];
   final workers = WorkerManager();
@@ -387,6 +400,12 @@ void pick(ModelsApp app, Model model, {bool selectFirst = false}) {
   if (!selectFirst) manual.set(true);
   app.container.read(selectedModelProvider.notifier).set(model);
   if (selectFirst) manual.set(true);
+}
+
+/// Settings › Default Model is set to [id].
+Future<void> setDefault(ModelsApp app, String id) async {
+  (app.container.read(appSettingsProvider.notifier) as _Settings).change(id);
+  await restoreDefaultModel(app.container);
 }
 
 Model? selected(ModelsApp app) => app.container.read(selectedModelProvider);

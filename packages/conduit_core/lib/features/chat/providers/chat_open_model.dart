@@ -738,7 +738,7 @@ final class TurnModel {
         if (model != null) _settle(ref, model);
         return model;
       },
-      waitsFor: _waitsFor,
+      waitsFor: () => _waitsFor,
     );
   }
 }
@@ -853,7 +853,8 @@ FutureOr<Model?> chatTurnModel(
       }
       return model;
     },
-    waitsFor: waitsFor,
+    // One picked since is the one it goes to.
+    waitsFor: () => _knownIn(read, chat) == null ? waitsFor : null,
   );
 }
 
@@ -905,7 +906,7 @@ FutureOr<Model?> _askChatModel(
   Conversation? chat,
   ChatModel Function() now,
   Model? Function(Model? model) use, {
-  StoredComposerModel? waitsFor,
+  StoredComposerModel? Function()? waitsFor,
 }) {
   FutureOr<Model?> ask(int left) {
     switch (now()) {
@@ -926,7 +927,7 @@ FutureOr<Model?> _askChatModel(
           return await ask(next);
         }();
       case final none:
-        final reason = _whyNoModel(ref, chat, waitsFor);
+        final reason = _whyNoModel(ref, chat, waitsFor?.call());
         throw ChatBackendNotReadyException(
           none is FindingModel &&
                   reason == ChatBackendNotReady.modelUnavailable &&
@@ -947,7 +948,7 @@ ChatBackendNotReady _whyNoModel(
   StoredComposerModel? waitsFor,
 ) {
   final own = isNativeHermesConversation(chat) || isLibreChatConversation(chat);
-  final pick = own ? null : _pickIn(ref.read, chat);
+  final pick = own || waitsFor != null ? null : _pickIn(ref.read, chat);
   final gone =
       pick ??
       Model(

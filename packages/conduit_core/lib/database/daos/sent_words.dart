@@ -209,7 +209,7 @@ extension SentWordsRows on AppDatabase {
   });
 
   /// Those of the messages [ids] that were sent from the draft [scope]/[chatId].
-  Future<List<SentWords>> sentWordsFrom(
+  Future<List<({SentWords words, List<String> items})>> sentWordsFrom(
     String scope,
     String chatId, {
     required Set<String> ids,
@@ -224,7 +224,12 @@ extension SentWordsRows on AppDatabase {
             .get();
     return [
       for (final row in rows)
-        if (ids.contains(_idIn(row.scope))) ?SentWords._decode(row.content),
+        if (ids.contains(_idIn(row.scope)))
+          if (SentWords._decode(row.content) case final words?)
+            (
+              words: words,
+              items: await composerItemsDao.read(row.scope, resolved),
+            ),
     ];
   }
 

@@ -12,7 +12,10 @@ import 'package:conduit_core/features/chat/composer/new_chat_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -34,6 +37,7 @@ import '../providers/lost_direct_model_test.dart'
         profileOf,
         refused,
         selected,
+        setDefault,
         start;
 
 final _chat = withChatStorageProvenance(
@@ -94,6 +98,11 @@ final class _Profiles extends DirectConnectionProfilesController {
   Future<List<DirectConnectionProfile>> build() async => [
     for (final id in ['cloud', 'local']) profileOf(id),
   ];
+}
+
+final class _Unread extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() => Completer<Never>().future;
 }
 
 /// What somebody wrote in New Chat goes to the model they picked for it, also
@@ -280,6 +289,77 @@ void main() {
         });
       }
 
+      // In the same run, and after the next start.
+      for (final (how, meanwhile)
+          in <(String, Future<void> Function(ModelsApp app, Model usual))>[
+            (
+              'back from a chat that goes on with another one',
+              (app, usual) async {
+                open(app, _chat.copyWith(model: usual.id));
+                await settle();
+                chooseModelByHand(app.container, usual);
+                await settle();
+                check(selected(app)).identicalTo(usual);
+                startNewChat(app.container);
+              },
+            ),
+            (
+              'back by a New Chat that brings the usual one',
+              (app, usual) async {
+                open(app, _chat.copyWith(model: usual.id));
+                await settle();
+                startNewChat(
+                  app.container,
+                  modelForNewConversation: usual,
+                  pickedFor: PickedFor.usual,
+                );
+              },
+            ),
+            (
+              'after a call on another one',
+              (app, usual) async {
+                startNewChat(
+                  app.container,
+                  modelForNewConversation: usual,
+                  pickedFor: PickedFor.chatAlone,
+                );
+                await settle();
+                check(selected(app)).identicalTo(usual);
+                check(waitingModel(app.container.read)).isNull();
+                startNewChat(app.container);
+              },
+            ),
+            (
+              'though another one is made the default',
+              (app, usual) => setDefault(app, usual.id),
+            ),
+          ]) {
+        test('they are still for it $how', () async {
+          final (app: first, box: typed) = await run();
+          final usual = mint(first, 'cloud');
+          final local = mint(first, 'local');
+          first.discovery.list([usual, local]);
+          await settle();
+          chooseModelByHand(first.container, local);
+          typed.replacePlainText('When is it low?');
+          await settle();
+          await meanwhile(first, usual);
+          await settle();
+          check(typed.text).equals('When is it low?');
+          check(selected(first)).identicalTo(local);
+          await prepareChatTurnBackend(first.container);
+          check(selected(first)).identicalTo(local);
+          first.container.dispose();
+
+          final (:app, :box) = await run();
+          final again = mint(app, 'local');
+          app.discovery.list([mint(app, 'cloud'), again]);
+          await settle();
+          check(box.text).equals('When is it low?');
+          check(selected(app)).identicalTo(again);
+        });
+      }
+
       // Whatever is shown by the time the connection has answered. Without an
       // account the words are not shown before.
       for (final (how, meanwhile) in <(String, void Function(ModelsApp app))>[
@@ -328,6 +408,34 @@ void main() {
       }
 
       if (signedIn) {
+        test('the reason told is that of the model they were for, not of one '
+            'picked meanwhile', () async {
+          await written('When is it low?');
+          final service = _Services();
+          final (:app, box: _) = await run(service.overrides);
+          await settle();
+          final sending = durableSend(
+            app.container,
+            'When is it low?',
+            null,
+            askedBy: captureChatSendOwner(app.container),
+          );
+          final refusal = check(sending).throws<ChatBackendNotReadyException>(
+            (it) => it
+                .has((e) => e.reason, 'reason')
+                .equals(ChatBackendNotReady.tailscaleNotConnected),
+          );
+          await settle();
+          final other = mint(app, 'cloud');
+          chooseModelByHand(app.container, other);
+          app.discovery.list(
+            [other],
+            refused: const {'local': TailscaleRefusalReason.off},
+          );
+          await refusal;
+          check(service.asked).isEmpty();
+        });
+
         for (final late in [true, false]) {
           test('written in a folder that saves two models, they go to neither, '
               'though the folder answers ${late ? 'late' : 'first'}', () async {
@@ -464,16 +572,28 @@ void main() {
       test(
         'a message that never got there comes back for the one it was sent to',
         () async {
-          final (app: first, box: typed) = await run();
+          // Its connection is never read to the end, and the app ends.
+          final (app: first, box: typed) = await run([
+            directConnectionProfilesProvider.overrideWith(_Unread.new),
+          ]);
           final local = mint(first, 'local');
           first.discovery.list([mint(first, 'cloud'), local]);
           await settle();
           chooseModelByHand(first.container, local);
           typed.replacePlainText('{"v":1,"text":"When is it low?"}');
           await settle();
-          // Its connection never answers, and the app ends.
+          final drafts = signedIn ? account : device;
+          Stream<bool> kept() => drafts
+              .select(drafts.composerDrafts)
+              .watch()
+              .map((rows) => rows.any((row) => row.scope.contains(':sent:')));
+          final sending = kept().firstWhere((there) => there);
           durableSend(first.container, 'When is it low?', null).ignore();
+          await sending;
+          // The message box let go of it: nothing else has the words.
+          typed.replacePlainText('');
           await settle();
+          check(await kept().first).isTrue();
           first.container.dispose();
 
           final (:app, :box) = await run();

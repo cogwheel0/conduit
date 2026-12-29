@@ -436,10 +436,14 @@ class ComposerDraftStore {
     if (model == null || await _isIdle(scope, chatId, items)) return null;
     // Still in the box of a message that is on its way, they are no more unsent.
     final row = await _database.composerDraftsDao.readDraft(scope, chatId);
+    // What is beside them is that message's too, or not sent yet.
     final onTheWay = await _database.sentWordsFrom(scope, chatId, ids: _going);
-    return onTheWay.any((words) => _isAllOf(row?.content ?? '', words))
-        ? null
-        : model;
+    final allGoes = onTheWay.any(
+      (sent) =>
+          _isAllOf(row?.content ?? '', sent.words) &&
+          items.where(_isNoModel).every(sent.items.contains),
+    );
+    return allGoes && !await recordings.listsAny(scope, chatId) ? null : model;
   }
 
   /// Whether nothing is unsent there. A recording alone is something.
