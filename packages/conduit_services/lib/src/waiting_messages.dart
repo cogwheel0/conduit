@@ -37,6 +37,10 @@ final class WaitingMessages {
   final Future<ComposerDraftContext> Function(String chatId) _draftOf;
 
   final _kept = <MessagesInDraft>[];
+
+  /// By the chat whose queue was held for the account to be left: has it wait on
+  /// as before.
+  final _held = <(ProviderContainer, void Function())>[];
   Future<void> _turn = Future<void>.value();
   int _changes = 0;
 
@@ -62,24 +66,27 @@ final class WaitingMessages {
   }
 
   /// Stores what waits now. When that fails, the account is not to be left, and
-  /// what waits goes on waiting for its answer.
+  /// what waits goes on waiting for its answer. So it does where the account stays
+  /// for another reason, once that is known ([during]).
   Future<void> keep() async {
-    final stay = <void Function()>[];
+    final stay = <(ProviderContainer, void Function())>[];
     try {
       for (final chat in [..._chats()]) {
         if (!chat.read(chatDraftQueueProvider.exists)) continue;
-        stay.add(
+        stay.add((
+          chat,
           await chat
               .read(chatDraftQueueProvider.notifier)
               .keepAll((queue, files) => _keep(chat, queue, files)),
-        );
+        ));
       }
     } on Object {
-      for (final back in stay) {
+      for (final (_, back) in stay) {
         back();
       }
       rethrow;
     }
+    _held.addAll(stay);
   }
 
   /// False: the queue stays as it is until its chat is closed.
@@ -145,8 +152,10 @@ final class WaitingMessages {
   /// Whether the chat that [kept] waited in is open still, with its queue. An
   /// account that is left closes it, whichever is in charge by now.
   bool _isOpen(MessagesInDraft kept) =>
-      kept._chat != null &&
-      _chats().any((chat) => identical(chat, kept._chat));
+      kept._chat != null && _hasOpen(kept._chat!);
+
+  bool _hasOpen(ProviderContainer chat) =>
+      _chats().any((open) => identical(open, chat));
 
   /// Account [id] is signed out of, and its drafts are deleted.
   void forget(String id) => _kept.removeWhere((kept) => kept._account.id == id);
@@ -197,6 +206,9 @@ final class WaitingMessages {
   });
 
   Future<void> _over() async {
+    final held = [..._held];
+    _held.clear();
+    final stuck = <ProviderContainer>{};
     for (final draft in [..._kept]) {
       if (!_isOpen(draft)) {
         draft._chat = null;
@@ -206,13 +218,18 @@ final class WaitingMessages {
       try {
         await draft._takeOut();
       } on Object catch (error) {
-        // They are in both places then: better twice than not at all.
+        // They are in both places then: better twice than not at all. None is
+        // sent by itself.
+        stuck.add(draft._chat!);
         DebugLogger.warning(
           'waiting-messages-not-taken-back',
           scope: 'daemon/drafts',
           data: {'errorType': error.runtimeType.toString()},
         );
       }
+    }
+    for (final (chat, stay) in held) {
+      if (_hasOpen(chat) && !stuck.contains(chat)) stay();
     }
   }
 

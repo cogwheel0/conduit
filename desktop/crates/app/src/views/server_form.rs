@@ -34,7 +34,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::present_sheet;
 use crate::shell::sso::{SsoOutcome, proxy_sign_in, run_proxy_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;

@@ -717,6 +717,15 @@ void main() {
           .equals('Half a thought more');
       check(await stored.store!.readItems(stored.scope, chatId)).isEmpty();
       check(queued()).deepEquals(['And the lid?', 'Then pour.']);
+
+      // They go out by themselves once the answer is over.
+      check(turns.queueGet(chatId).admissionFailed).isFalse();
+      owui.chats.taskStarted = Completer<void>();
+      answer.complete();
+      await owui.chats.taskStarted.future;
+      check(asked())
+          .deepEquals(['Is the kettle on?', 'And the lid?\n\nThen pour.']);
+      check((await drafts.get(chat)).text).equals('Half a thought more');
     });
 
     for (final stays in [true, false]) {

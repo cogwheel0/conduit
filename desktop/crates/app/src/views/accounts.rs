@@ -30,7 +30,7 @@ use crate::views::privacy;
 
 /// What the question over `blockedByActiveReply` is about: the reply that stops,
 /// or only messages that are lost. None is the app's own chat's reply.
-pub fn leaving_title(leaving: Option<&AccountLeaving>, l10n: &L10n) -> String {
+fn leaving_title(leaving: Option<&AccountLeaving>, l10n: &L10n) -> String {
     if leaving.is_none_or(|leaving| leaving.answering) {
         l10n.desktop_reply_in_progress()
     } else {
@@ -47,8 +47,7 @@ pub fn leaving_sheet(signs_out: bool, leaving: Option<&AccountLeaving>, l10n: &L
     let mut body = vec![];
     if signs_out {
         if answering {
-            body.push(l10n.accounts_sign_out_stops_reply());
-            body.extend(loses.then(|| l10n.accounts_sign_out_loses_queued()));
+            body.extend(sign_out_ends(leaving, l10n));
         } else {
             body.push(l10n.accounts_sign_out_confirm_message_here());
         }
@@ -68,6 +67,35 @@ pub fn leaving_sheet(signs_out: bool, leaving: Option<&AccountLeaving>, l10n: &L
         confirm,
         l10n.cancel(),
     )
+}
+
+/// What signing out ends, but for what [`leaving_title`] says already.
+fn sign_out_ends(leaving: Option<&AccountLeaving>, l10n: &L10n) -> Vec<String> {
+    if leaving.is_some_and(|leaving| !leaving.answering) {
+        return vec![];
+    }
+    let loses = leaving.is_some_and(|leaving| leaving.loses_queued);
+    let mut ends = vec![l10n.accounts_sign_out_stops_reply()];
+    ends.extend(loses.then(|| l10n.accounts_sign_out_loses_queued()));
+    ends
+}
+
+/// [`leaving_sheet`] for every account at once; `removes` says what goes with
+/// them.
+pub fn leaving_all_sheet(
+    leaving: Option<&AccountLeaving>,
+    removes: String,
+    l10n: &L10n,
+) -> SheetSpec {
+    let mut body = sign_out_ends(leaving, l10n);
+    body.push(removes);
+    SheetSpec::new(
+        leaving_title(leaving, l10n),
+        body.join("\n\n"),
+        l10n.desktop_sign_out_anyway(),
+        l10n.cancel(),
+    )
+    .destructive()
 }
 
 /// Runs `change`; when the daemon refuses it because a reply is being
@@ -662,6 +690,35 @@ mod tests {
             )
         );
         assert_eq!(of(true, (false, false, true)).0, lost.clone());
+        // Every account at once says the same, and what goes with them.
+        for (answering, loses_queued, title, ends) in [
+            (
+                true,
+                true,
+                &running,
+                vec![
+                    l10n.accounts_sign_out_stops_reply(),
+                    l10n.accounts_sign_out_loses_queued(),
+                ],
+            ),
+            (
+                true,
+                false,
+                &running,
+                vec![l10n.accounts_sign_out_stops_reply()],
+            ),
+            (false, true, &lost, vec![]),
+        ] {
+            let leaving = AccountLeaving {
+                answering,
+                keeps_queued: false,
+                loses_queued,
+            };
+            let sheet = leaving_all_sheet(Some(&leaving), "All of it.".into(), &l10n);
+            let said = [ends, vec!["All of it.".to_string()]].concat();
+            assert_eq!(sheet.title, *title);
+            assert_eq!(sheet.message, said.join("\n\n"));
+        }
         // The app's own chat is in the way.
         assert_eq!(leaving_sheet(false, None, &l10n).title, running.clone());
     }
