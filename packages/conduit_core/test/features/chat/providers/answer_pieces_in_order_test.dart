@@ -35,6 +35,9 @@ final class _Server implements HttpClientAdapter {
   /// While set, an answer to a read waits for it, as it was when asked.
   Completer<void>? slow;
 
+  /// Whether an answer that waited is made as it goes out, not as it was asked for.
+  bool madeAsItGoes = false;
+
   static String words(int count) => 'ha ' * count;
 
   static List<Map<String, dynamic>> output(int count) => [
@@ -77,7 +80,7 @@ final class _Server implements HttpClientAdapter {
   ) async {
     final resumed = options.path.endsWith('/resume');
     if (resumed || options.path.endsWith(chatId)) reads++;
-    final body = jsonEncode({
+    String body() => jsonEncode({
       'id': chatId,
       if (resumed) ...{
         'run_ids': ['task-1'],
@@ -102,11 +105,12 @@ final class _Server implements HttpClientAdapter {
       },
       if (numbered) 'stream_sequences': {'msg-1': at - earlier},
     });
+    final asked = body();
     final status = failing > 0 ? 502 : 200;
     if (failing > 0) failing--;
     await slow?.future;
     return ResponseBody.fromString(
-      body,
+      madeAsItGoes ? body() : asked,
       status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -318,6 +322,48 @@ void main() {
     }
     check(shown(log)).equals(55);
     check(server.reads).equals(2);
+  });
+
+  onTime('an unheard pause is found out also where the first word that comes '
+      'has a number the last read went past', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 40; i++) {
+      server.write();
+    }
+    for (var i = 0; i < 10; i++) {
+      server.write(lost: true);
+    }
+    server.socket.reconnects.add(null);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    check(shown(log)).equals(50);
+    pauseUnheard(server, 44);
+    server.write();
+    await pumpEventQueue();
+    check(shown(log)).equals(95);
+    check(server.reads).equals(2);
+  });
+
+  onTime('a word that comes while the chat is read, and is in it, asks nothing', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    server
+      ..write()
+      ..write(lost: true);
+    final read = server.slow = Completer();
+    server.write();
+    await pumpEventQueue();
+    // The read's answer, made late, has these.
+    server
+      ..write()
+      ..write();
+    server.madeAsItGoes = true;
+    read.complete();
+    await pumpEventQueue();
+    server.write();
+    await pumpEventQueue();
+    check(shown(log)).equals(server.at);
+    check(server.reads).equals(1);
   });
 
   onTime('two unheard pauses in a row are both found out', () async {

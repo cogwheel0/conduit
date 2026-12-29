@@ -90,6 +90,9 @@ final class _PieceOrder {
       return false;
     }
     _last = number;
+    // What waits came before this answer to the read, which has it. A number up to
+    // here that comes only now is late or in a new run.
+    if (number > _came && !_waiting.any((piece) => piece.again)) _came = number;
     return true;
   }
 
