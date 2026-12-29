@@ -16,6 +16,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 
 use super::super::held_page::{self, HeldPage};
+use super::super::web_guard;
 use super::PreviewKind;
 use crate::l10n::ActiveL10n as _;
 
@@ -37,6 +38,8 @@ pub struct Opened {
 struct PreviewWindow {
     opened: Opened,
     webview: Entity<WebView>,
+    /// The page says nothing to the app, and gets no file picker.
+    _guard: Option<web_guard::Guard>,
     page: HeldPage<held_page::Web>,
     /// Its content rules can't be set: no page is shown.
     refused: bool,
@@ -324,6 +327,7 @@ pub fn open(
             crate::shell::web_media::guard(webview.raw());
             webview
         });
+        let guard = web_guard::guard(webview.read(cx).raw(), |_| {});
         let page = held_page::hold(webview.read(cx).raw(), &held_page::host_rules(&[], &[]));
         page.load(&html);
         let refused = page.refused();
@@ -354,6 +358,7 @@ pub fn open(
             drawn_in,
             opened,
             webview,
+            _guard: guard,
             page,
             refused: false,
             _held: refused.map(|refused| {

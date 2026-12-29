@@ -39,7 +39,8 @@ impl Drops {
 }
 
 /// Whether a pasteboard with `types` holds a file, or the promise of one, as
-/// Photos and Mail drag them.
+/// Photos and Mail drag them. A web view is told of a drag of files only for
+/// their names or for AppKit's promise, whose other types never come alone.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn holds_files(types: impl IntoIterator<Item = String>) -> bool {
     types.into_iter().any(|kind| {
