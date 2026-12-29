@@ -18,7 +18,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/read_settled.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -251,6 +251,29 @@ void main() {
       check(
         names(container.read(list).value).every((n) => n.startsWith('robin')),
       ).isTrue();
+    });
+
+    test('$what: the last account\'s read had failed: no error for the next '
+        'one while it loads, and one request', () async {
+      container.listen(list, (_, _) {});
+      server.refuses.add('wren');
+      await settled(container.read(read));
+      check(container.read(list))
+        ..has((it) => it.hasError, 'failed').isTrue()
+        ..has((it) => it.hasValue, 'holds').isFalse();
+      final before = server.asked;
+
+      final hold = server.held['robin'] = Completer<void>();
+      container.read(_who.notifier).now = 'robin';
+      check(container.read(list))
+        ..has((it) => it.isLoading, 'loading').isTrue()
+        ..has((it) => it.error, 'error').isA<HeldForAnotherAccount>();
+      forgetFailure(container, list as ProviderBase<AsyncValue<Object?>>);
+      final answer = readFirstAnswer(container, list);
+      hold.complete();
+      check(names(await answer).every((name) => name.startsWith('robin')))
+          .isTrue();
+      check(server.asked).equals(before + 1);
     });
   }
 

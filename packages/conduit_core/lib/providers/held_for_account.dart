@@ -99,8 +99,9 @@ final class _AccountInUse extends Notifier<ListAccount> {
 /// next one.
 ///
 /// Riverpod carries the last value into every rebuild, for as long as the new
-/// one loads and also when it fails. That is wanted for the same account: a
-/// refresh keeps what is shown. [startForAccount] drops it for another one.
+/// one loads and also when it fails, and a failure until the next answer. That
+/// is wanted for the same account: a refresh keeps what is shown.
+/// [startForAccount] drops both for another one.
 mixin HeldForAccount<T> on AnyNotifier<AsyncValue<T>, T> {
   ListAccount? _heldFor;
 
@@ -109,7 +110,9 @@ mixin HeldForAccount<T> on AnyNotifier<AsyncValue<T>, T> {
     final now = ref.watch(listAccountProvider);
     final before = _heldFor;
     _heldFor = now;
-    if (before != null && !identical(before, now) && state.hasValue) {
+    if (before != null &&
+        !identical(before, now) &&
+        (state.hasValue || state.hasError)) {
       state = emptyForAccount<T>();
     }
   }
