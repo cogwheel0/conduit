@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -105,6 +106,31 @@ void main() {
       ]) {
     test('$what: ${expected ? 'a proxy' : 'none'}', () {
       check(sentToProxySignIn(answer(status, location))).equals(expected);
+    });
+  }
+
+  for (final (what, location, expected) in [
+    ('its own page there', '/oauth2/sign_in?rd=%2Fapi%2Fv1%2Fauths%2F', true),
+    ('a page at the same address', '/api/v1/auths', false),
+  ]) {
+    test('a redirect followed to $what: ${expected ? 'a proxy' : 'none'}', () {
+      final redirect = answer(302, location);
+      final followed = nextSameOriginRedirectRequest(
+        options: redirect.requestOptions,
+        response: redirect.response!,
+      )!;
+      final page = DioException(
+        requestOptions: followed,
+        response: Response(
+          requestOptions: followed,
+          statusCode: 200,
+          headers: Headers.fromMap({
+            'content-type': ['text/html'],
+          }),
+        ),
+      );
+      check(turnedAwayByProxy(page)).isTrue();
+      check(sentToProxySignIn(page)).equals(expected);
     });
   }
 }
