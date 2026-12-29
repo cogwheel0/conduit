@@ -121,10 +121,60 @@ void main() {
       // Without its first line, this quote would hide its last one.
       const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
       expect(picturesByName(quoted, hidesUnused: true), quoted);
+      // And without these the code would be part of the list.
+      for (final between in ['> [b]: /x', '[b]: /x']) {
+        final parted = '- a\n\n$between\n\n  c\n\n    [d]: /y';
+        expect(picturesByName(parted, hidesUnused: true), parted);
+      }
       expect(
         ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
         isNot(contains('/x')),
       );
+    });
+
+    test('no words of a text pass for a place it is read with', () {
+      for (final number in ['0', '999', '99999999999999999999']) {
+        for (final (words, kept) in [
+          ('[x](conduit-reference:$number;)', null),
+          ('![x](conduit-reference:$number;)', '*x*'),
+          ('conduit-reference:$number; and conduit-reference:$number', null),
+          ('conduit&#45;reference:$number;', null),
+          ('`conduit-reference:$number;`', null),
+          ('    conduit-reference:$number;', null),
+        ]) {
+          expect(
+            picturesByName('$words\n\n[m]: /m\n', hidesUnused: true).trimRight(),
+            kept ?? words,
+            reason: words,
+          );
+        }
+      }
+    });
+
+    test('pictures by name read a text twice at most, however many definitions '
+        'it has', () {
+      for (final (name, written) in <(String, String Function(int))>[
+        ('none used', (i) => '[n$i]: /x$i "t"\n'),
+        ('between words', (i) => 'Word $i.\n\n[n$i]: /x$i\n\n'),
+        ('used by a link', (i) => 'See [n$i].\n\n[n$i]: /x$i\n\n'),
+        (
+          'in code, and one beside it',
+          (i) => '`a`\n\n    [n$i]: /x$i\n\n[m$i]: /y\n\n',
+        ),
+        ('in a quote', (i) => '> [n$i]: /x$i\n\n'),
+      ]) {
+        for (final many in [20, 400]) {
+          final text = [for (var i = 0; i < many; i++) written(i)].join();
+          charactersRead = 0;
+          picturesByName(text, hidesUnused: true);
+          // The places it is read with are a little longer than the addresses.
+          expect(
+            charactersRead,
+            lessThan(3 * text.length),
+            reason: '$name, $many',
+          );
+        }
+      }
     });
 
     test('leaves a footnote where it is, also one shaped like a link reference '
