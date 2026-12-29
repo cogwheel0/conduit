@@ -23,6 +23,7 @@ pub mod elicitation;
 pub mod embed;
 pub mod error_words;
 pub mod export;
+mod fence;
 pub mod held_page;
 pub mod hermes_blocks;
 pub mod hermes_work;
@@ -87,36 +88,14 @@ pub fn column_width_for(settings: &conduit_protocol::InterfaceSettingsDto) -> f3
 /// Widescreen Mode's column: wider than any window.
 pub const WIDESCREEN_COLUMN: f32 = 100_000.;
 
-/// The text of the last fenced code block in `markdown`, if any.
+/// The text of the last fenced code block in `markdown`, if any: as it is drawn,
+/// without the marks and the indent of the list or quote it stands in.
 pub fn last_code_block(markdown: &str) -> Option<String> {
-    fn fence(line: &str) -> Option<(char, usize)> {
-        let trimmed = line.trim_start();
-        let c = trimmed.chars().next().filter(|c| *c == '`' || *c == '~')?;
-        let run = trimmed.chars().take_while(|x| *x == c).count();
-        (run >= 3).then_some((c, run))
-    }
-    let mut last = None;
-    let mut open: Option<((char, usize), Vec<&str>)> = None;
-    for line in markdown.lines() {
-        match &mut open {
-            None => {
-                if let Some(f) = fence(line) {
-                    open = Some((f, vec![]));
-                }
-            }
-            Some(((c, run), body)) => {
-                let trimmed = line.trim();
-                let closes = trimmed.chars().all(|x| x == *c) && trimmed.chars().count() >= *run;
-                if closes {
-                    last = Some(body.join("\n"));
-                    open = None;
-                } else {
-                    body.push(line);
-                }
-            }
-        }
-    }
-    last
+    let blocks = diagrams::code_blocks(markdown).into_iter();
+    let mut fenced = blocks.filter(|(code, source)| {
+        source.starts_with(['`', '~']) && diagrams::fence_closed(source, code)
+    });
+    Some(fenced.next_back()?.0)
 }
 
 #[cfg(test)]
@@ -144,7 +123,17 @@ mod tests {
         let md = "````md\n```js\nx\n```\n````";
         assert_eq!(last_code_block(md).as_deref(), Some("```js\nx\n```"));
         assert_eq!(last_code_block("no code"), None);
+        // In a list or a quote, without what that puts before it.
+        for md in [
+            "- Run\n\n  ```sh\n  a\n    b\n  ```\n- Then",
+            "1. ```sh\n   a\n     b\n   ```\n\nEnd.",
+            "> ```sh\n> a\n>   b\n> ```\n\nEnd.",
+            "```js\nx\n```\n\n- > ```\n  > a\n  >   b\n  > ```",
+        ] {
+            assert_eq!(last_code_block(md).as_deref(), Some("a\n  b"), "{md}");
+        }
         // Unclosed (still streaming): not a block yet.
         assert_eq!(last_code_block("```\nhalf"), None);
+        assert_eq!(last_code_block("```sh\n> ```"), None);
     }
 }

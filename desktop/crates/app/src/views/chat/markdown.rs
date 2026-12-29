@@ -34,6 +34,7 @@ use gpui_kit::{
 };
 
 use super::CitationTarget;
+use super::fence::{Fences, Line};
 use crate::l10n::ActiveL10n as _;
 use crate::views::channels::link;
 
@@ -430,7 +431,7 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
     }
     let mut chunks = vec![];
     let mut start = 0;
-    let mut fence: Option<(char, usize)> = None;
+    let mut fences = Fences::default();
     let mut math = false;
     let mut prev_line = "";
     let mut offset = 0;
@@ -438,17 +439,9 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
         // Fences and display math.
-        if let Some((c, run)) = fence {
-            let n = trimmed.chars().take_while(|x| *x == c).count();
-            if n >= run && trimmed.chars().all(|x| x == c) {
-                fence = None;
-            }
-        } else if let Some(c) = trimmed.chars().next().filter(|c| *c == '`' || *c == '~') {
-            let run = trimmed.chars().take_while(|x| *x == c).count();
-            if run >= 3 {
-                fence = Some((c, run));
-            }
-        } else if let Some(rest) = trimmed.strip_prefix("$$") {
+        if fences.read(line) == Line::Outside
+            && let Some(rest) = trimmed.strip_prefix("$$")
+        {
             // `$$x$$` on one line opens and closes.
             if !rest.contains("$$") {
                 math = !math;
@@ -457,7 +450,7 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
         offset += line.len();
         let blank = trimmed.is_empty();
         if blank
-            && fence.is_none()
+            && !fences.in_code()
             && !math
             && offset - start >= CHUNK_MIN
             && !is_list_or_table(prev_line)
@@ -514,6 +507,27 @@ mod chunk_tests {
             assert_eq!(c.matches("$$").count() % 2, 0, "math was cut");
             assert!(!c.starts_with("- item"), "a list was cut");
             assert!(!c.starts_with("| 1"), "a table was cut");
+        }
+    }
+
+    /// The code of a list item or a quote opens behind their marks. Its closing
+    /// line opens nothing, so that the code after it is whole.
+    #[test]
+    fn code_after_a_list_or_a_quote_stays_whole() {
+        let filler = para(0).repeat(6);
+        let code = format!("```\n{}\n\nx = 1\n```\n\n", "y = 2\n".repeat(400));
+        for nested in [
+            "- ```sh\n  a\n  ```\n\n",
+            "1. a\n    - b\n\n      ```sh\n      a\n      ```\n\n",
+            "> ```sh\n> a\n> ```\n\n",
+        ] {
+            let text = format!("{filler}{nested}{filler}{code}{filler}");
+            let chunks = stable_chunks(&text);
+            assert_eq!(chunks.concat(), text);
+            assert!(chunks.len() > 3, "{nested}: {}", chunks.len());
+            for c in &chunks {
+                assert_eq!(c.matches("```").count() % 2, 0, "{nested}: {c:.60}");
+            }
         }
     }
 
@@ -586,7 +600,7 @@ pub fn streaming_cut(md: &str) -> usize {
         }
     };
 
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fences = Fences::default();
     let mut display: Option<usize> = None;
     let mut inline_math: Option<usize> = None;
     // Escaped `\$$` / `\$` that may be math still being written.
@@ -603,22 +617,29 @@ pub fn streaming_cut(md: &str) -> usize {
         let line = &md[i..line_end];
         let complete = line_end < len;
         let body = line.trim_start_matches(' ');
-        let indent = line.len() - body.len();
-        let run = |c: u8| body.bytes().take_while(|x| *x == c).count();
-        if let Some((c, n)) = fence {
-            let closing = indent < 4 && run(c) >= n && body.trim_end().bytes().all(|x| x == c);
-            if closing && complete {
-                fence = None;
-            } else if !complete && !body.is_empty() && body.bytes().all(|x| x == c) {
-                // A closing fence being typed: not code text.
-                hold(i, HOLD_INLINE);
+        let role = if display.is_none() && esc_display.is_none() {
+            fences.read(line)
+        } else {
+            Line::Outside
+        };
+        match role {
+            Line::Outside => {}
+            Line::Code { closing, .. } => {
+                if !complete && closing {
+                    // A closing fence being typed: not code text.
+                    hold(i, HOLD_INLINE);
+                }
+                i = line_end + 1;
+                continue;
             }
-            i = line_end + 1;
-            continue;
-        }
-        if display.is_none() && esc_display.is_none() && indent < 4 {
-            let opener = b"`~".iter().copied().find(|c| run(*c) >= 3);
-            if let Some(c) = opener {
+            Line::Closing => {
+                if !complete {
+                    hold(i, HOLD_INLINE);
+                }
+                i = line_end + 1;
+                continue;
+            }
+            Line::Opening => {
                 // A fence ends whatever inline span was open.
                 (inline_math, code, link, esc_inline) = (None, None, None, None);
                 emphasis.clear();
@@ -626,10 +647,9 @@ pub fn streaming_cut(md: &str) -> usize {
                 // Held while being typed, and until its code has begun: the
                 // block's chrome (its box and language bar) mounts with the
                 // first character of code, never as an empty "Python" box.
-                if !complete || md[line_end + 1..].trim().is_empty() {
+                if !complete || !fences.code_begins(&md[line_end + 1..]) {
                     hold(i, HOLD_INLINE);
                 }
-                fence = Some((c, run(c)));
                 i = line_end + 1;
                 continue;
             }
@@ -947,6 +967,24 @@ mod hold_back_tests {
         assert_eq!(shown(open_fence), open_fence);
         let closing = "```python\nx = 1\n``";
         assert_eq!(shown(closing), "```python\nx = 1\n");
+        // In a list and a quote, too.
+        assert_eq!(shown("a\n\n- ```py"), "a\n\n");
+        assert_eq!(shown("a\n\n> ```py\n> "), "a\n\n");
+        for (code, margin) in [("- ```\n  x\n", "  "), ("> ```\n> x\n", "> ")] {
+            assert_eq!(shown(&format!("{code}{margin}``")), code);
+            let after = format!("{code}{margin}```\n\nThis is ");
+            assert_eq!(shown(&format!("{after}**bol")), after);
+            let more = format!("{code}{margin}price = $5 * 3 **");
+            assert_eq!(shown(&more), more);
+        }
+        // A lone `>` is code, too, where no quote is open.
+        assert_eq!(shown("a\n\n```sh\n>"), "a\n\n```sh\n>");
+        assert_eq!(shown("a\n\n> ```sh\n> >"), "a\n\n> ```sh\n> >");
+        // Behind the closing line, and where four spaces make no fence, the text
+        // is held as any other.
+        for text in [">```\n>x\n>    ```\nAfter ", "    ```python\n\nAfter "] {
+            assert_eq!(shown(&format!("{text}**bol")), text);
+        }
         // Markup inside a fence is code, never held.
         let code = "```\nprice = $5 * 3 **\n";
         assert_eq!(shown(code), code);
