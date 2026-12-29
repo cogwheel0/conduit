@@ -14889,7 +14889,7 @@
   },
   "queuedNeedsHttps": "This server only takes messages at its https address.",
   "@queuedNeedsHttps": {
-    "description": "Why a message waits, on its card above the button serverHttpsOfferAccept, which moves the server to its https:// address: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. The first sentence of serverTakesHttpsOnly, which names Settings where there is no button. Keep https in lower case."
+    "description": "Why a message waits, an answer failed or a message was not sent, beside the button serverHttpsOfferAccept, which moves the server to its https:// address: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. The first sentence of serverTakesHttpsOnly, which names Settings where there is no button. Keep https in lower case."
   },
   "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesHttpsOnly": {

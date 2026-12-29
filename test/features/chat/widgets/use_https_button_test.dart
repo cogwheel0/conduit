@@ -43,14 +43,19 @@ void main() {
   Future<void> pumpCard(
     WidgetTester tester,
     ServerConfig server,
-    OptimizedStorageService storage,
-  ) async {
+    OptimizedStorageService storage, {
+    AnswerErrorCode? failed,
+    bool readOnly = false,
+  }) async {
     final message = ChatMessage(
       id: 'waiting',
       role: 'assistant',
       content: '',
       timestamp: DateTime(2024),
-      isStreaming: true,
+      isStreaming: failed == null,
+      error: failed == null
+          ? null
+          : ChatMessageError(failure: AnswerFailure(failed)),
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -60,16 +65,18 @@ void main() {
           activeServerProvider.overrideWith((_) async => server),
           queuedCompletionInfoForMessageProvider('waiting').overrideWith(
             (ref) => Stream<QueuedCompletionInfo?>.value(
-              const QueuedCompletionInfo(
-                databaseOwner: Object(),
-                seq: 42,
-                chatId: 'chat-1',
-                scopedChatId: 'chat-1',
-                assistantMessageId: 'waiting',
-                phase: QueuedCompletionPhase.pending,
-                isOffline: false,
-                lastError: kHttpsOnlyError,
-              ),
+              failed != null
+                  ? null
+                  : const QueuedCompletionInfo(
+                      databaseOwner: Object(),
+                      seq: 42,
+                      chatId: 'chat-1',
+                      scopedChatId: 'chat-1',
+                      assistantMessageId: 'waiting',
+                      phase: QueuedCompletionPhase.pending,
+                      isOffline: false,
+                      lastError: kHttpsOnlyError,
+                    ),
             ),
           ),
         ],
@@ -80,7 +87,8 @@ void main() {
           home: Scaffold(
             body: AssistantMessageWidget(
               message: message,
-              isStreaming: true,
+              isStreaming: failed == null,
+              readOnly: readOnly,
               showFollowUps: false,
               animateOnMount: false,
               onCopy: () {},
@@ -128,6 +136,54 @@ void main() {
     // It can be tried again.
     expect(find.text(l10n.serverHttpsOfferAccept), findsOne);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('an answer that failed for the http address offers https while '
+      'that is in use', (tester) async {
+    const http = ServerConfig(
+      id: 'account-1',
+      name: 'Harbour',
+      url: 'http://chat.example',
+    );
+    for (final (server, failed, readOnly, offered) in [
+      (http, AnswerErrorCode.httpsOnly, false, true),
+      (http, AnswerErrorCode.httpsOnly, true, false),
+      (
+        http.copyWith(url: 'https://chat.example'),
+        AnswerErrorCode.httpsOnly,
+        false,
+        false,
+      ),
+      (http, AnswerErrorCode.unknown, false, false),
+    ]) {
+      final storage = _Storage();
+      when(storage.getReviewerMode).thenAnswer((_) async => false);
+      await pumpCard(
+        tester,
+        server,
+        storage,
+        failed: failed,
+        readOnly: readOnly,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.serverHttpsOfferAccept),
+        offered ? findsOne : findsNothing,
+        reason: '${server.url} ${failed.name}, read only: $readOnly',
+      );
+      // Settings are named only where there is no button.
+      expect(
+        find.text(l10n.queuedNeedsHttps),
+        offered ? findsOne : findsNothing,
+      );
+      expect(
+        find.text(l10n.serverTakesHttpsOnly),
+        !offered && failed == AnswerErrorCode.httpsOnly
+            ? findsOne
+            : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('Use https has the server used at its https address from then '
