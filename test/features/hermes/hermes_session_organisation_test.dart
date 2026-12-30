@@ -107,6 +107,27 @@ class _FlagsService extends HermesApiService {
   }
 }
 
+/// A gateway with one chat, whose flags are changed once [answer] says so.
+final class _Holds extends _FlagsService {
+  _Holds(this.answer)
+    : super(
+        sessions: const [
+          {'id': 'chat-1', 'title': 'Tide tables'},
+        ],
+      );
+
+  final Future<void> answer;
+
+  @override
+  Future<void> setSessionFlags(
+    String id, {
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+    bool? unread,
+  }) => answer;
+}
+
 /// A dashboard page on which the person signs in: [error] is over.
 final class _SignsIn extends HermesDashboardSignIn {
   Object? error = HermesDashboardSignInExpired(401, signedOut: true);
@@ -635,6 +656,28 @@ void main() {
     check(
       HermesSetAsideSessionStore.forScope(_scope).map((r) => r.sessionId),
     ).deepEquals(['two', 'one']);
+  });
+
+  testWidgets('a chat archived leaves the list at once; refused, it is back, and '
+      'the page says so', (tester) async {
+    final answer = Completer<void>();
+    final container = _container(_Holds(answer.future));
+    await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+    await tester.pumpAndSettle();
+    final action = _menu(
+      tester,
+      'Tide tables',
+    ).actions.singleWhere((action) => action.label == _l10n.archive);
+    unawaited(Future<void>.value(action.onSelected()));
+    await tester.pumpAndSettle();
+    expect(find.text('Tide tables'), findsNothing);
+    expect(find.text(_l10n.archived), findsOneWidget);
+
+    answer.completeError(StateError('synthetic refusal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tide tables'), findsOneWidget);
+    expect(find.text(_l10n.archived), findsNothing);
+    expect(find.text(_l10n.hermesSessionUpdateFailed), findsOneWidget);
   });
 
   testWidgets('the search field searches the chats; without a chat search on '

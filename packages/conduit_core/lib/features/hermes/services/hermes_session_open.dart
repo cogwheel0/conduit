@@ -104,8 +104,30 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   final draftOwner = connectionIdentity == null
       ? null
       : configController.draftOwnerOf(connectionIdentity);
+  void leave() {
+    if (ref.read(hermesActiveSessionProvider) == sessionId) {
+      ref.read(hermesActiveSessionProvider.notifier).set(null);
+    }
+    final activeConversation = ref.read(activeConversationProvider);
+    final activeConnectionIdentity =
+        activeConversation?.metadata[kHermesConnectionIdentityMetadataKey];
+    final belongsToDeletedSession =
+        isNativeHermesConversation(activeConversation) &&
+        (activeConversation!.id == 'local:hermes_$sessionId' ||
+            activeConversation.metadata['hermesSessionId'] == sessionId) &&
+        (activeConnectionIdentity == connectionIdentity ||
+            activeConnectionIdentity == null);
+    if (belongsToDeletedSession) {
+      ref.read(activeConversationProvider.notifier).clear();
+    }
+  }
+
   final deleteCommitted =
-      await ref.read(hermesSessionsProvider.notifier).delete(sessionId) as bool;
+      // Before Hermes has answered. Refused, only the row comes back.
+      await ref
+              .read(hermesSessionsProvider.notifier)
+              .delete(sessionId, onAsked: leave)
+          as bool;
   if (!deleteCommitted) return false;
 
   // An endpoint/principal replacement supersedes this completion. Transient
@@ -131,26 +153,11 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
     return true;
   }
 
-  if (ref.read(hermesActiveSessionProvider) == sessionId) {
-    ref.read(hermesActiveSessionProvider.notifier).set(null);
-  }
+  leave();
   (ref.read(draftBoxesProvider) as DraftBoxes).forget(
     '$kHermesSessionConversationIdPrefix$sessionId',
     owner: draftOwner,
   );
-
-  final activeConversation = ref.read(activeConversationProvider);
-  final activeConnectionIdentity =
-      activeConversation?.metadata[kHermesConnectionIdentityMetadataKey];
-  final belongsToDeletedSession =
-      isNativeHermesConversation(activeConversation) &&
-      (activeConversation!.id == 'local:hermes_$sessionId' ||
-          activeConversation.metadata['hermesSessionId'] == sessionId) &&
-      (activeConnectionIdentity == connectionIdentity ||
-          activeConnectionIdentity == null);
-  if (belongsToDeletedSession) {
-    ref.read(activeConversationProvider.notifier).clear();
-  }
   return true;
 }
 

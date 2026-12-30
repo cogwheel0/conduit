@@ -196,6 +196,8 @@ Future<void> runHermesSessionAction(
   String failureMessage,
   Future<void> Function() action,
 ) async {
+  // The row leaves its list before Hermes has answered.
+  final page = Navigator.of(context, rootNavigator: true).context;
   try {
     await action();
   } catch (error) {
@@ -204,8 +206,8 @@ Future<void> runHermesSessionAction(
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (context.mounted) {
-      UiUtils.showMessage(context, failureMessage, isError: true);
+    if (page.mounted) {
+      UiUtils.showMessage(page, failureMessage, isError: true);
     }
   }
 }
