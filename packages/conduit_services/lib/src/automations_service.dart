@@ -698,9 +698,12 @@ final class AutomationsService {
         userPermissionsProvider.future,
       ).timeout(const Duration(seconds: 10));
     } on Object {
-      // A failed read leaves the rule at its answer, which is no.
+      // A failed read leaves the rule at its answer, by the server's last word.
     }
-    return _container.read(automationsAvailableProvider);
+    // Where it can't be read what the account may do, the read of the data says
+    // so: that is no refusal.
+    return _container.read(automationsAvailableProvider) ||
+        accountPermissionsUnread(_container.read) != null;
   }
 
   /// The editor open under [token] after a wait that began with [editor]:

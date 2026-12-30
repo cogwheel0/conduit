@@ -98,15 +98,19 @@ void main() {
           calendarAgendaProvider.notifier,
         );
         final owner = calendar.captureOwner()!;
+        // Not known is told as the failure it is, not as a refusal.
+        final refusal = session.permissionsError == null
+            ? isA<CalendarUnavailableException>()
+            : same(session.permissionsError);
 
         await expectLater(
           session.container.read(calendarAgendaProvider.future),
-          throwsA(isA<CalendarUnavailableException>()),
+          throwsA(refusal),
         );
         for (final MapEntry(key: name, value: run) in _operations.entries) {
           await expectLater(
             run(calendar, owner),
-            throwsA(isA<CalendarUnavailableException>()),
+            throwsA(refusal),
             reason: name,
           );
         }
@@ -309,9 +313,8 @@ void main() {
       final calendar = session.container.read(calendarAgendaProvider.notifier);
       final shown = await session.container.read(calendarAgendaProvider.future);
       // The occurrence a month out is past the agenda's range.
-      check(shown.items.map((i) => i.key)).not(
-        (it) => it.contains('series|series_30'),
-      );
+      check(shown.items.map((i) => i.key))
+          .not((it) => it.contains('series|series_30'));
       final owner = calendar.captureOwner()!;
       // Filtered to another calendar, as the person left it.
       await calendar.refresh(owner: owner, filter: {'cal-mine'});
@@ -322,16 +325,16 @@ void main() {
         owner: owner,
       );
 
-      check(found).isNotNull().has((e) => e.key, 'key').equals(
-        'series|series_30',
-      );
+      check(found)
+          .isNotNull()
+          .has((e) => e.key, 'key')
+          .equals('series|series_30');
       final read = session.server.requests.lastWhere(
         (r) => r.uri.path.endsWith('/calendars/events'),
       );
       check(read.uri.queryParameters.containsKey('calendar_ids')).isFalse();
-      check(
-        await calendar.findOccurrence('series', startAtNs: 1, owner: owner),
-      ).isNull();
+      check(await calendar.findOccurrence('series', startAtNs: 1, owner: owner))
+          .isNull();
     });
 
     test('shows scheduled-task entries only to an account that may use '

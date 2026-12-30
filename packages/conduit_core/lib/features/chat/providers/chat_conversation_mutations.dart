@@ -747,16 +747,16 @@ Future<ChatShareLinkState> lookUpChatShareLink(
     );
   }
   // Open WebUI makes or updates a link only for an admin or an account with
-  // `chat.share`, as for its other chat actions: one that cannot be read in
-  // time, or at all, reads as not allowed. A link there is still shows.
+  // `chat.share`, as for its other chat actions. One that cannot be read in
+  // time goes by the server's last word. A link there is still shows.
   Future<bool> mayShare() async {
     try {
-      return await _readProvider(
-        ref,
-        openWebUiChatActionAllowedProvider('share').future,
+      return await allowedNow(
+        ref.read,
+        openWebUiChatActionAllowedProvider('share'),
       ).timeout(timeout);
     } catch (_) {
-      return false;
+      return _readProvider(ref, openWebUiChatActionOfferedProvider('share'));
     }
   }
 

@@ -61,9 +61,10 @@ final pendingOpenWebUiChatSettingsProvider =
       PendingOpenWebUiChatSettings.new,
     );
 
-/// What the signed-in user may edit on a chat. Fails closed: an unreadable
-/// permission set grants nothing, while a permission the server simply does not
-/// report follows the web client's default (allowed).
+/// What the signed-in user may edit on a chat. A permission set that can't be
+/// read goes by the server's last word, and grants nothing without one, while a
+/// permission the server simply does not report follows the web client's default
+/// (allowed).
 ///
 /// The permissions come from the shared [userPermissionsProvider], which owns
 /// the transport: it sends with the auth snapshot of the session it was built
@@ -97,7 +98,13 @@ final openWebUiChatSettingsAccessProvider =
           permissions: permissions,
         );
       } catch (_) {
-        return OpenWebUiChatSettingsAccess.denied;
+        final known = ref.mounted ? ref.read(accountPermissionsProvider) : null;
+        return known == null
+            ? OpenWebUiChatSettingsAccess.denied
+            : OpenWebUiChatSettingsAccess.fromPermissions(
+                role: user.role,
+                permissions: known,
+              );
       }
     });
 

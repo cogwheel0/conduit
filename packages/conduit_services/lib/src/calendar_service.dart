@@ -333,9 +333,12 @@ final class CalendarService {
         userPermissionsProvider.future,
       ).timeout(const Duration(seconds: 10));
     } on Object {
-      // A failed read leaves the rule at its answer, which is no.
+      // A failed read leaves the rule at its answer, by the server's last word.
     }
-    return _container.read(cal.calendarAvailableProvider);
+    // Where it can't be read what the account may do, the read of the data says
+    // so: that is no refusal.
+    return _container.read(cal.calendarAvailableProvider) ||
+        accountPermissionsUnread(_container.read) != null;
   }
 
   _EditorSession _session(String token) =>

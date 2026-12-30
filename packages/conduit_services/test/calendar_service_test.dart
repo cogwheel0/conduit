@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -37,17 +39,20 @@ void main() {
   setUp(() => api = _Api());
   tearDown(() => api.dispose());
 
-  ProviderContainer container() {
+  ProviderContainer container({
+    User user = _ava,
+    FutureOr<Map<String, dynamic>> Function()? permissions,
+  }) {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWith((ref) => api),
-        currentUserProvider2.overrideWith((ref) => _ava),
+        currentUserProvider2.overrideWith((ref) => user),
         isAuthenticatedProvider2.overrideWithValue(true),
         authTokenProvider3.overrideWithValue('token'),
         activeServerProvider.overrideWith((ref) async => _server),
         backendConfigProvider.overrideWith(_Config.new),
         userPermissionsProvider.overrideWith(
-          (ref) async => const <String, dynamic>{},
+          (ref) async => await permissions?.call() ?? const {},
         ),
       ],
     );
@@ -73,6 +78,31 @@ void main() {
       expect(seen, hasLength(1));
     },
   );
+
+  for (final (name, permissions, failure) in [
+    (
+      'could not be read is a failed read',
+      () => throw StateError('away'),
+      isNot(anyOf(isNull, 'unavailable')),
+    ),
+    (
+      'is not given is a refusal',
+      () => const <String, dynamic>{},
+      'unavailable',
+    ),
+  ]) {
+    test('a right to the calendar that $name', () async {
+      final c = container(
+        user: _ava.copyWith(role: 'user'),
+        permissions: permissions,
+      );
+      await c.read(activeServerProvider.future);
+      final service = CalendarService(c);
+      addTearDown(service.dispose);
+      final agenda = await service.agenda(const CalendarAgendaQuery());
+      expect(agenda.failure, failure);
+    });
+  }
 
   test(
     "a saved event's editor saves later edits to it, not as another event",

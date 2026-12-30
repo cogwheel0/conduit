@@ -10,6 +10,7 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -22,7 +23,10 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
@@ -781,6 +785,126 @@ void main() {
         await backAfter(1);
         expect(adapter.calls, calls);
       }),
+    );
+  });
+
+  group('kept on the device', () {
+    const a = 'Bearer token-a';
+    setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+    tearDown(PreferencesStore.debugReset);
+
+    /// The rows an account has only when it is granted them.
+    List<bool> rows(ProviderContainer c) => [
+      c.read(calendarAvailableProvider),
+      c.read(automationsAvailableProvider),
+      c.read(notificationTargetsAvailableProvider),
+      c.read(workspaceCapabilitiesProvider).asData?.value.prompts.manage ??
+          false,
+    ];
+
+    /// The app is started and hears what [body] says, and is started again
+    /// while the server fails.
+    Future<ProviderContainer> startedAgain(Map<String, dynamic> body) async {
+      adapter.bodies[a] = body;
+      final before = container();
+      await before.read(userPermissionsProvider.future);
+      before.dispose();
+      adapter.failing.add(a);
+      config = _Config();
+      final c = container();
+      await c.read(backendConfigProvider.future);
+      await c.read(activeServerProvider.future);
+      return c;
+    }
+
+    test('what was offered stays through a start without the server, until it '
+        'says otherwise', () async {
+      final gate = Completer<void>();
+      final starting = startedAgain(const {
+        ..._allGranted,
+        'workspace': {'prompts': true},
+      });
+      await adapter.arrival(a);
+      adapter.gates[a] = gate;
+      final c = await starting;
+      expect(rows(c), everyElement(isTrue));
+      expect(accountPermissionsSaid(c.read), isFalse);
+      gate.complete();
+      await pumpEventQueue();
+      expect(c.read(userPermissionsProvider).hasError, isTrue);
+      expect(rows(c), everyElement(isTrue));
+
+      adapter
+        ..failing.clear()
+        ..bodies[a] = const {};
+      await c.read(userPermissionsRereadsProvider).mayHaveChanged();
+      expect(rows(c), everyElement(isFalse));
+      expect(accountPermissionsSaid(c.read), isTrue);
+
+      // Signed in once more, it is the newer word that counts.
+      adapter.failing.add(a);
+      c.read(_epochProvider.notifier).rotate();
+      expect(accountPermissionsSaid(c.read), isFalse);
+      expect(rows(c), everyElement(isFalse));
+    });
+
+    test('is nobody else\'s, and goes with the account', () async {
+      final c = await startedAgain(_allGranted);
+      expect(c.read(accountPermissionsProvider), _allGranted);
+      adapter.failing.add('Bearer token-b');
+      switchToB(c);
+      expect(c.read(accountPermissionsProvider), isNull);
+      c.dispose();
+
+      await clearOpenWebUiAccountPreferences('same-server');
+      config = _Config();
+      expect(container().read(accountPermissionsProvider), isNull);
+    });
+
+    for (final (name, before, may) in [
+      ('what was never said', null, true),
+      ('a yes from before', true, true),
+      ('a no from before', false, false),
+    ]) {
+      test('sharing goes by $name when there is no answer in time', () async {
+        final c = before == null
+            ? container()
+            : await startedAgain({
+                'chat': {'share': before},
+              });
+        adapter.gates[a] = Completer<void>();
+        c.invalidate(userPermissionsProvider);
+        final state = await lookUpChatShareLink(
+          c,
+          Conversation(
+            id: 'chat-1',
+            title: 'Tides',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+          askServer: false,
+          timeout: const Duration(milliseconds: 1),
+        );
+        expect(state.canPublish, may);
+      });
+    }
+
+    test(
+      'a no that failed to be read again is asked for before it is told',
+      () async {
+        final c = await startedAgain(const {
+          'chat': {'share': false},
+        });
+        await pumpEventQueue();
+        expect(c.read(openWebUiChatActionOfferedProvider('share')), isFalse);
+        adapter
+          ..failing.clear()
+          ..bodies[a] = const {
+            'chat': {'share': true},
+          };
+        final share = openWebUiChatActionAllowedProvider('share');
+        expect(await allowedNow(c.read, share), isTrue);
+      },
     );
   });
 

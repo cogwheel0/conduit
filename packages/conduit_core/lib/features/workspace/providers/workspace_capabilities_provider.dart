@@ -9,7 +9,7 @@ import 'package:conduit_core/features/workspace/providers/workspace_session.dart
 
 final workspaceCapabilitiesProvider = FutureProvider<WorkspaceCapabilities>((
   ref,
-) async {
+) {
   if (ref.watch(reviewerModeProvider)) {
     return WorkspaceCapabilities.none;
   }
@@ -29,6 +29,19 @@ final workspaceCapabilitiesProvider = FutureProvider<WorkspaceCapabilities>((
     return WorkspaceCapabilities.none;
   }
 
+  // At once, so that what was offered stays while the server is asked. Built
+  // again with each read, and so whenever the last word changes.
+  ref.watch(userPermissionsProvider.future);
+  if (ref.read(accountPermissionsProvider) case final known?) {
+    return WorkspaceCapabilities.fromPermissions(known);
+  }
+  return _readCapabilities(ref, session);
+});
+
+Future<WorkspaceCapabilities> _readCapabilities(
+  Ref ref,
+  WorkspaceSessionIdentity session,
+) async {
   try {
     // Built again after a failure (Riverpod's retry, the pages' Retry), it
     // asks the server again: the shared answer keeps its failure.
@@ -47,4 +60,4 @@ final workspaceCapabilitiesProvider = FutureProvider<WorkspaceCapabilities>((
     );
     Error.throwWithStackTrace(error, stackTrace);
   }
-});
+}

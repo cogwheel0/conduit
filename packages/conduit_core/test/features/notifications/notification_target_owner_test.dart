@@ -138,22 +138,30 @@ void main() {
       },
     );
 
-    test('an unreadable permission document is a denial', () async {
+    test('permissions that cannot be read leave the last word, and without one '
+        'are told as unread', () async {
       final session = await _Session.start();
       addTearDown(session.dispose);
       await session.container.read(notificationTargetsProvider.future);
       final notifier = session.container.read(
         notificationTargetsProvider.notifier,
       );
-      final owner = notifier.captureOwner()!;
       session.server.requests.clear();
 
-      session.permissionsError = StateError('offline');
+      final unread = session.permissionsError = StateError('offline');
       session.container.invalidate(userPermissionsProvider);
+      await notifier.sendTest('ops', owner: notifier.captureOwner()!);
+      check(session.server.requests).isNotEmpty();
 
+      session.switchAccount();
       await expectLater(
-        notifier.sendTest('ops', owner: owner),
-        throwsA(isA<NotificationTargetsUnavailableException>()),
+        session.container.read(notificationTargetsProvider.future),
+        throwsA(same(unread)),
+      );
+      session.server.requests.clear();
+      await expectLater(
+        notifier.sendTest('ops', owner: notifier.captureOwner()!),
+        throwsA(same(unread)),
       );
       check(session.server.requests).isEmpty();
     });

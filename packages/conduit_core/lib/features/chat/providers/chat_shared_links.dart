@@ -332,7 +332,7 @@ Future<String> cloneSharedChatOnServer(dynamic ref, String shareId) async {
   if (ref.read(isOnlineProvider) == false) {
     throw const ChatBranchException(ChatBranchFailure.offline);
   }
-  if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
+  if (!await allowedNow(ref.read, openWebUiChatImportAllowedProvider)) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
   if (!_branchMutationContextIsCurrent(ref, token)) {

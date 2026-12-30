@@ -438,23 +438,41 @@ class Automations extends _$Automations {
   Future<AutomationsOwner> _admit(AutomationsOwner owner) async {
     if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
 
-    // Read through the shared providers rather than fetching again. A failed
-    // read is a denial: scheduled tasks default to off, not on.
-    final permissions = await _settled(userPermissionsProvider);
-    final config = await _settled(backendConfigProvider);
+    // Read through the shared providers rather than fetching again. Without an
+    // answer the last one counts.
+    await _settled(userPermissionsProvider);
+    await _settled(backendConfigProvider);
     if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
-    if (permissions == null ||
-        config == null ||
-        !automationsPermitted(
-          config: config.value,
-          serverId: owner._ownership.serverId,
-          user: ref.read(currentUserProvider2),
-          permissions: permissions.value,
-        )) {
-      throw const AutomationsUnavailableException();
+    if (!_may(owner, automationsPermitted)) {
+      await ref.read(userPermissionsRereadsProvider).mayHaveChanged();
+      if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
+      if (!_may(owner, automationsPermitted)) {
+        throw accountPermissionsUnread(ref.read) ??
+            const AutomationsUnavailableException();
+      }
     }
     return owner;
   }
+
+  /// [permitted] by what is known now. Not by the provider that watches the
+  /// same: this one is built again when that changes.
+  bool _may(
+    AutomationsOwner owner,
+    bool Function({
+      required BackendConfig? config,
+      required String serverId,
+      required User? user,
+      required Map<String, dynamic> permissions,
+    })
+    permitted,
+  ) => permitted(
+    config: settledServerAnswer<BackendConfig?>(
+      ref.read(backendConfigProvider),
+    ),
+    serverId: owner._ownership.serverId,
+    user: ref.read(currentUserProvider2),
+    permissions: ref.read(accountPermissionsProvider) ?? const {},
+  );
 
   /// The first settled value of [provider], or null when it failed or this
   /// notifier rebuilt first.
