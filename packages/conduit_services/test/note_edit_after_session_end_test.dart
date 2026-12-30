@@ -112,4 +112,88 @@ void main() {
       'Low water at 06:10. The gauge reads 1.3 m.',
     );
   });
+
+  test('an open note is not saved into the notes of somebody else who signs in '
+      'to the account', () async {
+    final temporary = Directory.systemTemp.createTempSync('note-session-end');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    final owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'bob@example.com': (id: 'user-bob', name: 'Bob', password: 'pw-bob'),
+      },
+    );
+    addTearDown(owui.close);
+    final accounts = AccountsService(runtime.container, events: EventBus());
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    final notes = NotesService(runtime.container);
+    addTearDown(notes.close);
+
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    final signedIn = await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    expect(signedIn.isAuthenticated, isTrue);
+    final opened = Completer<AppDatabase>();
+    final watch = runtime.container.listen<AppDatabase?>(appDatabaseProvider, (
+      _,
+      database,
+    ) {
+      if (database != null && !opened.isCompleted) opened.complete(database);
+    }, fireImmediately: true);
+    final database = await opened.future.whenComplete(watch.close);
+
+    final made = await notes.save(
+      const NoteSave(title: 'Harbour log', markdown: 'Low water at 06:10.'),
+    );
+    final noteId = made.summary.id;
+    owui.revokeSessions();
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'bob@example.com', password: 'pw-bob'),
+    );
+    final his = Completer<void>();
+    final opens = runtime.container.listen<AppDatabase?>(appDatabaseProvider, (
+      _,
+      now,
+    ) {
+      if (now != null && !identical(now, database) && !his.isCompleted) {
+        his.complete();
+      }
+    }, fireImmediately: true);
+    await his.future.whenComplete(opens.close);
+
+    // The window still has the note open, and saves what was typed in it.
+    await expectLater(
+      notes.save(
+        NoteSave(
+          id: noteId,
+          title: 'Harbour log',
+          markdown: 'Low water at 06:10. The gauge reads 1.2 m.',
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (error) => error.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    expect(
+      await runtime.container
+          .read(appDatabaseProvider)!
+          .select(runtime.container.read(appDatabaseProvider)!.notes)
+          .get(),
+      isEmpty,
+    );
+  });
 }

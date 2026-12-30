@@ -79,9 +79,18 @@ class PersonalizationSettings extends _$PersonalizationSettings {
   // load / server switch). Re-applying on every settings reload could clobber a
   // just-made local toggle whose write-through hasn't reached the server yet.
   String? _notificationPrefsAppliedServerId;
+  int _holder = 0;
 
   @override
   FutureOr<ServerUserSettings> build() {
+    // All of the above is the person's, whose account keeps its id when
+    // somebody else has it.
+    final holder = ref.watch(activeAccountHolderProvider);
+    if (holder != _holder) {
+      _holder = holder;
+      _settingsServerId = _notificationPrefsAppliedServerId = null;
+      _settingsSnapshot = null;
+    }
     ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     if (!apiAlive) {
@@ -295,8 +304,9 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
     final serverId = api.serverConfig.id;
     final readGeneration = _pinnedModelsWriteGeneration;
+    final holder = _holder;
     final loaded = await api.getServerUserSettingsModel();
-    if (!ref.mounted) {
+    if (!ref.mounted || holder != _holder) {
       return loaded;
     }
     if (!_isCurrentServer(serverId)) {
@@ -320,7 +330,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
               soundAlways: settings.notificationSoundAlways,
             )
             .then(
-              (_) => _notificationPrefsAppliedServerId = serverId,
+              (_) {
+                if (holder == _holder) {
+                  _notificationPrefsAppliedServerId = serverId;
+                }
+              },
               onError: (Object e, StackTrace st) {
                 DebugLogger.error(
                   'failed to mirror server notification prefs',
@@ -752,9 +766,13 @@ class UserMemories extends _$UserMemories
 
 @Riverpod(keepAlive: true)
 class AccountProfile extends _$AccountProfile {
-  /// The server the profile held was read from. A copy kept through a
-  /// reload or a failed read may be another server's.
-  String? _serverId;
+  /// The server the profile held was read from, and for which of the people
+  /// who had the account. A copy kept through a reload or a failed read may be
+  /// another's.
+  (String, int)? _readFor;
+
+  (String, int) _now(String serverId) =>
+      (serverId, ref.read(activeAccountHolderProvider));
 
   @override
   Future<AccountMetadata?> build() async {
@@ -766,17 +784,17 @@ class AccountProfile extends _$AccountProfile {
     // A build another server's replaced meanwhile: its result is dropped,
     // and it says nothing about the profile held.
     if (identical(ref.read(apiServiceProvider), api)) {
-      _serverId = api.serverConfig.id;
+      _readFor = _now(api.serverConfig.id);
     }
     return profile;
   }
 
   /// The profile held, the copy kept from before a refresh included, when
-  /// it was read from server [serverId]: null when it is another server's,
-  /// as after a switch whose read failed.
+  /// it was read from server [serverId] for who has the account now: null when
+  /// it is another's, as after a switch whose read failed.
   AccountMetadata? profileOn(String serverId) {
-    final server = _serverId;
-    if (server != null && server != serverId) return null;
+    final read = _readFor;
+    if (read != null && read != _now(serverId)) return null;
     return state.value;
   }
 
@@ -793,7 +811,7 @@ class AccountProfile extends _$AccountProfile {
     if (!ref.mounted || !identical(ref.read(apiServiceProvider), api)) return;
     // A newer refresh began meanwhile: its answer is the one kept.
     if (refresh != _refreshes) return;
-    if (next.hasValue && api != null) _serverId = api.serverConfig.id;
+    if (next.hasValue && api != null) _readFor = _now(api.serverConfig.id);
     state = next;
   }
 
@@ -886,7 +904,7 @@ class AccountProfile extends _$AccountProfile {
       return updated;
     }
 
-    _serverId = api.serverConfig.id;
+    _readFor = _now(api.serverConfig.id);
     // A refresh still on its way read the profile before this save: its
     // answer is older than what was just saved, and is dropped.
     _refreshes++;

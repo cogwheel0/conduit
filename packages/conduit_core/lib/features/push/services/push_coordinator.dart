@@ -553,7 +553,9 @@ class PushCoordinator extends _$PushCoordinator {
   void _onTargets(List<PushTarget> next) {
     if (!ref.mounted) return;
     final firstLoad = _targets == null;
-    final previous = {for (final t in _targets ?? const []) t.scope: t};
+    final previous = {
+      for (final t in _targets ?? const <PushTarget>[]) t.scope: t,
+    };
     _targets = next;
     _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
@@ -584,6 +586,7 @@ class PushCoordinator extends _$PushCoordinator {
       unawaited(_startup());
       return;
     }
+    _forgetTakenOver(previous, next);
     if (!state.enabled) return;
     final added = <OpenWebUiPushTarget>[];
     for (final target in next) {
@@ -596,6 +599,7 @@ class PushCoordinator extends _$PushCoordinator {
           target.tookOver(before)) {
         // Nothing of the one before arrives any more; this one's setup waits
         // for that.
+        added.add(target);
         unawaited(_release(target.scope, target: before));
         if (target.hasSession) unawaited(_reconcile(target));
       } else if (before is OpenWebUiPushTarget &&

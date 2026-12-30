@@ -89,9 +89,12 @@ final class NotesService {
   static const int _mostGiven = 8;
 
   /// The account (active server) each note in [_seen] was handed out
-  /// under: a draft is recovered only under that account, never into the
-  /// next one's notes.
-  final Map<String, String?> _seenUnder = <String, String?>{};
+  /// under, and for whom: a draft is recovered only under that account,
+  /// never into the notes of the next one, or of who has it next.
+  final Map<String, (String?, int)> _seenUnder = <String, (String?, int)>{};
+
+  (String?, int) _under(String? account) =>
+      (account, _container.read(activeAccountHolderProvider));
 
   /// Asks for the held notes ([_followHeldNotes]), until this ends.
   late final ProviderSubscription<AsyncValue<List<String>>> _held;
@@ -296,7 +299,7 @@ final class NotesService {
     String? pageId,
     String? scope,
   }) {
-    final under = scope ?? currentPreferenceAccountId();
+    final under = _under(scope ?? currentPreferenceAccountId());
     // Another account's note of the same id: its texts are none of this one's.
     if (_seen.containsKey(note.id) && _seenUnder[note.id] != under) {
       _given.removeWhere((key, _) => key.$1 == note.id);
@@ -813,7 +816,7 @@ final class NotesService {
   /// taken as the active account's, as before.)
   void _requireOpenedHere(String id) {
     if (!_seenUnder.containsKey(id)) return;
-    if (_seenUnder[id] == currentPreferenceAccountId()) return;
+    if (_seenUnder[id] == _under(currentPreferenceAccountId())) return;
     throw RpcError(
       code: ConduitErrorCodes.sessionExpired,
       args: const <String, String>{'reason': 'account'},
