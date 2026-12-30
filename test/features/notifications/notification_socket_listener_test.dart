@@ -54,7 +54,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart'
-    show MaterialApp, Scaffold, SizedBox;
+    show MaterialApp, MediaQuery, Scaffold, SizedBox;
 import 'package:flutter/foundation.dart' show TargetPlatform, ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -299,6 +299,15 @@ Map<String, dynamic> _channelMessage({
     },
   },
 };
+
+final class _View extends Notifier<ActiveView> {
+  @override
+  ActiveView build() => const ActiveView();
+
+  void show(ActiveView view) => state = view;
+}
+
+final _view = NotifierProvider<_View, ActiveView>(_View.new);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -666,6 +675,86 @@ void main() {
         await tester.pumpAndSettle();
       }
     });
+
+    for (final (scope, open) in const [
+      ('owui:acct-1', ActiveView(chatId: 'c1', openWebUiAccountId: 'acct-1')),
+      ('librechat:loom', ActiveView(chatId: 'c1', libreChatAccountId: 'loom')),
+      (
+        'hermes:home',
+        ActiveView(hermesSessionId: 'c1', hermesConnectionId: 'home'),
+      ),
+      ('direct', ActiveView(chatId: 'c1')),
+    ]) {
+      testWidgets('of $scope, a banner that stays until it is pressed goes '
+          'once its chat is opened another way', (tester) async {
+        PreferencesStore.debugOverride(
+          InMemoryKeyValueStore({PreferenceKeys.activeServerId: 'acct-1'}),
+        );
+        addTearDown(PreferencesStore.debugReset);
+        final container = ProviderContainer(
+          overrides: [
+            appSettingsProvider.overrideWithValue(settings),
+            activeViewProvider.overrideWith((ref) => ref.watch(_view)),
+            localNotificationServiceProvider.overrideWithValue(
+              _ShownNotifications(),
+            ),
+            primaryAccountProvider.overrideWithValue(
+              const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'acct-1'),
+            ),
+            hermesActiveConnectionIdProvider.overrideWithValue(null),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: NavigationService.navigatorKey,
+              // A screen reader is on.
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(accessibleNavigation: true),
+                child: child!,
+              ),
+              home: const Scaffold(body: SizedBox.expand()),
+            ),
+          ),
+        );
+        AppNotification of(String chat) => AppNotification(
+          kind: NotificationKind.chatCompletion,
+          scope: scope,
+          title: 'Tides $chat',
+          body: 'At noon.',
+          sourceId: chat,
+          dedupKey: '$scope|$chat',
+        );
+        final router = container.read(notificationRouterProvider);
+        // The second waits behind the first.
+        for (final chat in ['c1', 'c2']) {
+          check(
+            await router.route(of(chat)),
+          ).equals(NotificationSurface.banner);
+        }
+        List<bool> shown() => [
+          for (final chat in ['c1', 'c2'])
+            find.textContaining('Tides $chat').evaluate().isNotEmpty,
+        ];
+        await tester.pump();
+        await tester.pump(const Duration(minutes: 1));
+        check(shown()).deepEquals([true, false]);
+
+        container.read(_view.notifier).show(open);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        check(shown()).deepEquals([false, true]);
+        container.read(_view.notifier).show(const ActiveView());
+        await tester.pump(const Duration(seconds: 1));
+        check(shown()).deepEquals([false, true]);
+      });
+    }
 
     test('under the native chat page, a reply in another chat shows as a '
         'system notification, and one in its chat stays quiet', () async {

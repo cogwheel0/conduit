@@ -58,6 +58,7 @@ NotificationRouter notificationRouter(Ref ref) {
   // goes unseen, and the chat under it is not on screen.
   final screenPushed = ref.read(nativeScreenPushedProvider);
   late final NotificationRouter router;
+  final banners = _Banners(ref);
   router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
@@ -70,7 +71,7 @@ NotificationRouter notificationRouter(Ref ref) {
     ),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
-    showInAppBanner: (n) => _showInAppBanner(ref, n, router),
+    showInAppBanner: (n) => _showInAppBanner(ref, n, router, banners),
     onChannelUnread: (n) => _bumpChannelUnread(ref, n),
     // The ledger the push extension shares: a socket notification and a push
     // for the same event never both show.
@@ -207,12 +208,13 @@ void _showInAppBanner(
   Ref ref,
   AppNotification notification,
   NotificationRouter router,
+  _Banners banners,
 ) {
   final context = NavigationService.navigatorKey.currentContext;
   if (context == null) return;
   final l10n = currentAppLocalizations();
   final before = router.signOutMark(notification.scope);
-  AdaptiveSnackBar.show(
+  final takeAway = AdaptiveSnackBar.show(
     context,
     message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
@@ -226,6 +228,37 @@ void _showInAppBanner(
       ref.read(notificationTapRouterProvider).openNotification(notification),
     ),
   );
+  banners.shown(notification, takeAway);
+}
+
+/// The banners shown, each taken away once what it is about is on screen, as
+/// the system's notifications of a chat are: with a screen reader on, one
+/// stays until then or until it is pressed.
+class _Banners {
+  _Banners(Ref ref) {
+    // The container's: nothing watches the router's provider, and a listener of
+    // its own would pause.
+    final views = ref.container.listen(activeViewProvider, (_, view) {
+      final seen = [
+        for (final banner in _shown)
+          if (view.isViewing(banner.notification)) banner,
+      ];
+      if (seen.isEmpty) return;
+      _shown.removeWhere(seen.contains);
+      // A page can say so while it is built, when no notice may change.
+      scheduleMicrotask(() {
+        for (final banner in seen) {
+          banner.takeAway();
+        }
+      });
+    });
+    ref.onDispose(views.close);
+  }
+
+  final _shown = <({AppNotification notification, VoidCallback takeAway})>[];
+
+  void shown(AppNotification notification, VoidCallback takeAway) =>
+      _shown.add((notification: notification, takeAway: takeAway));
 }
 
 void _bumpChannelUnread(Ref ref, AppNotification notification) => ref
