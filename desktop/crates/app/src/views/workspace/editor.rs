@@ -438,59 +438,30 @@ pub fn frame<V: ItemEditor + 'static>(
         } else {
             l.save()
         };
-        // In a narrow form the buttons stand below each other, and the margins
-        // give way first: a button is never cut.
-        let margin = || div().flex_basis(px(24.)).flex_shrink_1().min_w(px(12.));
-        let buttons = div()
-            .flex_1()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_end()
-            .gap(px(8.))
-            .when(frame.dirty && !frame.creating, |d| {
-                d.child(
-                    div()
-                        .mr_auto()
-                        .id("workspace-editor-edited")
-                        .role(Role::Status)
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(icon(IconName::Pencil, 12., r.text_subtle))
-                        .says(l.desktop_workspace_edited()),
-                )
-            })
-            .child(
-                div()
-                    .debug_selector(|| "workspace-editor-left".into())
-                    .flex_none()
-                    .child(left),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "workspace-editor-right".into())
-                    .flex_none()
-                    .child(
-                        Button::new("workspace-editor-save", label)
-                            .primary()
-                            .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
-                                crate::keymap::AreaKey::SaveWorkspaceItem,
-                            )))
-                            .disabled(
-                                !frame.can_save
-                                    || frame.saving
-                                    || (!frame.dirty && !frame.creating),
-                            )
-                            .on_click(Rc::new(move |_, window, cx| {
-                                let f = save_fn.clone();
-                                let _ = save_view.update(cx, |v, cx| f(v, window, cx));
-                            })),
-                    ),
-            );
-        div().flex().child(margin()).child(buttons).child(margin())
+        let edited = (frame.dirty && !frame.creating).then(|| {
+            div()
+                .id("workspace-editor-edited")
+                .role(Role::Status)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(t.metrics.small))
+                .text_color(r.text_subtle)
+                .child(icon(IconName::Pencil, 12., r.text_subtle))
+                .says(l.desktop_workspace_edited())
+                .into_any_element()
+        });
+        let save = Button::new("workspace-editor-save", label)
+            .primary()
+            .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
+                crate::keymap::AreaKey::SaveWorkspaceItem,
+            )))
+            .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
+            .on_click(Rc::new(move |_, window, cx| {
+                let f = save_fn.clone();
+                let _ = save_view.update(cx, |v, cx| f(v, window, cx));
+            }));
+        footer_row(edited, left, save)
     });
     let save_key = save.clone();
     let key_view = cx.entity().downgrade();
@@ -550,6 +521,33 @@ pub fn frame<V: ItemEditor + 'static>(
                 .children(footer)
         }))
         .into_any_element()
+}
+
+/// The least a form's buttons have, in the smallest window with its sidebar open.
+const LEAST_FOR_BUTTONS: f32 = 119.;
+
+/// What a form ends with. In a narrow one the buttons stand below each other, the
+/// margins give way, and then what the buttons say; a button is never cut.
+fn footer_row(edited: Option<AnyElement>, left: Button, save: Button) -> gpui_kit::Div {
+    let margin = || div().flex_basis(px(24.)).flex_shrink_1().min_w(px(12.));
+    let whole = |button: Button| div().max_w_full().child(button.shrinks());
+    div()
+        .flex()
+        .child(margin())
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(LEAST_FOR_BUTTONS))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .children(edited.map(|e| div().mr_auto().child(e)))
+                .child(whole(left).debug_selector(|| "workspace-editor-left".into()))
+                .child(whole(save).debug_selector(|| "workspace-editor-right".into())),
+        )
+        .child(margin())
 }
 
 /// The subtitle under an item's name: its owner, and Read-only when the
@@ -812,6 +810,51 @@ mod tests {
             );
             assert!(at.size.width > px(60.), "{button}: {at:?}");
         }
+    }
+
+    /// `Ctrl+S`, and what stands there while it saves, are wider than `⌘S`.
+    #[gpui_kit::test]
+    fn wide_buttons_are_whole_in_the_narrowest_form(cx: &mut gpui_kit::TestAppContext) {
+        use crate::keymap::{AreaKey, area_stroke, describe};
+        struct Row(SharedString, f32);
+        impl gpui_kit::Render for Row {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let revert = Button::new("left", cx.l10n().desktop_workspace_revert());
+                let keys = describe(&area_stroke(AreaKey::SaveWorkspaceItem), false);
+                let save = Button::new("right", self.0.clone())
+                    .primary()
+                    .shortcut(keys);
+                div().w(px(self.1)).child(footer_row(None, revert, save))
+            }
+        }
+        crate::views::sheet::bench::bench(cx);
+        cx.update(|cx| cx.set_global(L10n::new("de")));
+        let l = L10n::new("de");
+        let mut widths = vec![];
+        for (label, room) in [
+            (l.save(), 600.),
+            (l.save(), 143.),
+            (l.desktop_saving(), 143.),
+        ] {
+            let (_, row) = cx.add_window_view(|_, _| Row(label.into(), room));
+            row.run_until_parked();
+            for button in ["workspace-editor-left", "workspace-editor-right"] {
+                let at = row.debug_bounds(button).unwrap();
+                assert!(
+                    at.left() >= px(12.) && at.right() <= px(room - 12.),
+                    "{button} in {room}: {at:?}"
+                );
+                assert_eq!(at.size.height, px(28.), "{button} in {room}: {at:?}");
+            }
+            widths.push(
+                row.debug_bounds("workspace-editor-right")
+                    .unwrap()
+                    .size
+                    .width,
+            );
+        }
+        // With room for it, the shortcut is there.
+        assert!(widths[0] > px(119.), "{widths:?}");
     }
 
     fn rename(editor: &super::super::EditorView, window: &mut Window, cx: &mut App) {
