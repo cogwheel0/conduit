@@ -2648,7 +2648,7 @@ impl ChatPane {
             }
             return true;
         }
-        // The command's text goes back only to the draft it came from, with
+        // The command's text goes back only to where it came from, with
         // its recordings; done, they go with it.
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self.composer_store.read(cx).text_only().with_along(held);
@@ -2665,17 +2665,22 @@ impl ChatPane {
                 };
                 let hermes = chat.store.read(cx).hermes.clone();
                 let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, cx));
-                let text = text.to_string();
+                let words = self.went_out(text.to_string(), used, cx);
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
+                    if result.is_err() {
+                        Self::accounts_settled(&this, cx).await;
+                    }
                     let _ = this.update_in(cx, |this, window, cx| match result {
-                        Ok(_) => this.composer.update(cx, |c, cx| c.message_taken(&used, cx)),
+                        Ok(_) => {
+                            (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx))
+                        }
                         Err(e) => {
                             log::warn!("hermes.work.ask: {e}");
-                            this.composer
-                                .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                            let message = cx.l10n().desktop_action_failed();
-                            this.toast(NoticeLevel::Warning, message, cx);
+                            if this.come_home(words, window, cx) {
+                                let message = cx.l10n().desktop_action_failed();
+                                this.toast(NoticeLevel::Warning, message, cx);
+                            }
                         }
                     });
                 })
@@ -2699,7 +2704,13 @@ impl ChatPane {
             }
             "compress" => {
                 if let Some(chat_id) = chat_id {
-                    self.compress(chat_id, arg, window, cx);
+                    let words = (!arg.is_empty())
+                        .then(|| self.went_out(text.to_string(), used.clone(), cx));
+                    let focused = words.is_some();
+                    self.compress(chat_id, arg, words, window, cx);
+                    if focused {
+                        return true;
+                    }
                 }
             }
             // Hermes Desktop's `/rollback` words (diff, a number) are the
@@ -2727,11 +2738,13 @@ impl ChatPane {
     }
 
     /// `/compress [focus]`: summarizes the chat's older messages, and says
-    /// how it went.
+    /// how it went. The command's `words`, with a focus, come back if
+    /// nothing came of it.
     fn compress(
         &mut self,
         chat_id: String,
         focus: String,
+        words: Option<unsent::WentOut>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2746,7 +2759,10 @@ impl ChatPane {
             });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
-            let _ = this.update(cx, |this, cx| {
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 let (lines, warn) = match result {
                     Ok(r) => crate::views::hermes_context_sheet::outcome_words(&r, &l10n),
@@ -2755,6 +2771,13 @@ impl ChatPane {
                         (vec![l10n.hermes_context_compact_failed()], true)
                     }
                 };
+                if let Some(words) = words {
+                    if !warn {
+                        (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
+                    } else if !this.come_home(words, window, cx) {
+                        return;
+                    }
+                }
                 let level = if warn {
                     NoticeLevel::Warning
                 } else {
@@ -2842,8 +2865,12 @@ impl ChatPane {
         let task = chat
             .store
             .update(cx, |s, cx| s.steer(text.clone(), mentions, mode, cx));
+        let words = self.went_out(text, used, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 let failure = match result {
@@ -2856,11 +2883,11 @@ impl ChatPane {
                     }
                 };
                 if let Some(message) = failure {
-                    this.composer
-                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                    this.toast(NoticeLevel::Warning, message, cx);
+                    if this.come_home(words, window, cx) {
+                        this.toast(NoticeLevel::Warning, message, cx);
+                    }
                 } else {
-                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
+                    (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
                 }
             });
         })
@@ -2891,9 +2918,9 @@ impl ChatPane {
 
     /// Generate Message Pair: the text as a message with an empty answer
     /// from the composer's model, in the open chat. The field gives the text
-    /// up at once, as a send does (so it is neither sent twice nor kept as a
-    /// draft), and gets it back if the daemon refuses, in the same draft
-    /// only. The new answer comes into view, open for editing.
+    /// up at once, as a send does (so it is not sent twice). Refused, it goes
+    /// home as a refused message does. The new answer comes into view, open
+    /// for editing.
     fn add_message_pair(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = self.chat.as_ref() else {
             return;
@@ -2916,22 +2943,24 @@ impl ChatPane {
         };
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
         let used = self.composer_store.read(cx).text_only();
-        // Given back as taken: the mentions' places are in that text.
-        let (taken, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
-        let text = if taken.is_empty() { text } else { taken };
+        // Given back as it was typed ([`Self::save_as_note`]).
+        let mentions = self.composer.read(cx).mentions(cx);
+        self.composer.update(cx, |c, cx| c.take_text(window, cx));
         let used = used.with_mentions(mentions);
         // Dictated words' recordings go with them, as a send's do.
         let held = self.composer.update(cx, |c, _| c.take_along());
-        let used = used.with_along(held);
+        let words = self.went_out(text, used.with_along(held), cx);
         cx.spawn_in(window, async move |this, cx| {
             let added = task.await;
+            if !added {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 if added {
-                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
+                    (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
                     transcript.update(cx, |t, cx| t.scroll_to_end(cx));
                 } else {
-                    this.composer
-                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
+                    this.come_home(words, window, cx);
                 }
             });
         })
@@ -2997,14 +3026,13 @@ impl ChatPane {
             .rpc()
             .call::<methods::NotesSave>(&note);
         let used = self.composer_store.read(cx).text_only();
-        let home = self.home_here(cx);
-        let account = self.account.clone();
         // Given back as it was typed, with the mentions' places in that: what
         // `take_text` gives is trimmed.
         let mentions = self.composer.read(cx).mentions(cx);
         self.composer.update(cx, |c, cx| c.take_text(window, cx));
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = used.with_mentions(mentions).with_along(held);
+        let words = self.went_out(text, used, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             if result.is_err() {
@@ -3015,17 +3043,14 @@ impl ChatPane {
                 match result {
                     Ok(_) => {
                         this.composer.update(cx, |c, cx| {
-                            c.message_taken(&used, cx);
+                            c.message_taken(&words.used, cx);
                             c.outside_emptied(cx);
                         });
                         this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx)
                     }
                     Err(e) => {
                         log::warn!("notes.save: {e}");
-                        if this.account != account {
-                            return this.not_sent(vec![used], cx);
-                        }
-                        if this.goes_home(home, &text, used, window, cx) {
+                        if this.come_home(words, window, cx) {
                             this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
                         }
                     }
@@ -8776,7 +8801,7 @@ mod tests {
         }
 
         /// A Hermes chat's commands: a side question that fails after
-        /// another chat opened goes back to no one's draft, and `/queue`
+        /// another chat opened stays out of that one, and `/queue`
         /// sends its words as typed, even when they read as a command.
         #[gpui_kit::test]
         fn hermes_commands_keep_to_their_chat_and_queued_words_go_as_typed(
