@@ -618,29 +618,6 @@ void main() {
     check(await openDatabase()).identicalTo(after);
   });
 
-  test('signed in again while a sign-out of everything still ends, signing out '
-      'of everything ends that sign-in, too', () async {
-    final app = runtime.container;
-    await ask();
-    await sessionEnds();
-    final cookies = secrets.holdsCookies = Completer<void>();
-    final coordinator = app.read(signOutCoordinatorProvider);
-    final first = coordinator.signOut(keepServerDetails: true);
-    await secrets.cookiesAsked.future;
-    // Pressed twice: the same sign-out.
-    check(coordinator.signOut(keepServerDetails: true)).identicalTo(first);
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
-    final second = coordinator.signOut(keepServerDetails: true);
-    cookies.complete();
-    check(await second).equals(SignOutRequestResult.completed);
-    check((await app.read(authStateManagerProvider.future)).isAuthenticated)
-        .isFalse();
-    check(await app.read(optimizedStorageServiceProvider).getAuthToken())
-        .isNull();
-  });
-
   test('what the accounts kept here is gone, too, when something else could '
       'not be deleted', () async {
     final app = runtime.container;

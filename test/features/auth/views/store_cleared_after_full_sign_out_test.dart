@@ -144,6 +144,27 @@ void main() {
     });
   }
 
+  testWidgets("Hermes' hidden page asks once the store is cleared, though it "
+      "couldn't be the first time", (tester) async {
+    final rig = WebSignInRig(server)..storeStays = true;
+    InAppWebViewPlatform.instance = rig.webViews;
+    await signOut(all: true, closed: true);
+    final root = Uri.parse('https://hermes.example/');
+    final bridge = HermesDashboardRestBridge(
+      root: root,
+      accessHeaders: const {},
+    );
+    Future<int> ask() async =>
+        (await bridge.request('GET', root.resolve('api/sessions'))).status;
+
+    await expectLater(ask(), throwsStateError);
+    rig.storeStays = false;
+    expect(await ask(), 200);
+    expect(await ask(), 200);
+    expect(rig.storeClears, 2);
+    await bridge.close();
+  });
+
   testWidgets("Hermes' page clears nothing after signing out of one account", (
     tester,
   ) async {

@@ -22,18 +22,22 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
   }) {
     final origin = root.toString();
     final generation = HermesDashboardCookieStore.begin(origin);
-    final baseline = _baselineOf(origin)..ignore();
+    // One that failed is not kept: the next request clears and reads again.
+    Future<Set<String>>? kept;
+    Future<Set<String>> baseline() => kept ??= _baselineOf(origin)
+      ..then<void>((_) {}, onError: (Object _) => kept = null);
+    baseline().ignore();
     return HermesDashboardRestBridge._(
       accessHeaders,
       HermesDashboardRestSession(
         root: root,
         accessHeaders: accessHeaders,
         openPage: _HeadlessDashboardPage.new,
-        beforeOpen: () => baseline,
+        beforeOpen: baseline,
         afterResponse: () async => HermesDashboardCookieStore.register(
           origin,
           generation: generation,
-          baseline: await baseline,
+          baseline: await baseline(),
         ),
       ),
     );

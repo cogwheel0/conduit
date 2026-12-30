@@ -89,14 +89,16 @@ final class SignOutCoordinator {
   Future<SignOutRequestResult>? _activeSignOut;
   bool? _activeKeepServerDetails;
 
-  /// The one under way has cleared the device: whoever is signed in now signed
-  /// in since, and it does not sign them out.
+  /// The one under way has cleared the device.
   var _activeHasCleared = false;
+
+  /// The session in use as the one under way was asked for.
+  String? _sessionLeft;
 
   Future<SignOutRequestResult> signOut({required bool keepServerDetails}) {
     final active = _activeSignOut;
     if (active != null) {
-      if (_activeHasCleared && _signedInSince) {
+      if (_signedInSince) {
         return active
             .then<void>((_) {}, onError: (Object _, StackTrace _) {})
             .then((_) => signOut(keepServerDetails: keepServerDetails));
@@ -106,6 +108,7 @@ final class SignOutCoordinator {
         SignOutRequestResult.conflictingRequestIgnored,
       );
     }
+    _sessionLeft = _ref.read(authStateManagerProvider).value?.token;
     final over = Completer<void>();
     _ref.read(endVoiceCallsProvider)(over: over.future);
     _ref.read(fullSignOutsProvider).begin();
@@ -126,9 +129,17 @@ final class SignOutCoordinator {
     return operation;
   }
 
-  bool get _signedInSince =>
-      _ref.read(isAuthenticatedProvider2) ||
-      _ref.read(activeLibreChatAccountProvider) != null;
+  /// Whether somebody signed in since the sign-out under way was asked for: it
+  /// gives way to that sign-in, or has cleared the device before it.
+  bool get _signedInSince {
+    final auth = _ref.read(authStateManagerProvider).value;
+    if (auth?.isAuthenticated ?? false) {
+      return _activeHasCleared ||
+          !sameOpenWebUiSession(auth!.token, _sessionLeft);
+    }
+    return _activeHasCleared &&
+        _ref.read(activeLibreChatAccountProvider) != null;
+  }
 
   Future<void> _signOut({required bool keepServerDetails}) async {
     final directProfiles = _ref.read(directConnectionProfilesProvider.notifier);
