@@ -118,10 +118,6 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   /// the node, whose keys the wipe is removing.
   bool _heldForWipe = false;
 
-  /// The status before the node was started anew, until the new one is
-  /// connected: what it says of the tailnet still decides which hosts need it.
-  TailscaleStatus? _before;
-
   /// How long a node that is to be started anew has to stop. One whose sockets
   /// the system took can take minutes, and is left to it.
   static const _stopLimit = Duration(seconds: 2);
@@ -520,7 +516,6 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   Future<void> _startAnew() {
     DebugLogger.warning('proxy-gone-restarting', scope: 'tailscale/controller');
     final generation = ++_nodeGeneration;
-    _before ??= state.status;
     _setSnapshot(
       state.copyWith(
         status: state.status.copyWith(
@@ -541,10 +536,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
   Future<void> _startNode(TailscaleConfig config, {Duration? stopLimit}) async {
     if (_heldForWipe) return;
-    if (stopLimit == null) {
-      _watch.startedElsewhere();
-      _before = null;
-    }
+    if (stopLimit == null) _watch.startedElsewhere();
     final runtime = ref.read(tailscaleRuntimePortProvider);
     if (!runtime.isAvailable) {
       _setSnapshot(state.copyWith(status: const TailscaleStatus.unavailable()));
@@ -639,7 +631,6 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   Future<void> _stopNode() async {
     _nodeGeneration++;
     _watch.startedElsewhere();
-    _before = null;
     final runtime = ref.read(tailscaleRuntimePortProvider);
     _setSnapshot(
       state.copyWith(
@@ -675,7 +666,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
                 status.state == TailscaleConnectionState.disabled
             ? const TailscaleStatus()
             : status;
-        _setSnapshot(state.copyWith(status: _withTailnetOf(nextStatus)));
+        _setSnapshot(state.copyWith(status: nextStatus));
       // Failures are logged by the storage queue.
       case TailscaleStateWriteEvent(:final key, :final valueBase64):
         storage.writeStateEntry(key, valueBase64).ignore();
@@ -690,23 +681,28 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     }
   }
 
-  /// [status] of a node started anew, with the tailnet as the one before knew
-  /// it until this one is connected. Else a device it has not heard of yet
-  /// would be reached over the ordinary network meanwhile.
-  TailscaleStatus _withTailnetOf(TailscaleStatus status) {
-    final before = _before;
-    if (before == null) return status;
-    if (status.state == TailscaleConnectionState.connected) {
-      _before = null;
-      return status;
+  /// [next] with the tailnet as this one knows it, while Tailscale is on and
+  /// not connected: a node that starts names none of its devices yet, and one
+  /// nobody knows would be reached over the ordinary network meanwhile.
+  TailscaleSnapshot _keepingTailnet(TailscaleSnapshot next) {
+    final status = next.status;
+    final known = stateOrNull?.status;
+    if (known == null ||
+        !next.config.enabled ||
+        status.state == TailscaleConnectionState.connected) {
+      return next;
     }
-    return status.copyWith(
-      magicDnsSuffix: status.magicDnsSuffix ?? before.magicDnsSuffix,
-      peers: status.peers.isEmpty ? before.peers : null,
+    return next.copyWith(
+      status: status.copyWith(
+        magicDnsSuffix: status.magicDnsSuffix ?? known.magicDnsSuffix,
+        peers: status.peers.isEmpty ? known.peers : null,
+      ),
     );
   }
 
-  void _setSnapshot(TailscaleSnapshot next) {
+  /// The one way a snapshot becomes the state, whoever brings it.
+  void _setSnapshot(TailscaleSnapshot brought) {
+    final next = _keepingTailnet(brought);
     if (next.status.state != stateOrNull?.status.state) {
       DebugLogger.log(
         'node-${next.status.state.name}',
@@ -721,6 +717,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
           status: next.status,
           configLoaded: next.initialized,
         );
+    _watch.nodeChanged();
   }
 
   static String _defaultNodeHostname() {

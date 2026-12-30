@@ -38,10 +38,16 @@ final class _Node implements TailscaleRuntimePort {
   /// While set, a stop never ends.
   bool hangs = false;
 
+  /// While set, a node that was started says so long after that it failed.
+  Duration? errorAfter;
+
   /// While false, a node that was started stays starting.
   bool up = true;
 
   Future<int> Function()? bind;
+
+  /// What the node says when asked.
+  TailscaleStatus? refreshed;
 
   @override
   bool get isAvailable => true;
@@ -61,6 +67,19 @@ final class _Node implements TailscaleRuntimePort {
     );
     final port = await (bind?.call() ?? Future.value(nextPort++));
     if (up) connected(port);
+    if (errorAfter case final wait?) {
+      Timer(
+        wait,
+        () => _events.add(
+          const TailscaleStatusRuntimeEvent(
+            TailscaleStatus(
+              state: TailscaleConnectionState.error,
+              errorMessage: 'no route',
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   void connected(int port) => _events.add(
@@ -87,7 +106,7 @@ final class _Node implements TailscaleRuntimePort {
   Future<void> stop() => hangs ? Completer<void>().future : Future.value();
 
   @override
-  Future<TailscaleStatus?> refreshStatus() async => null;
+  Future<TailscaleStatus?> refreshStatus() async => refreshed;
 
   @override
   Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
@@ -205,6 +224,58 @@ void main() {
     check(seen).isNotEmpty();
     check(seen).every((it) => it.isA<TailscaleProxyRoute>());
     unawaited(changes.cancel());
+  });
+
+  fakeTimeTest('a status asked for while the node starts anew does not make '
+      'the tailnet forgotten', () async {
+    await connect();
+    node
+      ..up = false
+      ..refreshed = const TailscaleStatus(
+        state: TailscaleConnectionState.connecting,
+      );
+    gone.add(router.status.proxyPort);
+    app.comesToFront();
+    await later(const Duration(seconds: 3));
+    await container.read(tailscaleControllerProvider.notifier).refreshStatus();
+    check(router.status.state).equals(TailscaleConnectionState.connecting);
+    for (final uri in [_tailnetAddress, _always, _peer]) {
+      check(router.decide(Uri.parse(uri))).isA<TailscaleRefusedRoute>();
+    }
+    await container.read(tailscaleControllerProvider.notifier).disconnect();
+    check(router.status.peers).isEmpty();
+    check(router.decide(Uri.parse(_peer))).isA<TailscaleDirectRoute>();
+  });
+
+  fakeTimeTest('a node that tells its error only after it was started is '
+      'started again, four times in all', () async {
+    await connect();
+    node
+      ..up = false
+      ..errorAfter = const Duration(seconds: 2);
+    gone.add(router.status.proxyPort);
+    app.comesToFront();
+    await later(const Duration(seconds: 9));
+    check(node.starts - 1).equals(1);
+    await later(const Duration(seconds: 3));
+    check(node.starts - 1).equals(2);
+    await later(const Duration(minutes: 50));
+    check(node.starts - 1).equals(4);
+  });
+
+  fakeTimeTest('back in front, the next start does not wait for the pause set '
+      'before', () async {
+    await connect();
+    node.fails = true;
+    gone.add(router.status.proxyPort);
+    app.comesToFront();
+    // Started at once, after 10 s and after 40 s; next after two minutes.
+    await later(const Duration(seconds: 45));
+    check(node.starts - 1).equals(3);
+    // Ten seconds after the last start again, not two minutes.
+    app.comesToFront();
+    await later(const Duration(seconds: 6));
+    check(node.starts - 1).equals(4);
   });
 
   for (final comesUp in [false, true]) {
@@ -334,15 +405,18 @@ void main() {
 
     test('a request refused at the node\'s own port has the node started '
         'anew, and the next goes through', () async {
-      await connect(realPorts: true);
-      final http = client();
-      check(await get(http, '$_tailnetAddress/refused'))
-          .equals((502, 'proxy 1'));
-      // Just looked at, the port is asked without another look.
-      await proxies.first.close(force: true);
-      await check(get(client(), _tailnetAddress)).throws<SocketException>();
-      check(await get(client(), _tailnetAddress)).equals((200, 'proxy 2'));
-      check(node.starts).equals(2);
+      // Held, so that the port counts as just looked at.
+      await withClock(Clock.fixed(DateTime(2026)), () async {
+        await connect(realPorts: true);
+        final http = client();
+        check(await get(http, '$_tailnetAddress/refused'))
+            .equals((502, 'proxy 1'));
+        // Just looked at, the port is asked without another look.
+        await proxies.first.close(force: true);
+        await check(get(client(), _tailnetAddress)).throws<SocketException>();
+        check(await get(client(), _tailnetAddress)).equals((200, 'proxy 2'));
+        check(node.starts).equals(2);
+      });
     });
 
     test(
@@ -353,6 +427,31 @@ void main() {
         check(await get(client(), _tailnetAddress)).equals((200, 'proxy 1'));
       },
     );
+
+    test('what goes through another proxy, as the system sets one, stays when '
+        'the node starts anew', () async {
+      await connect(realPorts: true);
+      final other = await node.bind!();
+      final http = client()
+        ..findProxy = (uri) => uri.host == 'files.example'
+            ? 'PROXY 127.0.0.1:$other'
+            : router.findProxyForUri(uri);
+      final socket = await WebSocket.connect(
+        'ws://files.example/live',
+        customClient: http,
+      );
+      var ended = false;
+      socket.listen((_) {}, onDone: () => ended = true);
+      check(await get(http, _tailnetAddress)).equals((200, 'proxy 1'));
+
+      await proxies.first.close();
+      final later = Clock(() => DateTime.now().add(const Duration(minutes: 3)));
+      check(await withClock(later, () => get(http, _tailnetAddress)))
+          .equals((200, 'proxy 3'));
+      await pumpEventQueue();
+      check(ended).isFalse();
+      await socket.close();
+    });
 
     test('a server that refuses is no reason: neither through the node nor '
         'beside it', () async {

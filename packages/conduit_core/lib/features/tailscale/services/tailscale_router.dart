@@ -1207,12 +1207,14 @@ final class _NodeWaitingHttpClient implements HttpClient {
   ) {
     final given = _connectionFactory;
     if (proxyHost != null) {
+      Future<ConnectionTask<Socket>> connect() async =>
+          given?.call(uri, proxyHost, proxyPort) ??
+          Socket.startConnect(proxyHost, proxyPort!);
+      final nodes = _router._status.carries('PROXY $proxyHost:$proxyPort');
+      if (!nodes) return connect();
       return _router._throughNode.open(uri, () async {
-        final task = await (given?.call(uri, proxyHost, proxyPort) ??
-            Socket.startConnect(proxyHost, proxyPort!));
-        task.socket.then((_) {}, onError: (Object error) {
-          if (nothingListens(error)) _router.nodeWatch?.refused(proxyPort!);
-        });
+        final task = await connect();
+        _router.nodeWatch?.follow(task, proxyPort!);
         return task;
       });
     }
@@ -1244,7 +1246,7 @@ final class _NodeWaitingHttpClient implements HttpClient {
     Uri url,
     Future<HttpClientRequest> Function() open,
   ) async {
-    if (_asks(url, _goesThroughNode)) await _router.nodeWatch?.beforeRequest();
+    if (_asks(url, _router._status.carries)) await _router.nodeWatch?.beforeRequest();
     final zone = <Object, Object>{
       if (await _waitedForNode(url)) _waitedZoneKey: true,
     };
@@ -1255,8 +1257,6 @@ final class _NodeWaitingHttpClient implements HttpClient {
     }
     return zone.isEmpty ? open() : runZoned(open, zoneValues: zone);
   }
-
-  static bool _goesThroughNode(String route) => route.startsWith('PROXY');
 
   /// Whether [says] holds for where the rule sends [url].
   bool _asks(Uri url, bool Function(String route) says) {

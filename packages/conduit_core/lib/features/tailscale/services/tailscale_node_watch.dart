@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+
 /// Whether [error] says that nothing listens there: macOS and iOS, Linux and
 /// Android, Windows. Not a timeout, nor this app being out of sockets.
 bool nothingListens(Object? error) =>
@@ -22,6 +24,15 @@ Future<bool> loopbackPortAnswers(int port) async {
   } catch (error) {
     return !nothingListens(error);
   }
+}
+
+extension TailscaleNodeProxy on TailscaleStatus {
+  /// Whether [route], a proxy rule's answer, goes through this node, and not
+  /// through another proxy, as the system can set.
+  bool carries(String route) =>
+      proxyPort != 0 &&
+      route.startsWith('PROXY') &&
+      route.endsWith('127.0.0.1:$proxyPort');
 }
 
 /// Finds out that the node's proxy is gone though the node says it is
@@ -79,6 +90,9 @@ final class TailscaleNodeWatch {
   void cameToFront() {
     if (_starts > 1) _starts = 1;
     _seenAt = null;
+    // The pause it was set for is over.
+    _later?.cancel();
+    _later = null;
     unawaited(look());
   }
 
@@ -92,6 +106,16 @@ final class TailscaleNodeWatch {
       return;
     }
     await look();
+  }
+
+  /// [task] connects to the proxy on [port].
+  void follow(ConnectionTask<Socket> task, int port) {
+    task.socket.then(
+      (_) {},
+      onError: (Object error) {
+        if (nothingListens(error)) refused(port);
+      },
+    );
   }
 
   /// Nothing listened on [port] as a request came to it.
@@ -136,16 +160,18 @@ final class TailscaleNodeWatch {
     _starts++;
     _startedAt = clock.now();
     _seenAt = null;
+    _ours = true;
     // Not waited for: a request waits for the node itself, no longer than it
     // may.
-    unawaited(
-      _restart().then((_) {
-        _ours = true;
-        if (!_closed && _failed() && _starts < pauses.length) {
-          _lookAfter(pauses[_starts]);
-        }
-      }),
-    );
+    _restart().ignore();
+  }
+
+  /// The node says something new of itself. That it failed can come long after
+  /// it was started.
+  void nodeChanged() {
+    if (_closed || !_ours || !_failed() || _starts == pauses.length) return;
+    final since = clock.now().difference(_startedAt!);
+    _lookAfter(pauses[_starts] - since);
   }
 
   void _lookAfter(Duration wait) {
