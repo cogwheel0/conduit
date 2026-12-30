@@ -171,6 +171,83 @@ void main() {
     await chatsWith(PreferredBackend.hermes);
   });
 
+  test(
+    'a Hermes server with a dashboard leaves it on when its sign-in is given '
+    'up, and ends it once that is done',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        final cookies = request.headers.value(HttpHeaders.cookieHeader) ?? '';
+        final me = request.uri.path == '/api/auth/me';
+        final signedIn = me && cookies.contains('hermes_session_at=good');
+        request.response
+          ..statusCode = signedIn ? HttpStatus.ok : HttpStatus.unauthorized
+          ..headers.contentType = ContentType.json
+          ..write(
+            signedIn ? '{"user_id": "ada", "provider": "invented"}' : '{}',
+          )
+          ..close();
+      });
+      final admin = HermesAdminService(
+        container,
+        dashboardCookies: runtime.dashboardCookies,
+      );
+      addTearDown(admin.dispose);
+      final saved = await admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'Harbour',
+          baseUrl: 'http://127.0.0.1:${server.port}',
+          mode: 'desktop',
+          desktopAuthKind: 'dashboardCookie',
+        ),
+      );
+      final id = saved.savedId!;
+      check(inDemo()).isTrue();
+      final now = (await admin.activate(id)).connection;
+      check(inDemo()).isTrue();
+
+      Future<bool> completes({
+        required String attempt,
+        String? session,
+      }) async => (await admin.dashboardComplete(
+        HermesDashboardCookies(
+          id: id,
+          connection: now,
+          attempt: attempt,
+          cookies: [
+            if (session != null)
+              HermesCookieDto(
+                name: 'hermes_session_at',
+                value: session,
+                domain: '127.0.0.1',
+              ),
+          ],
+        ),
+      )).signedIn;
+      check(await completes(attempt: 'first')).isFalse();
+      await admin.dashboardCancel(
+        const HermesDashboardCancel(attempt: 'first'),
+      );
+      check(await completes(attempt: 'first', session: 'good')).isFalse();
+      check(inDemo()).isTrue();
+
+      check(await completes(attempt: 'second', session: 'good')).isTrue();
+      await chatsWith(PreferredBackend.hermes);
+    },
+  );
+
+  test(
+    'its welcome chat is no unread one, which nothing could mark read',
+    () async {
+      final chats = ChatsService(container, events: EventBus());
+      addTearDown(chats.dispose);
+      final listed = (await chats.list()).chats;
+      check(listed).isNotEmpty();
+      check(listed.where((chat) => chat.unread)).isEmpty();
+    },
+  );
+
   for (final how in ['taken into use', 'switched on']) {
     test('a Hermes server that is $how ends it, if it can answer', () async {
       final admin = HermesAdminService(container);

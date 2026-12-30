@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show HermesBackendMode, HermesDesktopAuthKind;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -24,9 +26,17 @@ Future<bool> endDemo(
 }
 
 /// Ends the demo for a Hermes connection in use that can answer: not before its
-/// sign-in.
-Future<void> endDemoForHermes(ProviderContainer container) async {
+/// sign-in. [hasSession] says whether one with a dashboard has had it.
+Future<void> endDemoForHermes(
+  ProviderContainer container, {
+  bool Function(String baseUrl)? hasSession,
+}) async {
   final config = container.read(hermesConfigProvider);
   if (!config.isUsable || config.awaitsSignIn) return;
+  if (config.mode == HermesBackendMode.desktopGateway &&
+      config.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+      !(hasSession?.call(config.baseUrl) ?? false)) {
+    return;
+  }
   await endDemo(container, usable: PreferredBackend.hermes);
 }
