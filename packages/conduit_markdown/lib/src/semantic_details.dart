@@ -556,7 +556,9 @@ String stripDetailsForSpeech(
 
     kept.write(content.substring(cursor, open.start));
     final type = open.attributes['type']?.toLowerCase();
-    if (type == 'tool_calls' || type == 'openai_builtin_tool') {
+    if (type == 'tool_calls' ||
+        type == 'openai_builtin_tool' ||
+        type == 'code_interpreter') {
       onToolBoundary?.call(kept.length);
     }
     final blockEnd = _findDetailsBlockEnd(content, open.end, closes);

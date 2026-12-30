@@ -5,6 +5,7 @@
 /// logic that lets a streaming answer be spoken while it is still arriving.
 library;
 
+import 'fences.dart' show fencedLines;
 import 'markdown_preprocessor.dart';
 import 'semantic_details.dart';
 
@@ -120,7 +121,20 @@ List<String> _splitSpeech(String sanitizedContent, String splitOn) {
   }
 }
 
-final _sentenceEnd = RegExp(r'[.!?](?=\s|$)');
+final _sentenceEnd = RegExp(
+  r'''[.!?](?:[*_~"'”’»\)\]\}]|&quot;|&#39;)*(?=\s|$)|\n''',
+);
+
+String _maskFencedSpeech(String text) {
+  if (!text.contains('```') && !text.contains('~~~')) return text;
+  final lines = text.split('\n');
+  final fenced = fencedLines(lines);
+  // Keep source offsets so tool boundaries still index the same locations.
+  return [
+    for (var i = 0; i < lines.length; i++)
+      fenced[i] ? ' ' * lines[i].length : lines[i],
+  ].join('\n');
+}
 
 /// Splits a growing answer without merging speech across a tool boundary.
 /// The final chunk is still buffered unless it ended at such a boundary.
@@ -129,9 +143,8 @@ final _sentenceEnd = RegExp(r'[.!?](?=\s|$)');
   String splitOn = speechSplitOnPunctuation,
 }) {
   final boundaries = <int>[];
-  final visible = stripDetailsForSpeech(
-    content,
-    onToolBoundary: boundaries.add,
+  final visible = _maskFencedSpeech(
+    stripDetailsForSpeech(content, onToolBoundary: boundaries.add),
   );
   final chunks = <String>[];
   var from = 0;
@@ -226,6 +239,15 @@ StreamingChunkAdvance advanceStreamingChunks({
     }
     spoken.write(trimmed);
     if (heardCursor < alreadyHeard.length) {
+      // Tool tiles can disappear from a snapshot, changing more than one
+      // chunk boundary. Consume the matching history a chunk at a time.
+      final prefix = _matchSpokenPrefix(trimmed, alreadyHeard, heardCursor);
+      if (prefix != null) {
+        heardCursor = prefix.heardEnd;
+        final suffix = trimmed.substring(prefix.chunkEnd).trimLeft();
+        if (suffix.isNotEmpty) pending.add(suffix);
+        continue;
+      }
       // Scan forward only, so a sentence that repeats later in the answer is
       // still spoken once for each time the old version was heard.
       final at = alreadyHeard.indexOf(trimmed, heardCursor);
@@ -234,18 +256,7 @@ StreamingChunkAdvance advanceStreamingChunks({
         continue;
       }
     }
-    // A snapshot can remove a tool tile and merge its spoken prefix into
-    // the following chunk. Consume that prefix before queuing the suffix.
-    final prefixEnd = cursor == resolved.cursor + 1
-        ? _mergedSpokenPrefixEnd(trimmed, alreadyHeard)
-        : null;
-    if (prefixEnd != null) {
-      heardCursor = alreadyHeard.length;
-      final suffix = trimmed.substring(prefixEnd).trimLeft();
-      if (suffix.isNotEmpty) pending.add(suffix);
-    } else {
-      pending.add(trimmed);
-    }
+    pending.add(trimmed);
   }
 
   // Whatever is left of the old response playback heard stays on the end. Mid
@@ -264,23 +275,30 @@ StreamingChunkAdvance advanceStreamingChunks({
 final _whitespace = RegExp(r'\s');
 final _nonWhitespace = RegExp(r'\S');
 
-int? _mergedSpokenPrefixEnd(String chunk, String heard) {
+({int chunkEnd, int heardEnd})? _matchSpokenPrefix(
+  String chunk,
+  String heard,
+  int heardStart,
+) {
   // The cursor stores old chunks without separators, so a newly merged
   // chunk can have whitespace that the already-spoken text lacks.
-  final compact = heard.replaceAll(_whitespace, '');
-  if (compact.isEmpty) return null;
-  var index = 0;
+  final previous = _nonWhitespace.allMatches(heard, heardStart).iterator;
+  var chunkEnd = 0;
+  var heardEnd = heardStart;
   for (final match in _nonWhitespace.allMatches(chunk)) {
-    if (chunk.codeUnitAt(match.start) != compact.codeUnitAt(index++))
-      return null;
-    if (index == compact.length) {
-      return match.end == chunk.length ||
-              _whitespace.matchAsPrefix(chunk, match.end) != null
-          ? match.end
+    if (!previous.moveNext()) {
+      return chunkEnd > 0 && _whitespace.matchAsPrefix(chunk, chunkEnd) != null
+          ? (chunkEnd: chunkEnd, heardEnd: heard.length)
           : null;
     }
+    final old = previous.current;
+    if (chunk.codeUnitAt(match.start) != heard.codeUnitAt(old.start)) {
+      return null;
+    }
+    chunkEnd = match.end;
+    heardEnd = old.end;
   }
-  return null;
+  return (chunkEnd: chunkEnd, heardEnd: heardEnd);
 }
 
 /// Where the feed cursor sits in a freshly derived split, and the text behind

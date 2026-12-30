@@ -111,6 +111,26 @@ void main() {
       expect(streamingSpeechParts('I will $tool').trailingComplete, isFalse);
     });
 
+    test('releases completed prose around formatting and code', () {
+      for (final (source, expected) in [
+        ('**Checking.**$tool', 'Checking.'),
+        ('"Checking."$tool', '"Checking."'),
+        ('Checking\n$tool', 'Checking'),
+        ('Checking.\n\n```example\ninternal.\n```\n$tool', 'Checking.'),
+        ('Checking.\n\n~~~example\ninternal.\n~~~\n$tool', 'Checking.'),
+        ('Checking.<details type="code_interpreter">output', 'Checking.'),
+      ]) {
+        final next = advanceStreamingSpeech(
+          text: source,
+          splitOn: speechSplitOnNone,
+          fedChunkCount: 0,
+          spokenText: '',
+          finalized: false,
+        );
+        expect(next.chunks, [expected], reason: source);
+      }
+    });
+
     test(
       'does not repeat a short preamble if a snapshot drops the tool tile',
       () {
@@ -124,6 +144,29 @@ void main() {
         expect(next.chunks, ['It is ready.']);
       },
     );
+
+    test('consumes heard text across multiple re-merged chunks', () {
+      const long =
+          'This complete sentence is deliberately longer than fifty characters.';
+      final next = advanceStreamingSpeech(
+        text: 'Checking. $long Waiting. Ready.',
+        splitOn: speechSplitOnPunctuation,
+        fedChunkCount: 3,
+        spokenText: 'Checking.${long}Waiting.',
+        finalized: true,
+      );
+      expect(next.chunks, ['Ready.']);
+      expect(
+        advanceStreamingSpeech(
+          text: 'Checking. $long Waiting. Ready.',
+          splitOn: speechSplitOnPunctuation,
+          fedChunkCount: next.fedChunkCount,
+          spokenText: next.spokenText,
+          finalized: true,
+        ).chunks,
+        isEmpty,
+      );
+    });
   });
 
   group('advanceStreamingChunks', () {

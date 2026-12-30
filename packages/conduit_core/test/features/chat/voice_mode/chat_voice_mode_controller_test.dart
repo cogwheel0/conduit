@@ -2259,6 +2259,14 @@ void main() {
     check(snapshot.spokenWordStart).equals(4);
     check(snapshot.spokenWordEnd).equals(9);
 
+    // Re-splitting a replacement can drop an index still in the playback queue.
+    tts.emitChunkStarted(2, text: 'The queued continuation.');
+    tts.emitWordProgress(0, 3);
+    await pumpEventQueue();
+    final continuation = container.read(chatVoiceModeControllerProvider);
+    check(continuation.spokenResponse).equals('The queued continuation.');
+    check(continuation.spokenWordEnd).equals(3);
+
     await controller.stop();
   });
 
@@ -4187,8 +4195,8 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
     _events.add(const TtsStarted());
   }
 
-  void emitChunkStarted(int index) {
-    _events.add(TtsChunkStarted(index));
+  void emitChunkStarted(int index, {String? text}) {
+    _events.add(TtsChunkStarted(index, text: text));
   }
 
   void emitWordProgress(int start, int end) {

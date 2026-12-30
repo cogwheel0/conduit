@@ -317,6 +317,11 @@ void main() {
         final server = _Server();
         manager.setServerSpeech(useServer ? server : null);
         final session = (await manager.startStreaming(useServer: useServer))!;
+        final started = <TtsChunkStarted>[];
+        final events = manager.events.listen((event) {
+          if (event is TtsChunkStarted) started.add(event);
+        });
+        addTearDown(events.cancel);
 
         await manager.feedStreamingText(preamble);
         check(session.chunks).isEmpty();
@@ -327,7 +332,12 @@ void main() {
             ? server.said.map((entry) => entry.$1)
             : engine.spoken;
         check(spoken).deepEquals([preamble]);
-        if (useServer) check(player.playing).isTrue();
+        if (useServer) {
+          check(player.playing).isTrue();
+          player._indices.add(0);
+        }
+        await pumpEventQueue();
+        check(started.map((event) => event.text)).deepEquals([preamble]);
 
         await manager.feedStreamingText('$preamble$tool</details> $result');
         check(session.chunks).deepEquals([preamble]);

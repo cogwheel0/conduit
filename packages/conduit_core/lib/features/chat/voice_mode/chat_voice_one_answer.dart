@@ -69,7 +69,10 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
   /// The last two chunks played: the reply's last two once it [playedOut],
   /// or up to the one that was playing when it stopped.
   List<String> _spokenChunks({required bool playedOut}) {
-    final chunks = _assistantSpeechChunks;
+    if (_playedSpeechChunks.isNotEmpty) {
+      return _playedSpeechChunks.values.toList();
+    }
+    final chunks = _textToSpeech!.splitReplyForSpeech(state.assistantPreview);
     final index = _activeAssistantSpeechChunkIndex;
     final end = playedOut || index < 0 || index >= chunks.length
         ? chunks.length
