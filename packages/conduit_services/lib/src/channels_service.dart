@@ -7,10 +7,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
-import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
+import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
@@ -51,10 +51,12 @@ import 'server_said_args.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+import 'openwebui_answers.dart' show failedOrNotReachedCode;
 import 'tailscale_refusal_error.dart';
 
 part 'channels_changes.dart';
 part 'channels_reads.dart';
+part 'channels_sends.dart';
 part 'channels_thread_roots.dart';
 
 /// Implements `channels.*` over the core's channel providers.
@@ -98,6 +100,8 @@ final class ChannelsService {
     );
     _changes = _container.read(channelChangesProvider.notifier);
     _changes.taken.add(_changeRoot);
+    _sends = _container.read(channelSendsProvider.notifier);
+    _sends.foundLate.add(_foundLate);
     _watches.add(
       _container.listen<Map<String, ChannelChange>>(
         channelChangesProvider,
@@ -154,6 +158,7 @@ final class ChannelsService {
   void dispose() {
     _disposed = true;
     _changes.taken.remove(_changeRoot);
+    _sends.foundLate.remove(_foundLate);
     for (final watch in _watches) {
       watch.close();
     }
@@ -177,6 +182,11 @@ final class ChannelsService {
 
   final ProviderContainer _container;
   late final ChannelChanges _changes;
+  late final ChannelSends _sends;
+
+  /// Messages windows wait for the answer to, by the id they have until then,
+  /// and those of them that are in a list already ([_answered]).
+  final Map<String, ChannelMessage?> _answering = <String, ChannelMessage?>{};
   final EventBus? _events;
 
   /// Whether this service keeps the channel list in step with the socket:
@@ -521,9 +531,8 @@ final class ChannelsService {
         debugMessage: 'a message needs text or a file',
       );
     }
-    final session = _session();
     _api();
-    var message = await _container.read(channelPostsProvider)!.post(
+    return _send(
       post.channelId,
       content: content,
       parentId: post.parentId,
@@ -541,25 +550,6 @@ final class ChannelsService {
           },
       ],
     );
-    _sameAccount(session);
-    // The post endpoint answers with a bare row that names only the
-    // sender's id.
-    final me = _container.read(currentUserProvider2);
-    if (me != null) message = message.withSenderIfMissing(me);
-    // Shown at once rather than when the socket echoes it; the provider
-    // drops the echo as a duplicate.
-    final parentId = post.parentId;
-    if (parentId == null) {
-      _container
-          .read(channelMessagesProvider(post.channelId).notifier)
-          .prependMessage(message);
-    } else {
-      final thread = threadMessagesProvider(post.channelId, parentId);
-      if (_container.read(thread.exists)) {
-        _container.read(thread.notifier).prependMessage(message);
-      }
-    }
-    return _message(message);
   }
 
   Future<ChannelMessageDto> editMessage(ChannelMessageEdit edit) async {
@@ -1211,7 +1201,7 @@ final class ChannelsService {
       if (parentId != null && message.id == parentId) continue;
       final old = previous[message.id];
       if (old == null || (!identical(old, message) && old != message)) {
-        upserts.add(_message(message));
+        if (!_waitsForAnswer(message)) upserts.add(_message(message));
       }
     }
     final removed = <String>[
