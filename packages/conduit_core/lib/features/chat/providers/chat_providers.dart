@@ -94,6 +94,7 @@ import 'package:conduit_core/database/daos/sent_words.dart'
     show EditPlace;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
 import 'package:conduit_core/database/daos/stored_chat_params.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
@@ -455,6 +456,7 @@ part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
 part 'chat_shared_links.dart';
 part 'chat_shared_replies.dart';
+part 'chat_shown_message_ids.dart';
 part 'chat_session_lifecycle.dart';
 part 'chat_terminal_agents.dart';
 part 'chat_streaming_content.dart';

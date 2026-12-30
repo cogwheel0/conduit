@@ -341,13 +341,8 @@ impl Render for MainScreen {
             }
         });
         let body: AnyElement = if self.items.is_empty() {
-            empty_chat(
-                "Good evening, Sam",
-                self.composer.clone(),
-                fake::suggestions(),
-                cx,
-            )
-            .into_any_element()
+            empty_chat("Hello, Sam", self.composer.clone(), fake::suggestions(), cx)
+                .into_any_element()
         } else {
             let messages = self
                 .items

@@ -1317,22 +1317,24 @@ impl AssistantRow {
     /// The TextView state for `key`, made or updated with `markdown`.
     /// The view for rich content at `id` in the answer: kept while the
     /// row is, so an opened page stays open as the answer redraws.
-    pub(super) fn embed_view(
+    pub(in crate::views) fn embed_view(
         &mut self,
         id: &str,
         embed: &conduit_protocol::EmbedDto,
         tool: bool,
         cx: &mut Context<Self>,
     ) -> Entity<super::embed::EmbedView> {
-        if let Some(view) = self.embeds.get(id) {
+        if let Some(view) = self.embeds.get(id).cloned() {
             view.update(cx, |v, cx| v.set(embed, cx));
-            return view.clone();
+            self.lets_send(&view, cx);
+            return view;
         }
         let key = format!("{}-{id}", self.item.key);
         let store = self.host.store.clone();
         let embed = embed.clone();
         let view = cx.new(|cx| super::embed::EmbedView::new(key, embed, tool, store, cx));
         self.embeds.insert(id.to_string(), view.clone());
+        self.lets_send(&view, cx);
         view
     }
 

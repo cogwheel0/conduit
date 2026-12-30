@@ -109,6 +109,11 @@ final class HermesService {
             if (sessionId != null) unawaited(_announceRetitled(sessionId));
           },
         );
+    // A change is shown while Hermes is asked, and no longer once it refused.
+    _askedWatch = _container.listen<int>(
+      hermesSessionsShownOtherwiseProvider,
+      (_, _) => _announce(),
+    );
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -153,6 +158,7 @@ final class HermesService {
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
+  ProviderSubscription<int>? _askedWatch;
   ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
   _titleWatch;
 
@@ -177,6 +183,7 @@ final class HermesService {
     _serverWatch?.close();
     connection.dispose();
     _scheduledWatch?.close();
+    _askedWatch?.close();
     _titleWatch?.close();
   }
 
@@ -496,6 +503,10 @@ final class HermesService {
       // Both lists are read from one connection: rows read before another
       // came into use are never kept, shown or read on for it.
       final generation = _generationNow;
+      // Hermes is still asked: the list it gave last, with that.
+      if (hermesIsChangingSessions(_container.read(hermesApiServiceProvider))) {
+        if (_lastListed() case final last?) return last;
+      }
       final began = _listBegins();
       final read = await _readLists();
       if (generation == _generationNow) return _listed(read, began);
@@ -552,16 +563,17 @@ final class HermesService {
       for (final id in _opened)
         if (_known[id] case final session? when !session.hidden) session,
     ];
-    final active = [
+    final service = _container.read(hermesApiServiceProvider);
+    final active = hermesRowsAsAsked(service, archived: false, [
       ...sessions,
       for (final session in opened)
         if (!session.archived) session,
-    ];
-    final archivedRows = [
+    ]);
+    final archivedRows = hermesRowsAsAsked(service, archived: true, [
       ...archived,
       for (final session in opened)
         if (session.archived) session,
-    ];
+    ]);
     // Scheduled agents' runs are left out here, as the phone's list leaves
     // them out, when a server could not leave them out itself; how many
     // is said, so a list of only runs does not read as empty.
@@ -925,31 +937,6 @@ final class HermesService {
       args: <String, String>{'sessionId': id},
       debugMessage: 'no such Hermes session',
     );
-  }
-
-  Future<HermesSessions> rename(HermesRename request) =>
-      _guard(() => _changingRow(request.id, () => _rename(request)));
-
-  Future<HermesSessions> _rename(HermesRename request) async {
-    final generation = _serverGeneration;
-    final title = hermesSessionRename(request.title);
-    if (title == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a session needs a title',
-      );
-    }
-    final deletes = _deletes;
-    await _sessions().rename(request.id, title);
-    _stillServer(generation);
-    // A session opened past the list keeps its row here.
-    if (_known[request.id] case final known?
-        when !_deletedSince(request.id, deletes)) {
-      _known[request.id] = known.copyWith(title: title);
-      _rowChanged(request.id);
-    }
-    _announce();
-    return _sessionsAfterChange(generation);
   }
 
   Future<HermesSessions> delete(String id) =>

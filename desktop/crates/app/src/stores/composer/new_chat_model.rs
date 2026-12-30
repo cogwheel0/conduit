@@ -183,8 +183,14 @@ impl ComposerStore {
         } else if self.model_from() != ModelFrom::Folder {
             self.go_by_folder(None, cx);
         }
+        self.folder_pair_follows();
         self.refresh_options(cx);
         cx.notify();
+    }
+
+    /// The new chat is made in the folder whose model it is on.
+    pub(super) fn goes_by_its_folder(&self) -> bool {
+        self.filed_in.is_some() && self.filed_in == self.new_chat_model.by
     }
 
     /// The new chat is on the default model of `folder` without one of its own.
@@ -193,7 +199,9 @@ impl ComposerStore {
         if self.new_chat_model.by == folder && (known || folder.is_none()) {
             return;
         }
+        let first = self.new_chat_model.by.is_none();
         self.new_chat_model.by = folder.clone();
+        self.folder_pair_of_another(first);
         self.new_chat_model.folder = FolderModel::None;
         if let Some(folder) = folder {
             self.ask_folder_model(folder, cx);
@@ -211,7 +219,10 @@ impl ComposerStore {
                 let still =
                     s.chat_id().is_none() && s.new_chat_model.by.as_deref() == Some(&folder_id);
                 let found = match result {
-                    Ok(found) if still => found.model_ids.into_iter().next(),
+                    Ok(found) if still => {
+                        s.take_folder_pair(&found, cx);
+                        found.model_ids.into_iter().next()
+                    }
                     Ok(_) => None,
                     Err(e) => {
                         log::info!("folders.draftModel: {e}");

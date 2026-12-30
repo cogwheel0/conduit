@@ -51,6 +51,11 @@ class ChatUpdateEdits {
   bool get title => legacy || flags.contains('titleEdit');
   bool get pin => legacy || flags.contains('pinEdit');
   bool get archive => legacy || flags.contains('archiveEdit');
+
+  /// Whether the archive of a chat that is in [folderId] here is not the
+  /// server's to say: it was chosen here, or goes with a move into a folder,
+  /// which takes the chat out of the archive.
+  bool holdsArchive(String? folderId) => archive || folder && folderId != null;
   bool get models => flags.contains('modelsEdit');
   bool get params => flags.contains(kUpdateChatParamsEditKey);
   bool get branch => flags.contains(kUpdateChatBranchEditKey);

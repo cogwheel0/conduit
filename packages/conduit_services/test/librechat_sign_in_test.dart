@@ -137,6 +137,7 @@ void main() {
     expect(done.outcome, AccountChangeOutcome.done);
     expect(done.accounts.unreadLibreChatAccounts, isEmpty);
     expect(done.accounts.libreChatAccounts.single.id, avery);
+    expect(done.accounts.libreChatAccounts.single.user?.greetingName, isNotEmpty);
   });
 
   test('a password held back from an http address says where it can be used, '

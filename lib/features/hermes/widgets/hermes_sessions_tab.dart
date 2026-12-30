@@ -430,7 +430,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       ];
     }
     return sessionsAsync.when(
-      data: rows,
+      data: (_) => rows(kept),
       loading: () => _loadingSlivers,
       error: (error, _) => [
         SliverToBoxAdapter(

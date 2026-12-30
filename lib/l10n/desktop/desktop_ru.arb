@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "Спросите что угодно. Ответ появится здесь и сохранится среди ваших чатов.",
   "desktopQuickAskEmptyNotSaved": "Спросите что угодно. Ответ появится здесь.",
+  "desktopQuickAskNotSentInChat": "Ваше сообщение не отправлено. Оно в поле ввода своего чата.",
   "desktopOpenInConduit": "Открыть в Conduit",
   "desktopOpenFilesTooMany": "{count, plural, one{Ещё {count} файл не прикреплён: за раз можно открыть не больше {max}.} few{Ещё {count} файла не прикреплены: за раз можно открыть не больше {max}.} many{Ещё {count} файлов не прикреплены: за раз можно открыть не больше {max}.} other{Ещё {count} файла не прикреплены: за раз можно открыть не больше {max}.}}",
   "@desktopOpenFilesTooMany": {
