@@ -1,0 +1,51 @@
+{
+  "about": "What a window reads and hears of an answer that waited for its Open WebUI server and goes out by itself once that is back. packages/conduit_services holds its services to this; the Mac's test plays it to its window, which asks for the pictures that failed meanwhile again.",
+  "waits": {
+    "content": "",
+    "streaming": false,
+    "queued": {
+      "failed": false,
+      "offline": true,
+      "reasoningEffortRejected": false,
+      "parentGone": false
+    }
+  },
+  "heard": [
+    {
+      "event": "turn.started",
+      "payload": {
+        "chatId": "chat-a",
+        "messageId": "answer",
+        "model": "gpt-5",
+        "companionIds": [],
+        "over": [],
+        "displayNames": {
+          "answer": "gpt-5"
+        }
+      }
+    },
+    {
+      "event": "turn.completed",
+      "payload": {
+        "chatId": "chat-a",
+        "messageId": "answer",
+        "text": "The kettle is on."
+      }
+    },
+    {
+      "event": "turn.finished",
+      "payload": {
+        "chatId": "chat-a",
+        "messageId": "answer",
+        "ok": true,
+        "queued": false,
+        "held": false,
+        "stoppedEmpty": false
+      }
+    }
+  ],
+  "answered": {
+    "content": "The kettle is on.",
+    "streaming": false
+  }
+}

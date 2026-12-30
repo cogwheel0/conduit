@@ -1464,6 +1464,17 @@ impl ChatPane {
         self.report_shown(cx);
     }
 
+    /// The kept chat is the one selected: whether it comes back on the screen
+    /// with that, where its failed pictures are asked for as in one opened.
+    fn back_from_area(&mut self, cx: &mut Context<Self>) -> bool {
+        let back = !self.chat_on_screen && self.window_shown;
+        self.chat_on_screen = self.window_shown;
+        if back {
+            crate::stores::files::retry_failed_images(cx);
+        }
+        back
+    }
+
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
         self.new_chat_shown = self.new_chat_selected(cx);
         let selection = self.stores.navigation.read(cx).selection().clone();
@@ -1481,9 +1492,7 @@ impl ChatPane {
                     if current == id {
                         // Back from another area's item: shown again, and
                         // read as an opened chat is.
-                        let back = !self.chat_on_screen && self.window_shown;
-                        self.chat_on_screen = self.window_shown;
-                        if back {
+                        if self.back_from_area(cx) {
                             self.stores
                                 .chat_list
                                 .update(cx, |c, cx| c.mark_read(&id, cx));
@@ -1492,7 +1501,7 @@ impl ChatPane {
                     }
                     if resolved == id {
                         self.chat_moved(&current, &id, cx);
-                        self.chat_on_screen = self.window_shown;
+                        self.back_from_area(cx);
                         return;
                     }
                 }
@@ -1893,6 +1902,7 @@ impl ChatPane {
     /// the window shows it, and the chat left is read up to now.
     fn open_chat(&mut self, id: String, cx: &mut Context<Self>) -> Entity<ChatStore> {
         self.forget_context_offer(cx);
+        crate::stores::files::retry_failed_images(cx);
         // A command held for the last chat's details is not this chat's.
         self.held_command = None;
         // The menus were built for this selection before the pane opened
@@ -6158,6 +6168,7 @@ mod tests {
         mod not_loaded;
         mod outside_text;
         mod picker;
+        mod pictures_again;
         mod reading_order;
         mod waiting_answer;
         use conduit_protocol::methods;

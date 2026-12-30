@@ -1019,6 +1019,8 @@ pub struct ChatStore {
     /// A version chosen while a switch was on its way: made the chat's once
     /// that one has landed (the last choice wins).
     queued_version: Option<String>,
+    /// The answers read as waiting to go out ([`Self::waited_got_through`]).
+    waited: std::collections::HashSet<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
     /// The parts the pointer is over, by the answer row that acts on them.
@@ -1175,6 +1177,7 @@ impl ChatStore {
             merge: None,
             switching: false,
             queued_version: None,
+            waited: Default::default(),
             editing_answer: None,
             hovered_parts: HashMap::new(),
             answer_target: None,
@@ -1588,6 +1591,9 @@ impl ChatStore {
                     self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
+                    if self.waited_got_through() {
+                        super::files::retry_failed_images(cx);
+                    }
                     let ends = self.missed_ends();
                     if self.settle() {
                         self.fetch_again(cx);
