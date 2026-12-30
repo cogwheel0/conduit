@@ -413,21 +413,6 @@ String _signOutMessage(
   ].join('\n\n');
 }
 
-Future<bool> _confirmSignOutStopsReply(
-  BuildContext context, {
-  BuildContext? anchorContext,
-}) {
-  final l10n = AppLocalizations.of(context)!;
-  return ThemedDialogs.confirm(
-    context,
-    title: l10n.accountsReplyInProgressTitle,
-    message: l10n.accountsSignOutStopsReply,
-    confirmText: l10n.accountsSignOutAnyway,
-    isDestructive: true,
-    anchorContext: anchorContext,
-  );
-}
-
 /// Signs out of [entry] after confirming, and again when that would stop a
 /// reply that is still being written. When another account takes over, opens
 /// chat, or its sign-in when it needs one. The questions appear over
@@ -468,7 +453,7 @@ Future<void> signOutOfSavedAccount(
     var result = await switcher.signOutOfOpenWebUi(entry.id);
     if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
       if (!context.mounted) return;
-      if (!await _confirmSignOutStopsReply(
+      if (!await confirmSignOutStopsReply(
         context,
         anchorContext: anchorContext,
       )) {
@@ -612,7 +597,7 @@ Future<void> signOutOfLibreChatAccount(
         guard: accountChangeReplyGuardProvider,
         stop: accountChangeStopRepliesProvider,
         confirm: () =>
-            _confirmSignOutStopsReply(context, anchorContext: anchorContext),
+            confirmSignOutStopsReply(context, anchorContext: anchorContext),
       )) {
     return;
   }

@@ -358,6 +358,9 @@ class SettingsController {
         resolvedKeepServerDetails = await showSignOutOptionsDialog(
           navigatorContext,
         );
+      } else if (NavigationService.context case final context?) {
+        // The page that asked is the sheet's own, or Settings'.
+        if (!await maySignOutOfEverything(context)) return;
       }
       if (!_attached || resolvedKeepServerDetails == null) return;
       await ref

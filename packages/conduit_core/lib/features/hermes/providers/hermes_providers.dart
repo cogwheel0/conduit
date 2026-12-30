@@ -68,6 +68,7 @@ import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
@@ -81,6 +82,8 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_re
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
+
+export 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
 
 part 'hermes_connection_save.dart';
 part 'hermes_session_lists.dart';
@@ -4368,63 +4371,6 @@ final hermesJobRunsProvider = FutureProvider.autoDispose
           .toList(growable: false);
     }, retry: doNotRetryHermesListRead);
 
-/// Collision-free address for a Hermes run inside a conversation.
-///
-/// Message ids are not globally unique: the same id may legitimately exist in
-/// OpenWebUI and direct-local stores, or in two concurrently loaded chats. A
-/// run therefore always owns the pair rather than the assistant id alone.
-final class HermesRunBackendIdentity {
-  const HermesRunBackendIdentity.openWebUi({
-    required this.database,
-    required this.api,
-    required this.authSessionEpoch,
-  });
-
-  final Object? database;
-  final Object? api;
-  final Object? authSessionEpoch;
-
-  @override
-  bool operator ==(Object other) =>
-      other is HermesRunBackendIdentity &&
-      identical(other.database, database) &&
-      identical(other.api, api) &&
-      identical(other.authSessionEpoch, authSessionEpoch);
-
-  @override
-  int get hashCode => Object.hash(
-    identityHashCode(database),
-    identityHashCode(api),
-    identityHashCode(authSessionEpoch),
-  );
-}
-
-typedef HermesRunKey = ({
-  String ownerConversationId,
-  String assistantMessageId,
-  HermesRunBackendIdentity? backendIdentity,
-});
-
-HermesRunKey hermesRunKey({
-  required String ownerConversationId,
-  required String assistantMessageId,
-  HermesRunBackendIdentity? backendIdentity,
-}) => (
-  ownerConversationId: ownerConversationId,
-  assistantMessageId: assistantMessageId,
-  backendIdentity: backendIdentity,
-);
-
-const String _legacyHermesRunOwner = 'conduit-hermes-legacy://';
-
-/// Compatibility address for transport-only callers without a conversation.
-/// App chat flows must use [hermesRunKey] with their scoped owner instead.
-HermesRunKey legacyHermesRunKey(String assistantMessageId) => (
-  ownerConversationId: _legacyHermesRunOwner,
-  assistantMessageId: assistantMessageId,
-  backendIdentity: null,
-);
-
 /// Tracks the live event subscription + run id for each streaming Hermes
 /// assistant message so a stop request can cancel the right run.
 ///
@@ -4476,6 +4422,11 @@ class HermesRunRegistry {
 
   /// Whether a Hermes turn this app runs is still going, on any connection.
   bool get hasActiveRuns => _runs.isNotEmpty;
+
+  /// Whether one of them, not stopped, is in a chat that an Open WebUI account keeps.
+  bool get runsInAccountChat => _runs.entries.any(
+    (run) => run.key.backendIdentity != null && !run.value.cancelled,
+  );
 
   /// The runs stopped through [cancel], [cancelOwned] or [cancelAll], by
   /// their cancel token.
