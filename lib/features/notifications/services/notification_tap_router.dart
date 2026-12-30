@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/navigation/providers/listed_chat_name.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 
@@ -142,7 +143,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         kind: chat.kind,
         id: chat.id,
         title: openingTitle(
-          listed: listedChatTitle(_ref.container, chat.id),
+          listed: listedChatName(_ref, chat.id, account: account),
           told: chat.title,
         ),
       ),
@@ -279,14 +280,11 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     final context = await _context();
     if (context == null || !context.mounted) return;
     _dismissSidebar();
-    final session = (_ref.read(hermesSessionsProvider).value ?? const [])
-        .where((it) => it.id == sessionId)
-        .firstOrNull;
     final opened = openHermesChatOnItsPage(
       _ref.container,
       sessionId: sessionId,
       title: openingTitle(
-        listed: session == null ? '' : hermesSessionListTitle(session) ?? '',
+        listed: listedHermesName(_ref, sessionId, connectionId: connectionId),
         told: title,
       ),
       open: ({stillWanted, onFailed}) => _openHermesSession(

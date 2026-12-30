@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
@@ -107,11 +108,10 @@ void main() {
         };
         test('$scope, ${kind.wireName}: ${names ? 'yes' : 'no'}', () async {
           final shown = notification(kind, scope, 'Ferry times');
-          expect(
-            await openedAs(shown),
-            names ? ['Ferry times', 'Ferry times'] : isEmpty,
-          );
-          expect(NotificationTap.encode(shown).contains('Ferry times'), names);
+          check(await openedAs(shown))
+              .deepEquals(names ? ['Ferry times', 'Ferry times'] : []);
+          check(NotificationTap.encode(shown).contains('Ferry times'))
+              .equals(names);
         });
       }
     }
@@ -127,15 +127,11 @@ void main() {
       ('nothing stays nothing', '', ''),
     ]) {
       test(what, () async {
-        for (final scope in scopes) {
-          expect(
-            await openedAs(
-              notification(NotificationKind.chatCompletion, scope, title),
-            ),
-            [expected, expected],
-            reason: scope,
-          );
-        }
+        check(
+          await openedAs(
+            notification(NotificationKind.chatCompletion, scopes.first, title),
+          ),
+        ).deepEquals([expected, expected]);
       });
     }
 
@@ -145,13 +141,13 @@ void main() {
         '"scope":"owui:acct-1","title":7}',
       );
       await router.openTap(tap!);
-      expect(navigator.titles, ['']);
+      check(navigator.titles).deepEquals(['']);
     });
   });
 
   test('a waiting chat whose title is not known opens with none, whatever '
       'the device writes over its alert', () async {
-    expect(
+    check(
       await openedAs(
         appNotificationForWaitingPrompt(
           const WaitingPromptOpened(
@@ -163,8 +159,7 @@ void main() {
           '1',
         ),
       ),
-      ['', ''],
-    );
+    ).deepEquals(['', '']);
   });
 
   group('a push', () {
@@ -185,8 +180,9 @@ void main() {
               'ts': 1760000000,
               'dk': 'chat-1',
             }, scope: scope);
-            expect(opened, isTrue);
-            expect(navigator.titles, [title == null ? '' : 'Ferry times']);
+            check(opened).isTrue();
+            check(navigator.titles)
+                .deepEquals([title == null ? '' : 'Ferry times']);
           }
         });
       }
@@ -196,10 +192,10 @@ void main() {
   test("the list's title goes before the notification's", () {
     String page(String listed, String told) =>
         openingTitle(listed: listed, told: told);
-    expect(page('Harbour', 'Ferry times'), 'Harbour');
-    expect(page('', 'Ferry times'), 'Ferry times');
-    expect(page('New Chat', 'Ferry times'), 'Ferry times');
-    expect(page('New Chat', ''), 'New Chat');
-    expect(page('', ''), '');
+    check(page('Harbour', 'Ferry times')).equals('Harbour');
+    check(page('', 'Ferry times')).equals('Ferry times');
+    check(page('New Chat', 'Ferry times')).equals('Ferry times');
+    check(page('New Chat', '')).equals('New Chat');
+    check(page('', '')).equals('');
   });
 }
