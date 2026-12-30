@@ -107,6 +107,7 @@ fn a_file_for_an_https_address_says_why_in_a_channel_too(cx: &mut TestAppContext
                     id: Some(7),
                     name: "slipway.pdf".into(),
                     https_only: Some(crate::stores::composer::HttpsOnly::OpenWebUi),
+                    said: None,
                 },
                 vec![words.clone()],
             ),

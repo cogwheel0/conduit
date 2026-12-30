@@ -3543,7 +3543,8 @@ fn context_chip(
 }
 
 pub(crate) use super::composer_notices::{
-    composer_notice, composer_notice_about, send_blocked_about, send_blocked_why,
+    attachment_failed_text, composer_notice, composer_notice_about, send_blocked_about,
+    send_blocked_why,
 };
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.
@@ -3614,7 +3615,14 @@ fn attachment_view(
         .read(cx)
         .held_destination(a)
         .map(|(name, apple)| held_destination_text(&l10n, name.as_deref(), apple));
-    let label = attachment_label(&a.name, &detail, destination.as_deref());
+    // The chip has one short line: the rest of why it failed is said here.
+    let why = (a.said().filter(|_| a.refusal().is_none()))
+        .map(|said| attachment_failed_text(&a.name, Some(said), &l10n));
+    let label = attachment_label(
+        &a.name,
+        why.as_deref().unwrap_or(&detail),
+        destination.as_deref(),
+    );
     let id = a.local_id;
     let retry = a.can_retry().then(|| {
         let composer = composer.clone();
@@ -3650,9 +3658,9 @@ fn attachment_view(
         .id(ElementId::NamedInteger("composer-attachment".into(), id))
         .role(Role::Group)
         .aria_label(SharedString::from(label))
-        .when_some(destination, |d, goes| {
+        .when_some(destination.or(why), |d, more| {
             d.tooltip(conduit_components::views::focus::tooltip_builder(
-                goes.into(),
+                more.into(),
                 None,
             ))
         })

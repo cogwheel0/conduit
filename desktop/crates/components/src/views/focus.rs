@@ -549,8 +549,11 @@ impl Render for Tip {
                 .font_family(ui_font())
                 .text_size(px(11.))
                 .text_color(r.text)
-                .whitespace_nowrap()
-                .child(self.label.clone())
+                .map(|d| match self.label.contains('\n') {
+                    // More than a name, and as long as a server likes.
+                    true => d.child(div().max_w(px(320.)).child(self.label.clone())),
+                    false => d.whitespace_nowrap().child(self.label.clone()),
+                })
                 .when_some(self.shortcut.clone(), |d, keys| {
                     d.child(div().text_color(r.text_subtle).child(keys))
                 }),

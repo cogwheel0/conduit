@@ -477,9 +477,10 @@ final class FilesService {
 /// rules ([classifyUploadFailure], [uploadRetryDelay]): `retry` is
 /// `offline` (wait for the network), `indeterminate` (the server may hold
 /// the file: only the user retries), `retryable` (try again after
-/// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
-/// work at the server's http address is `exhausted` at once, with `httpsOnly`
-/// for an [openWebUi] server, whose addresses the user can change. What the
+/// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One the server
+/// won't ever take ([refusedForGood]) is `exhausted` at once, as is one that
+/// can't work at the server's http address, with `httpsOnly` for an
+/// [openWebUi] server, whose addresses the user can change. What the
 /// server said as it refused comes with it ([saidArgs]), and from
 /// LibreChat why the app says it was refused ([refusalArgs]).
 Map<String, String> uploadRetryArgs(
@@ -491,6 +492,7 @@ Map<String, String> uploadRetryArgs(
   final needsHttps = kind == UploadFailureKind.needsHttps;
   final exhausted =
       needsHttps ||
+      refusedForGood(error) ||
       kind == UploadFailureKind.retryable && attempt >= kUploadMaxRetries;
   return <String, String>{
     'retry': exhausted ? 'exhausted' : kind.name,

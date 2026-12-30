@@ -183,6 +183,7 @@ impl OneShot {
                     id: Some(file.local_id),
                     name: file.name.clone(),
                     https_only: None,
+                    said: None,
                 },
             });
         }

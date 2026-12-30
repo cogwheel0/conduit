@@ -267,6 +267,38 @@ void main() {
     check(file.name).equals('tide notes.txt');
   });
 
+  test('a refusal for good is not tried again and says why, and any other is '
+      'tried again', () async {
+    const proxys = '<html>Not here</html>';
+    for (final (status, body, retry, detail) in [
+      (415, {'message': 'Unsupported file type: text/plain'}, false, true),
+      (403, {'message': 'Forbidden: Insufficient permissions'}, false, true),
+      (413, {'message': 'Larger than allowed'}, false, true),
+      (413, proxys, false, false),
+      (415, proxys, true, false),
+      (429, {'message': 'Too many file upload requests'}, true, true),
+      (500, {'message': 'Error processing file'}, true, true),
+      (503, proxys, true, false),
+    ]) {
+      final why = '$status $body';
+      libreChat.fake.on('POST', '/api/files', (request, match) {
+        return body is String
+            ? FakeLibreChatResponse.text(body, statusCode: status)
+            : FakeLibreChatResponse.json(body, statusCode: status);
+      });
+      final answer = await send('tides.txt', utf8.encode('Low tide at dusk.'));
+      final args = json(answer)['args'] as Map<String, dynamic>;
+      check(
+        because: why,
+        args['retry'],
+      ).equals(retry ? 'retryable' : 'exhausted');
+      check(
+        because: why,
+        args['detail'],
+      ).equals(detail ? (body as Map)['message'] : null);
+    }
+  });
+
   test('a file for another LibreChat account than the one in use is refused, '
       'unread', () async {
     var read = false;
@@ -356,15 +388,20 @@ void main() {
   test(
     'a file past the server\'s own limit is refused before it is read',
     () async {
-      serverLimitMb = 0.001;
+      serverLimitMb = 1;
       var read = false;
       final answer = await send(
         'tide-notes.txt',
-        Uint8List(4096),
+        Uint8List(1024 * 1024 + 1),
         onRead: () => read = true,
       );
       check(answer.status).equals(400);
-      check((json(answer)['args'] as Map)['limit']).equals('1048');
+      check(json(answer)['args'] as Map).deepEquals({
+        'reason': 'fileRefused',
+        'refusal': 'fileTooLarge',
+        'name': 'tide-notes.txt',
+        'limit': '1',
+      });
       check(read).isFalse();
       check(uploads()).isEmpty();
     },
