@@ -19,7 +19,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 out_dir="$(cd "$here/../.." && pwd)/ios/Frameworks"
 xcfw="$out_dir/ConduitTailscale.xcframework"
 xcconfig="$out_dir/ConduitTailscale.xcconfig"
-functions='start status logout stop free_string version check_route set_tailnet_only'
+functions='start status logout stop free_string version check_route set_tailnet_only rebind'
 mkdir -p "$out_dir"
 exec > >(tee "$out_dir/ConduitTailscale.log") 2>&1
 

@@ -44,6 +44,9 @@ typedef _SetTailnetOnlyDart = void Function(
   Pointer<Utf8> hostsJson,
 );
 
+typedef _RebindNative = Int32 Function(Int64 handle);
+typedef _RebindDart = int Function(int handle);
+
 typedef _LogoutNative = Int32 Function(
   Int64 handle,
   Pointer<Pointer<Utf8>> errorOut,
@@ -183,6 +186,11 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
   }
 
   @override
+  void rebind() {
+    if (_handle != 0) _bindings?.rebind(_handle);
+  }
+
+  @override
   Future<TailscaleStatus?> refreshStatus() async {
     final bindings = _bindings;
     final handle = _handle;
@@ -286,6 +294,14 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
           _routeQuestions[map['id']]?.complete(
             TailscaleRouteAnswer.values.asNameMap()[map['route']] ??
                 TailscaleRouteAnswer.unknown,
+          );
+        case 'rebound':
+          _events.add(
+            TailscaleReboundEvent(
+              reason: '${map['reason']}',
+              done: map['done'] == true,
+              took: Duration(milliseconds: (map['ms'] as num?)?.toInt() ?? 0),
+            ),
           );
         case 'state_write':
           final key = map['key']?.toString();
@@ -429,7 +445,10 @@ final class _TailscaleNativeBindings {
       _setTailnetOnly = lib
           .lookupFunction<_SetTailnetOnlyNative, _SetTailnetOnlyDart>(
             'conduit_ts_set_tailnet_only',
-          );
+          ),
+      _rebind = lib.lookupFunction<_RebindNative, _RebindDart>(
+        'conduit_ts_rebind',
+      );
 
   final DynamicLibrary _lib;
   final _NativeAddresses addresses;
@@ -443,6 +462,7 @@ final class _TailscaleNativeBindings {
   // to Always over the ordinary network, is no library at all.
   final _CheckRouteDart _checkRoute;
   final _SetTailnetOnlyDart _setTailnetOnly;
+  final _RebindDart _rebind;
 
   /// Runs on the caller's isolate: the answer comes as an event. False when
   /// there is no such node.
@@ -464,6 +484,10 @@ final class _TailscaleNativeBindings {
       calloc.free(json);
     }
   }
+
+  /// Runs on the caller's isolate: the node does it on a thread of its own, and
+  /// tells of it as an event.
+  void rebind(int handle) => _rebind(handle);
 
   /// Runs on the caller's isolate: it stores the list and returns.
   void setNetworks(String networks) {
