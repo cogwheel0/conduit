@@ -26,6 +26,13 @@ pub fn app<R>(of: impl FnOnce(&mut PageMessages) -> R) -> R {
     APP.with(|app| of(&mut app.borrow_mut()))
 }
 
+/// Names a page for [`PageMessages`]: its `place` in `chat` and what it `holds`.
+/// Another version of the answer can have another page in the same place.
+pub fn name_of(chat: Option<&str>, place: &str, holds: &[&str]) -> String {
+    let chat = chat.unwrap_or_default();
+    format!("{chat}:{place}\n{}", holds.join("\n"))
+}
+
 /// What a page wants to send. The question is open until this is dropped.
 pub struct Question {
     /// The text the person is shown and, if they send it, what goes out.

@@ -122,6 +122,18 @@ fn a_tools_page_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
     );
     assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
 
+    // Another version of the answer can have another page in the same place.
+    let turns_to = |source: &str, vcx: &mut VisualTestContext| {
+        let other = serde_json::from_value(json!({"kind": "html", "source": source}));
+        june.update(vcx, |v, cx| v.set(&other.unwrap(), cx));
+        opens(june, vcx);
+    };
+    turns_to("<button>Next June</button>", vcx);
+    assert_eq!(says(june, "Show July", vcx), 4, "held to the no before it");
+    turns_to("<button>June</button>", vcx);
+    assert_eq!(says(june, "Show July", vcx), 4, "asked again after a no");
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 3);
+
     // Another page by the time the person says yes: not what they were asked.
     vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
     says(july, "Show August", vcx);
@@ -133,5 +145,5 @@ fn a_tools_page_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
         asked.send(true).unwrap();
     }
     vcx.run_until_parked();
-    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 3);
 }

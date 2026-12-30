@@ -584,7 +584,7 @@ impl VisualizationView {
         cx: &mut Context<Self>,
     ) {
         let chat = self.host.chat_on_screen(cx);
-        let page = format!("{}:{}", chat.as_deref().unwrap_or_default(), self.id);
+        let page = page_message::name_of(chat.as_deref(), &self.id, &[&self.shown.html]);
         let question =
             page_message::app(|m| m.ask(&page, text.as_deref(), chat.as_deref(), self.can_send));
         let Some(question) = question else {

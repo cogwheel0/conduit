@@ -61,7 +61,9 @@ impl EmbedView {
             return;
         }
         let chat = self.chat(cx);
-        let page = format!("{}:{}", chat.as_deref().unwrap_or_default(), self.id);
+        let source = self.embed.source.as_deref().unwrap_or_default();
+        let holds = [self.embed.args_text.as_str(), source];
+        let page = page_message::name_of(chat.as_deref(), &self.id, &holds);
         let can_send = self.can_send(cx);
         let question = page_message::app(|m| m.ask(&page, Some(text), chat.as_deref(), can_send));
         let Some(question) = question else {
