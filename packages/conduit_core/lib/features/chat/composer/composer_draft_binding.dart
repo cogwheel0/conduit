@@ -13,11 +13,13 @@ import 'composer_draft_store.dart'
         coverDraft,
         draftHolds,
         draftSays,
+        draftWithAbove,
         draftWithMessages,
         draftWithWords,
         joinDrafts,
         takeDraftOut,
         uncoverDraft;
+import 'sent_messages.dart' show PressedMessage;
 
 /// An editor owns the rendering and serialization of mentions. The binding
 /// compares its opaque snapshots and decides which changes may be applied.
@@ -112,6 +114,9 @@ class _Draft {
     this.putIn = putIn;
     known = true;
   }
+
+  /// The messages whose words are in it again, kept until it is stored.
+  final instead = <String>{};
 
   /// Takes the text over the draft away.
   void uncover() {
@@ -780,6 +785,7 @@ class ComposerDraftBinding {
     final write = ++_writes;
     draft.queued = draft.content;
     String? written;
+    final instead = {...draft.instead};
     try {
       await context.store?.saveOver(context.scope, context.chatId, (row) {
         // As of now: a write before this one can have failed, or stored it.
@@ -788,7 +794,8 @@ class ComposerDraftBinding {
         draft.row = row;
         if (draft == _draft && !_disposed && !draft.sent) _show(draft);
         return written = draft.queued = draft.content;
-      });
+      }, instead: instead);
+      draft.instead.removeAll(instead);
       draft.unsaved = false;
       draft.row = written ?? draft.row;
       if (draft == _draft) _failureOver();
@@ -983,25 +990,38 @@ class ComposerDraftBinding {
     }
   }
 
-  static String _above(String snapshot, String newer) =>
-      joinDrafts(snapshot, newer, between: '\n\n') ?? '';
-
   /// The words [snapshot] that [origin]'s input was emptied for ([emptyFor]) were
-  /// not taken: they are in that draft again, above what was written since,
-  /// whichever draft the input shows now.
-  Future<void> giveBack(ComposerDraftContext origin, String snapshot) async {
-    final draft = _disposed ? null : (_shows(origin) ? _draft : _find(origin));
-    if (draft == null) {
-      await origin.store?.saveOver(
-        origin.scope,
-        origin.chatId,
-        (row) => _above(snapshot, row),
-      );
-      return;
+  /// not taken: they are in that draft again, above what was written since. The box
+  /// that shows it now has them, which may be another one than this; the store where
+  /// none does. What is kept of the message [pressed] goes as they are stored.
+  Future<void> giveBack(
+    ComposerDraftContext origin,
+    String snapshot, {
+    PressedMessage? pressed,
+  }) async {
+    final instead = pressed?.record?.backToDraft() ?? const <String>{};
+    for (final binding in {this, ...?boxes?._bindings}) {
+      final draft = binding._disposed
+          ? null
+          : binding._shows(origin)
+          ? binding._draft
+          : binding._find(origin);
+      if (draft == null) continue;
+      return binding._takeBack(draft, snapshot, instead);
     }
+    await origin.store?.saveOver(
+      origin.scope,
+      origin.chatId,
+      (row) => draftWithAbove(row, snapshot),
+      instead: instead,
+    );
+  }
+
+  Future<void> _takeBack(_Draft draft, String snapshot, Set<String> instead) {
     if (draft == _draft) _observe();
     draft
-      ..shown = _above(snapshot, draft.shown)
+      ..shown = joinDrafts(snapshot, draft.shown, between: '\n\n') ?? ''
+      ..instead.addAll(instead)
       ..edits += 1
       ..known = true
       ..emptiedFor = null
@@ -1013,7 +1033,7 @@ class ComposerDraftBinding {
       _edited = true;
       _show(draft);
     }
-    await _write(draft);
+    return _write(draft);
   }
 
   /// What [origin]'s input shows takes the recordings begun after this along as

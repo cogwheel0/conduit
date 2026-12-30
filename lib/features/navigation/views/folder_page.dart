@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -1476,6 +1477,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     context.goNamed(RouteNames.folder, pathParameters: {'id': folderId});
   }
 
+  final _sendFlight = ChatPageSendFlight();
+
   Future<void> _selectConversation(Conversation conversation) =>
       openSidebarConversation(context, ref, conversation);
 
@@ -1505,7 +1508,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         backgroundColor: context.conduitTheme.surfaceBackground,
         extendBodyBehindAppBar: true,
         appBar: _buildAdaptiveAppBar(context, l10n, folder),
-        body: _buildBody(context, foldersAsync),
+        // The words sent from here stand until the chat opens.
+        body: _sendFlight.scope(context, _buildBody(context, foldersAsync)),
       ),
     );
   }

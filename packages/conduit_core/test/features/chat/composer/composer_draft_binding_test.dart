@@ -41,8 +41,9 @@ final class _Store extends ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) async {
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) async {
     final held = this.held;
     this.held = null;
     await held?.future;

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit/features/chat/widgets/openwebui_task_list.dart';
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -315,6 +317,37 @@ void main() {
     );
   });
 
+  for (final newChat in [true, false]) {
+    testPage('a comparison that can\'t be stored in ${newChat ? 'a new' : 'its'} '
+        'chat is out of it, its words back in the box', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'stored-chat',
+                title: 'A chat',
+                createdAt: 1,
+                updatedAt: 1,
+                bodySynced: const Value(true),
+              ),
+            );
+        await db.customStatement(
+          'CREATE TRIGGER full BEFORE INSERT ON outbox_ops '
+          "BEGIN SELECT RAISE(ABORT, 'full'); END",
+        );
+      });
+      final container = await compareOnPage(tester, db: db, newChat: newChat);
+      expect(container.read(chatMessagesProvider), isEmpty);
+      expect(
+        container.read(activeConversationProvider)?.id,
+        newChat ? isNull : 'stored-chat',
+      );
+      expect(composerText(tester), 'compare this');
+    });
+  }
+
   // The second is stored here, and not made by its server yet. The last is a
   // comparison in a new chat.
   for (final chatId in ['stored-chat', 'local:stored-chat', null]) {
@@ -447,7 +480,23 @@ void main() {
         ],
       );
 
+      bool stand() => tester
+          .state<ChatSendFlightScopeState>(find.byType(ChatSendFlightScope))
+          .showsCopy;
+      await tester.pump();
+      expect(stand(), isTrue);
+      final top = _composerTop(tester);
       change(container);
+      await tester.pump();
+      await tester.pump();
+      expect(stand(), what != 'another account signs in');
+      // Its card went at the press, and the gap over the box with it.
+      container.read(attachedFilesProvider.notifier).state = const [];
+      await tester.pump();
+      if (what != 'a page is attached') {
+        expect(_composerTop(tester), top);
+      }
+      container.read(attachedFilesProvider.notifier).state = [checked];
       listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
       await settle(tester);
 
@@ -1259,54 +1308,6 @@ class _NoNewSessionDesktopApi extends HermesApiService
   }) async {
     turns++;
     return const HermesResponseStream(events: Stream.empty());
-  }
-}
-
-class _WaitingDirectAdapter implements DirectProviderAdapter {
-  StreamController<DirectStreamEvent> events =
-      StreamController<DirectStreamEvent>();
-  Completer<void> done = Completer<void>();
-  Completer<void> asked = Completer<void>();
-  var runs = 0;
-
-  void prepareNextRun() {
-    events = StreamController<DirectStreamEvent>();
-    done = Completer<void>();
-    asked = Completer<void>();
-  }
-
-  @override
-  String get key => kOllamaAdapterKey;
-
-  @override
-  Future<List<DirectRemoteModel>> listModels(
-    DirectConnectionProfile profile,
-  ) async => const [];
-
-  @override
-  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
-      const DirectConnectionProbe(reachable: true);
-
-  @override
-  DirectCompletionRun startCompletion(
-    DirectConnectionProfile profile,
-    DirectCompletionRequest request,
-  ) {
-    runs++;
-    if (!asked.isCompleted) asked.complete();
-    return DirectCompletionRun(
-      id: 'run-$runs',
-      profileId: profile.id,
-      remoteModelId: request.remoteModelId,
-      events: events.stream,
-      cancelToken: CancelToken(),
-      done: done.future,
-    );
-  }
-
-  Future<void> finish() async {
-    await events.close();
-    if (!done.isCompleted) done.complete();
   }
 }
 

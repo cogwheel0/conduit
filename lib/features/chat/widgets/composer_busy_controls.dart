@@ -235,7 +235,8 @@ extension _ComposerBusyControls on _ModernChatInputState {
     var taken = false;
     String? why;
     _setDesktopQueueActionBusy(true);
-    final send = _emptyBoxFor(container, text);
+    final pressed = pressMessage(container, text);
+    final send = _emptyBox();
     try {
       await ref
           .read(hermesBusyTurnControllerProvider)
@@ -249,11 +250,18 @@ extension _ComposerBusyControls on _ModernChatInputState {
       // The turn may have it already: the text comes back, and is not resent.
       if (mounted) why = AppLocalizations.of(context)!.hermesSteerUncertain;
     } finally {
-      dropPressedMessage(container);
       if (taken) {
+        unawaited(pressed.record?.safe());
         binding?.sendTaken(send);
       } else {
-        await _giveBack(null, binding, origin, snapshot, Future.value(const []));
+        await _giveBack(
+          null,
+          binding,
+          origin,
+          snapshot,
+          Future.value(const []),
+          pressed,
+        );
       }
       if (mounted) {
         _setDesktopQueueActionBusy(false);

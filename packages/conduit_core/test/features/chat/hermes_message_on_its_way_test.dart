@@ -301,7 +301,7 @@ void main() {
       });
 
       test('so are those of a message whose send had not begun', () async {
-        keepPressedMessage(app, 'When is the tide low?');
+        pressMessage(app, 'When is the tide low?');
         await box().store!.save(box().scope, box().chatId, '');
         app.dispose();
         start();
@@ -333,29 +333,30 @@ void main() {
             ..refusesSessions = true
             ..answer.future.ignore()
             ..answer.completeError(StateError('Signed out.'));
-          keepPressedMessage(app, 'What does it say?');
           ChatSendPlaceholderHandle? handle;
-          await durableSend(
-            app,
-            'What does it say?',
-            whole ? null : [state.fileId!],
-            attachmentStates: [if (!whole) state],
-            onAssistantPlaceholderCreated: (placed) => handle = placed,
-          ).then((_) {}, onError: (Object _) {});
-          dropPressedMessage(app);
+          await pressMessage(app, 'What does it say?')
+              .during(
+                () => durableSend(
+                  app,
+                  'What does it say?',
+                  whole ? null : [state.fileId!],
+                  attachmentStates: [if (!whole) state],
+                  onAssistantPlaceholderCreated: (placed) => handle = placed,
+                ),
+              )
+              .then((_) {}, onError: (Object _) {});
           check(app.read(chatMessagesProvider).last.error).isNotNull();
 
           // Over the API server a text goes along with its message.
           final back = !whole && hermes is _Gateway;
           check(handle!.backInBox).equals(back);
+          check(handle!.isInChat).equals(!back);
           check(answerGoesAgain(app.read(chatMessagesProvider), 1)).equals(!back);
           await box().store!.flush();
           app.dispose();
           start();
-          // Its host has it again; the core puts it nowhere else.
-          back
-              ? check(await draft()).isEmpty()
-              : check(await draft()).contains('What does it say?');
+          // Nothing had stored it in its box again when the app ended.
+          check('What does it say?'.allMatches(await draft())).length.equals(1);
         });
       }
 

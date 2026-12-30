@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/composer/sent_messages.dart'
+    show PressedMessage;
 import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
@@ -572,6 +574,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             nextId: next.chatId,
             saved: previous.temporary && !next.temporary,
           );
+      // Words that stand where they were sent from, and are in no chat yet, don't
+      // stand over another draft.
+      if (previous != null &&
+          !remapped &&
+          _sendingDraft &&
+          _draftSendOwner == null &&
+          composerDraftKey(previous) != composerDraftKey(next)) {
+        _flightDraft.settle();
+      }
       unawaited(
         _draftBinding!.bind(
           next,
@@ -1663,35 +1674,33 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final binding = _draftBinding;
     final container = ProviderScope.containerOf(context, listen: false);
     final recordings = _savedRecordingIds(originDraft);
+    final pressed = pressMessage(container, wireText);
     _flightDraft.lift(_controller.text);
-    final number = _emptyBoxFor(container, wireText);
+    final number = _emptyBox();
     container.read(leavingBoxProvider.notifier).leaves(files.attachments);
-    _focusNode.unfocus();
-    unawaited(_hideAttachmentPanels());
-    try {
-      SystemChannels.textInput.invokeMethod('TextInput.hide');
-    } catch (_) {
-      // Silently handle if keyboard dismissal fails
-    }
 
     ChatSendPlaceholderHandle? prepared;
     var taken = false;
     try {
-      final committed = await send(
-        wireText,
-        files,
-        (handle) {
-          prepared = handle;
-          _draftSendOwner = handle;
-          _noteSent(handle);
-        },
+      final committed = await pressed.during(
+        () => send(
+          wireText,
+          files,
+          (handle) {
+            prepared = handle;
+            _draftSendOwner = handle;
+            _noteSent(handle);
+          },
+        ),
       );
-      // One that failed stands in its chat, unless only the box can send it again.
-      taken = committed != null || prepared != null && !prepared!.backInBox;
+      // One that failed stands in its chat, unless only the box can send it again
+      // or it was taken off the chat.
+      taken = committed != null || (prepared?.isInChat ?? false);
     } finally {
-      dropPressedMessage(container);
       container.read(leavingBoxProvider.notifier).over();
       if (taken) {
+        // A send that has the record says itself when it is safe.
+        if (!pressed.taken) unawaited(pressed.record?.safe());
         binding?.sendTaken(number);
         unawaited(_discardSentRecordings(originDraft, recordings));
       } else {
@@ -1701,20 +1710,27 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           originDraft,
           sentSnapshot,
           recordings,
+          pressed,
         );
       }
     }
   }
 
-  /// Empties the box of [message] as it is sent, and gives the send's number.
-  int _emptyBoxFor(ProviderContainer container, String message) {
-    // First, so that the words are nowhere lost should the app end now.
-    keepPressedMessage(container, message);
+  /// Empties the box as its words are sent, puts the keyboard away, and gives the
+  /// send's number.
+  int _emptyBox() {
     final send = --_emptiedForSend;
     _draftBinding?.emptyFor(send);
     _controller
       ..clearMentions()
       ..clear();
+    _focusNode.unfocus();
+    unawaited(_hideAttachmentPanels());
+    try {
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
+    } catch (_) {
+      // Silently handle if keyboard dismissal fails
+    }
     return send;
   }
 
@@ -1726,18 +1742,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ComposerDraftContext origin,
     String snapshot,
     Future<List<String>> recordings,
+    PressedMessage pressed,
   ) async {
     // A new chat's message can have made the chat it is in now.
     final at = prepared != null && mounted && prepared.ownsActiveChat(ref)
         ? ref.read(composerDraftContextProvider)
         : origin;
     if (binding != null) {
-      await binding.giveBack(at, snapshot);
+      await binding.giveBack(at, snapshot, pressed: pressed);
     } else if (mounted) {
       _controller.restoreDraft(snapshot);
     }
-    if (!mounted) return;
-    if (prepared?.userMessageId case final id?) {
+    if (!mounted || prepared == null || !prepared.backInBox) return;
+    if (prepared.userMessageId case final id?) {
       final edits = binding?.draftEdits;
       ref.read(leftInBoxProvider).left(id, () {
         unawaited(binding?.markSent(at, snapshot, edits: edits));

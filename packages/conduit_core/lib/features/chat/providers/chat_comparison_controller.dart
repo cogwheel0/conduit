@@ -383,9 +383,20 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   onAssistantPlaceholderCreated?.call(handles.first);
 
   void withdrawOptimisticTurn() {
-    if (!chatMutationTokenStillActive(ref, sendMutationOwner)) return;
+    if (!chatMutationTokenStillActive(ref, sendMutationOwner) &&
+        !handles.first.ownsActiveChat(ref)) {
+      return;
+    }
     for (final id in [userMessageId, ...assistantIds]) {
       messagesNotifier.removeMessageById(id);
+    }
+    // The new chat it is shown in by now was never stored.
+    if (activeAtSendStart == null &&
+        ref.read(activeConversationProvider) != null) {
+      ref.read(activeConversationProvider.notifier).clear();
+      if (chatFolderId != null) {
+        ref.read(pendingFolderIdProvider.notifier).set(chatFolderId);
+      }
     }
   }
 

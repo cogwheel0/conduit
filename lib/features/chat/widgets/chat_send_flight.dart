@@ -96,7 +96,6 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     if (!mounted) return;
     _end();
     final media = context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
-    if (media?.disableAnimations ?? false) return;
     final source = _source;
     final box = _laidOut(source?._box);
     if (source == null || box == null) return;
@@ -105,13 +104,15 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     final from = _TextSnapshot.capture(box);
     if (from == null) return;
     final scopeBox = _laidOut(context.findRenderObject() as RenderBox?);
-    if (scopeBox == null ||
-        from.bounds.height >
-            scopeBox.size.height * ChatSendFlightScope.maxHeightFraction) {
+    if (scopeBox == null) {
       from.dispose();
       return;
     }
     final flight = _Flight(
+      still:
+          (media?.disableAnimations ?? false) ||
+          from.bounds.height >
+              scopeBox.size.height * ChatSendFlightScope.maxHeightFraction,
       source: source,
       sentText: source.widget.controller.text,
       from: from,
@@ -190,6 +191,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   /// Hides the bubble's text before its first paint, so it never shows
   /// beside the field's, and takes off once the bubble is laid out.
   void _land(_Flight flight, _ChatSendFlightTargetState target) {
+    if (flight.still) return _end();
     flight.target = target;
     target._setHidden(true);
     SchedulerBinding.instance
@@ -350,11 +352,16 @@ RenderBox? _laidOut(RenderBox? box) =>
 
 class _Flight {
   _Flight({
+    required this.still,
     required this.source,
     required this.sentText,
     required this.from,
     required this.fromTransform,
   });
+
+  /// Whether the text stands until its bubble is there, and doesn't fly: with Reduce
+  /// Motion, and when it is long.
+  final bool still;
 
   /// Null until the message has one.
   String? messageId;

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
@@ -4821,11 +4822,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Widget _buildComposerSection(BuildContext context) {
     final hasAttachments =
-        ref.watch(attachedFilesProvider.select((files) => files.isNotEmpty)) ||
+        ref.watch(boxFilesProvider.select((files) => files.isNotEmpty)) ||
         ref.watch(
-          contextAttachmentsProvider.select(
-            (attachments) => attachments.isNotEmpty,
-          ),
+          boxContextProvider.select((attachments) => attachments.isNotEmpty),
         );
     return RepaintBoundary(
       child: MeasureSize(

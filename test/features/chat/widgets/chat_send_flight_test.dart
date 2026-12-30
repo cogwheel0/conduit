@@ -486,6 +486,29 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
+  testWidgets('with reduced motion the words stand until their bubble is there', (
+    tester,
+  ) async {
+    _Harness page(List<String> messages) => _Harness(
+      controller: controller,
+      messages: messages,
+      disableAnimations: true,
+    );
+    await tester.pumpWidget(page(['a']));
+    _sent.lift(controller.text);
+    controller.clear();
+    for (var frame = 0; frame < 40; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.renderObject(_copy), paints..paragraph());
+    }
+    _scopeKey.currentState!.launch('b');
+    await tester.pumpWidget(page(['a', 'b']));
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    await tester.pump();
+    expect(_copy, findsNothing);
+  });
+
   testWidgets('a message that arrives another way starts no flight', (
     tester,
   ) async {

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
@@ -806,6 +808,26 @@ void main() {
     expect(composerText(tester), draft);
   });
 
+  test('a note on its way from one chat still shows in another\'s box', () {
+    ChatContextAttachment note() => ChatContextAttachment(
+      id: 'note-tides',
+      type: ChatContextAttachmentType.note,
+      displayName: 'Tides',
+    );
+    final container = ProviderContainer(
+      overrides: [contextAttachmentsProvider.overrideWith(_Notes.new)],
+    );
+    addTearDown(container.dispose);
+    final notes = container.read(contextAttachmentsProvider.notifier) as _Notes
+      ..show([note()]);
+    container.read(leavingBoxProvider.notifier).leaves(const []);
+    expect(container.read(boxContextProvider), isEmpty);
+
+    final theirs = note();
+    notes.show([theirs]);
+    expect(container.read(boxContextProvider), [same(theirs)]);
+  });
+
   // The box is empty at the press; what is not taken comes back.
   for (final (what, meanwhile, shown, kept) in [
     ('where it was written', null, draft, draft),
@@ -1196,4 +1218,11 @@ final class _Streaming extends Notifier<bool> {
   bool build() => false;
 
   void set(bool value) => state = value;
+}
+
+class _Notes extends ContextAttachmentsNotifier {
+  @override
+  List<ChatContextAttachment> build() => const [];
+
+  void show(List<ChatContextAttachment> notes) => state = notes;
 }

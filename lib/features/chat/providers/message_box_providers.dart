@@ -3,27 +3,29 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// What the message being sent took out of the message box, by path and by id.
+/// What the message being sent took out of the message box: files by path, and the
+/// very context attachments, since another chat can have the same note.
 /// It stays in the trays until the message is stored, and shows in the box again
 /// if it is not.
 final leavingBoxProvider =
-    NotifierProvider<LeavingBox, ({Set<String> files, Set<String> context})>(
+    NotifierProvider<
+      LeavingBox,
+      ({Set<String> files, Set<ChatContextAttachment> context})
+    >(
       LeavingBox.new,
     );
 
 final class LeavingBox
-    extends Notifier<({Set<String> files, Set<String> context})> {
-  static const _none = (files: <String>{}, context: <String>{});
+    extends
+        Notifier<({Set<String> files, Set<ChatContextAttachment> context})> {
+  static const _none = (files: <String>{}, context: <ChatContextAttachment>{});
 
   @override
-  ({Set<String> files, Set<String> context}) build() => _none;
+  ({Set<String> files, Set<ChatContextAttachment> context}) build() => _none;
 
   void leaves(Iterable<FileUploadState> files) => state = (
     files: {for (final file in files) file.file.path},
-    context: {
-      for (final attachment in ref.read(contextAttachmentsProvider))
-        attachment.id,
-    },
+    context: Set.identity()..addAll(ref.read(contextAttachmentsProvider)),
   );
 
   void over() => state = _none;
@@ -49,6 +51,6 @@ final boxContextProvider = Provider<List<ChatContextAttachment>>((ref) {
       ? attachments
       : [
           for (final attachment in attachments)
-            if (!leaving.contains(attachment.id)) attachment,
+            if (!leaving.contains(attachment)) attachment,
         ];
 });

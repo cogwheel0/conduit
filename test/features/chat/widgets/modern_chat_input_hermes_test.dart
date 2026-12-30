@@ -455,12 +455,8 @@ void main() {
               // As long as an answer is waited for.
               await tester.pump(const Duration(minutes: 1));
           }
-          // Unsure, the transcript is looked at a few times.
           final then = [back, newer].where((e) => e.isNotEmpty).join('\n\n');
-          for (var i = 0; box() != then && i < 40; i++) {
-            await tester.pump(const Duration(milliseconds: 500));
-          }
-          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pumpAndSettle();
           final en = lookupAppLocalizations(const Locale('en'));
           expect(
             find.text(en.errorMessage),

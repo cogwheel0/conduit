@@ -180,6 +180,16 @@ String draftWithMessages(
   return coverDraft(joinDrafts(shown, below, between: '\n\n')!, covered);
 }
 
+/// The draft stored as [row] with [draft], a box's own, above it: what a text put
+/// in over the row covers stays under both.
+String draftWithAbove(String row, String draft) {
+  final (:shown, :covered) = uncoverDraft(row);
+  final newer = shown.isEmpty || _draftMap(shown) != null
+      ? shown
+      : _draftOfMessage(shown);
+  return coverDraft(joinDrafts(draft, newer, between: '\n\n') ?? '', covered);
+}
+
 /// What was picked in the box as the message has it (`ComposerMention.wireToken`).
 final _picked = RegExp(r'<(?:@([MUC]):|\$)([^|>]+)\|([^>]+)>');
 
@@ -522,15 +532,20 @@ class ComposerDraftStore {
     _lastUpdatedAt + 1,
   );
 
-  /// Saves what [content] makes of the row as it is.
+  /// Saves what [content] makes of the row as it is. The messages [instead] of
+  /// which it is written are kept no more, in the same step.
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) {
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) {
     final updatedAt = _stamp();
     return _queue(
       () => _database.transaction(() async {
+        for (final id in instead) {
+          await _database.dropSentWords(id);
+        }
         final row = await _database.composerDraftsDao.readDraft(scope, chatId);
         await _database.composerDraftsDao.saveDraft(
           scope: scope,
@@ -538,7 +553,7 @@ class ComposerDraftStore {
           content: content(row?.content ?? ''),
           updatedAt: updatedAt,
         );
-      }),
+      }).then((_) => _going.removeAll(instead)),
     );
   }
 

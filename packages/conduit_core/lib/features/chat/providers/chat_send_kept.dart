@@ -14,7 +14,7 @@ SentMessage? _keepSent(
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
     if (fromBox) {
-      if (messages.takePressed() case final pressed?) return pressed;
+      if (PressedMessage.take() case final pressed?) return pressed;
     }
     final active = ref.read(activeConversationProvider) as Conversation?;
     final folderId = ref.read(newChatDraftFolderProvider) as String?;
@@ -70,12 +70,12 @@ SentMessage? _keepSentWith(
   waitsFor: turn.waitsFor,
 );
 
-/// Keeps [message] as its message box is emptied, at the press of Send, for the
-/// send that comes ([SentMessages.pressed]). Once that is over [dropPressedMessage]
-/// lets go of one it never came to.
-void keepPressedMessage(dynamic ref, String message) {
+/// One press of Send for [message], kept as its message box is emptied. Whoever
+/// emptied it runs the send with it ([PressedMessage.during]), and puts the words
+/// back where neither the chat nor the send took them.
+PressedMessage pressMessage(dynamic ref, String message) {
   try {
-    (ref.read(sentMessagesProvider) as SentMessages).pressed(
+    return PressedMessage(
       _keepSentWith(
         ref,
         message,
@@ -85,14 +85,7 @@ void keepPressedMessage(dynamic ref, String message) {
     );
   } catch (_) {
     // As in [_keepSent]: the message goes out all the same.
-  }
-}
-
-void dropPressedMessage(dynamic ref) {
-  try {
-    (ref.read(sentMessagesProvider) as SentMessages).takePressed()?.refused();
-  } catch (_) {
-    // As it was kept: without its drafts' storage there is none.
+    return PressedMessage(null);
   }
 }
 
@@ -126,34 +119,40 @@ Future<void> _whileKept(
       onAssistantPlaceholderCreated?.call(placed);
     });
   } finally {
+    final placed = handle;
+    if (own && sent == null) placed?._stands = !placed.accepted;
     if (own && sent != null) {
-      final placed = handle;
       // Not placed in the chat, it goes back to where it was sent from. So does
       // one that its chat can't send again, unless a Hermes or Direct run can
       // have taken it.
       if (placed != null &&
           sent.boxTakesBack &&
           !placed.taken &&
-          !_goesAgainIn(shownIn!, placed.userMessageId)) {
+          !_goesAgainIn(shownIn!, placed)) {
         placed._backInBox = true;
       }
       if (placed == null || placed.backInBox || placed.accepted) {
-        sent.refused();
+        // Its box has yet to store the words again: the record stays until then.
+        if (!sent.fromPress || (placed?.accepted ?? false)) sent.refused();
       } else {
+        placed._stands = true;
         standsFailed(sent, shownIn!);
       }
     }
   }
 }
 
-bool _goesAgainIn(ProviderContainer shownIn, String? messageId) {
+/// The transcript's own answer to whether Retry can send the message again.
+bool _goesAgainIn(
+  ProviderContainer shownIn,
+  ChatSendPlaceholderHandle placed,
+) {
   try {
-    return questionGoesAgain(
-      shownIn
-          .read(chatMessagesProvider)
-          .where((message) => message.id == messageId)
-          .firstOrNull,
+    final messages = shownIn.read(chatMessagesProvider);
+    final answer = messages.indexWhere(
+      (message) => message.id == placed.assistantMessageId,
     );
+    return answer < 0 || answerGoesAgain(messages, answer);
   } on StateError {
     return true; // Closed as it failed.
   }

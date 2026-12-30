@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -72,19 +74,6 @@ final class SentMessages {
     return message;
   }
 
-  SentMessage? _pressed;
-
-  /// [message] left its message box as Send was pressed: its send, which can wait
-  /// before it keeps one, takes this ([takePressed]).
-  void pressed(SentMessage? message) => _pressed = message;
-
-  /// The one that was [pressed], once.
-  SentMessage? takePressed() {
-    final pressed = _pressed;
-    _pressed = null;
-    return pressed;
-  }
-
   /// One message is to wait in a queue ([WaitingMessage.keep]).
   WaitingMessage waiting() => WaitingMessage._();
 
@@ -157,6 +146,33 @@ final class _Row {
   }
 }
 
+/// One press of Send in a message box. It has a record of its words, which nobody
+/// else's send takes: the press goes along with its own send ([during]), and that
+/// takes the record once ([take]).
+final class PressedMessage {
+  PressedMessage(this.record);
+
+  static const _key = #pressedMessage;
+
+  /// Null where its chat keeps no drafts.
+  final SentMessage? record;
+
+  /// Whether its send has the record, and says what becomes of it.
+  bool get taken => _taken;
+  bool _taken = false;
+
+  Future<T> during<T>(Future<T> Function() send) =>
+      runZoned(send, zoneValues: {_key: this});
+
+  /// The record of the press that the send running now was made with.
+  static SentMessage? take() {
+    final pressed = Zone.current[_key];
+    if (pressed is! PressedMessage || pressed._taken) return null;
+    pressed._taken = true;
+    return pressed.record?.._pressed = true;
+  }
+}
+
 final class SentMessage {
   SentMessage._(
     this._messages,
@@ -199,6 +215,10 @@ final class SentMessage {
   /// One, or those that waited and go out together.
   final List<_Row> _rows;
   final bool boxTakesBack;
+
+  /// Its message box has the words, and puts them back ([backToDraft]).
+  bool get fromPress => _pressed;
+  bool _pressed = false;
   Future<void> Function()? _readAgain;
   bool _over = false;
 
@@ -309,6 +329,13 @@ final class SentMessage {
     if (_queueClosed) return notSent();
     _end();
     if (!_inQueue) _drop().ignore();
+  }
+
+  /// The draft it was written in takes its words again, and drops what is kept of it
+  /// under these ids as it stores them. It is kept until then: the app may end.
+  Set<String> backToDraft() {
+    _end();
+    return {for (final row in _rows) row.id};
   }
 
   /// It failed, and is seen so in the chat that [container] shows. Its words are

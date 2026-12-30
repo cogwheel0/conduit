@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit/features/chat/controllers/composer_draft_binding.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show MessageBoxes;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:drift/native.dart';
@@ -43,8 +46,9 @@ class _Store extends ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) => save(scope, chatId, content(values[chatId] ?? ''));
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) => save(scope, chatId, content(values[chatId] ?? ''));
 
   @override
   Future<void> save(String scope, String chatId, String content) async {
@@ -140,6 +144,60 @@ void main() {
     await binding.dispose();
     controller.dispose();
     await database.close();
+  });
+
+  for (final (what, row, covered) in [
+    ('over what a text put in covers', 'cover', 'Underneath'),
+    ('over plain words', 'plain', null),
+  ]) {
+    test('words that come back once their box is gone are $what', () async {
+      await binding.bind(context('a'));
+      controller.text = 'Which shelf?';
+      final sent = controller.snapshotDraft();
+      binding.emptyFor(1);
+      await binding.dispose();
+      store.values['a'] = row == 'plain'
+          ? 'Newer'
+          : coverDraft(snapshot('Newer'), (
+              draft: snapshot('Underneath'),
+              since: DateTime.utc(2026),
+            ));
+
+      await binding.giveBack(context('a'), sent);
+
+      final stored = uncoverDraft(store.values['a']!);
+      expect((jsonDecode(stored.shown) as Map)['text'], 'Which shelf?\n\nNewer');
+      expect(
+        stored.covered?.draft == null
+            ? null
+            : (jsonDecode(stored.covered!.draft!) as Map)['text'],
+        covered,
+      );
+    });
+  }
+
+  test('words that come back reach the box that shows their draft now, and its '
+      'next letter keeps them', () async {
+    final boxes = MessageBoxes();
+    ComposerDraftBinding box(MentionTextEditingController controller) =>
+        ComposerDraftBinding(controller, boxes: boxes, onFailure: (_, _) {});
+    final first = box(controller);
+    await first.bind(context('a'));
+    controller.text = 'Which shelf?';
+    final sent = controller.snapshotDraft();
+    first.emptyFor(1);
+    await first.dispose();
+    final later = MentionTextEditingController();
+    addTearDown(later.dispose);
+    final second = box(later);
+    await second.bind(context('a'));
+
+    await first.giveBack(context('a'), sent);
+    expect(later.text, 'Which shelf?');
+    later.text = '${later.text} And';
+    await second.flush();
+    expect(shownIn(store.values['a']), contains('Which shelf? And'));
+    await second.dispose();
   });
 
   test(

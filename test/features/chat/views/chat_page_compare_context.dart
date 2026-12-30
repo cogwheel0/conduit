@@ -34,3 +34,7 @@ Finder _saidAloud(String text) => find.ancestor(
     (widget) => widget is Semantics && widget.properties.liveRegion == true,
   ),
 );
+
+/// The top of what stands over the message box, which moves the list as it does.
+double _composerTop(WidgetTester tester) =>
+    tester.getTopLeft(find.byType(OpenWebUiTaskList)).dy;
