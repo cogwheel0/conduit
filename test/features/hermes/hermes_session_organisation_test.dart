@@ -12,6 +12,8 @@ import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show AdaptiveProgressIndicator;
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -74,13 +76,19 @@ class _FlagsService extends HermesApiService {
   /// While set, no list can be read.
   bool gone = false;
 
+  /// While set, a list waits for it.
+  Completer<void>? answers;
+
   /// `id key=value ...` per edit, in the order the flags were given.
   final edits = <String>[];
 
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => gone ? throw Exception('gone') : sessions;
+  }) async {
+    await answers?.future;
+    return gone ? throw Exception('gone') : sessions;
+  }
 
   @override
   Future<Map<String, dynamic>> getCapabilities() async => const {};
@@ -438,6 +446,52 @@ void main() {
       await settle(tester);
       expect(failed, findsNothing);
     });
+
+    for (final kept in [false, true]) {
+      testWidgets(
+        kept
+            ? 'say while they are read again that they are, and not the old '
+                  'failure, with nothing moving'
+            : 'load in place of the old failure while they are read again',
+        (tester) async {
+          final service = away()..gone = !kept;
+          final container = _container(service);
+          await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+          await settle(tester);
+          if (kept) {
+            service.gone = true;
+            container.invalidate(hermesSessionsProvider);
+            await settle(tester);
+          }
+          expect(failed, findsOneWidget);
+          final top = kept ? tester.getTopLeft(row) : null;
+
+          for (final fails in [true, false]) {
+            final answers = service.answers = Completer<void>();
+            await tester.tap(retry);
+            await settle(tester);
+            expect(failed.hitTestable(), findsNothing);
+            expect(retry.hitTestable(), findsNothing);
+            expect(
+              kept
+                  ? find.text(_l10n.connecting)
+                  : find.byType(AdaptiveProgressIndicator),
+              findsOneWidget,
+            );
+            if (kept) expect(tester.getTopLeft(row), top);
+
+            service
+              ..gone = fails
+              ..answers = null;
+            answers.complete();
+            await settle(tester);
+            expect(failed.hitTestable(), fails ? findsOneWidget : findsNothing);
+            expect(find.text(_l10n.connecting), findsNothing);
+          }
+          expect(row, findsOneWidget);
+        },
+      );
+    }
 
     testWidgets('say that the sign-in ended, and are read after the next', (
       tester,

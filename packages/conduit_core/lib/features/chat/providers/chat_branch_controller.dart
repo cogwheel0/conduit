@@ -329,7 +329,7 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
   if (ref.read(isOnlineProvider) == false) {
     throw const ChatBranchException(ChatBranchFailure.offline);
   }
-  if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
+  if (!await allowedNow(ref.read, openWebUiChatImportAllowedProvider)) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
   _requireBranchMutationContext(ref, token);
@@ -417,7 +417,7 @@ Future<String> cloneChatOnServer(
       notReached: true,
     );
   }
-  if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
+  if (!await allowedNow(ref.read, openWebUiChatImportAllowedProvider)) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
   _requireBranchMutationContext(ref, token);

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/services/server_said.dart';
+import 'package:conduit_core/models/rights_unread.dart';
+import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/features/automations/automation_draft.dart';
 import 'package:conduit_core/features/automations/automation_format.dart';
 import 'package:conduit_core/features/automations/automation_run_tracking.dart';
@@ -111,6 +113,24 @@ void main() {
       check(automationFailure(error).name).equals(row['kind'] as String);
       check(serverSaid(error)?.words).equals(row['shown'] as String?);
     }
+  });
+  test('unread rights are no missing task, and not reached only where nothing '
+      'answered', () {
+    RightsUnread unread(int? status) => RightsUnread(
+      DioException(
+        requestOptions: RequestOptions(),
+        type: status == null
+            ? DioExceptionType.connectionError
+            : DioExceptionType.badResponse,
+        response: status == null
+            ? null
+            : Response(requestOptions: RequestOptions(), statusCode: status),
+      ),
+    );
+    check(automationFailure(unread(404))).equals(AutomationFailure.other);
+    check(gotNoAnswer(unread(404))).isFalse();
+    check(gotNoAnswer(unread(null))).isTrue();
+    check(gotNoAnswer(const RightsUnread(null))).isTrue();
   });
   test('run timestamps follow the local clock preference', () {
     for (final row in rows('clock')) {

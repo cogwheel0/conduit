@@ -582,6 +582,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   required String? Function() getVisibleStreamingContent,
   void Function()? onObsoleteStreamRetired,
 
+  /// The answer was found finished by asking the server, which knows it as
+  /// `messageId` and its chat by `title`, if it says so: its last event did not
+  /// come. Not called where another reply follows by itself, as that event's
+  /// `has_upcoming_reply` says.
+  void Function(String messageId, String? title)? onFoundFinished,
+
   /// Flushes buffered streaming content into state so
   /// [getMessages] returns up-to-date content. Must be
   /// called before checking content on completion.
@@ -1327,6 +1333,19 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     }
   }
 
+  String? foundTitle;
+  bool anotherFollows = false;
+  void finishFound() {
+    final missed = !hasFinished && !completionDoneHandled && !anotherFollows;
+    wrappedFinishStreaming();
+    if (missed) {
+      onFoundFinished?.call(
+        boundRemoteMessageId ?? assistantMessageId,
+        foundTitle,
+      );
+    }
+  }
+
   // For taskSocket transport, we still need a StreamController so the
   // StreamingResponseController can manage the stream lifecycle.
   // For httpStream/jsonCompletion, these are unused.
@@ -2068,6 +2087,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       final data = resp.data as Map<String, dynamic>?;
       final chatObj = data?['chat'] as Map<String, dynamic>?;
       if (chatObj == null && data == null) return null;
+      if (data?['title'] case final String title when title.isNotEmpty) {
+        foundTitle = title;
+      }
 
       final history = _asStringMap(chatObj?['history']);
       final historyMessages = _asStringMap(history?['messages']);
@@ -2133,6 +2155,14 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               serverMsg['done'] != false &&
               serverMsg['isStreaming'] != true &&
               (content.isNotEmpty || errorContent != null));
+      // Asked before the answer ends here: in the background nothing more may
+      // run after that.
+      anotherFollows =
+          isDone &&
+          !completionDoneHandled &&
+          onFoundFinished != null &&
+          (_hasWaitingMessage(historyMessages, serverMsg['id']) ||
+              await _runsGoOn(api, chatId));
 
       return (
         content: content,
@@ -2393,10 +2423,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     // so raw lengths can grow while the actual answer shrinks — a mid-write
     // server body with a long reasoning block and a partial answer must not
     // replace a complete local answer.
-    final localComparableBody = stripRenderedSemanticDetails(
-      comparisonSnapshot.comparisonContent,
-    );
-    final serverComparableBody = stripRenderedSemanticDetails(content);
+    final localWords = assistantBodyWords(comparisonSnapshot.comparisonContent);
+    final serverWords = assistantBodyWords(content);
     // Equal bodies keep the local render: the server never stores timing
     // for provider-owned reasoning items, so its equal-length copy would
     // only strip the duration the client measured while streaming.
@@ -2427,7 +2455,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               comparisonSnapshot.comparisonContent,
               content,
             ) &&
-            serverComparableBody.length > localComparableBody.length);
+            serverWords.length > localWords.length);
     if (shouldAdoptContent) {
       DebugLogger.log(
         '$source: adopting server content (${content.length} chars)',
@@ -2479,13 +2507,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 
     if (shouldAdoptContent && isVisibleTarget) {
       if (finishIfDone && isDone && visibleTargetIsStreaming) {
-        wrappedFinishStreaming();
+        finishFound();
       }
       return true;
     }
 
     if (finishIfDone && isDone && isVisibleTarget) {
-      wrappedFinishStreaming();
+      finishFound();
       return true;
     }
 
@@ -2722,7 +2750,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return false;
     }
 
-    wrappedFinishStreaming();
+    finishFound();
     return true;
   }
 
@@ -3344,13 +3372,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             // reasoning duration would otherwise defeat the prefix check),
             // and skip echoes that only differ by those wrappers or are a
             // strict prefix of the streamed body.
-            final currentBody = stripRenderedSemanticDetails(current.content);
-            final newBody = stripRenderedSemanticDetails(newContent);
-            if (newBody == currentBody) return current;
-            if (isStaleServerPrefix(
-              localBody: currentBody,
-              serverBody: newBody,
-            )) {
+            if (stripRenderedSemanticDetails(newContent) ==
+                    stripRenderedSemanticDetails(current.content) ||
+                serverBodyDropsLocalSemanticDetails(
+                  current.content,
+                  newContent,
+                ) ||
+                serverBodyTruncatesLocal(current.content, newContent)) {
               return current;
             }
             // Preserve original content before filter modification

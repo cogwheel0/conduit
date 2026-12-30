@@ -45,7 +45,8 @@ class CalendarGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    if (!ref.watch(calendarAvailableProvider)) {
+    // While it isn't known, the agenda says why it can't be read.
+    if (ref.watch(calendarAccessProvider) == false) {
       return UtilityPageScaffold.settings(
         key: const Key('calendar-unavailable'),
         title: l10n.calendarTitle,

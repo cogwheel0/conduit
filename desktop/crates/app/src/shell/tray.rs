@@ -1,5 +1,5 @@
 //! The menu-bar item (`tray-icon`, pinned exactly): Open Conduit, New Chat,
-//! Quick Ask, Settings…, Quit. It shows while "Close to menu bar" is on, and
+//! Voice Call, Quick Ask, Settings…, Conduit Help, Quit. It shows while "Close to menu bar" is on, and
 //! during a voice call, which it shows: the time beside the icon, and the
 //! call's state, Show Call and End Call at the top of its menu.
 //!
@@ -18,8 +18,13 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 pub enum TrayCommand {
     Open,
     NewChat,
+    /// Left out while the account may not call.
+    VoiceCall,
     QuickAsk,
     Settings,
+    /// The Help menu's: the app has no menus at the top while this item keeps
+    /// it out of the Dock.
+    Help,
     Quit,
     /// The call's chat, with its strip open.
     ShowCall,
@@ -27,11 +32,13 @@ pub enum TrayCommand {
 }
 
 impl TrayCommand {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::Open,
         Self::NewChat,
+        Self::VoiceCall,
         Self::QuickAsk,
         Self::Settings,
+        Self::Help,
         Self::Quit,
     ];
 
@@ -39,8 +46,10 @@ impl TrayCommand {
         match self {
             Self::Open => "conduit-open",
             Self::NewChat => "conduit-new-chat",
+            Self::VoiceCall => "conduit-voice-call",
             Self::QuickAsk => "conduit-quick-ask",
             Self::Settings => "conduit-settings",
+            Self::Help => "conduit-help",
             Self::Quit => "conduit-quit",
             Self::ShowCall => "conduit-show-call",
             Self::EndCall => "conduit-end-call",
@@ -61,8 +70,11 @@ impl TrayCommand {
 pub struct TrayLabels {
     pub open: String,
     pub new_chat: String,
+    /// None while the account may not call.
+    pub voice_call: Option<String>,
     pub quick_ask: String,
     pub settings: String,
+    pub help: String,
     pub quit: String,
     /// The item's tooltip and accessibility title.
     pub tooltip: String,
@@ -116,7 +128,9 @@ impl MenuBarItem {
                 menu.append(&PredefinedMenuItem::separator())
                     .map_err(|e| e.to_string())?;
             }
-            menu.append(item).map_err(|e| e.to_string())?;
+            if *command != TrayCommand::VoiceCall || labels.voice_call.is_some() {
+                menu.append(item).map_err(|e| e.to_string())?;
+            }
         }
         let icon =
             Icon::from_rgba(template_icon(ICON_PX), ICON_PX, ICON_PX).map_err(|e| e.to_string())?;
@@ -183,7 +197,27 @@ impl MenuBarItem {
             item.set_text(label(labels, *command));
             let _ = item.set_accelerator(accelerator(labels, *command));
         }
+        self.offer_voice_call(labels.voice_call.is_some());
         let _ = self.tray.set_tooltip(Some(&labels.tooltip));
+    }
+
+    /// Puts Voice Call after New Chat, or takes it out.
+    fn offer_voice_call(&self, offered: bool) {
+        let at = |command| {
+            let (_, item) = self.items.iter().find(|(c, _)| *c == command)?;
+            let items = self.menu.items();
+            Some((item, items.iter().position(|i| i.id() == item.id())))
+        };
+        let (Some((call, there)), Some((_, Some(new_chat)))) =
+            (at(TrayCommand::VoiceCall), at(TrayCommand::NewChat))
+        else {
+            return;
+        };
+        let _ = match (offered, there) {
+            (true, None) => self.menu.insert(call, new_chat + 1),
+            (false, Some(_)) => self.menu.remove(call),
+            _ => Ok(()),
+        };
     }
 
     /// Whether the item is on screen (it has a frame in the menu bar).
@@ -203,7 +237,11 @@ impl MenuBarItem {
 /// Chat and Quick Ask follow their shortcuts, Settings… is ⌘, and Quit ⌘Q.
 fn accelerator(labels: &TrayLabels, command: TrayCommand) -> Option<Accelerator> {
     let stroke = match command {
-        TrayCommand::Open | TrayCommand::ShowCall | TrayCommand::EndCall => return None,
+        TrayCommand::Open
+        | TrayCommand::VoiceCall
+        | TrayCommand::Help
+        | TrayCommand::ShowCall
+        | TrayCommand::EndCall => return None,
         TrayCommand::NewChat => labels.new_chat_keys.clone()?,
         TrayCommand::QuickAsk => labels.quick_ask_keys.clone()?,
         TrayCommand::Settings => KeyStroke::new(",").primary(),
@@ -252,8 +290,10 @@ fn label(labels: &TrayLabels, command: TrayCommand) -> &str {
     match command {
         TrayCommand::Open => &labels.open,
         TrayCommand::NewChat => &labels.new_chat,
+        TrayCommand::VoiceCall => labels.voice_call.as_deref().unwrap_or_default(),
         TrayCommand::QuickAsk => &labels.quick_ask,
         TrayCommand::Settings => &labels.settings,
+        TrayCommand::Help => &labels.help,
         TrayCommand::Quit => &labels.quit,
         TrayCommand::ShowCall | TrayCommand::EndCall => "",
     }

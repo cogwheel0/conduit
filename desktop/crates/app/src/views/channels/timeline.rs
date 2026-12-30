@@ -562,8 +562,8 @@ impl ChannelTimeline {
         let key = format!("{}-{}", if parent { "p" } else { "m" }, message.id);
         let row_id = ElementId::Name(key.clone().into());
         // A row Tab has reached shows its actions as hovering does.
-        let focused = conduit_components::views::focus::control_focus_handle(&row_id, window, cx)
-            .contains_focused(window, cx);
+        let row_focus = conduit_components::views::focus::control_focus_handle(&row_id, window, cx);
+        let focused = row_focus.contains_focused(window, cx);
         let hovered = self.hovered.as_deref() == Some(key.as_str()) || focused;
 
         // ── Gutter: the avatar, or the time on hover in a run ──
@@ -819,10 +819,14 @@ impl ChannelTimeline {
                 window,
                 cx,
             )
-            // Return (or Space) on a row Tab has reached opens its menu.
+            // Return (or Space) on a row Tab has reached opens its menu. The keys of
+            // what is in it, as its edit field, are not the row's.
             .on_key_down(move |e: &gpui_kit::KeyDownEvent, window, cx| {
                 let key = e.keystroke.key.as_str();
-                if e.keystroke.modifiers.modified() || !matches!(key, "enter" | "space") {
+                if !row_focus.is_focused(window)
+                    || e.keystroke.modifiers.modified()
+                    || !matches!(key, "enter" | "space")
+                {
                     return;
                 }
                 // Under the row's first line, as a right-click there would.

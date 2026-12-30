@@ -279,6 +279,7 @@ impl ToolEditor {
     }
 
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.failure = None;
         match self.detail.clone() {
             Some(detail) => self.adopt(detail, window, cx),
             None => cx.emit(EditorEvent::Closed),

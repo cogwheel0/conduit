@@ -1264,7 +1264,7 @@ void _appendAuthoritativeOutput(
     // a lagging aggregate (multi-item runs, incomplete recovery) — replacing
     // with it would truncate content the user already received. Keep the
     // longer streamed text in that case.
-    if (isStaleServerPrefix(localBody: streamedText, serverBody: output)) {
+    if (serverBodyTruncatesLocal(streamedText, output)) {
       return;
     }
     // Terminal/recovered output is authoritative even when the server corrected

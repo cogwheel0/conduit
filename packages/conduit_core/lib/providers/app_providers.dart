@@ -162,6 +162,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 
 import 'package:conduit_core/models/socket_transport_availability.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 
 import 'package:conduit_core/providers/storage_providers.dart';
 

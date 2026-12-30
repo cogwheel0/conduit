@@ -110,6 +110,13 @@ fn read_calls(cx: &mut App) {
 pub fn set_menu(cx: &mut App) {
     let (l10n, calls) = (cx.l10n().clone(), !cx.default_global::<Calls>().off);
     cx.set_dock_menu(items(&l10n, calls));
+    super::relabel_tray(cx);
+}
+
+/// Whether the menus have Voice Call.
+#[cfg(target_os = "macos")]
+pub(super) fn calls(cx: &App) -> bool {
+    cx.try_global::<Calls>().is_none_or(|calls| !calls.off)
 }
 
 /// The Dock menu's titles and actions, in order; `calls`: with Voice Call.
