@@ -53,7 +53,6 @@ import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
@@ -1020,66 +1019,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       return;
     }
 
-    if (Platform.isIOS) {
-      unawaited(() async {
-        try {
-          final container = ProviderScope.containerOf(context, listen: false);
-          forgetFailure(container, userFilesProvider);
-          final files = await readFirstAnswer(container, userFilesProvider);
-          if (!mounted || files.isEmpty) {
-            return;
-          }
-          final selectedId = await NativeSheetBridge.instance
-              .presentOptionsSelector(
-                title: AppLocalizations.of(context)!.files,
-                options: [
-                  for (final file in files)
-                    NativeSheetOptionConfig(
-                      id: file.id,
-                      label: file.displayName,
-                      subtitle: file.filename,
-                      sfSymbol: 'doc',
-                    ),
-                ],
-                rethrowErrors: true,
-              );
-          if (selectedId == null || !mounted) {
-            return;
-          }
-          for (final file in files) {
-            if (file.id == selectedId) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-              break;
-            }
-          }
-          return;
-        } catch (_) {
-          if (!mounted) {
-            return;
-          }
-        }
-        ThemedSheets.showCustom<void>(
-          context: context,
-          routeSettings: const ClosesForChat(),
-          isScrollControlled: true,
-          builder: (_) => ServerFilePickerSheet(
-            onSelected: (file) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-            },
-          ),
-        );
-      }());
-      return;
-    }
-
-    ThemedSheets.showCustom<void>(
-      context: context,
-      routeSettings: const ClosesForChat(),
-      isScrollControlled: true,
-      builder: (_) => ServerFilePickerSheet(
-        onSelected: (file) {
-          ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-        },
+    unawaited(
+      showServerFilePicker(
+        context,
+        onSelected: (file) =>
+            ref.read(attachedFilesProvider.notifier).addRemoteFile(file),
       ),
     );
   }
