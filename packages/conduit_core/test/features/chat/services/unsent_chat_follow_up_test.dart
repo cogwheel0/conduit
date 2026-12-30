@@ -1379,9 +1379,10 @@ void main() {
       await pumpEventQueue();
       client.holdCreate!.complete();
       await Future.wait([sending, arranging]);
-      while ((await waiting()).isNotEmpty) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await db
+          .select(db.outboxOps)
+          .watch()
+          .firstWhere((waiting) => waiting.isEmpty);
 
       final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
       final made = server.getChatById(chatId)!;

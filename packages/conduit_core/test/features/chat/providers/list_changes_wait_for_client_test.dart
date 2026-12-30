@@ -30,7 +30,8 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -186,8 +187,28 @@ final class _HeldFolders extends Folders {
   }
 }
 
+/// Runs [next] as a chat is next looked for.
+final class _ChatReads extends QueryInterceptor {
+  void Function()? next;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('FROM "chats"')) {
+      final now = next;
+      next = null;
+      now?.call();
+    }
+    return executor.runSelect(statement, args);
+  }
+}
+
 void main() {
   late AppDatabase db;
+  late _ChatReads reads;
   late _Api asked;
   late _Api rebuilt;
   late _Api? client;
@@ -201,7 +222,8 @@ void main() {
   late ProviderContainer container;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    reads = _ChatReads();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     addTearDown(db.close);
     asked = _Api();
     addTearDown(asked.dispose);
@@ -372,6 +394,17 @@ void main() {
       check(asked.sent).deepEquals(['$sent srv-new']);
     });
   }
+
+  test('a pin of a chat not on this device is not sent as an account that '
+      'took over while it was looked for', () async {
+    reads.next = changeAccount;
+    await check(
+      pinConversation(container, 'elsewhere', true),
+    ).throws<OpenWebUiAccountChangedException>();
+
+    check(reads.next).isNull();
+    check(asked.sent).isEmpty();
+  });
 
   test('a chat created on the server while its pin waits for it is pinned '
       'there', () async {

@@ -119,16 +119,21 @@ class RefusedChatChanges {
   }) async {
     final chatId = op.chatId!;
     await _locks.runExclusive(chatId, () async {
-      final chat = await _db.chatsDao.getChat(chatId);
-      if (session == null || !identical(_session(), session)) {
-        throw _Waits(refused);
+      void requireSession() {
+        if (session == null || !identical(_session(), session)) {
+          throw _Waits(refused);
+        }
       }
+
+      final chat = await _db.chatsDao.getChat(chatId);
+      requireSession();
       // Deleted here since, or let go with the change by the full pass, which
       // told of it.
       if (chat == null || chat.deleted) return;
       final server = read != null && (changedSince?.call() ?? false)
           ? await _serverCopy(chatId, refused)
           : read;
+      requireSession();
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,
@@ -159,7 +164,7 @@ class RefusedChatChanges {
           await _putTitleBack(op, chat.title, server['title']);
         }
         // Undone: the update waits for the session in use now.
-        if (!identical(_session(), session)) throw _Waits(refused);
+        requireSession();
       });
       if (!identical(_session(), session)) return;
       _tell?.call(ChatRefusal.changed, chat.title);

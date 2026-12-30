@@ -197,18 +197,21 @@ Future<String?> deleteOpenWebUiMessagesHere(
 ///
 /// Gives the id the chat went by; null, with nothing done, for a chat that is
 /// not on this device or is somebody else's: only the server can say whether
-/// that one may be changed.
+/// that one may be changed. The account that asked is still in charge then:
+/// throws [OpenWebUiAccountChangedException] when it isn't.
 Future<String?> _changeOpenWebUiChatHere(
   dynamic ref,
   String conversationId, {
   required Future<void> Function(AppDatabase database, String rawId) write,
   required Conversation Function(Conversation chat) show,
-}) {
+}) async {
   _requireNotLibreChat(conversationId);
   _requireNotOnDevice(conversationId);
-  return OpenWebUiAccountHold.during(ref, (account) async {
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final here = await OpenWebUiAccountHold.during(ref, (account) async {
     final database = account.database;
     if (database == null) return null;
+    if (account.leaving) throw const OpenWebUiAccountChangedException();
     Future<String?> change(String asked) => database.transaction(() async {
       account.require();
       final rawId = await committedChatRemapTarget(database, asked) ?? asked;
@@ -260,6 +263,14 @@ Future<String?> _changeOpenWebUiChatHere(
     }
     return rawId;
   });
+  if (here == null &&
+      !identical(
+        session,
+        _readProvider(ref, openWebUiAuthSessionEpochProvider),
+      )) {
+    throw const OpenWebUiAccountChangedException();
+  }
+  return here;
 }
 
 /// Runs [action] in the lock of the Open WebUI chat [rawId], with the id the

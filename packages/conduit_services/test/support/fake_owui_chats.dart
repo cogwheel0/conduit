@@ -136,6 +136,22 @@ final class FakeOwuiChats {
   Completer<void>? holdChatSaves;
   Completer<void> chatSaveAsked = Completer<void>();
 
+  final _storedAs = <(bool Function(), Completer<void>)>[];
+
+  /// Completes once [ready], asked now and after each answered request.
+  Future<void> storedAs(bool Function() ready) {
+    if (ready()) return Future.value();
+    final told = Completer<void>();
+    _storedAs.add((ready, told));
+    return told.future;
+  }
+
+  void _tellStored() => _storedAs.removeWhere((waits) {
+    if (!waits.$1()) return false;
+    waits.$2.complete();
+    return true;
+  });
+
   /// Completed with the chat's id, and cleared, once a save of a chat it
   /// keeps is applied.
   Completer<String>? chatSaved;

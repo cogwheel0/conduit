@@ -43,6 +43,7 @@ extension _Flags on PushSync {
     required bool desired,
     Map<String, dynamic>? initialRaw,
     int? opSeq,
+    bool alone = false,
   }) async {
     var liveRaw = initialRaw ?? await client.getChatRaw(chatId);
     if (liveRaw == null) {
@@ -65,17 +66,19 @@ extension _Flags on PushSync {
           scope: 'sync/push',
           data: {'chatId': chatId},
         );
+        if (alone) throw _PushPlace._notFoundNow(chatId);
         return;
       }
       liveArchived = liveRaw['archived'] == true;
-      // The server takes a chat out of its folder with either.
-      if (opSeq != null) {
-        await _storeServerPlace(
-          chatId,
-          folderId: Value(liveRaw['folder_id'] as String?),
-          opSeq: opSeq,
-        );
-      }
+    }
+    // The server takes a chat out of its folder with either, which an earlier
+    // try may have asked for without hearing of it.
+    if (opSeq != null) {
+      await _storeServerPlace(
+        chatId,
+        folderId: Value(liveRaw['folder_id'] as String?),
+        opSeq: opSeq,
+      );
     }
 
     if (liveArchived != desired) {

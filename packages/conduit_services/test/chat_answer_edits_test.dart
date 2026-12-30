@@ -566,9 +566,9 @@ void main() {
     expect(runtime.container.read(activeConversationProvider)?.pinned, isTrue);
     expect((await chats.get(chatId))?.summary.pinned, isTrue);
     // The server is told behind it.
-    while (owui.chats.stored[chatId]?['pinned'] != true) {
-      await Future<void>.delayed(Duration.zero);
-    }
+    await owui.chats.storedAs(
+      () => owui.chats.stored[chatId]?['pinned'] == true,
+    );
   });
 
   test('an unarchive of the open chat reaches the chat the app shows, and '

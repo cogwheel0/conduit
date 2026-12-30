@@ -100,6 +100,7 @@ extension _PushPlace on PushSync {
           folderGone: folderGone,
           opSeq: opSeq,
           tellMoveRefused: tellMoveRefused,
+          alone: true,
         ) ??
         refused;
     if (refused != null) throw ChatBodyTakenRefusal(refused);
@@ -124,6 +125,9 @@ extension _PushPlace on PushSync {
   /// has it as [resp], to what [edit] says. They are asked for one by one: one
   /// that is refused, the first of which is given back, holds back no other,
   /// nor what the server took before.
+  ///
+  /// Sent [alone], without the chat's messages, it is tried again while the
+  /// server does not find the chat.
   Future<SyncTerminalException?> _pushPlace(
     SyncApiClient client,
     ChatRow chat,
@@ -133,6 +137,7 @@ extension _PushPlace on PushSync {
     required bool folderGone,
     required int? opSeq,
     required void Function(String title)? tellMoveRefused,
+    bool alone = false,
   }) async {
     final chatId = chat.id;
     SyncTerminalException? refused;
@@ -241,6 +246,7 @@ extension _PushPlace on PushSync {
         // archive flag rides the ChatResponse, while pin has a dedicated
         // authoritative endpoint below.
         final liveRaw = await meanwhile.out(client.getChatRaw(chatId));
+        if (liveRaw == null && alone) throw _notFoundNow(chatId);
         if (liveRaw != null) {
           if (needsPinCheck) {
             await takes(
@@ -262,10 +268,19 @@ extension _PushPlace on PushSync {
                 desired: chat.archived,
                 initialRaw: liveRaw,
                 opSeq: opSeq,
+                alone: alone,
               ),
             ),
           );
         }
+      }
+      // An earlier try archived it, and the save this time said so.
+      if (edit.archive && !needsArchiveCheck && !movedFolder && opSeq != null) {
+        await _storeServerPlace(
+          chatId,
+          folderId: Value(serverFolderId),
+          opSeq: opSeq,
+        );
       }
     } finally {
       // Noted again however this ends: the folder move, pin and archive

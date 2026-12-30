@@ -73,7 +73,7 @@ extension _Reconcile on SyncEngine {
     final chat = await db.chatsDao.getChat(asked.id);
     if (chat == null || !ref.mounted) return;
     final shown = open();
-    if (shown?.id != asked.id ||
+    if (!isSameStoredConversation(asked, shown) ||
         !identical(ref.read(appDatabaseProvider), db)) {
       return;
     }

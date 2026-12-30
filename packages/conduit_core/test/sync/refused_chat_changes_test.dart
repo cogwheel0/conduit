@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -9,6 +10,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show pinConversation;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -43,6 +45,11 @@ const _prohibited =
     'You do not have permission to access this resource. '
     'Please contact your administrator for assistance.';
 
+final _away = DioException.connectionError(
+  requestOptions: RequestOptions(path: '/api/v1/chats/heron'),
+  reason: 'away',
+);
+
 /// Open WebUI refusing the changes of the chats in [terminalWriteIds], and
 /// answering a read of one in [readRefusals] with a 401 in those words.
 class _Client extends FakeSyncApiClient {
@@ -65,8 +72,15 @@ class _Client extends FakeSyncApiClient {
   final archiveRefused = <String>{};
 
   @override
-  Future<Map<String, dynamic>?> toggleArchive(String id) =>
-      archiveRefused.contains(id) ? throw _refusal : super.toggleArchive(id);
+  Future<Map<String, dynamic>?> toggleArchive(String id) async {
+    if (archiveRefused.contains(id)) throw _refusal;
+    final taken = await super.toggleArchive(id);
+    onArchived?.call();
+    return taken;
+  }
+
+  /// Run once the server took an archive.
+  void Function()? onArchived;
 
   /// Chats whose move is refused, and nothing else.
   final moveRefused = <String>{};
@@ -389,6 +403,41 @@ void main() {
       check((await chat())!.folderId).isNull();
     });
 
+    for (final (what, title) in [
+      ('', const Value<String>.absent()),
+      (' and renamed', const Value('Nests')),
+    ]) {
+      test('archived$what, it leaves its folder though the look at it after '
+          'fails', () async {
+        await change(folderId: const Value('marsh'));
+        await drainer.drain();
+        await change(title: title, archived: const Value(true));
+        client.onArchived = () => client.readError = _away;
+        await drainer.drain();
+        check(await queued()).deepEquals(['updateChat pending']);
+        client.readError = null;
+        clock.now += 3600;
+        await drainer.drain();
+
+        check(await queued()).isEmpty();
+        check(server.getChatById('heron')!['archived']).equals(true);
+        check((await chat())!.folderId).isNull();
+      });
+    }
+
+    test('an archive waits while the server does not find the chat', () async {
+      client.nullChatIds.add('heron');
+      await change(archived: const Value(true));
+      await drainer.drain();
+      check(await queued()).deepEquals(['updateChat pending']);
+
+      client.nullChatIds.clear();
+      clock.now += 3600;
+      await drainer.drain();
+      check(await queued()).isEmpty();
+      check(server.getChatById('heron')!['archived']).equals(true);
+    });
+
     test('a refused title goes back, unless the chat was renamed '
         'again', () async {
       for (final again in [false, true]) {
@@ -589,13 +638,17 @@ void main() {
     });
 
     /// Runs [meanwhile] while the server is asked about a refused rename.
-    Future<void> whileAsked(Future<void> Function() meanwhile) async {
+    /// The look after the first waits for [then], when given.
+    Future<void> whileAsked(
+      Future<void> Function() meanwhile, {
+      Completer<void>? then,
+    }) async {
       final hold = client.holdRead = Completer<void>();
       await rename();
       final drained = drainer.drain();
       await client.reading.future;
       await meanwhile();
-      client.holdRead = null;
+      client.holdRead = then;
       hold.complete();
       await drained;
     }
@@ -635,6 +688,24 @@ void main() {
         }
       });
     }
+
+    test('nor does what it is told by a second look', () async {
+      final second = Completer<void>();
+      Future<void>? looking;
+      await whileAsked(() async {
+        db.chatsDao.noteEnvelopeChanged('heron');
+        client.reading = Completer<void>();
+        looking = client.reading.future.then((_) {
+          client.readRefusals['heron'] = _gone;
+          session = Object();
+          second.complete();
+        });
+      }, then: second);
+      await looking;
+
+      check(told).isEmpty();
+      check(await queued()).deepEquals(['updateChat pending']);
+    });
 
     test('what one session is told settles nothing for the next', () async {
       await whileAsked(() async => session = Object());
@@ -1051,6 +1122,18 @@ void main() {
     onFakeTime(() async {
       await change(folderId: const Value('drained'));
       final said = <(ChatRefusal, String)>[];
+      Conversation annotated(ChatStorageKind storage, String title) =>
+          withChatStorageProvenance(
+            Conversation(
+              id: 'heron',
+              title: title,
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+            storage,
+          );
+      final onDevice = annotated(ChatStorageKind.directLocal, 'Kept here');
+      late final ActiveConversationNotifier open;
       final container = ProviderContainer(
         overrides: [
           ...openWebUiStorageOpenOverrides(database: db),
@@ -1060,11 +1143,15 @@ void main() {
           socketServiceProvider.overrideWithValue(null),
           syncApiClientProvider.overrideWithValue(client),
           isOnlineProvider.overrideWithValue(true),
-          hostChatChangeRefusedProvider.overrideWithValue(
-            (refusal, title) => said.add((refusal, title)),
-          ),
+          hostChatChangeRefusedProvider.overrideWithValue((refusal, title) {
+            said.add((refusal, title));
+            // Opened while the refused chat's row is read.
+            open.set(onDevice);
+          }),
         ],
       );
+      open = container.read(activeConversationProvider.notifier)
+        ..set(annotated(ChatStorageKind.openWebUi, 'About the heron'));
       try {
         final folder = folderConversationSummariesProvider('drained');
         container
@@ -1077,6 +1164,8 @@ void main() {
         check(said).deepEquals([(ChatRefusal.moved, 'About the heron')]);
         check((await chat())!.folderId).isNull();
         check(await container.read(folder.future)).isEmpty();
+        // Another chat of the same id, which is not the refused one.
+        check(container.read(activeConversationProvider)).equals(onDevice);
       } finally {
         container.dispose();
         await Future<void>.delayed(Duration.zero);
@@ -1159,7 +1248,6 @@ void main() {
       container.dispose();
       api.dispose();
       await direct.close();
-      await Future<void>.delayed(Duration.zero);
     }
   });
 

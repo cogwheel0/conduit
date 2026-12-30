@@ -131,6 +131,18 @@ void main() {
     }
     final reopened = databases.openForServerId('account-a');
     expect((await reopened.chatsDao.getChat('chat-kite'))!.pinned, isFalse);
+
+    // Its database is closing already.
+    final late = signedIn(
+      reopened,
+      databaseManagerProvider.overrideWithValue(databases),
+    );
+    databases.openForServerId('account-b');
+    await expectLater(
+      pinConversation(late, scoped, true),
+      throwsA(isA<OpenWebUiAccountChangedException>()),
+    );
+    expect(api.pins, isEmpty);
   });
 }
 
