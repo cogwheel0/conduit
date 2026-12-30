@@ -1613,6 +1613,15 @@ final class ChatsService {
     _announceChange(ChatsChanged(chatId: chatId));
   }
 
+  /// Tells the windows of a change of [chatId] that is stored here already.
+  Future<void> _changedHere(String chatId) async {
+    final account = AccountScope.capture(_container);
+    chatId = await _current(chatId);
+    if (!account.isCurrent) return;
+    _container.invalidate(loadConversationProvider(chatId));
+    _announceChange(ChatsChanged(chatId: chatId));
+  }
+
   static List<TagDto> _tagsFrom(List<Map<String, dynamic>> rows) => <TagDto>[
     for (final row in rows)
       if (row['id'] != null)
@@ -1623,7 +1632,8 @@ final class ChatsService {
   // Mutations
   // -----------------------------------------------------------------------
   //
-  // Each writes to the server and then republishes the conversation list,
+  // A name, folder, pin or archive is kept here first and sent behind the
+  // answer. The rest writes to the server and then republishes the list,
   // because `conversationsProvider` is a projection of the local database
   // and the server write does not touch it. Without the refresh the sidebar
   // keeps showing the old title until something else happens to invalidate
@@ -1656,16 +1666,13 @@ final class ChatsService {
       return _refresh();
     }
     _refuseSignedOut();
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
-    // In the chat's lock, so a save of the chat under way cannot put back
-    // the title it read before.
     final current = await _asSession(
       'the chat was renamed',
       () => renameOpenWebUiConversation(_container, id, trimmed),
     );
     // Renamed in an account signed out of since: not one of these chats.
-    if (current) await _afterEnvelopeChange(id, madeIn: session);
-    return _refresh([id]);
+    if (current) await _changedHere(id);
+    return _relist();
   }
 
   Future<ChatList> setPinned(String id, {required bool value}) async {
@@ -1694,7 +1701,7 @@ final class ChatsService {
   Future<ChatList> setArchived(String id, {required bool value}) async {
     if (_moved(id) case final moved?) id = await moved;
     await _archive(id, value);
-    return _refresh([id]);
+    return _relist();
   }
 
   /// Direct's local chats and LibreChat's are archived where they are kept;
@@ -1709,19 +1716,23 @@ final class ChatsService {
     }
     // The chat the app shows leaves the screen by the core's rule, as the
     // sidebar's archive leaves it; brought back, it stays, unarchived.
+    _refuseSignedOut();
     final session = _container.read(openWebUiAuthSessionEpochProvider);
-    var sentAs = id;
-    await archiveOpenWebUiConversation(_container, id, value, () async {
-      final sent = await _onServer(
+    final sentAs = await _asSession(
+      'the chat was archived',
+      () => archiveOpenWebUiConversation(
+        _container,
         id,
-        'the chat was archived',
-        (api, id) => api.archiveConversation(id, value),
-        store: (database, id) =>
-            database.chatsDao.updateEnvelope(id, archived: Value(value)),
-        unsent: (database, id) => _archiveUnsent(database, id, value),
-      );
-      return sentAs = sent.id;
-    });
+        value,
+        () async => (await _onServer(
+          id,
+          'the chat was archived',
+          (api, id) => api.archiveConversation(id, value),
+          store: (database, id) =>
+              database.chatsDao.updateEnvelope(id, archived: Value(value)),
+        )).id,
+      ),
+    );
     if (!value) {
       _onOpenChat(
         id,
@@ -1878,9 +1889,7 @@ final class ChatsService {
               await _deleteNow(id);
             }
           case BulkChatAction.move:
-            final session = _container.read(openWebUiAuthSessionEpochProvider);
             await _moveToFolder(id, request.folderId);
-            await _afterEnvelopeChange(id, madeIn: session);
         }
       } on Object catch (error) {
         DebugLogger.error(
@@ -1893,7 +1902,9 @@ final class ChatsService {
       }
     }
     account.require('the last chat was changed');
-    final list = await _refresh(request.chatIds);
+    final list = request.action == BulkChatAction.delete
+        ? await _refresh(request.chatIds)
+        : await _relist();
     account.require('the list was read');
     return BulkChatsResult(list: list, failed: failed);
   }
@@ -3001,18 +3012,18 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
     await _moveToFolder(request.chatId, request.folderId);
-    await _afterEnvelopeChange(request.chatId, madeIn: session);
-    return _refresh([request.chatId]);
+    return _relist();
   }
 
   Future<void> _moveToFolder(String id, String? folderId) async {
     _refuseSignedOut();
+    final account = AccountScope.capture(_container);
     await _asSession(
       'the chat was moved',
       () => moveOpenWebUiConversation(_container, id, folderId),
     );
+    if (account.isCurrent) await _changedHere(id);
   }
 
   /// The chat's link: made, or updated to the chat as it is now

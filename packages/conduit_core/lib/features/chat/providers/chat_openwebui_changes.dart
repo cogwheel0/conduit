@@ -11,6 +11,29 @@ Future<void> moveOpenWebUiConversation(
   final sync = _readProvider(ref, syncEngineProvider.notifier);
   String? missing;
   var stored = folderId;
+  // The server takes a chat out of the archive with a move into a folder.
+  bool archivedNow(bool before) => before && stored == null;
+  final here = await _changeOpenWebUiChatHere(
+    ref,
+    conversationId,
+    write: (db, rawId) async {
+      // The folder may have been deleted here since it was offered.
+      stored = db.foldersDao.folderToStore(folderId);
+      db.chatsDao.noteFolderSetHere(rawId, stored);
+      final archived = (await db.chatsDao.getChat(rawId))?.archived ?? false;
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        rawId,
+        folderId: Value(stored),
+        archived: archivedNow(archived) == archived
+            ? const Value.absent()
+            : const Value(false),
+        enqueue: true,
+      );
+    },
+    show: (chat) =>
+        chat.copyWith(folderId: stored, archived: archivedNow(chat.archived)),
+  );
+  if (here != null) return;
   await _changeOpenWebUiChat<void>(
     ref,
     conversationId,
@@ -24,15 +47,6 @@ Future<void> moveOpenWebUiConversation(
         folderId: Value(stored),
       );
       if (rows == 0) missing = rawId;
-    },
-    unsent: (db, rawId) async {
-      stored = db.foldersDao.folderToStore(folderId);
-      db.chatsDao.noteFolderSetHere(rawId, stored);
-      await db.chatsDao.updateEnvelopeWithOutbox(
-        rawId,
-        folderId: Value(stored),
-        enqueue: true,
-      );
     },
     show: (chat, _) => chat.copyWith(folderId: stored),
     afterwards: () => _fetchMissingChat(sync, missing),

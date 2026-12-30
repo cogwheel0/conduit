@@ -942,6 +942,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   Future<bool> hasUnconfirmedUpdate(String chatId, {int? exceptSeq}) async =>
       (await _updateOpsFor(chatId)).any((op) => op.seq != exceptSeq);
 
+  /// The chats archived, or brought back, here without the server's word yet.
+  Future<Set<String>> chatsWithQueuedArchive() async {
+    final ops = await (select(
+      outboxOps,
+    )..where((t) => t.kind.equals(OutboxKind.updateChat.name))).get();
+    return {
+      for (final op in ops)
+        if (ChatUpdateEdits.union([op.payload]).archive) ?op.chatId,
+    };
+  }
+
   /// The messages of chat [chatId] that a `deleteMessages` op has still to
   /// delete on the server (pending, in flight, or parked as failed). The
   /// server's copy may still hold them, and a pull keeps them out.

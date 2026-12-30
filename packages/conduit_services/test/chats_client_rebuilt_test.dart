@@ -220,12 +220,6 @@ void main() {
   }
 
   for (final (name, change) in <(String, Future<void> Function(String))>[
-    ('rename', (id) => chats.rename(id, 'Seed swap')),
-    (
-      'move',
-      (id) => chats.move(MoveChat(chatId: id, folderId: 'folder-seeds')),
-    ),
-    ('archive', (id) => chats.setArchived(id, value: true)),
     ('generated title', (id) => chats.generateTitle(id)),
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
@@ -267,33 +261,57 @@ void main() {
           final sent = name == 'generated title' ? 'rename' : name;
           expect(rebuilt.toggles, ['$sent srv-chat']);
           // These fetch nothing after.
-          final fetched = !['archive', 'delete', 'read tags'].contains(name);
+          final fetched = !['delete', 'read tags'].contains(name);
           expect(told, [if (fetched) 'srv-chat']);
         },
       );
     }
   }
 
-  test('a pin asked for while a route change reads the configuration is kept '
-      'here, for the client it brings', () async {
-    await db.chatsDao.upsertEnvelopeStub(
-      id: 'srv-chat',
-      title: 'Seeds',
-      createdAt: 1,
-      updatedAt: 1,
-    );
-    loseClient();
+  for (final (name, change, flag)
+      in <(String, Future<void> Function(String), String)>[
+        ('pin', (id) => chats.setPinned(id, value: true), 'pinEdit'),
+        ('rename', (id) => chats.rename(id, 'Seed swap'), 'titleEdit'),
+        (
+          'move',
+          (id) => chats.move(MoveChat(chatId: id, folderId: 'folder-seeds')),
+          'folderEdit',
+        ),
+        ('archive', (id) => chats.setArchived(id, value: true), 'archiveEdit'),
+      ]) {
+    for (final (label, id) in [
+      ('', 'srv-chat'),
+      (', under the id the chat has by now', 'local:seeds'),
+    ]) {
+      test('the $name asked for while a route change reads the configuration '
+          'is kept here, for the client it brings$label', () async {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: 'local:seeds',
+          title: 'Seeds',
+          createdAt: 1,
+          updatedAt: 1,
+        );
+        final remapper = IdRemapper(db);
+        addTearDown(remapper.dispose);
+        await remapper.remapChat(
+          localId: 'local:seeds',
+          serverId: 'srv-chat',
+          serverCreatedAt: 1,
+          serverUpdatedAt: 1,
+        );
+        loseClient();
 
-    final pinning = chats.setPinned('srv-chat', value: true);
-    await pumpEventQueue();
-    rebuild();
-    configRead.complete(null);
-    await pinning;
+        final changing = change(id);
+        await pumpEventQueue();
+        rebuild();
+        configRead.complete(null);
+        await changing;
 
-    expect([...asked.toggles, ...rebuilt.toggles], isEmpty);
-    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
-    expect((await db.outboxDao.pendingChatEdits('srv-chat')).pin, isTrue);
-  });
+        expect([...asked.toggles, ...rebuilt.toggles], isEmpty);
+        expect((await db.outboxDao.pendingChatEdits('srv-chat')).flags, {flag});
+      });
+    }
+  }
 
   test('a Mark as Unread asked for while a route change reads the '
       'configuration goes through the client it brings', () async {

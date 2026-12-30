@@ -185,6 +185,11 @@ Future<GeneratedConversationTitle> generateConversationTitle(
               api.getChatRaw(rawConversationId, authSnapshot: authSnapshot),
         );
         if (stored == null || stored['title'] != titleAsked) return;
+        // One made here can still be on its way there.
+        final waiting = await database?.outboxDao.pendingChatEdits(
+          rawConversationId,
+        );
+        if (waiting?.title ?? false) return;
         await send(
           (api, authSnapshot) => api.updateConversation(
             rawConversationId,

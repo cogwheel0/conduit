@@ -7,7 +7,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show pinConversation;
+    show archiveConversation, pinConversation;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -25,6 +25,7 @@ import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
@@ -73,6 +74,7 @@ class _Client extends FakeSyncApiClient {
 
   @override
   Future<Map<String, dynamic>?> toggleArchive(String id) async {
+    await onToggle?.call();
     if (archiveRefused.contains(id)) throw _refusal;
     final taken = await super.toggleArchive(id);
     onArchived?.call();
@@ -155,12 +157,12 @@ class _Client extends FakeSyncApiClient {
     message: 'refused',
   );
 
-  /// Run while the server is asked to turn a pin over.
-  Future<void> Function()? onTogglePin;
+  /// Run while the server is asked to turn a pin or an archive over.
+  Future<void> Function()? onToggle;
 
   @override
   Future<Map<String, dynamic>?> togglePin(String id) async {
-    await onTogglePin?.call();
+    await onToggle?.call();
     if (pinRefused.contains(id)) throw _refusal;
     if (pinReadRefused.contains(id)) _pinTaken.add(id);
     return pinMissing ? null : super.togglePin(id);
@@ -368,6 +370,16 @@ void main() {
     payload: {'assistantMessageId': 'heron-a', 'model': 'm', 'toolIds': []},
   );
   Future<void> pulls() => pull.run().then((_) {});
+  Future<void> syncPlaces() async {
+    await pull.pullChat('old');
+    await syncServerPinsAndArchives(
+      client: client,
+      db: db,
+      locks: locks,
+      accountId: FakeOpenWebUiServer.userId,
+      generation: locks.generation,
+    );
+  }
 
   group('a change of the title, folder, pin or archive alone', () {
     // Its messages would date it, and it would move up in every list.
@@ -436,6 +448,28 @@ void main() {
       await drainer.drain();
       check(await queued()).isEmpty();
       check(server.getChatById('heron')!['archived']).equals(true);
+    });
+
+    test('an archive that waits has no pull read the archived list', () async {
+      server.seedChat(
+        id: 'old',
+        blob: {'title': 'Old'},
+        createdAt: 1,
+        updatedAt: 2,
+        archived: true,
+      );
+      await syncPlaces();
+      final before = client.archivedListPageRequests;
+      check((await chat('old'))?.archived).equals(true);
+      await change(archived: const Value(true));
+      await change(id: 'old', archived: const Value(false));
+      await syncPlaces();
+      check(client.archivedListPageRequests).equals(before);
+
+      await change(id: 'egret', archived: const Value(true));
+      await syncPlaces();
+      check(client.archivedListPageRequests).equals(before);
+      check((await chat())!.archived).isTrue();
     });
 
     test('a refused title goes back, unless the chat was renamed '
@@ -517,8 +551,8 @@ void main() {
     }
 
     test('a message written while a pin is sent is sent after it', () async {
-      client.onTogglePin = () => locks.runTurnWrite('heron', () async {
-        client.onTogglePin = null;
+      client.onToggle = () => locks.runTurnWrite('heron', () async {
+        client.onToggle = null;
         await writes('And in spring?');
         await db.outboxDao.enqueue(
           kind: OutboxKind.updateChat,
@@ -540,7 +574,7 @@ void main() {
     test('a pin undone while it is sent ends undone, and is never shown as '
         'pinned again', () async {
       final held = Completer<void>(), out = Completer<void>();
-      client.onTogglePin = () {
+      client.onToggle = () {
         if (out.isCompleted) return Future.value();
         out.complete();
         return held.future;
@@ -970,6 +1004,37 @@ void main() {
     check(told).isEmpty();
   });
 
+  for (final (why, refuse, folder) in <(String, void Function(), String)>[
+    ('is refused', () => client.moveRefused.add('old'), 'marsh'),
+    ('finds no folder', () {}, 'drained'),
+  ]) {
+    test('an archived chat whose move into a folder $why stays in the '
+        'archive', () async {
+      server.seedChat(
+        id: 'old',
+        blob: {'title': 'Old'},
+        createdAt: 1,
+        updatedAt: 2,
+        archived: true,
+      );
+      await pull.pullChat('old');
+      refuse();
+      // As a move into a folder is stored here.
+      await change(
+        id: 'old',
+        folderId: Value(folder),
+        archived: const Value(false),
+      );
+      await drainer.drain();
+
+      check(server.getChatById('old')!['archived']).equals(true);
+      check(await chat('old')).isNotNull()
+        ..has((c) => c.archived, 'archived').isTrue()
+        ..has((c) => c.folderId, 'folder').isNull();
+      check(await queued()).isEmpty();
+    });
+  }
+
   test('a move into a folder that takes none is put back and told', () async {
     await change(folderId: const Value('drained'));
 
@@ -1173,83 +1238,120 @@ void main() {
     });
   });
 
-  test('in the app a pin shows at once in the list and the open chat, and '
-      'refused it goes back in both', () async {
-    client.pinRefused.add('heron');
-    final hold = Completer<void>();
-    client.onTogglePin = () => hold.future;
-    final said = <(ChatRefusal, String)>[];
-    final direct = AppDatabase(NativeDatabase.memory());
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'server',
-        name: 'Server',
-        url: 'https://owui.example',
-      ),
-      workerManager: WorkerManager(),
-    );
-    final container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
-        directLocalDatabaseProvider.overrideWithValue(direct),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        reviewerModeProvider.overrideWithValue(false),
-        apiServiceProvider.overrideWithValue(api),
-        currentUserProvider2.overrideWithValue(
-          User(
-            id: (await chat())!.userId ?? 'ash',
-            username: 'ash',
-            email: 'ash@example.test',
-            role: 'user',
-          ),
+  // What the open chat shows, before, with the change, and once refused. An
+  // archived chat is closed, and not opened again.
+  for (final (what, change, flag, opened)
+      in <
+        (
+          String,
+          Future<void> Function(ProviderContainer),
+          bool Function(Conversation),
+          (bool?, bool?, bool?),
+        )
+      >[
+        (
+          'a pin',
+          (container) => pinConversation(container, 'heron', true),
+          (chat) => chat.pinned,
+          (false, true, false),
         ),
-        socketServiceProvider.overrideWithValue(null),
-        syncApiClientProvider.overrideWithValue(client),
-        isOnlineProvider.overrideWithValue(true),
-        hostChatChangeRefusedProvider.overrideWithValue(
-          (refusal, title) => said.add((refusal, title)),
+        (
+          'an archive',
+          (container) => archiveConversation(container, 'heron', true),
+          (chat) => chat.archived,
+          (false, null, null),
         ),
-      ],
-    );
-    try {
-      container
-        ..listen(syncEngineProvider, (_, _) {})
-        ..listen(conversationsProvider, (_, _) {});
-      await container.read(conversationsProvider.future);
-      container
-          .read(activeConversationProvider.notifier)
-          .set(await container.read(loadConversationProvider('heron').future));
-      (bool, bool) shown() => (
-        container
-            .read(conversationsProvider)
-            .requireValue
-            .singleWhere((chat) => chat.id == 'heron')
-            .pinned,
-        container.read(activeConversationProvider)!.pinned,
+      ]) {
+    test('in the app $what shows at once in the list and the open chat, and '
+        'refused it goes back', () async {
+      client
+        ..pinRefused.add('heron')
+        ..archiveRefused.add('heron');
+      final hold = Completer<void>();
+      client.onToggle = () => hold.future;
+      final said = <(ChatRefusal, String)>[];
+      final direct = AppDatabase(NativeDatabase.memory());
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://owui.example',
+        ),
+        workerManager: WorkerManager(),
       );
-      check(shown()).equals((false, false));
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          directLocalDatabaseProvider.overrideWithValue(direct),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(
+            User(
+              id: (await chat())!.userId ?? 'ash',
+              username: 'ash',
+              email: 'ash@example.test',
+              role: 'user',
+            ),
+          ),
+          socketServiceProvider.overrideWithValue(null),
+          syncApiClientProvider.overrideWithValue(client),
+          isOnlineProvider.overrideWithValue(true),
+          hostChatChangeRefusedProvider.overrideWithValue(
+            (refusal, title) => said.add((refusal, title)),
+          ),
+        ],
+      );
+      try {
+        container
+          ..listen(syncEngineProvider, (_, _) {})
+          ..listen(conversationsProvider, (_, _) {});
+        await container.read(conversationsProvider.future);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              await container.read(loadConversationProvider('heron').future),
+            );
+        // Archived, it may have left the list.
+        (bool, bool?) shown() {
+          final open = container.read(activeConversationProvider);
+          final listed = container
+              .read(conversationsProvider)
+              .requireValue
+              .where((chat) => chat.id == 'heron')
+              .firstOrNull;
+          return (
+            listed == null || flag(listed),
+            open == null ? null : flag(open),
+          );
+        }
 
-      await pinConversation(container, 'heron', true);
-      check(shown()).equals((true, true));
-      check(said).isEmpty();
+        check(shown()).equals((false, opened.$1));
 
-      final back = Completer<void>();
-      void look() {
-        if (shown() == (false, false) && !back.isCompleted) back.complete();
+        await change(container);
+        check(shown()).equals((true, opened.$2));
+        check(said).isEmpty();
+
+        final back = Completer<void>();
+        void look() {
+          if (shown() == (false, opened.$3) && !back.isCompleted) {
+            back.complete();
+          }
+        }
+
+        container
+          ..listen(conversationsProvider, (_, _) => look())
+          ..listen(activeConversationProvider, (_, _) => look());
+        hold.complete();
+        await back.future;
+        check(said).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+      } finally {
+        container.dispose();
+        api.dispose();
+        await direct.close();
       }
-
-      container
-        ..listen(conversationsProvider, (_, _) => look())
-        ..listen(activeConversationProvider, (_, _) => look());
-      hold.complete();
-      await back.future;
-      check(said).deepEquals([(ChatRefusal.changed, 'About the heron')]);
-    } finally {
-      container.dispose();
-      api.dispose();
-      await direct.close();
-    }
-  });
+    });
+  }
 
   // An account waiting for approval is refused in the same words as a person
   // without the right; a server that cannot find a chat for a moment, or a

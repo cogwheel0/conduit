@@ -170,7 +170,8 @@ extension _PushPlace on PushSync {
       final serverFolderId = resp['folder_id'] is String
           ? resp['folder_id'] as String
           : null;
-      var movedFolder = edit.folder && chat.folderId != serverFolderId;
+      final moves = edit.folder && chat.folderId != serverFolderId;
+      var movedFolder = moves;
       if (movedFolder && !edit.pin && opSeq != null && resp['pinned'] == true) {
         // The move clears the server's pin. Its op owns the pin from here,
         // so a retry after the move landed still puts it back.
@@ -203,11 +204,19 @@ extension _PushPlace on PushSync {
         await _storeServerPlace(
           chatId,
           folderId: Value(serverFolderId),
+          archived: chat.archived ? null : resp['archived'] == true,
           opSeq: opSeq,
         );
         if (!folderGone) tellMoveRefused?.call(chat.title);
       }
 
+      if (movedFolder &&
+          !(await _db.outboxDao.pendingChatEdits(
+            chatId,
+            exceptSeq: opSeq,
+          )).folder) {
+        _db.chatsDao.noteFolderSetHere(chatId, chat.folderId);
+      }
       // A move into a folder brings the chat out of the archive.
       if (moved case {'archived': final bool archived}
           when !edit.archive && opSeq != null) {
@@ -229,7 +238,11 @@ extension _PushPlace on PushSync {
       final needsPinCheck =
           (movedFolder && desiredPin) ||
           (edit.pin && desiredPin != serverPinned);
-      final needsArchiveCheck = edit.archive && chat.archived != serverArchived;
+      final needsArchiveCheck =
+          edit.archive &&
+          chat.archived != serverArchived &&
+          // Out of the archive only as part of a move that was not made.
+          !(moves && !movedFolder && !chat.archived);
 
       if (needsPinCheck && !needsArchiveCheck) {
         // Pin lives in a join table; confirm against /pinned (authoritative)
@@ -287,7 +300,9 @@ extension _PushPlace on PushSync {
       // above write too, and one may land before a later request fails, so
       // a copy or list read between them and the update is older than the
       // chat as pushed.
-      _db.chatsDao.notePushLanded(chatId);
+      _db.chatsDao
+        ..notePushLanded(chatId)
+        ..noteEnvelopeChanged(chatId, pinned: edit.pin, archived: edit.archive);
     }
     return refused;
   }

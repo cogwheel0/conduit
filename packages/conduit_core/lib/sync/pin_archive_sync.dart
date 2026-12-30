@@ -50,8 +50,14 @@ Future<int> syncServerPinsAndArchives({
     return owner != null && owner != accountId;
   }
 
+  // The server has the opposite of an archive it is still to be told of.
+  final untold = await db.outboxDao.chatsWithQueuedArchive();
   int archivedHere() => local.entries
-      .where((entry) => entry.value.archived && !othersChat(entry.key))
+      .where(
+        (entry) =>
+            entry.value.archived != untold.contains(entry.key) &&
+            !othersChat(entry.key),
+      )
       .length;
 
   int? archivedOnServer;
