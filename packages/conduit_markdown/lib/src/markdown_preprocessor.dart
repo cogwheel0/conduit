@@ -180,7 +180,7 @@ class ConduitMarkdownPreprocessor {
     var output = input.contains('\r') ? input.replaceAll('\r\n', '\n') : input;
 
     // Before anything reads the output in a tag's value as the answer's text.
-    output = _withWholeOpeners(output);
+    output = withWholeOpeners(output);
 
     output = _stripLinkReferenceDefinitions(output);
 
@@ -863,7 +863,7 @@ class ConduitMarkdownPreprocessor {
 
   /// [input] with each of [spreadSemanticOpeners] on one line, but in fenced
   /// code: there it is an example.
-  static String _withWholeOpeners(String input) {
+  static String withWholeOpeners(String input) {
     final openers = spreadSemanticOpeners(input);
     if (openers.isEmpty) return input;
     final buffer = StringBuffer();
