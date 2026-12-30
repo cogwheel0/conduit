@@ -465,7 +465,7 @@ pub fn run(stores: &Stores, pick: &AccountMenuPick, window: &mut Window, cx: &mu
     use crate::views::accounts;
     use crate::views::settings::Tab;
     match &pick.pick {
-        Pick::Current => {}
+        Pick::Current => stores.accounts.update(cx, |a, cx| a.take_back(cx)),
         Pick::EditStatus => crate::open_settings(Some(Tab::Profile), cx),
         Pick::Switch(id) => accounts::switch_to(stores, id, window, cx),
         Pick::SignIn(id) => accounts::sign_in_to(stores, id, window, cx),
@@ -833,6 +833,25 @@ mod tests {
         vcx.update(|window, cx| run(&stores, &pick("b", Pick::SignOut("b".into())), window, cx));
         vcx.run_until_parked();
         assert_eq!(in_charge(&stores, vcx).as_deref(), Some("a"));
+    }
+
+    /// The account in charge, picked while a switch away from it runs, takes that back.
+    #[gpui_kit::test]
+    fn the_account_in_charge_takes_a_running_switch_back(cx: &mut TestAppContext) {
+        use conduit_daemon::protocol::error;
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::AccountsSwitch>(Err(error("internal", "no")));
+        let held = daemon.hold::<methods::AccountsSwitch>();
+        let (stores, _temp) = setup_two(&daemon, cx);
+        let (_, vcx) = cx.add_window_view(move |_, _| Blank);
+        for picked in [Pick::Switch("b".into()), Pick::Current] {
+            vcx.update(|window, cx| run(&stores, &pick("a", picked), window, cx));
+            vcx.run_until_parked();
+        }
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::AccountsSwitch>().len(), 1);
+        assert!((stores.accounts).read_with(vcx, |a, _| a.notice.is_none()));
     }
 
     /// A menu drawn for one account does nothing once another account is

@@ -9,8 +9,9 @@ use conduit_daemon::protocol::{RpcErrorExt as _, codes};
 use conduit_protocol::{AccountChangeOutcome, AccountChangeResult};
 use futures::channel::oneshot;
 use futures::future::{join_all, select};
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui_kit::{AsyncApp, Context, WeakEntity};
 
+use super::opening::Opening;
 use super::{AccountChange, AccountsStore, BeforeChange, STORED_FIRST};
 use crate::stores::rpc::Rpc;
 
@@ -24,6 +25,8 @@ pub(super) struct Again {
     pub(super) asked: u64,
     /// How often the daemon was connected to anew.
     pub(super) connected: u64,
+    /// The last one asked for is a switch that the user took back.
+    pub(super) taken_back: bool,
     /// Who waits for the list after the next one, and when it began to.
     waits: Option<(u64, oneshot::Sender<()>)>,
 }
@@ -32,6 +35,7 @@ impl Again {
     /// Another change is asked for.
     pub(super) fn ask(&mut self) -> u64 {
         self.waits = None;
+        self.taken_back = false;
         self.asked += 1;
         self.asked
     }
@@ -60,20 +64,31 @@ pub(super) struct Sent {
 }
 
 impl Sent {
-    /// The daemon's answer. None once the user asked for another change instead.
+    /// The daemon's answer. None once the user asked for another change instead, or
+    /// took this one back and it was not carried out.
     pub(super) async fn answer(
         &mut self,
         accounts: &WeakEntity<AccountsStore>,
         cx: &mut AsyncApp,
     ) -> Option<Result<AccountChangeResult, RpcError>> {
         self.store_first(cx).await;
+        if self.taken_back(accounts, cx) {
+            return None;
+        }
         let connected = accounts.read_with(cx, |s, _| s.again.connected);
         let result = self.call().await;
         let lost = matches!(&result, Err(e) if e.is(codes::DISCONNECTED));
         let (true, AccountChange::Switch { .. }, Ok(connected)) = (lost, &self.change, connected)
         else {
-            return Some(result);
+            return self.unless_taken_back(result, accounts, cx);
         };
+        // The newest change alone waits: only it can be asked for again.
+        if !matches!(
+            accounts.read_with(cx, |s, _| s.again.asked == self.asked),
+            Ok(true)
+        ) {
+            return None;
+        }
         log::info!("accounts.switch: the daemon went away; waiting for it");
         let back = accounts.update(cx, |s, _| s.back_since(connected));
         if let Ok(Some(back)) = back {
@@ -81,7 +96,7 @@ impl Sent {
             select(back, Box::pin(limit)).await;
         }
         let asks = accounts.update(cx, |s, cx| {
-            if s.again.asked != self.asked {
+            if s.again.asked != self.asked || self.is_taken_back(s) {
                 return None;
             }
             let asks = s.again.connected != connected && s.can_ask_again(&self.change, &self.from);
@@ -102,6 +117,9 @@ impl Sent {
         self.force = false;
         self.asked_over = None;
         self.store_first(cx).await;
+        if self.taken_back(accounts, cx) {
+            return None;
+        }
         let mut result = self.call().await;
         if let Ok(answer) = &mut result
             && answer.outcome == AccountChangeOutcome::AlreadyActive
@@ -109,7 +127,32 @@ impl Sent {
             // It had been carried out.
             answer.outcome = AccountChangeOutcome::Done;
         }
-        Some(result)
+        self.unless_taken_back(result, accounts, cx)
+    }
+
+    /// Taken back, and the account it was to open isn't in charge all the same.
+    fn is_taken_back(&self, accounts: &AccountsStore) -> bool {
+        accounts.again.asked == self.asked
+            && accounts.again.taken_back
+            && accounts.in_charge_id().as_deref() != self.change.account_id()
+    }
+
+    fn taken_back(&self, accounts: &WeakEntity<AccountsStore>, cx: &mut AsyncApp) -> bool {
+        (accounts.read_with(cx, |s, _| self.is_taken_back(s))).unwrap_or(false)
+    }
+
+    /// `result`, unless it only says why a switch that was taken back failed.
+    fn unless_taken_back(
+        &self,
+        result: Result<AccountChangeResult, RpcError>,
+        accounts: &WeakEntity<AccountsStore>,
+        cx: &mut AsyncApp,
+    ) -> Option<Result<AccountChangeResult, RpcError>> {
+        let switched = matches!(
+            &result,
+            Ok(answer) if answer.outcome != AccountChangeOutcome::BlockedByActiveReply
+        );
+        (switched || !self.taken_back(accounts, cx)).then_some(result)
     }
 
     fn call(&self) -> super::ChangeFuture {
@@ -130,6 +173,26 @@ impl Sent {
 }
 
 impl AccountsStore {
+    /// The account in charge is picked while a switch away from it runs: that isn't
+    /// asked for again, and nothing is said. Once carried out it stands.
+    pub fn take_back(&mut self, cx: &mut Context<Self>) {
+        let in_charge = self.in_charge_id();
+        let runs = |o: &mut Opening| in_charge.as_deref() != Some(o.account());
+        if self.opening.take_if(runs).is_some() {
+            self.again.taken_back = true;
+            cx.notify();
+        }
+    }
+
+    /// Nothing comes of `sent` any more.
+    pub(super) fn dropped(&mut self, sent: &Sent, cx: &mut Context<Self>) {
+        if self.again.asked == sent.asked {
+            self.not_busy(&sent.change);
+            self.refresh(cx);
+            cx.notify();
+        }
+    }
+
     /// Ends once a list is read of a daemon connected to after `connected`. None:
     /// it is here.
     fn back_since(&mut self, connected: u64) -> Option<oneshot::Receiver<()>> {
@@ -288,6 +351,66 @@ mod tests {
         assert_eq!(bench.asked_for(), ["b", "a"]);
         assert_eq!(bench.in_charge(cx).as_deref(), Some("a"));
         assert!(!bench.told(cx).contains(&FAILED.to_string()));
+    }
+
+    #[gpui_kit::test]
+    fn of_two_switches_the_daemon_ended_under_the_newer_goes_through(cx: &mut TestAppContext) {
+        for newer_ends_first in [false, true] {
+            let bench = bench(cx);
+            let gone = || Err(error(codes::DISCONNECTED, "gone"));
+            bench.daemon.once::<methods::AccountsSwitch>(gone());
+            let held = bench.daemon.hold::<methods::AccountsSwitch>();
+            let three = |b: bool, c: bool| {
+                list(vec![
+                    account("a", "Avery", !b && !c, true),
+                    account("b", "Blake", b, true),
+                    account("c", "Casey", c, true),
+                ])
+            };
+            bench
+                .daemon
+                .returns::<methods::AccountsList>(three(false, false));
+            bench.connects(cx);
+            bench.picks("b", cx);
+            bench.picks("c", cx);
+            for _ in 0..2 {
+                if newer_ends_first {
+                    held.release_newest();
+                } else {
+                    held.release_one();
+                }
+                cx.run_until_parked();
+            }
+            held.release();
+            assert_eq!(bench.told(cx), Vec::<String>::new(), "{newer_ends_first}");
+            let done = json!({"outcome": "done", "accounts": three(false, true)});
+            (bench.daemon).on::<methods::AccountsSwitch>(move |_| Ok(done.clone()));
+            bench.connects(cx);
+            assert_eq!(bench.asked_for(), ["b", "c", "c"], "{newer_ends_first}");
+            assert_eq!(bench.told(cx), ["Switched to Casey."], "{newer_ends_first}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_switch_taken_back_is_not_asked_for_again(cx: &mut TestAppContext) {
+        // Carried out before the end, or not; or the daemon stays away.
+        for (done, back) in [(false, true), (true, true), (false, false)] {
+            let bench = bench(cx);
+            bench.picks("b", cx);
+            (bench.stores.accounts).update(cx, |a, cx| a.take_back(cx));
+            bench.switched.store(done, Ordering::Relaxed);
+            if back {
+                bench.connects(cx);
+            } else {
+                cx.executor().advance_clock(BACK_WITHIN);
+                cx.run_until_parked();
+            }
+            let (id, told): (_, &[&str]) = if done { ("b", &[SWITCHED]) } else { ("a", &[]) };
+            assert_eq!(bench.in_charge(cx).as_deref(), Some(id), "{done} {back}");
+            assert_eq!(bench.told(cx), told, "{done} {back}");
+            assert_eq!(bench.asked_for().len(), 1 + usize::from(done));
+            assert!((bench.stores.accounts).read_with(cx, |a, _| !a.changing()));
+        }
     }
 
     #[gpui_kit::test]

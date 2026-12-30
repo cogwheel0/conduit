@@ -734,6 +734,7 @@ impl AccountsStore {
         let (done, answer) = oneshot::channel();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let Some(result) = sent.answer(&this, cx).await else {
+                let _ = this.update(cx, |s, cx| s.dropped(&sent, cx));
                 return;
             };
             this.update(cx, |s, cx| {
@@ -795,10 +796,7 @@ impl AccountsStore {
         result: &Result<AccountChangeResult, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        if self.busy.as_ref() == Some(&change) {
-            self.busy = None;
-            self.change_unread = true;
-        }
+        self.not_busy(&change);
         match result {
             Ok(result) => {
                 let notice = describe(&change, before.or(self.list.as_ref()), result);
@@ -835,6 +833,13 @@ impl AccountsStore {
         // after it (a session restored on a switch) shows too.
         self.refresh(cx);
         cx.notify();
+    }
+
+    fn not_busy(&mut self, change: &AccountChange) {
+        if self.busy.as_ref() == Some(change) {
+            self.busy = None;
+            self.change_unread = true;
+        }
     }
 
     /// Repeats the blocked change with `force`, stopping the reply.

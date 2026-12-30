@@ -20,6 +20,10 @@ impl Opening {
     pub(super) fn is(&self, asked: u64) -> bool {
         self.asked == asked
     }
+
+    pub(super) fn account(&self) -> &str {
+        &self.account
+    }
 }
 
 impl AccountsStore {
@@ -137,6 +141,28 @@ mod tests {
         assert_eq!(opening(&store, cx).as_deref(), Some("b"));
         passes(Duration::from_secs(60), cx);
         assert_eq!(opening(&store, cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn one_taken_back_is_said_only_once_it_went_through(cx: &mut TestAppContext) {
+        for (what, answer, told) in [
+            ("done", Ok(answers("done")), true),
+            ("asked about", Ok(answers("blockedByActiveReply")), false),
+            ("refused", Err(error("internal", "no")), false),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.once::<methods::AccountsSwitch>(answer);
+            let (store, held) = switching(&daemon, cx);
+            passes(SAID_AFTER, cx);
+            store.update(cx, |s, cx| s.take_back(cx));
+            assert_eq!(opening(&store, cx), None, "{what}");
+            held.release();
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.notice.is_some(), told, "{what}");
+                assert!(s.blocked.is_none() && !s.changing(), "{what}");
+            });
+        }
     }
 
     #[gpui_kit::test]
