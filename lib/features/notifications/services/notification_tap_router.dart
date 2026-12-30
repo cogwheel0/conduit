@@ -138,13 +138,14 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     var shown = false;
     final opened = await openChatOnItsPage(
       _ref.container,
-      chat.title.isNotEmpty
-          ? chat
-          : ChatOpening(
-              kind: chat.kind,
-              id: chat.id,
-              title: listedChatTitle(_ref.container, chat.id),
-            ),
+      ChatOpening(
+        kind: chat.kind,
+        id: chat.id,
+        title: openingTitle(
+          listed: listedChatTitle(_ref.container, chat.id),
+          told: chat.title,
+        ),
+      ),
       onShown: () {
         shown = true;
         _dismissSidebar();
@@ -278,13 +279,16 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     final context = await _context();
     if (context == null || !context.mounted) return;
     _dismissSidebar();
-    final listed = _ref.read(hermesSessionsProvider).value ?? const [];
+    final session = (_ref.read(hermesSessionsProvider).value ?? const [])
+        .where((it) => it.id == sessionId)
+        .firstOrNull;
     final opened = openHermesChatOnItsPage(
       _ref.container,
       sessionId: sessionId,
-      title: title.isNotEmpty
-          ? title
-          : listed.where((it) => it.id == sessionId).firstOrNull?.title ?? '',
+      title: openingTitle(
+        listed: session == null ? '' : hermesSessionListTitle(session) ?? '',
+        told: title,
+      ),
       open: ({stillWanted, onFailed}) => _openHermesSession(
         context,
         sessionId,
