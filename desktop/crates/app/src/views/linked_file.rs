@@ -425,7 +425,8 @@ mod tests {
         assert!(stores.toasts.read_with(vcx, |t, _| t.toasts.is_empty()));
     }
     /// Copying takes a while. An account that takes over meanwhile, at any
-    /// point, gets neither the file nor the word that it failed.
+    /// point, gets neither the file nor the word that it failed, and what was said
+    /// by then goes with the last one.
     #[gpui_kit::test]
     fn a_save_under_way_ends_with_its_account(cx: &mut gpui_kit::TestAppContext) {
         let (_daemon, stores, vcx) = bench(cx);
@@ -467,7 +468,8 @@ mod tests {
                 };
                 let at_the_switch = state(vcx);
                 switch_account(&stores, vcx);
-                assert_eq!(state(vcx), at_the_switch, "{folder}, {steps} steps in");
+                let now = (at_the_switch.0, 0);
+                assert_eq!(state(vcx), now, "{folder}, {steps} steps in");
                 if at_the_switch == (false, 0) {
                     before += 1;
                 } else {

@@ -396,7 +396,7 @@ impl ChatPane {
         let text = cx.l10n().desktop_channel_send_failed();
         // One notice, whatever comes to it of one switch.
         self.stores.toasts.update(cx, |t, cx| {
-            t.show_about(NoticeLevel::Warning, "not-sent", text, cx)
+            t.outlasting(|t| t.show_about(NoticeLevel::Warning, "not-sent", text, cx))
         });
     }
 
