@@ -765,29 +765,54 @@ mod tests {
         }
     }
 
-    /// Words that stand for a link with nothing to open, or for a formula that can't be
-    /// drawn, take the same room with a match in them.
+    /// The answer's height with `text`, and Find for "zephyr" in it, which moves nothing.
+    fn finds_zephyr<'a>(
+        text: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        gpui_kit::Pixels,
+        Entity<Transcript>,
+        &'a mut VisualTestContext,
+    ) {
+        let (transcript, cx) = painted(vec![message("a1", "assistant", text)], cx);
+        let height = |cx: &mut VisualTestContext| {
+            let answer = cx.debug_bounds("answer-text-a1").expect("the answer");
+            answer.size.height
+        };
+        let before = height(cx);
+        transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx));
+        frames(cx);
+        let status = transcript.read_with(cx, |t, _| t.find_status());
+        assert_eq!(status, Some((Some(1), 1)), "{text}");
+        assert_eq!(height(cx), before, "{text}");
+        (before, transcript, cx)
+    }
+
+    /// The words of a formula that can't be drawn take the same room with a match in
+    /// them.
     #[gpui_kit::test]
     fn a_match_in_words_that_are_no_element_moves_nothing(cx: &mut TestAppContext) {
         let long = "the lamps along the quay ".repeat(12);
-        for text in [
-            format!("Read [Guide to {long} zephyr](guides/lamps.pdf) first."),
-            format!("Read $\\frac{{{long} zephyr$ first."),
-        ] {
-            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
-            let height = |cx: &mut VisualTestContext| {
-                cx.debug_bounds("answer-text-a1")
-                    .expect("the answer")
-                    .size
-                    .height
-            };
-            let before = height(cx);
-            transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx));
-            frames(cx);
-            let status = transcript.read_with(cx, |t, _| t.find_status());
-            assert_eq!(status, Some((Some(1), 1)), "{text}");
-            assert_eq!(height(cx), before, "{text}");
-        }
+        finds_zephyr(&format!("Read $\\frac{{{long} zephyr$ first."), cx);
+    }
+
+    /// A link to a PDF that nothing opens is words like any other: they wrap, and the
+    /// text view has a place for each, on which it paints a match.
+    #[gpui_kit::test]
+    fn a_link_that_opens_nothing_is_words(cx: &mut TestAppContext) {
+        let (line, ..) = finds_zephyr("Read [zephyr](guides/lamps.pdf) first.", cx);
+        let long = "the lamps along the quay ".repeat(24);
+        let text = format!("Read [Guide to {long} zephyr](guides/lamps.pdf) first.");
+        let (height, transcript, cx) = finds_zephyr(&text, cx);
+        // In one piece it takes three lines at most: what is before it, it, and the rest.
+        assert!(height > line * 3., "{height}, a short answer is {line}");
+        transcript.read_with(cx, |t, cx| {
+            let finder = t.find.as_ref().expect("Find");
+            let shown = finder.states.values().next().expect("a text").read(cx);
+            let source = text.find("zephyr").expect("the word");
+            let place = shown.rendered_text().range_for_source(source..source + 6);
+            assert_eq!(place.as_ref(), Some(&finder.matches[0].range));
+        });
     }
 
     /// A line deep in a long block of code is brought into view, once.

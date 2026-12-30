@@ -130,7 +130,7 @@ impl MarkdownPlugin for PdfLinkPlugin {
         let mdast::Node::Link(link) = node else {
             return None;
         };
-        let label = pdf_label(node)?;
+        let label = pdf_label(node, self.server)?;
         let _ = cx;
         Some(
             MarkdownNode::new(
@@ -163,15 +163,28 @@ impl MarkdownPlugin for PdfLinkPlugin {
     }
 }
 
-/// What a link to a PDF says, without its markup; none for another node. A
+/// What a link to a PDF says, without its markup; none for another node, and for a
+/// link that nothing can open: its words stay the text's own, which wrap. The text
+/// view would draw them in one piece, made smaller until it fits the line. A
 /// formula, which can't be drawn there, is its bare TeX, as on the phone, but no
 /// part of the file's name: `[guide.pdf $x$](…)` names a PDF.
-pub(crate) fn pdf_label(node: &mdast::Node) -> Option<String> {
+pub(crate) fn pdf_label(node: &mdast::Node, server: bool) -> Option<String> {
     let mdast::Node::Link(link) = node else {
         return None;
     };
     let is_pdf = is_pdf_link(&link.url) || is_named_pdf_file(&node_text(node, false), &link.url);
-    is_pdf.then(|| node_text(node, true))
+    (is_pdf && may_open(&link.url, server)).then(|| node_text(node, true))
+}
+
+/// [`opens_of`], as far as it is known before anything is drawn: a path is for the
+/// account's server, in the words of `server` alone.
+fn may_open(url: &str, server: bool) -> bool {
+    let url = url.trim();
+    if url.starts_with('/') && !url.starts_with("//") {
+        return server;
+    }
+    let target = classify(url, None);
+    !matches!(target, LinkTarget::Inline | LinkTarget::Unsupported)
 }
 
 /// A node's text, its markup dropped, with its `formulas` or without.
@@ -606,11 +619,11 @@ mod tests {
     #[test]
     fn a_links_text_keeps_its_formulas_and_words_apart() {
         const FILE: &str = "/api/v1/files/f-9/content";
-        let label = |markdown: &str| {
+        let label = |markdown: &str, server: bool| {
             let mut options = markdown::ParseOptions::gfm();
             options.constructs.math_text = true;
             let root = markdown::to_mdast(markdown, &options).unwrap();
-            pdf_label(&root.children().unwrap()[0].children().unwrap()[0])
+            pdf_label(&root.children().unwrap()[0].children().unwrap()[0], server)
         };
         for (markdown, said) in [
             (
@@ -633,7 +646,16 @@ mod tests {
             (format!("[$x$ **guide.pdf**]({FILE})"), Some("x guide.pdf")),
             (format!("[Guide $x$]({FILE})"), None),
         ] {
-            assert_eq!(label(&markdown).as_deref(), said, "{markdown}");
+            assert_eq!(label(&markdown, true).as_deref(), said, "{markdown}");
+        }
+        // Nothing opens these: they stay words.
+        assert_eq!(label(&format!("[guide.pdf]({FILE})"), false), None);
+        for url in [
+            "guides/lamps.pdf",
+            "//docs.example.org/guide.pdf",
+            "file:///guide.pdf",
+        ] {
+            assert_eq!(label(&format!("[Guide]({url})"), true), None, "{url}");
         }
     }
 

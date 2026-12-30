@@ -108,9 +108,11 @@ fn chat_text_in(
     let link_key = key.clone();
     let fill = super::found::fill_of(state.entity_id());
     TextView::new(state)
-        // A note's title is read in the app's language: read again in another.
+        // A note's title is read in the app's language, and whether a PDF's link opens
+        // goes by whose words they are: read again as either changes.
         .markdown_extensions(
-            MarkdownExtensions::default().parser_revision(super::note_title::revision(l10n)),
+            MarkdownExtensions::default()
+                .parser_revision(super::note_title::revision(l10n) << 1 | u64::from(server)),
         )
         .motion(stream_motion())
         .plugin(super::note_title::NoteQuotePlugin)
