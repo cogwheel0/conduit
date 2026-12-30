@@ -560,6 +560,33 @@ void main() {
       check(state.canPublish).isTrue();
     });
 
+    test('a role that cannot be read, or not in time, may make a link',
+        () async {
+      final never = Completer<FakeLibreChatResponse>();
+      for (final role in <FutureOr<FakeLibreChatResponse> Function()>[
+        () => FakeLibreChatResponse.text('unavailable', statusCode: 503),
+        () => never.future,
+      ]) {
+        fake
+          ..on(
+            'GET',
+            '/api/share/link/lc-1',
+            (request, match) => FakeLibreChatResponse.json({'success': false}),
+          )
+          ..on('GET', '/api/roles/(.+)', (request, match) => role());
+        container.invalidate(libreChatCapabilitiesProvider);
+        final state = await lookUpChatShareLink(
+          container,
+          await listedChat('lc-1'),
+          timeout: const Duration(milliseconds: 200),
+        );
+        check(state.canPublish).isTrue();
+      }
+      never.complete(
+        FakeLibreChatResponse.json({'permissions': <String, Object>{}}),
+      );
+    });
+
     test('the role is asked beside the link, not after it', () async {
       // The link answers only once the role has been asked for: a look-up
       // that asked for the role afterwards would wait for each in turn.

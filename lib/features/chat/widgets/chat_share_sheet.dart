@@ -645,11 +645,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
     // role, Open WebUI's `chat.share`, an admin always), deleting one does
     // not: a chat with a link and no permission copies it as it is.
     final canPublish = isLibreChatConversation(widget.conversation)
-        ? ref.watch(
-            libreChatCapabilitiesProvider.select(
-              (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
-            ),
-          )
+        ? ref.watch(libreChatSharingOfferedProvider)
         : ref.watch(chat.openWebUiChatActionOfferedProvider('share'));
     final accountChanged =
         isLibreChatConversation(widget.conversation) &&

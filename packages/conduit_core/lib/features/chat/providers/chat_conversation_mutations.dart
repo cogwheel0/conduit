@@ -722,7 +722,7 @@ Future<ChatShareLinkState> lookUpChatShareLink(
         ).timeout(timeout);
         return capabilities.sharedLinks;
       } catch (_) {
-        return false;
+        return _readProvider(ref, libreChatSharingOfferedProvider);
       }
     }();
     String? answer;

@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 
+import 'package:conduit_core/providers/app_providers.dart'
+    show lastServerAnswerWhileRefreshed;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
@@ -450,6 +452,17 @@ final libreChatCapabilitiesProvider = FutureProvider<LibreChatCapabilities>((
     serverSearch: results[3]! as bool,
   );
 });
+
+/// Whether the LibreChat account may make links to its chats, as far as its
+/// server said: while it is asked, or can't be, nothing is off, and the server
+/// refuses what the role may not.
+final libreChatSharingOfferedProvider = Provider<bool>(
+  (ref) =>
+      lastServerAnswerWhileRefreshed(
+        ref.watch(libreChatCapabilitiesProvider),
+      )?.sharedLinks ??
+      true,
+);
 
 /// The file a LibreChat account's local database lives in:
 /// `librechat_<base64url of the account id>`, apart from the `server_*`
