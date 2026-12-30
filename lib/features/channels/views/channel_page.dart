@@ -146,6 +146,35 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       operationGeneration == _operationGeneration &&
       _ownsChannelRequest(api, authSessionEpoch, channelId);
 
+  /// Says that the server did not take a change of [operation]'s channel, while
+  /// that is the one on screen.
+  void _sayRefused(
+    String what,
+    Object error,
+    StackTrace stackTrace,
+    (ApiService, Object, String, int) operation,
+  ) {
+    // The error itself can hold the server's address.
+    DebugLogger.error(
+      what,
+      scope: 'channels/page',
+      stackTrace: stackTrace,
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    final (api, session, channelId, generation) = operation;
+    if (!mounted ||
+        !_ownsChannelOperation(api, session, channelId, generation) ||
+        !_isChannelShown(channelId)) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    AdaptiveSnackBar.show(
+      context,
+      message: channelFailureText(ref, l10n, error, l10n.errorMessage),
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+
   /// Stores [message] through [store] now, with the signed-in user as its
   /// sender when the server left it out. If the user is still loading, the
   /// post is not held back: the sender is filled in through [fillSender] once
@@ -746,7 +775,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<void> _toggleReaction(ChannelMessage message, String emoji) async {
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
+    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final channelId = widget.channelId;
+    final operationGeneration = _operationGeneration;
     final currentUserId = ref.read(currentUserProvider).value?.id;
     if (currentUserId == null) return;
 
@@ -773,12 +804,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         await api.addEmojiReaction(channelId, message.id, emoji);
       }
     } catch (e, s) {
-      developer.log(
-        'Failed to toggle reaction',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: s,
-      );
+      _sayRefused('reaction-failed', e, s, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
@@ -802,12 +833,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           .read(channelMessagesProvider(channelId).notifier)
           .removeMessage(message.id);
     } catch (e, s) {
-      developer.log(
-        'Failed to delete message',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: s,
-      );
+      _sayRefused('delete-message-failed', e, s, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
@@ -859,21 +890,18 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ref
           .read(channelMessagesProvider(channelId).notifier)
           .applyEditResponse(ChannelMessage.fromJson(json));
+      // Another message's edit begun since, or words typed on, stay.
+      if (_editingMessageId == message.id &&
+          _editController.text.trim() == newContent) {
+        _cancelEditing();
+      }
     } catch (e, st) {
-      developer.log(
-        'Failed to edit message',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: st,
-      );
-    }
-    if (_ownsChannelOperation(
-      api,
-      authSessionEpoch,
-      channelId,
-      operationGeneration,
-    )) {
-      _cancelEditing();
+      _sayRefused('edit-message-failed', e, st, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
@@ -907,12 +935,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           .read(channelMessagesProvider(channelId).notifier)
           .applyPinResponse(ChannelMessage.fromJson(json));
     } catch (e, st) {
-      developer.log(
-        'Failed to toggle pin',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: st,
-      );
+      _sayRefused('pin-message-failed', e, st, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
@@ -1064,7 +1092,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final operationGeneration = _operationGeneration;
-    final l10n = AppLocalizations.of(context)!;
     final result = await showEditChannelFormDialog(
       context,
       channel: channel,
@@ -1104,23 +1131,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           .read(channelsListProvider.notifier)
           .applyEditResponse(Channel.fromJson(json));
     } catch (e, s) {
-      developer.log(
-        'Failed to update channel',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: s,
-      );
-      if (!mounted ||
-          !_ownsChannelOperation(
-            api,
-            authSessionEpoch,
-            channelId,
-            operationGeneration,
-          ) ||
-          !_isChannelShown(channelId)) {
-        return;
-      }
-      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+      _sayRefused('edit-channel-failed', e, s, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
@@ -1234,12 +1250,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ref.read(activeChannelProvider.notifier).clear();
       _closeChannel(channelId);
     } catch (e, s) {
-      developer.log(
-        'Failed to leave channel',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: s,
-      );
+      _sayRefused('leave-channel-failed', e, s, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
@@ -1282,12 +1298,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ref.read(activeChannelProvider.notifier).clear();
       _closeChannel(channelId);
     } catch (e, s) {
-      developer.log(
-        'Failed to delete channel',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: s,
-      );
+      _sayRefused('delete-channel-failed', e, s, (
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      ));
     }
   }
 
