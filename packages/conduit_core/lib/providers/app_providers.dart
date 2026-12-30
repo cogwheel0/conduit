@@ -53,6 +53,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/models/demo_models.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';

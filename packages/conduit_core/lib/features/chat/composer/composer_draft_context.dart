@@ -179,7 +179,10 @@ ComposerDraftContext resolveComposerDraftContext(
             : 'chat'
       : '${hermes ? 'new:hermes:$hermesOwner' : 'new'}:${pendingFolderId ?? ''}';
   AppDatabase? database;
-  if (!temporary && !readOnly && !(hermes && hermesOwner == null)) {
+  if (!temporary &&
+      !readOnly &&
+      !(hermes && hermesOwner == null) &&
+      !demoIsOn(read)) {
     if (active != null) {
       if (chatStorageKindOf(active) == ChatStorageKind.libreChat) {
         database = read(libreChatDatabaseProvider);
@@ -311,6 +314,8 @@ ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
   // one's unsent text would stay in the other's composer.
   account: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
       ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
+      : demoIsOn(read)
+      ? 'demo'
       : read(activeServerProvider).value?.id ?? 'local',
   principal: _userId(read),
   session: read(openWebUiAuthSessionEpochProvider),
@@ -323,6 +328,8 @@ AppDatabase? _newChatDatabase(
   required bool hermes,
   required bool Function() onDevice,
 }) {
+  // Nothing of the demo is kept: it would be there after it.
+  if (demoIsOn(read)) return null;
   if (!hermes &&
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     // The account's, whatever model is picked, or none yet (offline after a

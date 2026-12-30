@@ -5,6 +5,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
@@ -317,6 +318,23 @@ void main() {
     markConversationRead(container, 'demo-conv-1').then((it) => read = it);
     done(clock);
     check(read).equals(true);
+  });
+
+  inDemo('words typed there are not kept, nor once it is over', (clock) {
+    final typed = container.read(composerDraftContextProvider);
+    check(typed.store).isNull();
+    check(newChatDraftStore(container.read, typed)).isNull();
+    container.read(reviewerModeProvider.notifier).setEnabled(false);
+    clock.elapse(const Duration(seconds: 1));
+    check(newChatDraftStore(container.read, typed)).isNull();
+    final next = container.read(composerDraftContextProvider);
+    check(newChatDraftStore(container.read, next)).isNotNull();
+  });
+
+  inDemo('what needs a server is not offered', (clock) {
+    check(container.read(notesFeatureEnabledProvider)).isFalse();
+    check(container.read(webSearchAvailableProvider)).isFalse();
+    check(container.read(imageGenerationAvailableProvider)).isFalse();
   });
 
   // What lets the demo's chats stay is the demo, not that nobody is signed in.

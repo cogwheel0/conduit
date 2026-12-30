@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show TableUpdateQuery;
 import '../../../database/app_database.dart';
 import '../../../database/daos/composer_drafts_dao.dart' show ComposerDraftsDao;
 import '../../../database/daos/sent_words.dart';
+import '../../../models/demo_models.dart';
 import '../../../utils/debug_logger.dart';
 import '../../hermes/models/hermes_model.dart' show kHermesDefaultModelId;
 import 'composer_recording_store.dart';
@@ -423,11 +424,16 @@ class ComposerDraftStore {
 
   Future<void> _putBack(String scope, String chatId) =>
     _database.transaction(() async {
-      final back = await _database.takeSentWords(
+      final taken = await _database.takeSentWords(
         scope,
         chatId,
         going: _going,
       );
+      // Earlier versions kept what was sent in the demo, too.
+      final back = [
+        for (final one in taken)
+          if (!isDemoModel(StoredComposerModel.ofMessage(one.items)?.id)) one,
+      ];
       if (back.isEmpty) return;
       final drafts = _database.composerDraftsDao;
       final there = await _database.composerItemsDao.read(scope, chatId);

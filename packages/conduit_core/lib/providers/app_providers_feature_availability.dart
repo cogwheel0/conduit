@@ -553,11 +553,13 @@ bool _accountHasFeature(
   FeatureAvailabilityReader read,
   String featureKey,
   User? user,
-) => _userCanUseFeature(
-  user: user,
-  permissions: read(accountPermissionsProvider) ?? const {},
-  featureKey: featureKey,
-);
+) =>
+    !demoIsOn(read) &&
+    _userCanUseFeature(
+      user: user,
+      permissions: read(accountPermissionsProvider) ?? const {},
+      featureKey: featureKey,
+    );
 
 /// Whether Image Generation has a place in the app's settings: not while the
 /// server or the account has it switched off.
@@ -834,6 +836,8 @@ class NotesFeatureEnabledNotifier extends Notifier<bool> {
   @override
   bool build() {
     _scope = _featureAvailabilityScope(ref);
+    // The demo has no server to keep them.
+    if (demoIsOn(ref.watch)) return false;
     return _FeatureAvailabilityCache.read('notes', scope: _scope) ?? true;
   }
 

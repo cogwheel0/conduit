@@ -1071,6 +1071,10 @@ impl ChatPane {
             .is_some_and(|c| c.store.read(cx).abilities().branch)
     }
 
+    fn in_demo(&self, cx: &App) -> bool {
+        self.stores.session.read(cx).backend(cx) == Some(crate::stores::session::Backend::Demo)
+    }
+
     /// A temporary chat with messages is open: Save Chat applies.
     /// The header's folded controls as More's entries, in fold order, each
     /// doing what its button did (labels as the buttons read them now).
@@ -5078,7 +5082,8 @@ impl Render for ChatPane {
                 s.is_temporary()
             }),
             saves: !self.only_temporary(cx),
-            read_only,
+            // The demo stores no chat that a command could change.
+            read_only: read_only || self.in_demo(cx),
             exports: read_only && self.read_only_export(cx).is_some(),
             live_down: live_shown,
             computer: chat_id.as_ref().is_some_and(|id| {
