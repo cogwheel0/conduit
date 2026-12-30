@@ -33,6 +33,16 @@ final class _Online extends Notifier<bool> {
 
 final _online = NotifierProvider<_Online, bool>(_Online.new);
 
+/// The Open WebUI account in charge.
+final class _InCharge extends Notifier<String> {
+  @override
+  String build() => 'home';
+
+  void set(String account) => state = account;
+}
+
+final _inCharge = NotifierProvider<_InCharge, String>(_InCharge.new);
+
 void main() {
   late ProviderContainer container;
   late List<Completer<ChatOpenTry>> tries;
@@ -66,6 +76,13 @@ void main() {
     container = ProviderContainer(
       overrides: [
         tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+        primaryAccountProvider.overrideWith(
+          (ref) => PrimaryAccountRef(
+            PrimaryAccountKind.openWebUi,
+            ref.watch(_inCharge),
+          ),
+        ),
+        personInChargeProvider.overrideWith((ref) => ref.watch(_inCharge)),
         isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         hermesConfigProvider.overrideWith(_Hermes.new),
         hermesActiveConnectionIdProvider.overrideWithValue('conn-home'),
@@ -184,5 +201,41 @@ void main() {
     unawaited(of('work'));
     check(asked).deepEquals(['home', 'work']);
     check(await home).equals(ChatOpenTry.overtaken);
+  });
+
+  test('a switch of account that comes back after another chat was opened does '
+      'not make that one the new account\'s', () async {
+    Future<ChatOpenTry> of(
+      String id,
+      String account,
+      Future<ChatOpenTry> Function(ChatOpenAttempt attempt) attempt,
+    ) => container
+        .read(chatOpeningProvider.notifier)
+        .open(
+          ChatOpening(kind: ChatOpeningKind.openWebUi, id: id, title: id),
+          account: PrimaryAccountRef(PrimaryAccountKind.openWebUi, account),
+          atOnce: true,
+          onShown: () {},
+          attempt: attempt,
+        );
+    final openings = container.read(chatOpeningProvider.notifier);
+    final switched = Completer<bool>();
+    final notified = of('tides', 'work', (attempt) async {
+      check(await attempt.entering(() => switched.future)).isFalse();
+      return ChatOpenTry.overtaken;
+    });
+    check(openings.entersAccount).isTrue();
+
+    final read = Completer<ChatOpenTry>();
+    final chosen = of('ferry', 'home', (_) => read.future);
+    check(openings.entersAccount).isFalse();
+    container.read(_inCharge.notifier).set('work');
+    switched.complete(true);
+    check(await notified).equals(ChatOpenTry.overtaken);
+
+    read.complete(ChatOpenTry.failed);
+    await pumpEventQueue();
+    check(page()).isNull();
+    check(await chosen).equals(ChatOpenTry.overtaken);
   });
 }
