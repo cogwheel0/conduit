@@ -12,13 +12,18 @@ class AnswerKeeper extends ChangeNotifier {
 
   final Set<Object> _preparing = {};
   final Set<Object> _making = {};
+  final Set<Object> _made = {};
   final Set<_DrawnFormulaState> _waiting = {};
   bool _disposed = false;
 
   /// Whether a formula the engine is drawing counts as still to come: for an
-  /// answer written on screen, whose end can wait for it. It is drawn at once
-  /// then; after that all of them come in one frame ([_draw]).
+  /// answer written on screen, whose end can wait for it.
   bool awaitsFormulas = false;
+
+  /// Whether a formula is drawn as soon as it is ready: while the answer is
+  /// being written. After that all of them come in one frame ([_draw]), with
+  /// the buttons if those still wait.
+  bool drawsAtOnce = false;
 
   bool get isWhole => _preparing.isEmpty;
 
@@ -33,7 +38,10 @@ class AnswerKeeper extends ChangeNotifier {
   void stopAwaitingFormulas() {
     awaitsFormulas = false;
     if (isWhole) return;
-    _preparing.removeAll(_making);
+    _preparing
+      ..removeAll(_making)
+      ..removeAll(_made);
+    _made.clear();
     if (isWhole) _tellNextFrame();
   }
 
@@ -44,7 +52,11 @@ class AnswerKeeper extends ChangeNotifier {
 
   void _formulaDone(Object formula) {
     if (!_making.remove(formula)) return;
-    prepared(formula);
+    if (drawsAtOnce) {
+      prepared(formula);
+    } else if (_preparing.contains(formula)) {
+      _made.add(formula);
+    }
     if (_making.isEmpty) _drawSoon();
   }
 
@@ -64,7 +76,8 @@ class AnswerKeeper extends ChangeNotifier {
   /// Draws what waits, all of it in one frame and with the reader's place kept
   /// ([FormulasComeNotification]), but not under a finger or as the page moves.
   void _draw() {
-    if (_disposed || _making.isNotEmpty || _waiting.isEmpty) return;
+    if (_disposed || _making.isNotEmpty) return;
+    if (_waiting.isEmpty) return _allDrawn();
     final fingers = _Fingers.instance;
     if (fingers.anyDown) {
       fingers.onceUp(_drawSoon);
@@ -92,6 +105,14 @@ class AnswerKeeper extends ChangeNotifier {
     for (final formula in formulas) {
       formula.draw();
     }
+    _allDrawn();
+  }
+
+  void _allDrawn() {
+    if (_made.isEmpty) return;
+    _preparing.removeAll(_made);
+    _made.clear();
+    if (isWhole) _tellNextFrame();
   }
 
   void _tellNextFrame() {
@@ -253,7 +274,7 @@ class _DrawnFormulaState extends State<DrawnFormula> {
     _keeper = keeper;
     _place = context.findAncestorStateOfType<_FormulaInTheMakingState>();
     _drawn =
-        keeper == null || keeper.awaitsFormulas || (_place?._wasDrawn ?? true);
+        keeper == null || keeper.drawsAtOnce || (_place?._wasDrawn ?? true);
     if (_drawn) {
       _place?._wasDrawn = true;
     } else {

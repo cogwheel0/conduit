@@ -474,6 +474,60 @@ void main() {
       }
     });
 
+    testWidgets('one of two is drawn at once while the answer runs, and with '
+        'the other and the buttons once it has ended', (tester) async {
+      LatexRenderingServer.debugStartOverride = () async {};
+      await LatexRenderingServer.ensureStarted();
+      final (:app, :close) = await _open(tester);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        final [early, first, second] = [
+          for (final n in [1, 2, 3]) held('\\frac{h}{$n}'),
+        ];
+        await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+        await _settle(tester);
+        final none = drawn.evaluate().length;
+        chat.appendToLastMessage(
+          'markBeforex\n\n\$\$\\frac{h}{1}\$\$\n\nmarkBetweenx\n\n'
+          '\$\$\\frac{h}{2}\$\$\n\nmarkUnderx\n\n'
+          '\$\$\\frac{h}{3}\$\$\n\nmarkAfterx',
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        early.complete(svg);
+        await decoded(tester);
+        await tester.pump(const Duration(milliseconds: 16));
+        check(because: 'it runs', drawn.evaluate().length).equals(none + 1);
+
+        chat.finishStreaming();
+        await tester.pump(const Duration(milliseconds: 16));
+        final before = _lines(tester);
+        check(before).containsKey('markAfterx');
+        first.complete(svg);
+        await decoded(tester);
+        for (var ms = 0; ms < 200; ms += 16) {
+          await tester.pump(const Duration(milliseconds: 16));
+          check(because: 'one, $ms ms', _lines(tester)).deepEquals(before);
+          check(because: 'one, $ms ms', buttons.evaluate()).isEmpty();
+        }
+        second.complete(svg);
+        await decoded(tester);
+        final frames = <(int, bool)>{};
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          frames.add((
+            drawn.evaluate().length - none,
+            buttons.evaluate().isNotEmpty,
+          ));
+        }
+        check(frames.difference({(1, false)})).deepEquals({(3, true)});
+        check(_lines(tester)['markBeforex']).equals(before['markBeforex']);
+      } finally {
+        await close();
+      }
+    });
+
     testWidgets('once drawn stays drawn, whatever builds it anew', (
       tester,
     ) async {

@@ -66,6 +66,7 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
     super.initState();
     answerKeeper
       ..awaitsFormulas = answerRuns(widget)
+      ..drawsAtOnce = answerRuns(widget)
       ..addListener(_nothingLeft);
   }
 
@@ -86,9 +87,12 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
     if (runs) {
       _ended = holdsSuggestions = false;
       _formulas?.cancel();
-      answerKeeper.awaitsFormulas = true;
+      answerKeeper
+        ..awaitsFormulas = true
+        ..drawsAtOnce = true;
       return;
     }
+    answerKeeper.drawsAtOnce = false;
     if (!ran && !closed) return;
     _ended = true;
     if (ran) {
