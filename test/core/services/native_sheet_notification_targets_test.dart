@@ -25,7 +25,6 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
-import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -575,10 +574,14 @@ void main() {
       await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
       await PreferencesStore.put(accountKey, account);
       await PreferencesStore.put(PreferenceKeys.notificationsEnabled, others);
+      final server = FakeUserSettingsServer({});
+      int writes() =>
+          server.log.where((request) => request.method == 'POST').length;
       final native = await _pumpApp(
         tester,
         notificationsOn: false,
         hermes: true,
+        settings: server,
       );
       await native.detailAppeared(_detail);
       Object? value(String id) =>
@@ -605,6 +608,9 @@ void main() {
           shownIf(account || now),
         );
       }
+      expect(writes(), 0, reason: 'the account is told of a switch not its own');
+      await native.control('notifications-enabled', !account);
+      expect(writes(), 1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 

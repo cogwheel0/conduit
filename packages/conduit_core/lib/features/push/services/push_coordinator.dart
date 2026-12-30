@@ -2201,8 +2201,8 @@ class PushCoordinator extends _$PushCoordinator {
 
   /// Turns on the notifications switch of every Open WebUI account that never
   /// stored one, and of the active account; an inactive account that turned
-  /// its switch off keeps it off. The device-level switch Hermes and Direct
-  /// follow goes on too.
+  /// its switch off keeps it off. The device-level switch Hermes, Direct and
+  /// LibreChat follow goes on too.
   ///
   /// An account's switch is a copy of its server's setting, which replaces
   /// the copy the next time the account loads, so each one turned on here is

@@ -5408,11 +5408,11 @@
   },
   "notificationOtherChatsTitle": "Other Chats on This Device",
   "@notificationOtherChatsTitle": {
-    "description": "Title of the switch for the notifications of Hermes, Direct connections and LibreChat, which this device keeps for itself. Shown under Allow Notifications, which is the Open WebUI account's."
+    "description": "Title of the switch for the notifications of chats that no Open WebUI account keeps: Hermes, LibreChat, and Direct and Apple chats stored on this device. Shown under Allow Notifications, which is the Open WebUI account's."
   },
-  "notificationOtherChatsDescription": "Hermes, Direct and LibreChat notifications on this device.",
+  "notificationOtherChatsDescription": "Notifications for chats not kept in Open WebUI.",
   "@notificationOtherChatsDescription": {
-    "description": "Subtitle of the switch notificationOtherChatsTitle."
+    "description": "Subtitle of the switch notificationOtherChatsTitle. Two lines at most on a small phone."
   },
   "notificationSoundTitle": "Sound",
   "@notificationSoundTitle": {
@@ -13201,7 +13201,7 @@
   "@pushStatusOtherChatsOff": {
     "description": "Push status of a Hermes connection when push works but notificationOtherChatsTitle is off, so pushes are not shown."
   },
-  "pushExplainOtherChatsOff": "Push is set up, but notifications for Hermes, Direct and LibreChat are turned off on this device, so they aren't shown.",
+  "pushExplainOtherChatsOff": "Push is set up, but notifications for Hermes are turned off on this device, so they aren't shown.",
   "@pushExplainOtherChatsOff": {
     "description": "Detail sheet explanation for a Hermes connection when push works but notificationOtherChatsTitle is off."
   },
