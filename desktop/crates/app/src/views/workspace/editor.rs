@@ -78,21 +78,14 @@ pub fn detail_id(detail: &WorkspaceDetail) -> Option<String> {
         .or_else(|| detail.skill.as_ref().map(|s| s.id.clone()))
 }
 
-/// [`refused_text`] for a call with no sentence of its own: that the server
-/// wasn't reached or the session ended, where that is why.
+/// [`refused_text`] for a call with no sentence of its own.
 pub fn failure_text(e: &RpcError, l: &L10n) -> String {
-    let reason = e.args.get("reason").map(String::as_str);
-    let why = or_by_code(l.desktop_action_failed(), Some(&e.code), reason, l);
-    let what = if why == l.desktop_action_failed() {
-        l.error_message()
-    } else {
-        why
-    };
-    refused_text(e, what, l)
+    refused_text(e, l.error_message(), l)
 }
 
-/// What a failed workspace call says: `what` did not work, with the server's
-/// own reason when it gave one (a taken id, a limit).
+/// What a failed workspace call says: that the server wasn't reached or the
+/// session ended, where that is why; else that `what` did not work, with the
+/// server's own reason when it gave one (a taken id, a limit).
 pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     if crate::stores::rpc::file_needs_https(e) {
         return l.server_takes_files_https_only();
@@ -100,7 +93,12 @@ pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     let sentence = match e.code.as_str() {
         "rpc.unauthorized" | "auth.unauthorized" => l.desktop_workspace_denied(),
         "rpc.notFound" | "resource.notFound" => l.desktop_workspace_not_found(),
-        _ => what,
+        _ => {
+            let reason = e.args.get("reason").map(String::as_str);
+            let failed = l.desktop_action_failed();
+            let why = or_by_code(failed.clone(), Some(&e.code), reason, l);
+            if why == failed { what } else { why }
+        }
     };
     refusal_text(sentence, e, l)
 }
@@ -382,10 +380,11 @@ pub fn frame<V: ItemEditor + 'static>(
                 })),
             )
         });
-    let mut content = body;
-    if let Some(failure) = frame.failure.clone() {
-        content.push(forms::form_error("workspace-editor-failure", failure, cx).into_any_element());
-    }
+    // In the bar with Save, which stays in view however long the form is.
+    let failure = (frame.failure.clone()).filter(|_| !unread).map(|failure| {
+        forms::form_error("workspace-editor-failure", failure, cx)
+            .debug_selector(|| "workspace-editor-failure".into())
+    });
     let scroll = div()
         .id(SharedString::from(format!("{id}-scroll")))
         .flex_1()
@@ -401,7 +400,7 @@ pub fn frame<V: ItemEditor + 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(16.))
-                .children(content),
+                .children(body),
         );
     let footer = (!frame.read_only && !unread).then(|| {
         let revert_view = cx.entity().downgrade();
@@ -431,14 +430,9 @@ pub fn frame<V: ItemEditor + 'static>(
             l.save()
         };
         div()
-            .flex_none()
-            .px(px(24.))
-            .py(px(12.))
             .flex()
             .items_center()
             .gap(px(8.))
-            .border_t_1()
-            .border_color(r.divider)
             .when(frame.dirty && !frame.creating, |d| {
                 d.child(
                     div()
@@ -512,7 +506,19 @@ pub fn frame<V: ItemEditor + 'static>(
         } else {
             scroll.into_any_element()
         })
-        .children(footer)
+        .children((failure.is_some() || footer.is_some()).then(|| {
+            div()
+                .flex_none()
+                .px(px(24.))
+                .py(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .border_t_1()
+                .border_color(r.divider)
+                .children(failure)
+                .children(footer)
+        }))
         .into_any_element()
 }
 
@@ -573,6 +579,19 @@ pub mod bench {
         }
     }
 
+    /// Rights to change every section.
+    pub fn manages_all() -> conduit_protocol::WorkspaceAccess {
+        conduit_protocol::WorkspaceAccess {
+            models: manage(),
+            knowledge: manage(),
+            prompts: manage(),
+            tools: manage(),
+            skills: manage(),
+            allow_user_grants: false,
+            admin: false,
+        }
+    }
+
     /// `kind`'s item as `workspace.get`/`save` answer it, from its JSON.
     pub fn detail(kind: WorkspaceKind, item: serde_json::Value) -> WorkspaceDetail {
         let field = match kind {
@@ -630,6 +649,87 @@ mod tests {
             failure_text(&refused, &l),
             l.server_takes_files_https_only()
         );
+    }
+
+    /// What wasn't saved says why where that is known, in place of its own
+    /// sentence; the server's reason for a refusal stays with that.
+    #[test]
+    fn a_failure_with_a_sentence_of_its_own_names_the_reason() {
+        let l = L10n::new("en");
+        let failed = l.workspace_model_save_failed();
+        for (code, said) in [
+            ("net.connectionFailed", l.desktop_couldnt_reach_server()),
+            ("auth.sessionExpired", l.desktop_sign_in_again_body()),
+            ("rpc.serverError", failed.clone()),
+        ] {
+            let e = conduit_daemon::protocol::error(code, "no");
+            assert_eq!(refused_text(&e, failed.clone(), &l), said, "{code}");
+        }
+    }
+
+    /// However long the form is, a save that failed says so in view.
+    #[gpui_kit::test]
+    fn a_save_that_fails_says_so_in_view(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::{WorkspaceKind, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        page.run_until_parked();
+        daemon.on::<methods::WorkspaceSave>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "net.connectionFailed",
+                "away",
+            ))
+        });
+        let long = "Bring a map.\n".repeat(200);
+        for (section, kind, item) in [
+            (
+                WorkspaceSection::Models,
+                WorkspaceKind::Models,
+                serde_json::json!({"id": "trail", "name": "Trail", "baseModelId": "base"}),
+            ),
+            (
+                WorkspaceSection::Knowledge,
+                WorkspaceKind::Knowledge,
+                serde_json::json!({"id": "trail", "name": "Trail"}),
+            ),
+            (
+                WorkspaceSection::Prompts,
+                WorkspaceKind::Prompts,
+                serde_json::json!({"id": "trail", "name": "Trail", "command": "trail", "content": long}),
+            ),
+            (
+                WorkspaceSection::Tools,
+                WorkspaceKind::Tools,
+                serde_json::json!({"id": "trail", "name": "Trail", "content": long}),
+            ),
+            (
+                WorkspaceSection::Skills,
+                WorkspaceKind::Skills,
+                serde_json::json!({"id": "trail", "name": "Trail", "content": long}),
+            ),
+        ] {
+            daemon.returns::<methods::WorkspaceGet>(bench::detail(kind, item));
+            let before = daemon.calls::<methods::WorkspaceSave>().len();
+            pane.update_in(page, |p, window, cx| {
+                p.section = section;
+                p.open_now(section, Some("trail".into()), window, cx);
+            });
+            page.run_until_parked();
+            assert!(page.debug_bounds("workspace-editor-failure").is_none());
+            pane.update_in(page, |p, window, cx| {
+                p.editors[&section].clone().save(window, cx)
+            });
+            page.run_until_parked();
+            let saves = daemon.calls::<methods::WorkspaceSave>().len();
+            assert_eq!(saves, before + 1, "{kind:?} wasn't saved");
+            let said = page.debug_bounds("workspace-editor-failure");
+            let said = said.unwrap_or_else(|| panic!("{kind:?} says nothing"));
+            let height = page.update(|window, _| window.viewport_size().height);
+            assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
+        }
     }
 
     /// An item that can't be read shows why, with Try Again, and no form that
