@@ -5,10 +5,10 @@ part of 'chat_providers.dart';
 Future<void> _writeDemoAnswer(dynamic ref, String text, String id) async {
   final notifier = ref.read(chatMessagesProvider.notifier);
   final chat = ref.read(activeConversationProvider) as Conversation;
-  final asked = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  var stood = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final said = StringBuffer();
   void keep() => _keepDemoChat(ref, chat, [
-    for (final message in asked)
+    for (final message in stood)
       message.id == id
           ? message.copyWith(content: '$said', isStreaming: false)
           : message,
@@ -17,8 +17,9 @@ Future<void> _writeDemoAnswer(dynamic ref, String text, String id) async {
   for (final word in text.split(' ')) {
     await Future<void>.delayed(const Duration(milliseconds: 40));
     if (ref.read(activeConversationProvider)?.id != chat.id) return keep();
-    final last =
-        (ref.read(chatMessagesProvider) as List<ChatMessage>).lastOrNull;
+    // Another message of it can be deleted meanwhile.
+    stood = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    final last = stood.lastOrNull;
     if (last?.id != id) return;
     if (!last!.isStreaming) break;
     notifier.appendToLastMessage('$word ');

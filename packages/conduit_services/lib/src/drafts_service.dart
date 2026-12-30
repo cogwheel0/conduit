@@ -9,6 +9,8 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
+    show draftWithMessages;
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
@@ -40,6 +42,7 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'composer_wire.dart' show contextToDto;
+import 'demo_mode.dart' show demoWentOn;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
@@ -101,7 +104,72 @@ final class DraftsService {
   /// else that is where the app's own composer keeps it.
   final bool _windowsPickModels;
 
+  /// What was typed in the demo, by its box: kept while the app runs, and stored
+  /// nowhere.
+  final _demo = <({String? chatId, String? folderId}), Draft>{};
+  static const _newChatBox = (chatId: null, folderId: null);
+  ProviderSubscription<Object>? _afterDemo;
+  Future<void>? _takingOver;
+
+  bool _keptInDemo(String? chatId) =>
+      demoIsOn(_container.read) && !_temporary.contains(chatId ?? '');
+
+  Draft _keepInDemo(DraftSave request) {
+    // The words of its New Chat are for whatever has the chats after it.
+    _afterDemo ??= _container.listen(
+      newChatDraftStoresProvider,
+      (_, _) => unawaited(_takeOver()),
+    );
+    final box = (chatId: request.chatId, folderId: request.folderId);
+    final before = _demo[box] ?? const Draft();
+    return _demo[box] = before.copyWith(
+      text: request.text ?? before.text,
+      mentions: request.text == null ? before.mentions : request.mentions,
+    );
+  }
+
+  /// Stores the words left in the demo's New Chat once it went over into an account
+  /// or a connection, and that one's storage is open.
+  Future<void> _takeOver() => _takingOver = () async {
+    await _takingOver;
+    final words = _demo[_newChatBox]?.text ?? '';
+    final account = _account().id;
+    if (words.isEmpty ||
+        demoIsOn(_container.read) ||
+        !demoWentOn(_container, account) ||
+        account != null &&
+            DraftItemsService.storageOfAccount(_container) == null) {
+      return;
+    }
+    final draft = newChatDraftOfAnyModel(_container.read, folderId: null);
+    final store = draft.store;
+    if (store == null) return;
+    try {
+      await store.saveOver(
+        draft.scope,
+        draft.chatId,
+        // The window can have had them stored itself.
+        (row) => row.contains(words)
+            ? row
+            : draftWithMessages(row, [words], plain: true),
+      );
+      _demo.clear();
+    } on Object catch (error) {
+      // They are looked for again with the next read.
+      DebugLogger.warning(
+        'demo-words-not-stored',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }();
+
   Future<Draft> get(DraftRef ref) async {
+    if (_keptInDemo(ref.chatId)) {
+      final box = (chatId: ref.chatId, folderId: ref.folderId);
+      return _demo[box] ?? const Draft();
+    }
+    if (ref.chatId == null && _demo.isNotEmpty) await _takeOver();
     final context = await contextFor(ref.chatId, ref.folderId);
     final account = _items?.ofAccount;
     final store = context.store;
@@ -275,6 +343,8 @@ final class DraftsService {
     // To the end: once another account is in charge, nothing more is written.
     final its = _account();
     void sameAccount() => _checkAccount(its, settling: true);
+    if (_keptInDemo(request.chatId)) return _keepInDemo(request);
+    if (request.chatId == null) await _takingOver;
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
     if (store == null) {
@@ -329,6 +399,13 @@ final class DraftsService {
   Future<SentMessage?> keepSent(SendTurn request) async {
     if (request.chatId == null &&
         (request.temporary || _container.read(temporaryChatEnforcedProvider))) {
+      return null;
+    }
+    if (demoIsOn(_container.read)) {
+      // Its chat is stored nowhere: nobody would ever say that it is safe.
+      if (request.fromDraft) {
+        _demo.remove((chatId: request.chatId, folderId: request.folderId));
+      }
       return null;
     }
     try {

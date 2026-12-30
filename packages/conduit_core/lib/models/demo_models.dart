@@ -19,5 +19,3 @@ const List<Model> demoModels = [
     supportedParameters: ['max_tokens', 'stream'],
   ),
 ];
-
-bool isDemoModel(String? id) => demoModels.any((model) => model.id == id);

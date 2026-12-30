@@ -1315,9 +1315,14 @@ impl ChatPane {
         self.stores.navigation.read(cx).selection().is_chat()
     }
 
+    /// A temporary chat could be stored here: Save Chat is there for one.
+    fn saves(&self, cx: &App) -> bool {
+        !self.only_temporary(cx) && !self.in_demo(cx)
+    }
+
     pub fn can_save_temporary(&self, cx: &App) -> bool {
         self.on_screen(cx)
-            && !self.only_temporary(cx)
+            && self.saves(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
                 s.is_temporary() && !s.messages().is_empty() && !s.is_streaming()
@@ -5081,7 +5086,7 @@ impl Render for ChatPane {
                 let s = chat.store.read(cx);
                 s.is_temporary()
             }),
-            saves: !self.only_temporary(cx),
+            saves: self.saves(cx),
             // The demo stores no chat that a command could change.
             read_only: read_only || self.in_demo(cx),
             exports: read_only && self.read_only_export(cx).is_some(),

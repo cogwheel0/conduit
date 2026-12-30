@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
     show ComposerDraftStore;
 import 'package:conduit_core/features/chat/composer/draft_model.dart'
     show storedModel;
+import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -201,9 +202,14 @@ void main() {
           ),
         );
 
+    /// What this Mac keeps for New Chat.
+    Future<String?> onDevice(CoreRuntime runtime) => ComposerDraftStore(
+      runtime.container.read(directLocalDatabaseProvider),
+    ).read('new:', '');
+
     for (final server in [false, true]) {
       test(
-        'it is the window\'s alone'
+        'each box has its words while the app runs, and nothing is stored'
         '${server ? ', also beside a server nobody signed in to' : ''}',
         () async {
           final (runtime, drafts) = await start();
@@ -223,11 +229,28 @@ void main() {
             account = added.accounts.activeAccountId!;
           }
           await demo(runtime, on: true);
-          final saved = await drafts.save(
-            DraftSave(text: 'High tide?', account: account),
+          await drafts.save(DraftSave(text: 'High tide?', account: account));
+          await drafts.save(
+            DraftSave(chatId: 'demo-conv-1', text: 'And low?', account: account),
           );
-          check((saved.text, saved.stored)).equals(('High tide?', false));
-          check((await drafts.get(const DraftRef())).stored).isFalse();
+          Future<String> of(String? chatId) async =>
+              (await drafts.get(DraftRef(chatId: chatId))).text;
+          check(await of(null)).equals('High tide?');
+          check(await of('demo-conv-1')).equals('And low?');
+          check(await onDevice(runtime)).isNull();
+
+          // Sent, they are out of their box.
+          await drafts.keepSent(
+            const SendTurn(text: 'High tide?', fromDraft: true),
+          );
+          check(await of(null)).equals('');
+          check(await of('demo-conv-1')).equals('And low?');
+
+          // Left for nothing, nobody else gets them.
+          await drafts.save(DraftSave(text: 'High tide?', account: account));
+          await demo(runtime, on: false);
+          await pumpEventQueue();
+          check(await onDevice(runtime)).isNull();
         },
       );
     }
@@ -245,58 +268,95 @@ void main() {
         ]);
         await demo(runtime, on: true);
         final saved = await drafts.save(const DraftSave(text: 'High tide?'));
-        check((saved.text, saved.stored)).equals(('High tide?', false));
-        check((await drafts.get(const DraftRef())).stored).isFalse();
+        check(saved.text).equals('High tide?');
+        check((await drafts.get(const DraftRef())).text).equals('High tide?');
       },
     );
 
-    // Sent by an earlier version, that is, as this one no longer keeps it.
-    for (final earlier in [false, true]) {
-      for (final provider in [false, true]) {
-        test(
-          'nothing typed or sent is there after a restart'
-          '${provider ? ', nor with a model provider since' : ''}'
-          '${earlier ? ', nor what an earlier version kept of a message' : ''}',
-          () async {
-            final (first, before) = await start();
-            await demo(first, on: true);
-            final model = (await first.container.read(modelsProvider.future))
-                .first;
-            if (earlier) {
-              await ComposerDraftStore(
-                first.container.read(directLocalDatabaseProvider),
-              ).sending(
-                const Uuid().v4(),
-                'new:',
-                '',
-                const SentWords('High tide?', plain: true),
-                withItems: true,
-                model: storedModel(first.container.read, model, usual: true),
-              );
-            } else {
-              await before.save(const DraftSave(text: 'High tide?'));
-              // Its chat is stored nowhere: nobody ever says that it is safe.
-              await before.keepSent(
-                SendTurn(text: 'High tide?', model: model.id),
-              );
-              await before.save(const DraftSave(text: 'And low?'));
-            }
-            if (provider) await addProvider(first);
-            await first.dispose();
-
-            final (next, drafts) = await start();
-            await until(
-              next.container,
-              reviewerModeProvider,
-              (on) => on == !provider,
-            );
-            check((await drafts.get(const DraftRef())).text).equals('');
-            await demo(next, on: false);
-            check((await drafts.get(const DraftRef())).text).equals('');
-          },
+    for (final (after, typed, left) in [
+      ('', 'And low?', ''),
+      (', with a model provider added', '', ''),
+      // Untouched since, too.
+      (', with a model provider added', 'And low?', 'And low?'),
+    ]) {
+      test('a message sent there is not back after a restart$after, and what was '
+          'typed${typed.isEmpty ? ' (nothing)' : ''} is '
+          '${left.isEmpty ? 'gone' : 'stored'}', () async {
+        final (first, before) = await start();
+        await demo(first, on: true);
+        final model = (await first.container.read(modelsProvider.future)).first;
+        await before.save(const DraftSave(text: 'High tide?'));
+        await before.keepSent(
+          SendTurn(text: 'High tide?', model: model.id, fromDraft: true),
         );
-      }
+        if (typed.isNotEmpty) await before.save(DraftSave(text: typed));
+        final provider = after.isNotEmpty;
+        if (provider) {
+          await addProvider(first);
+          await pumpEventQueue();
+        }
+        await first.dispose();
+
+        final (next, drafts) = await start();
+        await until(
+          next.container,
+          reviewerModeProvider,
+          (on) => on == !provider,
+        );
+        check((await drafts.get(const DraftRef())).text).equals(left);
+        await demo(next, on: false);
+        check((await drafts.get(const DraftRef())).text).equals(left);
+      });
     }
+
+    test('what was typed is the account\'s that is added from there, once it has '
+        'signed in', () async {
+      final (first, before) = await start();
+      await demo(first, on: true);
+      await before.save(const DraftSave(text: 'High tide?'));
+      await signIn(first);
+      await pumpEventQueue();
+      check(await onDevice(first)).isNull();
+      await first.dispose();
+
+      final (_, drafts) = await start();
+      check((await drafts.get(const DraftRef())).text).equals('High tide?');
+    });
+
+    test('what was typed is there again as the account added is given up', () async {
+      final (runtime, drafts) = await start();
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      final accounts = AccountsService(runtime.container, events: EventBus());
+      addTearDown(accounts.dispose);
+      final added = await accounts.add(
+        AddAccount(server: ServerDraft(name: 'Lab', url: owui.url), force: true),
+      );
+      await accounts.remove(
+        AccountRef(accountId: added.accounts.activeAccountId!),
+      );
+      check(runtime.container.read(reviewerModeProvider)).isTrue();
+      check((await drafts.get(const DraftRef())).text).equals('High tide?');
+      check(await onDevice(runtime)).isNull();
+    });
+  });
+
+  test('a message is back, though its model is named as one of the demo', () async {
+    final (first, _) = await start();
+    const model = Model(id: 'demo/gemma-2-mini', name: 'Gemma');
+    await ComposerDraftStore(
+      first.container.read(directLocalDatabaseProvider),
+    ).sending(
+      const Uuid().v4(),
+      'new:',
+      '',
+      const SentWords('High tide?', plain: true),
+      withItems: true,
+      model: storedModel(first.container.read, model, usual: true),
+    );
+    await first.dispose();
+    final (_, drafts) = await start();
+    check((await drafts.get(const DraftRef())).text).equals('High tide?');
   });
 }
 

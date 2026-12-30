@@ -27,6 +27,7 @@ import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'demo_mode.dart' show switchDemo;
 import 'event_bus.dart';
 import 'settled.dart';
 import 'tailscale_refusal_error.dart';
@@ -1032,7 +1033,7 @@ final class AuthService {
   }
 
   Future<AuthSnapshot> setReviewerMode({required bool enabled}) async {
-    await _container.read(reviewerModeProvider.notifier).setEnabled(enabled);
+    await switchDemo(_container, on: enabled);
     return _snapshot();
   }
 

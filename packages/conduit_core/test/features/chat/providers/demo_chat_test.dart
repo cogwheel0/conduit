@@ -5,6 +5,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -35,6 +36,36 @@ final class _Storage extends Mock implements OptimizedStorageService {
 
   @override
   Future<void> setReviewerMode(bool enabled) async {}
+}
+
+/// The phone's message box.
+final class _Box implements ComposerDraftInput {
+  void Function()? _changed;
+  String _text = '';
+
+  String get text => _text;
+  set text(String value) {
+    _text = value;
+    _changed?.call();
+  }
+
+  @override
+  String snapshotDraft() => _text;
+
+  @override
+  bool restoreDraft(String snapshot) {
+    _text = snapshot;
+    return true;
+  }
+
+  @override
+  void replacePlainText(String text) => _text = text;
+
+  @override
+  void addListener(void Function() listener) => _changed = listener;
+
+  @override
+  void removeListener(void Function() listener) => _changed = null;
 }
 
 /// Any request at all fails the test.
@@ -326,11 +357,53 @@ void main() {
     check(messages()).length.equals(3);
   });
 
+  inDemo('an answer deleted while the next is written stays deleted once the '
+      'chat is left', (clock) {
+    durableSend(container, 'Hello there', null).ignore();
+    done(clock);
+    final id = open()!.id;
+    final [question, answer] = messages();
+    durableSend(container, 'Show me code', null).ignore();
+    clock.elapse(const Duration(milliseconds: 200));
+    final [_, _, next, last] = messages();
+    deleteChatMessageGroup(container, [answer.id]).ignore();
+    clock.elapse(const Duration(milliseconds: 200));
+    check(messages().last.isStreaming).isTrue();
+    newChat();
+    done(clock);
+    check(row(id).messages.map((m) => m.id))
+        .deepEquals([question.id, next.id, last.id]);
+    check(row(id).messages.last.content.trim()).isNotEmpty();
+  });
+
   inDemo('a read of it goes through', (clock) {
     bool? read;
     markConversationRead(container, 'demo-conv-1').then((it) => read = it);
     done(clock);
     check(read).equals(true);
+  });
+
+  inDemo('words typed stay in their box while another chat is open', (clock) {
+    final box = _Box();
+    final binding = ComposerDraftBinding(box, onFailure: (_, _) {});
+    addTearDown(binding.dispose);
+    container.listen(
+      composerDraftContextProvider,
+      (_, next) => binding.bind(next).ignore(),
+      fireImmediately: true,
+    );
+    done(clock);
+    box.text = 'High tide?';
+    done(clock);
+    pick(row('demo-conv-1'), clock);
+    check(box.text).equals('');
+    box.text = 'And low?';
+    done(clock);
+    newChat();
+    done(clock);
+    check(box.text).equals('High tide?');
+    pick(row('demo-conv-1'), clock);
+    check(box.text).equals('And low?');
   });
 
   void typedWordsGo(FakeAsync clock) {
