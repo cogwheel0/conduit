@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::with_alpha;
-use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, InlineMath};
+use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, FillOf, InlineMath, placed};
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
     MarkdownPlugin, TextViewMotion, markdown_ast as mdast,
@@ -106,6 +106,7 @@ fn chat_text_in(
     l10n: &L10n,
 ) -> TextView {
     let link_key = key.clone();
+    let fill = super::found::fill_of(state.entity_id());
     TextView::new(state)
         // A note's title is read in the app's language: read again in another.
         .markdown_extensions(
@@ -113,7 +114,9 @@ fn chat_text_in(
         )
         .motion(stream_motion())
         .plugin(super::note_title::NoteQuotePlugin)
-        .plugin(InlineMath)
+        .plugin(InlineMath {
+            fill: Some(fill.clone()),
+        })
         .plugin(BlockMath)
         .plugin(super::diagrams::ChatCodePlugin {
             key: key.clone(),
@@ -122,12 +125,16 @@ fn chat_text_in(
             in_bubble,
         })
         .plugin(super::remote_image::MediaBlockPlugin { server })
-        .plugin(super::pdf_card::PdfLinkPlugin { server })
+        .plugin(super::pdf_card::PdfLinkPlugin {
+            server,
+            fill: fill.clone(),
+        })
         .plugin(super::remote_image::ImagePlugin)
         .plugin(super::note_title::NoteTitlePlugin {
             locale: l10n.locale(),
+            fill: fill.clone(),
         })
-        .plugin(CitePlugin { key })
+        .plugin(CitePlugin { key, fill })
         .image_source(resolve_image)
         .on_link_click(move |url, event, window, cx| {
             if let Some(target) = url.strip_prefix(CITE_SCHEME) {
@@ -213,6 +220,7 @@ struct Cite {
 /// Citation pills that open the source popover.
 struct CitePlugin {
     key: SharedString,
+    fill: FillOf,
 }
 
 impl MarkdownPlugin for CitePlugin {
@@ -255,6 +263,7 @@ impl MarkdownPlugin for CitePlugin {
         cx: &mut App,
     ) -> Option<InlineElement> {
         let cite = node.data::<Cite>()?.clone();
+        let fill = (self.fill)(node, cx);
         let t = cx.conduit();
         let r = t.roles;
         let size = (f32::from(context.font_size()) * 0.72).round();
@@ -299,14 +308,19 @@ impl MarkdownPlugin for CitePlugin {
             .items_center()
             .justify_center()
             .rounded(px(h / 2.))
-            .when(background, |d| {
-                d.bg(with_alpha(r.text, if t.dark { 0.14 } else { 0.08 }))
+            .map(|d| match &fill {
+                // The match's colour is the pill's own, under words that read on it.
+                Some(fill) => d.bg(fill.color).text_color(r.text),
+                None => d
+                    .when(background, |d| {
+                        d.bg(with_alpha(r.text, if t.dark { 0.14 } else { 0.08 }))
+                    })
+                    .hover(|s| s.bg(with_alpha(r.text, if t.dark { 0.22 } else { 0.14 })))
+                    .text_color(r.text_subtle),
             })
-            .hover(|s| s.bg(with_alpha(r.text, if t.dark { 0.22 } else { 0.14 })))
             .cursor_pointer()
             .text_size(px(size))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(r.text_subtle)
             .child(div().truncate().child(SharedString::from(label)))
             .on_hover(move |hovered: &bool, window, cx| {
                 let Some(transcript) = hover_target.as_ref().and_then(|t| t.upgrade()) else {
@@ -323,7 +337,7 @@ impl MarkdownPlugin for CitePlugin {
                 cx.stop_propagation();
                 show_citation(&key, numbers.clone(), event.position(), window, cx)
             });
-        Some(InlineElement::new(pill).with_baseline(px(h - 3.)))
+        Some(InlineElement::new(placed(pill, fill)).with_baseline(px(h - 3.)))
     }
 }
 

@@ -2868,6 +2868,7 @@ impl Render for AssistantRow {
             .children(summary)
             .child(
                 div()
+                    .on_children_prepainted(super::found::scroll_to_shown)
                     .debug_selector({
                         let key = key.clone();
                         move || format!("answer-text-{key}")

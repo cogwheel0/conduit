@@ -680,18 +680,20 @@ impl AssistantRow {
         String,
         gpui_kit::Entity<gpui_kit::component::text::TextViewState>,
     )> {
-        // Text and alert bodies, in the answer's order (Find walks them
+        // Text, alert titles and bodies, in the answer's order (Find walks them
         // as drawn).
-        let mut texts: Vec<(bool, usize, String)> = vec![];
+        let mut texts: Vec<(Option<String>, usize, String)> = vec![];
         let (mut text_n, mut alert_n) = (0, 0);
         for b in &self.item.blocks {
             match b.kind {
                 MessageBlockKind::Text => {
-                    texts.push((false, text_n, b.markdown.clone().unwrap_or_default()));
+                    texts.push((None, text_n, b.markdown.clone().unwrap_or_default()));
                     text_n += 1;
                 }
                 MessageBlockKind::Alert => {
-                    texts.push((true, alert_n, b.markdown.clone().unwrap_or_default()));
+                    let kind = b.r#type.as_deref().unwrap_or_default();
+                    let title = super::note_title::label(kind, cx.l10n());
+                    texts.push((Some(title), alert_n, b.markdown.clone().unwrap_or_default()));
                     alert_n += 1;
                 }
                 _ => {}
@@ -700,8 +702,11 @@ impl AssistantRow {
         let now = cx.background_executor().now();
         let reduce_motion = cx.reduce_motion();
         let mut out = vec![];
-        for (alert, ordinal, md) in texts.iter() {
-            if *alert {
+        for (title, ordinal, md) in texts.iter() {
+            if let Some(title) = title {
+                let key = super::note_title::card_key(*ordinal);
+                let state = self.ensure_text(&key, title, cx);
+                out.push((key, state));
                 if !md.trim().is_empty() {
                     let key = format!("alert{ordinal}");
                     let state = self.ensure_text(&key, md, cx);
@@ -1031,6 +1036,8 @@ impl AssistantRow {
             MessageBlockKind::Alert => {
                 let kind = block.r#type.clone().unwrap_or_default();
                 let (label, glyph, color) = alert_style(&kind, &l10n, &t);
+                let title_key = super::note_title::card_key(ordinal);
+                let title = self.text_state(&title_key, &label, window, cx);
                 let md = block.markdown.clone().unwrap_or_default();
                 let body = (!md.trim().is_empty()).then(|| {
                     let state = self.text_state(&format!("alert{ordinal}"), &md, window, cx);
@@ -1056,20 +1063,13 @@ impl AssistantRow {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(icon(glyph, 16., color))
-                                    .child(
-                                        div()
-                                            .text_size(px(m.body))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(color)
-                                            .child(SharedString::from(label)),
-                                    ),
-                            )
+                            .child(super::note_title::card_line(
+                                &title,
+                                glyph,
+                                color,
+                                px(m.body),
+                                cx,
+                            ))
                             .children(body),
                     )
                     .into_any_element()

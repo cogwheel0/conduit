@@ -14,11 +14,15 @@ use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast as mdast,
 };
+use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ElementId, FontWeight, Role, SharedString, Window, div, px};
+use gpui_kit::{
+    App, ElementId, Entity, FontWeight, Hsla, Pixels, Role, SharedString, Window, div, px,
+};
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::assets::icon;
+use conduit_components::assets::{IconName, icon};
+use conduit_components::views::markdown::{FillOf, filled};
 
 use super::blocks::alert_style;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -83,6 +87,7 @@ fn marker_of(node: &mdast::Node) -> Option<usize> {
 pub struct NoteTitlePlugin {
     /// The app's language ([`revision`]).
     pub locale: &'static str,
+    pub fill: FillOf,
 }
 
 impl MarkdownPlugin for NoteTitlePlugin {
@@ -113,9 +118,11 @@ impl MarkdownPlugin for NoteTitlePlugin {
     ) -> Option<InlineElement> {
         let title = node.data::<Title>()?;
         let (label, glyph, color) = alert_style(title.kind, cx.l10n(), cx.conduit());
+        let fill = (self.fill)(node, cx);
+        let words = words_color(fill.is_some(), color, cx);
         let line = context.line_height();
         // As high as a line of the text, so nothing moves as the marker comes.
-        Some(InlineElement::new(
+        Some(InlineElement::new(filled(
             div()
                 .id(ElementId::NamedInteger(
                     "note-title".into(),
@@ -128,12 +135,61 @@ impl MarkdownPlugin for NoteTitlePlugin {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_color(color)
+                .text_color(words)
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(icon(glyph, 16., color))
                 .child(SharedString::from(label)),
-        ))
+            fill,
+        )))
     }
+}
+
+/// The state's key for the title of an answer's `n`th card. Its text is the title,
+/// so Find in Chat finds, marks and shows it as any other.
+pub fn card_key(n: usize) -> String {
+    format!("{CARD}{n}")
+}
+
+/// Whether `key` is a card's title: no part of what the model wrote.
+pub fn is_card(key: &str) -> bool {
+    key.starts_with(CARD)
+}
+
+const CARD: &str = "alert-title";
+
+/// A title is in its kind's `color`, but for one that Find marks: few of those read
+/// on its fill.
+fn words_color(marked: bool, color: Hsla, cx: &App) -> Hsla {
+    if marked {
+        cx.conduit().roles.text
+    } else {
+        color
+    }
+}
+
+/// The first line of a note's card.
+pub fn card_line(
+    title: &Entity<TextViewState>,
+    glyph: IconName,
+    color: Hsla,
+    size: Pixels,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let words = words_color(super::found::is_marked(title.entity_id(), cx), color, cx);
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(icon(glyph, 16., color))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(size)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(words)
+                .child(TextView::new(title)),
+        )
 }
 
 /// What a note of `kind` is called.
@@ -156,8 +212,7 @@ fn kind_of(text: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::component::text::TextViewState;
-    use gpui_kit::{Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext};
+    use gpui_kit::{Context, IntoElement, Render, TestAppContext, VisualTestContext};
 
     use super::*;
 

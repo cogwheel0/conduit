@@ -20,6 +20,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::markdown::{Fill, FillOf, filled_words, placed};
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast as mdast,
@@ -117,6 +118,7 @@ pub struct PdfLinkPlugin {
     /// Whether the words are Open WebUI's: only then a link in them can name
     /// a file of the account's server.
     pub server: bool,
+    pub fill: FillOf,
 }
 
 impl MarkdownPlugin for PdfLinkPlugin {
@@ -155,7 +157,11 @@ impl MarkdownPlugin for PdfLinkPlugin {
         // `remote_image::MediaBlockPlugin`'s); a link with nothing to load
         // stays text.
         let _ = window;
-        pdf_chip(&link.url, &link.label, self.server, cx).map(InlineElement::new)
+        let fill = (self.fill)(node, cx);
+        match pdf_chip(&link.url, &link.label, self.server, fill.as_ref(), cx) {
+            Some(chip) => Some(InlineElement::new(placed(chip, fill))),
+            None => filled_words(node, fill),
+        }
     }
 }
 
@@ -215,8 +221,14 @@ fn opens_of(url: &str, server: bool, cx: &App) -> Option<Opens> {
 
 /// A PDF link inside a sentence: a chip with its icon and title that opens
 /// it, as a link would. Nothing is fetched for it; `None` for a link with
-/// nothing to open.
-pub fn pdf_chip(url: &str, label: &str, server: bool, cx: &mut App) -> Option<AnyElement> {
+/// nothing to open. With a match in it, it has that one's `fill` as its own ground.
+pub fn pdf_chip(
+    url: &str,
+    label: &str,
+    server: bool,
+    fill: Option<&Fill>,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let t = cx.conduit().clone();
     let l10n = cx.l10n().clone();
     let r = t.roles;
@@ -240,13 +252,25 @@ pub fn pdf_chip(url: &str, label: &str, server: bool, cx: &mut App) -> Option<An
             .items_center()
             .gap(px(4.))
             .rounded(px(5.))
-            .bg(conduit_components::theme::with_alpha(
-                r.text,
-                if t.dark { 0.12 } else { 0.06 },
-            ))
-            .hover(|s| s.bg(r.hover))
+            .map(|d| match fill {
+                Some(fill) => d.bg(fill.color),
+                None => d
+                    .bg(conduit_components::theme::with_alpha(
+                        r.text,
+                        if t.dark { 0.12 } else { 0.06 },
+                    ))
+                    .hover(|s| s.bg(r.hover)),
+            })
             .cursor_pointer()
-            .child(icon(IconName::FileText, 13., r.text_subtle))
+            .child(icon(
+                IconName::FileText,
+                13.,
+                if fill.is_some() {
+                    r.text
+                } else {
+                    r.text_subtle
+                },
+            ))
             .child(
                 div()
                     .max_w(px(260.))
