@@ -144,20 +144,22 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 	unanswered := &unansweredDials{
 		limit: unansweredLimit,
 		pause: unansweredPause,
-		overTailnet: func(addr string) bool {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_, err := tailnet.routes(ctx, addr)
-			return err == nil
-		},
-		tell: func() bool { return node.rebind("timeout") },
+		tell:  func() bool { return node.rebind("timeout") },
 	}
-	proxy, err := newLocalTailscaleProxy(unanswered.watch(srv.Dial), unanswered.watch(func(ctx context.Context, network, addr string) (net.Conn, error) {
+	// A name can be looked up over the tailnet: no answer in time is none that
+	// it is elsewhere.
+	elsewhere := func(addr string) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, err := tailnet.routes(ctx, addr)
+		return errors.Is(err, errNoTailnetRoute)
+	}
+	proxy, err := newLocalTailscaleProxy(unanswered.watch(srv.Dial, elsewhere), unanswered.watch(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if tailnet == nil {
 			return nil, errNodeNotRunning
 		}
 		return tailnet.dial(ctx, network, addr)
-	}))
+	}, nil))
 	if err != nil {
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)

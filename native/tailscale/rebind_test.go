@@ -5,6 +5,7 @@ import (
 	"net"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -21,6 +22,7 @@ func TestANodeThatIsNotRunningIsLeftAlone(t *testing.T) {
 }
 
 func TestWhichDialsAreUnanswered(t *testing.T) {
+	const address = "ferry.example:80"
 	silent := func(ctx context.Context, _, _ string) (net.Conn, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -28,40 +30,46 @@ func TestWhichDialsAreUnanswered(t *testing.T) {
 	refused := func(context.Context, string, string) (net.Conn, error) {
 		return nil, syscall.ECONNREFUSED
 	}
-	const limit = 20 * time.Millisecond
+	// The lookup of a name hangs on the same connections.
+	unknown := func(string) bool { time.Sleep(time.Second); return false }
 	for _, c := range []struct {
-		name    string
-		dial    dialContextFunc
-		tailnet bool
-		idle    bool
-		pause   time.Duration
-		want    int
+		name      string
+		dial      dialContextFunc
+		elsewhere func(string) bool
+		idle      bool
+		// lasts is each of three dials, one after the other.
+		lasts time.Duration
+		want  int
 	}{
-		{name: "one asks, and not again within the pause", dial: silent, tailnet: true, pause: time.Minute, want: 1},
-		{name: "after the pause it may again", dial: silent, tailnet: true, want: 3},
-		{name: "a refusal is an answer", dial: refused, tailnet: true, want: 0},
-		{name: "not over the tailnet", dial: silent, want: 0},
-		{name: "one that did nothing takes no turn", dial: silent, tailnet: true, idle: true, pause: time.Minute, want: 3},
+		{name: "one asks, and not again within the minute", dial: silent, lasts: 15 * time.Second, want: 1},
+		{name: "after a minute it may again", dial: silent, lasts: time.Minute, want: 3},
+		{name: "answered or given up before the limit", dial: silent, lasts: 9 * time.Second, want: 0},
+		{name: "a refusal is an answer", dial: refused, lasts: time.Minute, want: 0},
+		{name: "elsewhere", dial: silent, elsewhere: func(addr string) bool { return addr == address }, lasts: time.Minute, want: 0},
+		{name: "not known to be elsewhere", dial: silent, elsewhere: unknown, lasts: 15 * time.Second, want: 1},
+		{name: "one that did nothing takes no turn", dial: silent, idle: true, lasts: 15 * time.Second, want: 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			told := make(chan struct{}, 8)
-			dials := &unansweredDials{
-				limit: limit, pause: c.pause,
-				overTailnet: func(string) bool { return c.tailnet },
-				tell: func() bool {
-					told <- struct{}{}
-					return !c.idle
-				},
-			}
-			dial := dials.watch(c.dial)
-			for range 3 {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*limit)
-				_, _ = dial(ctx, "tcp", "100.64.0.7:80")
-				cancel()
-			}
-			if got := len(told); got != c.want {
-				t.Errorf("told %d times, want %d", got, c.want)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				told := 0
+				dials := &unansweredDials{
+					limit: unansweredLimit, pause: unansweredPause,
+					tell: func() bool {
+						told++
+						return !c.idle
+					},
+				}
+				dial := dials.watch(c.dial, c.elsewhere)
+				for range 3 {
+					ctx, cancel := context.WithTimeout(t.Context(), c.lasts)
+					_, _ = dial(ctx, "tcp", address)
+					cancel()
+				}
+				synctest.Wait()
+				if told != c.want {
+					t.Errorf("told %d times, want %d", told, c.want)
+				}
+			})
 		})
 	}
 }

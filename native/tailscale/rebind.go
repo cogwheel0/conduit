@@ -63,10 +63,12 @@ func (n *conduitNode) renewConnections() error {
 	sockets := sys.MagicSock.Get()
 	// It may have missed that the network changed, with the socket that tells.
 	sys.NetMon.Get().InjectEvent()
-	sockets.Rebind()
-	// Rebind waits three seconds for the relay to answer before it drops that
-	// connection.
+	// Rebind pings the relay and gives it three seconds before it makes that
+	// connection anew, too long for the request that waits. And not after Rebind:
+	// a ping of the connection dropped here would then fail, and take down the
+	// new one.
 	err := sockets.DebugBreakDERPConns()
+	sockets.Rebind()
 	sockets.ReSTUN("conduit")
 
 	// A device not heard from for some minutes has forgotten the session, which
@@ -90,8 +92,6 @@ func (n *conduitNode) renewConnections() error {
 type unansweredDials struct {
 	limit time.Duration
 	pause time.Duration
-	// overTailnet says whether addr is reached over the tailnet.
-	overTailnet func(addr string) bool
 	// tell returns whether it did anything.
 	tell func() bool
 
@@ -99,18 +99,22 @@ type unansweredDials struct {
 	told time.Time
 }
 
-func (u *unansweredDials) watch(dial dialContextFunc) dialContextFunc {
+// watch is dial, watched. elsewhere says whether an address is known not to be
+// on the tailnet, and is asked only of a dial without an answer; nil is a dial
+// that goes nowhere else.
+func (u *unansweredDials) watch(dial dialContextFunc, elsewhere func(addr string) bool) dialContextFunc {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		timer := time.AfterFunc(u.limit, func() { u.unanswered(addr) })
+		timer := time.AfterFunc(u.limit, func() {
+			if elsewhere == nil || !elsewhere(addr) {
+				u.unanswered()
+			}
+		})
 		defer timer.Stop()
 		return dial(ctx, network, addr)
 	}
 }
 
-func (u *unansweredDials) unanswered(addr string) {
-	if !u.overTailnet(addr) {
-		return
-	}
+func (u *unansweredDials) unanswered() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	// By the wall clock: the other one stands still while a phone sleeps.
