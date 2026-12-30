@@ -14,19 +14,18 @@ import 'package:riverpod/riverpod.dart' show ProviderContainer;
 /// has the chats: given up, it leads back there.
 final _added = Expando<String>();
 
-/// Whether the demo ended for something that has the chats now.
-final _goesOn = Expando<bool>();
+/// What the demo ended for: an account added from there, or something else that had
+/// the chats at once. Null while it is on, and once it was only switched off.
+typedef DemoWentTo = ({String? account});
 
-/// Whether the words left in the demo's New Chat are for what has the chats now:
-/// [account], or none. One that was added and is given up leads back to the demo.
-bool demoWentOn(ProviderContainer container, String? account) {
-  final added = _added[container];
-  return (_goesOn[container] ?? false) && (added == null || added == account);
-}
+final _wentTo = Expando<DemoWentTo>();
+
+/// Whom the words left in the demo's New Chat are for.
+DemoWentTo? demoWentTo(ProviderContainer container) => _wentTo[container];
 
 /// The demo is switched on, or off for good.
 Future<void> switchDemo(ProviderContainer container, {required bool on}) {
-  _goesOn[container] = false;
+  _wentTo[container] = null;
   return container.read(reviewerModeProvider.notifier).setEnabled(on);
 }
 
@@ -44,7 +43,7 @@ Future<void> endDemo(
     await container.read(primaryAccountSwitcherProvider).chooseBackend(usable);
   }
   _added[container] = added;
-  _goesOn[container] = true;
+  _wentTo[container] = (account: added);
   await container.read(reviewerModeProvider.notifier).setEnabled(false);
 }
 

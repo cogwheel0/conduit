@@ -462,6 +462,7 @@ void main() {
               apiServiceProvider.overrideWithValue(null),
             ],
           );
+          addTearDown(container.dispose);
           container.listen(chatMessagesProvider, (_, _) {});
           clock.flushMicrotasks();
           container

@@ -42,7 +42,7 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'composer_wire.dart' show contextToDto;
-import 'demo_mode.dart' show demoWentOn;
+import 'demo_mode.dart' show demoWentTo;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
@@ -107,7 +107,13 @@ final class DraftsService {
   /// What was typed in the demo, by its box: kept while the app runs, and stored
   /// nowhere.
   final _demo = <({String? chatId, String? folderId}), Draft>{};
-  static const _newChatBox = (chatId: null, folderId: null);
+
+  /// The box of [chatId], or of a new chat in [folderId]: an existing chat's is the
+  /// same whatever folder is named with it.
+  static ({String? chatId, String? folderId}) _boxOf(
+    String? chatId,
+    String? folderId,
+  ) => (chatId: chatId, folderId: chatId == null ? folderId : null);
   ProviderSubscription<Object>? _afterDemo;
   Future<void>? _takingOver;
 
@@ -120,7 +126,7 @@ final class DraftsService {
       newChatDraftStoresProvider,
       (_, _) => unawaited(_takeOver()),
     );
-    final box = (chatId: request.chatId, folderId: request.folderId);
+    final box = _boxOf(request.chatId, request.folderId);
     final before = _demo[box] ?? const Draft();
     return _demo[box] = before.copyWith(
       text: request.text ?? before.text,
@@ -132,12 +138,13 @@ final class DraftsService {
   /// or a connection, and that one's storage is open.
   Future<void> _takeOver() => _takingOver = () async {
     await _takingOver;
-    final words = _demo[_newChatBox]?.text ?? '';
-    final account = _account().id;
-    if (words.isEmpty ||
-        demoIsOn(_container.read) ||
-        !demoWentOn(_container, account) ||
-        account != null &&
+    final left = _demo[_boxOf(null, null)];
+    final words = left?.text ?? '';
+    final to = demoWentTo(_container);
+    if (words.isEmpty || to == null || demoIsOn(_container.read)) return;
+    // An account's are for no other, and wait for its sign-in.
+    if (to.account case final account?
+        when account != _account().id ||
             DraftItemsService.storageOfAccount(_container) == null) {
       return;
     }
@@ -153,7 +160,8 @@ final class DraftsService {
             ? row
             : draftWithMessages(row, [words], plain: true),
       );
-      _demo.clear();
+      // Not what was typed since, back in the demo.
+      _demo.removeWhere((_, draft) => identical(draft, left));
     } on Object catch (error) {
       // They are looked for again with the next read.
       DebugLogger.warning(
@@ -166,8 +174,7 @@ final class DraftsService {
 
   Future<Draft> get(DraftRef ref) async {
     if (_keptInDemo(ref.chatId)) {
-      final box = (chatId: ref.chatId, folderId: ref.folderId);
-      return _demo[box] ?? const Draft();
+      return _demo[_boxOf(ref.chatId, ref.folderId)] ?? const Draft();
     }
     if (ref.chatId == null && _demo.isNotEmpty) await _takeOver();
     final context = await contextFor(ref.chatId, ref.folderId);
@@ -404,7 +411,7 @@ final class DraftsService {
     if (demoIsOn(_container.read)) {
       // Its chat is stored nowhere: nobody would ever say that it is safe.
       if (request.fromDraft) {
-        _demo.remove((chatId: request.chatId, folderId: request.folderId));
+        _demo.remove(_boxOf(request.chatId, request.folderId));
       }
       return null;
     }

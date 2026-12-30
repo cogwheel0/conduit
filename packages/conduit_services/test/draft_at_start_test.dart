@@ -53,6 +53,7 @@ void main() {
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'ben@example.com': (id: 'user-ben', name: 'Ben', password: 'pw-ben'),
       },
     );
     addTearDown(owui.close);
@@ -239,6 +240,12 @@ void main() {
           check(await of('demo-conv-1')).equals('And low?');
           check(await onDevice(runtime)).isNull();
 
+          // An existing chat's box is the same whichever folder a window names.
+          final named = await drafts.get(
+            const DraftRef(chatId: 'demo-conv-1', folderId: 'kilns'),
+          );
+          check(named.text).equals('And low?');
+
           // Sent, they are out of their box.
           await drafts.keepSent(
             const SendTurn(text: 'High tide?', fromDraft: true),
@@ -321,6 +328,84 @@ void main() {
 
       final (_, drafts) = await start();
       check((await drafts.get(const DraftRef())).text).equals('High tide?');
+    });
+
+    for (final other in [false, true]) {
+      test('what was typed is for the account added from there'
+          '${other ? ', not for one that signs in before it' : ''}', () async {
+        final (runtime, drafts) = await start();
+        final app = runtime.container;
+        await demo(runtime, on: true);
+        await drafts.save(const DraftSave(text: 'High tide?'));
+        final accounts = AccountsService(app, events: EventBus());
+        addTearDown(accounts.dispose);
+        final auth = AuthService(app);
+        addTearDown(auth.dispose);
+        Future<String> add(String name) async => (await accounts.add(
+          AddAccount(server: ServerDraft(name: name, url: owui.url), force: true),
+        )).accounts.activeAccountId!;
+        Future<void> comesIn(String id, String who) async {
+          await auth.loginWithPassword(
+            PasswordLogin(username: '$who@example.com', password: 'pw-$who'),
+          );
+          await until(
+            app,
+            openWebUiCertifiedDatabaseServerProvider,
+            (server) => server == id,
+          );
+          await pumpEventQueue();
+        }
+
+        final ada = await add('Lab');
+        if (other) {
+          await comesIn(await add('Kiln'), 'ben');
+          check((await drafts.get(const DraftRef())).text).equals('');
+          check(await onDevice(runtime)).isNull();
+          return;
+        }
+        // Something else has the chats meanwhile, and none of the words.
+        await addProvider(runtime);
+        await pumpEventQueue();
+        check(await onDevice(runtime)).isNull();
+        await comesIn(ada, 'ada');
+        check((await drafts.get(const DraftRef())).text).equals('High tide?');
+      });
+    }
+
+    test('what was typed is stored for a model provider, also beside a server '
+        'nobody signed in to', () async {
+      final (runtime, drafts) = await start();
+      final accounts = AccountsService(runtime.container, events: EventBus());
+      addTearDown(accounts.dispose);
+      await accounts.add(
+        AddAccount(server: ServerDraft(name: 'Lab', url: owui.url), force: true),
+      );
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      await addProvider(runtime);
+      await pumpEventQueue();
+      check(await onDevice(runtime)).equals('High tide?');
+    });
+
+    test('what is typed back in the demo while its words are stored stays', () async {
+      final (runtime, drafts) = await start();
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      // The device's storage is busy, so the write waits.
+      final written = Completer<void>();
+      final device = runtime.container.read(directLocalDatabaseProvider);
+      final busy = device.transaction(() => written.future);
+      await addProvider(runtime);
+      await pumpEventQueue();
+
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'And low?'));
+      written.complete();
+      await busy;
+      while (await onDevice(runtime) == null) {
+        await pumpEventQueue();
+      }
+      check((await drafts.get(const DraftRef())).text).equals('And low?');
     });
 
     test('what was typed is there again as the account added is given up', () async {
