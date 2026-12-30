@@ -79,6 +79,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
 
   NativeCallable<_EventCbNative>? _eventCallback;
   int _handle = 0;
+  final Set<int> _stopping = {};
   Future<void>? _starting;
   bool _disposed = false;
 
@@ -240,8 +241,10 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     _eventCallback = null;
     if (bindings != null && handle != 0) {
       final addresses = bindings.addresses;
+      _stopping.add(handle);
       // Only then close: the node calls back until conduit_ts_stop returns.
       await _stopOffIsolate(addresses, handle);
+      _stopping.remove(handle);
     }
     callback?.close();
   }
@@ -274,7 +277,8 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
       final map = Map<String, dynamic>.from(decoded);
       final type = map['type']?.toString();
       switch (type) {
-        case 'status':
+        // A node that takes long to stop says nothing of the one after it.
+        case 'status' when !_stopping.contains(handle):
           _events.add(
             TailscaleStatusRuntimeEvent(TailscaleStatus.fromNativeJson(map)),
           );

@@ -31,6 +31,52 @@ void main() {
     }
   });
 
+  group('in the code of a section,', () {
+    const example =
+        '<details type="tool_calls" name="t" result="a">\n'
+        '<summary>x</summary>\n</details>';
+    String thinking(String body) =>
+        '<details type="reasoning" done="true">\n<summary>T</summary>\n'
+        '$body\n</details>\nEnd.';
+    String quoted(String text) =>
+        text.replaceAll(RegExp('^', multiLine: true), '> ');
+
+    test('an example of one stays code', () {
+      for (final body in [
+        '```html\n$example\n```\nSo.',
+        '```html\nx\n$example\n\n$example\ny\n```\nSo.',
+        '```html\n<details>\n$example\n</details>\n```\n$example\nSo.',
+        '````md\n```html\n$example\n```\n````\nSo.',
+        '~~~\n$example\n~~~\nSo.',
+        '- ```html\n${example.replaceAll(RegExp('^', multiLine: true), '  ')}\n  ```\n\nSo.',
+        quoted('```html\n$example\n```\nSo.'),
+      ]) {
+        final text = thinking(body);
+        expect(readFences(text).text, text);
+        sameAsTheWhole(text);
+      }
+    });
+
+    test('a fence never closed ends before the next one, or with its own', () {
+      for (final (body, mended) in [
+        ('```dart\nx\n$example', '```dart\nx\n```\n$example'),
+        (
+          '```dart\nx\n$example\nThen:\n```py\ny\n```',
+          '```dart\nx\n```\n$example\nThen:\n```py\ny\n```',
+        ),
+        ('```dart\nx', '```dart\nx\n```'),
+        (
+          quoted('```dart\nx\n$example'),
+          '> ```dart\n> x\n&gt; ```\n${quoted(example)}',
+        ),
+      ]) {
+        final text = '${thinking(body)}\n\n```sh\nls\n```\n';
+        expect(readFences(text).text, text.replaceFirst(body, mended));
+        sameAsTheWhole(text);
+      }
+    });
+  });
+
   test('a fence never closed keeps what follows waiting for so long only', () {
     String text(int lines) => '- ```sh\n${'word\n' * lines}';
     // Only the words wait, not the fence before them.
@@ -74,8 +120,16 @@ void main() {
       '1. Run\n   ```sh\n   ls\n2. Then\n',
       '- ````md\nword\n      ```\n',
       'word ```inline``` word\n',
+      '<details>\n</details>\n',
+      '<details>\n```md\n</details>\n',
+      '<details>\n',
     ]) {
-      for (final opening in ['', '```md\n', '- ```sh\nword\n']) {
+      for (final opening in [
+        '',
+        '```md\n',
+        '- ```sh\nword\n',
+        '<details>\n```md\n<details>\n',
+      ]) {
         final lines = '$opening${block * 500}'.split('\n');
         final reader = FenceReader();
         lines.forEach(reader.add);

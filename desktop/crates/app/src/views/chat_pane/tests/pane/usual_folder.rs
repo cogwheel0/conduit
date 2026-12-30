@@ -202,6 +202,65 @@ fn another_account_has_no_folder_of_the_last_one(cx: &mut TestAppContext) {
     assert_eq!(next(&pane, vcx).1, None);
 }
 
+/// Where the usual folder saved two models to compare, its new chat has both, as
+/// one opened in the folder does. No Folder, or another usual folder, ends the
+/// comparison; the second model taken away stays away with the words.
+#[gpui_kit::test]
+fn the_usual_folders_two_models_answer_together(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = folders_bench(cx);
+    let _kept = super::outside_text::keep_drafts(&daemon);
+    daemon.on::<methods::FoldersDraftModel>(|p| {
+        let (saved, compare) = match p["folderId"].as_str().unwrap() {
+            "boats" => (vec!["o", "k"], true),
+            "skiffs" => (vec!["k", "o"], true),
+            _ => (vec!["o"], false),
+        };
+        Ok(json!({"folderId": p["folderId"], "modelIds": saved, "compare": compare}))
+    });
+    let store = store_of(&pane, vcx);
+    let compared = |vcx: &mut VisualTestContext| {
+        store.read_with(vcx, |c, _| c.turn_options(vec![]).compare_models)
+    };
+    let alone = Vec::<String>::new();
+
+    for (folder, answer) in [
+        ("boats", vec!["o", "k"]),
+        ("skiffs", vec!["k", "o"]),
+        ("kites", vec![]),
+        ("boats", vec!["o", "k"]),
+    ] {
+        usually(folder, &stores, vcx);
+        assert_eq!(compared(vcx), answer, "{folder}");
+    }
+    pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+    vcx.run_until_parked();
+    assert_eq!(compared(vcx), alone);
+    assert_eq!(next(&pane, vcx), goes("o", ""), "on the model it had");
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(compared(vcx), ["o", "k"], "put back");
+    put_in(None, &pane, vcx);
+    assert_eq!(compared(vcx), alone);
+
+    visit_another_chat(&stores, vcx);
+    assert_eq!(compared(vcx), ["o", "k"], "a new chat");
+    store.update(vcx, |c, cx| c.remove_compare_with("k", cx));
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.set_text("Pack the kite", window, cx));
+    });
+    wait_past_saves(vcx);
+    visit_another_chat(&stores, vcx);
+    assert_eq!(composer_text(&pane, vcx), "Pack the kite");
+    assert_eq!(compared(vcx), alone, "taken away, with the words");
+    usually("skiffs", &stores, vcx);
+    assert_eq!(compared(vcx), ["k", "o"], "another folder's");
+
+    store.update(vcx, |c, cx| c.select_model("o", cx));
+    vcx.run_until_parked();
+    usually("boats", &stores, vcx);
+    assert_eq!(compared(vcx), alone, "beside a model picked by hand");
+}
+
 fn visit_another_chat(stores: &Stores, vcx: &mut VisualTestContext) {
     stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
     vcx.run_until_parked();

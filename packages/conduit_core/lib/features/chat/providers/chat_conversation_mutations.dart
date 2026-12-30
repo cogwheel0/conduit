@@ -1141,21 +1141,32 @@ Future<void> pinConversation(
     }
     return;
   }
-  // The pin a queued update would put back (after a folder move cleared it)
-  // is the one the server took last: stored under the lock that update's
-  // push takes, listed here or not.
-  await _changeOpenWebUiChat<void>(
+  final here = await _changeOpenWebUiChatHere(
     ref,
     conversationId,
-    request: (api, rawId) => api.pinConversation(rawId, pinned),
-    store: (db, rawId, _) =>
-        db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
-    unsent: (db, rawId) => db.chatsDao.updateEnvelopeWithOutbox(
+    write: (db, rawId) => db.chatsDao.updateEnvelopeWithOutbox(
       rawId,
       pinned: Value(pinned),
       enqueue: true,
     ),
+    show: (chat) => chat.copyWith(pinned: pinned),
+  );
+  if (here != null) return;
+  final sync = _readProvider(ref, syncEngineProvider.notifier);
+  String? missing;
+  await _changeOpenWebUiChat<void>(
+    ref,
+    conversationId,
+    request: (api, rawId) => api.pinConversation(rawId, pinned),
+    store: (db, rawId, _) async {
+      final rows = await db.chatsDao.updateEnvelope(
+        rawId,
+        pinned: Value(pinned),
+      );
+      if (rows == 0) missing = rawId;
+    },
     show: (chat, _) => chat.copyWith(pinned: pinned),
+    afterwards: () => _fetchMissingChat(sync, missing),
   );
 }
 

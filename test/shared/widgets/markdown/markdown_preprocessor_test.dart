@@ -262,9 +262,7 @@ void main() {
         final firstLine = result.split('\n').first;
         check(firstLine).startsWith('<details');
         check(firstLine).endsWith('>');
-        // Newlines inside the attribute value are folded to spaces.
-        check(firstLine.contains('line one')).isTrue();
-        check(firstLine.contains('line three&quot;}]">')).isTrue();
+        check(firstLine).contains('line one&#10;line two&#10;line three');
       },
     );
 

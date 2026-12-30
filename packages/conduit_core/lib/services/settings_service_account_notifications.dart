@@ -1,0 +1,111 @@
+part of 'settings_service.dart';
+
+/// The notification switches an Open WebUI account shares between devices:
+/// set here, and taken from its server.
+mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
+  /// Counts the choices made here of the switches the account shares, and
+  /// keeps the last one of each.
+  int _notificationChoices = 0;
+  final Map<String, int> _notificationChoiceOf = {};
+
+  /// Taken before the account's switches are read, for
+  /// [applyServerNotificationPrefs].
+  int get notificationChoices => _notificationChoices;
+
+  void _notificationChosen(String key) =>
+      _notificationChoiceOf[key] = ++_notificationChoices;
+
+  Future<void> setNotificationsEnabled(bool value) async {
+    _notificationChosen(SettingsService._notificationsEnabledKey);
+    state = state.copyWith(notificationsEnabled: value);
+    await SettingsService.setNotificationsEnabled(value);
+  }
+
+  Future<void> setNotificationSound(bool value) async {
+    _notificationChosen(SettingsService._notificationSoundKey);
+    state = state.copyWith(notificationSound: value);
+    await SettingsService.setNotificationSound(value);
+  }
+
+  Future<void> setNotificationSoundAlways(bool value) async {
+    _notificationChosen(SettingsService._notificationSoundAlwaysKey);
+    state = state.copyWith(notificationSoundAlways: value);
+    await SettingsService.setNotificationSoundAlways(value);
+  }
+
+  /// Applies the three server-synced notification prefs fetched from Open WebUI
+  /// without echoing them back to the server. Used at bootstrap so the server
+  /// stays authoritative for cross-device parity. Only writes when a value
+  /// actually changed to avoid spurious rebuilds.
+  ///
+  /// They are stored under [accountId], the account they were fetched for:
+  /// a switch can complete before or while they are written, and they must
+  /// not land under the account that took over.
+  ///
+  /// A switch flipped here since the read began ([readAt], what
+  /// [notificationChoices] was then), or while the others are written, is newer
+  /// than the server's answer, and stays.
+  Future<void> applyServerNotificationPrefs({
+    required String accountId,
+    bool? enabled,
+    bool? sound,
+    bool? soundAlways,
+    int? readAt,
+  }) async {
+    final since = readAt ?? _notificationChoices;
+    bool chosenSince(String key) => (_notificationChoiceOf[key] ?? 0) > since;
+    bool? unlessChosen(String key, bool? value) =>
+        chosenSince(key) ? null : value;
+    enabled = unlessChosen(SettingsService._notificationsEnabledKey, enabled);
+    sound = unlessChosen(SettingsService._notificationSoundKey, sound);
+    soundAlways = unlessChosen(
+      SettingsService._notificationSoundAlwaysKey,
+      soundAlways,
+    );
+    void show() {
+      if (currentPreferenceAccountId() != accountId) return;
+      final next = state.copyWith(
+        notificationsEnabled: enabled,
+        notificationSound: sound,
+        notificationSoundAlways: soundAlways,
+      );
+      if (next != state) state = next;
+    }
+
+    show();
+    String key(String baseKey) =>
+        accountScopedPreferenceKey(baseKey, accountId);
+    final written = {
+      SettingsService._notificationsEnabledKey: ?enabled,
+      SettingsService._notificationSoundKey: ?sound,
+      SettingsService._notificationSoundAlwaysKey: ?soundAlways,
+    };
+    // Read from the server for an account that can be signed out of and
+    // removed meanwhile: what lands for it then goes too.
+    try {
+      for (final MapEntry(key: baseKey, :value) in written.entries) {
+        await PreferencesStore.putCheckedIf(
+          key(baseKey),
+          value,
+          canWrite: () => !chosenSince(baseKey),
+        );
+      }
+    } finally {
+      await removeClearedAccountPreferences(written.keys.map(key));
+    }
+    // Switching away and back while these were written reloads the settings
+    // from the ones written by then. Show what is stored once they all are:
+    // a choice the user made meanwhile is stored after the server's, and
+    // stays.
+    if (currentPreferenceAccountId() != accountId) return;
+    bool? stored(String baseKey) => PreferencesStore.getBool(key(baseKey));
+    final next = state.copyWith(
+      notificationsEnabled: stored(SettingsService._notificationsEnabledKey),
+      notificationSound: stored(SettingsService._notificationSoundKey),
+      notificationSoundAlways: stored(
+        SettingsService._notificationSoundAlwaysKey,
+      ),
+    );
+    if (next != state) state = next;
+  }
+}

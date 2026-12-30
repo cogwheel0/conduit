@@ -305,10 +305,10 @@ struct OfferKey {
     has_draft: bool,
 }
 
-/// A new chat's first send, as Messages hands over: the greeting fades out
-/// (120 ms) while the message (with the answer's first line under it) rises
-/// 10 pt into place and fades in (200 ms). Under Reduce Motion only the
-/// fades stay.
+/// A new chat's first send, as Messages hands over: the message is there in the
+/// next frame and rises 10 pt into place (200 ms), with the answer's first line under
+/// it, while the greeting fades out behind it (120 ms). Under Reduce Motion only that
+/// fade stays.
 pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
@@ -323,20 +323,19 @@ impl Handoff {
         self.temporary && !self.kept_elsewhere
     }
 
-    /// The greeting's opacity, and the transcript's opacity and how far it
-    /// still has to rise, `elapsed` into the hand-off.
-    pub fn at(elapsed: std::time::Duration, reduce_motion: bool) -> (f32, f32, f32) {
+    /// The greeting's opacity, and how far the transcript still has to rise,
+    /// `elapsed` into the hand-off.
+    pub fn at(elapsed: std::time::Duration, reduce_motion: bool) -> (f32, f32) {
         use conduit_components::motion::{HANDOFF_RISE, specs};
         let out = elapsed.as_secs_f32() / specs::HANDOFF_OUT.duration.as_secs_f32();
         let inn = elapsed.as_secs_f32() / specs::HANDOFF_IN.duration.as_secs_f32();
         let greeting = 1. - specs::HANDOFF_OUT.curve.sample(out);
-        let shown = specs::HANDOFF_IN.curve.sample(inn);
         let rise = if reduce_motion {
             0.
         } else {
-            HANDOFF_RISE * (1. - shown)
+            HANDOFF_RISE * (1. - specs::HANDOFF_IN.curve.sample(inn))
         };
-        (greeting, shown, rise)
+        (greeting, rise)
     }
 
     /// Over once both have finished.
@@ -4557,8 +4556,8 @@ impl ChatPane {
     /// The approval card's dock: always drawn, since the card opens and
     /// closes its own height (and draws nothing without a request).
     /// The new chat's transcript while its first send hands over to it
-    /// ([`Handoff`]): rising into place and fading in, with the greeting
-    /// fading out where it was. Just the transcript otherwise.
+    /// ([`Handoff`]): rising into place, with the greeting fading out behind
+    /// it. Just the transcript otherwise.
     fn handed_over(
         &mut self,
         transcript: AnyElement,
@@ -4578,7 +4577,7 @@ impl ChatPane {
             return transcript;
         }
         window.request_animation_frame();
-        let (greeting, shown, rise) = Handoff::at(elapsed, cx.reduce_motion());
+        let (greeting, rise) = Handoff::at(elapsed, cx.reduce_motion());
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let leaving = (greeting > 0.001).then(|| {
@@ -4620,7 +4619,6 @@ impl ChatPane {
                     .flex_col()
                     .relative()
                     .top(px(rise))
-                    .opacity(shown)
                     .child(transcript),
             )
             .into_any_element()
@@ -6135,31 +6133,27 @@ mod tests {
 
     #[test]
     fn a_first_send_hands_over_in_about_two_hundred_ms() {
-        let at = |ms: u64, reduce| Handoff::at(Duration::from_millis(ms), reduce);
-        // At the press: the greeting fully there, the message not yet, 10 pt
-        // below its place.
-        let (greeting, shown, rise) = at(0, false);
-        assert_eq!((greeting, shown), (1., 0.));
+        let at = |ms: u64| Handoff::at(Duration::from_millis(ms), false);
+        // At the press: the greeting fully there, the message 10 pt below its
+        // place.
+        let (greeting, rise) = at(0);
+        assert_eq!(greeting, 1.);
         assert!((8. ..=12.).contains(&rise), "{rise}");
         // The greeting is gone by 120 ms, while the message is still rising.
-        let (greeting, shown, rise) = at(120, false);
-        assert!(greeting < 0.01, "{greeting}");
-        assert!(shown > 0.5 && shown < 1. && rise > 0., "{shown} {rise}");
-        // All in place by 200 ms, and over then.
-        let (_, shown, rise) = at(200, false);
-        assert!(shown > 0.999 && rise < 0.01, "{shown} {rise}");
+        let (greeting, rise) = at(120);
+        assert!(greeting < 0.01 && rise > 0., "{greeting} {rise}");
+        // In place by 200 ms, and over then.
+        assert!(at(200).1 < 0.01);
         assert!(!Handoff::done(Duration::from_millis(190)));
         assert!(Handoff::done(Duration::from_millis(200)));
-        // Every frame in between moves on (no hold), the rise never back.
-        let frames: Vec<_> = (0..=12).map(|k| at(k * 16, false)).collect();
-        assert!(
-            frames
-                .windows(2)
-                .all(|w| w[1].1 > w[0].1 && w[1].2 <= w[0].2)
-        );
-        // Reduce Motion: the fades, no travel.
-        assert!((0..=12).all(|k| at(k * 16, true).2 == 0.));
-        assert_eq!(at(60, true).1, at(60, false).1);
+        // Every frame in between moves on (no hold).
+        let frames: Vec<_> = (0..=12).map(|k| at(k * 16)).collect();
+        assert!(frames.windows(2).all(|w| w[1].1 < w[0].1));
+        // Reduce Motion: the same fade, and the message in its place at once.
+        for ms in [0, 60, 120] {
+            let reduced = Handoff::at(Duration::from_millis(ms), true);
+            assert_eq!(reduced, (at(ms).0, 0.));
+        }
     }
 
     /// The composer's measured height reaches the transcript on the frame
@@ -7796,6 +7790,7 @@ mod tests {
         mod embeds;
         mod files;
         mod first_message;
+        mod folder_models;
         mod settings;
         mod shared_replies;
         mod stop_after_send;

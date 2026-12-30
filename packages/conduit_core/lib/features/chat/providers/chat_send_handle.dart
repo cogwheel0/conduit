@@ -76,6 +76,15 @@ final class ChatSendPlaceholderHandle {
   bool _storing = false;
   bool _withdrawn = false;
 
+  /// Completes once a Direct answer is stored on this device. The send itself
+  /// lasts on, until the chat is on its server.
+  Future<void> get whenAnswerStored => _answerStored.future;
+  final Completer<void> _answerStored = Completer<void>();
+
+  void _noteAnswerStored() {
+    if (!_answerStored.isCompleted) _answerStored.complete();
+  }
+
   void _take() {
     if (!_taken.isCompleted) _taken.complete();
   }

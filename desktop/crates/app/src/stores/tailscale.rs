@@ -208,6 +208,15 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         .connection
         .update(cx, |c, _| c.subscribe("tailscale", EVENTS, vec![]));
     let store = stores.tailscale.clone();
+    let connection = stores.connection.clone();
+    let mut up = false;
+    cx.observe(&store, move |store, cx| {
+        let was = std::mem::replace(&mut up, store.read(cx).snapshot.status.state == "connected");
+        if up && !was {
+            connection.update(cx, |c, cx| c.tailnet_up(cx));
+        }
+    })
+    .detach();
     cx.subscribe(&stores.connection, move |_, event, cx| {
         use super::connection::ConnectionEvent;
         match event {

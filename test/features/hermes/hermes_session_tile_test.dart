@@ -2124,34 +2124,26 @@ void main() {
       );
       addTearDown(service.close);
 
+      // Beside the chat, too, as on a tablet: the list stays.
+      Widget page(String name) => Scaffold(
+        body: Column(
+          children: [
+            Text(name),
+            for (final (id, title) in [
+              ('sess-slow', 'Long Slow Session'),
+              ('sess-fast', 'Fast Tail Session'),
+            ])
+              HermesSessionTile(
+                session: HermesSessionSummary(id: id, title: title),
+              ),
+          ],
+        ),
+      );
       final router = GoRouter(
         initialLocation: '/',
         routes: [
-          GoRoute(
-            path: '/',
-            builder: (context, state) => Scaffold(
-              body: Column(
-                children: const [
-                  HermesSessionTile(
-                    session: HermesSessionSummary(
-                      id: 'sess-slow',
-                      title: 'Long Slow Session',
-                    ),
-                  ),
-                  HermesSessionTile(
-                    session: HermesSessionSummary(
-                      id: 'sess-fast',
-                      title: 'Fast Tail Session',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          GoRoute(
-            path: Routes.chat,
-            builder: (context, state) => const Scaffold(body: Text('ChatView')),
-          ),
+          GoRoute(path: '/', builder: (_, _) => page('List')),
+          GoRoute(path: Routes.chat, builder: (_, _) => page('ChatView')),
         ],
       );
       addTearDown(router.dispose);
@@ -2199,6 +2191,7 @@ void main() {
 
       // Tap the fast session before the slow one finishes: cancels the first
       // request's CancelToken and opens immediately on the single tail page.
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text('Fast Tail Session'));
       await tester.pumpAndSettle();
       if (!firstPageGate.isCompleted) firstPageGate.complete();

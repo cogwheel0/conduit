@@ -183,6 +183,7 @@ part 'queue_files.dart';
 part 'queue_service.dart';
 part 'turns_columns.dart';
 part 'turns_earlier.dart';
+part 'turns_elsewhere.dart';
 part 'turns_held.dart';
 part 'turns_hermes_history.dart';
 part 'turns_merge.dart';
@@ -336,9 +337,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
           activeConversationProvider,
           _onAppChat,
         )
-      else
+      else ...[
         ..._followKeptForms(),
+        _container.listen<Set<String>>(
+          activeChatIdsProvider,
+          (_, _) => _followElsewhere(),
+        ),
+      ],
     ];
+    if (!_followsAppChat) {
+      _startsElsewhere = _container
+          .read(activeChatIdsProvider.notifier)
+          .startedAgain
+          .listen(_startedElsewhere);
+    }
     _remaps = _container
         .read(syncEngineProvider.notifier)
         .remapEvents
@@ -357,6 +369,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The app's open chat while a window shows it or a request acts on it:
   /// a session over the root, in [_sessions] first.
   _ChatSession? _appChat;
+
+  /// Chats being looked at for an answer of another device
+  /// ([_AnswersElsewhere._followIn]), and those of them, or that such an answer
+  /// is told in, where one started since.
+  final Set<String> _lookingElsewhere = <String>{};
+  final Set<String> _startedMeanwhile = <String>{};
+  StreamSubscription<String>? _startsElsewhere;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
   final Map<String, _RemovedDraft> _removedDrafts = <String, _RemovedDraft>{};
@@ -589,6 +608,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   bool _answersThroughAddress(_ChatSession session) {
     final turn = session.turn;
     if (turn != null && !turn.finished) {
+      // Not ours to stop ([_stopRunning]): it goes on whatever happens here.
+      if (turn.elsewhere) return false;
       return answersThroughAddress(
         running: true,
         sending: false,
@@ -660,6 +681,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         if (session.turn case final turn?
             when !session.root &&
                 !turn.finished &&
+                !turn.elsewhere &&
                 (where?.call(turn) ?? true) &&
                 (inChat?.call(session) ?? true))
           (session, turn),
@@ -979,6 +1001,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) {
     bool wants(String event) =>
         subscription.events.isEmpty || subscription.events.contains(event);
+    _followElsewhere();
     for (final chatId in subscription.scopes) {
       // The app's open chat is followed from now on; a turn already running
       // there is taken now, its `turn.started` sent as it is taken.
@@ -1349,7 +1372,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           transport == kHermesTransport || transport == kDirectTransport,
       transport: transport,
       companions: columns.skip(1),
-    );
+    )..elsewhere = session.followsElsewhere;
   }
 
   /// [answer]'s comparison, column by column, when it is one of a Compare
@@ -2604,12 +2627,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       () => session.chatId ?? run.chatId,
       switches: switches,
     );
-    session.settling = synced;
-    unawaited(
-      synced.whenComplete(() {
-        if (identical(session.settling, synced)) session.settling = null;
-      }),
-    );
+    session.settlesWith(synced);
   }
 
   /// Save Chat: the temporary chat [chatId] becomes a stored one (the core's
@@ -3465,6 +3483,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     (session) =>
         !session.root &&
         session.turn?.finished == false &&
+        !session.turn!.elsewhere &&
         _endedBy(AccountChange.chatsAccount, session),
   );
 
@@ -3487,12 +3506,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_disposed) return;
     _disposed = true;
     await _remaps?.cancel();
+    await _startsElsewhere?.cancel();
     for (final watch in _accountWatches) {
       watch.close();
     }
     for (final session in List<_ChatSession>.of(_sessions)) {
       // The app's own answer runs on without these services.
-      if (session.turn case final turn? when !turn.finished && !session.root) {
+      if (session.turn case final turn?
+          when !turn.finished && !turn.elsewhere && !session.root) {
         await _stopChat(turn.chatId, AccountScope.capture(_container));
       }
       _close(session);
@@ -3569,6 +3590,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       account.require('the turn started');
+      // The last run may upload on in this scope, beside the new turn.
+      if (session.settling case final settling?) {
+        session.holds++;
+        unawaited(
+          settling
+              .then((_) {}, onError: (Object _) {})
+              .whenComplete(() => _release(session)),
+        );
+      }
       return await _runAdmitted(
         session,
         modelId: modelId,
@@ -3779,7 +3809,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         (pending == null || pending.started.isCompleted)) {
       current =
           _followQueued(session, messages) ??
-          (session.root ? _followAppTurn(session, messages) : null) ??
+          (session.root || session.followsElsewhere
+              ? _followAppTurn(session, messages)
+              : null) ??
           current;
     }
     _handOffQueued(session);
@@ -4687,6 +4719,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     session.ended = ended;
+    if (turn.elsewhere) _endedElsewhere(session, turn);
     if (!identical(told, before)) _tellOwnEnd(session, turn, ended);
     final failed = ended.failed != null;
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
@@ -4707,12 +4740,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
     );
     final settling = _settleTurn(session, turn, answer, failed: failed);
-    session.settling = settling;
-    unawaited(
-      settling.whenComplete(() {
-        if (identical(session.settling, settling)) session.settling = null;
-      }),
-    );
+    session.settlesWith(settling, stored: turn.pending?.answerStored);
   }
 
   /// The connection Hermes chat [conversation] of [sessionId] is on, by its
@@ -6356,8 +6384,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
-      final settling = session.settling;
-      if (settling != null) await _atMost(settling, _settleTimeout);
+      if (session.storing case final storing?) {
+        await _atMost(storing, _settleTimeout);
+      }
       if (session.requestedChatId != null ||
           session.scope.conversation != null) {
         await _settleBeforeTurn(session);

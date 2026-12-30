@@ -57,7 +57,12 @@ final hermesArchivedSessionsProvider =
       ref.onDispose(() => replaced = true);
       final read = _beginListRead(service, archived: true);
       final sessions = await hermesArchivedSessionsListedBy(service);
-      if (!replaced) read();
+      if (!replaced) {
+        read();
+        for (final session in sessions) {
+          _noteHermesSessionTitle(service, session.id, session.title);
+        }
+      }
       return sessions;
     }, retry: doNotRetryHermesListRead);
 
@@ -78,11 +83,22 @@ final Expando<Map<String, HermesSessionSummary?>> _hermesConfirmedChanges =
     Expando('hermes-confirmed-session-changes');
 
 /// The rows [list] still has for [service] ([hermesStillRead]), with the
-/// changes confirmed since. [archived] says which of the two lists it is.
+/// changes confirmed since, and those asked for ([hermesRowsAsAsked]). [archived]
+/// says which of the two lists it is.
 List<HermesSessionSummary> hermesSessionRowsOf(
   HermesBackendService? service,
   AsyncValue<List<HermesSessionSummary>> list, {
   bool archived = false,
+}) => hermesRowsAsAsked(
+  service,
+  _hermesConfirmedRowsOf(service, list, archived: archived),
+  archived: archived,
+);
+
+List<HermesSessionSummary> _hermesConfirmedRowsOf(
+  HermesBackendService? service,
+  AsyncValue<List<HermesSessionSummary>> list, {
+  required bool archived,
 }) {
   final rows = hermesStillRead(service, list);
   if (rows == null) return const [];
@@ -140,7 +156,12 @@ void _noteConfirmedChange(
   HermesSessionSummary? session,
 }) {
   final row =
-      hermesListedSession(id, service, sessions: sessions, archived: archived) ??
+      _hermesSessionIn(
+        id,
+        _hermesConfirmedRowsOf(service, sessions, archived: false),
+        _hermesConfirmedRowsOf(service, archived, archived: true),
+        archivedFirst: sessions.hasError && !archived.hasError,
+      ) ??
       session;
   final confirmed = _hermesLastConfirmed[service] ??= {};
   if (row ?? confirmed[id]?.row case final known?) {
@@ -165,15 +186,21 @@ HermesSessionSummary? hermesListedSession(
   HermesBackendService? service, {
   required AsyncValue<List<HermesSessionSummary>> sessions,
   required AsyncValue<List<HermesSessionSummary>> archived,
-}) {
-  final active = hermesSessionRowsOf(service, sessions);
-  final setAside = hermesSessionRowsOf(service, archived, archived: true);
-  return (sessions.hasError && !archived.hasError
-          ? [...setAside, ...active]
-          : [...active, ...setAside])
-      .where((session) => session.id == id)
-      .firstOrNull;
-}
+}) => _hermesSessionIn(
+  id,
+  hermesSessionRowsOf(service, sessions),
+  hermesSessionRowsOf(service, archived, archived: true),
+  archivedFirst: sessions.hasError && !archived.hasError,
+);
+
+HermesSessionSummary? _hermesSessionIn(
+  String id,
+  List<HermesSessionSummary> active,
+  List<HermesSessionSummary> setAside, {
+  required bool archivedFirst,
+}) => (archivedFirst ? [...setAside, ...active] : [...active, ...setAside])
+    .where((session) => session.id == id)
+    .firstOrNull;
 
 /// The open chat's session [id], for its own menu: as listed, or, while a
 /// list that may have it could not be read, as the gateway last confirmed a
