@@ -38,6 +38,10 @@ enum HermesOpenTry { opened, overtaken, failed }
 
 /// The Hermes chat being opened, or null. Its page is there from the first
 /// moment, and it is read again by itself once what it waits for is there.
+///
+/// It is of the place and of the connection it was opened in. Once another
+/// page is in front ([HermesChatOpenings.leave]), another chat chosen or
+/// another connection in use, it is over, also when that one is left again.
 final hermesChatOpeningProvider =
     NotifierProvider<HermesChatOpenings, HermesChatOpening?>(
       HermesChatOpenings.new,
@@ -51,7 +55,7 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
   bool _claims = false;
   Completer<void>? _again;
 
-  /// How often Tailscale said something new.
+  /// How often something came that makes another try worth it.
   int _told = 0;
 
   @override
@@ -64,6 +68,8 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
       if (loading) _end();
     });
 
+    ref.listen(hermesActiveConnectionIdProvider, (_, _) => _end());
+
     ref.listen(tailscaleReleasesProvider, (_, _) => _wake());
     ref.listen(isOnlineProvider, (was, online) {
       if (was == false && online) _wake();
@@ -74,8 +80,7 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
     });
     // Tailscale no longer starting: up, or stopped for a reason to be told.
     final routes = ref.watch(tailscaleRouterProvider).changes.listen((_) {
-      _told++;
-      if (state?.failure == null && _again != null && !_waitsForNode()) _wake();
+      if (state?.failure == null && !_waitsForNode()) _wake();
     });
     final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
       if (phase == AppLifecyclePhase.resumed) _wake();
@@ -83,12 +88,17 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
     ref.onDispose(() {
       routes.cancel();
       phases.cancel();
-      _wake();
+      _letGo();
     });
     return null;
   }
 
   void _wake() {
+    _told++;
+    _letGo();
+  }
+
+  void _letGo() {
     final again = _again;
     if (again != null && !again.isCompleted) again.complete();
   }
@@ -98,6 +108,24 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
   /// open before it first waits, and tells why it failed; it opens nothing once
   /// the page is no longer wanted.
   Future<HermesOpenTry> open(
+    String title,
+    Future<HermesOpenTry> Function({
+      required bool Function() stillWanted,
+      required void Function(Object error) onFailed,
+    })
+    attempt,
+  ) async {
+    // What it listens to is only heard while somebody watches it, and its page
+    // may not be there yet.
+    final held = ref.container.listen(hermesChatOpeningProvider, (_, _) {});
+    try {
+      return await _run(title, attempt);
+    } finally {
+      held.close();
+    }
+  }
+
+  Future<HermesOpenTry> _run(
     String title,
     Future<HermesOpenTry> Function({
       required bool Function() stillWanted,
@@ -129,13 +157,9 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
       }
       if (!wanted()) return HermesOpenTry.overtaken;
       if (!_waitsForNode()) {
-        // Up since it was refused for starting. With nothing new told, trying
-        // at once would only be refused again.
-        if (_told != told &&
-            tailscaleRefusalIn(failure)?.reason ==
-                TailscaleRefusalReason.starting) {
-          continue;
-        }
+        // Told while it was read: that try may have begun too early. With
+        // nothing new told, another at once would only fail again.
+        if (_told != told) continue;
         state = HermesChatOpening(
           title: title,
           failure: failure ?? StateError('Hermes is not ready.'),
@@ -164,19 +188,21 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
 
   /// Try Again.
   void readAgain() {
-    if (state?.failure != null) _wake();
+    if (state?.failure != null) _letGo();
   }
 
-  /// Back: what still comes in opens nothing.
-  void leave() {
-    if (state == null) return;
+  /// Back, or another page: what still comes in opens nothing. Returns whether
+  /// there was a page to leave.
+  bool leave() {
+    if (state == null) return false;
     _end();
     ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
+    return true;
   }
 
   void _end() {
     _opening++;
-    _wake();
+    _letGo();
     _again = null;
     if (state != null) state = null;
   }

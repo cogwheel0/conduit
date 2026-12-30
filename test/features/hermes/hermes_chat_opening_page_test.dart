@@ -5,6 +5,8 @@ import 'package:conduit/features/hermes/widgets/hermes_chat_opening_page.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
+    show ConduitAdaptiveAppBarIconButton;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -16,6 +18,8 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:flutter/widgets.dart';
@@ -43,6 +47,9 @@ final class _Gateway extends HermesApiService {
   /// While set, a read that reaches it fails so.
   Object? fails;
 
+  /// Whether only the next read fails so.
+  bool failsOnce = false;
+
   /// While set, its answer waits.
   Completer<void>? holds;
 
@@ -69,7 +76,10 @@ final class _Gateway extends HermesApiService {
     }
     if (_refusal case final refused?) throw refused;
     await holds?.future;
-    if (fails case final error?) throw error;
+    if (fails case final error?) {
+      if (failsOnce) fails = null;
+      throw error;
+    }
     return const [
       {'role': 'user', 'content': 'When does the ferry leave?'},
       {'role': 'assistant', 'content': 'At noon.'},
@@ -115,6 +125,16 @@ final class _Ready extends Notifier<bool> {
 
 final _ready = NotifierProvider<_Ready, bool>(_Ready.new);
 
+/// Whether the device is online.
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool online) => state = online;
+}
+
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
 final _navigator = Provider<AppNotificationTapNavigator>(
   AppNotificationTapNavigator.new,
 );
@@ -122,6 +142,9 @@ final _navigator = Provider<AppNotificationTapNavigator>(
 void main() {
   late TailscaleRouter tailnet;
   late _Gateway gateway;
+
+  /// The one of the other connection, which knows none of these sessions.
+  late _Gateway elsewhere;
   late ProviderContainer container;
   Completer<void>? list;
 
@@ -145,16 +168,22 @@ void main() {
     tailnet = TailscaleRouter();
     node(state);
     gateway = _Gateway(tailnet);
+    elsewhere = _Gateway(tailnet);
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         tailscaleRouterProvider.overrideWithValue(tailnet),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         hermesConfigProvider.overrideWith(_Hermes.new),
         hermesActiveConnectionIdProvider.overrideWith(
           (ref) => ref.watch(_inUse),
         ),
         hermesApiServiceProvider.overrideWith(
-          (ref) => ref.watch(_ready) ? gateway : null,
+          (ref) => !ref.watch(_ready)
+              ? null
+              : ref.watch(_inUse) == 'conn-home'
+              ? gateway
+              : elsewhere,
         ),
         hermesSessionsProvider.overrideWith(() => _Sessions(list)),
       ],
@@ -254,7 +283,7 @@ void main() {
     await seconds(tester, 1);
     expect(gateway.reads, 1);
 
-    await tester.binding.handlePopRoute();
+    await tester.tap(find.byType(ConduitAdaptiveAppBarIconButton));
     await tester.pump();
     expect(container.read(hermesChatOpeningProvider), isNull);
     expect(page, findsNothing);
@@ -272,7 +301,7 @@ void main() {
     await tap(tester);
     await seconds(tester, 15);
     final before = gateway.reads;
-    await tester.binding.handlePopRoute();
+    await tester.tap(find.byType(ConduitAdaptiveAppBarIconButton));
     node(TailscaleConnectionState.connected);
     await seconds(tester, 5);
     expect(gateway.reads, before);
@@ -334,6 +363,78 @@ void main() {
     expect(open(), 'local:hermes_s-1');
   });
 
+  for (final (where, what) in [
+    ('Settings opened over it', 'page'),
+    ('another connection in use', 'connection'),
+  ]) {
+    testWidgets('a page that waits for Retry is over with $where, for good', (
+      tester,
+    ) async {
+      await app(tester);
+      gateway.fails = const SocketException('Connection refused');
+      // From the list: that names no connection.
+      unawaited(
+        openHermesSessionOnItsPage(
+          tester.element(find.text('profile')),
+          const HermesSessionSummary(id: 's-1', title: 'Ferry times'),
+        ),
+      );
+      await tester.pump();
+      await seconds(tester, 1);
+      expect(tryAgain, findsOneWidget);
+      final before = gateway.reads;
+
+      gateway.fails = null;
+      if (what == 'page') {
+        unawaited(NavigationService.router.push(Routes.profile));
+        await tester.pump();
+        await seconds(tester, 1);
+        expect(find.text('profile'), findsOneWidget);
+      } else {
+        container.read(_inUse.notifier).use('conn-work');
+        await seconds(tester, 1);
+      }
+      // What would have it read again.
+      container.read(_online.notifier).set(false);
+      await tester.pump();
+      container.read(_online.notifier).set(true);
+      await seconds(tester, 1);
+      if (what == 'page') {
+        expect(find.text('profile'), findsOneWidget);
+        NavigationService.router.pop();
+      } else {
+        container.read(_inUse.notifier).use('conn-home');
+      }
+      await seconds(tester, 5);
+      expect(find.text('chat null'), findsOneWidget);
+      expect(tryAgain, findsNothing);
+      expect(gateway.reads, before);
+      expect(elsewhere.reads, 0);
+      expect(open(), isNull);
+    });
+  }
+
+  testWidgets('the network back while it is read: when that fails, it is read '
+      'once more, and opens', (tester) async {
+    await app(tester);
+    container.read(_online.notifier).set(false);
+    gateway
+      ..holds = Completer<void>()
+      ..fails = const SocketException('Network is unreachable');
+    await tap(tester);
+    await seconds(tester, 1);
+    container.read(_online.notifier).set(true);
+    await tester.pump();
+    final first = gateway.holds!;
+    gateway.holds = null;
+    // The first read still fails, the next one does not.
+    gateway.failsOnce = true;
+    first.complete();
+    await seconds(tester, 2);
+    expect(gateway.reads, 2);
+    expect(open(), 'local:hermes_s-1');
+  });
+
   testWidgets('Tailscale that stops starting because it needs its sign-in ends '
       'the wait with Retry', (tester) async {
     await app(tester, state: TailscaleConnectionState.starting);
@@ -392,6 +493,7 @@ void main() {
     await seconds(tester, 5);
     expect(page, findsNothing);
     expect(gateway.reads, 0);
+    expect(elsewhere.reads, 0);
     expect(open(), isNull);
   });
 

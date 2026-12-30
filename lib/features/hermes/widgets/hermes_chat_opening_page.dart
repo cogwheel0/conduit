@@ -14,7 +14,6 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../chat/services/tailscale_held_answer.dart';
-import '../../navigation/providers/chat_back_provider.dart';
 import 'hermes_list_load_error.dart';
 import 'hermes_session_tile.dart';
 
@@ -40,22 +39,34 @@ Future<HermesSessionOpenOutcome> openHermesChatOnItsPage(
     return open();
   }
   FocusManager.instance.primaryFocus?.unfocus();
-  final opened = container
-      .read(hermesChatOpeningProvider.notifier)
-      .open(
-        title,
-        ({required stillWanted, required onFailed}) async => switch (await open(
-          // Gone to another page since: it does not come over that.
-          stillWanted: () => stillWanted() && chatPageOnScreen(),
-          onFailed: onFailed,
-        )) {
+  final openings = container.read(hermesChatOpeningProvider.notifier);
+  final opened = openings.open(
+    title,
+    ({required stillWanted, required onFailed}) async =>
+        switch (await open(stillWanted: stillWanted, onFailed: onFailed)) {
           HermesSessionOpenOutcome.opened => HermesOpenTry.opened,
           HermesSessionOpenOutcome.overtaken => HermesOpenTry.overtaken,
           HermesSessionOpenOutcome.failed => HermesOpenTry.failed,
         },
-      );
+  );
   NavigationService.router.go(Routes.chat);
-  return switch (await opened) {
+  // As the app starts, its first page comes before the chat's.
+  var arrived = false;
+  void look() {
+    final onTop = NavigationService.isChatOnTop;
+    if (arrived && !onTop) openings.leave();
+    arrived = arrived || onTop;
+  }
+
+  look();
+  final pages = NavigationService.router.routerDelegate..addListener(look);
+  final HermesOpenTry outcome;
+  try {
+    outcome = await opened;
+  } finally {
+    pages.removeListener(look);
+  }
+  return switch (outcome) {
     HermesOpenTry.opened => HermesSessionOpenOutcome.opened,
     HermesOpenTry.overtaken => HermesSessionOpenOutcome.overtaken,
     HermesOpenTry.failed => HermesSessionOpenOutcome.failed,
@@ -86,7 +97,9 @@ Future<HermesSessionOpenOutcome> openHermesSessionOnItsPage(
 }
 
 /// The chat page, [child], with the page of the Hermes chat being opened over
-/// it. The chat below stays as it is, for Back.
+/// it. The chat below stays as it is, for Back, which it handles for both. It
+/// is not drawn, as a page below another is not: its native buttons would cut
+/// what is drawn over them.
 class HermesChatOpeningOver extends ConsumerWidget {
   const HermesChatOpeningOver({required this.child, super.key});
 
@@ -101,8 +114,8 @@ class HermesChatOpeningOver extends ConsumerWidget {
       children: [
         ExcludeFocus(
           excluding: covered,
-          child: ExcludeSemantics(
-            excluding: covered,
+          child: Offstage(
+            offstage: covered,
             child: TickerMode(enabled: !covered, child: child),
           ),
         ),
@@ -123,47 +136,39 @@ class _OpeningPage extends ConsumerWidget {
     final openings = ref.read(hermesChatOpeningProvider.notifier);
     final title = opening.title.trim();
     final failure = opening.failure;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped) openings.leave();
-      },
-      child: ConnectionWebAuthScaffold(
-        title: title.isEmpty ? l10n.hermesSessionUntitled : title,
-        backLabel: l10n.back,
-        onBack: openings.leave,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(Spacing.lg),
-            child: Semantics(
-              container: true,
-              liveRegion: true,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: Spacing.md,
-                children: [
-                  if (failure == null)
-                    ExcludeSemantics(
-                      child: AdaptiveProgressIndicator(
-                        color: context.conduitTheme.textSecondary,
-                      ),
-                    ),
-                  Text(
-                    failure == null
-                        ? l10n.connecting
-                        : _why(l10n, ref, failure),
-                    textAlign: TextAlign.center,
-                    style: AppTypography.bodyMediumStyle.copyWith(
+    return ConnectionWebAuthScaffold(
+      title: title.isEmpty ? l10n.hermesSessionUntitled : title,
+      backLabel: l10n.back,
+      onBack: openings.leave,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(Spacing.lg),
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: Spacing.md,
+              children: [
+                if (failure == null)
+                  ExcludeSemantics(
+                    child: AdaptiveProgressIndicator(
                       color: context.conduitTheme.textSecondary,
                     ),
                   ),
-                  if (failure != null)
-                    HermesListRetry(
-                      error: failure,
-                      onPressed: openings.readAgain,
-                    ),
-                ],
-              ),
+                Text(
+                  failure == null ? l10n.connecting : _why(l10n, ref, failure),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMediumStyle.copyWith(
+                    color: context.conduitTheme.textSecondary,
+                  ),
+                ),
+                if (failure != null)
+                  HermesListRetry(
+                    error: failure,
+                    onPressed: openings.readAgain,
+                  ),
+              ],
             ),
           ),
         ),
