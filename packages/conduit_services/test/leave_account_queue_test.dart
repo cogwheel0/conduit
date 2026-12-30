@@ -40,6 +40,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
         libreChatDatabaseProvider;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/ports/share_staging_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -51,6 +52,7 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show keptFilesDirectoryName;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -95,6 +97,25 @@ final class _Secrets extends InMemorySecureKeyValueStore {
       await holdsCookies!.future;
     }
     return super.write(key: key, value: value);
+  }
+}
+
+/// The errors that are logged.
+final class _Log implements LogSink {
+  final errors = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    if (level == LogLevel.error) errors.add(message);
   }
 }
 
@@ -1066,6 +1087,43 @@ void main() {
                 .equals('heldFileGone'),
           );
     });
+
+    for (final leaves in [true, false]) {
+      final what = leaves
+          ? 'that comes once its account is left is dropped, and no error'
+          : 'that cannot be stored is an error in the log';
+      test("the server's copy of a chat $what", () async {
+        final app = runtime.container;
+        for (final draft in turns.queueGet(chatId).drafts) {
+          turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: draft.id));
+        }
+        final log = _Log();
+        DebugLogger.sink = log;
+        addTearDown(() => DebugLogger.sink = const NullLogSink());
+        final database = app.read(appDatabaseProvider)!;
+        final copy = owui.chats.holdChatReads = Completer<void>();
+        answer.complete();
+        await owui.chats.chatReadAsked.future;
+        if (leaves) {
+          await leave();
+          await inCharge(bo);
+          await database.close();
+        } else {
+          await database.customStatement(
+            'CREATE TRIGGER full BEFORE UPDATE ON chats '
+            "BEGIN SELECT RAISE(ABORT, 'full'); END",
+          );
+        }
+        copy.complete();
+        // Waits for what is still read.
+        await turns.dispose();
+        final failed = [
+          for (final error in log.errors)
+            if (error.contains('post-turn-pull-failed')) error,
+        ];
+        check(failed).length.equals(leaves ? 0 : 1);
+      });
+    }
 
     test('one queued while the others are stored is kept, too', () async {
       keeping = () =>
