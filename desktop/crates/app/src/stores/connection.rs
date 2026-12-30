@@ -32,9 +32,10 @@ use conduit_daemon::supervisor::{
     FatalReason, StopOutcome, Supervisor, SupervisorConfig, SupervisorEvent,
 };
 use conduit_daemon::{runtime, secrets};
-use conduit_protocol::{Event, HandshakeRequest, NetworkReport, NoParams, events, methods};
+use conduit_protocol::{Event, HandshakeRequest, NoParams, events, methods};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, WeakEntity};
 
+mod network;
 mod still_open;
 mod subscription;
 use super::files::FileAccess;
@@ -196,7 +197,8 @@ pub enum ConnectionEvent {
     /// A daemon event, decoded.
     Daemon(Box<Event>),
     /// The network came back (the system's monitor said offline, then
-    /// online), or the machine woke while not known to be offline: every
+    /// online), or the machine woke or inbuilt Tailscale came up while not
+    /// known to be offline: every
     /// list whose last read failed is read once more
     /// ([`super::Stores::read_failed_again`]). Nothing else is.
     Reachable,
@@ -636,45 +638,6 @@ impl ConnectionStore {
         cx.notify();
     }
 
-    /// The window's view of the network changed.
-    pub fn set_online(&mut self, online: bool, cx: &mut Context<Self>) {
-        if self.online == Some(online) {
-            return;
-        }
-        let back = online && self.online == Some(false);
-        self.online = Some(online);
-        if matches!(self.rpc, ConnectionState::Connected(_)) {
-            self.push_network(online, cx);
-        }
-        if back {
-            cx.emit(ConnectionEvent::Reachable);
-        }
-        cx.notify();
-    }
-
-    /// The machine woke from sleep. The network monitor may say nothing
-    /// (the same network as before): unless it already says offline, what
-    /// failed to load is read again now.
-    pub fn woke(&mut self, cx: &mut Context<Self>) {
-        log::info!("system woke (online={:?})", self.online);
-        if self.online != Some(false) {
-            cx.emit(ConnectionEvent::Reachable);
-        }
-    }
-
-    fn push_network(&self, online: bool, cx: &mut Context<Self>) {
-        log::info!("system.network online={online}");
-        let call = self
-            .client
-            .call::<methods::SystemNetwork>(&NetworkReport { online });
-        cx.background_spawn(async move {
-            if let Err(e) = call.await {
-                log::debug!("system.network: {e}");
-            }
-        })
-        .detach();
-    }
-
     /// Retry after a failure: restart the daemon or reconnect, whichever
     /// failed. Returns whether the session should refetch instead (the
     /// connection is fine).
@@ -1071,7 +1034,7 @@ mod tests {
     use serde_json::json;
     use std::path::Path;
 
-    fn connected() -> ConnectionState {
+    pub(super) fn connected() -> ConnectionState {
         ConnectionState::Connected(Handshake {
             protocol_version: "1.50.0".into(),
             daemon_version: "0.1.0".into(),

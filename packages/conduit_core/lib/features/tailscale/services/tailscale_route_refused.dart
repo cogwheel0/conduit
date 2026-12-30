@@ -7,6 +7,8 @@ import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart'
     show ServerTailscaleRouting;
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_node_watch.dart'
+    show nothingListens;
 
 /// Why a request that must go through inbuilt Tailscale was not sent.
 enum TailscaleRefusalReason {
@@ -152,6 +154,34 @@ TailscaleRouteRefused? tailscaleRefusalIn(Object? error) {
     switch (current) {
       case TailscaleRouteRefused():
         return current;
+      case DioException(:final error):
+        current = error;
+      case ApiError(:final originalError):
+        current = originalError;
+      case KeepsCause(:final cause):
+        current = cause;
+      default:
+        return null;
+    }
+  }
+  return null;
+}
+
+/// What kept a request from its server, for a log: a kind of failure, never an
+/// address. Null where [error] tells none.
+String? connectionFailureKind(Object? error) {
+  if (tailscaleRefusalIn(error) case final refusal?) {
+    return 'tailscale-${refusal.reason.name}';
+  }
+  Object? current = error;
+  for (var depth = 0; depth < 6 && current != null; depth++) {
+    switch (current) {
+      case SocketException():
+        return nothingListens(current) ? 'refused' : 'socket';
+      case TimeoutException():
+        return 'timeout';
+      case DioException(error: null, :final type):
+        return type.name;
       case DioException(:final error):
         current = error;
       case ApiError(:final originalError):

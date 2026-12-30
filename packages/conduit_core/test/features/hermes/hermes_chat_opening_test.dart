@@ -1,0 +1,122 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _config = HermesConfig(
+  enabled: true,
+  connectionId: 'conn-home',
+  baseUrl: 'https://gateway.example',
+  apiKey: 'test-key',
+);
+
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => _config;
+}
+
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void back() => state = true;
+}
+
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
+void main() {
+  late ProviderContainer container;
+  late List<Completer<HermesOpenTry>> tries;
+  late List<bool Function()> wanted;
+
+  HermesChatOpening? page() => container.read(hermesChatOpeningProvider);
+
+  Future<HermesOpenTry> open() => container
+      .read(hermesChatOpeningProvider.notifier)
+      .open('Ferry times', ({required stillWanted, required onFailed}) {
+        wanted.add(stillWanted);
+        tries.add(Completer());
+        return tries.last.future;
+      });
+
+  setUp(() {
+    tries = [];
+    wanted = [];
+    container = ProviderContainer(
+      overrides: [
+        tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesActiveConnectionIdProvider.overrideWithValue('conn-home'),
+        hermesApiServiceProvider.overrideWith((ref) {
+          final client = HermesApiService(config: _config);
+          ref.onDispose(client.close);
+          return client;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(hermesApiServiceProvider);
+  });
+
+  for (final (what, came, outcome)
+      in <(String, void Function(), HermesOpenTry)>[
+        (
+          'the network comes back while it is read, and that read fails',
+          () => container.read(_online.notifier).back(),
+          HermesOpenTry.failed,
+        ),
+        (
+          'its connection\'s client is made anew, which overtakes the read',
+          () {
+            container.invalidate(hermesApiServiceProvider);
+            container.read(hermesApiServiceProvider);
+          },
+          HermesOpenTry.overtaken,
+        ),
+      ]) {
+    test('$what: it is read once more, and opens', () async {
+      final opened = open();
+      came();
+      await pumpEventQueue();
+      check(tries).length.equals(1);
+      tries.single.complete(outcome);
+      await pumpEventQueue();
+      check(tries).length.equals(2);
+      check(page()).isNotNull().has((it) => it.failure, 'failure').isNull();
+
+      tries.last.complete(HermesOpenTry.opened);
+      check(await opened).equals(HermesOpenTry.opened);
+      check(page()).isNull();
+    });
+  }
+
+  for (final outcome in [HermesOpenTry.failed, HermesOpenTry.overtaken]) {
+    test('${outcome.name} with nothing new told, it waits for Retry, and is '
+        'over once left', () async {
+      final opened = open();
+      tries.single.complete(outcome);
+      await pumpEventQueue();
+      check(tries).length.equals(1);
+      check(page()).isNotNull().has((it) => it.failure, 'failure').isNotNull();
+
+      container.read(hermesChatOpeningProvider.notifier).readAgain();
+      await pumpEventQueue();
+      check(tries).length.equals(2);
+      container.read(hermesChatOpeningProvider.notifier).leave();
+      check(wanted.last()).isFalse();
+      tries.last.complete(HermesOpenTry.overtaken);
+      check(await opened).equals(HermesOpenTry.overtaken);
+      check(tries).length.equals(2);
+      check(page()).isNull();
+    });
+  }
+}

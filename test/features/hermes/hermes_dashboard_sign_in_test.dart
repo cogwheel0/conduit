@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -27,6 +28,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
+    // Nothing is owed there: no clearing goes before the sign-in.
+    final marks = Directory.systemTemp.createTempSync('hermes-sign-in');
+    SignInStoreMark.debugDirectory = marks;
+    addTearDown(() async {
+      await resetWebViewCookieHelperForTesting();
+      SignInStoreMark.debugDirectory = null;
+      marks.deleteSync(recursive: true);
+    });
     NativeSheetBridge.instance
       ..debugIsIOSOverride = true
       ..debugSettingsSheetOpen = true;

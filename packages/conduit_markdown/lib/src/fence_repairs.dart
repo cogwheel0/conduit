@@ -41,7 +41,8 @@ typedef FencedText = ({
 ///   its code along with it;
 /// * a closing fence indented too far;
 /// * code in a list item that isn't indented as the item is, which is;
-/// * a fence never closed, which is closed where its container ends.
+/// * a fence never closed, which is closed where its container ends, or before a
+///   section in the one it is in.
 ///
 /// Fences of tildes are rare, and only closed with their container.
 String repairFences(String text) =>
@@ -138,6 +139,13 @@ final class _FenceRepair {
   /// Whether the code of the open fence is in a fence of its own.
   var _inner = false;
 
+  /// The number of the last line whose tags are known to be the open fence's code.
+  var _exampleTo = -1;
+
+  /// What reads on for the end of an example, if the first of [_lines] waits for
+  /// that.
+  FenceScanner? _ahead;
+
   /// The next fence behind each line, and where it is. No line further on has a
   /// say, so that an answer still being written changes little of what it has.
   late List<({_Next fence, int at})> _next;
@@ -190,7 +198,10 @@ final class _FenceRepair {
       return [(line, role)];
     }
     final waitsFrom = _waitsFrom;
-    if (waitsFrom != null &&
+    if (_ahead case final ahead?) {
+      if (_endsExample(ahead, line, _lines.length - 1) == null) return const [];
+      _ahead = null;
+    } else if (waitsFrom != null &&
         _fenceOf(line) == _Next.none &&
         _first + _lines.length - 1 - waitsFrom <= farthestFence) {
       return const [];
@@ -333,6 +344,16 @@ final class _FenceRepair {
   /// waits changes nothing.
   bool _code(int index, String line) {
     final fence = _scanner.fence!;
+    if (_scanner.inSection &&
+        _first + index > _exampleTo &&
+        FenceScanner.hasTag(line)) {
+      final example = _isExample(index);
+      if (_waitsFrom != null) return true;
+      if (!example) {
+        _closeBefore();
+        return false;
+      }
+    }
     var (:depth, :offset, :indent, :content) = _scanner.place(line);
     if (fence.startsWith('`') &&
         _scanner.leavesItems(depth) &&
@@ -390,6 +411,39 @@ final class _FenceRepair {
     _hasCode |= content.trim().isNotEmpty;
     _add(line);
     return true;
+  }
+
+  /// Whether the tags from line [index] on are code: sections that begin and end
+  /// before the fence that closes it. Else the model forgot that fence.
+  bool _isExample(int index) {
+    final ahead = _scanner.copy();
+    for (var at = index; at < _lines.length; at++) {
+      _linesRead++;
+      if (_endsExample(ahead, _lines[at], at - index) case final ends?) {
+        if (ends) _exampleTo = _first + at;
+        return ends;
+      }
+    }
+    if (_text == null) {
+      _ahead = ahead;
+      _waitsFrom = _first + index;
+    }
+    return false;
+  }
+
+  /// Whether [line], [behind] the first tag, closes the code around an example, or
+  /// can't any more. Null if that may still come.
+  static bool? _endsExample(FenceScanner ahead, String line, int behind) {
+    final fence = ahead.fence!;
+    final role = ahead.read(line);
+    if (ahead.fence == null) {
+      return role == FenceRole.closing && !ahead.inExample;
+    }
+    final opening = _fenceOpening.matchAsPrefix(ahead.place(line).content);
+    return behind > farthestFence ||
+            opening != null && opening[0]!.startsWith(fence)
+        ? false
+        : null;
   }
 
   /// Whether [content], line [index] and left of the open fence's item, is its

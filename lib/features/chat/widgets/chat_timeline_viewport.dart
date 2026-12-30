@@ -31,6 +31,7 @@ import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'chat_row_extent_index.dart';
 import 'chat_timeline_row.dart';
 import 'chat_timeline_sliver_list.dart';
+import 'painted_when.dart';
 
 @visibleForTesting
 const int debugChatTimelineInitialPositionMaxAttempts = 12;
@@ -2633,6 +2634,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     );
   }
 
+  /// Whether a chat's first turn was laid out where it stays: under the top
+  /// bar, and at the list's end, where the list looks for its place first. One
+  /// that doesn't fit with all that follows it is moved there and back.
+  bool _firstTurnIsInPlace() {
+    final position = _dimensionedPosition;
+    final viewport = _viewportRect;
+    final first = _rowRect(_messageIds.first);
+    if (position == null || viewport == null || first == null) return false;
+    bool same(double a, double b) => (a - b).abs() <= _geometryEpsilon;
+    return same(first.top, viewport.top + widget.topContentInset) &&
+        same(_contentLatestOffset(position), position.pixels);
+  }
+
   Widget _buildViewport({
     required int centerIndex,
     required double anchor,
@@ -2802,19 +2816,25 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       ),
     );
 
+    final startsChat =
+        _messageIds.isNotEmpty &&
+        _messageIds.first == widget.pinnedUserMessageId;
     return Stack(
       key: _viewportKey,
       children: [
         Positioned.fill(
           child: Opacity(
             key: const ValueKey<String>('sliver-transcript-visibility'),
-            opacity: shouldHide ? 0 : 1,
-            child: ExcludeSemantics(
-              excluding: shouldHide,
-              child: IgnorePointer(
-                key: const ValueKey<String>('sliver-transcript-interaction'),
-                ignoring: shouldHide,
-                child: scrollableTranscript,
+            opacity: shouldHide && !startsChat ? 0 : 1,
+            child: PaintedWhen(
+              shouldHide && startsChat ? _firstTurnIsInPlace : null,
+              child: ExcludeSemantics(
+                excluding: shouldHide,
+                child: IgnorePointer(
+                  key: const ValueKey<String>('sliver-transcript-interaction'),
+                  ignoring: shouldHide,
+                  child: scrollableTranscript,
+                ),
               ),
             ),
           ),

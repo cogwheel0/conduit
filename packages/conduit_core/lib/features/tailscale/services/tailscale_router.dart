@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_direct_connections.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_node_watch.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -86,6 +87,10 @@ final class TailscaleRouter {
   /// all, whoever asks; null for every host.
   void Function(Map<String, bool>? hosts)? _tellTailnetOnly;
 
+  TailscaleNodeWatch? nodeWatch;
+  final _throughNode = TailscaleDirectConnections();
+  /// What runs through the node's proxy, ended with it.
+  void endThroughNode() => _throughNode.endAll();
   /// The node [askNode] asks for routes, and [tellTailnetOnly] tells the
   /// hosts of servers set to Always. A web view's requests carry one set of
   /// credentials for every host, so the proxy knows those by host.
@@ -93,7 +98,9 @@ final class TailscaleRouter {
     required Future<TailscaleRouteAnswer> Function(String host, int port)
     askNode,
     required void Function(Map<String, bool>? hosts) tellTailnetOnly,
+    TailscaleNodeWatch? watch,
   }) {
+    nodeWatch = watch;
     _routes.askNode = askNode;
     _tellTailnetOnly = tellTailnetOnly;
     _tellHosts();
@@ -1200,8 +1207,16 @@ final class _NodeWaitingHttpClient implements HttpClient {
   ) {
     final given = _connectionFactory;
     if (proxyHost != null) {
-      return given?.call(uri, proxyHost, proxyPort) ??
+      Future<ConnectionTask<Socket>> connect() async =>
+          given?.call(uri, proxyHost, proxyPort) ??
           Socket.startConnect(proxyHost, proxyPort!);
+      final nodes = _router._status.carries('PROXY $proxyHost:$proxyPort');
+      if (!nodes) return connect();
+      return _router._throughNode.open(uri, () async {
+        final task = await connect();
+        _router.nodeWatch?.follow(task, proxyPort!);
+        return task;
+      });
     }
     if (_router._isOutdated(uri, _madeAt)) {
       throw const SocketException('This server now always uses Tailscale');
@@ -1231,23 +1246,24 @@ final class _NodeWaitingHttpClient implements HttpClient {
     Uri url,
     Future<HttpClientRequest> Function() open,
   ) async {
+    if (_asks(url, _router._status.carries)) await _router.nodeWatch?.beforeRequest();
     final zone = <Object, Object>{
       if (await _waitedForNode(url)) _waitedZoneKey: true,
     };
     // Under the same rule the request opens under.
-    if (runZoned(() => _needsRoute(url), zoneValues: zone) &&
+    if (runZoned(() => _asks(url, _router._isTailnetOnly), zoneValues: zone) &&
         await _hasNoRoute(url)) {
       zone[_noRouteZoneKey] = tailscaleHostKey(url.host);
     }
     return zone.isEmpty ? open() : runZoned(open, zoneValues: zone);
   }
 
-  /// Whether the rule sends [url] over the tailnet or not at all.
-  bool _needsRoute(Uri url) {
+  /// Whether [says] holds for where the rule sends [url].
+  bool _asks(Uri url, bool Function(String route) says) {
     final rule = _findProxy;
     if (rule == null) return false;
     try {
-      return _router._isTailnetOnly(rule(url));
+      return says(rule(url));
     } catch (_) {
       return false;
     }

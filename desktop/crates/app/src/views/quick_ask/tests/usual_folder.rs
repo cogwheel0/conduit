@@ -14,7 +14,8 @@ fn the_first_message_goes_to_the_usual_folder_on_its_model(cx: &mut TestAppConte
         }))
     });
     daemon.on::<methods::FoldersDraftModel>(|p| {
-        Ok(json!({"folderId": p["folderId"], "modelIds": ["o"]}))
+        // It compares none, whatever the folder saved.
+        Ok(json!({"folderId": p["folderId"], "modelIds": ["o", "k"], "compare": true}))
     });
     let store = view.read_with(vcx, |v, _| v.composer_store.clone());
     store.update(vcx, |s, cx| s.refresh_models(cx));
@@ -45,6 +46,8 @@ fn the_first_message_goes_to_the_usual_folder_on_its_model(cx: &mut TestAppConte
         let sent = sent.last().unwrap();
         assert_eq!(sent["folderId"].as_str(), folder);
         assert_eq!(sent["model"], model);
+        let compared = sent["compareModels"].as_array();
+        assert!(compared.is_none_or(Vec::is_empty), "{sent}");
     }
     assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 3);
 }

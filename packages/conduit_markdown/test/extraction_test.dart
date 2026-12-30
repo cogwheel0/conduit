@@ -22,9 +22,10 @@ void main() {
     });
 
     test('strips link reference definitions', () {
-      final stripped = ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(
-        'text\n\n[ref]: https://example.com\n',
-      );
+      final stripped =
+          ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(
+            'text\n\n[ref]: https://example.com\n',
+          );
       expect(stripped, isNot(contains('https://example.com')));
       expect(stripped, contains('text'));
     });
@@ -218,6 +219,37 @@ void main() {
       }
     });
 
+    test('leaves a tag as it is written in code whose fence is mended', () {
+      const example =
+          '<details type="tool_calls" name="t" result="a>b\nc">\n'
+          '<summary>x</summary>\n</details>';
+      const other = '<details type="tool_calls" name="t" result="a>\n```\nb">';
+      const thinking =
+          '<details type="reasoning" done="true">\n<summary>T</summary>';
+      for (final (written, mended) in [
+        (
+          'See:\n\n    ```html\n$example\n    ```\nSo.',
+          'See:\n\n```html\n$example\n```\nSo.',
+        ),
+        (
+          'See this:```\n$example\n```\nSo.',
+          'See this:\n```\n$example\n```\nSo.',
+        ),
+        ('```\n$other\n```\n$example', '```\n$other\n```\n$example\n```'),
+        // A section after one never closed isn't in it.
+        (
+          '$thinking\n```sh\nls\n$example\n</details>',
+          '$thinking\n```sh\nls\n```\n${example.replaceFirst('>b\nc', '&gt;b&#10;c')}\n</details>',
+        ),
+      ]) {
+        expect(
+          ConduitMarkdownPreprocessor.normalize(written),
+          mended,
+          reason: written,
+        );
+      }
+    });
+
     test('leaves a footnote where it is, also one shaped like a link reference '
         'definition', () {
       for (final (written, kept) in [
@@ -268,7 +300,9 @@ void main() {
 
   group('reasoning', () {
     test('splits a think block out of surrounding prose', () {
-      final segments = ReasoningParser.segments('before<think>why</think>after');
+      final segments = ReasoningParser.segments(
+        'before<think>why</think>after',
+      );
       expect(segments, isNotNull);
       expect(segments!.length, greaterThan(1));
     });

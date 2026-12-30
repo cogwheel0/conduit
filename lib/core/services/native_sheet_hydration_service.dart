@@ -1457,12 +1457,45 @@ class NativeSheetHydrationService {
     return true;
   }
 
+  /// The notification switches the account keeps, as this phone has them now.
+  Object _accountNotificationPrefs() {
+    final s = _ref.read(appSettingsProvider);
+    return (
+      s.notificationsEnabled,
+      s.notificationSound,
+      s.notificationSoundAlways,
+    );
+  }
+
+  /// Reads the account's own switches and shows the page again where they
+  /// differ from [shown], what this phone had kept as the page was built. While
+  /// they can't be read, the page stays as it is ([_readFor] goes on trying).
+  Future<void> _followAccountNotificationPrefs(
+    int generation,
+    Object shown,
+  ) async {
+    if (!_ref.read(openWebUiAccountAvailableProvider)) return;
+    try {
+      await _readFor(
+        NativeSheetRoutes.notificationSettings,
+        personalizationSettingsProvider,
+      );
+    } catch (_) {
+      return;
+    }
+    if (_notificationsHydration.isActive(generation) &&
+        _accountNotificationPrefs() != shown) {
+      await hydrateDetail(NativeSheetRoutes.notificationSettings);
+    }
+  }
+
   /// Shows the local toggles at once, then adds the Webhook destinations group
   /// once the bounded permission and list reads settle.
   Future<void> _hydrateNativeNotificationsDetail(AppLocalizations l10n) async {
     final generation = _notificationsHydration.begin();
     try {
       final api = _ref.read(apiServiceProvider);
+      final shown = _accountNotificationPrefs();
       await _applyNativeDetail(
         NativeSheetDetailConfig(
           id: NativeSheetRoutes.notificationSettings,
@@ -1471,6 +1504,7 @@ class NativeSheetHydrationService {
         ),
         detailSheets: _nativePushDetailSheets(l10n),
       );
+      unawaited(_followAccountNotificationPrefs(generation, shown));
       final distributorsRead = await _readPushDistributors();
       final exactRead = await _readExactReminders();
       if ((await localAlertsLoaded(_ref) || distributorsRead || exactRead) &&

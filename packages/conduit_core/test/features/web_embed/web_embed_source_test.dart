@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/web_embed/page_message.dart'
+    show kPageMessageMaxChars;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:html/parser.dart' as html;
@@ -162,6 +164,54 @@ void main() {
           webEmbedPage(source, network: WebEmbedNetwork.allowed),
         ).isNull();
       }
+    });
+  });
+
+  group('a page asks to send', () {
+    const take = '(text) => told.push(text)';
+    String? page(String source, {String? asksToSend = take}) => webEmbedPage(
+      source,
+      network: WebEmbedNetwork.allowed,
+      asksToSend: asksToSend,
+    );
+
+    test('only an inline page, and only where the host takes it', () {
+      check(page('<p>Tides</p>')!).contains('input:prompt:submit');
+      check(page('<p>Tides</p>', asksToSend: null)!)
+          .not((it) => it.contains('input:prompt'));
+      check(page('https://tides.example/board')!)
+          .not((it) => it.contains('input:prompt'));
+    });
+
+    test("the text of the page's own frame, and none of the web client's other "
+        'messages', () {
+      final script = RegExp(
+        r'<script nonce="conduit">(.*?)</script>',
+        dotAll: true,
+      ).firstMatch(page('<p>Tides</p>')!)![1]!;
+      final did = runNode('''
+const told = [], hears = [], frame = {style: {}, contentWindow: {}};
+new Function('window', 'document', 'matchMedia', 'told', ${jsonEncode(script)})(
+  {addEventListener: (_, hear) => hears.push(hear)},
+  {getElementById: () => frame}, () => ({matches: false, addEventListener() {}}), told);
+const say = (data, source = frame.contentWindow) =>
+  hears.forEach((hear) => hear({data, source}));
+const type = 'input:prompt:submit';
+say({type, text: 'And low water?'});
+say({type, text: 'From a frame in the page'}, {});
+say({type: 'input:prompt', text: 'Over the draft'});
+say({type: 'action:submit', text: 'The draft'});
+say({type, text: {toString: () => 'No text'}});
+say({type});
+say(null);
+say('input:prompt:submit');
+say({type, text: 'a'.repeat($kPageMessageMaxChars + 1)});
+say({type, text: 'b'.repeat($kPageMessageMaxChars)});
+console.log(JSON.stringify(told.map((text) => text.slice(0, 20) + text.length)));
+''');
+      if (did == null) return;
+      check(did as List<dynamic>)
+          .deepEquals(['And low water?14', '${'b' * 20}$kPageMessageMaxChars']);
     });
   });
 
@@ -784,8 +834,10 @@ console.log(JSON.stringify({told: told.map((m) => JSON.parse(m)), style: frame.s
       ('part', webEmbedTellPartScript),
     ]) {
       final file = File('../../desktop/crates/app/assets/embed/$name.js');
-      check(because: 'copy the script to ${file.path}', file.readAsStringSync())
-          .equals(script);
+      check(
+        because: 'copy the script to ${file.path}',
+        file.readAsStringSync(),
+      ).equals(script);
     }
   });
 

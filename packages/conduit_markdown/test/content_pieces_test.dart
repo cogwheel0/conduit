@@ -58,6 +58,8 @@ const _cases = <String, String>{
   'mid-line in running text':
       'Words <details><summary>A</summary>B</details> words.',
   'escaped': 'Shown as &lt;details&gt; text.',
+  'its only end in a value':
+      '<details type="tool_calls" result="</details>\nlow>\nDone.',
   'in a list item': '- item\n\n  $_plain\n\nDone.',
 };
 
@@ -81,6 +83,7 @@ const _sections = <String, int>{
   'in code spans': 0,
   'mid-line in running text': 0,
   'escaped': 0,
+  'its only end in a value': 0,
   'in a list item': 0,
 };
 

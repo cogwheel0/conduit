@@ -5,6 +5,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/page_message_asker.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -56,6 +57,13 @@ Future<void> _pumpReply(
   WidgetTester tester,
   Conversation conversation, {
   Map<String, dynamic> metadata = const {},
+  Future<bool> Function(String text)? sends,
+  bool readOnly = false,
+  bool streaming = false,
+  String content = '',
+  List<Map<String, dynamic>> embeds = const [
+    {'src': _page},
+  ],
 }) async {
   // A scope of its own for each reply.
   await tester.pumpWidget(const SizedBox.shrink());
@@ -89,14 +97,16 @@ Future<void> _pumpReply(
               message: ChatMessage(
                 id: 'assistant-embed',
                 role: 'assistant',
-                content: '',
+                content: content,
                 timestamp: DateTime(2026),
-                metadata: {'responseDone': true, ...metadata},
-                embeds: const [
-                  {'src': _page},
-                ],
+                isStreaming: streaming,
+                metadata: {'responseDone': !streaming, ...metadata},
+                embeds: embeds,
               ),
-              isStreaming: metadata['responseDone'] == false,
+              isStreaming:
+                  streaming || metadata['responseDone'] == false,
+              readOnly: readOnly,
+              onVisualizationMessage: sends,
               showFollowUps: false,
               animateOnMount: false,
               onCopy: () {},
@@ -165,4 +175,38 @@ void main() {
       ..contains('/api/v1/files/a1/content')
       ..contains("connect-src 'none'");
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets("a tool's page may ask to send when a follow-up may be sent", (
+    tester,
+  ) async {
+    Future<bool> send(String text) async => true;
+    PageMessageAsker asker() =>
+        tester.widget<PageMessageAsker>(find.byType(PageMessageAsker));
+    await _pumpReply(tester, _chat('c1'), sends: send);
+    check(asker().sender()).equals(send);
+    check('${asker().page}')
+      ..contains('assistant-embed')
+      ..contains(_page);
+    await _pumpReply(tester, _chat('c1'), sends: send, readOnly: true);
+    check(asker().sender()).isNull();
+    await _pumpReply(tester, _chat('c1'), sends: send, streaming: true);
+    check(asker().sender()).isNull();
+
+    // Kept by the call itself, which its row shows.
+    await _pumpReply(
+      tester,
+      _chat('c1'),
+      sends: send,
+      embeds: const [],
+      content:
+          '<details type="tool_calls" done="true" id="t1" name="tide_board" '
+          'arguments="{}" result="&quot;done&quot;" '
+          'embeds="[&quot;&lt;p&gt;Tides&lt;/p&gt;&quot;]">\n</details>',
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    check(asker().sender()).equals(send);
+    check('${asker().page}')
+      ..contains('embed:0')
+      ..contains('<p>Tides</p>');
+  });
 }

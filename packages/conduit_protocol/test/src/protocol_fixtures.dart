@@ -3844,6 +3844,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
     reportsHeight: true,
     underServerRule: false,
+    asksToSend: true,
   ),
   'embedDocument': const EmbedDocument(
     html: "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",

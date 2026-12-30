@@ -13,9 +13,9 @@ const SHARED: &str = "Shared note";
 
 /// The account's stored drafts, by chat (a new chat's under ""), as the
 /// daemon keeps them.
-type Kept = Arc<Mutex<BTreeMap<String, String>>>;
+pub(super) type Kept = Arc<Mutex<BTreeMap<String, String>>>;
 
-fn keep_drafts(daemon: &FakeDaemon) -> Kept {
+pub(super) fn keep_drafts(daemon: &FakeDaemon) -> Kept {
     let kept = Kept::default();
     let chat = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
     let to = kept.clone();

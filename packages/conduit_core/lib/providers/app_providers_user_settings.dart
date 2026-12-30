@@ -308,6 +308,9 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
     final owner = _ownerNow();
     final readGeneration = _pinnedModelsWriteGeneration;
+    final notificationChoices = ref
+        .read(appSettingsProvider.notifier)
+        .notificationChoices;
     final loaded = await api.getServerUserSettingsModel();
     if (!ref.mounted) {
       return loaded;
@@ -331,6 +334,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
               enabled: settings.notificationEnabled,
               sound: settings.notificationSound,
               soundAlways: settings.notificationSoundAlways,
+              readAt: notificationChoices,
             )
             .then(
               (_) {
