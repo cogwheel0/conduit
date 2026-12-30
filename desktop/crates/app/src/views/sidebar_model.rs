@@ -147,6 +147,13 @@ fn creates_cycle(node: &str, parent: &str, by_id: &HashMap<&str, &FolderSummary>
     false
 }
 
+/// Whether `folder` only stands where the server is asked to make one: nothing can be
+/// done with it, and its id is not the one it gets. One of `local:` alone is stored,
+/// and the server is still to get it.
+pub fn is_being_made(folder: &FolderSummary) -> bool {
+    folder.id.starts_with("local:making:")
+}
+
 /// Sorts `list` into sections.
 pub fn build_sidebar<Tz: TimeZone>(list: &ChatList, now: &DateTime<Tz>) -> SidebarSections {
     let listed: &[FolderSummary] = if list.folders_enabled {

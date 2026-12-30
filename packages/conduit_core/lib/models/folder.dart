@@ -51,7 +51,9 @@ sealed class Folder with _$Folder {
   /// A server verdict that this account cannot write overrides what the listing
   /// last said.
   bool get canWrite =>
-      writeAccess != false && (!shared || permission == 'write');
+      writeAccess != false &&
+      (!shared || permission == 'write') &&
+      !folderIsBeingMade(this);
 
   factory Folder.fromJson(Map<String, dynamic> json) {
     List<String> extractConversationIds(dynamic source) {
@@ -288,6 +290,14 @@ Set<String> folderSubtree(Iterable<Folder> folders, String rootId) {
   }
   return subtree;
 }
+
+/// Not `local:` alone: that is a stored folder the server is still to get.
+const kFolderBeingMadePrefix = 'local:making:';
+
+/// Whether [folder] only stands where the server is asked to make one: nothing can
+/// be done with it.
+bool folderIsBeingMade(Folder folder) =>
+    folder.id.startsWith(kFolderBeingMadePrefix);
 
 extension FolderJsonExtension on Folder {
   Map<String, dynamic> toJson() {

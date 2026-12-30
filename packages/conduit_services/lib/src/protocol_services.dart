@@ -225,6 +225,8 @@ final class ProtocolServices {
       hermes: hermes,
       blockParser: _blockParser,
       queued: queuedCompletions,
+      // The native phone pages can't draw one yet.
+      listsFoldersBeingMade: !shared,
     );
     _files = FilesService(container);
     _hermesFiles = HermesFilesService(container);

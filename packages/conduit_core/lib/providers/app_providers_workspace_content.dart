@@ -29,8 +29,14 @@ final class FolderProjectOwner {
 // PullResult.
 @Riverpod(keepAlive: true)
 class Folders extends _$Folders {
+  /// As they are stored; [state] has the changes on their way as well.
+  List<Folder>? _stored;
+
+  List<Folder>? get _known => _stored ?? state.asData?.value;
+
   @override
   Future<List<Folder>> build() async {
+    _stored = null;
     if (!ref.watch(isAuthenticatedProvider2)) {
       DebugLogger.log('skip-unauthed', scope: 'folders');
       return const [];
@@ -44,7 +50,8 @@ class Folders extends _$Folders {
     final completer = Completer<List<Folder>>();
     final subscription = db.foldersDao.watchFolders().listen(
       (rows) {
-        final folders = _sort([for (final row in rows) folderFromRow(row)]);
+        final stored = _stored = [for (final row in rows) folderFromRow(row)];
+        final folders = _sort(_foldersAsAsked(db, stored));
         if (!completer.isCompleted) {
           completer.complete(folders);
           return;
@@ -95,7 +102,7 @@ class Folders extends _$Folders {
   void upsertFolder(Folder folder) {
     _replaceState(
       _upsertItemById(
-        state.asData?.value ?? const <Folder>[],
+        _known ?? const <Folder>[],
         folder,
         idOf: (item) => item.id,
       ),
@@ -107,7 +114,7 @@ class Folders extends _$Folders {
   void upsertFolderFromRemote(Folder folder) => upsertFolder(folder);
 
   void updateFolder(String id, Folder Function(Folder folder) transform) {
-    final current = state.asData?.value;
+    final current = _known;
     final update = current == null
         ? null
         : _transformItemById(current, id, transform, idOf: (f) => f.id);
@@ -391,13 +398,11 @@ class Folders extends _$Folders {
         parentId: folder.parentId,
         except: id,
       );
-      await account.send((api) => api.updateFolder(id, name: trimmed));
-      await _storeConfirmed(
-        account,
-        id,
-        (current) => current.copyWith(name: trimmed),
-        name: Value(trimmed),
-      );
+      Folder renamed(Folder current) => current.copyWith(name: trimmed);
+      await _changeAtOnce(account, _FolderChange.of(id, 'name', renamed), () async {
+        await account.send((api) => api.updateFolder(id, name: trimmed));
+        await _storeConfirmed(account, id, renamed, name: Value(trimmed));
+      });
       return true;
     });
   }
@@ -436,13 +441,11 @@ class Folders extends _$Folders {
         parentId: target,
         except: id,
       );
-      await account.send((api) => api.updateFolderParent(id, target));
-      await _storeConfirmed(
-        account,
-        id,
-        (current) => current.copyWith(parentId: target),
-        parentId: Value(target),
-      );
+      Folder moved(Folder current) => current.copyWith(parentId: target);
+      await _changeAtOnce(account, _FolderChange.of(id, 'parent', moved), () async {
+        await account.send((api) => api.updateFolderParent(id, target));
+        await _storeConfirmed(account, id, moved, parentId: Value(target));
+      });
       return true;
     });
   }
@@ -459,7 +462,7 @@ class Folders extends _$Folders {
     Value<String?> parentId = const Value.absent(),
   }) async {
     if (account.isCurrent) {
-      final current = state.asData?.value;
+      final current = _known;
       final update = current == null
           ? null
           : _transformItemById(current, id, shown, idOf: (f) => f.id);
@@ -495,11 +498,23 @@ class Folders extends _$Folders {
     folders,
   ) async {
     _ownFolder(folders, id);
-    // Worked out before the request: a pull that lands while it is out
-    // already drops the subfolders from the list.
-    final subtree = folderSubtree(folders, id);
-    await account.send((api) => api.deleteFolderRaw(id, deleteContents: false));
-    await _removeFolderTree(account, subtree);
+    final container = ref.container;
+    final subtree = <String>{};
+    await _changeAtOnce(account, _FolderChange.delete(id, subtree), () async {
+      // The server deletes what is in the folder as it has it, so not by what
+      // is only shown. Worked out before the request: a pull that lands while
+      // it is out already drops the subfolders from the list.
+      subtree.addAll(
+        folderSubtree(
+          container.read(foldersProvider.notifier)._known ?? folders,
+          id,
+        ),
+      );
+      await account.send(
+        (api) => api.deleteFolderRaw(id, deleteContents: false),
+      );
+      await _removeFolderTree(account, subtree);
+    });
     if (account.isCurrent) refreshConversationsCache(ref, includeFolders: true);
   });
 
@@ -510,22 +525,76 @@ class Folders extends _$Folders {
   /// meanwhile: the next one does not list the folder.
   Future<Folder> createFolder(String name, {String? parentId}) {
     final container = ref.container;
-    return OpenWebUiAccountHold.during(container, (account) async {
-      final created = await account.send(
-        (api) => api.createFolder(name: name, parentId: parentId),
-      );
-      final folder = Folder.fromJson(Map<String, dynamic>.from(created));
-      account.require();
-      try {
-        await _listed(container);
-      } catch (_) {
-        // The folder is made: the refresh below reads the list again.
+    return OpenWebUiAccountHold.during(
+      container,
+      (account) => container
+          .read(foldersBeingMadeProvider.notifier)
+          ._during(account, name, parentId, (wasListed) async {
+            final created = await account.send(
+              (api) => api.createFolder(name: name, parentId: parentId),
+            );
+            final folder = Folder.fromJson(Map<String, dynamic>.from(created));
+            account.require();
+            try {
+              await _listed(container);
+            } catch (_) {
+              // The folder is made: the refresh below reads the list again.
+            }
+            account.require();
+            // Listed already, it can have been changed since, or deleted.
+            if (!wasListed()) {
+              container
+                  .read(foldersProvider.notifier)
+                  .upsertFolderFromRemote(folder);
+            }
+            refreshConversationsCache(container, includeFolders: true);
+            return folder;
+          }),
+    );
+  }
+
+  /// Shows [change] in the list at once and makes it with [make], after those
+  /// asked for before of the same part of the folder; a delete after every move,
+  /// which can take a folder out of it or into it. Refused, or without an
+  /// answer, it shows no longer.
+  Future<void> _changeAtOnce(
+    OpenWebUiAccountHold account,
+    _FolderChange change,
+    Future<void> Function() make,
+  ) async {
+    final container = ref.container;
+    final db = account.database;
+    final changes = db == null ? null : _folderChanges[db] ??= [];
+    void show({required bool tell}) {
+      if (!_isInCharge(container, db)) return;
+      final folders = container.read(foldersProvider.notifier);
+      if (folders._known case final known?) folders._replaceState(known);
+      if (tell) container.read(foldersShownOtherwiseProvider.notifier)._count();
+    }
+
+    final before = [
+      for (final other in changes ?? const <_FolderChange>[])
+        if (other.id == change.id && other.part == change.part ||
+            change.part == 'folder' && other.part == 'parent')
+          other.answered.future,
+    ];
+    changes?.add(change);
+    show(tell: true);
+    try {
+      if (before.isNotEmpty) {
+        await Future.wait(before);
+        account.require();
       }
-      account.require();
-      upsertFolderFromRemote(folder);
-      refreshConversationsCache(container, includeFolders: true);
-      return folder;
-    });
+      await make();
+      changes?.remove(change);
+      show(tell: false);
+    } on Object {
+      changes?.remove(change);
+      show(tell: true);
+      rethrow;
+    } finally {
+      change.answered.complete();
+    }
   }
 
   /// Runs [change] of the signed-in account's folders for that account
@@ -607,7 +676,7 @@ class Folders extends _$Folders {
   }
 
   void removeFolder(String id) {
-    final current = state.asData?.value;
+    final current = _known;
     if (current != null) {
       final removal = _removeItemById(current, id, idOf: (f) => f.id);
       if (removal.didRemove) {
@@ -667,7 +736,7 @@ class Folders extends _$Folders {
   }
 
   void _showWithoutFolders(Set<String> subtree) {
-    final folders = state.asData?.value ?? const <Folder>[];
+    final folders = _known ?? const <Folder>[];
     final kept = folders.where((f) => !subtree.contains(f.id)).toList();
     if (kept.length != folders.length) _replaceState(kept);
     // An open chat writes its own copy back to the list and the database
@@ -766,7 +835,10 @@ class Folders extends _$Folders {
   }
 
   void _replaceState(List<Folder> folders) {
-    state = AsyncData<List<Folder>>(_sort(folders));
+    _stored = folders;
+    state = AsyncData<List<Folder>>(
+      _sort(_foldersAsAsked(ref.read(appDatabaseProvider), folders)),
+    );
   }
 }
 
