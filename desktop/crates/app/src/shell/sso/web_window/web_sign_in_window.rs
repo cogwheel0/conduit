@@ -236,7 +236,7 @@ fn open_page(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use conduit_protocol::TailscaleWebViewProxyDto;
     use gpui_kit::TestAppContext;
