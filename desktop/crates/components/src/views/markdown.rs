@@ -25,6 +25,8 @@ use gpui_kit::{
     px, relative,
 };
 
+use ratex_parser::macro_expander::{FnMacroHandler, MacroDefinition};
+
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, mono_font, with_alpha};
@@ -155,7 +157,7 @@ fn draw_math(
 ) -> Option<MathImage> {
     let mut options = ratex_layout::LayoutOptions::default();
     (options.color.r, options.color.g, options.color.b) = (color.r, color.g, color.b);
-    let math = ratex_layout::layout(&ratex_parser::parse(latex).ok()?, &options);
+    let math = ratex_layout::layout(&parse_math(latex)?, &options);
     let mut page = ratex_render::RenderOptions {
         font_size,
         padding: MATH_PAD,
@@ -176,6 +178,61 @@ fn draw_math(
         MATH_PAD + math.height as f32 * font_size,
     ))
 }
+
+fn parse_math(latex: &str) -> Option<Vec<ratex_parser::ParseNode>> {
+    if !latex.contains(PROVIDE) {
+        return ratex_parser::parse(latex).ok();
+    }
+    let mut parser = ratex_parser::Parser::new(without_math_delimiters(latex));
+    let provide = MacroDefinition::Function(PROVIDE_COMMAND);
+    parser.gullet.set_macro(PROVIDE.into(), provide);
+    parser.parse().ok()
+}
+
+/// `latex` without `$` or `$$` around it, which `ratex_parser::parse` takes off
+/// and the parser itself doesn't.
+fn without_math_delimiters(latex: &str) -> &str {
+    let latex = latex.trim();
+    ["$$", "$"]
+        .iter()
+        .find_map(|d| latex.strip_prefix(d)?.strip_suffix(d))
+        .map_or(latex, str::trim)
+}
+
+const PROVIDE: &str = r"\providecommand";
+
+/// RaTeX's own: it defines the name, taken or not.
+static DEFINE: std::sync::LazyLock<Option<FnMacroHandler>> =
+    std::sync::LazyLock::new(
+        || match ratex_parser::Parser::new("").gullet.get_macro(PROVIDE) {
+            Some(MacroDefinition::Function(define)) => Some(*define),
+            _ => None,
+        },
+    );
+
+/// [`DEFINE`], but for a name that is taken, which it leaves alone, as in TeX
+/// and KaTeX.
+const PROVIDE_COMMAND: FnMacroHandler = |gullet| {
+    // A macro's tokens are in the order of a stack, the first one last.
+    let Some(name) = gullet.consume_arg(None)?.tokens.pop() else {
+        return Err(ratex_parser::ParseError::msg("a name was expected"));
+    };
+    if !gullet.is_defined(&name.text) {
+        let Some(define) = *DEFINE else {
+            return Err(ratex_parser::ParseError::msg("nothing defines it"));
+        };
+        gullet.push_token(name);
+        return define(gullet);
+    }
+    gullet.consume_spaces();
+    while gullet.future().text == "[" {
+        gullet.pop_token();
+        gullet.consume_arg(Some(&["]"]))?;
+        gullet.consume_spaces();
+    }
+    gullet.consume_arg(None)?;
+    Ok(vec![])
+};
 
 /// Formulas kept rendered. A streamed formula passes through many partial
 /// strings, so the cache starts over once it holds this many.
@@ -1250,6 +1307,54 @@ mod tests {
         assert!(shows(r"\colorbox{yellow}{x}", [255, 255, 0]));
         // As written, on a dark page too.
         assert!(shows(r"\color{black}{x}", [0; 3]));
+    }
+
+    /// The phones' engine draws the same cases.
+    #[test]
+    fn providecommand_leaves_a_name_that_is_taken() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../packages/conduit_core/test/fixtures/transcript/provide_command.json"
+        );
+        let file: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let ink = gpui_kit::gpui::white();
+        for case in file["cases"].as_array().unwrap() {
+            let at = |key: &str| case[key].as_str().unwrap();
+            // RaTeX knows no argument with a value of its own, with \newcommand
+            // neither: it draws the brackets.
+            if at("name") == "a free name with an argument of its own" {
+                continue;
+            }
+            assert_eq!(
+                pixels(at("formula"), ink),
+                pixels(at("same"), ink),
+                "{}",
+                at("name")
+            );
+        }
+        // What only this engine's own handling can get wrong: `\newcommand` made
+        // another name for it, and a formula in its delimiters.
+        for (formula, same) in [
+            (
+                r"\let\newcommand\providecommand\providecommand{\foo}{r}\foo",
+                "r",
+            ),
+            (r"$\providecommand{\R}{r}\R$", r"\R"),
+            (r"$$ \providecommand{\R}{r}\R $$", r"\R"),
+        ] {
+            assert_eq!(pixels(formula, ink), pixels(same, ink), "{formula}");
+        }
+        // Cut off while it is still being written.
+        for latex in [
+            PROVIDE,
+            r"\providecommand{\R}[",
+            r"\providecommand{\R}[1",
+            r"\providecommand{\R}{",
+            r"\frac{\providecommand{\R}[}{2}",
+        ] {
+            assert!(parse_math(latex).is_none(), "{latex}");
+        }
     }
 
     #[test]
