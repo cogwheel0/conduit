@@ -11,7 +11,8 @@ import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/providers/host_ports.dart';
-import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
+import 'package:conduit_core/testing.dart'
+    show FakeAppLifecycle, FakeUserSettingsServer;
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -23,6 +24,7 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -167,6 +169,9 @@ final class _NativeSettings {
   final WidgetTester tester;
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
 
+  /// What happens while the sheet takes the next page handed to it.
+  Future<void> Function()? whilePatched;
+
   /// Where the router went: path and the extra it carried, in order.
   final pushed = <({String path, Object? extra})>[];
 
@@ -210,6 +215,7 @@ Future<_NativeSettings> _pumpApp(
   LocalNotificationService? notifications,
   NotificationPermissionPort permission = const NullNotificationPermissionPort(),
   AppLifecyclePort lifecycle = const StaticAppLifecycle(),
+  FakeUserSettingsServer? settings,
 }) async {
   if (advanced) {
     await PreferencesStore.put(PreferenceKeys.advancedFeaturesEnabled, true);
@@ -218,7 +224,12 @@ Future<_NativeSettings> _pumpApp(
     await PreferencesStore.put(PreferenceKeys.notificationsEnabled, true);
   }
   final native = _NativeSettings(tester);
-  final api = ApiService(serverConfig: _server, workerManager: WorkerManager());
+  final api = ApiService(
+    serverConfig: _server,
+    workerManager: WorkerManager(),
+    authToken: 'token',
+  )
+    ..dio.httpClientAdapter = settings ?? FakeUserSettingsServer({});
   addTearDown(api.dispose);
   final storage = _MockOptimizedStorageService();
   when(storage.getThemeMode).thenReturn(null);
@@ -307,6 +318,9 @@ Future<_NativeSettings> _pumpApp(
           (message! as List<Object?>).single!
               as PlatformNativeSheetApplyDetailPatchRequest,
         );
+        final meanwhile = native.whilePatched;
+        native.whilePatched = null;
+        await meanwhile?.call();
         return <Object?>[true];
       });
 
@@ -412,6 +426,48 @@ void main() {
     expect(ids(patches.last), [..._localToggles, 'notification-targets']);
     expect(native.items(_detail).last.subtitle, '2 destinations');
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  for (final early in [false, true]) {
+    testWidgets("the page shows this phone's switch at once, and the account's as "
+        'soon as its server has told it'
+        "${early ? ', also while the page is handed over' : ''}", (tester) async {
+      await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
+      await PreferencesStore.put(
+        accountScopedPreferenceKey(
+          PreferenceKeys.notificationsEnabled,
+          _server.id,
+        ),
+        true,
+      );
+      final server = FakeUserSettingsServer({
+        'ui': {'notificationEnabled': false},
+      })..gateFirstGet();
+      final native = await _pumpApp(tester, settings: server, permissions: const {});
+      Object? shown() => native
+          .items(_detail)
+          .singleWhere((item) => item.id == 'notifications-enabled')
+          .value;
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ConduitApp)),
+      );
+      if (early) {
+        native.whilePatched = () async {
+          final read = container.read(personalizationSettingsProvider.future);
+          server.releaseFirstGet.complete();
+          await read;
+        };
+      }
+      await native.detailAppeared(_detail);
+      expect(server.firstGetEntered.isCompleted, isTrue);
+      if (!early) {
+        expect(shown(), true);
+        server.releaseFirstGet.complete();
+      }
+      await tester.pumpAndSettle();
+      expect(shown(), false);
+    });
+  }
 
   // Android switches each kind of notification off in its own settings,
   // which the page opens; iOS keeps one switch per app there.

@@ -398,6 +398,44 @@ void main() {
       });
     }
 
+    test("the account's notification switches are taken from its server, but "
+        'not over one flipped here while they were read', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          PreferenceKeys.activeServerId: _serverConfig.id,
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final server = FakeUserSettingsServer({
+        'ui': {'notificationEnabled': false, 'notificationSound': false},
+      })..gateFirstGet();
+      final api = ApiService(
+        serverConfig: _serverConfig,
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      )..dio.httpClientAdapter = server;
+      addTearDown(api.dispose);
+      final container = _container(
+        api: api,
+        appSettings: const AppSettings(),
+        activeServer: _serverConfig,
+      );
+      addTearDown(container.dispose);
+
+      final loaded = container.read(personalizationSettingsProvider.future);
+      await server.firstGetEntered.future;
+      await container
+          .read(appSettingsProvider.notifier)
+          .setNotificationsEnabled(true);
+      server.releaseFirstGet.complete();
+      await loaded;
+      await pumpEventQueue();
+
+      check(container.read(appSettingsProvider))
+        ..has((s) => s.notificationsEnabled, 'enabled').isTrue()
+        ..has((s) => s.notificationSound, 'sound').isFalse();
+    });
+
     test('a load that finishes after a new client took over shows that '
         "client's memory default", () async {
       ApiService client(bool memoryDefault, FakeUserSettingsServer server) =>
