@@ -17,7 +17,6 @@ import 'package:conduit_core/sync/id_remapper.dart';
 
 import 'package:conduit_core/sync/note_sent_texts.dart';
 import 'package:conduit_core/sync/sent_note_lookup.dart';
-import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException, OutboxDrainer, RefusalUnconfirmed;
@@ -62,9 +61,6 @@ class NotePullSync {
        _readerAccountId = readerAccountId;
 
   final SyncApiClient _client;
-
-  /// The messages this lets pass.
-  SendsAhead? get sendsAhead => sendsAheadOf(_client);
   final AppDatabase _db;
   final NoteLocks _locks;
 

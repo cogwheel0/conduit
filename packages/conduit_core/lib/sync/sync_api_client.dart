@@ -368,9 +368,15 @@ class ApiSyncApiClient
     this.api, {
     required bool Function(AppDatabase db) ownsDatabase,
   }) : _ownsDatabase = ownsDatabase,
-       _session = null;
+       _session = null,
+       _afterSends = false;
 
-  ApiSyncApiClient._owned(this.api, this._ownsDatabase, this._session);
+  ApiSyncApiClient._owned(
+    this.api,
+    this._ownsDatabase,
+    this._session, {
+    this._afterSends = false,
+  });
 
   final ApiService api;
   final bool Function(AppDatabase db) _ownsDatabase;
@@ -378,8 +384,22 @@ class ApiSyncApiClient
   /// The session this client's requests go as, once [ownedBy] bound it.
   final ApiAuthSnapshot? _session;
 
+  /// Whether its reads let the messages going out pass.
+  final bool _afterSends;
+
   @override
   SendsAhead get sendsAhead => api.sendsAhead;
+
+  @override
+  SyncApiClient afterSends() => ApiSyncApiClient._owned(
+    api,
+    _ownsDatabase,
+    _session,
+    afterSends: true,
+  );
+
+  Future<void> _sendsPassed() =>
+      _afterSends ? sendsAhead.letThemPass() : Future.value();
 
   @override
   SyncApiClient? ownedBy(AppDatabase db) => _ownsDatabase(db)
@@ -387,11 +407,13 @@ class ApiSyncApiClient
           api,
           _ownsDatabase,
           _session ?? api.captureAuthSnapshot(),
+          afterSends: _afterSends,
         )
       : null;
 
   @override
-  Future<List<Map<String, dynamic>>> getChatListPage(int page) {
+  Future<List<Map<String, dynamic>>> getChatListPage(int page) async {
+    await _sendsPassed();
     return api.getChatListPageRaw(
       page: page,
       includePinned: true,
@@ -404,27 +426,36 @@ class ApiSyncApiClient
   bool get pagesChatsAsKnown => api.pagesChatsAsKnown;
 
   @override
-  Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) {
+  Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) async {
+    await _sendsPassed();
     return api.getArchivedChatListPageRaw(page: page, authSnapshot: _session);
   }
 
   @override
-  Future<Set<String>> getPinnedChatIds() async => {
-    for (final item in await api.getPinnedChatListRaw(authSnapshot: _session))
-      if (item['id'] case final String id when id.isNotEmpty) id,
-  };
+  Future<Set<String>> getPinnedChatIds() async {
+    await _sendsPassed();
+    return {
+      for (final item in await api.getPinnedChatListRaw(authSnapshot: _session))
+        if (item['id'] case final String id when id.isNotEmpty) id,
+    };
+  }
 
   @override
-  Future<int?> getArchivedChatCount() =>
-      api.getArchivedChatCountRaw(authSnapshot: _session);
+  Future<int?> getArchivedChatCount() async {
+    await _sendsPassed();
+    return api.getArchivedChatCountRaw(authSnapshot: _session);
+  }
 
   @override
-  Future<Map<String, dynamic>?> getChatRaw(String id) {
+  Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    await _sendsPassed();
     return api.getChatRaw(id, authSnapshot: _session);
   }
 
   @override
   Future<bool> probeChatExists(String id) async {
+    // Never after the sends: it is asked with the chat locked, which a message for
+    // that chat waits for.
     // §7.5 reconcile-only: 404 AND the vendored normal-user 401 NOT_FOUND both
     // mean "gone". Any other failure rethrows so the reconcile loop skips
     // (does NOT purge) this candidate this run.
@@ -442,6 +473,7 @@ class ApiSyncApiClient
 
   @override
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
+    await _sendsPassed();
     final (owned, enabled) = await api.getFolders(authSnapshot: _session);
     if (!enabled) return (owned, false);
     // Open WebUI 0.14.1 lists the folders shared with the account among its
@@ -449,6 +481,7 @@ class ApiSyncApiClient
     // folder of another user is shared. Unread, the account throws, as a
     // failed shared route does.
     if (owned.any((raw) => raw.containsKey('write_access'))) {
+      await _sendsPassed();
       final me = await sessionUserId();
       if (me == null) throw StateError('The session names no user');
       return (
@@ -473,6 +506,7 @@ class ApiSyncApiClient
     // it, so a partial (owned-only) list would drop cached shared folders.
     // Servers without the route answer 404, which `getSharedFolders` maps to
     // an empty list rather than an error.
+    await _sendsPassed();
     final shared = await api.getSharedFolders(authSnapshot: _session);
     final ownedIds = {for (final raw in owned) raw['id']};
     return (
@@ -780,13 +814,16 @@ class ApiSyncApiClient
   // ---- Phase 5 NOTES ----
 
   @override
-  Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) {
+  Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) async {
+    await _sendsPassed();
     return api.getNotes(page: page, authSnapshot: _session);
   }
 
   @override
-  Future<Map<String, dynamic>?> getNoteRaw(String id) =>
-      api.getNoteRaw(id, authSnapshot: _session);
+  Future<Map<String, dynamic>?> getNoteRaw(String id) async {
+    await _sendsPassed();
+    return api.getNoteRaw(id, authSnapshot: _session);
+  }
 
   @override
   Future<Map<String, dynamic>> createNote({

@@ -647,9 +647,14 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     return _tracked(() => pull.pullChat(chatId, storeIf: storeIf));
   }
 
-  PullSync? _buildPullSync({SyncItemProgressCallback? onProgress}) {
+  /// With [ofSync] its reads let messages pass ([forSync]).
+  PullSync? _buildPullSync({
+    SyncItemProgressCallback? onProgress,
+    bool ofSync = false,
+  }) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final owned = db == null ? null : _boundClient?.ownedBy(db);
+    final client = ofSync ? forSync(owned) : owned;
     final chatLocks = _boundChatLocks;
     if (db == null || client == null || chatLocks == null) return null;
     final remapper = _ensureRemapper();
@@ -731,9 +736,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// Engine-internal: the note pull driver (Phase 5, D-11). Shares the engine's
   /// IdRemapper (the §7.3 remap stream is single) + the SEPARATE noteLocks
   /// domain. Null until db/client/remapper are ready.
-  NotePullSync? _buildNotePullSync({int? sessionEpoch}) {
+  NotePullSync? _buildNotePullSync({int? sessionEpoch, bool ofSync = false}) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final owned = db == null ? null : _boundClient?.ownedBy(db);
+    final client = ofSync ? forSync(owned) : owned;
     final noteLocks = _boundNoteLocks;
     if (db == null || client == null || noteLocks == null) return null;
     final remapper = _ensureRemapper();
@@ -907,25 +913,6 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       onTried: (op) => sendTried(db, client, op),
       testGate: ref.read(outboxDrainGateProvider),
     );
-  }
-
-  void _retireActiveDrainerRemapperForCleanup() {
-    final drainer = _drainer;
-    final remapper = _remapper;
-    final forward = _remapForward;
-    if (drainer != null && remapper != null) {
-      (_retiredDrainerRemappers[drainer] ??= <IdRemapper>[]).add(remapper);
-      if (forward != null) {
-        (_retiredDrainerRemapForwards[drainer] ??=
-                <StreamSubscription<RemapEvent>>[])
-            .add(forward);
-      }
-    } else {
-      unawaited(forward?.cancel());
-      unawaited(remapper?.dispose());
-    }
-    _remapForward = null;
-    _remapper = null;
   }
 
   void _disposeRetiredDrainerRemappers() {
@@ -1224,6 +1211,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final db = _boundDb;
     final clock = _boundClock;
     final pull = _buildPullSync(
+      ofSync: true,
       onProgress: (completed, total) => _publishProgress(
         cycleEpoch,
         stage: SyncStage.chats,

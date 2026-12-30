@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -18,100 +19,101 @@ import 'package:test/test.dart';
 import '../support/chat_app.dart';
 
 const _aRead = Duration(milliseconds: 600);
+const _short = Duration(milliseconds: 20);
 
-/// A server that takes one request after another: a chat's read takes [_aRead].
-class _OneByOne {
+/// The server's web side. It takes one request after another: the sync's reads take
+/// [_aRead] each.
+class _OneByOne implements HttpClientAdapter {
+  _OneByOne(this.server, this.web);
+
+  final FakeOpenWebUiServer server;
+  final HttpClientAdapter web;
   final log = <String>[];
   Future<void> _last = Future.value();
 
-  Future<T> turn<T>(String what, Duration takes, Future<T> Function() answer) {
-    final before = _last;
-    final mine = Completer<void>();
-    _last = mine.future;
-    return () async {
-      await before;
-      await Future<void>.delayed(takes);
-      log.add(what);
-      mine.complete();
-      return answer();
-    }();
+  /// Whether a chat can be made.
+  bool createsChats = true;
+
+  /// The words of a model that never writes any, while set.
+  StreamController<Uint8List>? silent;
+
+  static String _nameOf(RequestOptions options) {
+    final path = options.path;
+    return switch (options.method) {
+      'POST' when path == '/api/chat/completions' => 'ask',
+      'POST' when path == '/api/v1/chats/new' => 'create',
+      'GET' when path.startsWith('/api/v1/chats/old-') => 'read chat',
+      'GET' when path.startsWith('/api/v1/chats/') &&
+          !path.startsWith('/api/v1/chats/fake-') => 'list $path',
+      'GET' when path.startsWith('/api/v1/folders') => 'list $path',
+      'GET' when path.startsWith('/api/v1/notes') => 'list $path',
+      _ => path,
+    };
   }
-}
 
-class _Client extends ChatSyncClient implements KnowsSends {
-  _Client(super.server, this.line);
-
-  final _OneByOne line;
-
-  @override
-  SendsAhead? sendsAhead;
-
-  @override
-  Future<Map<String, dynamic>?> getChatRaw(String id) => line.turn(
-    'read $id',
-    id.startsWith('old-') ? _aRead : _short,
-    () => super.getChatRaw(id),
-  );
-
-  @override
-  Future<List<Map<String, dynamic>>> getChatListPage(int page) =>
-      line.turn('page $page', _aRead, () => super.getChatListPage(page));
-
-  bool createsNone = false;
-
-  @override
-  Future<Map<String, dynamic>> createChat(
-    Map<String, dynamic> chatBlob, {
-    String? folderId,
-  }) => line.turn(
-    'create',
-    _short,
-    () => createsNone
-        ? throw StateError('no way to the server')
-        : super.createChat(chatBlob, folderId: folderId),
-  );
-}
-
-const _short = Duration(milliseconds: 20);
-
-/// The requests a message makes beside the sync's client.
-class _Web extends Interceptor {
-  _Web(this.line);
-
-  final _OneByOne line;
-
-  @override
-  Future<void> onRequest(
-    RequestOptions options,
-    RequestInterceptorHandler handler,
-  ) async {
-    final asks = options.path == '/api/chat/completions';
-    await line.turn(asks ? 'ask' : options.path, _short, () async {});
-    handler.next(options);
-  }
-}
-
-/// The server's web side, whose model never writes a word.
-class _SilentModel implements HttpClientAdapter {
-  _SilentModel(this.web);
-
-  final HttpClientAdapter web;
-  final _words = StreamController<Uint8List>();
+  static bool isOfSync(String name) =>
+      name == 'read chat' || name.startsWith('list ');
 
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => options.path == '/api/chat/completions'
-      ? ResponseBody(
-          _words.stream,
-          200,
-          headers: {
-            Headers.contentTypeHeader: ['text/event-stream'],
-          },
-        )
-      : web.fetch(options, requestStream, cancelFuture);
+  ) async {
+    final before = _last;
+    final mine = Completer<void>();
+    _last = mine.future;
+    await before;
+    final name = _nameOf(options);
+    await Future<void>.delayed(isOfSync(name) ? _aRead : _short);
+    log.add(name);
+    mine.complete();
+    final page = int.parse('${options.queryParameters['page'] ?? 1}');
+    if (name == 'create') {
+      if (!createsChats) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'no way to the server',
+        );
+      }
+      final sent = options.data as Map;
+      return _json(
+        server.createChat(
+          (sent['chat'] as Map).cast<String, dynamic>(),
+          folderId: sent['folder_id'] as String?,
+        ),
+      );
+    }
+    if (name == 'ask' && silent != null) {
+      return ResponseBody(
+        silent!.stream,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/event-stream'],
+        },
+      );
+    }
+    return switch (options.path) {
+      '/api/v1/chats/' when options.method == 'GET' => _json(
+        server.getChatList(page: page, includePinned: true),
+      ),
+      '/api/v1/chats/archived' => _json(server.getArchivedChatList(page: page)),
+      '/api/v1/chats/archived/count' => _json(0),
+      '/api/v1/chats/pinned' ||
+      '/api/v1/folders/' ||
+      '/api/v1/folders/shared' => _json(const <Object>[]),
+      '/api/v1/notes/' => _json(server.getNotes(page: page)),
+      _ => await web.fetch(options, requestStream, cancelFuture),
+    };
+  }
+
+  ResponseBody _json(Object? body) => ResponseBody.fromString(
+    jsonEncode(body),
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
 
   @override
   void close({bool force = false}) {}
@@ -122,18 +124,21 @@ void main() {
   tearDown(PreferencesStore.debugReset);
 
   group('while a full sync runs', () {
-    late _OneByOne line;
+    late _OneByOne server;
     late ChatApp app;
-    late _Client client;
 
-    /// [body] with the sync's first chats being read, of 130.
-    void inSync(String name, void Function(FakeAsync clock) body) {
+    /// [body] once [after] has gone by of a sync of 130 chats: it reads lists for five
+    /// seconds, then the chats.
+    void inSync(
+      String name,
+      void Function(FakeAsync clock) body, {
+      Duration after = const Duration(seconds: 8),
+    }) {
       test(name, () {
         fakeAsync((clock) {
-          line = _OneByOne();
-          final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
+          final chats = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
           for (var i = 0; i < 130; i++) {
-            server.seedChat(
+            chats.seedChat(
               id: 'old-$i',
               blob: {
                 'title': 'Old $i',
@@ -143,92 +148,122 @@ void main() {
               updatedAt: 1000 + i,
             );
           }
-          client = _Client(server, line);
           final db = AppDatabase(NativeDatabase.memory());
           final device = AppDatabase(NativeDatabase.memory());
-          app = ChatApp(db, device, client, online: true, answering: server);
-          final api = app.container.read(apiServiceProvider)!;
-          client.sendsAhead = api.sendsAhead;
-          api.dio.interceptors.add(_Web(line));
-          app.engine.requestPull(reason: 'test').ignore();
-          clock.elapse(const Duration(seconds: 5));
-          body(clock);
-          app.container.dispose();
-          db.close();
-          device.close();
-          clock.elapse(const Duration(minutes: 5));
+          app = ChatApp(db, device, null, online: true, answering: chats);
+          app.container.read(apiServiceProvider)!.dio.httpClientAdapter =
+              server = _OneByOne(chats, app.web);
+          // In the fake time they were made in.
+          try {
+            app.engine.requestPull(reason: 'test').ignore();
+            clock.elapse(after);
+            body(clock);
+          } finally {
+            app.container.dispose();
+            db.close();
+            device.close();
+            clock.elapse(const Duration(minutes: 5));
+          }
         });
       });
     }
 
-    int reads() => line.log.where((it) => it.startsWith('read old-')).length;
+    int reads([List<String>? log]) =>
+        (log ?? server.log).where(_OneByOne.isOfSync).length;
 
     /// Sends, and has the log of the server from then on.
-    List<String> Function() send(String words) {
-      final from = line.log.length;
-      durableSend(app.container, words, null).ignore();
-      return () => line.log.sublist(from);
+    List<String> Function() send(String words, {ChatSendVoiceContext? voice}) {
+      final from = server.log.length;
+      durableSend(app.container, words, null, voice: voice).ignore();
+      return () => server.log.sublist(from);
     }
 
-    /// Those of [log] before the server has taken [asks] messages.
+    /// The sync's reads in [log] before the server has taken [asks] messages.
     int readsBefore(List<String> log, {int asks = 1}) {
       var asked = 0;
-      return log
-          .takeWhile((it) => (asked += it == 'ask' ? 1 : 0) < asks)
-          .where((it) => it.startsWith('read old-'))
-          .length;
+      return reads([
+        ...log.takeWhile((it) => (asked += it == 'ask' ? 1 : 0) < asks),
+      ]);
     }
 
-    inSync('a message waits only for the reads that run already', (clock) {
-      final log = send('Any egrets?');
-      clock.elapse(const Duration(seconds: 20));
-      check(log()).contains('ask');
-      check(readsBefore(log())).isLessOrEqual(4);
-      // It goes on by itself.
-      check(reads()).isGreaterThan(20);
-    });
+    /// That the sync reads on in the next six seconds.
+    void readsOn(FakeAsync clock) {
+      final before = reads();
+      clock.elapse(const Duration(seconds: 6));
+      check(reads() - before).isGreaterOrEqual(9);
+    }
+
+    // At each of the lists, which it reads one by one, and at the chats, four at once.
+    for (final (ms, atOnce) in [
+      for (var ms = 400; ms < 5000; ms += 600) (ms, 1),
+      (8000, 4),
+    ]) {
+      inSync('a message waits only for what is being read already, $ms ms into '
+          'it', after: Duration(milliseconds: ms), (clock) {
+        final log = send('Any egrets?');
+        clock.elapse(const Duration(seconds: 20));
+        check(log()).contains('ask');
+        check(readsBefore(log())).isLessOrEqual(atOnce);
+        // It goes on by itself.
+        check(reads(log())).isGreaterThan(20);
+      });
+    }
 
     inSync('so does the next message', (clock) {
-      final first = send('Any egrets?');
+      final log = send('Any egrets?');
       clock.elapse(const Duration(milliseconds: 100));
       app.container.read(activeConversationProvider.notifier).clear();
       app.container.read(chatMessagesProvider.notifier).clearMessages();
       send('Any herons?');
       clock.elapse(const Duration(seconds: 20));
-      check(first().where((it) => it == 'ask')).length.equals(2);
-      check(readsBefore(first(), asks: 2)).isLessOrEqual(4);
+      check(log().where((it) => it == 'ask')).length.equals(2);
+      check(readsBefore(log(), asks: 2)).isLessOrEqual(4);
     });
 
     inSync('a model that is slow to write holds up nothing', (clock) {
-      final dio = app.container.read(apiServiceProvider)!.dio;
-      dio.httpClientAdapter = _SilentModel(app.web);
+      server.silent = StreamController();
       final log = send('Any egrets?');
       clock.elapse(const Duration(seconds: 5));
       check(log()).contains('ask');
       check(app.container.read(isChatStreamingProvider)).isTrue();
-      final before = reads();
-      clock.elapse(const Duration(seconds: 6));
-      check(reads() - before).isGreaterOrEqual(9);
+      readsOn(clock);
       // Nor does a message that waits behind that answer.
       send('Any herons?');
-      clock.elapse(const Duration(seconds: 6));
-      check(line.log.where((it) => it == 'ask')).length.equals(1);
-      check(reads() - before).isGreaterOrEqual(18);
+      readsOn(clock);
+      check(server.log.where((it) => it == 'ask')).length.equals(1);
     });
 
     inSync('a message that could not go holds up nothing more', (clock) {
-      client.createsNone = true;
+      server.createsChats = false;
       final log = send('Any egrets?');
-      clock.elapse(const Duration(seconds: 3));
+      clock.elapse(const Duration(seconds: 5));
       check(log()).contains('create');
+      readsOn(clock);
+    });
+
+    inSync('a spoken message that has its answer holds up nothing', (clock) {
+      send(
+        'Any egrets?',
+        voice: const ChatSendVoiceContext.answered(
+          userVoice: {},
+          reply: ChatVoiceReply(text: 'Two.', model: 'voice-1', voice: {}),
+        ),
+      );
+      clock.elapse(const Duration(seconds: 1));
+      readsOn(clock);
+    });
+
+    inSync('a chat that is opened is read at once', (clock) {
+      app.container.read(apiServiceProvider)!.sendsAhead.begin();
+      clock.elapse(const Duration(seconds: 3));
       final before = reads();
-      clock.elapse(const Duration(seconds: 6));
-      check(reads() - before).isGreaterOrEqual(9);
+      app.engine.pullChatNow('old-3').ignore();
+      clock.elapse(const Duration(seconds: 1));
+      check(reads() - before).equals(1);
     });
 
     inSync('a server that never answers holds it up for ten seconds', (clock) {
-      final sends = app.container.read(apiServiceProvider)!.sendsAhead;
-      sends.begin();
+      app.container.read(apiServiceProvider)!.sendsAhead.begin();
       final before = reads();
       clock.elapse(const Duration(seconds: 9));
       check(reads() - before).isLessOrEqual(4);
@@ -239,11 +274,29 @@ void main() {
     inSync('a message that can\'t go out holds up nothing', (clock) {
       app.online = false;
       app.container.invalidate(isOnlineProvider);
-      final before = reads();
       send('Any egrets?');
       check(app.container.read(apiServiceProvider)!.sendsAhead.isEmpty).isTrue();
-      clock.elapse(const Duration(seconds: 6));
-      check(reads() - before).isGreaterOrEqual(9);
+      readsOn(clock);
     });
+  });
+
+  test('what an earlier message started is a message of its own', () async {
+    final app = ChatApp(
+      AppDatabase(NativeDatabase.memory()),
+      AppDatabase(NativeDatabase.memory()),
+      null,
+      online: true,
+    );
+    addTearDown(app.container.dispose);
+    late final Future<GoingMessage?> Function() later;
+    final first = await goingAhead(app.container, (message) async {
+      later = Zone.current.bindCallback(
+        () => goingAhead(app.container, (message) async => message),
+      );
+      // Within it, it is the same one.
+      check(await later()).identicalTo(message);
+      return message;
+    });
+    check(identical(await later(), first)).isFalse();
   });
 }

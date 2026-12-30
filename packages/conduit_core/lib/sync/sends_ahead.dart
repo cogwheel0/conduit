@@ -6,6 +6,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/sync/sync_api_client.dart' show SyncApiClient;
 import 'package:conduit_core/sync/sync_entity_adapter.dart' show decodeOutboxPayload;
 
 /// The messages going out to one server now. The sync starts no read of its own
@@ -67,8 +68,12 @@ final class GoingMessage {
   String? _chatId;
   var _answers = const <String>{};
 
-  /// It is stored in chat [chatId], and [answers] are asked for by the outbox.
+  bool get _isBeingSent => _chatId == null && _all._going.contains(this);
+
+  /// It is stored in chat [chatId], and [answers] are asked for by the outbox. It is
+  /// over where none is to be asked for.
   void stored(String chatId, Set<String> answers) {
+    if (answers.isEmpty) return end();
     _chatId = chatId;
     _answers = answers;
   }
@@ -88,8 +93,19 @@ final class GoingMessage {
 
 /// A client whose server messages are sent to beside what the sync reads.
 abstract interface class KnowsSends {
-  SendsAhead? get sendsAhead;
+  SendsAhead get sendsAhead;
+
+  /// This one for the sync's own reads, each of which lets the messages pass that go
+  /// out then. Not for what a message or an opened chat needs: it would wait for
+  /// itself.
+  SyncApiClient afterSends();
 }
+
+/// [client] for the sync's own reads ([KnowsSends.afterSends]).
+SyncApiClient? forSync(SyncApiClient? client) => switch (client) {
+  final KnowsSends known => known.afterSends(),
+  _ => client,
+};
 
 /// The messages that go to the server of [client], if it knows of any.
 SendsAhead? sendsAheadOf(Object? client) =>
@@ -102,7 +118,9 @@ Future<T> goingAhead<T>(
   dynamic ref,
   Future<T> Function(GoingMessage? message) send,
 ) async {
-  if (Zone.current[_goingKey] case final GoingMessage message?) {
+  // Not what was started from an earlier message, which is another one.
+  if (Zone.current[_goingKey] case final GoingMessage message?
+      when message._isBeingSent) {
     return send(message);
   }
   final message = _sendsNow(ref)?.begin();

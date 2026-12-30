@@ -6,7 +6,6 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullFetchMemo;
-import 'package:conduit_core/sync/sends_ahead.dart';
 
 /// Reports completed full-entity fetches once a pull has discovered its total.
 typedef SyncItemProgressCallback = void Function(int completed, int total);
@@ -167,26 +166,6 @@ class AdapterPullResult {
 /// derives from this), so the two can never silently diverge.
 const int kAdapterPullFetchConcurrency = 4;
 
-/// Runs [read] for each of [items], [kAdapterPullFetchConcurrency] at a time, each
-/// once the messages of [sends] have passed.
-Future<void> readFourAtATime<T>(
-  List<T> items,
-  SendsAhead? sends,
-  Future<void> Function(T item) read,
-) async {
-  var next = 0;
-  Future<void> worker() async {
-    while (next < items.length) {
-      await sends?.letThemPass();
-      if (next < items.length) await read(items[next++]);
-    }
-  }
-
-  await Future.wait([
-    for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
-  ]);
-}
-
 /// The GENERIC watermark-delta pull driver, lifted verbatim from
 /// `PullSync.run`'s main loop (CDT-RFC-001 §7.1) and parameterized over a
 /// [SyncEntityAdapter]. It does ONLY the entity-agnostic spine:
@@ -217,8 +196,6 @@ Future<AdapterPullResult> runPullFor(
   final threshold = watermark - adapter.pullOverlap;
   var maxSeen = watermark;
 
-  final sends = sendsAheadOf(adapter);
-
   // Keyed by id; first occurrence wins (list order is newest-first).
   final changed = <String, SyncListItem>{};
 
@@ -226,7 +203,6 @@ Future<AdapterPullResult> runPullFor(
     var page = 1;
     var stop = false;
     while (!stop) {
-      await sends?.letThemPass();
       final items = await adapter.getListPage(page);
       final changedBefore = changed.length;
       final maxSeenBefore = maxSeen;
@@ -264,45 +240,54 @@ Future<AdapterPullResult> runPullFor(
 
   final toFetch = changed.values.toList(growable: false);
   onProgress?.call(0, toFetch.length);
+  var nextIndex = 0;
   var completedFetches = 0;
   var failedFetches = 0;
   var asksAgain = false;
   final missingNow = <String, int>{};
-  await readFourAtATime(toFetch, sends, (item) async {
-    try {
-      if (memo != null &&
-          memo.isConfirmed(item.id, item.updatedAt) &&
-          adapter is KnowsWhatItHolds &&
-          await (adapter as KnowsWhatItHolds).holdsAsListed(item)) {
-        return;
-      }
-      final resp = adapter.listEnvelopeIsFullRaw && item.envelope != null
-          ? item.envelope
-          : await adapter.fetchRaw(item.id);
-      if (resp == null) {
-        // Server-deleted, and reconcile handles the purge; or a proxy's 404.
-        missingNow[item.id] = item.updatedAt;
-        if (missing != null && missing[item.id] != item.updatedAt) {
-          asksAgain = true;
+  Future<void> worker() async {
+    while (true) {
+      if (nextIndex >= toFetch.length) return;
+      final item = toFetch[nextIndex++];
+      try {
+        if (memo != null &&
+            memo.isConfirmed(item.id, item.updatedAt) &&
+            adapter is KnowsWhatItHolds &&
+            await (adapter as KnowsWhatItHolds).holdsAsListed(item)) {
+          continue;
         }
-        return;
+        final resp = adapter.listEnvelopeIsFullRaw && item.envelope != null
+            ? item.envelope
+            : await adapter.fetchRaw(item.id);
+        if (resp == null) {
+          // Server-deleted, and reconcile handles the purge; or a proxy's 404.
+          missingNow[item.id] = item.updatedAt;
+          if (missing != null && missing[item.id] != item.updatedAt) {
+            asksAgain = true;
+          }
+          continue;
+        }
+        await adapter.mergeServer(resp);
+        memo?.recordFetched(item.id, item.updatedAt);
+      } catch (error, stackTrace) {
+        failedFetches++;
+        DebugLogger.error(
+          'fetch-failed',
+          scope: 'sync/pull',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'id': item.id, 'watermarkKey': adapter.watermarkKey},
+        );
+      } finally {
+        completedFetches++;
+        onProgress?.call(completedFetches, toFetch.length);
       }
-      await adapter.mergeServer(resp);
-      memo?.recordFetched(item.id, item.updatedAt);
-    } catch (error, stackTrace) {
-      failedFetches++;
-      DebugLogger.error(
-        'fetch-failed',
-        scope: 'sync/pull',
-        error: error,
-        stackTrace: stackTrace,
-        data: {'id': item.id, 'watermarkKey': adapter.watermarkKey},
-      );
-    } finally {
-      completedFetches++;
-      onProgress?.call(completedFetches, toFetch.length);
     }
-  });
+  }
+
+  await Future.wait([
+    for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
+  ]);
 
   missing
     ?..clear()

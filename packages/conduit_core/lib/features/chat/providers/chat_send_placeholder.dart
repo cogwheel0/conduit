@@ -1019,7 +1019,9 @@ Future<void> durableSend(
     // The rows and the outbox operation are committed: the send is admitted,
     // whatever the drain below does. The placeholder above is only optimistic.
     sendHandle.accepted = true;
-    await _storedAhead(ahead, db, storedChatId, {assistantMessageId});
+    await _storedAhead(ahead, db, storedChatId, {
+      if (voiceReply == null) assistantMessageId,
+    });
     noteAnswerer(activeConversation.copyWith(id: storedChatId), db);
     if (onAdmissionCommitted != null) {
       onAdmissionCommitted(
