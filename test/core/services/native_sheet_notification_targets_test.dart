@@ -561,6 +561,75 @@ void main() {
     expect(master.footer, isNotNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  // Hermes, Direct and LibreChat go by the phone's own switch, which the account's can
+  // differ from.
+  for (final (account, others) in [(true, false), (false, true)]) {
+    testWidgets('with a Hermes connection beside an account whose notifications are '
+        '${account ? 'on' : 'off'}, the page shows that the others\' are '
+        '${others ? 'on' : 'off'}, and changes only those', (tester) async {
+      final accountKey = accountScopedPreferenceKey(
+        PreferenceKeys.notificationsEnabled,
+        _server.id,
+      );
+      await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
+      await PreferencesStore.put(accountKey, account);
+      await PreferencesStore.put(PreferenceKeys.notificationsEnabled, others);
+      final server = FakeUserSettingsServer({});
+      int writes() =>
+          server.log.where((request) => request.method == 'POST').length;
+      final native = await _pumpApp(
+        tester,
+        notificationsOn: false,
+        hermes: true,
+        settings: server,
+      );
+      await native.detailAppeared(_detail);
+      Object? value(String id) =>
+          native.items(_detail).singleWhere((item) => item.id == id).value;
+      List<String> ids() =>
+          native.items(_detail).map((item) => item.id).toList();
+      expect(value('notifications-enabled'), account);
+      expect(value('notification-other-chats'), others);
+      // What either needs stays; what only one has goes with it.
+      expect(ids(), containsAll(['notification-system', 'notification-chat']));
+      Matcher shownIf(bool on) => on ? contains(anything) : isEmpty;
+      Iterable<String> only(String id) => ids().where((other) => other == id);
+      expect(only('notification-channel'), shownIf(account));
+      expect(only('notification-scheduled'), shownIf(others));
+
+      for (final now in [!others, others]) {
+        await native.control('notification-other-chats', now);
+        expect(value('notification-other-chats'), now);
+        expect(value('notifications-enabled'), account);
+        expect(PreferencesStore.getBool(accountKey), account);
+        expect(only('notification-scheduled'), shownIf(now));
+        expect(
+          only('notification-system'),
+          shownIf(account || now),
+        );
+      }
+      expect(writes(), 0, reason: 'the account is told of a switch not its own');
+      await native.control('notifications-enabled', !account);
+      expect(writes(), 1);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+
+  testWidgets('without another backend, or without an account, there is one '
+      'switch', (tester) async {
+    for (final signedIn in [true, false]) {
+      final native = await _pumpApp(
+        tester,
+        signedIn: signedIn,
+        hermes: !signedIn,
+      );
+      await native.detailAppeared(_detail);
+      expect(
+        native.items(_detail).map((item) => item.id),
+        isNot(contains('notification-other-chats')),
+      );
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   // A reminder sync asks only once it has read the agenda, which may not have
   // happened by the time the page opens.
   testWidgets('on Android the page asks whether calendar reminders can fire '

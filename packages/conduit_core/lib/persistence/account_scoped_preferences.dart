@@ -133,6 +133,13 @@ bool openWebUiAccountNotificationsEnabled(String accountId) {
   return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ?? false;
 }
 
+/// The device's own notifications switch, which Hermes, Direct and LibreChat go by:
+/// they belong to no Open WebUI account. One never set follows [activeValue], the
+/// active account's.
+bool deviceNotificationsEnabled({required bool activeValue}) =>
+    PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
+    activeValue;
+
 /// Whether the scheduled tasks of the Open WebUI account [accountId] notify:
 /// its own choice, off until made.
 bool openWebUiAccountScheduledTasksEnabled(String accountId) =>

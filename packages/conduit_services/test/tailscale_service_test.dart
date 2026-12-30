@@ -78,6 +78,9 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
   void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
+  void rebind() {}
+
+  @override
   Future<void> logout() async {}
 
   @override

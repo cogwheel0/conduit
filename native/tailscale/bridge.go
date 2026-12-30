@@ -125,6 +125,21 @@ func conduit_ts_check_route(handle C.int64_t, id C.int64_t, addr *C.char) C.int3
 	return 1
 }
 
+// conduit_ts_rebind makes the node's connections anew, as the app comes back
+// after a while away ([conduitNode.rebind]). It returns at once, 0 when it does
+// nothing; what came of it is an event of type "rebound".
+//
+//export conduit_ts_rebind
+func conduit_ts_rebind(handle C.int64_t) C.int32_t {
+	nodesMu.RLock()
+	node := nodes[int64(handle)].node
+	nodesMu.RUnlock()
+	if node == nil || !node.rebind("front") {
+		return 0
+	}
+	return 1
+}
+
 // conduit_ts_set_tailnet_only names the hosts the proxy reaches over the
 // tailnet or not at all, whoever asks: a JSON object, true for a host whose
 // server is saved, which ends what runs to it over the device's own network;
