@@ -370,11 +370,7 @@ impl Transcript {
         let weak = cx.entity().downgrade();
         list.set_scroll_handler(move |event, _, cx| {
             let at_top = event.visible_range.start == 0;
-            let _ = weak.update(cx, |t, cx| {
-                // The user took the wheel.
-                t.let_go();
-                t.scrolled(at_top, cx)
-            });
+            let _ = weak.update(cx, |t, cx| t.scrolled(at_top, cx));
         });
         let mut subscriptions = vec![
             cx.observe(&store, |this, _, cx| this.sync(cx)),
@@ -534,6 +530,7 @@ impl Transcript {
         if !row.read(cx).editing() {
             return false;
         }
+        self.end_rest();
         self.list.scroll_to_reveal_item(ix);
         cx.notify();
         true
@@ -867,10 +864,12 @@ impl Transcript {
             cx.notify();
         }
         // This runs inside the list's own scroll handling, which holds the
-        // list's state: read where the view is once that is over.
+        // list's state: all that reads or moves the view waits for its end.
         let weak = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = weak.update(cx, |t, cx| {
+                // The user took the wheel.
+                t.let_go();
                 let away = t.is_away_from_end();
                 if away != t.away_from_end {
                     t.away_from_end = away;

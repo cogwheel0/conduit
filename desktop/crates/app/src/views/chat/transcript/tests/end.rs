@@ -71,6 +71,8 @@ struct Case {
     live: Cut,
     stored: Cut,
     suggestions: usize,
+    /// The first stored copy has them already.
+    at_once: bool,
     /// Scrolled up by this much before the end.
     up: f32,
     /// Nothing is drawn for so many frames after the end.
@@ -83,6 +85,7 @@ const PLAIN: Case = Case {
     live: WHOLE,
     stored: WHOLE,
     suggestions: 0,
+    at_once: false,
     up: 0.,
     hidden: 0,
     reduce: false,
@@ -103,6 +106,19 @@ const CASES: &[Case] = &[
     Case {
         name: "under Reduce Motion",
         suggestions: 3,
+        reduce: true,
+        ..PLAIN
+    },
+    Case {
+        name: "with suggestions at once",
+        suggestions: 9,
+        at_once: true,
+        ..PLAIN
+    },
+    Case {
+        name: "with suggestions at once, under Reduce Motion",
+        suggestions: 9,
+        at_once: true,
         reduce: true,
         ..PLAIN
     },
@@ -237,7 +253,7 @@ fn moves(case: &Case, long: usize, chat: usize, cx: &mut TestAppContext) -> Vec<
         })
     };
     let mut was = places(cx);
-    daemon.returns::<methods::ChatsGet>(copy(0));
+    daemon.returns::<methods::ChatsGet>(copy(if case.at_once { case.suggestions } else { 0 }));
     let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
         chat_id: "c1".into(),
         message_id: "a1".into(),
@@ -296,4 +312,79 @@ fn nothing_moves_after_the_last_word(cx: &mut TestAppContext) {
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// A tall answer that was just written, its last words read.
+fn just_ended(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<ChatStore>,
+    Entity<Transcript>,
+    &mut VisualTestContext,
+) {
+    let question = message("q", "user", "How long is a day there?");
+    let messages = vec![question.clone(), message("a1", "assistant", "")];
+    let (store, transcript, cx, daemon) = open_with(messages, cx);
+    let md = words(20);
+    store.update(cx, |s, cx| s.on_event(&started("a1"), cx));
+    let blocks = blocks_event("a1", vec![text(&md)]);
+    store.update(cx, |s, cx| s.on_event(&blocks, cx));
+    let stored = vec![question, said("a1", vec![text(&md)])];
+    daemon.returns::<methods::ChatsGet>(chat_result(stored));
+    let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+        chat_id: "c1".into(),
+        message_id: "a1".into(),
+        text: md,
+        reasoning: None,
+        usage: None,
+    });
+    store.update(cx, |s, cx| s.on_event(&ended, cx));
+    for _ in 0..400 {
+        frame(&transcript, 16, cx);
+        if transcript.read_with(cx, |t, _| matches!(t.rest, Some(Rest::At { .. }))) {
+            return (store, transcript, cx);
+        }
+    }
+    panic!("never at rest");
+}
+
+/// The wheel takes the page on from where it rests. The list calls the page while it
+/// holds its own state, which nothing may read there.
+#[gpui_kit::test]
+fn the_wheel_moves_a_page_that_rests(cx: &mut TestAppContext) {
+    let (_, transcript, cx) = just_ended(cx);
+    let at = |cx: &mut VisualTestContext| transcript.read_with(cx, |t, _| t.scroll_offset());
+    let wheel = |by: f32, cx: &mut VisualTestContext| {
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: point(px(400.), px(200.)),
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(by))),
+            ..Default::default()
+        });
+        (0..5).for_each(|_| frame(&transcript, 16, cx));
+    };
+    let end = at(cx);
+    wheel(150., cx);
+    assert!(
+        (at(cx) - (end - 150.)).abs() < 1.,
+        "from {end} to {}",
+        at(cx)
+    );
+    wheel(-400., cx);
+    assert!((at(cx) - end).abs() < 1., "from {end} to {}", at(cx));
+    assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+}
+
+/// A question opened for editing comes into view, also where the page rests.
+#[gpui_kit::test]
+fn a_question_edited_from_the_message_box_leaves_the_rest(cx: &mut TestAppContext) {
+    let (_, transcript, cx) = just_ended(cx);
+    let in_view = |cx: &mut VisualTestContext| {
+        transcript.read_with(cx, |t, _| t.list.logical_scroll_top().item_ix == 0)
+    };
+    assert!(!in_view(cx));
+    assert!(
+        cx.update(|window, cx| { transcript.update(cx, |t, cx| t.edit_last_message(window, cx)) })
+    );
+    (0..5).for_each(|_| frame(&transcript, 16, cx));
+    assert!(in_view(cx));
 }
