@@ -23,6 +23,12 @@ abstract class EmbedDocumentQuery with _$EmbedDocumentQuery {
     /// for one in a chat that isn't that server's: a Direct connection's, an
     /// Apple model's, Hermes's or LibreChat's.
     @Default(true) bool underServerRule,
+
+    /// Whether an HTML page may ask to send a message, for a window that puts
+    /// it to the person by the core's rule (`page_messages.json`): it posts
+    /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+    /// frame. Never for a web page's address.
+    @Default(false) bool asksToSend,
   }) = _EmbedDocumentQuery;
 
   factory EmbedDocumentQuery.fromJson(Map<String, dynamic> json) =>

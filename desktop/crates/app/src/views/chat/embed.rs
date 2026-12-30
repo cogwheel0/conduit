@@ -457,6 +457,7 @@ impl EmbedView {
                 // Not known yet, it may be the server's.
                 server_rule::is_servers(chat.read(cx), cx) != Some(false)
             }),
+            asks_to_send: false,
         });
         self.state = State::Loading;
         self.height = EMBED_DEFAULT_HEIGHT;
