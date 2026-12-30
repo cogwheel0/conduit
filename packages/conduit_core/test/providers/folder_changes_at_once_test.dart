@@ -445,6 +445,27 @@ void main() {
     }
   }
 
+  test('a folder whose rename is on its way is not the new one of its old '
+      'name', () async {
+    final sidebar = await _Sidebar.open();
+    final asked = sidebar.api.asked;
+    final rename = _made(sidebar.folders.renameFolder('home', 'Field'));
+    await pumpEventQueue();
+    final made = _made(sidebar.folders.createFolder('Home'));
+    // Another change shows the list again.
+    final other = _made(sidebar.folders.renameFolder('q3', 'Year'));
+    check((await sidebar.drawn()).split(', '))
+        .unorderedEquals(['Field', '[Home]', 'Work/Year', 'Work']);
+    asked[0].complete();
+    check(await rename).isTrue();
+    asked[1].complete();
+    check(await made).isTrue();
+    asked[2].complete();
+    check(await other).isTrue();
+    check((await sidebar.drawn()).split(', '))
+        .unorderedEquals(['Field', 'Home', 'Work/Year', 'Work']);
+  });
+
   test('two asked for with one name stand there once', () async {
     final sidebar = await _Sidebar.open();
     final both = [

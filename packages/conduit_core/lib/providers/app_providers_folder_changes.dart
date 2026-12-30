@@ -104,11 +104,22 @@ class FoldersBeingMade extends Notifier<List<Folder>> {
 
     all.add(folder);
     show();
+    // One there already can still be stored under the name that a rename on its
+    // way takes from it.
+    final before = {
+      for (final other
+          in ref.container.read(foldersProvider.notifier)._stored ??
+              const <Folder>[])
+        other.id,
+    };
     final listed = ref.container.listen(foldersProvider, (_, _) {
       final folders = ref.container.read(foldersProvider.notifier)._stored;
       if (folders == null ||
           !_isInCharge(ref.container, db) ||
-          !folders.any((other) => _isSamePlace(other, folder))) {
+          !folders.any(
+            (other) =>
+                !before.contains(other.id) && _isSamePlace(other, folder),
+          )) {
         return;
       }
       if (all.remove(folder)) show();
