@@ -68,6 +68,9 @@ pub struct Fill {
 
 /// The fill for a node's element, if it has one: the text view paints its own behind
 /// words alone.
+///
+/// A node that nothing is drawn for has none: the text view draws its words then, in
+/// one piece as wide as the line, and can't be told a fill for them.
 pub type FillOf = Arc<dyn Fn(&MarkdownNode, &App) -> Option<Fill> + Send + Sync>;
 
 /// `element`, as it stands in a line, on its `fill`. It takes the same room with
@@ -97,13 +100,6 @@ pub fn placed(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
         .debug_selector(move || format!("fill-{:.2}", color.a))
         .child(element)
         .into_any_element()
-}
-
-/// The words of a node that nothing is drawn for, on their `fill`. None without
-/// one: the text view draws them itself.
-pub fn filled_words(node: &MarkdownNode, fill: Option<Fill>) -> Option<InlineElement> {
-    let words = SharedString::from(node.as_text().to_string());
-    fill.map(|fill| InlineElement::new(filled(div().whitespace_nowrap().child(words), Some(fill))))
 }
 
 // ── Math ─────────────────────────────────────────────────────────────────
@@ -231,15 +227,13 @@ impl MarkdownPlugin for InlineMath {
         let size = f32::from(context.font_size());
         let color = cx.theme().foreground;
         let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
-        let Some((image, w, h, baseline)) = render_math(
+        let (image, w, h, baseline) = render_math(
             &math.latex,
             size,
             window.scale_factor(),
             color,
             cx.svg_renderer(),
-        ) else {
-            return filled_words(node, fill);
-        };
+        )?;
         let baseline = px(baseline - MATH_PAD);
         // The fill is that of a word in its line, and more where the formula is higher
         // or deeper. It reaches out of the formula's box, which keeps its room.

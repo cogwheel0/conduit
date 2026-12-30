@@ -29,9 +29,15 @@ pub struct Found {
 }
 
 impl Found {
-    /// Scrolls to `range`, if an element stands for it.
-    pub fn show(&self, range: Range<usize>, now: Instant) {
-        *self.to_show.borrow_mut() = Some((range, now));
+    /// Scrolls to `range`, if an element stands for it, as `asked` at that moment.
+    pub fn show(self: &Rc<Self>, range: Range<usize>, asked: Instant, cx: &mut App) {
+        *self.to_show.borrow_mut() = Some((range, asked));
+        cx.default_global::<AllFound>().shown = Rc::downgrade(self);
+    }
+
+    /// When the match was asked for that is not scrolled to yet.
+    pub fn still_to_show(&self) -> Option<Instant> {
+        self.to_show.borrow().as_ref().map(|(_, asked)| *asked)
     }
 
     fn shows(&self, element: &Range<usize>, now: Instant) -> bool {
@@ -41,13 +47,18 @@ impl Found {
     }
 }
 
-/// By the state that holds the text.
 #[derive(Default)]
-struct AllFound(HashMap<EntityId, Weak<Found>>);
+struct AllFound {
+    /// By the state that holds the text.
+    texts: HashMap<EntityId, Weak<Found>>,
+    /// The one that was scrolled to last.
+    shown: Weak<Found>,
+}
 
 impl Global for AllFound {}
 
-/// `marks` are the matches in `text`, which `state` renders.
+/// `marks` are the matches in `text`, which `state` renders. [`tidy`] once all texts
+/// are through.
 pub fn keep(
     state: EntityId,
     text: RenderedText,
@@ -60,16 +71,27 @@ pub fn keep(
         to_show: RefCell::default(),
         place: Rc::default(),
     });
-    let all = &mut cx.default_global::<AllFound>().0;
-    all.retain(|_, found| found.strong_count() > 0);
+    let all = &mut cx.default_global::<AllFound>().texts;
     all.insert(state, Rc::downgrade(&found));
     found
+}
+
+/// Forgets the texts whose matches Find has let go of.
+pub fn tidy(cx: &mut App) {
+    let all = &mut cx.default_global::<AllFound>().texts;
+    all.retain(|_, found| found.strong_count() > 0);
+}
+
+/// How many texts are remembered.
+#[cfg(test)]
+pub fn kept(cx: &App) -> usize {
+    cx.try_global::<AllFound>().map_or(0, |all| all.texts.len())
 }
 
 /// Whether a match in `state`'s text is marked.
 pub fn is_marked(state: EntityId, cx: &App) -> bool {
     let all = cx.try_global::<AllFound>();
-    all.and_then(|all| all.0.get(&state))
+    all.and_then(|all| all.texts.get(&state))
         .is_some_and(|found| found.strong_count() > 0)
 }
 
@@ -77,7 +99,7 @@ pub fn is_marked(state: EntityId, cx: &App) -> bool {
 /// more than one.
 pub fn fill_of(state: EntityId) -> FillOf {
     Arc::new(move |node, cx| {
-        let found = cx.try_global::<AllFound>()?.0.get(&state)?.upgrade()?;
+        let found = cx.try_global::<AllFound>()?.texts.get(&state)?.upgrade()?;
         let at = found.text.range_for_source(node.source_range()?)?;
         let here = found.marks.iter().filter(|mark| {
             let range = mark.range();
@@ -98,20 +120,19 @@ pub fn fill_of(state: EntityId) -> FillOf {
 /// is in it. After the words, so it counts more than the words beside it, to which
 /// the text view scrolls.
 pub fn scroll_to_shown(_: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App) {
-    let Some(all) = cx.try_global::<AllFound>() else {
+    let all = cx.try_global::<AllFound>();
+    let Some(found) = all.and_then(|all| all.shown.upgrade()) else {
         return;
     };
-    for found in all.0.values().filter_map(Weak::upgrade) {
-        let Some(place) = found.place.take() else {
-            continue;
-        };
-        window.request_autoscroll(place);
-        let seen = window.content_mask().bounds.dilate(px(0.5));
-        if place.top() >= seen.top() && place.bottom() <= seen.bottom() {
-            // Once: from now on the person scrolls.
-            found.to_show.take();
-        } else {
-            window.request_animation_frame();
-        }
+    let Some(place) = found.place.take() else {
+        return;
+    };
+    window.request_autoscroll(place);
+    let seen = window.content_mask().bounds.dilate(px(0.5));
+    if place.top() >= seen.top() && place.bottom() <= seen.bottom() {
+        // Once: from now on the person scrolls.
+        found.to_show.take();
+    } else {
+        window.request_animation_frame();
     }
 }

@@ -20,7 +20,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, IconButton};
-use conduit_components::views::markdown::{Fill, FillOf, filled_words, placed};
+use conduit_components::views::markdown::{Fill, FillOf, placed};
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast as mdast,
@@ -158,10 +158,8 @@ impl MarkdownPlugin for PdfLinkPlugin {
         // stays text.
         let _ = window;
         let fill = (self.fill)(node, cx);
-        match pdf_chip(&link.url, &link.label, self.server, fill.as_ref(), cx) {
-            Some(chip) => Some(InlineElement::new(placed(chip, fill))),
-            None => filled_words(node, fill),
-        }
+        let chip = pdf_chip(&link.url, &link.label, self.server, fill.as_ref(), cx)?;
+        Some(InlineElement::new(placed(chip, fill)))
     }
 }
 

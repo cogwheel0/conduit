@@ -73,6 +73,17 @@ pub(super) struct Finder {
 }
 
 impl Finder {
+    /// The record of the text that the current match is in, and where in it.
+    fn current_found(&self) -> Option<(Rc<Found>, Range<usize>)> {
+        let current = self.matches.get(self.current?)?;
+        let FindPart::Answer(part) = &current.part else {
+            return None;
+        };
+        let state = self.states.get(&(current.row.clone(), part.clone()))?;
+        let (_, found) = self.painted.get(&state.entity_id())?;
+        Some((found.clone(), current.range.clone()))
+    }
+
     /// The rows whose text states Find holds.
     pub(super) fn searched_rows(&self) -> impl Iterator<Item = &String> {
         self.states.keys().map(|(row, _)| row)
@@ -156,6 +167,7 @@ impl Transcript {
                         }
                     }
                 }
+                found::tidy(cx);
                 cx.notify();
             }
             Some(query) => {
@@ -379,7 +391,15 @@ impl Transcript {
                 state.update(cx, |s, cx| s.clear_range_highlights(cx));
             }
         }
+        // A text that is read anew before its match was scrolled to: the match still is.
+        let asked = (finder.painted.values()).find_map(|(_, found)| found.still_to_show());
         finder.painted = painted;
+        if let Some(asked) = asked
+            && let Some((found, range)) = finder.current_found()
+        {
+            found.show(range, asked, cx);
+        }
+        found::tidy(cx);
         let mut painted_rows = HashSet::new();
         // A question drawn another way (Markdown or plain text) may change
         // height: measured again before a match is revealed in it.
@@ -422,9 +442,8 @@ impl Transcript {
             FindPart::Answer(part) => finder.states.get(&(m.row.clone(), part.clone())).cloned(),
             FindPart::Question => None,
         };
-        let painted = state.as_ref().map(|state| state.entity_id());
-        if let Some((_, found)) = painted.and_then(|id| finder.painted.get(&id)) {
-            found.show(m.range.clone(), cx.background_executor().now());
+        if let Some((found, range)) = finder.current_found() {
+            found.show(range, cx.background_executor().now(), cx);
         }
         self.stop_following();
         // Measured once is not on screen: a row below or above the view
@@ -707,18 +726,29 @@ mod tests {
         transcript.update(cx, |t, cx| t.find_step(true, cx));
         frames(cx);
         assert!(cx.debug_bounds(STRONG).is_none() && cx.debug_bounds(SOFT).is_some());
+        assert_eq!(cx.update(|_, cx| found::kept(cx)), 1);
         find(None, cx);
         assert!(cx.debug_bounds(STRONG).is_none() && cx.debug_bounds(SOFT).is_none());
+        assert_eq!(cx.update(|_, cx| found::kept(cx)), 0);
     }
 
     /// A note's title far down is brought into view, with its mark.
     #[gpui_kit::test]
     fn a_match_in_a_title_far_down_is_scrolled_to(cx: &mut TestAppContext) {
         let plain = |n: usize| format!("Paragraph {n}: plain words about harbours.\n\n").repeat(30);
-        for note in ["> [!TIP]  \n  > Double the lines.", "> [!TIP]"] {
+        for (note, searched_again) in [
+            ("> [!TIP]  \n  > Double the lines.", false),
+            ("> [!TIP]  \n  > Double the lines.", true),
+            ("> [!TIP]", false),
+        ] {
             let text = format!("{}- Mooring:\n  {note}\n\n{}", plain(1), plain(2));
             let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
-            transcript.update(cx, |t, cx| t.set_find(Some("tip".into()), cx));
+            transcript.update(cx, |t, cx| {
+                t.set_find(Some("tip".into()), cx);
+                if searched_again {
+                    t.find_rows_changed();
+                }
+            });
             frames(cx);
             let mark = cx.debug_bounds(STRONG).expect("a mark");
             assert!(mark.top() >= px(0.), "{note}: {mark:?}");
@@ -732,6 +762,31 @@ mod tests {
             transcript.update(cx, |_, cx| cx.notify());
             frames(cx);
             assert_eq!(list.logical_scroll_top().offset_in_item, px(0.), "{note}");
+        }
+    }
+
+    /// Words that stand for a link with nothing to open, or for a formula that can't be
+    /// drawn, take the same room with a match in them.
+    #[gpui_kit::test]
+    fn a_match_in_words_that_are_no_element_moves_nothing(cx: &mut TestAppContext) {
+        let long = "the lamps along the quay ".repeat(12);
+        for text in [
+            format!("Read [Guide to {long} zephyr](guides/lamps.pdf) first."),
+            format!("Read $\\frac{{{long} zephyr$ first."),
+        ] {
+            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+            let height = |cx: &mut VisualTestContext| {
+                cx.debug_bounds("answer-text-a1")
+                    .expect("the answer")
+                    .size
+                    .height
+            };
+            let before = height(cx);
+            transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx));
+            frames(cx);
+            let status = transcript.read_with(cx, |t, _| t.find_status());
+            assert_eq!(status, Some((Some(1), 1)), "{text}");
+            assert_eq!(height(cx), before, "{text}");
         }
     }
 
