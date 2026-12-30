@@ -242,3 +242,25 @@ fn a_suggested_follow_up_takes_no_file_along(cx: &mut TestAppContext) {
         assert_eq!(v.composer.read(cx).text(cx), "");
     });
 }
+
+/// A connection saved in the demo ends it, and no account changes with that.
+#[gpui_kit::test]
+fn the_demos_exchange_goes_with_the_demo(cx: &mut TestAppContext) {
+    let (_daemon, stores, view, vcx, _temp) = bench(cx);
+    let demo = |on: bool, vcx: &mut VisualTestContext| {
+        stores.session.update(vcx, |s, cx| {
+            let auth = serde_json::json!({"phase": "unauthenticated", "isReviewerMode": on});
+            s.auth = Some(serde_json::from_value(auth).unwrap());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+    };
+    demo(true, vcx);
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("demo-conv-1".into(), window, cx);
+    });
+    demo(true, vcx);
+    view.read_with(vcx, |v, cx| assert!(v.chat_id(cx).is_some()));
+    demo(false, vcx);
+    view.read_with(vcx, |v, cx| assert_eq!(v.chat_id(cx), None));
+}

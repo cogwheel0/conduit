@@ -101,7 +101,7 @@ final class AccountsService {
         ),
         (previous, next) {
           if (next) {
-            _addedFromDemo = null;
+            noWayBackToDemo(_container);
             _endFinishedAddition();
             unawaited(_endLibreChatAddition());
           }
@@ -169,10 +169,6 @@ final class AccountsService {
   /// own addition tracking is Open WebUI's (it parks no LibreChat account).
   /// Open while [_addingFromLibreChat].
   _LibreChatAddition? _libreChatAddition;
-
-  /// The Open WebUI account added from the demo, until it signs in: given up, it
-  /// leads back there.
-  String? _addedFromDemo;
   bool _announceScheduled = false;
   String? _lastAnnounced;
 
@@ -739,7 +735,7 @@ final class AccountsService {
     if (fromLibreChat != null) {
       _libreChatAddition = _LibreChatAddition(config.id, from: fromLibreChat);
     }
-    if (await endDemo(_container)) _addedFromDemo = config.id;
+    await endDemo(_container, added: config.id);
     _container.invalidate(openWebUiAccountsProvider);
     return _result(AccountChangeOutcome.needsSignIn, announce: true);
   }
@@ -908,10 +904,7 @@ final class AccountsService {
         .signOutOfOpenWebUi(request.accountId, force: request.force);
     if (outcome != OpenWebUiAccountChangeResult.blockedByActiveReply) {
       waiting?.forget(request.accountId);
-      if (_addedFromDemo == request.accountId) {
-        _addedFromDemo = null;
-        await _container.read(reviewerModeProvider.notifier).setEnabled(true);
-      }
+      await backToDemoWithout(_container, request.accountId);
     }
     return _result(await _settled(_outcome(outcome)), announce: true);
   }

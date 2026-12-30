@@ -10,20 +10,37 @@ import 'package:conduit_core/providers/primary_account_switcher.dart'
     show primaryAccountSwitcherProvider;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
-/// Ends the demo, which has no server and is what shows for as long as it is on;
-/// whether it was. [usable], a connection that needs no account, has the chats
-/// then.
-Future<bool> endDemo(
+/// The Open WebUI account added from the demo, until it signs in or something else
+/// has the chats: given up, it leads back there.
+final _added = Expando<String>();
+
+/// Ends the demo, which has no server and is what shows for as long as it is on:
+/// for the account [added], or for good. [usable], a connection that needs no
+/// account, has the chats then.
+Future<void> endDemo(
   ProviderContainer container, {
   PreferredBackend? usable,
+  String? added,
 }) async {
-  if (!container.read(reviewerModeProvider)) return false;
+  _added[container] = null;
+  if (!container.read(reviewerModeProvider)) return;
   if (usable != null) {
     await container.read(primaryAccountSwitcherProvider).chooseBackend(usable);
   }
+  _added[container] = added;
   await container.read(reviewerModeProvider.notifier).setEnabled(false);
-  return true;
 }
+
+/// Account [id] is removed: the demo is back if it was added from there and never
+/// signed in.
+Future<void> backToDemoWithout(ProviderContainer container, String id) async {
+  if (_added[container] != id) return;
+  _added[container] = null;
+  await container.read(reviewerModeProvider.notifier).setEnabled(true);
+}
+
+/// An account signed in.
+void noWayBackToDemo(ProviderContainer container) => _added[container] = null;
 
 /// Ends the demo for a Hermes connection in use that can answer: not before its
 /// sign-in. [hasSession] says whether one with a dashboard has had it.

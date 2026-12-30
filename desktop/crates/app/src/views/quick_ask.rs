@@ -174,7 +174,7 @@ impl QuickAskView {
                     this.forget(window, cx);
                 }
             }),
-            cx.observe(&stores.session, |_, _, cx| cx.notify()),
+            requests::follow_session(&stores, window, cx),
             {
                 let composer_store = composer_store.clone();
                 cx.observe(&stores.app_settings, move |_, settings, cx| {

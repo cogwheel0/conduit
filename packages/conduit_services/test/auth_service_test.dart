@@ -22,7 +22,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kTailscaleNoRouteMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNotInBuildMessage;
-import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_protocol/conduit_protocol.dart' hide ReviewerMode;
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:dio/dio.dart';
@@ -47,7 +47,7 @@ void main() {
       overrides: [
         authStateManagerProvider.overrideWith(() => manager),
         activeServerProvider.overrideWith((ref) async => null),
-        reviewerModeProvider.overrideWithValue(false),
+        reviewerModeProvider.overrideWith(_Demo.new),
       ],
     );
     addTearDown(container.dispose);
@@ -120,6 +120,22 @@ void main() {
       observed.dispose();
       clock.elapse(const Duration(milliseconds: 150));
       expect(seen, hasLength(1));
+    });
+  });
+
+  test('auth.changed when the demo ends', () {
+    fakeAsync((clock) {
+      final demo = container.read(reviewerModeProvider.notifier);
+      unawaited(demo.setEnabled(true));
+      clock.flushMicrotasks();
+      final events = EventBus();
+      final seen = <String>[];
+      events.attach('window', (event) => seen.add(event.event));
+      final observed = AuthService(container, events: events);
+      addTearDown(observed.dispose);
+      unawaited(demo.setEnabled(false));
+      clock.elapse(const Duration(milliseconds: 150));
+      expect(seen, [ConduitEvents.authChanged]);
     });
   });
 
@@ -590,6 +606,14 @@ final class _BehindProxy implements ApiService {
 }
 
 /// The core's manager, with each second step's answer held by the test.
+final class _Demo extends ReviewerMode {
+  @override
+  bool build() => false;
+
+  @override
+  Future<void> setEnabled(bool enabled) async => state = enabled;
+}
+
 final class _Manager extends AuthStateManager {
   OpenWebUiTwoStepKind next = OpenWebUiTwoStepKind.verify;
   var asked = Completer<void>();

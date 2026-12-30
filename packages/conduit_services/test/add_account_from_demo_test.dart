@@ -1,7 +1,6 @@
 @TestOn('vm')
 library;
 
-import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -89,7 +88,7 @@ void main() {
     check((await accounts.list()).accounts).isEmpty();
   });
 
-  test('a LibreChat account that signs in ends the demo', () async {
+  Future<void> signsInToLibreChat() async {
     final signedIn =
         await LibreChatService(
           container,
@@ -103,8 +102,45 @@ void main() {
           ),
         );
     check(signedIn.outcome).equals(LibreChatSignInOutcome.signedIn);
+  }
+
+  test('a LibreChat account that signs in ends the demo', () async {
+    await signsInToLibreChat();
     check(inDemo()).isFalse();
   });
+
+  final others = <String, Future<void> Function()>{
+    'LibreChat': signsInToLibreChat,
+    'a model provider': () => DirectService(container).save(
+      const DirectConnectionEdit(
+        name: 'Kiln',
+        kind: DirectKind.openai,
+        baseUrl: 'http://127.0.0.1:9',
+        manualModelIds: ['kiln-model'],
+      ),
+    ),
+    'Hermes': () async {
+      final admin = HermesAdminService(container);
+      addTearDown(admin.dispose);
+      await admin.saveConnection(
+        const HermesConnectionEdit(
+          name: 'Harbour',
+          baseUrl: 'http://127.0.0.1:9',
+          mode: 'api',
+          apiKey: 'hk-invented',
+        ),
+      );
+    },
+  };
+  for (final MapEntry(key: name, value: comes) in others.entries) {
+    test('given up after $name came, it does not', () async {
+      final id = await add();
+      await comes();
+      await accounts.remove(AccountRef(accountId: id, force: true));
+      await pumpEventQueue();
+      check(inDemo()).isFalse();
+    });
+  }
 
   /// Whether the app goes to the chats now, not to its first page.
   Future<void> chatsWith(PreferredBackend backend) async {
@@ -281,25 +317,15 @@ void main() {
     });
   }
 
-  test('signed out of, it is the first page again, with none of its chats, and '
-      'the windows are told', () async {
-    final events = EventBus();
-    final auth = AuthService(container, events: events);
-    addTearDown(auth.dispose);
-    final told = Completer<void>();
-    addTearDown(
-      events.tap((event, _, _) {
-        if (event == ConduitEvents.authChanged && !told.isCompleted) {
-          told.complete();
-        }
-      }),
-    );
-    check(await runtime.needsOnboarding()).isFalse();
-    check(await container.read(conversationsProvider.future)).isNotEmpty();
-    final after = await auth.setReviewerMode(enabled: false);
-    check(after.isReviewerMode).isFalse();
-    check(await runtime.needsOnboarding()).isTrue();
-    check(await container.read(conversationsProvider.future)).isEmpty();
-    await told.future;
-  });
+  test(
+    'signed out of, it is the first page again, with none of its chats',
+    () async {
+      check(await runtime.needsOnboarding()).isFalse();
+      check(await container.read(conversationsProvider.future)).isNotEmpty();
+      final after = await auth.setReviewerMode(enabled: false);
+      check(after.isReviewerMode).isFalse();
+      check(await runtime.needsOnboarding()).isTrue();
+      check(await container.read(conversationsProvider.future)).isEmpty();
+    },
+  );
 }
