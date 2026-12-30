@@ -79,7 +79,7 @@ final class _Messages extends ChatMessagesNotifier {
 /// An answer in an Open WebUI chat, streamed by the app's own dispatch over the real
 /// [SocketService], and the app's notifications as it wires them.
 final class _Answer {
-  _Answer(this.async, Map<String, dynamic> stored) {
+  _Answer(this.async, Map<String, dynamic> stored, Object? children) {
     service = SocketService(
       lifecycle: lifecycle,
       serverConfig: const ServerConfig(
@@ -102,12 +102,12 @@ final class _Answer {
     );
     final chat = Conversation(
       id: 'conv-1',
-      title: 'Tides',
+      title: 'New Chat',
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
       messages: [answer],
     );
-    final api = fakeApi(FakeChatServer([stored]));
+    final api = fakeApi(FakeChatServer([stored], children: children));
     container = ProviderContainer(
       overrides: [
         appLifecycleProvider.overrideWithValue(lifecycle),
@@ -233,11 +233,21 @@ final class _Answer {
 }
 
 void main() {
-  final whole = serverChat([serverAssistantMessage(content: _words)]);
+  // The server has named the chat meanwhile, and the event that says so is lost, too.
+  Map<String, dynamic> stored(Map<String, dynamic> answer) => {
+    ...serverChat([answer]),
+    'title': 'Tides',
+  };
+  final whole = stored(serverAssistantMessage(content: _words));
 
-  void run(String name, void Function(_Answer it) body) => test(name, () {
+  void run(
+    String name,
+    void Function(_Answer it) body, {
+    Map<String, dynamic>? chat,
+    Object? children,
+  }) => test(name, () {
     fakeAsync((async) {
-      final it = _Answer(async, whole);
+      final it = _Answer(async, chat ?? whole, children);
       body(it);
       it.close();
     });
@@ -294,6 +304,75 @@ void main() {
       check(told.dedupKey).equals('owui:test|chat:conv-1:msg-1');
       check(it.banners).isEmpty();
     });
+  }
+
+  run(
+    'an answer that failed while the app is away is told of as failed, without its '
+    'words, where all of its events are lost',
+    chat: stored(
+      serverAssistantMessage(
+        content: _words,
+        error: {'content': 'The model is busy.'},
+      ),
+    ),
+    (it) {
+      it
+        ..leaves()
+        ..pass(120);
+      final told = it.delivery.posted.single;
+      check(told.kind).equals(NotificationKind.replyFailed);
+      check(told.body).isEmpty();
+      check(told.title).equals('Tides');
+      check(told.dedupKey).equals('owui:test|chat:conv-1:msg-1');
+    },
+  );
+
+  // The server leaves the notice to the last reply (`has_upcoming_reply`).
+  Map<String, Object?> child(String type, String status) => {
+    'id': 'child-1',
+    'title': 'Tide tables',
+    'type': type,
+    'status': status,
+    'created_at': 1767225600,
+  };
+  final waits = {
+    ...whole,
+    'chat': {
+      'history': {
+        'messages': {
+          'msg-1': serverAssistantMessage(content: _words),
+          'user-2': {
+            'id': 'user-2',
+            'role': 'user',
+            'parentId': 'msg-1',
+            'content': 'And high tide?',
+            'meta': {'status': 'pending'},
+          },
+        },
+      },
+    },
+  };
+  for (final (what, chat, children, tells) in [
+    ('a sub-agent still works', whole, [child('subagent', 'running')], false),
+    ('a sub-agent waits', whole, [child('subagent', 'waiting')], false),
+    ('a command still runs', whole, [child('process', 'running')], false),
+    ('a message waits its turn', waits, null, false),
+    ('a sub-agent is done', whole, [child('subagent', 'done')], true),
+    ('only a timer is set', whole, [child('timer', 'scheduled')], true),
+    ('the server fails to say', whole, FakeChatServer.failure, true),
+  ]) {
+    run(
+      'an end that is found is ${tells ? '' : 'not '}told of where $what',
+      (it) {
+        it
+          ..leaves()
+          ..lastWords();
+        isOver(it);
+        check(it.delivery.posted).length.equals(tells ? 1 : 0);
+      },
+      chat: chat,
+      children: children,
+    );
   }
 
   run('in front, over another page, an end that is found and then told by the '

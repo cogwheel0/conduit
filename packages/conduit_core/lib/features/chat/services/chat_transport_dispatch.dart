@@ -635,7 +635,7 @@ Future<bool> dispatchChatTransport({
       }
       messagesNotifier().finishStreaming();
     },
-    onFoundFinished: (messageId) {
+    onFoundFinished: (messageId, title) {
       final chat = ref.read(activeConversationProvider);
       if (!ownsConversation() || chat == null) return;
       final messages =
@@ -651,7 +651,7 @@ Future<bool> dispatchChatTransport({
             accountId: api.serverConfig.id,
             chatId: chat.id,
             messageId: messageId,
-            title: chat.title,
+            title: title ?? chat.title,
           ),
         );
       }

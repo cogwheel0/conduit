@@ -583,8 +583,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   void Function()? onObsoleteStreamRetired,
 
   /// The answer was found finished by asking the server, which knows it as
-  /// `messageId`: its last event did not come.
-  void Function(String messageId)? onFoundFinished,
+  /// `messageId` and its chat by `title`, if it says so: its last event did not
+  /// come. Not called where another reply follows by itself, as that event's
+  /// `has_upcoming_reply` says.
+  void Function(String messageId, String? title)? onFoundFinished,
 
   /// Flushes buffered streaming content into state so
   /// [getMessages] returns up-to-date content. Must be
@@ -1331,10 +1333,17 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     }
   }
 
+  String? foundTitle;
+  bool anotherFollows = false;
   void finishFound() {
-    final missed = !hasFinished && !completionDoneHandled;
+    final missed = !hasFinished && !completionDoneHandled && !anotherFollows;
     wrappedFinishStreaming();
-    if (missed) onFoundFinished?.call(boundRemoteMessageId ?? assistantMessageId);
+    if (missed) {
+      onFoundFinished?.call(
+        boundRemoteMessageId ?? assistantMessageId,
+        foundTitle,
+      );
+    }
   }
 
   // For taskSocket transport, we still need a StreamController so the
@@ -2078,6 +2087,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       final data = resp.data as Map<String, dynamic>?;
       final chatObj = data?['chat'] as Map<String, dynamic>?;
       if (chatObj == null && data == null) return null;
+      if (data?['title'] case final String title when title.isNotEmpty) {
+        foundTitle = title;
+      }
 
       final history = _asStringMap(chatObj?['history']);
       final historyMessages = _asStringMap(history?['messages']);
@@ -2143,6 +2155,14 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               serverMsg['done'] != false &&
               serverMsg['isStreaming'] != true &&
               (content.isNotEmpty || errorContent != null));
+      // Asked before the answer ends here: in the background nothing more may
+      // run after that.
+      anotherFollows =
+          isDone &&
+          !completionDoneHandled &&
+          onFoundFinished != null &&
+          (_hasWaitingMessage(historyMessages, serverMsg['id']) ||
+              await _runsGoOn(api, chatId));
 
       return (
         content: content,
