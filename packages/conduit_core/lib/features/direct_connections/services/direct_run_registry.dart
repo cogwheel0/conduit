@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Collision-free identity for one direct assistant inside its conversation.
 typedef DirectRunKey = ({
@@ -147,6 +148,10 @@ final class DirectRunRegistry {
         !reservation._cancelled &&
         !reservation._outputFinalized;
   }
+
+  /// Whose the live runs ([hasLiveIntent]) are.
+  Iterable<String> get liveOwners =>
+      _latest.keys.where(hasLiveIntent).map((key) => key.ownerConversationId);
 
   /// Whether any chat's live run ([hasLiveIntent]) writes the assistant
   /// message [assistantMessageId].
@@ -445,6 +450,29 @@ final class DirectRunRegistry {
     _enforceRetainedFinalizedOutputLimits();
     return retained;
   }
+
+  /// Stores what each running answer has by now, of a chat that isn't shown, too:
+  /// the app may be ended before one does.
+  Future<void> storeRunning() => Future.wait([
+    for (final run in _latest.values)
+      if (isBeingWritten(run))
+        if (run.storeSoFar case final store?)
+          store().onError<Object>((error, stackTrace) {
+            DebugLogger.error(
+              'running-answer-not-stored',
+              scope: 'direct-connections/chat',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+  ]);
+
+  /// Whether more of the answer can come: neither whole nor stopped, nor written
+  /// anew.
+  bool isBeingWritten(DirectRunReservation reservation) =>
+      isLatest(reservation) &&
+      !reservation._cancelled &&
+      !reservation._outputFinalized;
 
   bool isOutputFinalized(DirectRunReservation reservation) =>
       isLatest(reservation) && reservation._outputFinalized;
@@ -995,6 +1023,9 @@ final class DirectRunReservation {
   String? _persistenceOwnerId;
   Object? _authSessionEpoch;
   final Completer<void> _cancellation = Completer<void>();
+
+  /// Stores what the answer has by now ([DirectRunRegistry.storeRunning]).
+  Future<void> Function()? storeSoFar;
 
   void _signalCancellation() {
     _cancelled = true;

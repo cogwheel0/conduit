@@ -31,6 +31,7 @@ import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'chat_row_extent_index.dart';
 import 'chat_timeline_row.dart';
 import 'chat_timeline_sliver_list.dart';
+import 'painted_when.dart';
 
 @visibleForTesting
 const int debugChatTimelineInitialPositionMaxAttempts = 12;
@@ -496,6 +497,7 @@ class ChatTimelineViewport extends StatefulWidget {
     this.liveFooter,
     this.trailingContent,
     this.hideUntilSettled = false,
+    this.turnEnded = false,
     this.rowRebuildKeys = const <Object?>[],
     this.estimateRowExtent,
     this.onRowExtentMeasured,
@@ -546,6 +548,10 @@ class ChatTimelineViewport extends StatefulWidget {
   final bool followLatest;
   final bool pinAutomatic;
   final bool hideUntilSettled;
+
+  /// The turn on screen ended: a move to the latest that began before keeps the
+  /// end it had, whatever comes under it.
+  final bool turnEnded;
   final VoidCallback onPointerDown;
   final VoidCallback onUserDragStart;
   final VoidCallback onUserDragEnd;
@@ -1878,7 +1884,17 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     binding.scheduleFrame();
   }
 
+  /// The latest offset, live until the turn on screen ends.
+  double Function(ScrollMetrics) _latestOfTurn() {
+    final endedBefore = widget.turnEnded;
+    double? latest;
+    return (position) => latest != null && !endedBefore && widget.turnEnded
+        ? latest!
+        : latest = _contentLatestOffset(position);
+  }
+
   Future<void> _animateToLatest({required Duration duration}) async {
+    final latest = _latestOfTurn();
     var position = _dimensionedPosition;
     if (position == null) return;
     final velocity = _springVelocity();
@@ -1904,7 +1920,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       }
       await _springTo(
         () => switch (_dimensionedPosition) {
-          final position? => _contentLatestOffset(position),
+          final position? => latest(position),
           null => null,
         },
         duration: duration,
@@ -2086,9 +2102,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       bool handedOff() =>
           pinnedPrompt &&
           widget.pinnedUserMessageId == null &&
-          widget.followLatest;
+          (widget.followLatest || widget.turnEnded);
+      final latest = _latestOfTurn();
       double? destination(ScrollMetrics position) => handedOff()
-          ? _contentLatestOffset(position)
+          ? latest(position)
           : _targetOffsetForMessageTop(messageId);
       var lastTarget = target;
       final arrived = await _springTo(
@@ -2633,6 +2650,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     );
   }
 
+  /// Whether a chat's first turn was laid out where it stays: under the top
+  /// bar, and at the list's end, where the list looks for its place first. One
+  /// that doesn't fit with all that follows it is moved there and back.
+  bool _firstTurnIsInPlace() {
+    final position = _dimensionedPosition;
+    final viewport = _viewportRect;
+    final first = _rowRect(_messageIds.first);
+    if (position == null || viewport == null || first == null) return false;
+    bool same(double a, double b) => (a - b).abs() <= _geometryEpsilon;
+    return same(first.top, viewport.top + widget.topContentInset) &&
+        same(_contentLatestOffset(position), position.pixels);
+  }
+
   Widget _buildViewport({
     required int centerIndex,
     required double anchor,
@@ -2802,19 +2832,25 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       ),
     );
 
+    final startsChat =
+        _messageIds.isNotEmpty &&
+        _messageIds.first == widget.pinnedUserMessageId;
     return Stack(
       key: _viewportKey,
       children: [
         Positioned.fill(
           child: Opacity(
             key: const ValueKey<String>('sliver-transcript-visibility'),
-            opacity: shouldHide ? 0 : 1,
-            child: ExcludeSemantics(
-              excluding: shouldHide,
-              child: IgnorePointer(
-                key: const ValueKey<String>('sliver-transcript-interaction'),
-                ignoring: shouldHide,
-                child: scrollableTranscript,
+            opacity: shouldHide && !startsChat ? 0 : 1,
+            child: PaintedWhen(
+              shouldHide && startsChat ? _firstTurnIsInPlace : null,
+              child: ExcludeSemantics(
+                excluding: shouldHide,
+                child: IgnorePointer(
+                  key: const ValueKey<String>('sliver-transcript-interaction'),
+                  ignoring: shouldHide,
+                  child: scrollableTranscript,
+                ),
               ),
             ),
           ),

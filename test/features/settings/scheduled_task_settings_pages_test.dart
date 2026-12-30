@@ -414,9 +414,7 @@ void main() {
       expect(session.row(_pageA, _row('active'))!.value, isFalse);
     });
 
-    testWidgets('the switch moves at once and waits for the server', (
-      tester,
-    ) async {
+    testWidgets('the switch moves at once, each time', (tester) async {
       final session = await pumpAutomations(tester);
       await session.open(_pageA);
       final hold = session.wire.hold('POST', '/api/v1/automations/a/toggle');
@@ -424,14 +422,16 @@ void main() {
       final change = session.module.handleChange(_row('active'), false, _l10n);
       await reach(tester, hold);
 
-      final toggle = session.row(_pageA, _row('active'))!;
-      expect(toggle.value, isFalse);
-      expect(toggle.disabled, isTrue);
+      expect(session.row(_pageA, _row('active'))!.value, isFalse);
       // Run Now waits for it.
       expect(session.row(_pageA, _row('run'))!.disabled, isTrue);
+      await session.change(_row('active'), true);
+      expect(session.row(_pageA, _row('active'))!.value, isTrue);
       hold.release();
       await session.settle(change);
-      expect(session.row(_pageA, _row('active'))!.disabled, isFalse);
+      expect(session.row(_pageA, _row('active'))!.value, isTrue);
+      expect(session.row(_pageA, _row('run'))!.disabled, isFalse);
+      expect(session.wire.where('POST', '/a/toggle'), hasLength(2));
     });
 
     testWidgets('a refused change explains itself and changes nothing', (

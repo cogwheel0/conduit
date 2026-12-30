@@ -3,6 +3,8 @@
 // call it; the rules live here, tested without Flutter.
 import 'dart:async';
 
+import 'package:conduit_core/database/daos/outbox_update_edits.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
@@ -88,6 +90,8 @@ Future<GeneratedConversationTitle> generateConversationTitle(
   final ChatLocks chatLocks = ref.read(chatLocksProvider);
   final DatabaseManager databases = ref.read(databaseManagerProvider);
   final Conversations chats = ref.read(conversationsProvider.notifier);
+  final SyncEngine sync = ref.read(syncEngineProvider.notifier);
+  final chosenSince = database?.chatsDao.localTitleClock ?? 0;
   final lease = database == null
       ? null
       : databases.tryAcquireLease(database);
@@ -159,7 +163,7 @@ Future<GeneratedConversationTitle> generateConversationTitle(
     }
     if (title == titleAsked) {
       // Asked for by the person, as a saved one is.
-      await chatLocks.runExclusive(
+      await chatLocks.runInBackground(
         rawConversationId,
         () async => database?.outboxDao.nameCompletions(rawConversationId),
       );
@@ -177,7 +181,7 @@ Future<GeneratedConversationTitle> generateConversationTitle(
       // In the chat's own lock too: a full save of the chat sends the title it
       // read, so one under way finishes before this one is written, and one
       // after it reads the new title from the database.
-      () => chatLocks.runExclusive(rawConversationId, () async {
+      () => chatLocks.runInBackground(rawConversationId, () async {
         // Compared as the server stores it, as it was when the title was asked
         // for: a rename made meanwhile is kept.
         final stored = await send(
@@ -185,6 +189,18 @@ Future<GeneratedConversationTitle> generateConversationTitle(
               api.getChatRaw(rawConversationId, authSnapshot: authSnapshot),
         );
         if (stored == null || stored['title'] != titleAsked) return;
+        // One made here can still be on its way there.
+        final waiting = await database?.outboxDao.pendingChatEdits(
+          rawConversationId,
+        );
+        if (waiting?.title ?? false) return;
+        if (database?.chatsDao.titleWrittenSince(
+              rawConversationId,
+              chosenSince,
+            ) ??
+            false) {
+          return;
+        }
         await send(
           (api, authSnapshot) => api.updateConversation(
             rawConversationId,
@@ -192,14 +208,23 @@ Future<GeneratedConversationTitle> generateConversationTitle(
             authSnapshot: authSnapshot,
           ),
         );
-        saved = true;
-        database?.chatsDao.noteTitleWritten(rawConversationId, title);
         // Stored as a server-made title, so a later save of the chat does
         // not send the old one back, and shown as stored, in the same turn
         // of the chat's lock: what writes the chat next, a rename that
         // waited for it or a pull of another device's title, shows its own.
-        final storedTitle = await database?.chatsDao
-            .updateServerGeneratedTitle(rawConversationId, title);
+        final storedTitle = await database?.chatsDao.updateServerGeneratedTitle(
+          rawConversationId,
+          title,
+          chosenSince: chosenSince,
+        );
+        saved = storedTitle == null || storedTitle == title;
+        if (saved) {
+          database?.chatsDao.noteTitleWritten(rawConversationId, title);
+        } else {
+          // One the person chose meanwhile, which the server just lost.
+          await database!.outboxDao.sendTitleAgain(rawConversationId);
+          sync.drainNowForDatabase(database).ignore();
+        }
         // Asked for by the person: a waiting request makes up no other.
         await database?.outboxDao.nameCompletions(rawConversationId);
         if (current()) {

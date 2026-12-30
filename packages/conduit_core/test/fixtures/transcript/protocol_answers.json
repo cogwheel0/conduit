@@ -113,6 +113,16 @@
       "enabled": ["copy", "retry", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
     },
     {
+      "name": "The same, a question whose file can't be sent again",
+      "hermes": true, "failure": "serverProblem", "questionFile": "hermes_desktop_file", "canRegenerate": false,
+      "enabled": ["copy", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "The same, a question whose file it holds",
+      "hermes": true, "failure": "serverProblem", "questionFile": "hermes_local", "canRegenerate": true,
+      "enabled": ["copy", "retry", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
       "name": "Older Hermes page cannot undo the latest turn",
       "hermes": true, "older": true, "canRegenerate": true,
       "enabled": ["copy", "regenerate", "hermes-branch", "share"], "disabled": ["tts"]

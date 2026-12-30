@@ -95,7 +95,8 @@ enum ScheduledTaskRunPhase {
   timedOut,
 }
 
-/// A manual run is available even on a paused task. Once the request
+/// The switch can be pressed again while a press of it is out ([pendingActive]); a
+/// run waits for that. A manual run is available even on a paused task. Once the request
 /// returns, polling history can overlap a pause or resume, but not another run.
 final class AutomationActions {
   const AutomationActions({
@@ -118,11 +119,11 @@ final class AutomationActions {
   bool get canToggle =>
       available &&
       !deleting &&
-      pendingActive == null &&
       phase != ScheduledTaskRunPhase.requesting;
-  bool get canPause => canToggle && active;
-  bool get canResume => canToggle && !active;
-  bool get canRun => canToggle && !runBusy;
+  bool get _shown => pendingActive ?? active;
+  bool get canPause => canToggle && _shown;
+  bool get canResume => canToggle && !_shown;
+  bool get canRun => canToggle && pendingActive == null && !runBusy;
 }
 
 /// The newest run the page knows of, and when it ran: the task's own last

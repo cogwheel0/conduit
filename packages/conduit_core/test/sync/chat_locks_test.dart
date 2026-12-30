@@ -48,6 +48,167 @@ void main() {
       ).deepEquals(['first-start', 'first-end', 'second-start', 'second-end']);
     });
 
+    group('lent while a request is out', () {
+      late List<String> events;
+      late Completer<void> answer;
+
+      setUp(() {
+        events = [];
+        answer = Completer<void>();
+      });
+
+      /// A save that has asked the server.
+      Future<void> save({Future<void> Function()? then}) =>
+          locks.runExclusive('chat-a', () async {
+            events.add('asked');
+            await locks.lend('chat-a', answer.future);
+            events.add('answered');
+            await then?.call();
+          });
+
+      Future<void> turn(String name, {Future<void>? writing}) =>
+          locks.runTurnWrite('chat-a', () async {
+            events.add('$name begins');
+            await writing;
+            events.add('$name ends');
+          });
+
+      Future<void> other(String name) =>
+          locks.runExclusive('chat-a', () async => events.add(name));
+
+      Future<void> background(String name) =>
+          locks.runInBackground('chat-a', () async => events.add(name));
+
+      test('lets turns write one after the other, and nobody else', () async {
+        final saving = save();
+        final writing = Completer<void>();
+        final pull = background('pull');
+        final first = turn('first', writing: writing.future);
+        final second = turn('second');
+        await pumpEventQueue();
+        check(events).deepEquals(['asked', 'first begins']);
+
+        // The answer waits for the one that is writing, not for the next.
+        answer.complete();
+        await pumpEventQueue();
+        check(events.last).equals('first begins');
+        writing.complete();
+        await Future.wait([saving, pull, first, second]);
+        check(events).deepEquals([
+          'asked',
+          'first begins',
+          'first ends',
+          'answered',
+          'pull',
+          'second begins',
+          'second ends',
+        ]);
+        check(locks.isIdle).isTrue();
+      });
+
+      test('a turn waits behind what the user did before it', () async {
+        final saving = save();
+        final renamed = other('rename');
+        final asked = turn('turn');
+        await pumpEventQueue();
+        check(events).deepEquals(['asked']);
+        answer.complete();
+        await Future.wait([saving, renamed, asked]);
+        check(events).deepEquals([
+          'asked',
+          'answered',
+          'rename',
+          'turn begins',
+          'turn ends',
+        ]);
+      });
+
+      test(
+        'a turn asked for between two requests goes in with the next',
+        () async {
+          final between = Completer<void>(), second = Completer<void>();
+          final saving = save(
+            then: () async {
+              await between.future;
+              await locks.lend('chat-a', second.future);
+              events.add('answered again');
+            },
+          );
+          answer.complete();
+          await pumpEventQueue();
+          final asked = turn('turn');
+          await pumpEventQueue();
+          check(events).deepEquals(['asked', 'answered']);
+          between.complete();
+          await asked;
+          second.complete();
+          await saving;
+          check(events).deepEquals([
+            'asked',
+            'answered',
+            'turn begins',
+            'turn ends',
+            'answered again',
+          ]);
+        },
+      );
+
+      test('is lent for one request at a time', () async {
+        final saving = locks.runExclusive('chat-a', () async {
+          final first = locks.lend('chat-a', answer.future);
+          await check(locks.lend('chat-a', Future<void>.value()))
+              .throws<StateError>();
+          await first;
+          events.add('answered');
+          await locks.lend('chat-a', Future<void>.value());
+        });
+        await turn('turn');
+        answer.complete();
+        await saving;
+        check(events).deepEquals(['turn begins', 'turn ends', 'answered']);
+      });
+
+      test('a request or a turn that fails holds up nobody', () async {
+        final saving = save();
+        final asked = locks.runTurnWrite<void>(
+          'chat-a',
+          () async => throw StateError('the turn'),
+        );
+        await check(asked).throws<StateError>();
+        final next = turn('next');
+        await next;
+        answer.completeError(StateError('the server'));
+        await check(saving).throws<StateError>();
+        await other('after');
+        check(events)
+            .deepEquals(['asked', 'next begins', 'next ends', 'after']);
+        check(locks.isIdle).isTrue();
+      });
+
+      test(
+        'a delete of all chats that waits comes before a new turn',
+        () async {
+          final saving = save();
+          await pumpEventQueue();
+          final barrier = locks.runBarrier(
+            () async => events.add('all deleted'),
+          );
+          final asked = turn('turn');
+          await pumpEventQueue();
+          check(events).deepEquals(['asked']);
+          answer.complete();
+          await Future.wait([saving, barrier, asked]);
+          check(events).deepEquals([
+            'asked',
+            'answered',
+            'all deleted',
+            'turn begins',
+            'turn ends',
+          ]);
+        },
+      );
+    });
+
     test('concurrent pull-merge and manual write on one chat id cannot '
         'interleave', () async {
       // Simulates REQ 3: a pull merge (multi-step, with internal awaits)
@@ -366,9 +527,8 @@ void main() {
     addTearDown(db.close);
     container.read(database.notifier).set(db);
 
-    check(
-      container.read(chatLocksProvider),
-    ).not((it) => it.identicalTo(rowLocks));
+    check(container.read(chatLocksProvider))
+        .not((it) => it.identicalTo(rowLocks));
     check(container.read(chatTitleLocksProvider)).identicalTo(titleLocks);
   });
 }

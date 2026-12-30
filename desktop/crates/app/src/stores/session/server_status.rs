@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use conduit_protocol::{
-    AuthSnapshot, NoParams, ServerReachability, ServerStatus, ServerVersionRef, methods,
+    AuthSnapshot, NoParams, ServerReachability, ServerStatus, ServerVersionRef, WorkspaceRef,
+    methods,
 };
 use gpui_kit::{App, AppContext as _, Context};
 
@@ -18,7 +19,8 @@ const NOTICE_RETRIES: u32 = 3;
 
 impl SessionStore {
     /// Takes a `servers.status` answer. Out of reach: asked again after
-    /// [`super::SERVER_RECHECK`]. Back from that: [`SessionEvent::ServerBack`].
+    /// [`super::SERVER_RECHECK`]. Back from that, or there when it was looked
+    /// for ([`Self::look_for_server`]): [`SessionEvent::ServerBack`].
     ///
     /// `auth.status` is read before `servers.status`, and words the pasted-
     /// token notice only with a version the server already gave. An answer
@@ -30,7 +32,12 @@ impl SessionStore {
     pub(super) fn adopt_server(&mut self, status: ServerStatus, cx: &mut Context<Self>) {
         let was_unreachable = self.server_unreachable_now();
         let unreachable = status.reachability == ServerReachability::Unreachable;
-        let back = was_unreachable && status.reachability == ServerReachability::Reachable;
+        let owed = std::mem::take(&mut self.owes_server_back);
+        let reachable = status.reachability == ServerReachability::Reachable;
+        let back = reachable && (was_unreachable || owed);
+        if back && was_unreachable {
+            self.looked_for.clear();
+        }
         if status.takes_pasted_token {
             self.notice_owed = false;
             self._notice = None;
@@ -52,6 +59,39 @@ impl SessionStore {
         if self._notice.is_none() {
             self.read_owed_notice(0, cx);
         }
+    }
+
+    /// Another account is in charge: nothing is known of its server, or owed.
+    pub(super) fn forget_server(&mut self) {
+        self.server = None;
+        self._status = None;
+        self._recheck = None;
+        self.owes_server_back = false;
+        self.looked_for.clear();
+    }
+
+    /// The last `servers.status` answer said out of reach.
+    pub(super) fn server_unreachable_now(&self) -> bool {
+        self.server
+            .as_ref()
+            .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
+    }
+
+    /// Asks after a server that a read of `item` did not reach. If it answers
+    /// by then, that is told once for each item until it is read or the server
+    /// was away: a server that answers here and not there would else be asked
+    /// in a circle.
+    pub fn look_for_server(&mut self, item: WorkspaceRef, cx: &mut Context<Self>) {
+        if !self.looked_for.contains(&item) {
+            self.looked_for.push(item);
+            self.owes_server_back = true;
+        }
+        self.refresh_server(cx);
+    }
+
+    /// `item` was read: the next read of it that fails is told again.
+    pub fn item_read(&mut self, item: &WorkspaceRef) {
+        self.looked_for.retain(|i| i != item);
     }
 
     /// The active server's version and the newest one supported, while the

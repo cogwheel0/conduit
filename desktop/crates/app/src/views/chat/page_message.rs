@@ -7,6 +7,12 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
+use gpui_kit::{App, Task, Window};
+
+use super::rows::RowHost;
+use crate::l10n::ActiveL10n as _;
+use crate::shell::sheet::{SheetSpec, present_sheet};
+
 /// The longest text a page may ask to send, in UTF-16 units.
 pub const MOST: usize = 16000;
 
@@ -20,6 +26,13 @@ pub fn app<R>(of: impl FnOnce(&mut PageMessages) -> R) -> R {
     APP.with(|app| of(&mut app.borrow_mut()))
 }
 
+/// Names a page for [`PageMessages`]: its `place` in `chat` and what it `holds`.
+/// Another version of the answer can have another page in the same place.
+pub fn name_of(chat: Option<&str>, place: &str, holds: &[&str]) -> String {
+    let chat = chat.unwrap_or_default();
+    format!("{chat}:{place}\n{}", holds.join("\n"))
+}
+
 /// What a page wants to send. The question is open until this is dropped.
 pub struct Question {
     /// The text the person is shown and, if they send it, what goes out.
@@ -27,6 +40,29 @@ pub struct Question {
     page: String,
     chat: String,
     open: Rc<()>,
+}
+
+impl Question {
+    /// Puts it to the person: true once they chose to send it.
+    pub fn put(&self, window: &Window, cx: &mut App) -> Task<bool> {
+        let l10n = cx.l10n().clone();
+        let spec = SheetSpec::new(
+            l10n.answer_send_message_title(),
+            self.text.clone(),
+            l10n.send(),
+            l10n.cancel(),
+        );
+        present_sheet(window, spec, cx)
+    }
+}
+
+impl RowHost {
+    /// The chat a row stands in while its window shows that chat.
+    pub(super) fn chat_on_screen(&self, cx: &App) -> Option<String> {
+        let store = self.store.upgrade()?;
+        let chat = store.read(cx).chat_id().to_string();
+        self.shows(&chat, cx).then_some(chat)
+    }
 }
 
 #[derive(Default)]

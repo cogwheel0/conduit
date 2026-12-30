@@ -89,14 +89,27 @@ final class SignOutCoordinator {
   Future<SignOutRequestResult>? _activeSignOut;
   bool? _activeKeepServerDetails;
 
+  /// The one under way has cleared the device: what is there now came since,
+  /// and only another sign-out takes it away.
+  var _activeHasCleared = false;
+
+  /// The session in use as the one under way was asked for.
+  String? _sessionLeft;
+
   Future<SignOutRequestResult> signOut({required bool keepServerDetails}) {
     final active = _activeSignOut;
     if (active != null) {
+      if (_activeHasCleared || _signedInSince) {
+        return active
+            .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+            .then((_) => signOut(keepServerDetails: keepServerDetails));
+      }
       if (_activeKeepServerDetails == keepServerDetails) return active;
       return Future<SignOutRequestResult>.value(
         SignOutRequestResult.conflictingRequestIgnored,
       );
     }
+    _sessionLeft = _ref.read(authStateManagerProvider).value?.token;
     final over = Completer<void>();
     _ref.read(endVoiceCallsProvider)(over: over.future);
     _ref.read(fullSignOutsProvider).begin();
@@ -109,11 +122,20 @@ final class SignOutCoordinator {
           if (identical(_activeSignOut, operation)) {
             _activeSignOut = null;
             _activeKeepServerDetails = null;
+            _activeHasCleared = false;
           }
         });
     _activeKeepServerDetails = keepServerDetails;
     _activeSignOut = operation;
     return operation;
+  }
+
+  /// Whether somebody signed in since the sign-out under way was asked for: it
+  /// gives way to that sign-in.
+  bool get _signedInSince {
+    final auth = _ref.read(authStateManagerProvider).value;
+    return (auth?.isAuthenticated ?? false) &&
+        !sameOpenWebUiSession(auth!.token, _sessionLeft);
   }
 
   Future<void> _signOut({required bool keepServerDetails}) async {
@@ -246,6 +268,7 @@ final class SignOutCoordinator {
     }
 
     Future<void> forgetEverythingHere({required bool whole}) async {
+      _activeHasCleared = true;
       waitsForRetry = !whole && !triedAgain;
       triedAgain = true;
       directRuns.commitAppDataClear();

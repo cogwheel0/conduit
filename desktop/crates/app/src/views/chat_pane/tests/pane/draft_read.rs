@@ -544,10 +544,10 @@ fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestA
 /// What the daemon stores of New Chat's draft for each account, and who has the chats
 /// there. It takes a draft only for that one, and none while `settling`.
 #[derive(Default)]
-struct Accounts {
-    drafts: std::collections::HashMap<String, String>,
+pub(super) struct Accounts {
+    pub(super) drafts: std::collections::HashMap<String, String>,
     in_charge: String,
-    settling: bool,
+    pub(super) settling: bool,
     /// Which stored drafts account a has now.
     kept_in: Option<String>,
     /// Nothing is read or stored without a session.
@@ -557,7 +557,7 @@ struct Accounts {
     said: (String, bool),
 }
 
-fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
+pub(super) fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
     let accounts = Arc::new(Mutex::new(Accounts {
         in_charge: "a".into(),
         kept_in: Some("first".into()),
@@ -597,7 +597,7 @@ fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
 }
 
 /// `id` has the chats now, on the Mac too.
-fn has_the_chats(
+pub(super) fn has_the_chats(
     id: &str,
     accounts: &Mutex<Accounts>,
     stores: &Stores,

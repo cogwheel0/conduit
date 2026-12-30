@@ -278,7 +278,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       isActive: true,
       hasStoredSession: true,
     ),
-    user: AccountUser(name: 'Ada Lovelace', email: 'ada@example.com'),
+    user: AccountUser(
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      greetingName: 'Ada',
+    ),
     isActive: true,
     hasSession: true,
     lastUsedMs: 1758412800000,
@@ -3844,6 +3848,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
     reportsHeight: true,
     underServerRule: false,
+    asksToSend: true,
   ),
   'embedDocument': const EmbedDocument(
     html: "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",

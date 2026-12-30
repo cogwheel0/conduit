@@ -431,6 +431,9 @@ public struct AccessPrincipals: Codable, Equatable, Sendable {
 public struct AccountUser: Codable, Equatable, Sendable {
   public var name: String?
   public var email: String?
+  /// What an empty chat greets with, by the core's rule (`deriveGreetingName`):
+  /// the first name, where it can tell it. Null without any name.
+  public var greetingName: String?
   /// As the server reported it: usually a server-relative path, which the
   /// window loads through `/files` like any other server image.
   public var avatarUrl: String?
@@ -438,16 +441,19 @@ public struct AccountUser: Codable, Equatable, Sendable {
   public init(
     name: String? = nil,
     email: String? = nil,
+    greetingName: String? = nil,
     avatarUrl: String? = nil
   ) {
     self.name = name
     self.email = email
+    self.greetingName = greetingName
     self.avatarUrl = avatarUrl
   }
 
   private enum CodingKeys: String, CodingKey {
     case name
     case email
+    case greetingName
     case avatarUrl
   }
 
@@ -455,6 +461,7 @@ public struct AccountUser: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.email = try container.decodeIfPresent(String.self, forKey: .email)
+    self.greetingName = try container.decodeIfPresent(String.self, forKey: .greetingName)
     self.avatarUrl = try container.decodeIfPresent(String.self, forKey: .avatarUrl)
   }
 
@@ -462,6 +469,7 @@ public struct AccountUser: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encodeIfPresent(self.email, forKey: .email)
+    try container.encodeIfPresent(self.greetingName, forKey: .greetingName)
     try container.encodeIfPresent(self.avatarUrl, forKey: .avatarUrl)
   }
 }
@@ -21749,21 +21757,29 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
   /// for one in a chat that isn't that server's: a Direct connection's, an
   /// Apple model's, Hermes's or LibreChat's.
   public var underServerRule: Bool
+  /// Whether an HTML page may ask to send a message, for a window that puts
+  /// it to the person by the core's rule (`page_messages.json`): it posts
+  /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+  /// frame. Never for a web page's address.
+  public var asksToSend: Bool
 
   public init(
     embed: EmbedDto,
     reportsHeight: Bool = false,
-    underServerRule: Bool = true
+    underServerRule: Bool = true,
+    asksToSend: Bool = false
   ) {
     self.embed = embed
     self.reportsHeight = reportsHeight
     self.underServerRule = underServerRule
+    self.asksToSend = asksToSend
   }
 
   private enum CodingKeys: String, CodingKey {
     case embed
     case reportsHeight
     case underServerRule
+    case asksToSend
   }
 
   public init(from decoder: Decoder) throws {
@@ -21771,6 +21787,7 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
     self.embed = try container.decode(EmbedDto.self, forKey: .embed)
     self.reportsHeight = try container.decodeIfPresent(Bool.self, forKey: .reportsHeight) ?? false
     self.underServerRule = try container.decodeIfPresent(Bool.self, forKey: .underServerRule) ?? true
+    self.asksToSend = try container.decodeIfPresent(Bool.self, forKey: .asksToSend) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21778,6 +21795,7 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
     try container.encode(self.embed, forKey: .embed)
     try container.encode(self.reportsHeight, forKey: .reportsHeight)
     try container.encode(self.underServerRule, forKey: .underServerRule)
+    try container.encode(self.asksToSend, forKey: .asksToSend)
   }
 }
 
@@ -61569,7 +61587,7 @@ let wireEntries: [UInt64] = [
   0x7d9a9d62c7f2, // dto AccountSignOut
   0xa8f35f3e8a1a, // dto AccountSummary
   0x2c5d16557e66, // dto AccountTwoStepCode
-  0xcebc1e6d1cb8, // dto AccountUser
+  0x802f0b8de0e9, // dto AccountUser
   0xf26136dc5e2d, // dto AccountsChanged
   0x6c4b24e68c84, // dto AddAccount
   0x2aa387a5ef68, // dto AddMessagePair
@@ -61860,7 +61878,7 @@ let wireEntries: [UInt64] = [
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument
-  0xd8d08bed1850, // dto EmbedDocumentQuery
+  0x151022e4a218, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
   0xe40540ba1423, // dto EventSubscription

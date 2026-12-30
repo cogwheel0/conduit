@@ -21,10 +21,12 @@ class MobileBackgroundExecution implements BackgroundExecutionPort {
   @override
   Future<void> begin(List<String> streamIds) async {
     if (!_supported) return;
-    // The streams this port keeps alive are chat replies being written.
+    // What is written on this device has a mark of its own in the core
+    // (`localChatGenerationActiveProvider`), and no part in the Open WebUI
+    // server's address.
     await BackgroundStreamingHandler.instance.startBackgroundExecution(
       streamIds,
-      isReply: true,
+      isReply: !streamIds.contains(BackgroundExecutionPort.answersHere),
     );
   }
 

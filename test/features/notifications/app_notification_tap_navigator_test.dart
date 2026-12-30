@@ -20,14 +20,13 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
-import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show chatDatabaseRepositoryProvider;
-import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show BasicMessageChannel;
@@ -40,21 +39,6 @@ import 'support/chat_stubs.dart';
 
 import '../../support/attached_router.dart';
 
-/// Calls [onRead] as the database is read.
-final class _ReadHook extends QueryInterceptor {
-  void Function()? onRead;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    onRead?.call();
-    return executor.runSelect(statement, args);
-  }
-}
-
 /// Records the chat a tap asked to open and answers with [result].
 final class _RecordingSelection extends ConversationSelection {
   _RecordingSelection(this.result, this.selected);
@@ -63,33 +47,14 @@ final class _RecordingSelection extends ConversationSelection {
   final List<Conversation> selected;
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     selected.add(summary);
     return result;
   }
 }
-
-/// The Hermes service of one connection; nothing else is called on it.
-class _HermesService extends Fake implements HermesBackendService {
-  _HermesService(this.connectionId);
-
-  final String? connectionId;
-
-  @override
-  HermesConfig get config => HermesConfig(connectionId: connectionId);
-}
-
-/// The Hermes connection in use, switchable by the test.
-class _ActiveHermes extends Notifier<String?> {
-  @override
-  String? build() => 'conn-home';
-
-  void use(String connectionId) => state = connectionId;
-}
-
-final _activeHermesProvider = NotifierProvider<_ActiveHermes, String?>(
-  _ActiveHermes.new,
-);
 
 /// A session list that loads when the test says.
 class _PendingSessions extends HermesSessionsController {
@@ -119,8 +84,21 @@ final _navigatorProvider = Provider<AppNotificationTapNavigator>(
   AppNotificationTapNavigator.new,
 );
 
+extension on AppNotificationTapNavigator {
+  /// Opens chat [id], whose account is in use.
+  Future<void> openChat(
+    String id, {
+    ChatOpeningKind kind = ChatOpeningKind.openWebUi,
+    bool Function()? wanted,
+  }) => openServerChat(
+    ChatOpening(kind: kind, id: id, title: 'Plan'),
+    ready: (_) async => id,
+    wanted: wanted ?? () => true,
+  );
+}
+
 void main() {
-  group('openOpenWebUiChat', () {
+  group('openServerChat', () {
     late List<Conversation> selected;
 
     ProviderContainer containerAnswering(
@@ -153,7 +131,7 @@ void main() {
         const ConversationSelectionResult.canceled(),
       );
 
-      await container.read(_navigatorProvider).openOpenWebUiChat('c1');
+      await container.read(_navigatorProvider).openChat('c1');
 
       // The flow waits for the account's storage, loads the chat (from the
       // server without a copy here) and makes it the active conversation.
@@ -187,7 +165,7 @@ void main() {
 
       await container
           .read(_navigatorProvider)
-          .openOpenWebUiChat('local:s1:harbour');
+          .openChat('local:s1:harbour');
 
       check(
         because: 'a chat still loading would take over from it',
@@ -222,7 +200,7 @@ void main() {
 
     test('a chat that took its server id meanwhile is looked up again, '
         'once', () async {
-      final reads = _ReadHook();
+      final reads = ReadHook();
       final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       addTearDown(db.close);
       await db.chatsDao.upsertServerChat(rows: storedChatRows('kiln-log'));
@@ -243,9 +221,9 @@ void main() {
         }
         await container
             .read(_navigatorProvider)
-            .openOpenWebUiChat(
+            .openChat(
               'local:kiln',
-              stillLatest: () => since != 'another tap',
+              wanted: () => since != 'another tap',
             );
         reads.onRead = null;
 
@@ -264,7 +242,7 @@ void main() {
         attachRouter();
         await container
             .read(_navigatorProvider)
-            .openOpenWebUiChat('c1', stillLatest: () => latest);
+            .openChat('c1', wanted: () => latest);
         check(NavigationService.currentRoute)
             .equals(latest ? '/chat' : '/channel/general');
       }
@@ -292,7 +270,7 @@ void main() {
         ),
       );
 
-      await container.read(_navigatorProvider).openOpenWebUiChat('c1');
+      await container.read(_navigatorProvider).openChat('c1');
 
       check(selected.single.id).equals('c1');
     });
@@ -378,7 +356,7 @@ void main() {
               'chat',
               'Chat',
               (navigator) =>
-                  navigator.openLibreChatConversation('c1', title: 'Plan'),
+                  navigator.openChat('c1', kind: ChatOpeningKind.libreChat),
             ),
             ('channel', 'Channel', (navigator) => navigator.openChannel('ch1')),
           ]) {
@@ -511,7 +489,7 @@ void main() {
             'a chat',
             committed,
             nothing,
-            (n) => n.openOpenWebUiChat('c1'),
+            (n) => n.openChat('c1'),
             Routes.chat,
             null,
           ),
@@ -527,7 +505,7 @@ void main() {
             'a LibreChat chat',
             committed,
             nothing,
-            (n) => n.openLibreChatConversation('c1', title: 'Plan'),
+            (n) => n.openChat('c1', kind: ChatOpeningKind.libreChat),
             Routes.chat,
             null,
           ),
@@ -583,7 +561,7 @@ void main() {
             'a chat that does not load',
             failed,
             nothing,
-            (n) => n.openOpenWebUiChat('c1'),
+            (n) => n.openChat('c1'),
             null,
             (l) => l.errorMessage,
           ),
@@ -615,9 +593,9 @@ void main() {
             (l) => l.accountsSwitchStopsReply,
           ),
           (
-            'a Hermes chat whose connection does not come up',
+            "a Hermes chat's page",
             committed,
-            hermes,
+            nothing,
             (n) {
               unawaited(
                 n.openHermesSession(
@@ -628,14 +606,14 @@ void main() {
               );
               return null;
             },
+            Routes.chat,
             null,
-            (l) => l.errorMessage,
           ),
           (
             'nothing, another chat having been chosen,',
             canceled,
             nothing,
-            (n) => n.openOpenWebUiChat('c1'),
+            (n) => n.openChat('c1'),
             null,
             null,
           ),
@@ -670,6 +648,8 @@ void main() {
           if (says != null) {
             check(find.text(says(l10n)).evaluate()).isNotEmpty();
           }
+          // A Hermes chat's page waits that long for its connection.
+          await tester.pump(hermes);
         },
       );
     }
@@ -682,10 +662,16 @@ void main() {
 
     for (final (what, open)
         in <(String, void Function(AppNotificationTapNavigator))>[
-          ('chat', (n) => unawaited(n.openOpenWebUiChat('c1'))),
+          ('chat', (n) => unawaited(n.openChat('c1'))),
           ('task', (n) => n.openOpenWebUiScheduledTask('t1', accountId: 'a')),
           ('list of Hermes tasks', (n) => n.openHermesJobs()),
           ('sign-in', (n) => n.openSignIn()),
+          (
+            'Hermes chat',
+            (n) => unawaited(
+              n.openHermesSession('s-1', connectionId: 'conn-home', title: ''),
+            ),
+          ),
         ]) {
       testWidgets('a $what tapped before a channel does not come over it', (
         tester,
@@ -739,81 +725,12 @@ void main() {
     });
   });
 
-  group('openHermesSession', () {
-    late Completer<List<HermesSessionSummary>> sessions;
-    late ProviderContainer container;
-
-    Future<void> mount(WidgetTester tester) async {
-      sessions = Completer<List<HermesSessionSummary>>();
-      container = ProviderContainer(
-        overrides: [
-          hermesActiveConnectionIdProvider.overrideWith(
-            (ref) => ref.watch(_activeHermesProvider),
-          ),
-          hermesApiServiceProvider.overrideWith(
-            (ref) => _HermesService(ref.watch(_activeHermesProvider)),
-          ),
-          hermesSessionsProvider.overrideWith(
-            () => _PendingSessions(sessions.future),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            navigatorKey: NavigationService.navigatorKey,
-            home: const SizedBox(),
-          ),
-        ),
-      );
-    }
-
-    /// Whether opening the session started (it bumps the navigation epoch
-    /// before anything else).
-    bool started() => container.read(hermesSessionNavigationEpochProvider) > 0;
-
-    testWidgets('opens on the connection it was tapped for', (tester) async {
-      await mount(tester);
-      final opening = container
-          .read(_navigatorProvider)
-          .openHermesSession('s-1', connectionId: 'conn-home', title: 'Plan')
-          // Opening reads providers this test leaves real; it only has to
-          // start.
-          .catchError((Object _) {});
-      await tester.pump();
-      sessions.complete(const []);
-      await tester.pump();
-      await opening;
-
-      check(started()).isTrue();
-    });
-
-    testWidgets('does not open on a connection switched to meanwhile', (
-      tester,
-    ) async {
-      await mount(tester);
-      final opening = container
-          .read(_navigatorProvider)
-          .openHermesSession('s-1', connectionId: 'conn-home', title: 'Plan');
-      await tester.pump();
-      // Another tap, or the user, switches while the session list loads.
-      container.read(_activeHermesProvider.notifier).use('conn-work');
-      sessions.complete(const []);
-      await tester.pump();
-      await opening;
-
-      check(started()).isFalse();
-    });
-  });
-
   // The root navigator, whose context a tap opens with, is above the sidebar:
   // the tap itself has to close it.
   for (final opens in [true, false]) {
     testWidgets(
-      'a Hermes session that ${opens ? 'opens closes' : 'does not '
-                'open leaves'} the sidebar',
+      'a Hermes session that ${opens ? 'opens' : 'does not open'} closes the '
+      'sidebar: its page is there',
       (tester) async {
         final container = ProviderContainer(
           retry: (_, _) => null,
@@ -850,14 +767,20 @@ void main() {
           ),
         );
 
-        await container
-            .read(_navigatorProvider)
-            .openHermesSession('s-1', connectionId: 'conn-home', title: 'Plan');
+        unawaited(
+          container
+              .read(_navigatorProvider)
+              .openHermesSession(
+                's-1',
+                connectionId: 'conn-home',
+                title: 'Plan',
+              ),
+        );
         await tester.pumpAndSettle();
 
-        check(find.text(Routes.chat).evaluate().isNotEmpty).equals(opens);
-        check(container.read(sidebarOverlayDismissRequestProvider))
-            .equals(opens ? 1 : 0);
+        check(find.text(Routes.chat).evaluate()).isNotEmpty();
+        check(container.read(sidebarOverlayDismissRequestProvider)).equals(1);
+        check(container.read(activeConversationProvider) != null).equals(opens);
       },
     );
   }

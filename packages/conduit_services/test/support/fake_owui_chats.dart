@@ -136,6 +136,22 @@ final class FakeOwuiChats {
   Completer<void>? holdChatSaves;
   Completer<void> chatSaveAsked = Completer<void>();
 
+  final _storedAs = <(bool Function(), Completer<void>)>[];
+
+  /// Completes once [ready], asked now and after each answered request.
+  Future<void> storedAs(bool Function() ready) {
+    if (ready()) return Future.value();
+    final told = Completer<void>();
+    _storedAs.add((ready, told));
+    return told.future;
+  }
+
+  void _tellStored() => _storedAs.removeWhere((waits) {
+    if (!waits.$1()) return false;
+    waits.$2.complete();
+    return true;
+  });
+
   /// Completed with the chat's id, and cleared, once a save of a chat it
   /// keeps is applied.
   Completer<String>? chatSaved;
@@ -173,6 +189,9 @@ final class FakeOwuiChats {
   final Map<String, String> _running = <String, String>{};
   /// Whether the list of a chat's tasks can't be read.
   bool taskListsFail = false;
+
+  /// While set, the list of a chat's tasks is answered once it completes.
+  Completer<void>? holdTaskLists;
 
   /// Their answers, which a stop finishes with the words written by then, as
   /// Open WebUI saves a cancelled one before it answers the stop. It says
@@ -945,7 +964,7 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    if (post || request.method == 'DELETE') {
+    if (post || request.method == 'DELETE' || path.endsWith('/pinned')) {
       final row = await fakeOwuiEnvelopeRoute(request, path, stored);
       if (row != null) return json(row);
     }
@@ -1229,6 +1248,7 @@ final class FakeOwuiChats {
     if (path.startsWith('/api/tasks/chat/')) {
       await request.drain<void>();
       if (taskListsFail) return json(<String, dynamic>{}, 502);
+      await holdTaskLists?.future;
       final chat = path.substring('/api/tasks/chat/'.length);
       return json(<String, dynamic>{
         'task_ids': <String>[

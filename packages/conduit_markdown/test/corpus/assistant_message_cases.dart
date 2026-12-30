@@ -34,6 +34,8 @@ const _toolCallWeather =
     '<summary>Tool Executed</summary>\n'
     '</details>';
 
+const _rawToolOpener = '<details type="tool_calls" name="log" result="';
+
 const _toolCallTides =
     '<details type="tool_calls" done="true" id="call_a2" name="tide_table" '
     'arguments="{&quot;harbour&quot;:&quot;Port Wren&quot;,&quot;day&quot;:2}" '
@@ -404,5 +406,25 @@ const List<CorpusCase> assistantMessageCases = [
     'Write:\n\n\t<details type="reasoning" done="true">\n\t<summary>Tides</summary>\n'
         '\thigh\n\t</details>\n\n```\n\t<details>\n```\n\n'
         'So\n\t<details>\n\tis none.',
+  ),
+  CorpusCase(
+    'a tool with its raw output in a value',
+    'Look:\n$_rawToolOpener'
+        'wind >5\n[tide]: /low\n```\n<b>3</b>">\n</details>\nDone.',
+  ),
+  CorpusCase(
+    'a tool with a section\'s end in its output and its body on the same line',
+    '$_rawToolOpener'
+        'x</details>y">body\n</details>\nIt said "dry > wet" twice.',
+  ),
+  CorpusCase(
+    'a tool whose output has no closing quote',
+    '$_rawToolOpener'
+        'wind >5\nwind 3>\n</details>\nIt said "dry > wet" twice.',
+  ),
+  CorpusCase(
+    'a tool whose output has no closing quote, on one line',
+    '$_rawToolOpener'
+        'wind 3>\n</details>\nDone.',
   ),
 ];

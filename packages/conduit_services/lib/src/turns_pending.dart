@@ -51,6 +51,10 @@ final class _PendingTurn {
   final Map<String, Object> heldBefore;
 
   Future<void>? sending;
+
+  /// Completes once a Direct answer is stored on this device. Its send lasts
+  /// on, until the chat is uploaded.
+  Future<void>? get answerStored => (followed ?? handle)?.whenAnswerStored;
   bool sendSettled = false;
   Object? sendError;
   final Completer<_Turn> started = Completer<_Turn>();

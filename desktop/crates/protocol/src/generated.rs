@@ -190,6 +190,10 @@ pub struct AccountUser {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// What an empty chat greets with, by the core's rule (`deriveGreetingName`):
+    /// the first name, where it can tell it. Null without any name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeting_name: Option<String>,
     /// As the server reported it: usually a server-relative path, which the
     /// window loads through `/files` like any other server image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9480,6 +9484,12 @@ pub struct EmbedDocumentQuery {
     /// Apple model's, Hermes's or LibreChat's.
     #[serde(default = "default_embed_document_query_under_server_rule")]
     pub under_server_rule: bool,
+    /// Whether an HTML page may ask to send a message, for a window that puts
+    /// it to the person by the core's rule (`page_messages.json`): it posts
+    /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+    /// frame. Never for a web page's address.
+    #[serde(default)]
+    pub asks_to_send: bool,
 }
 
 fn default_embed_document_query_under_server_rule() -> bool {
@@ -35154,7 +35164,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7d9a9d62c7f2, // dto AccountSignOut
     0xa8f35f3e8a1a, // dto AccountSummary
     0x2c5d16557e66, // dto AccountTwoStepCode
-    0xcebc1e6d1cb8, // dto AccountUser
+    0x802f0b8de0e9, // dto AccountUser
     0xf26136dc5e2d, // dto AccountsChanged
     0x6c4b24e68c84, // dto AddAccount
     0x2aa387a5ef68, // dto AddMessagePair
@@ -35445,7 +35455,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument
-    0xd8d08bed1850, // dto EmbedDocumentQuery
+    0x151022e4a218, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription

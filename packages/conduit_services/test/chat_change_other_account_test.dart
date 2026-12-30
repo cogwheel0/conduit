@@ -77,15 +77,20 @@ void main() {
     expect((await chats.get(_chat))!.summary.title, 'Larder');
   });
 
+  /// Completes once the write of [changesAt] is with the server.
+  late Completer<void> came;
+
   /// Another session is in charge from the moment the server has [write].
   /// The requests from then on.
   List<String> changesAt(String write) {
     final after = <String>[];
+    came = Completer<void>();
     var changed = false;
     owui.onRequest = (request) {
       if (changed) after.add(request);
       if (changed || request != write) return;
       changed = true;
+      came.complete();
       runtime.container
         ..invalidate(openWebUiAuthSessionEpochProvider)
         ..read(openWebUiAuthSessionEpochProvider);
@@ -148,6 +153,9 @@ void main() {
       } on RpcError catch (error) {
         expect(error.args['reason'], 'account');
       }
+      // A move is sent behind the answer.
+      await came.future;
+      await pumpEventQueue();
       expect(after, isNot(contains('GET /api/v1/chats/$_chat')));
     });
   }

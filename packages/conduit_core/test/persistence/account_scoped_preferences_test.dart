@@ -668,13 +668,68 @@ void main() {
       sound: true,
       soundAlways: true,
     );
-    // The server's sound setting is saved; the user turns sound off.
+    // The server's sound setting is saved, and the last one is about to be;
+    // the user turns both off.
     await paused.future;
     await settings.setNotificationSound(false);
+    await settings.setNotificationSoundAlways(false);
     resume.complete();
     await apply;
 
-    check(container.read(appSettingsProvider).notificationSound).isFalse();
+    check(container.read(appSettingsProvider))
+      ..has((s) => s.notificationSound, 'sound').isFalse()
+      ..has((s) => s.notificationSoundAlways, 'always').isFalse();
+    check(PreferencesStore.getBool(lastKey)).equals(false);
+  });
+
+  test('a notification choice made in one account leaves what is saved for '
+      'another', () async {
+    final paused = Completer<void>();
+    final resume = Completer<void>();
+    String key(String account) => accountScopedPreferenceKey(
+      PreferenceKeys.notificationSoundAlways,
+      account,
+    );
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(),
+      writeInterceptor: (_, key, _) async {
+        final first = accountScopedPreferenceKey(
+          PreferenceKeys.notificationsEnabled,
+          'b',
+        );
+        if (key == first) {
+          paused.complete();
+          await resume.future;
+        }
+        return null;
+      },
+    );
+    await PreferencesStore.put(
+      PreferenceKeys.accountScopedSettingsMigrated,
+      true,
+    );
+    await activate('a');
+    final container = ProviderContainer(
+      overrides: [settledActiveAccountIdProvider.overrideWith(_SettledOnA.new)],
+    );
+    addTearDown(container.dispose);
+    final settings = container.read(appSettingsProvider.notifier);
+
+    final apply = settings.applyServerNotificationPrefs(
+      accountId: 'b',
+      enabled: true,
+      soundAlways: true,
+    );
+    await paused.future;
+    await settings.setNotificationSoundAlways(false);
+    resume.complete();
+    await apply;
+
+    check(PreferencesStore.getBool(key('b'))).equals(true);
+    check(PreferencesStore.getBool(key('a'))).equals(false);
+    check(
+      container.read(appSettingsProvider).notificationSoundAlways,
+    ).isFalse();
   });
 
   test('server notification prefs overtaken by their account\'s removal '

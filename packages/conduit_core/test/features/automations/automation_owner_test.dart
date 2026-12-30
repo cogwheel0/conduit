@@ -480,6 +480,144 @@ void main() {
       ).isFalse();
     });
 
+    group('the switch', () {
+      late _Session session;
+      late Automations tasks;
+      late AutomationsOwner owner;
+
+      bool shown() => session.container
+          .read(automationsProvider)
+          .requireValue
+          .items
+          .single
+          .isActive;
+      int toggles() => session.server.requests
+          .where((r) => r.uri.path.endsWith('/toggle'))
+          .length;
+
+      setUp(() async {
+        session = await _Session.start();
+        addTearDown(session.dispose);
+        session.container.listen(automationsProvider, (_, _) {});
+        await session.container.read(automationsProvider.future);
+        tasks = session.container.read(automationsProvider.notifier);
+        owner = tasks.captureOwner()!;
+      });
+
+      test('shows at once, before the task is even read', () async {
+        final hold = session.server.holdReads = Completer<void>();
+        final pressed = tasks.setActive('a', false, owner: owner);
+        check(shown()).isFalse();
+        await pumpEventQueue();
+        check(toggles()).equals(0);
+        // A list read meanwhile has it as it was.
+        await tasks.refresh(owner: owner);
+        check(shown()).isFalse();
+        hold.complete();
+        await pressed;
+        check((shown(), toggles())).equals((false, 1));
+      });
+
+      test('that is refused goes back, and is told', () async {
+        session.server.writeRejection = (status: 403, detail: 'No.');
+        final pressed = tasks.setActive('a', false, owner: owner);
+        check(shown()).isFalse();
+        await check(pressed).throws<Object>();
+        check(shown()).isTrue();
+      });
+
+      for (final (presses, toggled) in [
+        ([false, true], 0),
+        ([false, true, false], 1),
+      ]) {
+        test('pressed ${presses.length} times quickly ends as pressed last',
+            () async {
+          final hold = session.server.holdReads = Completer<void>();
+          final ends = [
+            for (final active in presses)
+              tasks.setActive('a', active, owner: owner),
+          ];
+          check(shown()).equals(presses.last);
+          await pumpEventQueue();
+          hold.complete();
+          final last = (await Future.wait(ends)).last;
+          check(last.isActive).equals(presses.last);
+          check((shown(), toggles())).equals((presses.last, toggled));
+        });
+      }
+
+      for (final refused in [false, true]) {
+        test('pressed again while the first press is out ends as pressed last'
+            '${refused ? ', though the first is refused' : ''}', () async {
+          final hold = session.server.holdReads = Completer<void>();
+          final first = tasks.setActive('a', false, owner: owner);
+          await pumpEventQueue();
+          final last = tasks.setActive('a', true, owner: owner);
+          check(shown()).isTrue();
+          if (refused) {
+            session.server.writeRejection = (status: 403, detail: 'No.');
+          }
+          hold.complete();
+          // What was refused and is wanted no more is no failure.
+          check((await first).isActive).equals(refused);
+          check(shown()).isTrue();
+          check((await last).isActive).isTrue();
+          check(shown()).isTrue();
+        });
+      }
+
+      for (final refused in [false, true]) {
+        test('pressed again while the list is read after the first is answered '
+            'in turn${refused ? ', refused' : ''}', () async {
+          final list = session.server.holdList = Completer<void>();
+          final answers = <bool?>[];
+          Future<void> press(bool active) => tasks
+              .setActive('a', active, owner: owner)
+              .then((task) => answers.add(task.isActive), onError: (_) {
+                answers.add(null);
+              });
+          final first = press(false);
+          await pumpEventQueue(times: 100);
+          check(answers).deepEquals([false]);
+          if (refused) {
+            session.server.writeRejection = (status: 403, detail: 'No.');
+          }
+          final last = press(true);
+          await pumpEventQueue(times: 100);
+          check(answers).deepEquals([false, refused ? null : true]);
+          check(shown()).equals(!refused);
+          list.complete();
+          await Future.wait([first, last]);
+          await pumpEventQueue();
+          check(shown()).equals(!refused);
+        });
+      }
+
+      test('leaves a task be that another device has switched already',
+          () async {
+        session.server.tasks.single['is_active'] = false;
+        final task = await tasks.setActive('a', false, owner: owner);
+        check(task.isActive).isFalse();
+        check((shown(), toggles())).equals((false, 0));
+      });
+
+      test('pressed for one account is not shown to another', () async {
+        final hold = session.server.holdReads = Completer<void>();
+        final pressed = check(
+          tasks.setActive('a', false, owner: owner),
+        ).throws<Object>();
+        await pumpEventQueue();
+        session.switchAccount();
+        await session.container.read(userPermissionsProvider.future);
+        await session.container.read(automationsProvider.future);
+        await pumpEventQueue();
+        check(shown()).isTrue();
+        hold.complete();
+        await pressed;
+        check((shown(), toggles())).equals((true, 0));
+      });
+    });
+
     test('a run request is one POST and leaves history alone', () async {
       final session = await _Session.start();
       addTearDown(session.dispose);

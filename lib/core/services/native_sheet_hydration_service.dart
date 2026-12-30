@@ -73,6 +73,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         directConnectionProfilesProvider;
 
 import '../utils/native_librechat_server_pages.dart';
+import '../utils/current_localizations.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_profile_root.dart';
@@ -717,9 +718,20 @@ class NativeSheetHydrationService {
                 }
               },
         onTogglePinned: canTogglePinnedModels
-            ? (modelId) => _ref
-                  .read(personalizationSettingsProvider.notifier)
-                  .togglePinnedModel(modelId)
+            ? (modelId) async {
+                try {
+                  await _ref
+                      .read(personalizationSettingsProvider.notifier)
+                      .togglePinnedModel(modelId);
+                } catch (_) {
+                  // Over the picker, which has the row right as it opens again.
+                  final l10n = currentAppLocalizations();
+                  await bridge.presentAlert(
+                    title: l10n.errorMessage,
+                    actions: [NativeSheetAlertAction('ok', l10n.ok)],
+                  );
+                }
+              }
             : null,
         onReasoningEffortChanged: effortPolicy.visible ? effortRow?.pick : null,
         models: nativePresentationOptions,
@@ -1457,12 +1469,45 @@ class NativeSheetHydrationService {
     return true;
   }
 
+  /// The notification switches the account keeps, as this phone has them now.
+  Object _accountNotificationPrefs() {
+    final s = _ref.read(appSettingsProvider);
+    return (
+      s.notificationsEnabled,
+      s.notificationSound,
+      s.notificationSoundAlways,
+    );
+  }
+
+  /// Reads the account's own switches and shows the page again where they
+  /// differ from [shown], what this phone had kept as the page was built. While
+  /// they can't be read, the page stays as it is ([_readFor] goes on trying).
+  Future<void> _followAccountNotificationPrefs(
+    int generation,
+    Object shown,
+  ) async {
+    if (!_ref.read(openWebUiAccountAvailableProvider)) return;
+    try {
+      await _readFor(
+        NativeSheetRoutes.notificationSettings,
+        personalizationSettingsProvider,
+      );
+    } catch (_) {
+      return;
+    }
+    if (_notificationsHydration.isActive(generation) &&
+        _accountNotificationPrefs() != shown) {
+      await hydrateDetail(NativeSheetRoutes.notificationSettings);
+    }
+  }
+
   /// Shows the local toggles at once, then adds the Webhook destinations group
   /// once the bounded permission and list reads settle.
   Future<void> _hydrateNativeNotificationsDetail(AppLocalizations l10n) async {
     final generation = _notificationsHydration.begin();
     try {
       final api = _ref.read(apiServiceProvider);
+      final shown = _accountNotificationPrefs();
       await _applyNativeDetail(
         NativeSheetDetailConfig(
           id: NativeSheetRoutes.notificationSettings,
@@ -1471,6 +1516,7 @@ class NativeSheetHydrationService {
         ),
         detailSheets: _nativePushDetailSheets(l10n),
       );
+      unawaited(_followAccountNotificationPrefs(generation, shown));
       final distributorsRead = await _readPushDistributors();
       final exactRead = await _readExactReminders();
       if ((await localAlertsLoaded(_ref) || distributorsRead || exactRead) &&
@@ -1940,41 +1986,13 @@ class NativeSheetHydrationService {
       final advanced = _ref.read(appSettingsProvider).advancedFeaturesEnabled;
 
       await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: 'memory-manage',
-          title: l10n.manageMemories,
-          subtitle: l10n.savedMemoriesCount(memories.length),
-          items: [
-            buildNativeMemoryAddItem(l10n),
-            if (memories.isEmpty)
-              NativeSheetItemConfig(
-                id: 'memory-empty-info',
-                title: l10n.noMemoriesSaved,
-                sfSymbol: 'note.text',
-                kind: NativeSheetItemKind.info,
-              )
-            else ...[
-              for (final memory in memories)
-                NativeSheetItemConfig(
-                  id: 'memory-edit:${Uri.encodeComponent(memory.id)}',
-                  title: truncateNativeSheetMemory(memory.content),
-                  subtitle: nativeSheetMemoryUpdatedSubtitle(l10n, memory),
-                  sfSymbol: 'quote.bubble',
-                ),
-              NativeSheetItemConfig(
-                id: 'memory-clear-all',
-                title: l10n.clearAllMemories,
-                subtitle: l10n.clearAllMemoriesDescription,
-                sfSymbol: 'clear',
-                destructive: true,
-              ),
-            ],
-          ],
+        buildNativeMemoryList(l10n, memories),
+        detailSheets: buildNativeMemoryPages(
+          l10n,
+          memories,
+          _ref.read(unsavedMemoriesProvider),
+          advanced: advanced,
         ),
-        detailSheets: [
-          buildNativeMemoryAddDetail(l10n, advanced: advanced),
-          ...buildNativeMemoryEditDetails(l10n, memories, advanced: advanced),
-        ],
       );
     } catch (error, stackTrace) {
       DebugLogger.error(

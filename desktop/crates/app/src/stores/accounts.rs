@@ -27,6 +27,7 @@ use futures::future::BoxFuture;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 mod again;
+pub mod greets;
 mod opening;
 use super::composer::UploadTo;
 use super::rpc::Rpc;
@@ -920,6 +921,7 @@ pub(crate) mod tests {
             user: Some(AccountUser {
                 name: Some(name.into()),
                 email: Some(format!("{}@example.org", name.to_lowercase())),
+                greeting_name: Some(name.into()),
                 avatar_url: None,
             }),
             is_active: active,

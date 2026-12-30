@@ -60,7 +60,12 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
+    show
+        ApplyInterceptor,
+        QueryExecutor,
+        QueryInterceptor,
+        driftRuntimeOptions,
+        Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod/misc.dart';
@@ -500,8 +505,9 @@ void main() {
     int updatedAt = 100,
     bool pinned = false,
     bool archived = false,
-  }) {
-    return serverDb.chatsDao.upsertServerChat(
+    String? owner,
+  }) async {
+    await serverDb.chatsDao.upsertServerChat(
       rows: _rows(
         id,
         title: title,
@@ -510,6 +516,9 @@ void main() {
         archived: archived,
       ),
     );
+    if (owner == null) return;
+    await (serverDb.update(serverDb.chats)..where((t) => t.id.equals(id)))
+        .write(ChatsCompanion(userId: Value(owner)));
   }
 
   List<Conversation> listed(ProviderContainer container) =>
@@ -1003,7 +1012,7 @@ void main() {
       });
     });
 
-    test('pins an Open WebUI chat through the API with the raw id', () async {
+    test('pins an Open WebUI chat at once, and queues it for the server', () async {
       final pulls = <String>[];
       final api = _MutationApi();
       final container = containerWith(
@@ -1027,51 +1036,15 @@ void main() {
 
         await pinConversation(ref, _openWebUiScoped('chat-s'), true);
 
-        // The scoped selection is decoded before it reaches the network.
-        expect(api.pinCalls, [(id: 'chat-s', value: true)]);
+        expect(api.pinCalls, isEmpty);
+        expect(
+          (await serverDb.outboxDao.pendingChatEdits('chat-s')).pin,
+          isTrue,
+        );
         expect(listed(container).single.pinned, isTrue);
         expect(container.read(activeConversationProvider)!.pinned, isTrue);
-        expect(pulls, ['cache-refresh']);
-        // updateConversationFromRemote also persists the envelope change.
-        await waitUntil(
-          () async => (await serverDb.chatsDao.getChat('chat-s'))!.pinned,
-        );
-      });
-    });
-
-    test('a failing API pin rethrows and leaves every projection '
-        'untouched', () async {
-      final pulls = <String>[];
-      final api = _MutationApi()..failure = Exception('pin failed');
-      final container = containerWith(
-        pulls: pulls,
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-      );
-      final ref = container;
-
-      await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
-        await container.read(conversationsProvider.future);
-        container
-            .read(activeConversationProvider.notifier)
-            .set(
-              _conversation(
-                'chat-s',
-                title: 'Server',
-                storage: ChatStorageKind.openWebUi,
-              ),
-            );
-
-        await expectLater(
-          pinConversation(ref, _openWebUiScoped('chat-s'), true),
-          throwsA(isA<Exception>()),
-        );
-
-        // Pin has no optimistic write, so a failure needs no rollback.
-        expect(listed(container).single.pinned, isFalse);
-        expect(container.read(activeConversationProvider)!.pinned, isFalse);
-        expect((await serverDb.chatsDao.getChat('chat-s'))!.pinned, isFalse);
         expect(pulls, isEmpty);
+        expect((await serverDb.chatsDao.getChat('chat-s'))!.pinned, isTrue);
       });
     });
 
@@ -2182,7 +2155,40 @@ void main() {
       });
     });
 
-    test('an Open WebUI archive takes the chat off screen once the server '
+    test('an Open WebUI chat leaves the screen at once, and is queued for the '
+        'server', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('chat-s', title: 'Server');
+      await container.read(conversationsProvider.future);
+      final open = _conversation(
+        'chat-s',
+        title: 'Server',
+        storage: ChatStorageKind.openWebUi,
+        messages: [_message('m1', 'hello')],
+      );
+      container.read(activeConversationProvider.notifier).set(open);
+      container.read(chatMessagesProvider.notifier).setMessages(open.messages);
+      container.read(selectedFilterIdsProvider.notifier).set(['filter-a']);
+
+      await archiveConversation(container, _openWebUiScoped('chat-s'), true);
+
+      expect(container.read(activeConversationProvider), isNull);
+      expect(container.read(chatMessagesProvider), isEmpty);
+      expect(container.read(selectedFilterIdsProvider), isEmpty);
+      expect(listed(container).single.archived, isTrue);
+      expect((await serverDb.chatsDao.getChat('chat-s'))!.archived, isTrue);
+      expect(
+        (await serverDb.outboxDao.pendingChatEdits('chat-s')).archive,
+        isTrue,
+      );
+      expect(api.archiveCalls, isEmpty);
+    });
+
+    test('somebody else\'s chat is taken off screen once the server '
         'takes it, and refreshes', () async {
       final pulls = <String>[];
       final api = _MutationApi();
@@ -2193,7 +2199,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         final active = _conversation(
           'chat-s',
@@ -2235,7 +2241,7 @@ void main() {
       });
     });
 
-    test('updates the drawer listing of the chat\'s folder, also when the '
+    test('is left out of its folder\'s listing at once, also when the '
         'pull after it fails', () async {
       final container = containerWith(
         pulls: <String>[],
@@ -2255,17 +2261,15 @@ void main() {
       addTearDown(foldersSubscription.close);
       await container.read(foldersProvider.future);
       await pumpEventQueue();
-      Future<bool> archivedThere() async =>
-          (await container.read(folder.future)).single.archived;
-      expect(await archivedThere(), isFalse);
+      expect(await container.read(folder.future), hasLength(1));
 
       await archiveConversation(container, _openWebUiScoped('chat-f'), true);
       await pumpEventQueue();
 
-      expect(await archivedThere(), isTrue);
+      expect(await container.read(folder.future), isEmpty);
     });
 
-    test('a failing Open WebUI archive restores the active chat and '
+    test('a failing archive of somebody else\'s chat restores the active chat and '
         'the previous filters', () async {
       final pulls = <String>[];
       final api = _MutationApi()..failure = Exception('archive failed');
@@ -2276,7 +2280,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         final active = _conversation(
           'chat-s',
@@ -2332,7 +2336,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         final shown = _conversation(
           'chat-s',
@@ -2379,7 +2383,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await seedServer('chat-t', title: 'Other');
         await container.read(conversationsProvider.future);
         final archived = _conversation(
@@ -2429,7 +2433,7 @@ void main() {
       final ref = container;
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         container
             .read(activeConversationProvider.notifier)

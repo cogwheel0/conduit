@@ -98,8 +98,9 @@ use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, ChatsShown, DateBucket, HermesGroup, Hint, History,
     ListGroup, Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder,
     build_sidebar, collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated,
-    histories, history_areas, list_areas, list_now, model_rows, parse_snippet, section_of,
-    shown_history, terminal_row, top_rows, unread_label, with_new_folder, workspace_target,
+    histories, history_areas, is_being_made, list_areas, list_now, model_rows, parse_snippet,
+    section_of, shown_history, terminal_row, top_rows, unread_label, with_new_folder,
+    workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat};
 
@@ -3795,6 +3796,21 @@ impl SidebarView {
         t: &ConduitTheme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if is_being_made(folder) {
+            let line = FolderLine {
+                id: folder.id.clone().into(),
+                name: folder.name.clone().into(),
+                count: None,
+                count_label: SharedString::default(),
+                expanded: false,
+                badge: None,
+                emoji: None,
+            };
+            return folder_row(&line, place, RowState::default(), None, t)
+                .aria_level(depth + 1)
+                .cursor_default()
+                .into_any_element();
+        }
         let l = cx.l10n().clone();
         let id = folder.id.clone();
         let row = KeyRow::Folder(folder.id.clone());

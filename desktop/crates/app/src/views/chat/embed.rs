@@ -6,7 +6,7 @@
 //! * **HTML a tool returned:** the core's page (`embeds.document`), under the
 //!   rules and scripts it comes with: no network, a sandboxed frame, the tool's
 //!   arguments as `window.args`. The page reports its height (kept within
-//!   48–900 pt, as on the phone).
+//!   48–900 pt, as on the phone), and may ask to send a message ([`sending`]).
 //! * **A page by its address:** the core's page around it, a sandboxed frame;
 //!   it may load what it needs, as on the phone. Nothing else is reachable.
 //!
@@ -35,6 +35,8 @@
 //! only through the node, and refused while the node is not ready. A page
 //! by its address that the rule refuses is not loaded; the card says why.
 //! One that is open closes, with Retry, when its rule can't be refreshed.
+
+mod sending;
 
 use std::rc::Rc;
 
@@ -117,6 +119,8 @@ pub enum PageMessage {
     Open(String),
     /// A clicked link leads to a part of the page, this far down in it.
     Part(f32),
+    /// It would like to send this as the person's next message.
+    Send(String),
     /// Esc was pressed in the page, which has no use for it.
     Escape,
 }
@@ -140,6 +144,7 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
             let top = value.get("top")?.as_f64()? as f32;
             top.is_finite().then_some(PageMessage::Part(top))
         }
+        "sendMessage" => Some(PageMessage::Send(value.get("text")?.as_str()?.into())),
         "escape" => Some(PageMessage::Escape),
         _ => None,
     }
@@ -248,6 +253,10 @@ pub struct EmbedView {
     /// Hears of another ([`Self::follow_admin_rule`]).
     _admin_rule: Vec<Subscription>,
     _asks: Option<gpui_kit::Task<()>>,
+    /// What sends for its page; none outside an answer.
+    sender: Option<sending::Sender>,
+    /// Another for each page, so that an answer for the last one is dropped.
+    run: usize,
 }
 
 impl EmbedView {
@@ -291,6 +300,8 @@ impl EmbedView {
             #[cfg(target_os = "macos")]
             _follow: None,
             _store: subscription,
+            sender: None,
+            run: 0,
         }
     }
 
@@ -305,6 +316,7 @@ impl EmbedView {
 
     /// Takes the web view out, with its guard.
     fn drop_view(&mut self) {
+        self.run += 1;
         #[cfg(target_os = "macos")]
         {
             self.guard = None;
@@ -457,6 +469,7 @@ impl EmbedView {
                 // Not known yet, it may be the server's.
                 server_rule::is_servers(chat.read(cx), cx) != Some(false)
             }),
+            asks_to_send: self.asks_to_send(),
         });
         self.state = State::Loading;
         self.height = EMBED_DEFAULT_HEIGHT;
@@ -667,8 +680,8 @@ impl EmbedView {
                     window,
                     async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                         while let Some(told) = rx.next().await {
-                            let heard = this.update(cx, |s, cx| match told {
-                                FromPage::Message(body) => s.on_page(body, cx),
+                            let heard = this.update_in(cx, |s, window, cx| match told {
+                                FromPage::Message(body) => s.on_page(body, window, cx),
                                 FromPage::Window(url) => s.on_window(&url, cx),
                             });
                             if heard.is_err() {
@@ -713,7 +726,7 @@ impl EmbedView {
     }
 
     /// What the page sent.
-    fn on_page(&mut self, body: String, cx: &mut Context<Self>) {
+    pub(crate) fn on_page(&mut self, body: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.embed.kind == EmbedKind::McpApp {
             if let (Some(app_id), Some(rpc)) = (self.app_id.clone(), &self.rpc) {
                 drop(rpc.call::<methods::McpAppsMessage>(&McpAppMessage {
@@ -748,6 +761,7 @@ impl EmbedView {
                     .store
                     .update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));
             }
+            Some(PageMessage::Send(text)) => self.asked(&text, window, cx),
             _ => {}
         }
     }

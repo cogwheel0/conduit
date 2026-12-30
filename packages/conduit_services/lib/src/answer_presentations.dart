@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show answerGoesAgain;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isUnconfirmedLibreChatMessage;
 import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
@@ -266,6 +268,7 @@ final class AnswerPresentations {
             terminalAgentChat: terminalAgentChat || _terminal,
             answerModel: message.model,
             error: message.error,
+            goesAgain: answerGoesAgain(messages, index),
           ),
       regenerateAvailable: writable && !voice,
       copyAvailable: identified && !held,

@@ -813,7 +813,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "user": {
     "name": "Ada Lovelace",
-    "email": "ada@example.com"
+    "email": "ada@example.com",
+    "greetingName": "Ada"
   },
   "isActive": true,
   "hasSession": true,
@@ -10265,7 +10266,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "argsText": ""
   },
   "reportsHeight": true,
-  "underServerRule": false
+  "underServerRule": false,
+  "asksToSend": true
 }''',
 
   'embedDocument': r'''

@@ -148,7 +148,14 @@ impl ComposerStore {
 
     /// The account is left: what the daemon has not confirmed stays for it.
     pub(super) fn leave_behind(&mut self, cx: &mut Context<Self>) {
-        let words = self.owed.unconfirmed(self._draft.take());
+        let mut words = self.owed.unconfirmed(self._draft.take());
+        for typed in self.unstored_aside() {
+            let its = words.entry(aside::NEW_CHAT.clone()).or_default();
+            its.push(Left {
+                words: typed,
+                over: None,
+            });
+        }
         let typed_for = self.left_behind.kept_in.take();
         self.same_drafts = Default::default();
         let Some(account) = self.accounts.in_charge.clone() else {
