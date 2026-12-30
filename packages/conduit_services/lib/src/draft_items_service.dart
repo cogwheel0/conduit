@@ -176,8 +176,9 @@ final class DraftItemsService {
   Future<void> saveWords(
     ComposerDraftContext draft,
     String text,
-    String? picked,
-  ) {
+    String? picked, {
+    List<String> returned = const [],
+  }) {
     final ComposerDraftContext(:scope, :chatId) = draft;
     final database = _open.firstWhere(
       (database) =>
@@ -185,6 +186,14 @@ final class DraftItemsService {
     );
     return database.trackComposerDraftWrite(
       () => database.transaction(() async {
+        if (returned.isNotEmpty) {
+          await draft.store!.hasReturned(
+            scope,
+            chatId,
+            returned,
+            atOnce: true,
+          );
+        }
         final items = database.composerItemsDao;
         final there = await items.read(scope, chatId);
         final beside = DraftMentions.without(there);
@@ -425,9 +434,9 @@ final class DraftItemsService {
 
   /// The copy that [draft] names [name].
   Future<Uint8List> bytes(ComposerDraftContext draft, String name) async {
-    final stored = await draft.store?.readItems(draft.scope, draft.chatId);
+    final stored = await draft.store?.show(draft.scope, draft.chatId);
     if (stored != null &&
-        stored.any((payload) => StoredComposerItem.keptName(payload) == name)) {
+        stored.unsent.items.any((payload) => StoredComposerItem.keptName(payload) == name)) {
       final file = await keptFile(name);
       if (file != null && await file.exists()) return file.readAsBytes();
     }
