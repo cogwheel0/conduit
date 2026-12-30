@@ -10,6 +10,7 @@ import '../../core/utils/native_sheet_utils.dart';
 import 'settings_pages.dart';
 
 const memoryPageId = 'personalization-memory';
+const memoryEnabledId = 'memory-enabled';
 const systemPromptPageId = 'system-prompt';
 
 /// The Memory switch and Your System Prompt, which the account keeps: what
@@ -28,11 +29,13 @@ class AccountChoices {
   final Object Function() owner;
   final void Function() sayFailed;
 
-  bool _memoryPutBack = false;
+  // Each change has the number it joined the controller's queue with. An answer
+  // to an older one leaves the page to the last.
+  int _lastMemory = 0;
 
-  /// The prompt last sent that the account doesn't have yet, and whether its
+  /// The prompt last sent, while the account doesn't have it, and whether its
   /// server refused it.
-  ({String text, bool refused})? _unsaved;
+  ({int number, String text, bool refused})? _unsaved;
   bool _promptShown = false;
 
   /// The prompt's page opened. True when it was drawn with the words that
@@ -54,43 +57,45 @@ class AccountChoices {
   void forget() {
     _unsaved = null;
     _promptShown = false;
-    _memoryPutBack = false;
   }
 
-  /// The page's switch has moved already: refused, it moves back.
-  Future<void> setMemory(bool enabled) async {
+  /// Change [number] of a page's row [id] joined the queue.
+  void asked(int number, String id, Object? value) {
+    if (id == memoryEnabledId) _lastMemory = number;
+    if (id == systemPromptPageId && value is String) _sent(number, value);
+  }
+
+  /// The page's switch has moved already. Once the last change of it is
+  /// settled, it is drawn as the account has it.
+  Future<void> setMemory(int number, bool enabled) async {
     final asked = owner();
     final taken = await _taken(
       (settings) => settings.setMemoryEnabled(enabled),
     );
     if (asked != owner()) return;
     if (!taken) sayFailed();
-    // Also after one that went through behind a refused one: drawn again for
-    // that, the switch may show what this one has changed since.
-    if (taken && !_memoryPutBack) return;
-    _memoryPutBack = !taken;
+    if (number != _lastMemory) return;
     await ref()
         .read(nativeSheetHydrationServiceProvider)
         .hydrateDetail(memoryPageId);
   }
 
-  /// [prompt] was sent from its page, and may have to wait its turn. The page
-  /// starts from it at once: a page drawn again keeps the words typed on only
-  /// where its text is still the one it was drawn with.
-  void promptSent(String prompt) {
-    _unsaved = (text: prompt, refused: false);
+  /// The prompt's page starts from what was sent at once: drawn again, it keeps
+  /// the words typed on only where its text is still the one it was drawn with.
+  void _sent(int number, String prompt) {
+    _unsaved = (number: number, text: prompt, refused: false);
     unawaited(_drawPrompt());
   }
 
   /// Refused, the words stay on the page, which says so and offers them again;
   /// left meanwhile, it shows them so when it is opened again.
-  Future<void> setPrompt(String prompt) async {
+  Future<void> setPrompt(int number, String prompt) async {
     final asked = owner();
     final taken = await _taken((settings) => settings.setSystemPrompt(prompt));
     if (asked != owner()) return;
     // Sent again meanwhile: that one says how it ended.
-    if (_unsaved != null && _unsaved!.text != prompt) return;
-    _unsaved = taken ? null : (text: prompt, refused: true);
+    if (_unsaved?.number != number) return;
+    _unsaved = taken ? null : (number: number, text: prompt, refused: true);
     if (taken) return;
     if (_promptShown) {
       await _drawPrompt();
@@ -99,15 +104,15 @@ class AccountChoices {
     }
   }
 
-  Future<void> retryPrompt() async {
-    if (_unsaved case (:final text, refused: true)) {
-      promptSent(text);
-      await setPrompt(text);
+  Future<void> retryPrompt(int number) async {
+    if (_unsaved case (number: _, :final text, refused: true)) {
+      _sent(number, text);
+      await setPrompt(number, text);
     }
   }
 
   Future<void> _drawPrompt() async {
-    final (:text, :refused) = _unsaved!;
+    final (number: _, :text, :refused) = _unsaved!;
     final l10n = currentAppLocalizations();
     await ref()
         .read(settingsSurfaceProvider)

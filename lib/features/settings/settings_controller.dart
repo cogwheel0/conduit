@@ -219,13 +219,8 @@ class SettingsController {
         // last one, is dropped rather than sent to the new one.
         final owner = _controlOwner();
         final draft = _newMemoryDraftVisit;
-        if (event case NativeSheetControlChanged(
-          id: systemPromptPageId,
-          value: final String prompt,
-        )) {
-          _accountChoices.promptSent(prompt);
-        }
         final sequence = ++_controlsQueued;
+        _accountChoices.asked(sequence, event.id, event.value);
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
             if (owner != _controlOwner()) return;
@@ -601,12 +596,12 @@ class SettingsController {
           await _runNativeMemoryAction(
             (memories, owner) => memories.clearAll(owner: owner),
           );
-        case 'memory-enabled':
-          if (value is bool) await _accountChoices.setMemory(value);
-        case systemPromptPageId:
-          if (value is String) await _accountChoices.setPrompt(value);
+        case memoryEnabledId when value is bool:
+          await _accountChoices.setMemory(_controlHandled!, value);
+        case systemPromptPageId when value is String:
+          await _accountChoices.setPrompt(_controlHandled!, value);
         case nativeSystemPromptRetryId:
-          await _accountChoices.retryPrompt();
+          await _accountChoices.retryPrompt(_controlHandled!);
         case 'stt-engine':
           if (value == SttPreference.serverOnly.name) {
             await ref

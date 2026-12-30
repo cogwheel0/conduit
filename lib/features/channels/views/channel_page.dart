@@ -154,11 +154,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     StackTrace stackTrace,
     (ApiService, Object, String, int) operation,
   ) {
-    developer.log(
+    // The error itself can hold the server's address.
+    DebugLogger.error(
       what,
-      name: 'ChannelPage',
-      error: error,
+      scope: 'channels/page',
       stackTrace: stackTrace,
+      data: {'errorType': error.runtimeType.toString()},
     );
     final (api, session, channelId, generation) = operation;
     if (!mounted ||
@@ -803,7 +804,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         await api.addEmojiReaction(channelId, message.id, emoji);
       }
     } catch (e, s) {
-      _sayRefused('Failed to toggle reaction', e, s, (
+      _sayRefused('reaction-failed', e, s, (
         api,
         authSessionEpoch,
         channelId,
@@ -832,7 +833,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           .read(channelMessagesProvider(channelId).notifier)
           .removeMessage(message.id);
     } catch (e, s) {
-      _sayRefused('Failed to delete message', e, s, (
+      _sayRefused('delete-message-failed', e, s, (
         api,
         authSessionEpoch,
         channelId,
@@ -895,7 +896,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         _cancelEditing();
       }
     } catch (e, st) {
-      _sayRefused('Failed to edit message', e, st, (
+      _sayRefused('edit-message-failed', e, st, (
         api,
         authSessionEpoch,
         channelId,
@@ -934,7 +935,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           .read(channelMessagesProvider(channelId).notifier)
           .applyPinResponse(ChannelMessage.fromJson(json));
     } catch (e, st) {
-      _sayRefused('Failed to toggle pin', e, st, (
+      _sayRefused('pin-message-failed', e, st, (
         api,
         authSessionEpoch,
         channelId,
@@ -1129,7 +1130,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           .read(channelsListProvider.notifier)
           .applyEditResponse(Channel.fromJson(json));
     } catch (e, s) {
-      _sayRefused('Failed to update channel', e, s, (
+      _sayRefused('edit-channel-failed', e, s, (
         api,
         authSessionEpoch,
         channelId,
@@ -1248,7 +1249,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ref.read(activeChannelProvider.notifier).clear();
       _closeChannel(channelId);
     } catch (e, s) {
-      _sayRefused('Failed to leave channel', e, s, (
+      _sayRefused('leave-channel-failed', e, s, (
         api,
         authSessionEpoch,
         channelId,
@@ -1296,7 +1297,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ref.read(activeChannelProvider.notifier).clear();
       _closeChannel(channelId);
     } catch (e, s) {
-      _sayRefused('Failed to delete channel', e, s, (
+      _sayRefused('delete-channel-failed', e, s, (
         api,
         authSessionEpoch,
         channelId,

@@ -62,6 +62,9 @@ final class _Server implements HttpClientAdapter {
   /// one is out, two seconds before it does.
   String? failing;
   void Function()? onFailure;
+
+  /// Holds the answer to a message's edit until completed, when set.
+  Completer<void>? editGate;
   late void Function() endSession;
 
   /// A post of the user's own in the channel, when it has one.
@@ -87,9 +90,15 @@ final class _Server implements HttpClientAdapter {
         'name': 'rock-pools-2',
       }..removeWhere((key, _) => key == 'is_manager' || key == 'write_access');
     } else if (options.path.endsWith('/m1/update')) {
+      await editGate?.future;
       answer = {...?post, ...options.data as Map<String, dynamic>};
     } else if (options.path.endsWith('/c1/messages')) {
-      answer = [?post];
+      answer = [
+        if (post case final post?) ...[
+          post,
+          {...post, 'id': 'm2', 'content': 'High tide at noon'},
+        ],
+      ];
     } else if (options.path.endsWith('/channels/c1')) {
       answer = _stored;
     } else if (options.path.endsWith('/channels/')) {
@@ -281,6 +290,26 @@ Future<void> _onPost(WidgetTester tester, String action) async => unawaited(
   tester
       .widgetList<ConduitContextMenu>(find.byType(ConduitContextMenu))
       .expand((menu) => menu.actions)
+      .firstWhere((entry) => entry.label == action)
+      .onSelected(),
+);
+
+/// [action] of the message that says [words].
+Future<void> _onMessage(
+  WidgetTester tester,
+  String words,
+  String action,
+) async => unawaited(
+  tester
+      .widget<ConduitContextMenu>(
+        find
+            .ancestor(
+              of: find.textContaining(words, findRichText: true),
+              matching: find.byType(ConduitContextMenu),
+            )
+            .first,
+      )
+      .actions
       .singleWhere((entry) => entry.label == action)
       .onSelected(),
 );
@@ -318,13 +347,48 @@ void main() {
     expect(find.textContaining('Low tide at seven'), findsOneWidget);
   });
 
+  for (final another in [false, true]) {
+    testWidgets('an edit saved while '
+        "${another ? 'another message is being edited' : 'words are typed on'} "
+        'leaves the editor and its words', (tester) async {
+      const page = ChannelPage(channelId: 'c1');
+      final (server, _) = await _open(tester, page, post: _post);
+      final gate = server.editGate = Completer<void>();
+      await _onMessage(tester, 'Low tide at six', 'Edit');
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Low tide at six'),
+        'Low tide at seven',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+
+      if (another) {
+        await _onMessage(tester, 'High tide at noon', 'Edit');
+        await tester.pumpAndSettle();
+      }
+      final words = another ? 'High tide at one' : 'Low tide at seven sharp';
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          another ? 'High tide at noon' : 'Low tide at seven',
+        ),
+        words,
+      );
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TextField, words), findsOneWidget);
+    });
+  }
+
   for (final leaves in [false, true]) {
     for (final (what, path, act)
         in <(String, String, Future<void> Function(WidgetTester))>[
           (
             'reaction',
             '/reactions/add',
-            (tester) => tester.tap(find.textContaining('👍')),
+            (tester) => tester.tap(find.textContaining('👍').first),
           ),
           ('pin', '/m1/pin', (tester) => _onPost(tester, 'Pin')),
           ('delete', '/m1/delete', (tester) => _onPost(tester, 'Delete')),
