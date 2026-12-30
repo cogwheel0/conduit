@@ -67,8 +67,21 @@ class RefusedChatChanges {
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     await _confirm(refused);
     final session = _session();
+    final chats = _db.chatsDao;
+    final (envelopes, titles) = (
+      chats.localEnvelopeClock,
+      chats.localTitleClock,
+    );
     final server = await _serverCopy(op.chatId!, refused);
-    await _settle(op, refused, server, session);
+    await _settle(
+      op,
+      refused,
+      server,
+      session,
+      changedSince: () =>
+          chats.envelopeChangedSince(op.chatId!, envelopes) ||
+          chats.titleWrittenSince(op.chatId!, titles),
+    );
   }
 
   /// Runs [read], which looks at the chat before the update [op] is sent, and
@@ -94,14 +107,16 @@ class RefusedChatChanges {
     }
   }
 
-  /// [server] is the chat as the server has it, null when it is gone, as
-  /// [session] was told.
+  /// [read] is the chat as the server has it, null when it is gone, as
+  /// [session] was told. It is read again when the chat was [changedSince] here:
+  /// it may tell of the chat before that.
   Future<void> _settle(
     OutboxOp op,
     SyncTerminalException refused,
-    Map<String, dynamic>? server,
-    Object? session,
-  ) async {
+    Map<String, dynamic>? read,
+    Object? session, {
+    bool Function()? changedSince,
+  }) async {
     final chatId = op.chatId!;
     await _locks.runExclusive(chatId, () async {
       final chat = await _db.chatsDao.getChat(chatId);
@@ -111,6 +126,9 @@ class RefusedChatChanges {
       // Deleted here since, or let go with the change by the full pass, which
       // told of it.
       if (chat == null || chat.deleted) return;
+      final server = read != null && (changedSince?.call() ?? false)
+          ? await _serverCopy(chatId, refused)
+          : read;
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,

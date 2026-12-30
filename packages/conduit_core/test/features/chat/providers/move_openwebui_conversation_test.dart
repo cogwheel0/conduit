@@ -346,6 +346,16 @@ void main() {
     expect(await stored(), 'folder-sky');
   });
 
+  test('a chat this device does not hold is stored once it was '
+      'pinned', () async {
+    seed(null);
+    api.moved = () => server.togglePin('chat-kite');
+
+    await pinConversation(container, id, true);
+
+    expect((await db.chatsDao.getChat('chat-kite'))!.pinned, isTrue);
+  });
+
   test('a chat this device did not hold is in its folder\'s listing once it '
       'was moved', () async {
     seed('folder-sea');
@@ -554,8 +564,10 @@ final class _FolderApi extends ApiService {
   }
 
   @override
-  Future<void> pinConversation(String id, bool pinned) async =>
-      sent.add('pin $pinned');
+  Future<void> pinConversation(String id, bool pinned) async {
+    sent.add('pin $pinned');
+    moved?.call();
+  }
 }
 
 final class _LateReadClient extends FakeSyncApiClient {

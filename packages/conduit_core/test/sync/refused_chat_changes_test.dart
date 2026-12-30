@@ -129,6 +129,9 @@ class _Client extends FakeSyncApiClient {
     );
   }
 
+  /// What the read that waits answers with, when set: the chat as it was.
+  Map<String, dynamic>? staleRead;
+
   /// While set, a read waits for it; [reading] says one does.
   Completer<void>? holdRead;
   Completer<void> reading = Completer<void>();
@@ -155,6 +158,10 @@ class _Client extends FakeSyncApiClient {
     if (holdRead case final hold?) {
       if (!reading.isCompleted) reading.complete();
       await hold.future;
+      if (staleRead case final stale?) {
+        staleRead = null;
+        return stale;
+      }
     }
     final raw = await super.getChatRaw(id);
     final words = readRefusals[id];
@@ -404,6 +411,36 @@ void main() {
         check(told).deepEquals([(ChatRefusal.changed, again ? 'Eggs' : 'Nests')]);
         check(await queued()).isEmpty();
       }
+    });
+
+    test('a refusal looked into puts nothing back over what was changed on '
+        'the server from here meanwhile', () async {
+      client.terminalWriteIds.add('heron');
+      final hold = client.holdRead = Completer<void>();
+      await change(title: const Value('Nests'));
+      final drained = drainer.drain();
+      await client.reading.future;
+      // Read already, and answered once this is stored.
+      client.staleRead = server.getChatById('heron');
+      await locks.runTurnWrite('heron', () async {
+        server
+          ..updateChat('heron', {'title': 'Eggs'})
+          ..toggleArchive('heron');
+        await db.chatsDao.updateServerGeneratedTitle(
+          'heron',
+          'Eggs',
+          renamedHere: true,
+        );
+        db.chatsDao.noteTitleWritten('heron', 'Eggs');
+        await db.chatsDao.updateEnvelope('heron', archived: const Value(true));
+      });
+      client.holdRead = null;
+      hold.complete();
+      await drained;
+
+      check(await chat()).isNotNull()
+        ..has((c) => c.title, 'title').equals('Eggs')
+        ..has((c) => c.archived, 'archived').isTrue();
     });
 
     for (final (status, final_) in [

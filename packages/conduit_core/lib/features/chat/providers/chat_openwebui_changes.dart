@@ -35,23 +35,25 @@ Future<void> moveOpenWebUiConversation(
       );
     },
     show: (chat, _) => chat.copyWith(folderId: stored),
-    // One only the server holds, as its search finds, is fetched to be shown
-    // in the folder: no pull looks at it again for a move.
-    afterwards: () async {
-      final chatId = missing;
-      if (chatId == null) return;
-      try {
-        await sync.pullChatNow(chatId);
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'moved-chat-not-fetched',
-          scope: 'chat/providers',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-    },
+    afterwards: () => _fetchMissingChat(sync, missing),
   );
+}
+
+/// Fetches [chatId], which only the server holds, as its search finds, to be
+/// listed as it was changed there: no pull looks at it for a change that leaves
+/// its date alone.
+Future<void> _fetchMissingChat(SyncEngine sync, String? chatId) async {
+  if (chatId == null) return;
+  try {
+    await sync.pullChatNow(chatId);
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'changed-chat-not-fetched',
+      scope: 'chat/providers',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
 }
 
 /// Refuses the id of a chat kept on this device: its raw id may name another

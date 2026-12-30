@@ -14,8 +14,9 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 /// Open WebUI 0.13.4 pins and archives a chat without moving its
 /// `updated_at` (`toggle_chat_pinned_by_id`, `toggle_chat_archive_by_id`),
 /// so the watermark pull never reads the chat again for either. The server
-/// holds the truth for every chat of [accountId]: Conduit pins and archives
-/// an Open WebUI chat on the server first and never queues either.
+/// holds the truth for every chat of [accountId], but for a pin, an archive or a
+/// folder changed here that the outbox has still to send: its mark there keeps
+/// it ([ChatsDao.applyServerPinAndArchive]).
 ///
 /// Each cycle reads the pinned list, which comes whole, and the number of
 /// archived chats. The archived list is read, to its last page, only when

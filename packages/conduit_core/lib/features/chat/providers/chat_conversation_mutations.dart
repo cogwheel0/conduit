@@ -1152,13 +1152,21 @@ Future<void> pinConversation(
     show: (chat) => chat.copyWith(pinned: pinned),
   );
   if (here != null) return;
+  final sync = _readProvider(ref, syncEngineProvider.notifier);
+  String? missing;
   await _changeOpenWebUiChat<void>(
     ref,
     conversationId,
     request: (api, rawId) => api.pinConversation(rawId, pinned),
-    store: (db, rawId, _) =>
-        db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
+    store: (db, rawId, _) async {
+      final rows = await db.chatsDao.updateEnvelope(
+        rawId,
+        pinned: Value(pinned),
+      );
+      if (rows == 0) missing = rawId;
+    },
     show: (chat, _) => chat.copyWith(pinned: pinned),
+    afterwards: () => _fetchMissingChat(sync, missing),
   );
 }
 
