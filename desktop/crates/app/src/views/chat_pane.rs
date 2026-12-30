@@ -495,12 +495,16 @@ impl ChatPane {
                 if active != this.account {
                     this.start_over_for(active, cx);
                 }
-                let all = this.stores.accounts.read(cx).accounts();
-                let ended = all.iter().filter(|a| !a.has_session);
+                let accounts = this.stores.accounts.read(cx);
+                let ended = accounts.accounts().iter().filter(|a| !a.has_session);
                 let ended: Vec<_> = ended.map(|a| a.id.clone()).collect();
+                // A LibreChat account is one person's.
+                let word = (accounts.list.as_ref())
+                    .filter(|_| !accounts.libre_chat_in_charge())
+                    .map_or_else(String::new, |l| l.in_charge.clone());
                 this.composer_store.update(cx, |c, cx| {
                     ended.iter().for_each(|id| c.session_ended(id, cx));
-                    c.sessions_are(&ended, cx);
+                    c.sessions_are(&ended, &word, cx);
                 });
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {

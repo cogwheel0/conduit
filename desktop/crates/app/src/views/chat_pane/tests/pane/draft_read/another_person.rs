@@ -76,3 +76,52 @@ fn what_is_shown_starts_over_for_another_person_only(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// Words typed after the session ended are of who typed them: another person who then
+/// signs in to the account finds neither these nor those before in the box or among the
+/// stored drafts. With a saved sign-in the list doesn't say that the session ended.
+#[gpui_kit::test]
+fn words_typed_after_the_session_ended_are_not_the_next_persons(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use conduit_protocol::AccountList;
+    for told in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::stores::chat_list::follow_person(&stores, cx));
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        let says = |word: &str, has: bool, vcx: &mut VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                let all = list(vec![account("a", "Avery", true, has)]);
+                let in_charge = word.to_string();
+                a.adopt(AccountList { in_charge, ..all }, cx)
+            });
+            vcx.run_until_parked();
+        };
+        says("avery", true, vcx);
+        accounts.lock().unwrap().no_session = true;
+        if told {
+            says("nobody", false, vcx);
+        }
+        vcx.simulate_input(" and more");
+        wait_past_saves(vcx);
+        {
+            let mut there = accounts.lock().unwrap();
+            assert_eq!(there.drafts["a"], "Peas first", "told: {told}");
+            there.no_session = false;
+            there.kept_in = Some("second".into());
+            there.drafts.insert("a".into(), "Cleo's own".into());
+        }
+        says("cleo", true, vcx);
+        wait_past_saves(vcx);
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(15));
+        wait_past_saves(vcx);
+        let stored = accounts.lock().unwrap().drafts["a"].clone();
+        let box_has = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+        assert_eq!(
+            (stored.as_str(), box_has.as_str()),
+            ("Cleo's own", "Cleo's own"),
+            "told: {told}"
+        );
+    }
+}
