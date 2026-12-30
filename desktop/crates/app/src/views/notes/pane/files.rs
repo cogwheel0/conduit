@@ -374,8 +374,10 @@ impl NotePane {
         cx: &mut Context<Self>,
     ) {
         let l = self.l(cx);
+        // Opened under no account, it can't be told whose server refused them.
+        let known = self.opened_under.is_some();
         for (name, why) in files {
-            let text = attachment_failed_text(&name, why.as_ref(), &l);
+            let text = attachment_failed_text(&name, why.as_ref().filter(|_| known), &l);
             self.toast(NoticeLevel::Error, text, cx);
         }
         // Last: only the newest notices stay when there are many.

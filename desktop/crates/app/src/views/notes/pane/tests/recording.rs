@@ -422,7 +422,8 @@ fn a_transcript_refused_for_the_servers_address_says_so(cx: &mut gpui_kit::TestA
     }
 }
 
-/// A file the server didn't take for a note says why, as in a message.
+/// A file the server didn't take for a note says why, as in a message, but not
+/// where the note was opened under no account: another one may be in use by now.
 #[gpui_kit::test]
 fn a_file_refused_for_a_note_says_what_the_server_said(cx: &mut gpui_kit::TestAppContext) {
     let (_daemon, stores, area, vcx) = bench::open(cx);
@@ -432,20 +433,24 @@ fn a_file_refused_for_a_note_says_what_the_server_said(cx: &mut gpui_kit::TestAp
     for (key, value) in [("name", "Harbour"), ("detail", "Not a type we take")] {
         refused.args.insert(key.into(), value.into());
     }
-    let files = vec![
-        ("tides.txt".to_string(), Some(refused)),
-        ("heron.png".to_string(), None),
-    ];
-    pane.update(vcx, |p, cx| p.say_not_attached(files, false, cx));
     let tides = l10n.desktop_attachment_failed("tides.txt");
+    let heron = l10n.desktop_attachment_failed("heron.png");
     let says = l10n.answer_error_server_says("Harbour", "Not a type we take");
-    assert_eq!(
-        said(&stores, vcx),
-        [
-            (format!("{tides}\n{says}"), None),
-            (l10n.desktop_attachment_failed("heron.png"), None),
-        ]
-    );
+    for (account, words) in [
+        (Some("a".to_string()), format!("{tides}\n{says}")),
+        (None, tides.clone()),
+    ] {
+        let files = vec![
+            ("tides.txt".to_string(), Some(refused.clone())),
+            ("heron.png".to_string(), None),
+        ];
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        pane.update(vcx, |p, cx| {
+            p.opened_under = account;
+            p.say_not_attached(files, false, cx)
+        });
+        assert_eq!(said(&stores, vcx), [(words, None), (heron.clone(), None)]);
+    }
 }
 
 /// What the note says about its microphone: the message and its button.
