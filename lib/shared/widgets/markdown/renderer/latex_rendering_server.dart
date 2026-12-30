@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter_tex/flutter_tex.dart';
 import 'package:meta/meta.dart';
 
@@ -51,6 +52,7 @@ class LatexRenderingServer {
 
   static Future<void> _start() async {
     final startOverride = debugStartOverride;
+    final took = Stopwatch()..start();
     try {
       if (startOverride != null) {
         await startOverride();
@@ -58,6 +60,11 @@ class LatexRenderingServer {
         await TeXRenderingServer.start();
       }
       _started = true;
+      DebugLogger.log(
+        'latex-started',
+        scope: 'chat/markdown',
+        data: {'ms': took.elapsedMilliseconds},
+      );
     } catch (error, stackTrace) {
       _startFuture = null;
       developer.log(

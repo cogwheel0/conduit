@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,21 +50,28 @@ class AnswerWholeNotification extends Notification {
 }
 
 /// For an answer's row: tells the page once an ended answer is laid out whole.
-mixin TellsAnswerWhole<T extends StatefulWidget> on State<T> {
+mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
   final AnswerKeeper answerKeeper = AnswerKeeper();
 
   /// From the answer's end until the page no longer follows it.
   bool holdsSuggestions = false;
   bool _ended = false;
+  Timer? _formulas;
+
+  /// How long an answer's end waits for its formulas at most.
+  static const _formulaWait = Duration(seconds: 1);
 
   @override
   void initState() {
     super.initState();
-    answerKeeper.addListener(_nothingLeft);
+    answerKeeper
+      ..awaitsFormulas = answerRuns(widget)
+      ..addListener(_nothingLeft);
   }
 
   @override
   void dispose() {
+    _formulas?.cancel();
     answerKeeper.dispose();
     super.dispose();
   }
@@ -76,11 +85,16 @@ mixin TellsAnswerWhole<T extends StatefulWidget> on State<T> {
   }) {
     if (runs) {
       _ended = holdsSuggestions = false;
+      _formulas?.cancel();
+      answerKeeper.awaitsFormulas = true;
       return;
     }
     if (!ran && !closed) return;
     _ended = true;
-    if (ran) holdsSuggestions = true;
+    if (ran) {
+      holdsSuggestions = true;
+      _formulas = Timer(_formulaWait, answerKeeper.stopAwaitingFormulas);
+    }
     _laidOutNext();
   }
 
@@ -97,6 +111,8 @@ mixin TellsAnswerWhole<T extends StatefulWidget> on State<T> {
     if (!_ended) return;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_ended || !answerKeeper.isWhole) return;
+      _formulas?.cancel();
+      answerKeeper.stopAwaitingFormulas();
       const AnswerWholeNotification().dispatch(context);
       if (holdsSuggestions) setState(() => holdsSuggestions = false);
     });

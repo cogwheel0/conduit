@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationSlot;
 
+import 'renderer/latex_rendering_server.dart';
 import 'renderer/block_renderer.dart';
 import 'renderer/chunked_block_column.dart';
 import 'renderer/conduit_markdown_widget.dart';
@@ -136,7 +138,7 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
   /// Optional scope used to preserve state for remounted markdown blocks.
   final String? stateScopeId;
 
-  /// Told while text that ended is not all laid out.
+  /// Told while text that ended is not all laid out. Its formulas ask it, too.
   final AnswerKeeper? keeper;
 
   /// Controls fading newly appended visible text while streaming.
@@ -259,6 +261,7 @@ class _StreamingMarkdownWidgetState
       onStateChanged: _applyCompiledDocumentState,
     );
     final compiler = _compileService;
+    if (widget.isStreaming) _startFormulasFor(widget.content, seen: 0);
     if (!widget.isStreaming) {
       _mountSettledContent(compiler);
     } else if (widget.content.length <= _synchronousMountCharCap) {
@@ -317,6 +320,17 @@ class _StreamingMarkdownWidgetState
       return;
     }
     _queueSettledSnapshot(content, generation: _snapshotGeneration);
+  }
+
+  static final _formulaOpens = RegExp(r'\$\$|\\[(\[]|\\begin\{');
+
+  /// Starts the engine as a formula opens in the stream: it takes longer than
+  /// the formula does to be written.
+  static void _startFormulasFor(String content, {required int seen}) {
+    if (LatexRenderingServer.isStarted || content.length <= seen) return;
+    if (_formulaOpens.hasMatch(content.substring(math.max(0, seen - 6)))) {
+      LatexRenderingServer.prewarm();
+    }
   }
 
   void _initStreamingDeferredMount() {
@@ -407,6 +421,7 @@ class _StreamingMarkdownWidgetState
       return;
     }
 
+    _startFormulasFor(widget.content, seen: oldWidget.content.length);
     final compiler = _compileService;
     if (_canActivelyRefreshStreamingMarkdown &&
         compiler.shouldPrepareSynchronously(
@@ -813,6 +828,14 @@ class _StreamingMarkdownWidgetState
 
   @override
   Widget build(BuildContext context) {
+    final keeper = widget.keeper;
+    final text = _buildText(context);
+    return keeper == null
+        ? text
+        : AnswerKeeperScope(keeper: keeper, child: text);
+  }
+
+  Widget _buildText(BuildContext context) {
     final snapshot = _snapshot;
     if (snapshot.isBlank) {
       if (_settledPreparationPending && widget.content.trim().isNotEmpty) {

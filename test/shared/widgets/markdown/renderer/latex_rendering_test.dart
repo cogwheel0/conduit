@@ -8,6 +8,7 @@ import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart'
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_group_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/formula_picture.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
@@ -67,6 +68,7 @@ void main() {
     await LatexRenderingServer.ensureStarted();
     renders(tex, svg);
     await tester.pumpWidget(buildHarness('Status: \$$tex\$ today.'));
+    await tester.runAsync(() => FormulaPicture.settled);
     await tester.pumpAndSettle();
   }
 
@@ -268,23 +270,22 @@ void main() {
     const tex = r'\textcolor{red}{x}';
     await draw(tester, tex, undefinedCommand);
     expect(find.text(tex), findsOneWidget);
-    expect(find.byType(SvgPicture), findsNothing);
+    expect(find.byType(FormulaPicture), findsNothing);
   });
 
   testWidgets('a formula keeps the colours it names, and takes the text\'s for '
       'the rest', (tester) async {
     await draw(tester, r'\textcolor{red}{x}y', redThenPlain);
-    final picture = tester.widget<SvgPicture>(find.byType(SvgPicture));
-    final loader = picture.bytesLoader as SvgStringLoader;
+    final picture = tester.widget<FormulaPicture>(find.byType(FormulaPicture));
     final ink = tester
         .widget<RichText>(find.textContaining('Status:', findRichText: true))
         .text
         .style!
         .color;
-    expect(loader.theme?.currentColor, ink);
+    expect(picture.color, ink);
     expect(
       find.ancestor(
-        of: find.byType(SvgPicture),
+        of: find.byType(FormulaPicture),
         matching: find.byType(ColorFiltered),
       ),
       findsNothing,
@@ -303,6 +304,7 @@ void main() {
       await tester.pumpWidget(
         buildHarness(completeStreamingMarkdown(answer.substring(0, end))),
       );
+      await tester.runAsync(() => FormulaPicture.settled);
       await tester.pump();
       final shown = answer.substring(0, end);
       expect(
@@ -311,7 +313,7 @@ void main() {
         reason: shown,
       );
       if (end < whole) continue;
-      expect(find.byType(SvgPicture), findsOneWidget, reason: shown);
+      expect(find.byType(FormulaPicture), findsOneWidget, reason: shown);
       expect(find.text(tex), findsNothing, reason: shown);
     }
   });
@@ -340,8 +342,10 @@ void main() {
             ),
           ),
         );
+        await tester.runAsync(() => FormulaPicture.settled);
         await tester.pumpAndSettle();
-        expect(find.byType(SvgPicture), findsOneWidget, reason: tex);
+        expect(find.byType(FormulaPicture), findsOneWidget, reason: tex);
+        expect(find.text(tex), findsNothing, reason: tex);
       }
     }
   });

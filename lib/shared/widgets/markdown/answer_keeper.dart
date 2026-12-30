@@ -1,11 +1,24 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 /// What of an answer is still to be laid out: text prepared off the frame, or
 /// blocks shown over several. Whoever has such work says so while it builds.
 class AnswerKeeper extends ChangeNotifier {
+  AnswerKeeper() {
+    _Fingers.instance;
+  }
+
   final Set<Object> _preparing = {};
+  final Set<Object> _making = {};
+  final Set<_DrawnFormulaState> _waiting = {};
   bool _disposed = false;
+
+  /// Whether a formula the engine is drawing counts as still to come: for an
+  /// answer written on screen, whose end can wait for it. It is drawn at once
+  /// then; after that all of them come in one frame ([_draw]).
+  bool awaitsFormulas = false;
 
   bool get isWhole => _preparing.isEmpty;
 
@@ -13,7 +26,75 @@ class AnswerKeeper extends ChangeNotifier {
 
   /// Tells the listeners once nothing is left: the frame to come shows it all.
   void prepared(Object part) {
-    if (!_preparing.remove(part) || _preparing.isNotEmpty) return;
+    if (_preparing.remove(part) && _preparing.isEmpty) _tellNextFrame();
+  }
+
+  /// The answer waits for no formula any longer.
+  void stopAwaitingFormulas() {
+    awaitsFormulas = false;
+    if (isWhole) return;
+    _preparing.removeAll(_making);
+    if (isWhole) _tellNextFrame();
+  }
+
+  void _formulaStarts(Object formula) {
+    _making.add(formula);
+    if (awaitsFormulas) preparing(formula);
+  }
+
+  void _formulaDone(Object formula) {
+    if (!_making.remove(formula)) return;
+    prepared(formula);
+    if (_making.isEmpty) _drawSoon();
+  }
+
+  bool _drawScheduled = false;
+
+  void _drawSoon() {
+    if (_drawScheduled || _disposed) return;
+    _drawScheduled = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _drawScheduled = false;
+        _draw();
+      })
+      ..scheduleFrame();
+  }
+
+  /// Draws what waits, all of it in one frame and with the reader's place kept
+  /// ([FormulasComeNotification]), but not under a finger or as the page moves.
+  void _draw() {
+    if (_disposed || _making.isNotEmpty || _waiting.isEmpty) return;
+    final fingers = _Fingers.instance;
+    if (fingers.anyDown) {
+      fingers.onceUp(_drawSoon);
+      return;
+    }
+    final formulas = _waiting.toList();
+    final moving = Scrollable.maybeOf(
+      formulas.first.context,
+      axis: Axis.vertical,
+    )?.position.isScrollingNotifier;
+    if (moving != null && moving.value) {
+      void rests() {
+        moving.removeListener(rests);
+        _drawSoon();
+      }
+
+      moving.addListener(rests);
+      return;
+    }
+    _waiting.clear();
+    FormulasComeNotification([
+      for (final formula in formulas)
+        if (formula.context.findRenderObject() case final RenderBox box) box,
+    ]).dispatch(formulas.first.context);
+    for (final formula in formulas) {
+      formula.draw();
+    }
+  }
+
+  void _tellNextFrame() {
     final scheduler = SchedulerBinding.instance;
     if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
       scheduler.addPostFrameCallback((_) => _tellWhole());
@@ -59,4 +140,181 @@ class _AnswerButtonsState extends State<AnswerButtons> {
   @override
   Widget build(BuildContext context) =>
       (_shown |= widget.keeper.isWhole) ? widget.child : widget.room;
+}
+
+/// Gives the formulas under it their answer's [keeper].
+class AnswerKeeperScope extends InheritedWidget {
+  const AnswerKeeperScope({
+    required this.keeper,
+    required super.child,
+    super.key,
+  });
+
+  final AnswerKeeper keeper;
+
+  static AnswerKeeper? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AnswerKeeperScope>()?.keeper;
+
+  @override
+  bool updateShouldNotify(AnswerKeeperScope oldWidget) =>
+      !identical(keeper, oldWidget.keeper);
+}
+
+/// Around a formula the engine is still to draw, from where it is placed: a
+/// formula in a block is itself built only as it is laid out, after the
+/// answer's buttons.
+class FormulaInTheMaking extends StatefulWidget {
+  const FormulaInTheMaking({
+    required this.isDrawn,
+    required this.child,
+    super.key,
+  });
+
+  /// Whether the engine has drawn it already, as it is placed.
+  final bool isDrawn;
+  final Widget child;
+
+  /// The formula around [context] is drawn, or never will be.
+  static void done(BuildContext context) =>
+      context.findAncestorStateOfType<_FormulaInTheMakingState>()?._done();
+
+  @override
+  State<FormulaInTheMaking> createState() => _FormulaInTheMakingState();
+}
+
+class _FormulaInTheMakingState extends State<FormulaInTheMaking> {
+  AnswerKeeper? _keeper;
+
+  /// Whether the drawing has been on screen, or is from the start: whatever
+  /// builds it anew then draws it at once.
+  late bool _wasDrawn = widget.isDrawn;
+  late bool _isDone = widget.isDrawn;
+
+  void _done() {
+    if (_isDone) return;
+    _isDone = true;
+    _keeper?._formulaDone(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final keeper = AnswerKeeperScope.maybeOf(context);
+    if (_isDone || identical(keeper, _keeper)) return;
+    _keeper?._formulaDone(this);
+    _keeper = keeper?.._formulaStarts(this);
+  }
+
+  @override
+  void dispose() {
+    final keeper = _keeper;
+    if (keeper != null) {
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => keeper._formulaDone(this),
+      );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Told just before formulas take the place of their source at [places]: what
+/// scrolls around them keeps the reader's.
+class FormulasComeNotification extends Notification {
+  const FormulasComeNotification(this.places);
+
+  final List<RenderBox> places;
+}
+
+/// A formula as [drawn], or its [source] until the others of its answer are
+/// drawn as well.
+class DrawnFormula extends StatefulWidget {
+  const DrawnFormula({required this.source, required this.drawn, super.key});
+
+  final Widget source;
+  final Widget drawn;
+
+  @override
+  State<DrawnFormula> createState() => _DrawnFormulaState();
+}
+
+class _DrawnFormulaState extends State<DrawnFormula> {
+  AnswerKeeper? _keeper;
+  bool _drawn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final keeper = context
+        .getInheritedWidgetOfExactType<AnswerKeeperScope>()
+        ?.keeper;
+    _keeper = keeper;
+    _place = context.findAncestorStateOfType<_FormulaInTheMakingState>();
+    _drawn =
+        keeper == null || keeper.awaitsFormulas || (_place?._wasDrawn ?? true);
+    if (_drawn) {
+      _place?._wasDrawn = true;
+    } else {
+      keeper!
+        .._waiting.add(this)
+        .._drawSoon();
+    }
+  }
+
+  _FormulaInTheMakingState? _place;
+
+  void draw() {
+    _place?._wasDrawn = true;
+    setState(() => _drawn = true);
+  }
+
+  @override
+  void dispose() {
+    _keeper?._waiting.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _FormulaPlace(child: _drawn ? widget.drawn : widget.source);
+}
+
+/// A formula's place, the same box whether its source or its drawing is in it.
+class _FormulaPlace extends SingleChildRenderObjectWidget {
+  const _FormulaPlace({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderProxyBox();
+}
+
+/// The fingers on the screen, wherever they are.
+class _Fingers {
+  _Fingers._() {
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_seen);
+  }
+
+  static final instance = _Fingers._();
+
+  final Set<int> _down = {};
+  final List<VoidCallback> _onceUp = [];
+
+  bool get anyDown => _down.isNotEmpty;
+
+  void onceUp(VoidCallback then) {
+    if (!_onceUp.contains(then)) _onceUp.add(then);
+  }
+
+  void _seen(PointerEvent event) {
+    if (event is PointerDownEvent) _down.add(event.pointer);
+    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    _down.remove(event.pointer);
+    if (_down.isNotEmpty) return;
+    final then = List.of(_onceUp);
+    _onceUp.clear();
+    for (final callback in then) {
+      callback();
+    }
+  }
 }
