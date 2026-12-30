@@ -55,12 +55,21 @@ Future<void> removeClearedAccountPreferences(Iterable<String> keys) async {
 }
 
 /// Deletes what was chosen in [accountId], which stays: somebody else has it now.
+/// The device settings that were to be copied to it were the last one's, too.
 Future<void> clearOpenWebUiAccountChoices(String accountId) async {
   if (!PreferencesStore.isReady) return;
+  final claim = _deviceSettingsCopyClaim;
+  final copied = PreferencesStore.getBool(
+    PreferenceKeys.accountScopedSettingsMigrated,
+  );
+  final ended = copied == true || claim != null && claim != accountId
+      ? null
+      : _endDeviceSettingsCopy();
   final suffix = '$_accountScopeSeparator${_encodedAccountId(accountId)}';
   await Future.wait([
     for (final key in PreferencesStore.keys().toList(growable: false))
       if (key.endsWith(suffix)) PreferencesStore.putChecked(key, null),
+    ?ended,
   ]);
 }
 
@@ -188,6 +197,17 @@ Future<void> migrateDeviceSettingsIntoAccount(String accountId) {
   });
 }
 
+/// No account takes the device settings over any more. Until that is marked, none
+/// does in this run.
+Future<void> _endDeviceSettingsCopy() async {
+  _deviceSettingsCopyClaim = _deviceSettingsGone;
+  await PreferencesStore.putChecked(
+    PreferenceKeys.accountScopedSettingsMigrated,
+    true,
+  );
+  _deviceSettingsCopyClaim = null;
+}
+
 Future<void> _copyDeviceSettings(String accountId) async {
   // An account removed while this runs ends the copy. What was written for
   // it goes too: its own clear may have run before those writes landed.
@@ -278,16 +298,8 @@ Future<void> clearOpenWebUiAccountPreferences(String accountId) async {
   if (_deviceSettingsCopyClaim == accountId) {
     // The device settings were being copied to this account, the first in
     // use after the upgrade, which they belonged to. They go with it rather
-    // than pass to the next account, which starts from the defaults. Until
-    // that is marked, no account takes them over in this run.
-    _deviceSettingsCopyClaim = _deviceSettingsGone;
-    await attempt(() async {
-      await PreferencesStore.putChecked(
-        PreferenceKeys.accountScopedSettingsMigrated,
-        true,
-      );
-      _deviceSettingsCopyClaim = null;
-    });
+    // than pass to the next account, which starts from the defaults.
+    await attempt(_endDeviceSettingsCopy);
   }
   final suffix = '$_accountScopeSeparator${_encodedAccountId(accountId)}';
   for (final key in PreferencesStore.keys().toList(growable: false)) {

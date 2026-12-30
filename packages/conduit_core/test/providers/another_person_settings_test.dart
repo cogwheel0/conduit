@@ -58,6 +58,20 @@ final class _Api extends ApiService {
   }
 
   @override
+  Future<ServerUserSettings?> updateUserPinnedModels(
+    List<String> modelIds,
+  ) async {
+    await holds?.future;
+    return ServerUserSettings(pinnedModelIds: modelIds);
+  }
+
+  @override
+  Future<ServerUserSettings?> updateUserSystemPrompt(String? prompt) async {
+    await holds?.future;
+    return ServerUserSettings(systemPrompt: prompt);
+  }
+
+  @override
   Future<AccountMetadata> getAccountMetadata() async {
     await holds?.future;
     return const AccountMetadata(
@@ -154,6 +168,73 @@ void main() {
     await pumpEventQueue();
     check(stored()).equals(false);
   });
+
+  // Its answer comes once somebody else has the account.
+  final asked = <String, Future<void> Function(PersonalizationSettings)>{
+    'a change of the prompt': (settings) =>
+        settings.setSystemPrompt('Answer in rhyme.'),
+    'a change of the pinned models': (settings) =>
+        settings.setPinnedModels(['oak']),
+    'a read': (settings) => settings.refresh(),
+  };
+  for (final MapEntry(key: what, value: ask) in asked.entries) {
+    test('$what of the one before does not show in their settings', () async {
+      container
+        ..listen(appSettingsProvider, (_, _) {})
+        ..listen(personalizationSettingsProvider, (_, _) {});
+      await pumpEventQueue();
+      api
+        ..notifies = true
+        ..holds = Completer<void>();
+      final late = api.holds!;
+      final done = ask(
+        container.read(personalizationSettingsProvider.notifier),
+      );
+      await pumpEventQueue();
+      api
+        ..notifies = null
+        ..holds = null;
+      await signsIn('wren');
+      late.complete();
+      await done;
+      await pumpEventQueue();
+      final now = container.read(personalizationSettingsProvider).requireValue;
+      check(now.systemPrompt).isNull();
+      check(now.pinnedModelIds).isEmpty();
+      check(now.notificationEnabled).isNull();
+      check(container.read(appSettingsProvider).pinnedModels).isEmpty();
+      check(stored()).isNull();
+    });
+  }
+
+  for (final copying in [false, true]) {
+    test("the device's settings of before each account had its own are not "
+        "theirs${copying ? ', their copy under way' : ''}", () async {
+      await PreferencesStore.remove(
+        PreferenceKeys.accountScopedSettingsMigrated,
+      );
+      // Copied one after the other.
+      await PreferencesStore.put(PreferenceKeys.defaultModel, 'linnets-model');
+      await PreferencesStore.put(
+        PreferenceKeys.newChatFolder,
+        'linnets-folder',
+      );
+      addTearDown(debugResetDeviceSettingsCopy);
+      String? folder() => PreferencesStore.getString(
+        scopedPreferenceReadKey(PreferenceKeys.newChatFolder),
+      );
+      container.read(activeAccountHolderProvider);
+      check(folder()).equals('linnets-folder');
+
+      final copy = copying ? migrateDeviceSettingsIntoAccount(_entry.id) : null;
+      auth.publish(_in('wren'));
+      await copy;
+      await pumpEventQueue();
+      check(folder()).isNull();
+      await migrateDeviceSettingsIntoAccount(_entry.id);
+      check(folder()).isNull();
+    });
+  }
 
   for (final (who, name) in [('linnet', 'Linnet'), ('wren', null)]) {
     test(
