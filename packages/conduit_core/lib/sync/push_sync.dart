@@ -698,10 +698,7 @@ class PushSync {
               refused == null &&
               textUnread.isEmpty &&
               (opSeq == null ||
-                  !await _db.outboxDao.hasUnconfirmedUpdate(
-                    chatId,
-                    exceptSeq: opSeq,
-                  )),
+                  !await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)),
           serverUpdatedAt:
               refused == null &&
                   (leftOut.isEmpty && textless.isEmpty ||

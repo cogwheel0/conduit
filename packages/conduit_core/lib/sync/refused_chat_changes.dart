@@ -94,16 +94,31 @@ class RefusedChatChanges {
     final chatId = op.chatId!;
     final server = await _serverCopy(chatId, refused);
     await _locks.runExclusive(chatId, () async {
-      if (session == null || !identical(_session(), session)) {
-        throw _Waits(refused);
+      void requireSession() {
+        if (session == null || !identical(_session(), session)) {
+          throw _Waits(refused);
+        }
       }
+
+      requireSession();
       final chat = await _db.chatsDao.getChat(chatId);
+      requireSession();
       if (server == null || chat == null) {
         return _db.chatsDao.purgeReconciledChat(chatId);
       }
-      await _db.chatsDao.bringBack(chatId, refusedSeq: op.seq);
+      await _db.transaction(() async {
+        await _db.chatsDao.bringBack(chatId, refusedSeq: op.seq);
+        // Undone: the delete waits for the session in use now.
+        requireSession();
+      });
       _tell?.call(ChatRefusal.changed, chat.title);
     });
+  }
+
+  /// An update met by the delete of its chat, whatever became of it, is not
+  /// done: it goes with the chat, or is sent once the server refused the delete.
+  Future<void> requireNoDelete(String chatId) async {
+    if (await _db.outboxDao.waitsForDelete(chatId)) throw const _MetByDelete();
   }
 
   /// Runs [read], which looks at the chat before the update [op] is sent, and
@@ -168,7 +183,7 @@ class RefusedChatChanges {
       // the archive and the folder are as they are there: no pull may look at
       // the chat again, as its date can be the one stored here.
       await _db.transaction(() async {
-        final owed = await _db.outboxDao.hasUnconfirmedUpdate(
+        final owed = await _db.outboxDao.owesServer(
           chatId,
           exceptSeq: op.seq,
         );
@@ -236,6 +251,13 @@ class RefusedChatChanges {
     }
     throw _Waits(refused, cause);
   }
+}
+
+final class _MetByDelete implements OutboxDeferralException {
+  const _MetByDelete();
+
+  @override
+  String toString() => 'the chat is to be deleted';
 }
 
 /// The server refused a change, and nothing tells yet what that means: it is

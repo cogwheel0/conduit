@@ -801,6 +801,14 @@ impl ComposerStore {
         self.leave_the_gone(cx);
     }
 
+    /// The chat `id` was read, `text` in its box: a refused delete brought it back.
+    pub fn chat_is_there(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+        if self.owed.gone.remove(id) && self.chat_id().as_deref() == Some(id) {
+            self.draft_saved = DraftWords::default();
+            self.save_typed(text, cx);
+        }
+    }
+
     /// [`Self::let_go`] for a message whose files may be on their way: those are
     /// parked as they are by now.
     fn let_go_left(&mut self, mut used: OneShot, cx: &mut Context<Self>) {

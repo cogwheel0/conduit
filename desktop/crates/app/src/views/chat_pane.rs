@@ -606,6 +606,13 @@ impl ChatPane {
                             c.chat_deleted(id, cx);
                         }
                     });
+                    // Read from now on: a read that finds it says that its
+                    // server refused the delete.
+                    if let Some(chat) = &this.chat
+                        && gone.0.iter().any(|id| id == chat.store.read(cx).chat_id())
+                    {
+                        chat.store.update(cx, |s, cx| s.fetch(cx));
+                    }
                 },
             ),
             cx.subscribe_in(
@@ -2124,6 +2131,12 @@ impl ChatPane {
                                 }
                             });
                             cx.notify();
+                        }
+                        ChatStoreEvent::Read => {
+                            let id = store_for_finish.read(cx).chat_id().to_string();
+                            let text = this.composer.read(cx).text(cx);
+                            this.composer_store
+                                .update(cx, |c, cx| c.chat_is_there(&id, &text, cx));
                         }
                         // For the app's view in the transcript; the transcript
                         // scrolls for these itself.
@@ -9195,6 +9208,65 @@ mod tests {
                 let text = drafts.lock().unwrap().get(key).cloned().unwrap_or_default();
                 Ok(serde_json::json!({"text": text, "stored": true}))
             });
+        }
+
+        /// The server refused the delete of a chat that this window went on
+        /// showing: what is typed there is stored again, also when its refusal
+        /// came before the chat was read as gone.
+        #[gpui_kit::test]
+        fn words_in_a_chat_a_refused_delete_brings_back_are_stored(cx: &mut TestAppContext) {
+            for read_as_gone in [true, false] {
+                let (daemon, stores, pane, vcx) = bench(cx);
+                keep_drafts(&daemon);
+                let there = serde_json::json!({"chat": {
+                    "summary": {"id": "chat-a", "title": "A chat", "updatedAtMs": 1,
+                        "pinned": false, "archived": false, "tags": [], "shared": false,
+                        "readOnly": false},
+                    "messages": [], "readOnly": false
+                }});
+                let answers = |chat: &serde_json::Value| {
+                    let chat = chat.clone();
+                    daemon.on::<methods::ChatsGet>(move |_| Ok(chat.clone()));
+                };
+                let stored = |text: &str| {
+                    let saves = daemon.calls::<methods::DraftsSave>();
+                    (saves.iter()).any(|c| c["chatId"] == "chat-a" && c["text"] == text)
+                };
+                let typed = |text: &'static str, vcx: &mut VisualTestContext| {
+                    pane.update_in(vcx, |p, window, cx| {
+                        p.composer.update(cx, |c, cx| c.set_text(text, window, cx))
+                    });
+                    vcx.executor()
+                        .advance_clock(std::time::Duration::from_millis(450));
+                    vcx.run_until_parked();
+                };
+                answers(&there);
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+
+                answers(&serde_json::json!({"chat": null}));
+                stores.chat_list.update(vcx, |_, cx| {
+                    cx.emit(crate::stores::chat_list::ChatsDeleted(vec![
+                        "chat-a".into(),
+                    ]))
+                });
+                if read_as_gone {
+                    vcx.run_until_parked();
+                    typed("Two coats", vcx);
+                    assert!(!stored("Two coats"), "stored for a deleted chat");
+                }
+
+                answers(&there);
+                let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+                store.update(vcx, |s, cx| {
+                    let changed = conduit_protocol::ChatsChanged { chat_id: None };
+                    s.on_event(&conduit_protocol::Event::ChatsChanged(changed), cx)
+                });
+                vcx.run_until_parked();
+                assert_eq!(stored("Two coats"), read_as_gone);
+                typed("Two coats, then dry", vcx);
+                assert!(stored("Two coats, then dry"), "{read_as_gone}");
+            }
         }
 
         /// Words handed to a new chat opened from another chat land in the

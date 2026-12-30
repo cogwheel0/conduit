@@ -107,7 +107,7 @@ extension _PushPlace on PushSync {
     await _db.transaction(() async {
       // A turn may have written into the chat since.
       if (!(await meanwhile.unchanged()).all ||
-          await _db.outboxDao.hasUnconfirmedUpdate(chatId, exceptSeq: opSeq)) {
+          await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)) {
         return;
       }
       await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(

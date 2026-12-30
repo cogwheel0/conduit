@@ -212,7 +212,8 @@ class OutboxDrainer {
   final Set<String> _busy = <String>{};
   int _answersUnderWay = 0;
 
-  /// The workers of the running pass, [kPoolSize] at most. One out of work is
+  /// The workers of the running pass, [kPoolSize] at most, and one beyond them
+  /// for deletes, which wait for no answer being written. One out of work is
   /// gone, and a drain asked for meanwhile puts another in its place.
   final Set<Future<void>> _workers = <Future<void>>{};
 
@@ -580,7 +581,11 @@ class OutboxDrainer {
   /// Takes what can go now while a pass runs, so that a slow save or a long
   /// reply another worker has does not hold it up.
   void _startSpareWorker() {
-    if (_workers.isNotEmpty && _workers.length < kPoolSize) _startWorker();
+    if (_workers.isNotEmpty &&
+        (_workers.length < kPoolSize ||
+            _workers.length == kPoolSize && _answersUnderWay > 0)) {
+      _startWorker();
+    }
   }
 
   void _startWorker() {
@@ -629,13 +634,13 @@ class OutboxDrainer {
                 nowEpochSeconds: _clock.nowEpochSeconds(),
                 leaves: leaves,
               );
-        final op =
-            delete ??
-            await _db.outboxDao.claimNextRunnable(
-              nowEpochSeconds: _clock.nowEpochSeconds(),
-              busyChatIds: {..._busy, ..._heldThisDrain},
-              leaves: leaves,
-            );
+        final op = delete != null || _workers.length > kPoolSize
+            ? delete
+            : await _db.outboxDao.claimNextRunnable(
+                nowEpochSeconds: _clock.nowEpochSeconds(),
+                busyChatIds: {..._busy, ..._heldThisDrain},
+                leaves: leaves,
+              );
         if (op != null) {
           _busy.add(OutboxDao.busyKeyFor(op));
         }

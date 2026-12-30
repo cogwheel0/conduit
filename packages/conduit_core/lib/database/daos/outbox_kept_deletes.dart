@@ -33,6 +33,12 @@ extension OutboxKeptDeletes on OutboxDao {
   Future<bool> waitsForDelete(String chatId) async =>
       await _deleteOf(chatId).getSingleOrNull() != null;
 
+  /// Whether chat [chatId] has a change the server may not hold, its delete
+  /// too: the row keeps its mark, and no pull writes over it.
+  Future<bool> owesServer(String chatId, {int? exceptSeq}) async =>
+      await hasUnconfirmedUpdate(chatId, exceptSeq: exceptSeq) ||
+      await waitsForDelete(chatId);
+
   /// Once the server has answered the delete of chat [chatId]: whether the chat
   /// is gone. False, too, when the database closes before that.
   Future<bool> deleteTaken(String chatId) async {
@@ -46,9 +52,10 @@ extension OutboxKeptDeletes on OutboxDao {
     }
   }
 
-  /// Claims, as [claimNextRunnable] does, the delete of a chat in which an
-  /// answer is being written: Open WebUI ends that as it deletes the chat. Null
-  /// when there is none, or when anything else of the chat is under way.
+  /// Claims, as [claimNextRunnable] does, the delete of a chat, also of one in
+  /// which an answer is being written: Open WebUI ends that as it deletes the
+  /// chat. Null when there is none, or when anything else of the chat is under
+  /// way.
   Future<OutboxOp?> claimDeletePastAnswer({
     required int nowEpochSeconds,
     bool Function(OutboxOp op)? leaves,
@@ -73,8 +80,7 @@ extension OutboxKeptDeletes on OutboxDao {
         ))
           if (other.status == OutboxStatus.inFlight) other.kind,
       ];
-      if (underWay.isEmpty ||
-          underWay.any((kind) => kind != OutboxKind.requestCompletion.name)) {
+      if (underWay.any((kind) => kind != OutboxKind.requestCompletion.name)) {
         continue;
       }
       await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
@@ -113,13 +119,14 @@ extension KeptChatDeletes on ChatsDao {
     return rows.length;
   }
 
-  /// The server refused to delete [chatId]: it is as it was.
+  /// The server refused to delete [chatId], as [refusedSeq] asked: it is as it
+  /// was. In one write, so that no later run asks again for the delete of a chat
+  /// that was said to be kept.
   Future<void> bringBack(String chatId, {required int refusedSeq}) =>
       transaction(() async {
-        final owed = await attachedDatabase.outboxDao.hasUnconfirmedUpdate(
-          chatId,
-          exceptSeq: refusedSeq,
-        );
+        final outbox = attachedDatabase.outboxDao;
+        await outbox.markDone(refusedSeq);
+        final owed = await outbox.hasUnconfirmedUpdate(chatId);
         await (update(chats)..where((t) => t.id.equals(chatId))).write(
           ChatsCompanion(deleted: const Value(false), dirty: Value(owed)),
         );

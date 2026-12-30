@@ -13,8 +13,10 @@ import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -30,9 +32,13 @@ void main() {
   late _Answers answers;
   late List<(ChatRefusal, String)> told;
   late Object session;
+  late _Clock clock;
+  late ConversationLocks locks;
+  late _Reads reads;
 
   setUp(() async {
-    server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000)
+    clock = _Clock();
+    server = FakeOpenWebUiServer(nowEpochSeconds: clock.nowEpochSeconds)
       ..seedChat(
         id: 'heron',
         blob: {
@@ -55,16 +61,17 @@ void main() {
         updatedAt: 2,
       );
     client = _Client(server);
-    db = AppDatabase(NativeDatabase.memory());
+    reads = _Reads();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     remapper = IdRemapper(db);
     answers = _Answers();
     told = [];
     session = Object();
-    final locks = ConversationLocks();
+    locks = ConversationLocks();
     pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
     drainer = OutboxDrainer(
       db: db,
-      clock: _Clock(),
+      clock: clock,
       backoff: Backoff(jitter: () => 0.5),
       isOnline: () => true,
       completion: answers,
@@ -76,7 +83,7 @@ void main() {
             db: db,
             chatLocks: locks,
             folderLocks: FolderLocks(),
-            clock: _Clock(),
+            clock: clock,
             remapper: remapper,
           ),
           refused: RefusedChatChanges(
@@ -220,15 +227,202 @@ void main() {
     check(await queued()).isEmpty();
   });
 
-  test('refused after another session began, it waits for that one', () async {
-    client.terminalWriteIds.add('heron');
-    client.onDeleteRefused = () => client.onRead = () => session = Object();
+  test('with every worker at an answer, a delete goes all the same', () async {
     await drainer.drain();
+    final writing = answers.writing = Completer<void>();
+    Future<void>? draining;
+    for (final id in ['egret', 'crane', 'stork']) {
+      server.seedChat(id: id, blob: {'title': id}, createdAt: 1, updatedAt: 2);
+      await pull.pullChat(id);
+      if (id == 'stork') break;
+      answers.begun = Completer<void>();
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: id,
+        payload: {'assistantMessageId': 'a', 'model': 'm', 'toolIds': []},
+      );
+      final drain = drainer.drain();
+      draining ??= drain;
+      await answers.begun.future;
+    }
 
-    check(told).isEmpty();
-    check((await db.chatsDao.getChat('heron'))!.deleted).isTrue();
-    check(await queued()).length.equals(3);
+    // One that is answering, and one that isn't.
+    for (final id in ['egret', 'stork']) {
+      await db.chatsDao.tombstoneKeepingRest(id);
+      final gone = db.outboxDao.deleteTaken(id);
+      drainer.drain().ignore();
+      check(await gone).isTrue();
+      check(server.getChatById(id)).isNull();
+    }
+
+    writing.complete();
+    await draining;
+    check(await queued()).isEmpty();
   });
+
+  test('refused, it is never sent again, also when the app ends before the '
+      'queue has settled it', () async {
+    await db.chatsDao.bringBack(
+      'heron',
+      refusedSeq: (await db.select(db.outboxOps).get())
+          .firstWhere((op) => op.kind == OutboxKind.deleteChat.name)
+          .seq,
+    );
+
+    check(await queued()).deepEquals([
+      'updateChat ${OutboxStatus.pending}',
+      'requestCompletion ${OutboxStatus.pending}',
+    ]);
+  });
+
+  // An update of the chat that was on its way as the chat was deleted: it is not
+  // done, and the chat stays hidden, until the server has answered the delete.
+  for (final (met, words) in [
+    ('not read yet', false),
+    ('taken', false),
+    ('taken', true),
+    ('refused', false),
+  ]) {
+    test(
+      'an update ${words ? 'with a message ' : ''}$met as its chat is deleted goes on once the delete is '
+      'refused',
+      () async {
+        await drainer.drain();
+        server.seedChat(
+          id: 'egret',
+          blob: {'title': 'Egrets'},
+          createdAt: 1,
+          updatedAt: 2,
+        );
+        await pull.pullChat('egret');
+        await db.chatsDao.updateEnvelopeWithOutbox(
+          'egret',
+          title: const Value('Little egrets'),
+          enqueue: true,
+        );
+        if (words) {
+          await db
+              .into(db.messages)
+              .insert(
+                MessagesCompanion.insert(
+                  id: 'more',
+                  chatId: 'egret',
+                  role: 'user',
+                  content: 'And in spring?',
+                  payload: '{"childrenIds":[]}',
+                  createdAt: 3,
+                  orderIndex: 1,
+                  dirty: const Value(true),
+                ),
+              );
+        }
+        final onItsWay = Completer<void>();
+        final goesOn = Completer<void>();
+        Future<void> draining;
+        if (met == 'not read yet') {
+          locks.runExclusive('egret', () => goesOn.future).ignore();
+          db.outboxDao
+              .watchOpBySeq((await db.select(db.outboxOps).get()).single.seq)
+              .firstWhere((op) => op?.status == OutboxStatus.inFlight)
+              .then((_) => onItsWay.complete())
+              .ignore();
+          draining = drainer.drain();
+        } else {
+          client
+            ..updateChatGate = goesOn.future
+            ..onUpdateChat = (_, _) {
+              if (!onItsWay.isCompleted) onItsWay.complete();
+            };
+          draining = drainer.drain();
+        }
+        await onItsWay.future;
+        client.deleteFails = StateError('no answer');
+        await db.chatsDao.tombstoneKeepingRest('egret');
+        if (met == 'refused') client.terminalWriteIds.add('egret');
+        goesOn.complete();
+        await draining;
+
+        check(await queued()).deepEquals([
+          'updateChat ${OutboxStatus.pending}',
+          'deleteChat ${OutboxStatus.pending}',
+        ]);
+        // Another device changes it: a pull has something to bring.
+        clock.now += 10;
+        server.updateChat('egret', {
+          'title': 'Egrets at dusk',
+          'history': {
+            'messages': {
+              'q': {
+                'id': 'q',
+                'parentId': null,
+                'childrenIds': <String>[],
+                'role': 'user',
+                'content': 'How many?',
+                'timestamp': 5,
+              },
+            },
+            'currentId': 'q',
+          },
+        });
+        await pull.run();
+        check((await db.chatsDao.getChat('egret'))!.deleted).isTrue();
+
+        client.deleteFails = const SyncTerminalException(
+          statusCode: 403,
+          message: 'forbidden',
+        );
+        for (var i = 0; i < 2; i++) {
+          clock.now += 1000;
+          await drainer.drain();
+        }
+        final chat = (await db.chatsDao.getChat('egret'))!;
+        check(chat.deleted).isFalse();
+        check(chat.dirty).isFalse();
+        check(
+          chat.title,
+        ).equals(met == 'refused' ? 'Egrets at dusk' : 'Little egrets');
+        check(server.getChatById('egret')!['title']).equals(chat.title);
+        check(told).deepEquals([
+          (ChatRefusal.changed, 'Little egrets'),
+          if (met == 'refused') (ChatRefusal.changed, 'Little egrets'),
+        ]);
+        check(await queued()).isEmpty();
+      },
+    );
+  }
+
+  for (final (then, late) in [
+    ('after another session began', false),
+    ('as another session begins', true),
+  ]) {
+    test('refused $then, it waits for that one', () async {
+      client.terminalWriteIds.add('heron');
+      void begins() => session = Object();
+      client.onDeleteRefused = () =>
+          client.onRead = late ? () => reads.onChat = begins : begins;
+      await drainer.drain();
+
+      check(told).isEmpty();
+      check((await db.chatsDao.getChat('heron'))!.deleted).isTrue();
+      check(await queued()).length.equals(3);
+    });
+  }
+}
+
+/// Tells of each read of a chat here.
+class _Reads extends QueryInterceptor {
+  void Function()? onChat;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await super.runSelect(executor, statement, args);
+    if (statement.contains('FROM "chats"')) onChat?.call();
+    return rows;
+  }
 }
 
 class _Client extends FakeSyncApiClient {
@@ -236,6 +430,15 @@ class _Client extends FakeSyncApiClient {
 
   /// Run as a chat is read.
   void Function()? onRead;
+
+  /// While set, what a delete meets.
+  Object? deleteFails;
+
+  @override
+  Future<bool> deleteChat(String id) async {
+    if (deleteFails case final fails?) throw fails;
+    return super.deleteChat(id);
+  }
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) {
@@ -245,8 +448,10 @@ class _Client extends FakeSyncApiClient {
 }
 
 class _Clock implements SyncClock {
+  int now = 7000;
+
   @override
-  int nowEpochSeconds() => 7000;
+  int nowEpochSeconds() => now;
 }
 
 class _Answers implements RequestCompletionRunner {
@@ -254,7 +459,7 @@ class _Answers implements RequestCompletionRunner {
 
   /// While set, an answer is written until it completes; [begun] says one is.
   Completer<void>? writing;
-  final begun = Completer<void>();
+  var begun = Completer<void>();
 
   @override
   Future<void> run({

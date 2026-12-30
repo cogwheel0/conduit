@@ -157,6 +157,7 @@ class ChatAdapter
           ? refused.settleDelete(op, error)
           : refused.settle(op, error));
     }
+    if (!deletes) await refused.requireNoDelete(op.chatId!);
   }
 
   Future<void> _send(OutboxOp op) async {

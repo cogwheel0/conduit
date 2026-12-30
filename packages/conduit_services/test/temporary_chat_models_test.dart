@@ -1379,8 +1379,12 @@ void main() {
     final released = Completer<void>();
     files.onReleased = (_) => released.complete();
     addTearDown(() => files.onReleased = null);
+    final answer = owui.chats.holdChatDeletes = Completer<void>();
     await chats.delete(saved);
-    // Once the server has taken the delete.
+    await owui.chats.chatDeleteAsked.future;
+    await files.release(const []);
+    check(held(), because: 'the server may refuse').length.equals(before + 1);
+    answer.complete();
     await released.future;
     await files.release(const []);
     check(held()).length.equals(before);
