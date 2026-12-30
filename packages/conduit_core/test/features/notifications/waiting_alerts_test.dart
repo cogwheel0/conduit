@@ -1067,16 +1067,21 @@ void main() {
     late List<WaitingPromptChange> changes;
     late HermesPromptWatch watch;
     late ProviderContainer container;
+    late List<bool> waits;
 
     setUp(() {
       container = ProviderContainer();
       addTearDown(container.dispose);
+      waits = [];
       changes = [];
       container.read(waitingPromptChangesProvider).stream.listen(changes.add);
       watch = HermesPromptWatch(
         container,
         connectionId: 'conn-1',
         fallbackSessionId: 'session-9',
+        waits: (waiting) {
+          if (waits.lastOrNull != waiting) waits.add(waiting);
+        },
         title: (_) => 'Garden irrigation',
       );
     });
@@ -1130,6 +1135,7 @@ void main() {
             .has((it) => it.key, 'key')
             .equals(opened.key);
         check(withdrawn).deepEquals([raised.single.dedupKey]);
+        check(waits).deepEquals([true, false]);
       });
     });
 

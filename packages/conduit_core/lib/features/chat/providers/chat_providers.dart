@@ -38,7 +38,10 @@ import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
+import 'package:conduit_core/features/notifications/services/notification_policy.dart'
+    show kWaitingAlertGrace;
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/background_execution_port.dart';
 import 'package:conduit_core/ports/wakelock_port.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -396,6 +399,7 @@ import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 part 'chat_account_runs.dart';
 part 'chat_action_availability.dart';
+part 'chat_answer_hold.dart';
 part 'chat_answer_landing.dart';
 part 'chat_answerer_notes.dart';
 part 'chat_attachments.dart';

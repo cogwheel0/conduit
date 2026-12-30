@@ -2440,14 +2440,15 @@ void main() {
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
       final (:send) = await asked();
+      check(container.read(localChatGenerationsWaitingProvider)).equals(1);
       await resolveLibreChatPendingAction(
-        page,
-        visible().last.id, 'act_q',
+        page, visible().last.id, 'act_q',
         answers: {'call_q': 'Paris'},
       );
-      check(
+      check((
         visible().last.metadata?.containsKey(kLibreChatPendingActionKey),
-      ).equals(false);
+        container.read(localChatGenerationsWaitingProvider),
+      )).equals((false, 0));
       chat.finish('a-srv', 'Paris it is');
       await send;
     });

@@ -275,6 +275,8 @@ Future<List<HermesTurnCompletion>> _runTurn(
   await whileRunning?.call(registry);
   await dispatch;
   await Future<void>.delayed(Duration.zero);
+  // However it ended, nothing holds the app for it any more.
+  check(container.read(localChatGenerationActiveProvider)).isFalse();
   return announced;
 }
 

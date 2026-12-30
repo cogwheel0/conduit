@@ -1099,7 +1099,7 @@ Future<void> _dispatchHermesRunFromChat(
   /// an edit): one kept off a model switch stays the session's.
   bool replaysStoredPrompt = false,
 }) async {
-  final releaseGeneration = holdLocalChatGeneration(ref);
+  final generation = ChatGenerationHold(ref);
   AnsweringHereHold? answering;
   _HermesConversationOwner? answeringOwner;
   try {
@@ -1112,6 +1112,7 @@ Future<void> _dispatchHermesRunFromChat(
     final owner =
         capturedOwner ??
         _HermesConversationOwner.capture(ref, originConversation);
+    _generationOf[owner] = generation;
     // An Open WebUI chat's Hermes answer shows on its row; a Hermes
     // session's own chat is listed in the Hermes tab, not here.
     if (owner.usesOpenWebUiBackend) {
@@ -1172,11 +1173,9 @@ Future<void> _dispatchHermesRunFromChat(
       await ownedDatabaseLease?.release();
     }
   } finally {
-    if (answering != null) {
-      answeringOwner?._answering.remove(answering);
-      answering.release();
-    }
-    releaseGeneration();
+    answeringOwner?._answering.remove(answering);
+    answering?.release();
+    generation.release();
   }
 }
 
@@ -1599,6 +1598,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       ref,
       connectionId: runConnectionId,
       fallbackSessionId: capturedSessionId,
+      waits: (waits) => _generationOf[owner]?.waits = waits,
       title: (sessionId) => _hermesChatTitleAtFinish(
         ref,
         owner._conversationSnapshot,

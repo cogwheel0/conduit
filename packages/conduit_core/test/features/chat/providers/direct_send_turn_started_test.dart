@@ -608,6 +608,7 @@ void main() {
       check(opened.scope).equals(const NotificationScope.direct());
       check(opened.chatId).equals(chat.id);
       check(opened.group).equals('chat:${chat.id}');
+      check(container.read(localChatGenerationsWaitingProvider)).equals(1);
 
       adapter.events.add(
         const DirectMcpApprovalResolved(
@@ -620,6 +621,7 @@ void main() {
           .isA<WaitingPromptSettled>()
           .has((it) => it.key, 'key')
           .equals(approval.id);
+      check(container.read(localChatGenerationsWaitingProvider)).equals(0);
 
       adapter.events
         ..add(const DirectContentDelta('Watered.'))
@@ -664,6 +666,7 @@ void main() {
     await adapter.finish();
     await Future.wait(cancelled);
     check(_answering(container, chat)).isFalse();
+    check(container.read(localChatGenerationActiveProvider)).isFalse();
   });
 
   // A queued batch carries the context it was queued with; the composer's

@@ -53,6 +53,7 @@ final class HermesPromptWatch {
     required this.connectionId,
     required this.fallbackSessionId,
     required this.title,
+    this.waits,
   });
 
   final dynamic _ref;
@@ -62,6 +63,9 @@ final class HermesPromptWatch {
   /// its session in.
   final String? fallbackSessionId;
   final String? Function(String sessionId) title;
+
+  /// Told whether the turn waits for the person, after each change.
+  final void Function(bool waits)? waits;
   Set<String> _open = const <String>{};
   bool _ended = false;
 
@@ -93,6 +97,7 @@ final class HermesPromptWatch {
     if (sessionId == null || sessionId.isEmpty) {
       // Not yet attributable: tried again on the next change.
       _open = _open.intersection(now);
+      waits?.call(_open.isNotEmpty);
       return;
     }
     for (final id in now.difference(_open)) {
@@ -109,6 +114,7 @@ final class HermesPromptWatch {
       );
     }
     _open = now;
+    waits?.call(_open.isNotEmpty);
   }
 
   /// Settles the question [promptId], answered here.
@@ -117,6 +123,7 @@ final class HermesPromptWatch {
       return;
     }
     _open = _open.difference({promptId});
+    waits?.call(_open.isNotEmpty);
     announceWaitingPrompt(_ref, WaitingPromptSettled(_key(promptId)));
   }
 
@@ -126,5 +133,6 @@ final class HermesPromptWatch {
       announceWaitingPrompt(_ref, WaitingPromptSettled(_key(id)));
     }
     _open = const <String>{};
+    waits?.call(false);
   }
 }

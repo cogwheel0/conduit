@@ -1,0 +1,93 @@
+part of 'chat_providers.dart';
+
+/// The place of a Hermes turn among the app's running generations, by its owner.
+final _generationOf = Expando<ChatGenerationHold>();
+
+/// Where [answerHoldProvider] asks to go on in the background; a test has its own.
+final answerHoldHostProvider = Provider<BackgroundExecutionPort>(
+  (ref) => BackgroundExecutionPort.hostDefault,
+);
+
+/// How long the host is still held once no answer is written here: its
+/// notification goes out then, and an iPhone sleeps as soon as it is let go of.
+const Duration kAnswerHoldTail = Duration(seconds: 3);
+
+/// How long it is held for answers that only wait for the person: until the alert
+/// about that is out.
+final Duration kAnswerHoldWait = kWaitingAlertGrace + kAnswerHoldTail;
+
+/// Keeps the app running in the background while an answer is written on this
+/// device ([holdLocalChatGeneration]): Direct's, Hermes's, LibreChat's, and what
+/// the outbox sends. One hold for all of them, until the last ends. Not for an
+/// answer whose server can't be reached, nor for one that waits for the person,
+/// both of which can take hours. Open WebUI's streams have holds of their own.
+///
+/// The platform can end it before that; it is asked for again as the app is
+/// in front, for the next time it is left.
+final answerHoldProvider = Provider<void>((ref) {
+  final host = ref.watch(answerHoldHostProvider);
+  const ids = [BackgroundExecutionPort.answersHere];
+  var queue = Future<void>.value();
+  var held = false;
+  Timer? end;
+  // When an end that is on its way is due for: a wait's is later than a tail's.
+  Duration? ends;
+
+  void tell(Future<void> Function(List<String> ids) change) {
+    queue = queue.then((_) async {
+      try {
+        await change(ids);
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'answer-hold-failed',
+          scope: 'chat/background',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    });
+  }
+
+  void letGo() {
+    end?.cancel();
+    end = null;
+    ends = null;
+    if (!held) return;
+    held = false;
+    tell(host.end);
+  }
+
+  void look(_Generations now) {
+    if (now.reachable > now.waiting) {
+      end?.cancel();
+      end = null;
+      ends = null;
+      if (held) return;
+      held = true;
+      tell(host.begin);
+      return;
+    }
+    if (!held) return;
+    final after = now.waiting > 0 ? kAnswerHoldWait : kAnswerHoldTail;
+    if (ends != null && ends! <= after) return;
+    end?.cancel();
+    ends = after;
+    end = Timer(after, letGo);
+  }
+
+  // Not `ref.listen`: that sleeps with whoever holds this provider
+  // (docs/internals/long-lived-providers.md).
+  final generations = ref.container.listen(
+    _localChatGenerationsProvider,
+    (_, now) => look(now),
+    fireImmediately: true,
+  );
+  final phases = ref.read(appLifecycleProvider).changes.listen((phase) {
+    if (held && phase == AppLifecyclePhase.resumed) tell(host.begin);
+  });
+  ref.onDispose(() {
+    generations.close();
+    unawaited(phases.cancel());
+    letGo();
+  });
+});

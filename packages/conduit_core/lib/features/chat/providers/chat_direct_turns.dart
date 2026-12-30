@@ -664,7 +664,7 @@ Future<void> _dispatchDirectRunFromChat(
   ChatSendPlaceholderHandle? sendHandle,
   void Function()? onRunStarting,
 }) async {
-  final releaseGeneration = holdLocalChatGeneration(ref);
+  final generation = owner.generation = ChatGenerationHold(ref);
   final answering = holdAnsweringChat(ref, owner.mutationOwnerScope);
   owner.answering = answering;
   try {
@@ -770,7 +770,7 @@ Future<void> _dispatchDirectRunFromChat(
   } finally {
     if (identical(owner.answering, answering)) owner.answering = null;
     answering.release();
-    releaseGeneration();
+    generation.release();
   }
 }
 
@@ -1439,6 +1439,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectMcpApprovalRequested():
             if (waitingPrompts.add(event.request.id)) {
+              owner.generation?.waits = true;
               unawaited(
                 _announceDirectPromptOpened(ref, owner, event.request.id),
               );
@@ -1452,6 +1453,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectMcpApprovalResolved():
             if (waitingPrompts.remove(event.request.id)) {
+              owner.generation?.waits = waitingPrompts.isNotEmpty;
               announceWaitingPrompt(
                 ref,
                 WaitingPromptSettled(event.request.id),
