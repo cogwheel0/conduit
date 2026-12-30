@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
@@ -18,6 +19,7 @@ import '../../../platform/uncover_app.dart';
 import '../../../platform/way_to_chat.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../hermes/widgets/hermes_chat_opening_page.dart';
 import '../../hermes/widgets/hermes_session_tile.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 import '../../navigation/providers/sidebar_providers.dart';
@@ -212,10 +214,16 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     }
   }
 
+  /// A chat still loading opens nothing any more.
+  void _dropOpening() {
+    _ref.read(conversationSelectionProvider.notifier).cancel();
+    _ref.read(hermesChatOpeningProvider.notifier).leave();
+  }
+
   @override
   void openChannel(String channelId, {String? threadId}) {
     // A chat still loading is not opened, and marked read, behind it.
-    _ref.read(conversationSelectionProvider.notifier).cancel();
+    _dropOpening();
     NavigationService.navigateToChannel(channelId, threadId: threadId);
     _dismissSidebar();
     unawaited(uncoverApp());
@@ -229,13 +237,52 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }) async {
     final context = await _context();
     if (context == null || !context.mounted) return;
+    _dismissSidebar();
+    final opened = openHermesChatOnItsPage(
+      _ref.container,
+      sessionId: sessionId,
+      title: title,
+      open: ({stillWanted, onFailed}) => _openHermesSession(
+        context,
+        sessionId,
+        connectionId: connectionId,
+        title: title,
+        stillWanted: stillWanted,
+        onFailed: onFailed,
+      ),
+    );
+    unawaited(uncoverApp());
+    await opened;
+  }
+
+  Future<HermesSessionOpenOutcome> _openHermesSession(
+    BuildContext context,
+    String sessionId, {
+    required String connectionId,
+    required String title,
+    bool Function()? stillWanted,
+    void Function(Object error)? onFailed,
+  }) async {
+    const overtaken = HermesSessionOpenOutcome.overtaken;
+    // Claimed before anything is waited for: a chat picked meanwhile wins.
+    final navigation = _ref.read(hermesSessionNavigationEpochProvider.notifier);
+    final opening = _ref.read(hermesOpeningSessionIdProvider.notifier);
+    final open = beginHermesClaimedOpen(navigation, opening);
+    HermesSessionOpenOutcome unread(HermesSessionOpenOutcome outcome) {
+      endHermesOpenUnread(navigation, opening, open.cancelToken);
+      return outcome;
+    }
+
     // A switch rebuilds the service; a cold start may still be loading it.
     final deadline = clock.now().add(const Duration(seconds: 5));
     while (_ref.read(hermesApiServiceProvider) == null) {
-      if (clock.now().isAfter(deadline)) return showError();
+      if (open.cancelToken.isCancelled) return unread(overtaken);
+      if (clock.now().isAfter(deadline)) {
+        return unread(HermesSessionOpenOutcome.failed);
+      }
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
-    if (!_hermesConnectionInUse(connectionId)) return;
+    if (!_hermesConnectionInUse(connectionId)) return unread(overtaken);
     var sessionTitle = title;
     try {
       final sessions = await _ref
@@ -253,19 +300,18 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     // Opening reads whichever connection is in use. Another tap, or the
     // user, may have switched while the list loaded, and the session id
     // means nothing there.
-    if (!context.mounted || !_hermesConnectionInUse(connectionId)) return;
-    final outcome = await openHermesSessionReading(
+    if (!context.mounted || !_hermesConnectionInUse(connectionId)) {
+      return unread(overtaken);
+    }
+    return openHermesSessionReading(
       context,
       _ref.read,
       HermesSessionSummary(id: sessionId, title: sessionTitle),
       invalidate: _ref.invalidate,
+      begun: open,
+      stillWanted: stillWanted,
+      onFailed: onFailed,
     );
-    // It closes the sidebar of the context it is given, and the root
-    // navigator's is above the sidebar.
-    if (outcome == HermesSessionOpenOutcome.opened && _ref.mounted) {
-      _dismissSidebar();
-    }
-    if (outcome != HermesSessionOpenOutcome.overtaken) unawaited(uncoverApp());
   }
 
   /// Whether [connectionId] is the Hermes connection in use, its service
@@ -288,7 +334,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     Map<String, String> query = const {},
   }) {
     // A chat still loading would open over it.
-    _ref.read(conversationSelectionProvider.notifier).cancel();
+    _dropOpening();
     unawaited(
       NavigationService.router.pushNamed<void>(
         name,
