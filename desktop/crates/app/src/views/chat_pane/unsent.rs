@@ -31,6 +31,13 @@ pub(super) struct Home {
     pub temporary: bool,
 }
 
+/// Words that left the message box with a call other than a send.
+pub(super) struct WentOut {
+    home: Home,
+    text: String,
+    pub used: OneShot,
+}
+
 enum Step {
     ToGo(Box<TurnOptions>),
     /// Its `queue.add` is out.
@@ -283,6 +290,25 @@ impl ChatPane {
                 temporary: self.composer_store.read(cx).is_temporary(),
             },
         }
+    }
+
+    /// `text`, with what it `used`, leaves the message box with a call.
+    pub(super) fn went_out(&self, text: String, used: OneShot, cx: &App) -> WentOut {
+        WentOut {
+            home: self.home_here(cx),
+            text,
+            used,
+        }
+    }
+
+    /// Their call failed: [`Self::goes_home`].
+    pub(super) fn come_home(
+        &mut self,
+        words: WentOut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.goes_home(words.home, &words.text, words.used, window, cx)
     }
 
     /// `text`, with what it `used`, was not sent. It goes back into the message

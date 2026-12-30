@@ -2,6 +2,7 @@
 //! back, and what is stored of them.
 
 use super::*;
+use crate::stores::chat::BusyMode;
 
 /// Words that were stored as they were typed, and are refused by the queue with
 /// another chat open, are in their chat's draft once, and in no other: also those that
@@ -566,62 +567,124 @@ fn refused_words_that_are_sent_from_their_box_leave_where_they_were(cx: &mut Tes
     assert_eq!(stored("c1").unwrap_or_default(), "");
 }
 
-/// Save as Note, in New Chat or a chat, for words stored as they were typed or not,
-/// with another chat open by its answer. A note that failed leaves them in the draft
-/// they were written in, and there alone; one that was saved, in none.
+/// Words that left the box with another call than a send, stored as they were typed
+/// or not, with another chat open by its answer. One that failed leaves them in the
+/// draft they were written in, and there alone; one that did not, in none.
 #[gpui_kit::test]
-fn the_words_of_a_note_are_lost_only_to_the_note(cx: &mut TestAppContext) {
-    for (home, stored_before, saved) in [
-        ("", true, false),
-        ("", false, false),
-        ("c1", true, false),
-        ("c1", false, false),
-        ("", true, true),
-        ("c1", true, true),
+fn words_that_left_with_a_call_are_lost_only_to_it(cx: &mut TestAppContext) {
+    for (home, call, words) in [
+        ("", "notes.save", "And egrets?"),
+        ("c1", "notes.save", "And egrets?"),
+        ("c1", "messages.addPair", "And egrets?"),
+        ("local:hermes_s1", "turns.steer", "And egrets?"),
+        ("local:hermes_s1", "hermes.work.ask", "/btw And egrets?"),
+        (
+            "local:hermes_s1",
+            "hermes.context.compact",
+            "/compress egrets",
+        ),
     ] {
-        let row = format!("{home:?} {stored_before} {saved}");
-        let (daemon, stores, pane, held, vcx) = sent(false, cx);
-        let drafts = keeps_drafts(&daemon);
-        held.release();
-        vcx.run_until_parked();
-        let open = |chat: &str, vcx: &mut VisualTestContext| {
-            stores.navigation.update(vcx, |n, cx| match chat {
-                "" => n.new_chat(false, cx),
-                chat => n.open(chat, cx),
+        for (stored_before, done) in [(true, false), (false, false), (true, true)] {
+            let row = format!("{call} {home:?} {stored_before} {done}");
+            let (daemon, stores, pane, held, vcx) = sent(false, cx);
+            let drafts = keeps_drafts(&daemon);
+            daemon.on::<methods::HermesCatalog>(|_| {
+                Ok(serde_json::json!({"commands": [
+                    {"name": "btw", "action": "btw"},
+                    {"name": "compress", "action": "compress"},
+                ]}))
             });
-            seconds(3, vcx);
-        };
-        open(home, vcx);
-        type_text("And egrets?", &pane, vcx);
-        if stored_before {
-            seconds(3, vcx);
+            daemon.on::<methods::ChatsGet>(|p| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {"id": p["id"], "title": "Marsh", "updatedAtMs": 1,
+                        "pinned": false, "archived": false, "tags": [], "shared": false,
+                        "readOnly": false},
+                    "messages": [],
+                    "readOnly": false,
+                    "abilities": {"branch": true},
+                }}))
+            });
+            let answer = move |answer: serde_json::Value| match done {
+                true => Ok(answer),
+                false => Err(conduit_daemon::protocol::error("internal", "refused")),
+            };
+            daemon.on::<methods::NotesSave>(move |_| {
+                answer(serde_json::json!({
+                    "summary": {"id": "n1", "title": "Egrets", "updatedAtMs": 1}
+                }))
+            });
+            daemon.on::<methods::MessagesAddPair>(move |_| {
+                answer(serde_json::json!({"questionId": "u2", "answerId": "a2"}))
+            });
+            daemon
+                .on::<methods::TurnsSteer>(move |_| answer(serde_json::json!({"accepted": true})));
+            daemon.on::<methods::HermesWorkAsk>(move |p| {
+                answer(serde_json::json!({"id": "b1", "kind": p["kind"], "prompt": p["text"]}))
+            });
+            daemon.on::<methods::HermesContextCompact>(move |_| {
+                answer(serde_json::json!({"outcome": "compacted"}))
+            });
+            held.release();
+            vcx.run_until_parked();
+            let open = |chat: &str, vcx: &mut VisualTestContext| {
+                stores.navigation.update(vcx, |n, cx| match chat {
+                    "" => n.new_chat(false, cx),
+                    chat => n.open(chat, cx),
+                });
+                seconds(3, vcx);
+            };
+            // The rig's chat has its answer: it can be branched again.
+            open("c9", vcx);
+            open(home, vcx);
+            type_text(words, &pane, vcx);
+            if stored_before {
+                seconds(3, vcx);
+            }
+            let stored = |chat: &str| drafts.lock().unwrap().get(chat).cloned();
+            assert_eq!(stored(home).is_some_and(|t| !t.is_empty()), stored_before);
+            let holds = (
+                daemon.hold::<methods::NotesSave>(),
+                daemon.hold::<methods::MessagesAddPair>(),
+                daemon.hold::<methods::TurnsSteer>(),
+                daemon.hold::<methods::HermesWorkAsk>(),
+                daemon.hold::<methods::HermesContextCompact>(),
+            );
+            pane.update_in(vcx, |p, window, cx| match call {
+                "notes.save" => p.save_as_note(words.into(), window, cx),
+                "messages.addPair" => p.add_message_pair(words.into(), window, cx),
+                _ => {
+                    let (text, mentions) = p.composer.update(cx, |c, cx| c.take_text(window, cx));
+                    if call == "turns.steer" {
+                        p.steer_text(text, mentions, BusyMode::Next, window, cx)
+                    } else {
+                        p.send_text(text, mentions, window, cx)
+                    }
+                }
+            });
+            vcx.run_until_parked();
+            let asked = daemon.calls::<methods::NotesSave>().len()
+                + daemon.calls::<methods::MessagesAddPair>().len()
+                + daemon.calls::<methods::TurnsSteer>().len()
+                + daemon.calls::<methods::HermesWorkAsk>().len()
+                + daemon.calls::<methods::HermesContextCompact>().len();
+            assert_eq!(asked, 1, "{row}");
+            assert_eq!(typed(&pane, vcx), "", "{row}");
+            open("c9", vcx);
+            holds.0.release();
+            holds.1.release();
+            holds.2.release();
+            holds.3.release();
+            holds.4.release();
+            vcx.run_until_parked();
+            assert_eq!(notices(&stores, vcx), 0, "{row}");
+            seconds(8, vcx);
+            assert_eq!(typed(&pane, vcx), "", "{row}");
+            let left = if done { "" } else { words };
+            assert_eq!(stored(home).unwrap_or_default(), left, "{row}");
+            assert_eq!(stored("c9").unwrap_or_default(), "", "{row}");
+            open(home, vcx);
+            assert_eq!(typed(&pane, vcx), left, "{row}");
         }
-        let stored = |chat: &str| drafts.lock().unwrap().get(chat).cloned();
-        assert_eq!(stored(home).is_some_and(|t| !t.is_empty()), stored_before);
-        daemon.on::<methods::NotesSave>(move |_| match saved {
-            true => Ok(serde_json::json!({
-                "summary": {"id": "n1", "title": "Egrets", "updatedAtMs": 1}
-            })),
-            false => Err(conduit_daemon::protocol::error("internal", "refused")),
-        });
-        let saving = daemon.hold::<methods::NotesSave>();
-        pane.update_in(vcx, |p, window, cx| {
-            p.save_as_note("And egrets?".into(), window, cx)
-        });
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1, "{row}");
-        assert_eq!(typed(&pane, vcx), "", "{row}");
-        open("c9", vcx);
-        saving.release();
-        vcx.run_until_parked();
-        assert_eq!(notices(&stores, vcx), 0, "{row}");
-        seconds(8, vcx);
-        assert_eq!(typed(&pane, vcx), "", "{row}");
-        let left = if saved { "" } else { "And egrets?" };
-        assert_eq!(stored(home).unwrap_or_default(), left, "{row}");
-        assert_eq!(stored("c9").unwrap_or_default(), "", "{row}");
-        open(home, vcx);
-        assert_eq!(typed(&pane, vcx), left, "{row}");
     }
 }
 
