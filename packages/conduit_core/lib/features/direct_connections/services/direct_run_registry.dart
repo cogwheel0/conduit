@@ -455,7 +455,7 @@ final class DirectRunRegistry {
   /// the app may be ended before one does.
   Future<void> storeRunning() => Future.wait([
     for (final run in _latest.values)
-      if (!run._cancelled && !run._outputFinalized)
+      if (isBeingWritten(run))
         if (run.storeSoFar case final store?)
           store().onError<Object>((error, stackTrace) {
             DebugLogger.error(
@@ -466,6 +466,13 @@ final class DirectRunRegistry {
             );
           }),
   ]);
+
+  /// Whether more of the answer can come: neither whole nor stopped, nor written
+  /// anew.
+  bool isBeingWritten(DirectRunReservation reservation) =>
+      isLatest(reservation) &&
+      !reservation._cancelled &&
+      !reservation._outputFinalized;
 
   bool isOutputFinalized(DirectRunReservation reservation) =>
       isLatest(reservation) && reservation._outputFinalized;

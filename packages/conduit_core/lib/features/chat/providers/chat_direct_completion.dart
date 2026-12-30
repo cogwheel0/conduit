@@ -32,8 +32,9 @@ ChatMessage _directAnswerSoFar(
   );
 }
 
-/// Stores [assistant] and has its chat uploaded: waited for, unless the answer
-/// [goesOn].
+/// Stores [assistant] and has its chat uploaded: waited for, unless it is one still
+/// being written. That is what [soFar] gives under the chat's lock: words taken
+/// before the wait could go over newer ones, which another id's lock let by.
 Future<void> _persistCompletedDirectAssistant(
   dynamic ref, {
   required _DirectConversationOwner owner,
@@ -41,8 +42,9 @@ Future<void> _persistCompletedDirectAssistant(
   required bool Function() isCurrentGeneration,
   bool retainedRetry = false,
   void Function()? onStored,
-  bool goesOn = false,
+  ChatMessage Function()? soFar,
 }) async {
+  final goesOn = soFar != null;
   // Do not consult the raw-id-only active remap here: it may belong to Hermes
   // or another colliding backend. Stored owners repair inside their database;
   // unstored owners retain their backend-scoped runtime identity.
@@ -112,10 +114,11 @@ Future<void> _persistCompletedDirectAssistant(
         });
         return;
       }
+      final message = soFar?.call() ?? assistant;
       final row = _directMessageRow(
         chatId: currentId,
-        message: assistant,
-        parentId: assistant.metadata?['parentId']?.toString(),
+        message: message,
+        parentId: message.metadata?['parentId']?.toString(),
         childrenIds: const <String>[],
         orderIndex: 0,
       );

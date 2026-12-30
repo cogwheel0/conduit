@@ -1268,9 +1268,9 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   Future<void> storeSoFar() => _persistCompletedDirectAssistant(
     ref,
     owner: owner,
-    assistant: _directAnswerSoFar(ref, owner, assistantSeed, accumulator),
-    goesOn: true,
-    isCurrentGeneration: () => registry.isLatest(reservation),
+    assistant: assistantSeed,
+    soFar: () => _directAnswerSoFar(ref, owner, assistantSeed, accumulator),
+    isCurrentGeneration: () => registry.isBeingWritten(reservation),
   );
   reservation.storeSoFar = () async {
     if (accumulator.hasUsableOutput) await storeSoFar();

@@ -114,9 +114,10 @@ void _uploadHeldCases() {
     });
   }
 
-  for (final onServer in [false, true]) {
+  for (final (onServer, open) in [(false, true), (true, true), (true, false)]) {
     test('the words of an answer are stored as the app goes to the background, '
-        'in a chat the server ${onServer ? 'has' : 'is to have'}', () async {
+        'in a chat the server ${onServer ? 'has' : 'is to have'}'
+        '${open ? '' : ' and another one open'}', () async {
       final store = keeps();
       final adapter = _WaitingAdapter();
       final container = _directContainer(adapter, account: store);
@@ -165,6 +166,7 @@ void _uploadHeldCases() {
         question.chatId,
         () => locks.lend(question.chatId, saved.future),
       );
+      if (!open) startNewChat(container);
       adapter.events.add(const DirectContentDelta('It wades'));
       await pumpEventQueue();
       await container.read(chatMessagesProvider.notifier).persistPauseCheckpoint();
@@ -196,6 +198,85 @@ void _uploadHeldCases() {
       await adapter.finish();
       await send;
       check((await last('assistant')).content).equals('It wades in the reeds.');
+    });
+  }
+
+  for (final (what, more) in [
+    ('the whole answer', const <DirectStreamEvent>[
+      DirectContentDelta(' in the reeds.'),
+      DirectStreamDone(),
+    ]),
+    ('more of it and a picture', const <DirectStreamEvent>[
+      DirectContentDelta(' in the reeds.'),
+      DirectGeneratedImage(
+        dataUrl: 'data:image/png;base64,AQID',
+        mediaType: 'image/png',
+      ),
+    ]),
+  ]) {
+    test('words that wait to be stored as the chat gets its server\'s id do not '
+        'go over $what', () async {
+      final account = keeps();
+      final adapter = _WaitingAdapter();
+      // The run is over only once the chat is uploaded.
+      final upload = Completer<void>();
+      final container = _directContainer(
+        adapter,
+        account: account,
+        upload: upload.future,
+      );
+      final send = durableSend(container, 'Draw a heron', null);
+      await adapter.asked.future;
+      adapter.events.add(const DirectContentDelta('It wades'));
+      await pumpEventQueue();
+      final answers = account.store.select(account.store.messages)
+        ..where((t) => t.role.equals('assistant'));
+
+      final here = container.read(activeConversationProvider)!.id;
+      final engine =
+          container.read(syncEngineProvider.notifier) as _RemapSyncEngine;
+      final waits = Completer<void>();
+      final moving = container.read(chatLocksProvider).runExclusive(
+        here,
+        () async {
+          await waits.future;
+          await engine.remapper.remapChat(
+            localId: here,
+            serverId: 'srv-heron',
+            serverCreatedAt: 1,
+            serverUpdatedAt: 1,
+          );
+          await pumpEventQueue();
+          // Under the new id, while the old one's lock is still held.
+          more.forEach(adapter.events.add);
+          if (more.last is DirectStreamDone) await adapter.finish();
+          await answers.watchSingle().firstWhere(
+            (row) => row.content == 'It wades in the reeds.',
+          );
+        },
+      );
+      final storing = container
+          .read(chatMessagesProvider.notifier)
+          .persistPauseCheckpoint();
+      await pumpEventQueue();
+      waits.complete();
+      await moving;
+      await storing;
+
+      final stored = await answers.getSingle();
+      check(stored.chatId).equals('srv-heron');
+      check(stored.content).equals('It wades in the reeds.');
+      final payload = jsonDecode(stored.payload) as Map;
+      check(payload['isStreaming']).equals(more.last is! DirectStreamDone);
+      check((payload['files'] as List?) ?? const [])
+          .length
+          .equals(more.last is DirectStreamDone ? 0 : 1);
+      if (more.last is! DirectStreamDone) {
+        adapter.events.add(const DirectStreamDone());
+        await adapter.finish();
+      }
+      upload.complete();
+      await send;
     });
   }
 
