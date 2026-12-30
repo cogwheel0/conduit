@@ -9,7 +9,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show defaultModelProvider, modelsProvider;
-import 'package:conduit_core/sync/clock.dart' show SyncClock, syncClockProvider;
+import 'package:conduit_core/sync/clock.dart' show syncClockProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -18,22 +18,12 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/online.dart';
+import 'support/step_clock.dart' show OutboxClock;
 
 /// When Stop comes: as the message fails, as the app sees that it is offline
 /// and the message only waits, once the windows show it as queued, and of a
 /// message that was queued from the start.
 enum _Stopped { atOnce, asItComesToWait, onceQueued, sentOffline }
-
-/// Stands still, so that the outbox tries nothing a second time. A message tried
-/// twice waits though the app is online, and one that comes to wait before its
-/// turn has begun has no turn to end: its send returns, and nothing says
-/// [ConduitEvents.turnFinished].
-final class _StoppedClock implements SyncClock {
-  final int _now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-
-  @override
-  int nowEpochSeconds() => _now;
-}
 
 /// What a window is told of a chat while its Open WebUI server is away, or
 /// doesn't take what it is sent.
@@ -51,7 +41,10 @@ void main() {
       temporary,
       overrides: [
         onlineIsTheTests,
-        syncClockProvider.overrideWithValue(_StoppedClock()),
+        // Nothing is tried a second time. A message tried twice waits though the
+        // app is online, and one that comes to wait before its turn has begun has
+        // no turn to end: nothing says [ConduitEvents.turnFinished].
+        syncClockProvider.overrideWithValue(OutboxClock()),
       ],
     );
     addTearDown(runtime.dispose);
