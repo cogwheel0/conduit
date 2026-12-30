@@ -134,3 +134,23 @@ fn what_waited_comes_once_the_read_goes_through(cx: &mut TestAppContext) {
     pass(12, cx);
     it.has_what_waited("Half a thought", "read late", cx);
 }
+
+/// Another person's chat, whose draft nothing stores: its words are saved once more after
+/// a new daemon, and not again and again.
+#[gpui_kit::test]
+fn words_that_nothing_stores_are_not_saved_for_ever(cx: &mut TestAppContext) {
+    let it = OpenBox::open(cx);
+    let nothing = |_: &serde_json::Value| Ok(serde_json::json!({"text": "", "stored": false}));
+    it.daemon.on::<methods::DraftsSave>(nothing);
+    it.daemon.on::<methods::DraftsGet>(nothing);
+    it.type_words("Half a thought, typed on", cx);
+    let saves = |it: &OpenBox| it.daemon.calls::<methods::DraftsSave>().len();
+    let before = saves(&it);
+    it.reconnected(cx);
+    pass(5, cx);
+    // As the daemon answers, and 2 seconds later.
+    assert_eq!(saves(&it), before + 2);
+    pass(120, cx);
+    assert_eq!(saves(&it), before + 2);
+    assert!(it.came().is_empty());
+}

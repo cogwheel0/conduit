@@ -79,23 +79,25 @@ impl ComposerStore {
                 let mut later = waits();
                 let mut again = false;
                 loop {
+                    let mut owes = false;
                     if again {
                         let wait = later.next().unwrap_or_default();
                         cx.background_executor().timer(wait).await;
                         // A daemon whose account was still signing in has refused them.
-                        let owes = this.update(cx, |s, cx| {
+                        let saves = this.update(cx, |s, cx| {
                             let key = s
                                 .draft
                                 .clone()
                                 .filter(|key| s.owed.drafts.contains_key(key));
                             key.map(|key| s.save_again(&key, cx)).is_some()
                         });
-                        if owes.unwrap_or(false) {
+                        owes = saves.unwrap_or(false);
+                        if owes {
                             cx.background_executor().timer(TO_STORE).await;
                         }
                     }
                     again = true;
-                    let call = match this.update(cx, |s, cx| s.ask_what_waited(cx)) {
+                    let call = match this.update(cx, |s, cx| s.ask_what_waited(owes, cx)) {
                         Ok(Waited::Asked(call)) => call,
                         Ok(Waited::Later) => continue,
                         _ => return,
@@ -104,6 +106,7 @@ impl ComposerStore {
                         continue;
                     };
                     match this.update(cx, |s, cx| s.waited_is_read(draft, cx)) {
+                        Ok(false) if owes => {}
                         Ok(false) => later = waits(),
                         _ => return,
                     }
@@ -158,7 +161,9 @@ impl ComposerStore {
         }
     }
 
-    fn ask_what_waited(&mut self, cx: &mut Context<Self>) -> Waited {
+    /// `owes`: its words were saved once more just now. Where they still are not stored,
+    /// the answer can only say that nothing is stored there.
+    fn ask_what_waited(&mut self, owes: bool, cx: &mut Context<Self>) -> Waited {
         let Some(key) = self.draft.clone().filter(|_| !self.from_outside()) else {
             return Waited::Nothing;
         };
@@ -167,7 +172,8 @@ impl ComposerStore {
             return Waited::Nothing;
         }
         // Stored after the read, the box would write over what that found.
-        let saving = self.owed.drafts.contains_key(&key) || self.owed.sending.contains_key(&key);
+        let saving =
+            self.owed.drafts.contains_key(&key) && !owes || self.owed.sending.contains_key(&key);
         if saving || self.lasting.is_saving() {
             return Waited::Later;
         }
