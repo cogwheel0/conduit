@@ -6,7 +6,7 @@ import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show settledActiveAccountIdProvider;
+    show activePersonProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/sidebar_navigation_model.dart';
@@ -28,7 +28,7 @@ class SidebarActiveTab extends _$SidebarActiveTab {
     // The notifier outlives an account switch, so a legacy index read for
     // the previous account must not carry over to the next one.
     _legacyIndex = null;
-    ref.watch(settledActiveAccountIdProvider);
+    ref.watch(activePersonProvider);
     final raw = PreferencesStore.getRaw(
       scopedPreferenceReadKey(PreferenceKeys.sidebarActiveTab),
     );

@@ -7,13 +7,13 @@ part of 'app_providers.dart';
 @Riverpod(keepAlive: true)
 class PendingFolderId extends _$PendingFolderId {
   bool _chosen = false;
-  String? _account;
+  ({String? account, int holder})? _account;
 
   @override
   String? build() {
-    final account = ref.watch(settledActiveAccountIdProvider);
+    final account = ref.watch(activePersonProvider);
     final folder = ref.watch(newChatFolderProvider);
-    if (_account != null && account != _account) _chosen = false;
+    if (_account?.account != null && account != _account) _chosen = false;
     _account = account;
     return _chosen ? stateOrNull : folder;
   }
@@ -65,12 +65,12 @@ class PendingFolderId extends _$PendingFolderId {
 /// is written in a message box belongs to that place, wherever the chat goes
 /// ([PendingFolderId]).
 class NewChatDraftFolder extends Notifier<String?> {
-  String? _account;
+  ({String? account, int holder})? _account;
 
   @override
   String? build() {
-    final account = ref.watch(settledActiveAccountIdProvider);
-    final same = _account == null || _account == account;
+    final account = ref.watch(activePersonProvider);
+    final same = _account?.account == null || _account == account;
     _account = account;
     return same ? stateOrNull : null;
   }

@@ -57,7 +57,7 @@ typedef _StoredChat = (AppDatabase, String);
 /// Where a shown chat is kept: its storage, the account that owned the Chats
 /// tab when it was shown (none for an on-device chat), and the database it
 /// was last read in.
-typedef _Home = (ChatStorageKind, PrimaryAccountRef?, AppDatabase);
+typedef _Home = (ChatStorageKind, Object?, AppDatabase);
 
 class ShownChats extends Notifier<Map<String, String>> {
   /// Where each view's chat is stored now, while its database is open.
@@ -133,7 +133,7 @@ class ShownChats extends Notifier<Map<String, String>> {
       identical(db, repository.libreChatLocation?.database)
           ? ChatStorageKind.libreChat
           : ChatStorageKind.openWebUi,
-      ref.read(primaryAccountProvider),
+      ref.read(personInChargeProvider),
       db,
     );
   }
@@ -145,7 +145,7 @@ class ShownChats extends Notifier<Map<String, String>> {
   /// when its chat had no database to be read in (a report must show it
   /// anew), or when another database takes its own's place otherwise.
   void _followDatabases(ChatDatabaseRepository repository) {
-    final account = ref.read(primaryAccountProvider);
+    final account = ref.read(personInChargeProvider);
     final gone = <String>{};
     for (final MapEntry(key: view, value: id) in state.entries) {
       final home = _homes[view];

@@ -184,7 +184,10 @@ import 'features/chat/services/chat_handoff_host.dart';
 import 'features/chat/services/chat_refusal_notices.dart';
 import 'shared/services/navigation_service.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show chatRefusalOwnerProvider, primaryAccountProvider;
+    show
+        chatRefusalOwnerProvider,
+        personInChargeProvider,
+        primaryAccountProvider;
 import 'core/services/media_upload_controller.dart'
     show captureSentComposerTray;
 
@@ -802,9 +805,12 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     // it listens to (docs/internals/long-lived-providers.md).
     ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
     // A notice can name what is the last account's.
-    ref.listenManual(primaryAccountProvider, (last, next) {
+    var had = ref.read(primaryAccountProvider).id != null;
+    ref.listenManual(personInChargeProvider, (_, _) {
+      final last = had;
+      had = ref.read(primaryAccountProvider).id != null;
       final context = NavigationService.context;
-      if (last?.id == null || last == next || context == null) return;
+      if (!last || context == null) return;
       AdaptiveSnackBar.clear(context);
     });
     ref.listenManual(openWebUiDuplicateAccountReconcilerProvider, (_, _) {});
