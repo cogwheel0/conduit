@@ -131,8 +131,22 @@ fn a_reply_begun_while_the_daemon_was_away_is_asked_about(cx: &mut TestAppContex
     crate::views::sheet::bench::comes_back(&stores, vcx);
     assert_eq!(forced(&daemon), [true, false, true], "a second yes");
     vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
+    // Another switch is refused before the form hears of its own.
+    let another = AccountChange::Switch {
+        account_id: "b".into(),
+    };
+    let refused = another.clone();
+    let _another = vcx.update(|_, cx| {
+        cx.subscribe(&stores.accounts, move |accounts, e, cx| {
+            if matches!(e, crate::stores::accounts::AccountsEvent::Blocked(_)) {
+                accounts.update(cx, |a, _| a.blocked = Some(refused.clone()));
+            }
+        })
+    });
     crate::views::sheet::bench::comes_back(&stores, vcx);
     assert_eq!(forced(&daemon), [true, false, true, false], "a no");
+    let blocked = stores.accounts.read_with(vcx, |a, _| a.blocked.clone());
+    assert_eq!(blocked, Some(another), "not the form's to forget");
 }
 
 /// A probe of the last address, answered after the form started over

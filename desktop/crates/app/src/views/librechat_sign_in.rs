@@ -711,7 +711,14 @@ impl LibreChatSignInView {
                 if result.outcome == AccountChangeOutcome::BlockedByActiveReply {
                     // Another reply began while the daemon was away.
                     let _ = this.update_in(cx, |s, window, cx| {
-                        s.stores.accounts.update(cx, |a, cx| a.dismiss_blocked(cx));
+                        let mine = AccountChange::Switch {
+                            account_id: account_id.clone(),
+                        };
+                        s.stores.accounts.update(cx, |a, cx| {
+                            if a.blocked.as_ref() == Some(&mine) {
+                                a.dismiss_blocked(cx);
+                            }
+                        });
                         if s.round == round {
                             s.ask_to_switch(account_id, result.leaving.as_ref(), window, cx);
                         }

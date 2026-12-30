@@ -41,7 +41,7 @@ impl AccountsStore {
             self.opening = None;
             return asked;
         };
-        self.again.switch = asked;
+        self.again.is_switch(asked);
         self.opening = Some(Opening {
             account: account_id.clone(),
             asked,
@@ -163,6 +163,47 @@ mod tests {
                 assert_eq!(s.notice.is_some(), told, "{what}");
                 assert!(s.blocked.is_none() && !s.changing(), "{what}");
             });
+        }
+    }
+
+    /// Only another switch takes the word from one: what a removal does is its own.
+    #[gpui_kit::test]
+    fn one_that_gave_way_says_nothing(cx: &mut TestAppContext) {
+        for taken_back in [false, true] {
+            for (what, answer) in [
+                ("done", Ok(answers("done"))),
+                ("asked about", Ok(answers("blockedByActiveReply"))),
+                ("refused", Err(error("internal", "no"))),
+            ] {
+                for switches in [true, false] {
+                    let what = format!("{what}, taken back {taken_back}, switch {switches}");
+                    let daemon = FakeDaemon::new();
+                    daemon.once::<methods::AccountsSwitch>(answer.clone());
+                    let (store, held) = switching(&daemon, cx);
+                    let _out = daemon.hold::<methods::AccountsRemove>();
+                    let account_id = "c".to_string();
+                    let next = if switches {
+                        AccountChange::Switch { account_id }
+                    } else {
+                        AccountChange::Remove { account_id }
+                    };
+                    store.update(cx, |s, cx| {
+                        if taken_back {
+                            s.take_back(cx);
+                        }
+                        s.change(next, false, cx).detach();
+                    });
+                    cx.run_until_parked();
+                    held.release_one();
+                    cx.run_until_parked();
+                    let done = what.starts_with("done");
+                    let told = !switches && (done || !taken_back);
+                    store.read_with(cx, |s, _| {
+                        let says = s.notice.is_some() || s.blocked.is_some();
+                        assert_eq!(says, told, "{what}");
+                    });
+                }
+            }
         }
     }
 

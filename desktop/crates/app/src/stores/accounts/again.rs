@@ -24,11 +24,11 @@ pub(super) struct Again {
     /// How many changes were asked for.
     pub(super) asked: u64,
     /// Which of them the last switch was.
-    pub(super) switch: u64,
+    switch: u64,
     /// How often the daemon was connected to anew.
     pub(super) connected: u64,
-    /// The last one asked for is a switch that the user took back.
-    pub(super) taken_back: bool,
+    /// The last switch was taken back.
+    taken_back: bool,
     /// Who waits for the list after the next one, and when it began to.
     waits: Option<(u64, oneshot::Sender<()>)>,
 }
@@ -37,9 +37,14 @@ impl Again {
     /// Another change is asked for.
     pub(super) fn ask(&mut self) -> u64 {
         self.waits = None;
-        self.taken_back = false;
         self.asked += 1;
         self.asked
+    }
+
+    /// It is a switch.
+    pub(super) fn is_switch(&mut self, asked: u64) {
+        self.switch = asked;
+        self.taken_back = false;
     }
 
     /// A list was read.
@@ -75,9 +80,7 @@ impl Sent {
     ) -> Option<Result<AccountChangeResult, RpcError>> {
         self.store_first(cx).await;
         // Another switch may have had less to store, and be out already.
-        let other = accounts.read_with(cx, |s, _| s.again.switch != self.asked);
-        let switch = matches!(self.change, AccountChange::Switch { .. });
-        if switch && other.unwrap_or(false) || self.taken_back(accounts, cx) {
+        if self.is_unwanted(accounts, cx) {
             return None;
         }
         let connected = accounts.read_with(cx, |s, _| s.again.connected);
@@ -85,7 +88,7 @@ impl Sent {
         let lost = matches!(&result, Err(e) if e.is(codes::DISCONNECTED));
         let (true, AccountChange::Switch { .. }, Ok(connected)) = (lost, &self.change, connected)
         else {
-            return self.unless_taken_back(result, accounts, cx);
+            return self.unless_unwanted(result, accounts, cx);
         };
         // The newest change alone waits: only it can be asked for again.
         if !matches!(
@@ -128,10 +131,17 @@ impl Sent {
         if let Ok(answer) = &mut result
             && answer.outcome == AccountChangeOutcome::AlreadyActive
         {
-            // It had been carried out.
-            answer.outcome = AccountChangeOutcome::Done;
+            // It had been carried out. The daemon doesn't look at LibreChat's session then.
+            let id = self.change.account_id();
+            let signed_out = (answer.accounts.libre_chat_accounts.iter())
+                .any(|a| Some(a.id.as_str()) == id && !a.has_session);
+            answer.outcome = if signed_out {
+                AccountChangeOutcome::NeedsSignIn
+            } else {
+                AccountChangeOutcome::Done
+            };
         }
-        self.unless_taken_back(result, accounts, cx)
+        self.unless_unwanted(result, accounts, cx)
     }
 
     /// Whether it can be asked for again. None: it isn't wanted any more.
@@ -140,29 +150,37 @@ impl Sent {
         wanted.then(|| accounts.can_ask_again(&self.change, &self.from))
     }
 
+    /// Another switch was asked for since. No other change takes its place.
+    fn has_given_way(&self, accounts: &AccountsStore) -> bool {
+        matches!(self.change, AccountChange::Switch { .. }) && accounts.again.switch != self.asked
+    }
+
     /// Taken back, and the account it was to open isn't in charge all the same.
     fn is_taken_back(&self, accounts: &AccountsStore) -> bool {
-        accounts.again.asked == self.asked
+        accounts.again.switch == self.asked
             && accounts.again.taken_back
             && accounts.in_charge_id().as_deref() != self.change.account_id()
     }
 
-    fn taken_back(&self, accounts: &WeakEntity<AccountsStore>, cx: &mut AsyncApp) -> bool {
-        (accounts.read_with(cx, |s, _| self.is_taken_back(s))).unwrap_or(false)
+    fn is_unwanted(&self, accounts: &WeakEntity<AccountsStore>, cx: &mut AsyncApp) -> bool {
+        let unwanted = |s: &AccountsStore| self.has_given_way(s) || self.is_taken_back(s);
+        accounts.read_with(cx, |s, _| unwanted(s)).unwrap_or(false)
     }
 
-    /// `result`, unless it only says why a switch that was taken back failed.
-    fn unless_taken_back(
+    /// `result`, unless nobody waits for it any more. One taken back that went through
+    /// all the same is told.
+    fn unless_unwanted(
         &self,
         result: Result<AccountChangeResult, RpcError>,
         accounts: &WeakEntity<AccountsStore>,
         cx: &mut AsyncApp,
     ) -> Option<Result<AccountChangeResult, RpcError>> {
+        let given_way = (accounts.read_with(cx, |s, _| self.has_given_way(s))).unwrap_or(false);
         let switched = matches!(
             &result,
             Ok(answer) if answer.outcome != AccountChangeOutcome::BlockedByActiveReply
         );
-        (switched || !self.taken_back(accounts, cx)).then_some(result)
+        (switched && !given_way || !self.is_unwanted(accounts, cx)).then_some(result)
     }
 
     fn call(&self) -> super::ChangeFuture {
@@ -356,6 +374,40 @@ mod tests {
             bench.connects(cx);
             assert_eq!(bench.asked_for(), ["b", "b"], "once");
             assert!((bench.stores.accounts).read_with(cx, |a, _| a.busy.is_none()));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn one_carried_out_says_whether_it_needs_a_sign_in(cx: &mut TestAppContext) {
+        for has_session in [true, false] {
+            let bench = bench(cx);
+            let mut accounts = two();
+            accounts.libre_chat_accounts = vec![
+                serde_json::from_value(json!({
+                    "id": "lc-harbour",
+                    "title": "Harbour",
+                    "baseUrl": "https://harbour.example.org",
+                    "isActive": true,
+                    "hasSession": has_session,
+                }))
+                .unwrap(),
+            ];
+            (bench.daemon).returns::<methods::AccountsList>(accounts.clone());
+            bench.connects(cx);
+            let already = json!({"outcome": "alreadyActive", "accounts": accounts});
+            (bench.daemon).on::<methods::AccountsSwitch>(move |_| Ok(already.clone()));
+            bench.picks("lc-harbour", cx);
+            bench.connects(cx);
+            assert_eq!(bench.asked_for().len(), 2);
+            let notice = (bench.stores.accounts).read_with(cx, |a, _| a.notice.clone());
+            assert_eq!(
+                matches!(
+                    notice,
+                    Some(super::super::AccountNotice::SwitchedNeedsSignIn { .. })
+                ),
+                !has_session,
+                "{notice:?}"
+            );
         }
     }
 
