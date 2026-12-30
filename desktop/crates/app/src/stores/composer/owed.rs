@@ -8,7 +8,6 @@ use conduit_protocol::DraftItemDto;
 
 use super::aside::NEW_CHAT;
 use super::lasting::Held;
-use super::left_behind::Left;
 use super::*;
 
 /// Whose message something is. In New Chat what came from outside has the box
@@ -31,10 +30,10 @@ impl From<DraftKey> for Home {
 /// What a stored draft is to hold, and which save asked for it last.
 #[derive(Default)]
 pub(super) struct Owed {
-    drafts: HashMap<DraftKey, (u64, DraftWords)>,
+    pub(super) drafts: HashMap<DraftKey, (u64, DraftWords)>,
     saves: u64,
     /// What the daemon last said it has of each.
-    stored: HashMap<DraftKey, String>,
+    pub(super) stored: HashMap<DraftKey, String>,
     /// The drafts last stored as none.
     emptied: HashSet<DraftKey>,
     /// The drafts whose message is being sent, with the number of that send (of
@@ -45,7 +44,7 @@ pub(super) struct Owed {
     pub(super) sending: HashMap<DraftKey, u64>,
     /// What was typed for drafts that could not be read, and left: it goes
     /// below them once they can be.
-    below: HashMap<DraftKey, DraftWords>,
+    pub(super) below: HashMap<DraftKey, DraftWords>,
     /// What went with the words of unsent messages, for chats that are not
     /// open: a message left there, or one that was not sent. What of it outlasts
     /// the app is stored apart ([`lasting`]).
@@ -70,7 +69,7 @@ pub(super) struct Owed {
 /// last one from then on.
 const WAITS: [u64; 3] = [2, 5, 10];
 
-fn waits() -> impl Iterator<Item = Duration> {
+pub(super) fn waits() -> impl Iterator<Item = Duration> {
     let last = WAITS[WAITS.len() - 1];
     let waits = WAITS.into_iter().chain(std::iter::repeat(last));
     waits.map(Duration::from_secs)
@@ -101,33 +100,9 @@ impl Owed {
         self.leaving.clear();
     }
 
-    /// What the daemon has not confirmed, by the draft it is for, with `typing`, which it
-    /// was not asked for yet. Not of a message on its way: that has its words.
-    pub(super) fn unconfirmed(&self, typing: Option<Typing>) -> HashMap<DraftKey, Vec<Left>> {
-        let owed = (self.drafts.iter())
-            .filter(|(key, _)| !self.sending.contains_key(key))
-            .map(|(key, (_, words))| (key.clone(), words.clone()));
-        let unread = typing.as_ref().is_some_and(|typing| typing.unread);
-        let typed = typing.and_then(|typing| typing.words);
-        let (below, typed) = if unread { (typed, None) } else { (None, typed) };
-        // All that is in the box takes the place of what was owed for it.
-        let whole = owed
-            .chain(typed)
-            .map(|(key, words)| (self.now(&key), words));
-        let whole: HashMap<_, _> = whole.collect();
-        let mut left = HashMap::<_, Vec<_>>::new();
-        for (key, words) in whole {
-            let over = self.stored.get(&key).cloned();
-            left.entry(key).or_default().push(Left { words, over });
-        }
-        let kept = (self.below.iter()).map(|(key, words)| (key.clone(), words.clone()));
-        for (key, words) in kept.chain(below) {
-            let over = None;
-            left.entry(self.now(&key))
-                .or_default()
-                .push(Left { words, over });
-        }
-        left
+    /// No words are owed, and nothing waits that was not sent.
+    pub(super) fn is_nothing(&self) -> bool {
+        self.drafts.is_empty() && self.below.is_empty() && self.unsent.is_empty()
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -319,6 +294,9 @@ impl ComposerStore {
         self.owed.saves += 1;
         let save = self.owed.saves;
         self.owed.drafts.insert(key.clone(), (save, words.clone()));
+        if self.is_unsure_of_drafts() {
+            return;
+        }
         let (home, saved, scope) = (key.clone(), words.to_string(), self.scope);
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
@@ -1001,6 +979,7 @@ impl ComposerStore {
                     return;
                 }
                 let key = s.owed.now(&key);
+                s.first_read_from(&kept_in);
                 match (&mut stored, returned) {
                     (Ok(words), true) => {
                         let text = words.to_string();

@@ -548,6 +548,8 @@ struct Accounts {
     settling: bool,
     /// Which stored drafts account a has now.
     kept_in: Option<String>,
+    /// Nothing is read or stored without a session.
+    no_session: bool,
 }
 
 fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
@@ -563,7 +565,7 @@ fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
     let there = accounts.clone();
     daemon.on::<methods::DraftsSave>(move |p| {
         let mut there = there.lock().unwrap();
-        if there.settling || p["account"] != there.in_charge.as_str() {
+        if there.settling || there.no_session || p["account"] != there.in_charge.as_str() {
             return not_yet();
         }
         let of = there.in_charge.clone();
@@ -575,7 +577,7 @@ fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
     let there = accounts.clone();
     daemon.on::<methods::DraftsGet>(move |_| {
         let there = there.lock().unwrap();
-        if there.settling {
+        if there.settling || there.no_session {
             return not_yet();
         }
         let text = there.drafts.get(&there.in_charge).cloned();
@@ -810,6 +812,187 @@ fn refused_words_go_only_into_the_same_ones_drafts(cx: &mut TestAppContext) {
             assert_eq!(text_of(&pane, vcx), shown, "{said}");
         }
     }
+}
+
+/// The box of the account in charge, over the end of its session. It goes on for the same
+/// stored drafts, with all that was typed meanwhile, and is read again for others.
+#[gpui_kit::test]
+fn the_box_goes_on_for_the_same_drafts_only(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Typed {
+        Before,
+        /// The session is gone, but that is not known yet.
+        Unknowing,
+        Without,
+        /// And other drafts are read before it is known that there is a session.
+        WithoutAndRead,
+    }
+    for (typed, same) in [
+        Typed::Before,
+        Typed::Unknowing,
+        Typed::Without,
+        Typed::WithoutAndRead,
+    ]
+    .into_iter()
+    .flat_map(|typed| [(typed, true), (typed, false)])
+    {
+        let said = format!("typed {typed:?}, same: {same}");
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        let session = |has: bool, vcx: &mut VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+            });
+            vcx.run_until_parked();
+        };
+        let adds = |vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input(" quickly");
+            wait_past_saves(vcx);
+        };
+        if typed == Typed::Before {
+            adds(vcx);
+        }
+        accounts.lock().unwrap().no_session = true;
+        if typed == Typed::Unknowing {
+            adds(vcx);
+        }
+        session(false, vcx);
+        if matches!(typed, Typed::Without | Typed::WithoutAndRead) {
+            adds(vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), "Peas first quickly", "{said}");
+        {
+            let mut there = accounts.lock().unwrap();
+            there.no_session = false;
+            if !same {
+                there.kept_in = Some("second".into());
+                there.drafts.insert("a".into(), "Beans".into());
+            }
+        }
+        if typed == Typed::WithoutAndRead {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+        }
+        session(true, vcx);
+        let text = if same { "Peas first quickly" } else { "Beans" };
+        assert_eq!(text_of(&pane, vcx), text, "{said}");
+        wait_past_saves(vcx);
+        assert_eq!(accounts.lock().unwrap().drafts["a"], text, "{said}");
+        // And on as ever.
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input("!");
+        wait_past_saves(vcx);
+        assert_eq!(
+            accounts.lock().unwrap().drafts["a"],
+            format!("{text}!"),
+            "{said}"
+        );
+    }
+}
+
+/// A session that is only said to be gone holds nothing back for long.
+#[gpui_kit::test]
+fn the_box_is_stored_on_though_its_session_is_said_to_be_gone(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    stores.accounts.update(vcx, |a, cx| {
+        a.adopt(list(vec![account("a", "Avery", true, false)]), cx)
+    });
+    vcx.run_until_parked();
+    vcx.simulate_input(" quickly");
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Peas first quickly");
+    assert_eq!(accounts.lock().unwrap().drafts["a"], "Peas first quickly");
+}
+
+/// The session is gone for a moment as the account's draft is read, and its window stays:
+/// what was kept is in the box once it is back, with what was typed meanwhile.
+#[gpui_kit::test]
+fn kept_words_are_in_the_box_once_its_session_is_back(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    // " And on" is typed where the caret is once they are.
+    for (typed, whole, on) in [
+        ("", "Peas first quickly", "Peas first quickly And on"),
+        (
+            "!",
+            "Peas first!\n\nPeas first quickly",
+            "Peas first! And on\n\nPeas first quickly",
+        ),
+    ] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        accounts.lock().unwrap().settling = true;
+        vcx.simulate_input(" quickly");
+        wait_past_saves(vcx);
+        accounts.lock().unwrap().settling = false;
+        has_the_chats("b", &accounts, &stores, vcx);
+        {
+            let mut there = accounts.lock().unwrap();
+            (there.in_charge, there.no_session) = ("a".into(), true);
+        }
+        let read = serde_json::json!({"text": "Peas first", "keptIn": "first"});
+        daemon.once::<methods::DraftsGet>(Ok(serde_json::from_value(read).unwrap()));
+        let session = |has: bool, vcx: &mut VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+            });
+            vcx.run_until_parked();
+        };
+        session(false, vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(typed);
+        assert_eq!(text_of(&pane, vcx), format!("Peas first{typed}"));
+
+        accounts.lock().unwrap().no_session = false;
+        session(true, vcx);
+        assert_eq!(text_of(&pane, vcx), whole);
+        vcx.simulate_input(" And on");
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), on);
+        assert_eq!(accounts.lock().unwrap().drafts["a"], on);
+    }
+}
+
+/// The first draft is read as the session is gone. What was in the box before is not of
+/// those drafts, also where it is a file alone.
+#[gpui_kit::test]
+fn a_file_added_before_any_draft_was_read_is_not_of_the_next(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| {
+            s.adopt_attachments(vec![uploaded("notes.md")], cx)
+        });
+    });
+    let session = |has: bool, vcx: &mut VisualTestContext| {
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+        });
+        vcx.run_until_parked();
+    };
+    let look = daemon.hold_one::<methods::DraftsGet>(0);
+    accounts.lock().unwrap().kept_in = Some("second".into());
+    session(false, vcx);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    vcx.run_until_parked();
+    assert_eq!(attachment_names(&pane, vcx), ["notes.md"]);
+    look.release();
+    session(true, vcx);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    vcx.run_until_parked();
+    assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
 }
 
 /// The ways to delete what an account has on this computer.

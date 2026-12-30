@@ -131,6 +131,46 @@ impl Disk {
     }
 }
 
+/// A file added as the account's session is gone, which is not known yet: neither its
+/// copy nor its name is taken. Both are, once the same drafts are there again.
+#[gpui_kit::test]
+fn a_file_refused_without_a_session_is_stored_once_there_is_one(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let new_chat = Some(DraftKey {
+        chat_id: None,
+        folder_id: None,
+    });
+    let (daemon, store, _tx) = disk.run(None, cx);
+    let there = |daemon: &FakeDaemon| {
+        disk.answer_drafts(daemon);
+        let drafts = disk.drafts.clone();
+        daemon.on::<methods::DraftsGet>(move |p| {
+            let items = drafts.lock().unwrap().get(&at(p)).cloned();
+            let items = items.unwrap_or(serde_json::json!([]));
+            Ok(serde_json::json!({"text": "", "items": items, "keptIn": "1"}))
+        });
+    };
+    there(&daemon);
+    store.update(cx, |s, _| s.accounts.in_charge = Some("a".into()));
+    show(&store, new_chat, cx);
+
+    disk.full.store(true, std::sync::atomic::Ordering::SeqCst);
+    let refused = || Err(RpcError::new(conduit_protocol::ErrorCode::SessionExpired));
+    daemon.on::<methods::DraftsSave>(move |_| refused());
+    daemon.on::<methods::DraftsGet>(move |_| refused());
+    add(&store, "Slow.md", cx);
+    store.update(cx, |s, cx| s.session_ended("a", cx));
+    cx.run_until_parked();
+    assert_eq!(disk.files("new"), []);
+
+    disk.full.store(false, std::sync::atomic::Ordering::SeqCst);
+    there(&daemon);
+    store.update(cx, |s, cx| s.sessions_are(&[], cx));
+    cx.run_until_parked();
+    // With its copy; it was still on its way to the server.
+    assert_eq!(disk.files("new"), [("Slow.md".into(), true, None, true)]);
+}
+
 fn chat(id: &str) -> Option<DraftKey> {
     Some(DraftKey {
         chat_id: Some(id.into()),

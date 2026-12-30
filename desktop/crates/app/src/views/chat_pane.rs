@@ -412,7 +412,12 @@ impl ChatPane {
             let (composer, store) = (composer.downgrade(), composer_store.downgrade());
             accounts.before_change(move |cx| {
                 let typed = composer.read_with(cx, |c, cx| c.text(cx));
-                let saves = typed.and_then(|t| store.update(cx, |c, cx| c.save_on_quit(&t, cx)));
+                let saves = typed.and_then(|t| {
+                    store.update(cx, |c, cx| match c.is_unsure_of_drafts() {
+                        true => vec![],
+                        false => c.save_on_quit(&t, cx),
+                    })
+                });
                 saves.unwrap_or_default()
             });
         });
@@ -493,31 +498,15 @@ impl ChatPane {
                     this.report_shown(cx);
                 }
                 if active != this.account {
-                    // The chat shown is the last account's: it is not read,
-                    // since the daemon now answers for the new one.
-                    this.chat_on_screen = false;
-                    this.call_waits = None;
-                    crate::stores::chat::forget_held_edits(cx);
-                    this.account = active;
-                    let accounts = UploadAccounts::now(accounts.read(cx));
-                    this.composer_store.update(cx, |c, cx| {
-                        c.reset(cx);
-                        c.accounts = accounts;
-                    });
-                    this.composer.update(cx, |c, cx| c.forget_account(cx));
-                    // A first send of the last account's no longer holds
-                    // this one's composer back.
-                    this.unsent_of_last_account(cx);
-                    // The new account's draft for what is shown.
-                    this.sync_selection(cx);
-                    this.composer_store
-                        .update(cx, |c, cx| c.take_up_left_behind(cx));
+                    this.start_over_for(active, cx);
                 }
                 let all = this.stores.accounts.read(cx).accounts();
                 let ended = all.iter().filter(|a| !a.has_session);
                 let ended: Vec<_> = ended.map(|a| a.id.clone()).collect();
-                this.composer_store
-                    .update(cx, |c, _| ended.iter().for_each(|id| c.session_ended(id)));
+                this.composer_store.update(cx, |c, cx| {
+                    ended.iter().for_each(|id| c.session_ended(id, cx));
+                    c.sessions_are(&ended, cx);
+                });
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
                 this.composer_store.update(cx, |c, _| match event {
@@ -717,6 +706,10 @@ impl ChatPane {
             crate::stores::composer::tool_sign_in::follow_sign_outs(&composer_store, cx),
             cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
+                if let ComposerEvent::DraftsReplaced = event {
+                    this.start_over_for(this.account.clone(), cx);
+                    return;
+                }
                 // One notice per file, and per kind: the newest replaces the
                 // last, and a file's goes with its chip.
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
@@ -1467,6 +1460,30 @@ impl ChatPane {
         let place = self.stores.navigation.read(cx).new_chat_place();
         self.composer_store
             .update(cx, |c, cx| c.file_new_chat(place, cx));
+    }
+
+    /// Account `active` has the chats now, or its stored drafts are others: nothing of
+    /// what was in the box goes over.
+    fn start_over_for(&mut self, active: Option<String>, cx: &mut Context<Self>) {
+        // The chat shown is the last account's: it is not read, since the daemon now
+        // answers for the new one.
+        self.chat_on_screen = false;
+        self.call_waits = None;
+        crate::stores::chat::forget_held_edits(cx);
+        self.account = active;
+        let accounts = UploadAccounts::now(self.stores.accounts.read(cx));
+        self.composer_store.update(cx, |c, cx| {
+            c.reset(cx);
+            c.accounts = accounts;
+        });
+        self.composer.update(cx, |c, cx| c.forget_account(cx));
+        // A first send of the last account's no longer holds
+        // this one's composer back.
+        self.unsent_of_last_account(cx);
+        // The new account's draft for what is shown.
+        self.sync_selection(cx);
+        self.composer_store
+            .update(cx, |c, cx| c.take_up_left_behind(cx));
     }
 
     /// Follows the navigation store's selection.

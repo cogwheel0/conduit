@@ -64,6 +64,7 @@ mod no_model;
 mod owed;
 mod picture_fit;
 mod pins;
+mod same_drafts;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
@@ -896,6 +897,8 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
+    /// The account in charge has other stored drafts now ([`same_drafts`]).
+    DraftsReplaced,
     /// A file could not be added or uploaded (`id`: its chip, if it has
     /// one; `https_only`: for the server's address, as
     /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).
@@ -1278,6 +1281,7 @@ pub struct ComposerStore {
     _searches: [Option<Task<()>>; 5],
     _draft: Option<Typing>,
     left_behind: left_behind::LeftBehind,
+    same_drafts: same_drafts::SameDrafts,
     tool_sign_in_page: tool_sign_in::Page,
     comparison: comparison::Comparison,
 }
@@ -1425,6 +1429,7 @@ impl ComposerStore {
             _searches: [None, None, None, None, None],
             _draft: None,
             left_behind: Default::default(),
+            same_drafts: Default::default(),
             tool_sign_in_page: crate::shell::sso::tool_sign_in::show,
             comparison: Default::default(),
         }

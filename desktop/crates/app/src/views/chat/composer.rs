@@ -513,10 +513,24 @@ impl ChatComposer {
                     // in now, after the draft.
                     ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),
                     ComposerEvent::DraftBack(text, mentions) => {
+                        let input = this.input.read(cx);
+                        let (before, caret) = (input.value(), input.selected_range());
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
                         let left = store.read(cx).left_mentions();
                         let mentions = left.as_ref().unwrap_or(mentions);
                         this.restore_with(text, mentions, window, cx);
+                        // More came behind what was there: the caret stays in that,
+                        // unless it was at its end and the words go on there.
+                        this.input.update(cx, |s, cx| {
+                            let value = s.value();
+                            let at_end = caret == (before.len()..before.len());
+                            let stays = value
+                                .strip_prefix(&*before)
+                                .is_some_and(|more| !at_end || more.starts_with("\n\n"));
+                            if stays && !before.is_empty() {
+                                s.set_selected_range(caret, cx);
+                            }
+                        });
                         this.text_changed(cx);
                         this.give_waiting(window, cx);
                     }
