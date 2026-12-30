@@ -2419,23 +2419,22 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
 final hermesDesktopTurnStateProvider =
     StreamProvider.autoDispose<HermesDesktopTurnState>(_hermesDesktopTurnState);
 
-Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) async* {
+Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) {
+  // No generator: it would watch only once it is listened to, and by then it
+  // may have been made anew.
   final service = ref.watch(hermesApiServiceProvider);
   if (service is! HermesDesktopApiService) {
-    yield HermesDesktopTurnState.idle;
-    return;
+    return Stream.value(HermesDesktopTurnState.idle);
   }
   final conversation = ref.watch(activeConversationProvider);
   if (!isNativeHermesConversation(conversation)) {
-    yield HermesDesktopTurnState.idle;
-    return;
+    return Stream.value(HermesDesktopTurnState.idle);
   }
   final storedId = conversation?.metadata['hermesSessionId']?.toString();
   if (storedId == null || storedId.isEmpty) {
-    yield HermesDesktopTurnState.idle;
-    return;
+    return Stream.value(HermesDesktopTurnState.idle);
   }
-  yield* service.turnStatesFor(storedId);
+  return service.turnStatesFor(storedId);
 }
 
 /// One change to a Desktop chat's stored transcript, by its stored id.
