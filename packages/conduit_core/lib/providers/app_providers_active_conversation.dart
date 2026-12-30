@@ -518,6 +518,11 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
 
   if (openWebUiOwnership == null ||
       !openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
+    // The demo's chats are stored nowhere: the list has them whole.
+    if (demoIsOn(ref.read)) {
+      final chats = await ref.read(conversationsProvider.future);
+      return chats.firstWhere((chat) => chat.id == rawConversationId);
+    }
     throw OpenWebUiConversationOwnershipException(
       OpenWebUiConversationOwnershipFailureReason.unavailable,
     );

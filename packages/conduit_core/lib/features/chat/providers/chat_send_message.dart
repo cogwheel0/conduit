@@ -1391,16 +1391,7 @@ Future<void> _sendMessageInternal(
       isVoiceInput: isVoiceInput,
     );
 
-    // Simulate token-by-token streaming
-    final words = responseText.split(' ');
-    for (final word in words) {
-      await Future.delayed(const Duration(milliseconds: 40));
-      ref.read(chatMessagesProvider.notifier).appendToLastMessage('$word ');
-    }
-    ref.read(chatMessagesProvider.notifier).finishStreaming();
-
-    // Save locally
-    await _saveConversationLocally(ref);
+    await _writeDemoAnswer(ref, responseText, assistantMessageId);
     return;
   }
 

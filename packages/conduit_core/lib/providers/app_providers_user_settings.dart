@@ -33,6 +33,16 @@ class ReviewerMode extends _$ReviewerMode {
   Future<void> toggle() => setEnabled(!state);
 }
 
+/// Whether the demo is on, by [read] or a `watch`. Not where nothing is stored that
+/// could say so.
+bool demoIsOn(Object? Function(ProviderListenable<Object?> provider) read) {
+  try {
+    return read(reviewerModeProvider) == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 // User Settings providers
 @Riverpod(keepAlive: true)
 Future<UserSettings> userSettings(Ref ref) async {

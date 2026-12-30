@@ -639,6 +639,11 @@ bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
 /// Whether the Open WebUI account has `chat.<permission>`: an admin has all of
 /// them, and what the server doesn't say, or hasn't yet, is not off.
 bool openWebUiAccountMay(FeatureAvailabilityReader read, String permission) {
+  // The demo has no server to take them.
+  if ((permission == 'file_upload' || permission == 'web_upload') &&
+      demoIsOn(read)) {
+    return false;
+  }
   if (read(currentUserProvider2)?.role == 'admin') return true;
   final chat = read(accountPermissionsProvider)?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);

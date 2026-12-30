@@ -1,5 +1,21 @@
 part of 'chat_providers.dart';
 
+/// Writes the demo's answer [id] word by word, as a server's comes, until it is
+/// stopped or its chat is left.
+Future<void> _writeDemoAnswer(dynamic ref, String text, String id) async {
+  final notifier = ref.read(chatMessagesProvider.notifier);
+  for (final word in text.split(' ')) {
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    final last =
+        (ref.read(chatMessagesProvider) as List<ChatMessage>).lastOrNull;
+    if (last?.id != id) return;
+    if (!last!.isStreaming) break;
+    notifier.appendToLastMessage('$word ');
+  }
+  notifier.finishStreaming();
+  await _saveConversationLocally(ref);
+}
+
 // Fallback: Save current conversation to local storage
 Future<void> _saveConversationLocally(dynamic ref) async {
   var ownerDisposed = false;
@@ -65,6 +81,18 @@ Future<void> _saveConversationLocally(dynamic ref) async {
     // database lock. Once that owner is gone, its completion must not mutate
     // app state or schedule another pull through the disposed Ref.
     if (ownerDisposed || (ownerContext != null && !ownerContext.mounted)) {
+      return;
+    }
+    if (ref.read(reviewerModeProvider)) {
+      // Read again, the demo's list would be without it. Nothing keeps a read there.
+      final kept = updatedConversation.copyWith(
+        title: updatedConversation.title == kNewChatTitle
+            ? _generateConversationTitle(messages)
+            : updatedConversation.title,
+        lastReadAt: updatedConversation.updatedAt,
+      );
+      ref.read(activeConversationProvider.notifier).set(kept);
+      ref.read(conversationsProvider.notifier).upsertConversation(kept);
       return;
     }
     ref.read(activeConversationProvider.notifier).set(updatedConversation);

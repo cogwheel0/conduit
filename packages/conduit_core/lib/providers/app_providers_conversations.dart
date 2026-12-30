@@ -1206,7 +1206,7 @@ class Conversations extends _$Conversations {
         ChatMessage(
           id: 'demo-msg-1',
           role: 'assistant',
-          content: '**Welcome to Conduit Demo Mode**\n\nThis is a demo for app review - responses are pre-written, not from real AI.\n\nTry these features:\n• Send messages\n• Attach images\n• Use voice input\n• Switch models (tap header)\n• Create new chats (menu)\n\nAll features work offline. No server needed.',
+          content: '**Welcome to Conduit Demo Mode**\n\nThis is a demo for app review - responses are pre-written, not from real AI.\n\nTry these features:\n• Send messages\n• Switch models\n• Create new chats\n\nIt all works offline. No server needed.',
           timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
           model: 'Gemma 2 Mini (Demo)',
           isStreaming: false,

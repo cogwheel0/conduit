@@ -1123,6 +1123,10 @@ impl SidebarView {
         &self.scroll
     }
 
+    pub(crate) fn in_demo(&self, cx: &App) -> bool {
+        self.stores.session.read(cx).backend(cx) == Some(session::Backend::Demo)
+    }
+
     fn bulk_supported(&self, cx: &App) -> bool {
         self.stores.session.read(cx).capabilities().bulk_selection
     }
@@ -4973,8 +4977,9 @@ impl SidebarView {
             .map(|kind| (kind.label(l), ChatCommand::Export(kind)))
             .collect();
         // Another user's chat is only read: pin, rename, move, archive and
-        // delete all fail on it, and the core's rule still offers Export.
-        if chat.read_only {
+        // delete all fail on it, and the core's rule still offers Export. So they
+        // do in the demo, whose chats nothing stores.
+        if chat.read_only || self.in_demo(cx) {
             return export;
         }
         let mut items = vec![

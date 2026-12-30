@@ -220,7 +220,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
 
         if (conversationUsesOpenWebUiStorage(next) &&
-            !openWebUiAccountStorageIsCertified(ref)) {
+            !mayShowOpenWebUiChat(ref)) {
           _cancelMessageStream();
           _stopRemoteTaskMonitor();
           _stopNonTailToolTaskMonitor();
@@ -389,7 +389,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final activeConversation = ref.read(activeConversationProvider);
     _captureActiveOpenWebUiContext();
     if (conversationUsesOpenWebUiStorage(activeConversation) &&
-        !openWebUiAccountStorageIsCertified(ref)) {
+        !mayShowOpenWebUiChat(ref)) {
       _clearStaleOpenWebUiActiveConversation(activeConversation);
       return const <ChatMessage>[];
     }
@@ -457,7 +457,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   void _clearStaleOpenWebUiActiveConversation(Conversation? expected) {
     if (expected == null) return;
     Future.microtask(() {
-      if (_disposed || openWebUiAccountStorageIsCertified(ref)) return;
+      if (_disposed || mayShowOpenWebUiChat(ref)) return;
       final current = ref.read(activeConversationProvider);
       if (identical(current, expected) ||
           isSameStoredConversation(current, expected)) {

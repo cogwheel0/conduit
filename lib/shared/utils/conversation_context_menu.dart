@@ -284,7 +284,8 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   required List<Folder> folders,
   bool canMarkUnread = false,
 }) {
-  if (conversation == null) {
+  // Nothing stores the demo's chats: no change of one would go through.
+  if (conversation == null || demoIsOn(ref.watch)) {
     return [];
   }
 
