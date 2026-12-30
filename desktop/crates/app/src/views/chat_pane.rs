@@ -497,9 +497,6 @@ impl ChatPane {
                         c.accounts = accounts;
                     });
                     this.composer.update(cx, |c, cx| c.forget_account(cx));
-                    // What was said of the last one's files goes, too.
-                    let gone = super::chat::composer_notices::is_composer_notice;
-                    (this.stores.toasts).update(cx, |t, cx| t.dismiss_each_about(gone, cx));
                     // A first send of the last account's no longer holds
                     // this one's composer back.
                     this.unsent_of_last_account(cx);

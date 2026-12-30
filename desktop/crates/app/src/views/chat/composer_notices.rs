@@ -52,13 +52,6 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
     format!("composer:{store}:{kind}")
 }
 
-/// Whether a notice about `about` is a message box's ([`composer_notice_about`]).
-pub(crate) fn is_composer_notice(about: &str) -> bool {
-    ["attachment:", "server-file:", "composer:"]
-        .iter()
-        .any(|kind| about.starts_with(kind))
-}
-
 /// The file `name` could not be attached, and why, where `said` has it.
 pub(crate) fn attachment_failed_text(
     name: &str,

@@ -193,7 +193,7 @@ impl Stores {
             let (rpc, accounts) = (rpc.clone(), accounts.clone());
             cx.new(|cx| SessionStore::new(rpc, accounts, cx))
         };
-        Self {
+        let stores = Self {
             connection: connection.clone(),
             accounts,
             session,
@@ -218,7 +218,9 @@ impl Stores {
             notifications: cx.new(|_| notifications::NotificationsStore::new(rpc.clone())),
             location: cx.new(|_| location::LocationStore::new(rpc.clone())),
             tailscale: cx.new(|_| tailscale::TailscaleStore::new(rpc)),
-        }
+        };
+        toasts::wire(&stores, cx);
+        stores
     }
 
     /// Creates the stores over `connection` and wires the events.
@@ -299,6 +301,7 @@ impl Stores {
             tailscale,
         };
         connection.update(cx, |c, _| c.subscribe("session", SESSION_EVENTS, vec![]));
+        toasts::wire(&stores, cx);
         chat_list::wire(&stores, cx);
         list_retry::wire(&stores, cx);
         areas::wire(&stores, cx);
@@ -507,7 +510,7 @@ impl Stores {
             if let AccountsEvent::Notice(notice) = event
                 && let Some((level, text)) = word(notice, cx)
             {
-                toasts.update(cx, |t, cx| t.show(level, text, cx));
+                toasts.update(cx, |t, cx| t.outlasting(|t| t.show(level, text, cx)));
             }
         })
         .detach();
