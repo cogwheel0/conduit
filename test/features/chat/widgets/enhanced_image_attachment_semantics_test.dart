@@ -26,6 +26,7 @@ void main() {
     Locale locale = const Locale('en'),
     String attachmentId = _pixel,
     ApiService? api,
+    bool loads = true,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -36,17 +37,20 @@ void main() {
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: EnhancedImageAttachment(
-              attachmentId: attachmentId,
-              isMarkdownFormat: true,
-              disableAnimation: true,
-              semanticLabel: label,
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: EnhancedImageAttachment(
+                attachmentId: attachmentId,
+                isMarkdownFormat: true,
+                disableAnimation: true,
+                semanticLabel: label,
+              ),
             ),
           ),
         ),
       ),
     );
-    await tester.pump();
+    if (loads) await tester.pump();
   }
 
   testWidgets('a markdown image\'s description reaches screen readers', (
@@ -57,6 +61,33 @@ void main() {
 
     expect(find.bySemanticsLabel('A red apple'), findsOneWidget);
     semantics.dispose();
+  });
+
+  // What stands under a picture would move as it is loaded, or can't be.
+  testWidgets('a markdown image takes the same room while it loads, shown, and '
+      'where it can\'t be shown', (tester) async {
+    double room() =>
+        tester.getSize(find.byType(EnhancedImageAttachment)).height;
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await pump(tester, loads: false);
+    expect(find.byKey(const ValueKey('loading')), findsOneWidget);
+    final loading = room();
+
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump();
+    expect(find.byKey(const ValueKey('loading')), findsNothing);
+    expect(find.byKey(const ValueKey('error')), findsNothing);
+    check(room()).equals(loading);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pump(tester, attachmentId: 'data:image/png;base64,!!!');
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump();
+    expect(find.byKey(const ValueKey('error')), findsOneWidget);
+    check(room()).equals(loading);
   });
 
   testWidgets('a markdown image without one is called an image, in the '
