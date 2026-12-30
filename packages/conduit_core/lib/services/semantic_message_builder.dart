@@ -244,7 +244,10 @@ bool _nextContentIsDetails(List<SemanticMessageBlock> blocks, int from) {
         if (text.trim().isEmpty) continue;
         return preservesSemanticDetails &&
             _readFences(
-              text.split('\n').map(_withoutCarriageReturn).toList(),
+              _withWholeOpeners(text)
+                  .split('\n')
+                  .map(_withoutCarriageReturn)
+                  .toList(),
               withBlocks: true,
             ).sections.isNotEmpty;
     }

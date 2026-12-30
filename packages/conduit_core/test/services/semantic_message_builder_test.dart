@@ -629,13 +629,16 @@ void main() {
     });
 
     test('closes a fence before Open WebUI text that carries a block', () {
-      final rendered = renderSemanticMessageBlocks([
-        const SemanticTextBlock.openWebUI('Here:\n```python\nprint(1)'),
-        const SemanticTextBlock.openWebUI('$toolBlock\nDone.'),
-      ]);
+      // The second with raw output in its tag.
+      for (final block in [toolBlock, toolBlock.replaceFirst('ok', '>\n<')]) {
+        final rendered = renderSemanticMessageBlocks([
+          const SemanticTextBlock.openWebUI('Here:\n```python\nprint(1)'),
+          SemanticTextBlock.openWebUI('$block\nDone.'),
+        ]);
 
-      check(rendered).contains('print(1)\n```\n\n');
-      check(_renderedDetails(rendered)).length.equals(1);
+        check(rendered).contains('print(1)\n```\n\n');
+        check(_renderedDetails(rendered)).length.equals(1);
+      }
     });
 
     test('keeps well-formed blocks inside code as code', () {
