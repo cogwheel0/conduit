@@ -1,5 +1,6 @@
 import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -82,6 +83,27 @@ class RefusedChatChanges {
           chats.envelopeChangedSince(op.chatId!, envelopes) ||
           chats.titleWrittenSince(op.chatId!, titles),
     );
+  }
+
+  /// Returns once the refused delete [op] is done with: the chat is back, with
+  /// all that waited in it, or it was gone already. Throws what the drainer
+  /// tries again when nothing can be told yet.
+  Future<void> settleDelete(OutboxOp op, SyncTerminalException refused) async {
+    await _confirm(refused);
+    final session = _session();
+    final chatId = op.chatId!;
+    final server = await _serverCopy(chatId, refused);
+    await _locks.runExclusive(chatId, () async {
+      if (session == null || !identical(_session(), session)) {
+        throw _Waits(refused);
+      }
+      final chat = await _db.chatsDao.getChat(chatId);
+      if (server == null || chat == null) {
+        return _db.chatsDao.purgeReconciledChat(chatId);
+      }
+      await _db.chatsDao.bringBack(chatId, refusedSeq: op.seq);
+      _tell?.call(ChatRefusal.changed, chat.title);
+    });
   }
 
   /// Runs [read], which looks at the chat before the update [op] is sent, and

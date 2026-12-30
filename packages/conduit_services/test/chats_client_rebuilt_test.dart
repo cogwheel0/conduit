@@ -223,7 +223,6 @@ void main() {
     ('generated title', (id) => chats.generateTitle(id)),
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
-    ('delete', (id) => chats.delete(id)),
     ('read tags', (id) => chats.chatTags(id)),
   ]) {
     for (final (label, id) in [
@@ -261,7 +260,7 @@ void main() {
           final sent = name == 'generated title' ? 'rename' : name;
           expect(rebuilt.toggles, ['$sent srv-chat']);
           // These fetch nothing after.
-          final fetched = !['delete', 'read tags'].contains(name);
+          final fetched = name != 'read tags';
           expect(told, [if (fetched) 'srv-chat']);
         },
       );
@@ -269,7 +268,7 @@ void main() {
   }
 
   for (final (name, change, flag)
-      in <(String, Future<void> Function(String), String)>[
+      in <(String, Future<void> Function(String), String?)>[
         ('pin', (id) => chats.setPinned(id, value: true), 'pinEdit'),
         ('rename', (id) => chats.rename(id, 'Seed swap'), 'titleEdit'),
         (
@@ -278,6 +277,7 @@ void main() {
           'folderEdit',
         ),
         ('archive', (id) => chats.setArchived(id, value: true), 'archiveEdit'),
+        ('delete', (id) => chats.delete(id), null),
       ]) {
     for (final (label, id) in [
       ('', 'srv-chat'),
@@ -308,7 +308,13 @@ void main() {
         await changing;
 
         expect([...asked.toggles, ...rebuilt.toggles], isEmpty);
-        expect((await db.outboxDao.pendingChatEdits('srv-chat')).flags, {flag});
+        expect((await db.outboxDao.pendingChatEdits('srv-chat')).flags, {
+          ?flag,
+        });
+        expect(
+          (await db.chatsDao.getChat('srv-chat'))!.deleted,
+          name == 'delete',
+        );
       });
     }
   }

@@ -381,6 +381,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// chat list read once it got here shows them all
   /// ([ChatListEntry.readStatesStored]).
   int get readStatesStored => _readStatesStored;
+  void noteDeletedHere() => _readStatesStored++;
 
   /// Counts a read or unread as stored, then has the chat lists read again:
   /// drift had them read when the write landed, before this count.

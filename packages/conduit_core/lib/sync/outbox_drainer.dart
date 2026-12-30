@@ -8,6 +8,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
@@ -209,6 +210,7 @@ class OutboxDrainer {
   /// [_claimTail] so a returned op is reserved in this set before any other
   /// worker can claim.
   final Set<String> _busy = <String>{};
+  int _answersUnderWay = 0;
 
   /// The workers of the running pass, [kPoolSize] at most. One out of work is
   /// gone, and a drain asked for meanwhile puts another in its place.
@@ -599,9 +601,12 @@ class OutboxDrainer {
       _underWay[op.seq] = asks;
       _retries.remove(op.seq);
       _putOff.remove(op.seq);
+      final answers = op.kind == OutboxKind.requestCompletion.name;
+      if (answers) _answersUnderWay++;
       try {
         await _process(op);
       } finally {
+        if (answers) _answersUnderWay--;
         _underWay.remove(op.seq);
         _dueOnFailure.remove(op.seq);
         _dueOnRefusal.remove(op.seq);
@@ -617,11 +622,20 @@ class OutboxDrainer {
 
     return previous.then((_) async {
       try {
-        final op = await _db.outboxDao.claimNextRunnable(
-          nowEpochSeconds: _clock.nowEpochSeconds(),
-          busyChatIds: {..._busy, ..._heldThisDrain},
-          leaves: _takesRetries ? null : isTriedAgain,
-        );
+        final leaves = _takesRetries ? null : isTriedAgain;
+        final delete = _answersUnderWay == 0
+            ? null
+            : await _db.outboxDao.claimDeletePastAnswer(
+                nowEpochSeconds: _clock.nowEpochSeconds(),
+                leaves: leaves,
+              );
+        final op =
+            delete ??
+            await _db.outboxDao.claimNextRunnable(
+              nowEpochSeconds: _clock.nowEpochSeconds(),
+              busyChatIds: {..._busy, ..._heldThisDrain},
+              leaves: leaves,
+            );
         if (op != null) {
           _busy.add(OutboxDao.busyKeyFor(op));
         }

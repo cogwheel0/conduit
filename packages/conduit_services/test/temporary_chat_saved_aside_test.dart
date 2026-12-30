@@ -196,7 +196,12 @@ void main() {
 
     await files.releaseChat(_temporary);
     check(onDisk()).length.equals(1);
+    final released = Completer<void>();
+    files.onReleased = (_) => released.complete();
     await chats.delete(_temporary);
+    // Its files go once the server has taken the delete.
+    await released.future;
+    await files.release(const []);
     check(onDisk()).isEmpty();
     check(owui.chats.stored).isEmpty();
   });
