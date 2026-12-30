@@ -46,7 +46,7 @@ use crate::actions::{
 };
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::accounts::{AccountsEvent, UploadAccounts};
+use crate::stores::accounts::{AccountsEvent, UploadAccounts, greets::Greets};
 use crate::stores::chat::{
     AnswerReadiness, BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage,
     Subscribe,
@@ -4548,10 +4548,18 @@ impl ChatPane {
             .into_any_element()
     }
 
-    /// What an empty chat says: the phone's quiet "Start Chatting" (its
-    /// own string for the empty chat page), not a greeting by name.
+    /// What an empty chat says, as the phone's does: "Hello, Robin" to the person
+    /// whose account has the chats, "Start Chatting" where there is no name. Nothing
+    /// while another account is on its way in: it would be the last one's name.
     fn greeting(&self, cx: &App) -> String {
-        cx.l10n().finish_direct_setup()
+        if self.stores.session.read(cx).backend(cx) == Some(crate::stores::session::Backend::Demo) {
+            return cx.l10n().finish_direct_setup();
+        }
+        match self.stores.accounts.read(cx).greets() {
+            Greets::Name(name) => cx.l10n().greeting_title(name),
+            Greets::Nobody => cx.l10n().finish_direct_setup(),
+            Greets::NotKnown => String::new(),
+        }
     }
 
     /// The approval card's dock: always drawn, since the card opens and
@@ -5962,20 +5970,10 @@ fn composer_room_probe(transcript: &gpui_kit::Entity<Transcript>, cx: &App) -> A
 /// centre, as `v3-new-chat-light` places them).
 const EMPTY_LIFT: f32 = 24.;
 
-/// An empty chat's words (SPEC: "Start Chatting" at body size in the
-/// tertiary tone), a heading for VoiceOver as the greeting was.
 fn empty_chat_words(text: String, t: &conduit_components::theme::ConduitTheme) -> AnyElement {
-    conduit_components::views::kit::heading(
-        "greeting",
-        text,
-        1,
-        t.metrics.body,
-        gpui_kit::FontWeight::NORMAL,
-        t.roles.text_faint,
-    )
-    .debug_selector(|| "empty-chat".into())
-    .text_center()
-    .into_any_element()
+    conduit_components::views::shell::chat_greeting(text, t)
+        .debug_selector(|| "empty-chat".into())
+        .into_any_element()
 }
 
 /// How much wider than the transcript's column the composer capsule is
@@ -6244,6 +6242,7 @@ mod tests {
         mod auto_playback;
         mod chat_menu;
         mod draft_read;
+        mod greeting;
         mod hermes_sign_in;
         mod keyboard;
         mod live_escape;
