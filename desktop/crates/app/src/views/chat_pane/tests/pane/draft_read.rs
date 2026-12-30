@@ -995,6 +995,59 @@ fn a_file_added_before_any_draft_was_read_is_not_of_the_next(cx: &mut TestAppCon
     assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
 }
 
+/// A chat is open, shown or behind another area, as the account's drafts turn out to be
+/// others: it is read from the start, with its draft, and what is typed is stored for it.
+#[gpui_kit::test]
+fn an_open_chat_is_read_again_for_other_drafts(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    for behind in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        let before = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.entity_id());
+        if behind {
+            let note = crate::stores::navigation::AreaItem::Note("n1".into());
+            (stores.navigation).update(vcx, |n, cx| n.open_item(note, cx));
+            vcx.run_until_parked();
+        }
+        let reads = daemon.calls::<methods::ChatsGet>().len();
+        let session = |has: bool, vcx: &mut VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+            });
+            vcx.run_until_parked();
+        };
+        accounts.lock().unwrap().no_session = true;
+        session(false, vcx);
+        {
+            let mut there = accounts.lock().unwrap();
+            there.no_session = false;
+            there.kept_in = Some("second".into());
+            there.drafts.insert("a".into(), "Beans".into());
+        }
+        session(true, vcx);
+        if behind {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+        }
+        assert_eq!(text_of(&pane, vcx), "Beans", "behind: {behind}");
+        let now = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.entity_id());
+        assert_ne!(now, before, "the chat is still the one before");
+        assert!(daemon.calls::<methods::ChatsGet>().len() > reads);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(" too");
+        wait_past_saves(vcx);
+        let saves = daemon.calls::<methods::DraftsSave>();
+        let last = saves.last().unwrap();
+        assert_eq!(
+            (&last["chatId"], &last["text"]),
+            (&"c1".into(), &"Beans too".into())
+        );
+    }
+}
+
 /// The main window is replaced by the sign-in window, and there is a new one once there
 /// is a session again: what was in its box is there, for the same stored drafts only.
 #[gpui_kit::test]
