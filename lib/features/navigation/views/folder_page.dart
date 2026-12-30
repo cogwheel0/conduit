@@ -1632,7 +1632,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         .watch(conversationsProvider)
         .maybeWhen(
           data: (conversations) => conversations
-              .where((conversation) => conversation.folderId == folder.id)
+              .where(
+                (conversation) =>
+                    conversation.folderId == folder.id &&
+                    !conversation.archived,
+              )
               .toList(growable: false),
           orElse: () => const <Conversation>[],
         );
