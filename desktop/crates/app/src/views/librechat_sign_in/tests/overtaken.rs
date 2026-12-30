@@ -86,7 +86,70 @@ fn a_switch_landing_after_the_form_started_over_signs_nothing_in(cx: &mut TestAp
     assert!(!signed_in.get(), "the newer form was told it signed in");
 }
 
-/// A probe of the last address, answered after the form started over    /// A probe of the last address, answered after the form started over
+/// The daemon ended under Switch Anyway, and another reply began: the form asks
+/// about that one too, and a No sends no more.
+#[gpui_kit::test]
+fn a_reply_begun_while_the_daemon_was_away_is_asked_about(cx: &mut TestAppContext) {
+    use crate::shell::sheet::AutoAnswer;
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+    let mut accounts = list(vec![account("a", "Avery", true, true)]);
+    accounts.libre_chat_accounts = vec![
+        serde_json::from_value(serde_json::json!({
+            "id": "lc-harbour",
+            "title": "Harbour",
+            "baseUrl": "https://harbour.example.org",
+            "isActive": false,
+            "hasSession": true,
+        }))
+        .unwrap(),
+    ];
+    daemon.returns::<methods::AccountsList>(accounts.clone());
+    daemon.on::<methods::AccountsSwitch>(move |asked| {
+        if asked["force"] == serde_json::json!(true) {
+            use conduit_daemon::protocol::{codes, error};
+            return Err(error(codes::DISCONNECTED, "gone"));
+        }
+        Ok(serde_json::json!({"outcome": "blockedByActiveReply", "accounts": accounts}))
+    });
+    crate::views::sheet::bench::comes_back(&stores, vcx);
+    vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(true))));
+    let view =
+        vcx.update(|window, cx| cx.new(|cx| LibreChatSignInView::new(stores.clone(), window, cx)));
+    let blocked: LibreChatSignInResult = serde_json::from_value(serde_json::json!({
+        "outcome": "blockedByActiveReply",
+        "accountId": "lc-harbour",
+    }))
+    .unwrap();
+    view.update_in(vcx, |v, window, cx| v.finish(Ok(blocked), window, cx));
+    vcx.run_until_parked();
+    let forced = |daemon: &FakeDaemon| -> Vec<bool> {
+        (daemon.calls::<methods::AccountsSwitch>().iter())
+            .map(|asked| asked["force"] == serde_json::json!(true))
+            .collect()
+    };
+    crate::views::sheet::bench::comes_back(&stores, vcx);
+    assert_eq!(forced(&daemon), [true, false, true], "a second yes");
+    vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
+    // Another switch is refused before the form hears of its own.
+    let another = AccountChange::Switch {
+        account_id: "b".into(),
+    };
+    let refused = another.clone();
+    let _another = vcx.update(|_, cx| {
+        cx.subscribe(&stores.accounts, move |accounts, e, cx| {
+            if matches!(e, crate::stores::accounts::AccountsEvent::Blocked(_)) {
+                accounts.update(cx, |a, _| a.blocked = Some(refused.clone()));
+            }
+        })
+    });
+    crate::views::sheet::bench::comes_back(&stores, vcx);
+    assert_eq!(forced(&daemon), [true, false, true, false], "a no");
+    let blocked = stores.accounts.read_with(vcx, |a, _| a.blocked.clone());
+    assert_eq!(blocked, Some(another), "not the form's to forget");
+}
+
+/// A probe of the last address, answered after the form started over
 /// at another, never puts its server under the new address: the
 /// password goes only to the server the form now shows.
 #[gpui_kit::test]
