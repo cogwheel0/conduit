@@ -978,6 +978,7 @@ void main() {
             as Map<String, dynamic>;
     answer['output'] = <Object>[Map<String, dynamic>.of(call)];
     // The window's session lets go of the chat.
+    await turns.settled(chatId);
     turns.forgetIdle(chatId);
     check(
       runtime.container
