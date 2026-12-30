@@ -19,14 +19,14 @@ use conduit_protocol::{
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, AsyncWindowContext, Context, ElementId, Entity, SharedString,
+    AnyElement, App, AsyncApp, AsyncWindowContext, Context, ElementId, Entity, Role, SharedString,
     WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::memories::Reading;
+use crate::stores::memories::{Reading, Refused};
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
@@ -109,8 +109,11 @@ impl PersonalizationPane {
         )
         .detach();
         let account = stores.memories.read(cx).account();
-        cx.on_release(move |this: &mut Self, cx| this.keep_refused(account, cx))
-            .detach();
+        cx.on_release(move |this: &mut Self, cx| {
+            this.keep_refused(account, cx);
+            this.stores.memories.update(cx, |m, _| m.left());
+        })
+        .detach();
         let mut this = Self {
             stores,
             models: None,
@@ -558,6 +561,7 @@ impl PersonalizationPane {
         let t = cx.conduit().clone();
         let view = cx.entity().downgrade();
         let enabled = list.enabled;
+        let failed = self.stores.memories.read(cx).failed;
         let toggle =
             Switch::new("memory-enabled", l10n.memory_title(), enabled).on_click(Rc::new({
                 let view = view.clone();
@@ -569,7 +573,9 @@ impl PersonalizationPane {
             settings_section(
                 SharedString::default(),
                 Some(
-                    if enabled {
+                    if failed == Some(Refused::Switch) {
+                        l10n.desktop_action_failed()
+                    } else if enabled {
                         l10n.memory_enabled_description()
                     } else {
                         l10n.memory_disabled_description()
@@ -629,7 +635,15 @@ impl PersonalizationPane {
                     None,
                     m.content.clone(),
                     Some(subtitle.into()),
-                    div().flex().gap(px(6.)).child(edit).child(delete),
+                    // Named by the memory: the row's own words are no node.
+                    div()
+                        .id(("memory", i))
+                        .role(Role::Group)
+                        .aria_label(m.content.clone())
+                        .flex()
+                        .gap(px(6.))
+                        .child(edit)
+                        .child(delete),
                     cx,
                 )
                 .into_any_element(),
@@ -646,7 +660,7 @@ impl PersonalizationPane {
                     .into_any_element(),
             );
         }
-        let footer = if self.stores.memories.read(cx).failed {
+        let footer = if failed == Some(Refused::List) {
             l10n.desktop_action_failed()
         } else {
             l10n.manage_memories_description()
@@ -940,6 +954,28 @@ mod tests {
 
     fn memories(items: serde_json::Value) -> serde_json::Value {
         serde_json::json!({"available": true, "enabled": true, "items": items})
+    }
+
+    /// VoiceOver reads a memory's words, before its buttons.
+    #[gpui_kit::test]
+    fn a_memorys_words_are_read_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let tea = serde_json::json!([{"id": "m1", "content": "Prefers tea", "updatedAt": 5}]);
+        daemon.on::<methods::MemoriesList>(move |_| Ok(memories(tea.clone())));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (_, vcx) =
+            cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let nodes = crate::views::test_nodes(vcx);
+        assert!(
+            nodes.iter().any(|(_, label)| label == "Prefers tea"),
+            "{nodes:?}"
+        );
     }
 
     /// Save closes the editor at once; what the server refuses is in it again, though

@@ -197,8 +197,10 @@ class MemoryPages {
         owner: listOwner,
       ),
     );
+    // First, and not once the list is drawn: the page can be another one by then.
+    final closed = _surface.closeDetail(_addPageId);
     await _drawList();
-    await _surface.closeDetail(_addPageId);
+    await closed;
     if (await refused == null || asked != owner()) return;
     _unsaved.adds.add(words);
     await _sayRefused();
@@ -251,8 +253,9 @@ class MemoryPages {
       _memories.deleteItem(memoryId, owner: listOwner),
     );
     _open.remove(_editPageId(memoryId));
+    final closed = _surface.closeDetail(_editPageId(memoryId));
     await _drawList();
-    await _surface.closeDetail(_editPageId(memoryId));
+    await closed;
     if (await refused != null && asked == owner()) await _sayRefused();
   }
 
@@ -265,12 +268,11 @@ class MemoryPages {
     if (await refused != null && asked == owner()) await _sayRefused();
   }
 
-  /// A memory's type or path, saved with the text as it is stored.
+  /// A memory's type or path, saved with the text that the server has.
   Future<void> _classify(String memoryId, {String? type, String? path}) async {
     final listOwner = _listOwner;
     if (listOwner == null) return _drawEdit(memoryId, _accountChanged);
-    final memory = _memoryOf(memoryId);
-    if (memory == null) {
+    if (_memoryOf(memoryId) == null) {
       return _drawEdit(
         memoryId,
         currentAppLocalizations().personalizationMemoryGone,
@@ -280,7 +282,7 @@ class MemoryPages {
     final refused = await _refusalOf(
       _memories.updateItem(
         memoryId,
-        memory.content,
+        null,
         type: type,
         path: path,
         owner: listOwner,

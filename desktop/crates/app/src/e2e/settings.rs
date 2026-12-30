@@ -442,8 +442,14 @@ async fn personalization(dir: &Path, cx: &mut AsyncApp) -> bool {
     let deleted = wait_until(cx, Duration::from_secs(20), move |cx| {
         settings_view(cx)
             .and_then(|(_, v)| v.read(cx).personalization.clone())
-            .and_then(|p| p.read(cx).stores.memories.read(cx).list().cloned())
-            .is_some_and(|l| !l.items.iter().any(|m| Some(&m.id) == gone.as_ref()))
+            .is_some_and(|p| {
+                let memories = p.read(cx).stores.memories.read(cx);
+                // It goes from the list before the server has answered.
+                memories.is_settled()
+                    && memories
+                        .list()
+                        .is_some_and(|l| !l.items.iter().any(|m| Some(&m.id) == gone.as_ref()))
+            })
     })
     .await;
     pass &= ok(

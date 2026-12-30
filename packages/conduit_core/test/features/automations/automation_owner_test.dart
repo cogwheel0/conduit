@@ -566,6 +566,33 @@ void main() {
         });
       }
 
+      for (final refused in [false, true]) {
+        test('pressed again while the list is read after the first is answered '
+            'in turn${refused ? ', refused' : ''}', () async {
+          final list = session.server.holdList = Completer<void>();
+          final answers = <bool?>[];
+          Future<void> press(bool active) => tasks
+              .setActive('a', active, owner: owner)
+              .then((task) => answers.add(task.isActive), onError: (_) {
+                answers.add(null);
+              });
+          final first = press(false);
+          await pumpEventQueue(times: 100);
+          check(answers).deepEquals([false]);
+          if (refused) {
+            session.server.writeRejection = (status: 403, detail: 'No.');
+          }
+          final last = press(true);
+          await pumpEventQueue(times: 100);
+          check(answers).deepEquals([false, refused ? null : true]);
+          check(shown()).equals(!refused);
+          list.complete();
+          await Future.wait([first, last]);
+          await pumpEventQueue();
+          check(shown()).equals(!refused);
+        });
+      }
+
       test('leaves a task be that another device has switched already',
           () async {
         session.server.tasks.single['is_active'] = false;

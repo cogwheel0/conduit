@@ -198,10 +198,16 @@ final class _MemoriesApi extends ApiService {
   @override
   Future<Map<String, dynamic>> getUserPermissions({
     ApiAuthSnapshot? authSnapshot,
-  }) async => permissions;
+  }) async {
+    await rightsGate?.future;
+    return permissions;
+  }
 
   /// What reading the list throws, when set.
   Object? listFailure;
+
+  /// Holds what the account may do back until completed, when set.
+  Completer<void>? rightsGate;
 
   @override
   Future<List<ServerMemory>> getMemories({
@@ -750,6 +756,26 @@ void main() {
       expect(native.api.updates.single.content, 'Prefers metric units always');
       expect(native.api.adds, isEmpty);
       await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
+    testWidgets('closes the page of an added memory at once, not one opened '
+        'after it', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('memory-manage');
+      final gate = native.api.rightsGate = Completer<void>();
+      native.container.invalidate(userPermissionsProvider);
+      int closed() =>
+          native.container
+              .read(settingsPagesProvider)
+              .closeRequests['memory-add'] ??
+          0;
+      await native.control('memory-add-content', 'Lives by the sea');
+      expect(closed(), 1);
+      await native.detailAppeared('memory-manage');
+      await native.detailAppeared('memory-add');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(closed(), 1);
     });
 
     testWidgets('lets go of the words edited in a memory that was still being '

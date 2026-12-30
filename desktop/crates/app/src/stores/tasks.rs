@@ -408,8 +408,9 @@ impl TasksStore {
     }
 
     fn shows_active(&self, id: &str) -> Option<bool> {
-        let rows = self.list.iter().flat_map(|l| &l.items);
-        rows.chain(self.detail.as_ref().map(|d| &d.summary))
+        // The open task first: it was read by itself, and the list can be older.
+        let open = self.detail.iter().map(|d| &d.summary);
+        open.chain(self.list.iter().flat_map(|l| &l.items))
             .find(|t| t.id == id)
             .map(|t| t.active)
     }
@@ -726,6 +727,36 @@ mod tests {
         let mut answer = detail("t1");
         answer.summary.active = active;
         answer
+    }
+
+    /// Refused, the switch goes back to what the open task said, not to what an older
+    /// list has.
+    #[gpui_kit::test]
+    fn a_refused_switch_goes_back_to_the_open_task(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AutomationsList>(AutomationList {
+            available: true,
+            items: vec![detail("t1").summary],
+            ..Default::default()
+        });
+        daemon.returns::<methods::AutomationsGet>(answered(false));
+        daemon.returns::<methods::AutomationsRunState>(progress("t1", "idle"));
+        daemon.returns::<methods::AutomationsRuns>(AutomationRuns::default());
+        daemon.on::<methods::AutomationsSetActive>(|_| {
+            Err(RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed))
+        });
+        let store = cx.new(|_| TasksStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| {
+            s.show(cx);
+            s.select(Some("t1".into()), cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_active("t1", true, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.detail.as_ref().unwrap().summary.active);
+            assert!(s.change_error.is_some());
+        });
     }
 
     /// The switch moves at once, also over what is read meanwhile, and ends as the

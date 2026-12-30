@@ -104,7 +104,7 @@ fn a_change_shows_at_once_and_goes_back_when_refused(cx: &mut TestAppContext) {
             let end = if taken { at_once } else { &["Tea", "Sea"][..] };
             assert_eq!(shown(&store, cx), end, "{what}, taken: {taken}");
             store.update(cx, |s, _| {
-                assert_eq!(s.failed, !taken, "{what}");
+                assert_eq!(s.failed, (!taken).then_some(Refused::List), "{what}");
                 assert_eq!(s.take_refused(), kept.clone().filter(|_| !taken), "{what}");
             });
         }
@@ -143,6 +143,45 @@ fn the_switch_is_as_pressed_last(cx: &mut TestAppContext) {
     }
 }
 
+/// A list can have a memory before its add is answered: what was done to it since
+/// stays, and the same words added twice are two memories.
+#[gpui_kit::test]
+fn a_list_read_before_the_add_is_answered_undoes_nothing(cx: &mut TestAppContext) {
+    let had = [("m3", "New"), TWO[0], TWO[1]];
+    let table: [(&str, Press, &[&str]); 3] = [
+        (
+            "edited",
+            |s, cx| s.save(words(Some("local:1"), "Newer"), cx),
+            &["Newer", "Tea", "Sea"],
+        ),
+        (
+            "deleted",
+            |s, cx| s.delete("local:1".into(), cx),
+            &["Tea", "Sea"],
+        ),
+        (
+            "added twice",
+            |s, cx| s.save(words(None, "New"), cx),
+            &["New", "New", "Tea", "Sea"],
+        ),
+    ];
+    for (what, press, after) in table {
+        let daemon = FakeDaemon::new();
+        let store = store(&daemon, cx);
+        daemon.on::<methods::MemoriesAdd>(move |_| Ok(listed(&had)));
+        let _held = daemon.hold::<methods::MemoriesAdd>();
+        store.update(cx, |s, cx| {
+            s.save(words(None, "New"), cx);
+            press(s, cx);
+        });
+        assert_eq!(shown(&store, cx), after, "{what}");
+        daemon.on::<methods::MemoriesList>(move |_| Ok(listed(&had)));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), after, "{what}, read meanwhile");
+    }
+}
+
 /// Refused, the switch goes back and says so, unless it was pressed again since.
 #[gpui_kit::test]
 fn a_refused_switch_counts_only_as_the_last_press(cx: &mut TestAppContext) {
@@ -162,7 +201,9 @@ fn a_refused_switch_counts_only_as_the_last_press(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         assert_eq!(enabled(&store, cx), !refused_last);
-        store.read_with(cx, |s, _| assert_eq!(s.failed, refused_last));
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.failed, refused_last.then_some(Refused::Switch))
+        });
     }
 }
 
@@ -220,7 +261,7 @@ fn a_change_written_but_not_read_back_stays(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown(&store, cx), ["New", "Tea", "Sea"]);
     store.update(cx, |s, _| {
-        assert!(!s.failed);
+        assert_eq!(s.failed, None);
         assert_eq!(s.take_refused(), None);
     });
 }
@@ -251,7 +292,7 @@ fn another_account_has_nothing_of_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     store.update(cx, |s, _| {
         assert!(s.list().is_none());
-        assert!(!s.failed);
+        assert_eq!(s.failed, None);
         assert_eq!(s.take_refused(), None);
     });
 }

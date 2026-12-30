@@ -414,6 +414,69 @@ void main() {
       check(shown()).deepEquals(asIs);
     });
 
+    test('a list that has a memory before its add was answered doesn\'t undo '
+        'what was done to it since', () async {
+      for (final delete in [false, true]) {
+        await start();
+        final hold = api.holdWrites = Completer<void>();
+        final added = memories.add('new');
+        final own = session.container
+            .read(userMemoriesProvider)
+            .requireValue
+            .first
+            .id;
+        final changed = delete
+            ? memories.deleteItem(own)
+            : memories.updateItem(own, 'newer');
+        final after = [if (!delete) ('local', 'newer'), ...asIs];
+        check(shown()).deepEquals(after);
+        api.memories = [
+          ...api.memories,
+          _memory('created-1', content: 'new', updatedAtEpoch: 99),
+        ];
+        await memories.refresh();
+        check(shown()).deepEquals(after);
+        hold.complete();
+        await Future.wait([added, changed]);
+      }
+    });
+
+    test('the same words added twice are two memories', () async {
+      await start();
+      final hold = api.holdWrites = Completer<void>();
+      final added = [memories.add('new'), memories.add('new', path: 'b')];
+      check(shown()).deepEquals([('local', 'new'), ('local', 'new'), ...asIs]);
+      // The server has the first one by now.
+      api.memories = [
+        ...api.memories,
+        _memory('created-1', content: 'new', updatedAtEpoch: 99),
+      ];
+      await memories.refresh();
+      check(shown()).deepEquals([('local', 'new'), ('local', 'new'), ...asIs]);
+      hold.complete();
+      await Future.wait(added);
+      check(shown().map((it) => it.$1))
+          .unorderedEquals(['created-1', 'created-2', 'm1', 'm2']);
+    });
+
+    test('a new type goes out with the words the server has, not with those it '
+        'has just refused', () async {
+      await start();
+      final hold = api.holdWrites = Completer<void>();
+      final edited = check(
+        memories.updateItem('m1', 'other words'),
+      ).throws<StateError>();
+      final typed = memories.updateItem('m1', null, type: 'context');
+      check(shown().first).equals(('m1', 'other words'));
+      await pumpEventQueue();
+      api.holdWrites = null;
+      hold.completeError(StateError('refused'));
+      await edited;
+      await typed;
+      check(api.updated.last.content).equals('m1');
+      check(shown().first).equals(('m1', 'm1'));
+    });
+
     test('an edit of a memory whose add was refused is refused, too', () async {
       await start();
       final hold = api.holdWrites = Completer<void>();

@@ -403,7 +403,8 @@ class Automations extends _$Automations {
         final task = await _setActive(id, active, owner);
         if (identical(_asked[id], press)) _asked.remove(id);
         _showSwitch(owner, task);
-        await _reload(owner);
+        // Not waited for: a press after this one could be answered before it.
+        _reload(owner).ignore();
         return task;
       } catch (_) {
         if (later() case final end?) return await end;

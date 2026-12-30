@@ -177,7 +177,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       // Saved but not read back: the rest stays as shown until a read.
       taken: (said, answer) => switch (answer) {
         final answer? => still() ? _withMemoryDefault(answer) : answer,
-        null => over(said ?? const ServerUserSettings()),
+        null => _withMemoryDefault(over(said ?? const ServerUserSettings())),
       },
       shows: () {
         if (still()) _show();
@@ -608,22 +608,31 @@ class UserMemories extends _$UserMemories
     final known = {...?_changes.said?.map((memory) => memory.id)};
     return _change(
       owner,
-      over: (shown) =>
-          // A list read meanwhile can have it already.
-          shown.any((m) => !known.contains(m.id) && m.content == content)
-          ? shown
-          : [
-              ServerMemory(
-                id: own,
-                userId: '',
-                content: content,
-                type: type,
-                path: path,
-                createdAtEpoch: _nowAfter(shown),
-                updatedAtEpoch: _nowAfter(shown),
-              ),
-              ...shown,
-            ],
+      over: (shown) {
+        // A list read meanwhile can have it already, under an id that the changes
+        // after this one don't know: it keeps [own] until this is answered.
+        final there = shown.where(
+          (memory) =>
+              memory.content == content &&
+              !known.contains(memory.id) &&
+              !memory.id.startsWith('local:') &&
+              !_named.containsValue(memory.id),
+        ).firstOrNull;
+        final now = _nowAfter(shown);
+        return [
+          ServerMemory(
+            id: own,
+            userId: there?.userId ?? '',
+            content: content,
+            type: there?.type ?? type,
+            path: there?.path ?? path,
+            createdAtEpoch: there?.createdAtEpoch ?? now,
+            updatedAtEpoch: there?.updatedAtEpoch ?? now,
+          ),
+          for (final memory in shown)
+            if (!identical(memory, there)) memory,
+        ];
+      },
       send: (operation) async {
         final memory = await operation.api.createMemory(
           content: content,
@@ -643,10 +652,11 @@ class UserMemories extends _$UserMemories
 
   /// Updates a memory's content. [type] and [path] are sent only when given, so
   /// a content-only edit keeps whatever classification the server holds. An
-  /// [owner] fences the update as in [add].
+  /// [owner] fences the update as in [add]. Without [content] the memory keeps the
+  /// words that the server has as this goes out.
   Future<ServerMemory> updateItem(
     String memoryId,
-    String content, {
+    String? content, {
     String? type,
     String? path,
     MemoryOwner? owner,
@@ -658,7 +668,7 @@ class UserMemories extends _$UserMemories
           ServerMemory(
             id: memory.id,
             userId: memory.userId,
-            content: content,
+            content: content ?? memory.content,
             type: type ?? memory.type,
             path: path == null ? memory.path : (path.isEmpty ? null : path),
             createdAtEpoch: memory.createdAtEpoch,
@@ -669,7 +679,7 @@ class UserMemories extends _$UserMemories
     ],
     send: (operation) => operation.api.updateMemory(
       memoryId: _idToSend(memoryId),
-      content: content,
+      content: content ?? _contentOf(memoryId),
       type: type,
       path: path,
       authSnapshot: operation.auth,
@@ -712,6 +722,13 @@ class UserMemories extends _$UserMemories
     final id = currentId(memoryId);
     if (id.startsWith('local:')) throw StateError('The memory was not added');
     return id;
+  }
+
+  String _contentOf(String memoryId) {
+    for (final memory in _changes.said ?? const <ServerMemory>[]) {
+      if (_isIt(memory, memoryId)) return memory.content;
+    }
+    throw StateError('The memory is gone');
   }
 
   /// A time that puts a memory first among [shown], in the unit theirs have.

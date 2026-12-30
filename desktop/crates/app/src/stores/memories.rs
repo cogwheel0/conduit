@@ -29,6 +29,13 @@ pub enum Reading {
     Failed,
 }
 
+/// What the server refused last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    Switch,
+    List,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum What {
     Switch(bool),
@@ -65,8 +72,9 @@ pub struct MemoriesStore {
     made: HashMap<String, String>,
     /// The words the server refused, the oldest first.
     refused: VecDeque<MemoryEdit>,
-    /// The last change was refused.
-    pub failed: bool,
+    /// The last change was refused: said beside what it was, until the next one or
+    /// until the page is left.
+    pub failed: Option<Refused>,
     pub reading: Reading,
     fetch_round: u64,
     account_round: u64,
@@ -85,7 +93,7 @@ impl MemoriesStore {
             sending: false,
             made: HashMap::new(),
             refused: VecDeque::new(),
-            failed: false,
+            failed: None,
             reading: Reading::Said,
             fetch_round: 0,
             account_round: 0,
@@ -97,6 +105,12 @@ impl MemoriesStore {
     /// The memories as shown; none until they were read.
     pub fn list(&self) -> Option<&MemoryList> {
         self.list.as_ref()
+    }
+
+    /// Every change is answered.
+    #[cfg(all(target_os = "macos", feature = "harness"))]
+    pub fn is_settled(&self) -> bool {
+        self.changes.is_empty()
     }
 
     /// The oldest words the server refused, for an editor to show again.
@@ -115,6 +129,11 @@ impl MemoriesStore {
         if self.account_round == account {
             self.refused.push_front(words);
         }
+    }
+
+    /// The page that says what was refused is left.
+    pub fn left(&mut self) {
+        self.failed = None;
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -182,7 +201,7 @@ impl MemoriesStore {
 
     fn ask(&mut self, what: What, cx: &mut Context<Self>) -> u64 {
         self.last += 1;
-        self.failed = false;
+        self.failed = None;
         let said = self.confirmed.iter().flat_map(|l| &l.items);
         self.changes.push(Change {
             number: self.last,
@@ -315,10 +334,13 @@ impl MemoriesStore {
             return;
         };
         let what = self.changes.remove(at).what;
-        // A switch pressed again since ends as that press does.
-        let pressed_again = matches!(what, What::Switch(_))
-            && (self.changes.iter()).any(|c| matches!(c.what, What::Switch(_)));
-        self.failed |= !pressed_again;
+        let is_switch = |what: &What| matches!(what, What::Switch(_));
+        if !is_switch(&what) {
+            self.failed = Some(Refused::List);
+        } else if !self.changes.iter().any(|c| is_switch(&c.what)) {
+            // Pressed again since, it ends as that press does.
+            self.failed = Some(Refused::Switch);
+        }
         match what {
             What::Add { edit, .. } => self.refused.push_back(edit),
             What::Update(mut edit) => {
@@ -374,18 +396,28 @@ fn lay_over(list: &mut MemoryList, change: &Change, made: &HashMap<String, Strin
         What::Clear => list.items.clear(),
         What::Delete(id) => list.items.retain(|m| !is(m, id)),
         What::Add { shown_as, edit } => {
-            // A list read meanwhile can have it already.
-            let there = |m: &MemoryDto| !change.known.contains(&m.id) && m.content == edit.content;
-            if !list.items.iter().any(there) {
-                let memory = MemoryDto {
+            // A list read meanwhile can have it already, under an id that the changes
+            // after this one don't know: it keeps its own until this is answered.
+            let is_it = |m: &MemoryDto| {
+                m.content == edit.content
+                    && !change.known.contains(&m.id)
+                    && !m.id.starts_with("local:")
+                    && !made.values().any(|id| *id == m.id)
+            };
+            let memory = match list.items.iter().position(is_it) {
+                Some(at) => MemoryDto {
+                    id: shown_as.clone(),
+                    ..list.items.remove(at)
+                },
+                None => MemoryDto {
                     id: shown_as.clone(),
                     content: edit.content.clone(),
                     r#type: edit.r#type.clone().or_else(|| Some("user".into())),
                     path: edit.path.clone().filter(|p| !p.is_empty()),
                     updated_at: first,
-                };
-                list.items.insert(0, memory);
-            }
+                },
+            };
+            list.items.insert(0, memory);
         }
         What::Update(edit) => {
             let id = edit.id.as_deref().unwrap_or_default();
