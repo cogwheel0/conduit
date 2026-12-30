@@ -134,7 +134,7 @@ files:
   packages/conduit_core/test/features/hermes/hermes_desktop_transport_test.dart: 1811
   packages/conduit_core/test/features/hermes/hermes_history_edit_test.dart: 3274
   packages/conduit_core/test/features/hermes/hermes_session_flags_test.dart: 1731
-  packages/conduit_core/test/features/librechat/librechat_chat_turns_test.dart: 2943
+  packages/conduit_core/test/features/librechat/librechat_chat_turns_test.dart: 2930
   packages/conduit_core/test/features/notes/note_attachments_controller_test.dart: 2304
   packages/conduit_core/test/features/notes/providers/notes_providers_test.dart: 1902
   packages/conduit_core/test/features/push/push_coordinator_test.dart: 1976

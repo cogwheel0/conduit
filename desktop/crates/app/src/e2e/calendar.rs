@@ -342,7 +342,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         let answered = wait_until(cx, Duration::from_secs(15), |cx| {
             sheet_of::<EventSheet>(cx).is_some_and(|s| {
                 let s = s.read(cx);
-                !s.responding
+                !s.responding(cx)
                     && s.detail
                         .as_ref()
                         .is_some_and(|d| d.item.answer.as_deref() == Some("accepted"))

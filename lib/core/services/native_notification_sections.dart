@@ -7,8 +7,18 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
     AppLocalizations l10n,
   ) {
     final s = _ref.read(appSettingsProvider);
+    final account = _ref.read(openWebUiAccountAvailableProvider);
+    final localAlerts = drawLocalAlerts(_ref);
+    final hermes = _ref.read(hermesConnectionsProvider).isNotEmpty;
+    // Without an account the switch above is this one.
+    final others = account && (hermes || localAlerts.isNotEmpty);
+    final othersOn =
+        others &&
+        deviceNotificationsEnabled(activeValue: s.notificationsEnabled);
+    final anyOn = s.notificationsEnabled || othersOn;
+    final accountOn = account && s.notificationsEnabled;
     final refused =
-        s.notificationsEnabled &&
+        anyOn &&
         _ref.read(notificationPermissionProvider) ==
             NotificationPermission.refused;
     final masterItem = NativeSheetItemConfig(
@@ -22,6 +32,15 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
       footer: l10n.notificationsEnabledDescription,
       items: [
         masterItem,
+        if (others)
+          NativeSheetItemConfig(
+            id: nativeNotificationOtherChatsId,
+            title: l10n.notificationOtherChatsTitle,
+            subtitle: l10n.notificationOtherChatsDescription,
+            sfSymbol: 'bubble.left.and.text.bubble.right',
+            kind: NativeSheetItemKind.toggle,
+            value: othersOn,
+          ),
         // Android lets each kind of notification be turned off in its own
         // settings; iOS keeps one switch per app there, so it has a row only
         // where that is off.
@@ -42,7 +61,7 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
       l10n,
       _ref.read(pushStateIfUsedProvider),
       blockedSaid: refused,
-      localAlerts: drawLocalAlerts(_ref),
+      localAlerts: localAlerts,
       android: defaultTargetPlatform == TargetPlatform.android,
       advanced: s.advancedFeaturesEnabled,
       distributors: _pushDistributors,
@@ -52,7 +71,7 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
     // With notifications off the rest cannot do anything, so it is not
     // shown, as Settings hides an app's alert options until they are
     // allowed. Turning them on redraws the page with every option.
-    if (!s.notificationsEnabled) return [masterSection, ...pushSections];
+    if (!anyOn) return [masterSection, ...pushSections];
     final deliveryItems = <NativeSheetItemConfig>[
       NativeSheetItemConfig(
         id: 'notification-in-app-banner',
@@ -111,7 +130,7 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
         value: s.notificationWaitingEnabled,
       ),
       // Channels are Open WebUI's; without an account there are none.
-      if (_ref.read(openWebUiAccountAvailableProvider))
+      if (accountOn)
         NativeSheetItemConfig(
           id: 'notification-channel',
           title: l10n.notificationChannelTitle,
@@ -121,19 +140,17 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
           value: s.notificationChannelEnabled,
         ),
       // Hermes's scheduled tasks; without a connection there are none.
-      if (_ref.read(hermesConnectionsProvider).isNotEmpty)
+      if (hermes && (!others || othersOn))
         NativeSheetItemConfig(
           id: 'notification-scheduled',
           title: l10n.notificationScheduledTitle,
           subtitle: l10n.notificationScheduledDescription,
           sfSymbol: 'clock',
-          kind: s.notificationsEnabled
-              ? NativeSheetItemKind.toggle
-              : NativeSheetItemKind.info,
+          kind: NativeSheetItemKind.toggle,
           value: s.notificationScheduledEnabled,
         ),
       // The account's own choice, off until turned on here.
-      if (_ref.read(openWebUiAccountAvailableProvider))
+      if (accountOn)
         NativeSheetItemConfig(
           id: 'notification-owui-scheduled',
           title: l10n.notificationOpenWebUiScheduledTitle,
@@ -144,7 +161,7 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
         ),
       // Reminders of the Open WebUI calendar, shown where the account can use
       // the calendar.
-      if (_ref.read(calendarAvailableProvider))
+      if (s.notificationsEnabled && _ref.read(calendarAvailableProvider))
         NativeSheetItemConfig(
           id: 'notification-calendar',
           title: l10n.notificationCalendarTitle,

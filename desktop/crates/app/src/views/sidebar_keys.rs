@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 
 use conduit_protocol::ChatSummary;
 
-use super::sidebar_model::{HermesGroup, ListGroup, Section, SidebarItem, TopRow};
+use super::sidebar_model::{HermesGroup, ListGroup, Section, SidebarItem, TopRow, is_being_made};
 use crate::stores::navigation::{Area, AreaItem, Selection};
 
 /// A row the keyboard can stand on.
@@ -75,6 +75,7 @@ impl KeyRow {
         match item {
             SidebarItem::Chat { chat, depth } => Some(Self::chat_row(chat, *depth)),
             SidebarItem::SearchHit(hit) => Some(Self::Chat(hit.chat_id.clone())),
+            SidebarItem::Folder { folder, .. } if is_being_made(folder) => None,
             SidebarItem::Folder { folder, .. } => Some(Self::Folder(folder.id.clone())),
             SidebarItem::LoadMore => Some(Self::LoadMore),
             SidebarItem::LoadMoreArchived => Some(Self::LoadMoreArchived),

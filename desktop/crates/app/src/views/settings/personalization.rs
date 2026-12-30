@@ -14,19 +14,19 @@ use conduit_components::views::kit::{Button, Segment, Segmented, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AccountSettingsDto, AccountSettingsPatch, AppSettingsPatch, MemoryDto, MemoryEdit, MemoryList,
-    MemoryRef, MemoryToggle, ModelList, NoParams, methods,
+    ModelList, NoParams, methods,
 };
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, AsyncWindowContext, Context, ElementId, Entity, SharedString,
+    AnyElement, App, AsyncApp, AsyncWindowContext, Context, ElementId, Entity, Role, SharedString,
     WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::rpc::was_written;
+use crate::stores::memories::{Reading, Refused};
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
@@ -37,17 +37,15 @@ pub struct MemoryEditor {
     pub id: Option<String>,
     /// `user` or `context`.
     pub kind: String,
-    pub saving: bool,
+    /// The server refused what it holds.
     pub failed: bool,
 }
 
 pub struct PersonalizationPane {
-    stores: Stores,
+    pub(crate) stores: Stores,
     pub models: Option<ModelList>,
     pub account: Option<AccountSettingsDto>,
-    pub memories: Option<MemoryList>,
     account_unread: Option<Unread>,
-    memories_unread: Option<Unread>,
     pub system_prompt: Entity<TextareaState>,
     pub image_model: Entity<InputState>,
     /// The image model field holds the loaded settings' value.
@@ -55,15 +53,10 @@ pub struct PersonalizationPane {
     pub memory_input: Entity<TextareaState>,
     pub memory_path: Entity<InputState>,
     pub editor: Option<MemoryEditor>,
-    /// What the editor's last Save sent: its words, and with Advanced on
-    /// its type and path.
-    editor_saved: Option<MemoryEdit>,
-    /// The memory ids listed when a new memory's Save started.
-    editor_known: Option<std::collections::HashSet<String>>,
+    /// The system prompt is being saved.
     pub busy: bool,
     /// Saved, or failed, under the system prompt.
     pub prompt_note: Option<bool>,
-    pub memory_failed: bool,
     /// A LibreChat account's memories, once shown.
     pub librechat: Option<Entity<super::librechat_memories::LibreChatMemoriesView>>,
 }
@@ -106,27 +99,38 @@ impl PersonalizationPane {
             },
         )
         .detach();
+        cx.observe_in(
+            &stores.memories,
+            window,
+            |this: &mut Self, _, window, cx| {
+                this.show_refused(window, cx);
+                cx.notify();
+            },
+        )
+        .detach();
+        let account = stores.memories.read(cx).account();
+        cx.on_release(move |this: &mut Self, cx| {
+            this.keep_refused(account, cx);
+            this.stores.memories.update(cx, |m, _| m.left());
+        })
+        .detach();
         let mut this = Self {
             stores,
             models: None,
             account: None,
-            memories: None,
             account_unread: None,
-            memories_unread: None,
             system_prompt,
             image_model,
             memory_input,
             memory_path,
             editor: None,
-            editor_saved: None,
-            editor_known: None,
             image_filled: false,
             busy: false,
             prompt_note: None,
-            memory_failed: false,
             librechat: None,
         };
         this.refresh(window, cx);
+        this.show_refused(window, cx);
         this
     }
 
@@ -161,7 +165,7 @@ impl PersonalizationPane {
         })
         .detach();
         self.read_account(window, cx);
-        self.read_memories(cx);
+        self.stores.memories.update(cx, |m, cx| m.refresh(cx));
     }
 
     /// The account's own settings: the system prompt.
@@ -190,30 +194,6 @@ impl PersonalizationPane {
                 });
             },
         )
-        .detach();
-        cx.notify();
-    }
-
-    fn read_memories(&mut self, cx: &mut Context<Self>) {
-        self.memories_unread = self.memories_unread.map(|_| Unread::AskedAgain);
-        let call = self.rpc(cx).call::<methods::MemoriesList>(&NoParams);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let memories = call.await;
-            let _ = this.update(cx, |s, cx| {
-                match memories {
-                    Ok(m) => {
-                        s.memories = Some(m);
-                        s.memories_unread = None;
-                        s.take_made();
-                    }
-                    Err(e) => {
-                        log::warn!("memories.list: {e}");
-                        s.memories_unread = s.memories.is_none().then_some(Unread::Failed);
-                    }
-                }
-                cx.notify();
-            });
-        })
         .detach();
         cx.notify();
     }
@@ -292,93 +272,30 @@ impl PersonalizationPane {
         .detach();
     }
 
-    /// The memory an add made (the one id the list did not have before it) is what
-    /// the editor kept open updates from now on, rather than adding another. Not
-    /// exactly one new id: none, so nothing else is ever overwritten. A list that
-    /// couldn't be read leaves it for the next one, and so does one that answers a
-    /// switch or a delete while the add is out.
-    fn take_made(&mut self) {
-        let Some(list) = &self.memories else { return };
-        let Some(editor) = (self.editor.as_mut()).filter(|e| !e.saving && e.id.is_none()) else {
+    /// Words that the server refused are in the editor again, once nothing else is.
+    fn show_refused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some() {
             return;
-        };
-        let Some(known) = self.editor_known.take() else {
-            return;
-        };
-        let mut new = list.items.iter().filter(|m| !known.contains(&m.id));
-        if let (Some(m), None) = (new.next(), new.next()) {
-            editor.id = Some(m.id.clone());
+        }
+        if let Some(edit) = self.stores.memories.update(cx, |m, _| m.take_refused()) {
+            self.show_editor(edit, true, window, cx);
         }
     }
 
-    /// Runs a `memories.*` call and shows the list it answers.
-    fn memories_call(
-        &mut self,
-        call: impl std::future::Future<Output = Result<MemoryList, conduit_daemon::RpcError>>
-        + Send
-        + 'static,
-        closes_editor: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.busy = true;
-        self.memory_failed = false;
-        // Only the editor's own Save holds it; a switch or a delete
-        // meanwhile leaves a pending save as it is.
-        if closes_editor && let Some(e) = self.editor.as_mut() {
-            e.saving = true;
-            e.failed = false;
+    /// The editor makes way with refused words in it: they come back to it later.
+    fn keep_refused(&mut self, account: u64, cx: &mut App) {
+        if self.editor.as_ref().is_some_and(|e| e.failed)
+            && let Some(words) = self.editor_edit(cx)
+        {
+            let memories = self.stores.memories.clone();
+            memories.update(cx, |m, _| m.keep(words, account));
         }
-        cx.notify();
-        cx.spawn_in(
-            window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    s.busy = false;
-                    let result = match result {
-                        Err(e) if was_written(&e) => Ok(None),
-                        result => result.map(Some),
-                    };
-                    match result {
-                        Ok(list) => {
-                            s.memories_unread = list.is_none().then_some(Unread::Failed);
-                            s.memories = list;
-                            if closes_editor {
-                                // Typed on (or another type or path chosen)
-                                // while the save was out: the editor stays
-                                // with it, to be saved again.
-                                let now = s.editor_edit(cx);
-                                if now.is_some() && now == s.editor_saved {
-                                    s.editor = None;
-                                    s.editor_known = None;
-                                } else if let Some(editor) = s.editor.as_mut() {
-                                    editor.saving = false;
-                                    s.take_made();
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            log::warn!("memories: {e}");
-                            s.memory_failed = true;
-                            if closes_editor && let Some(editor) = s.editor.as_mut() {
-                                editor.saving = false;
-                                editor.failed = true;
-                            }
-                        }
-                    }
-                    cx.notify();
-                });
-            },
-        )
-        .detach();
     }
 
-    pub fn set_memory_enabled(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let call = self
-            .rpc(cx)
-            .call::<methods::MemoriesSetEnabled>(&MemoryToggle { enabled: on });
-        self.memories_call(call, false, window, cx);
+    pub fn set_memory_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.stores
+            .memories
+            .update(cx, |m, cx| m.set_enabled(on, cx));
     }
 
     /// Add Memory… (no memory) or Edit… on one.
@@ -388,25 +305,45 @@ impl PersonalizationPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.editor_known = None;
-        self.editor = Some(MemoryEditor {
+        let edit = MemoryEdit {
             id: memory.map(|m| m.id.clone()),
-            kind: memory
-                .and_then(|m| m.r#type.clone())
-                .unwrap_or_else(|| "user".into()),
-            saving: false,
-            failed: false,
-        });
-        let content = memory.map(|m| m.content.clone()).unwrap_or_default();
-        let path = memory.and_then(|m| m.path.clone()).unwrap_or_default();
-        self.memory_input
-            .update(cx, |s, cx| s.set_value(content, window, cx));
-        self.memory_path
-            .update(cx, |s, cx| s.set_value(path, window, cx));
+            content: memory.map(|m| m.content.clone()).unwrap_or_default(),
+            r#type: memory.and_then(|m| m.r#type.clone()),
+            path: memory.and_then(|m| m.path.clone()),
+        };
+        let account = self.stores.memories.read(cx).account();
+        self.keep_refused(account, cx);
+        self.show_editor(edit, false, window, cx);
         window.focus(
             &gpui_kit::Focusable::focus_handle(self.memory_input.read(cx), cx),
             cx,
         );
+    }
+
+    fn show_editor(
+        &mut self,
+        edit: MemoryEdit,
+        failed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor = Some(MemoryEditor {
+            id: edit.id,
+            kind: edit.r#type.unwrap_or_else(|| "user".into()),
+            failed,
+        });
+        self.memory_input
+            .update(cx, |s, cx| s.set_value(edit.content, window, cx));
+        self.memory_path.update(cx, |s, cx| {
+            s.set_value(edit.path.unwrap_or_default(), window, cx)
+        });
+        cx.notify();
+    }
+
+    /// Lets go of what the editor holds.
+    pub fn close_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.show_refused(window, cx);
         cx.notify();
     }
 
@@ -434,21 +371,8 @@ impl PersonalizationPane {
         if edit.content.is_empty() {
             return;
         }
-        self.editor_saved = Some(edit.clone());
-        self.editor_known = edit.id.is_none().then(|| {
-            self.memories
-                .iter()
-                .flat_map(|l| l.items.iter().map(|m| m.id.clone()))
-                .collect()
-        });
-        let rpc = self.rpc(cx);
-        if edit.id.is_some() {
-            let call = rpc.call::<methods::MemoriesUpdate>(&edit);
-            self.memories_call(call, true, window, cx);
-        } else {
-            let call = rpc.call::<methods::MemoriesAdd>(&edit);
-            self.memories_call(call, true, window, cx);
-        }
+        self.stores.memories.update(cx, |m, cx| m.save(edit, cx));
+        self.close_editor(window, cx);
     }
 
     /// Delete…: asks with a sheet, as the phone does.
@@ -468,9 +392,8 @@ impl PersonalizationPane {
                 if !ask.await {
                     return;
                 }
-                let _ = this.update_in(cx, |s, window, cx| {
-                    let call = s.rpc(cx).call::<methods::MemoriesDelete>(&MemoryRef { id });
-                    s.memories_call(call, false, window, cx);
+                let _ = this.update(cx, |s, cx| {
+                    s.stores.memories.update(cx, |m, cx| m.delete(id, cx));
                 });
             },
         )
@@ -493,9 +416,8 @@ impl PersonalizationPane {
                 if !ask.await {
                     return;
                 }
-                let _ = this.update_in(cx, |s, window, cx| {
-                    let call = s.rpc(cx).call::<methods::MemoriesClear>(&NoParams);
-                    s.memories_call(call, false, window, cx);
+                let _ = this.update(cx, |s, cx| {
+                    s.stores.memories.update(cx, |m, cx| m.clear(cx));
                 });
             },
         )
@@ -639,18 +561,21 @@ impl PersonalizationPane {
         let t = cx.conduit().clone();
         let view = cx.entity().downgrade();
         let enabled = list.enabled;
+        let failed = self.stores.memories.read(cx).failed;
         let toggle =
             Switch::new("memory-enabled", l10n.memory_title(), enabled).on_click(Rc::new({
                 let view = view.clone();
-                move |_, window, cx| {
-                    let _ = view.update(cx, |v, cx| v.set_memory_enabled(!enabled, window, cx));
+                move |_, _, cx| {
+                    let _ = view.update(cx, |v, cx| v.set_memory_enabled(!enabled, cx));
                 }
             }));
         let mut out = vec![
             settings_section(
                 SharedString::default(),
                 Some(
-                    if enabled {
+                    if failed == Some(Refused::Switch) {
+                        l10n.desktop_action_failed()
+                    } else if enabled {
                         l10n.memory_enabled_description()
                     } else {
                         l10n.memory_disabled_description()
@@ -685,7 +610,6 @@ impl PersonalizationPane {
                 ElementId::NamedInteger("memory-edit".into(), i as u64),
                 l10n.desktop_edit_ellipsis(),
             )
-            .disabled(self.busy)
             .on_click(Rc::new({
                 let view = view.clone();
                 move |_, window, cx| {
@@ -699,7 +623,6 @@ impl PersonalizationPane {
                 l10n.desktop_delete_ellipsis(),
             )
             .ghost()
-            .disabled(self.busy)
             .on_click(Rc::new({
                 let view = view.clone();
                 move |_, window, cx| {
@@ -712,7 +635,15 @@ impl PersonalizationPane {
                     None,
                     m.content.clone(),
                     Some(subtitle.into()),
-                    div().flex().gap(px(6.)).child(edit).child(delete),
+                    // Named by the memory: the row's own words are no node.
+                    div()
+                        .id(("memory", i))
+                        .role(Role::Group)
+                        .aria_label(m.content.clone())
+                        .flex()
+                        .gap(px(6.))
+                        .child(edit)
+                        .child(delete),
                     cx,
                 )
                 .into_any_element(),
@@ -729,7 +660,7 @@ impl PersonalizationPane {
                     .into_any_element(),
             );
         }
-        let footer = if self.memory_failed {
+        let footer = if failed == Some(Refused::List) {
             l10n.desktop_action_failed()
         } else {
             l10n.manage_memories_description()
@@ -748,7 +679,7 @@ impl PersonalizationPane {
                 .child(controls::buttons(vec![
                     Button::new("memory-clear", l10n.desktop_clear_all_memories_ellipsis())
                         .danger()
-                        .disabled(self.busy || list.items.is_empty())
+                        .disabled(list.items.is_empty())
                         .on_click(Rc::new({
                             let view = view.clone();
                             move |_, window, cx| {
@@ -757,7 +688,7 @@ impl PersonalizationPane {
                         }))
                         .into_any_element(),
                     Button::new("memory-add", l10n.desktop_add_memory_ellipsis())
-                        .disabled(self.busy || self.editor.as_ref().is_some_and(|e| e.id.is_none()))
+                        .disabled(self.editor.as_ref().is_some_and(|e| e.id.is_none()))
                         .on_click(Rc::new({
                             let view = view.clone();
                             move |_, window, cx| {
@@ -837,7 +768,7 @@ impl PersonalizationPane {
         } else {
             l10n.memory_editor_description()
         };
-        let can_save = !self.memory_input.read(cx).value().trim().is_empty() && !editor.saving;
+        let can_save = !self.memory_input.read(cx).value().trim().is_empty();
         div()
             .flex()
             .flex_col()
@@ -856,11 +787,8 @@ impl PersonalizationPane {
                 Button::new("memory-cancel", l10n.cancel())
                     .on_click(Rc::new({
                         let view = view.clone();
-                        move |_, _, cx| {
-                            let _ = view.update(cx, |v, cx| {
-                                v.editor = None;
-                                cx.notify();
-                            });
+                        move |_, window, cx| {
+                            let _ = view.update(cx, |v, cx| v.close_editor(window, cx));
                         }
                     }))
                     .into_any_element(),
@@ -895,9 +823,15 @@ impl Render for PersonalizationPane {
                 cx,
             ));
         }
-        if let Some(list) = self.memories.clone().filter(|m| m.available) {
+        let memories = self.stores.memories.read(cx);
+        let unread = match memories.reading {
+            Reading::Said => None,
+            Reading::Again => Some(Unread::AskedAgain),
+            Reading::Failed => Some(Unread::Failed),
+        };
+        if let Some(list) = memories.list().filter(|m| m.available).cloned() {
             sections.extend(self.memory_groups(&list, &l10n, window, cx));
-        } else if let Some(unread) = self.memories_unread {
+        } else if let Some(unread) = unread {
             let view = cx.entity().downgrade();
             sections.push(unread_section(
                 "memories-retry",
@@ -905,7 +839,9 @@ impl Render for PersonalizationPane {
                 l10n.desktop_action_failed(),
                 unread,
                 Rc::new(move |_, _, cx| {
-                    let _ = view.update(cx, |v, cx| v.read_memories(cx));
+                    let _ = view.update(cx, |v, cx| {
+                        v.stores.memories.update(cx, |m, cx| m.refresh(cx))
+                    });
                 }),
                 cx,
             ));
@@ -1010,286 +946,46 @@ mod tests {
         press("memories-retry", vcx);
         press("memories-retry", vcx);
         assert!(vcx.debug_bounds("memories-retry").is_none());
-        view.read_with(vcx, |p, _| assert!(p.memories.is_some()));
+        view.read_with(vcx, |p, cx| {
+            assert!(p.stores.memories.read(cx).list().is_some());
+        });
         assert_eq!(daemon.calls::<methods::SettingsGetAccount>().len(), 2);
     }
 
+    fn memories(items: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({"available": true, "enabled": true, "items": items})
+    }
+
+    /// VoiceOver reads a memory's words, before its buttons.
     #[gpui_kit::test]
-    fn the_memory_switch_never_reopens_a_pending_save(cx: &mut TestAppContext) {
+    fn a_memorys_words_are_read_out(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let list = serde_json::json!({"available": true, "enabled": true, "memories": []});
-        for_methods(&daemon, list);
-        let held = daemon.hold::<methods::MemoriesAdd>();
+        let tea = serde_json::json!([{"id": "m1", "content": "Prefers tea", "updatedAt": 5}]);
+        daemon.on::<methods::MemoriesList>(move |_| Ok(memories(tea.clone())));
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
-        let (view, vcx) =
+        let (_, vcx) =
             cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
         vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| {
-            p.open_editor(None, window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers tea", window, cx));
-            p.save_memory(window, cx);
-            p.set_memory_enabled(false, window, cx);
-        });
-        vcx.run_until_parked();
-        view.read_with(vcx, |p, _| {
-            assert!(
-                p.editor.as_ref().is_some_and(|e| e.saving),
-                "Save is open again"
-            );
-        });
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |p, _| assert!(p.editor.is_none()));
-        assert_eq!(daemon.calls::<methods::MemoriesAdd>().len(), 1);
-    }
-
-    #[gpui_kit::test]
-    fn a_memory_typed_on_while_its_save_is_out_is_kept(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let list = serde_json::json!({"available": true, "enabled": true, "memories": []});
-        for_methods(&daemon, list);
-        let held = daemon.hold::<methods::MemoriesAdd>();
-        let temp = crate::temp_dir_for_test();
-        let scratch = temp.path().to_path_buf();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        let (view, vcx) =
-            cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
-        vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| {
-            p.open_editor(None, window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers tea", window, cx));
-            p.save_memory(window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers green tea", window, cx));
-        });
-        vcx.run_until_parked();
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |p, cx| {
-            assert!(p.editor.is_some(), "the editor closed over what was typed");
-            assert_eq!(p.memory_input.read(cx).value(), "Prefers green tea");
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_memory_type_changed_while_its_save_is_out_is_kept(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let list = serde_json::json!({"available": true, "enabled": true, "memories": []});
-        for_methods(&daemon, list);
-        let held = daemon.hold::<methods::MemoriesAdd>();
-        let temp = crate::temp_dir_for_test();
-        let scratch = temp.path().to_path_buf();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        let mut advanced = stores
-            .app_settings
-            .read_with(cx, |s, _| s.settings().clone());
-        advanced.advanced_features_enabled = true;
-        stores
-            .app_settings
-            .update(cx, |s, cx| s.adopt(advanced, cx));
-        let (view, vcx) =
-            cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
-        vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| {
-            p.open_editor(None, window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers tea", window, cx));
-            p.save_memory(window, cx);
-            // Same words, another type, while the save is out.
-            p.choose_memory_kind("context", cx);
-        });
-        vcx.run_until_parked();
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |p, _| {
-            assert!(
-                p.editor.as_ref().is_some_and(|e| e.kind == "context"),
-                "the editor closed over the type chosen while saving"
-            );
-        });
-    }
-
-    fn for_methods(daemon: &FakeDaemon, list: serde_json::Value) {
-        let a = list.clone();
-        daemon.on::<methods::MemoriesList>(move |_| Ok(a.clone()));
-        let a = list.clone();
-        daemon.on::<methods::MemoriesAdd>(move |_| Ok(a.clone()));
-        daemon.on::<methods::MemoriesSetEnabled>(move |_| Ok(list.clone()));
-    }
-
-    #[gpui_kit::test]
-    fn a_new_memory_kept_open_after_its_save_is_updated_not_added_again(cx: &mut TestAppContext) {
-        // Also when the list after the add couldn't be read, but later.
-        for read_back in [true, false] {
-            kept_open_after_its_save(read_back, cx);
-        }
-    }
-
-    fn kept_open_after_its_save(read_back: bool, cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let empty = serde_json::json!({"available": true, "enabled": true, "items": []});
-        daemon.on::<methods::MemoriesList>(move |_| Ok(empty.clone()));
-        daemon.on::<methods::MemoriesAdd>(move |p| {
-            if !read_back {
-                let mut written =
-                    conduit_daemon::RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
-                written.args.insert("written".into(), "true".into());
-                return Err(written);
-            }
-            Ok(
-                serde_json::json!({"available": true, "enabled": true, "items": [
-                    {"id": "m1", "content": p["content"], "updatedAt": 1}
-                ]}),
-            )
-        });
-        daemon.on::<methods::MemoriesUpdate>(|p| {
-            Ok(
-                serde_json::json!({"available": true, "enabled": true, "items": [
-                    {"id": p["id"], "content": p["content"], "updatedAt": 2}
-                ]}),
-            )
-        });
-        let held = daemon.hold::<methods::MemoriesAdd>();
-        let temp = crate::temp_dir_for_test();
-        let scratch = temp.path().to_path_buf();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        let (view, vcx) =
-            cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
-        vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| {
-            p.open_editor(None, window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers tea", window, cx));
-            p.save_memory(window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers green tea", window, cx));
-        });
-        vcx.run_until_parked();
-        held.release();
-        vcx.run_until_parked();
-        if !read_back {
-            let now = serde_json::json!({"available": true, "enabled": true, "items": [
-                {"id": "m1", "content": "Prefers tea", "updatedAt": 1}
-            ]});
-            daemon.on::<methods::MemoriesList>(move |_| Ok(now.clone()));
-            view.update(vcx, |p, cx| {
-                assert_eq!(p.memories_unread, Some(Unread::Failed));
-                assert!(!p.memory_failed);
-                p.read_memories(cx);
-            });
-            vcx.run_until_parked();
-        }
-        view.update_in(vcx, |p, window, cx| p.save_memory(window, cx));
-        vcx.run_until_parked();
-        assert_eq!(
-            daemon.calls::<methods::MemoriesAdd>().len(),
-            1,
-            "a second memory was added"
+        let nodes = crate::views::test_nodes(vcx);
+        assert!(
+            nodes.iter().any(|(_, label)| label == "Prefers tea"),
+            "{nodes:?}"
         );
-        let updates = daemon.calls::<methods::MemoriesUpdate>();
-        assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0]["id"], "m1");
-        assert_eq!(updates[0]["content"], "Prefers green tea");
-        view.read_with(vcx, |p, _| assert!(p.editor.is_none()));
     }
 
+    /// Save closes the editor at once; what the server refuses is in it again, though
+    /// not over what is being written by then.
     #[gpui_kit::test]
-    fn a_memory_switch_during_an_add_leaves_the_kept_editor_its_memory(cx: &mut TestAppContext) {
+    fn refused_words_are_in_the_editor_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let empty = serde_json::json!({"available": true, "enabled": true, "items": []});
-        let e = empty.clone();
-        daemon.on::<methods::MemoriesList>(move |_| Ok(e.clone()));
-        daemon.on::<methods::MemoriesSetEnabled>(move |_| Ok(empty.clone()));
-        daemon.on::<methods::MemoriesAdd>(|p| {
-            Ok(
-                serde_json::json!({"available": true, "enabled": true, "items": [
-                    {"id": "m1", "content": p["content"], "updatedAt": 1}
-                ]}),
-            )
-        });
-        daemon.on::<methods::MemoriesUpdate>(|p| {
-            Ok(
-                serde_json::json!({"available": true, "enabled": true, "items": [
-                    {"id": p["id"], "content": p["content"], "updatedAt": 2}
-                ]}),
-            )
-        });
-        let held = daemon.hold::<methods::MemoriesAdd>();
-        let temp = crate::temp_dir_for_test();
-        let scratch = temp.path().to_path_buf();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        let (view, vcx) =
-            cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
-        vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| {
-            p.open_editor(None, window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers tea", window, cx));
-            p.save_memory(window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("Prefers green tea", window, cx));
-            // Memory switched while the add is out: its answer comes first.
-            p.set_memory_enabled(true, window, cx);
-        });
-        vcx.run_until_parked();
-        held.release();
-        vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| p.save_memory(window, cx));
-        vcx.run_until_parked();
-        assert_eq!(
-            daemon.calls::<methods::MemoriesAdd>().len(),
-            1,
-            "the kept editor added its memory again"
-        );
-        let updates = daemon.calls::<methods::MemoriesUpdate>();
-        assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0]["id"], "m1");
-    }
-
-    #[gpui_kit::test]
-    fn a_kept_new_memory_updates_itself_not_an_older_one_with_the_same_text(
-        cx: &mut TestAppContext,
-    ) {
-        let daemon = FakeDaemon::new();
-        let one = serde_json::json!({"available": true, "enabled": true, "items": [
-            {"id": "m0", "content": "x", "updatedAt": 1}
-        ]});
-        let o = one.clone();
-        daemon.on::<methods::MemoriesList>(move |_| Ok(o.clone()));
-        // Newest first, as the daemon sorts them: the new "x" before the old.
+        daemon.on::<methods::MemoriesList>(|_| Ok(memories(serde_json::json!([]))));
         daemon.on::<methods::MemoriesAdd>(|_| {
-            Ok(
-                serde_json::json!({"available": true, "enabled": true, "items": [
-                    {"id": "m1", "content": "x", "updatedAt": 2},
-                    {"id": "m0", "content": "x", "updatedAt": 1}
-                ]}),
-            )
-        });
-        daemon.on::<methods::MemoriesUpdate>(|p| {
-            Ok(
-                serde_json::json!({"available": true, "enabled": true, "items": [
-                    {"id": p["id"], "content": p["content"], "updatedAt": 3}
-                ]}),
-            )
+            Err(conduit_daemon::RpcError::new(ErrorCode::ConnectionFailed))
         });
         let held = daemon.hold::<methods::MemoriesAdd>();
         let temp = crate::temp_dir_for_test();
@@ -1298,26 +994,62 @@ mod tests {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
-        let (view, vcx) =
-            cx.add_window_view(move |window, cx| PersonalizationPane::new(stores, window, cx));
+        let s = stores.clone();
+        let (mut view, mut vcx) =
+            cx.add_window_view(move |window, cx| PersonalizationPane::new(s, window, cx));
         vcx.run_until_parked();
+        type Pane = Entity<PersonalizationPane>;
+        let write = |words: &'static str, view: &Pane, vcx: &mut gpui_kit::VisualTestContext| {
+            view.update_in(vcx, |p, window, cx| {
+                p.open_editor(None, window, cx);
+                p.memory_input
+                    .update(cx, |i, cx| i.set_value(words, window, cx));
+            });
+        };
+        write("Prefers tea", &view, vcx);
         view.update_in(vcx, |p, window, cx| {
-            p.open_editor(None, window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("x", window, cx));
             p.save_memory(window, cx);
-            p.memory_input
-                .update(cx, |i, cx| i.set_value("x and more", window, cx));
+            assert!(p.editor.is_none());
         });
-        vcx.run_until_parked();
+        write("Lives by the sea", &view, vcx);
         held.release();
         vcx.run_until_parked();
-        view.update_in(vcx, |p, window, cx| p.save_memory(window, cx));
-        vcx.run_until_parked();
-        let updates = daemon.calls::<methods::MemoriesUpdate>();
-        assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0]["id"], "m1", "the older memory was overwritten");
-        assert_eq!(updates[0]["content"], "x and more");
-        assert_eq!(daemon.calls::<methods::MemoriesAdd>().len(), 1);
+        let shown = |view: &Pane, vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |p, cx| {
+                p.editor
+                    .as_ref()
+                    .map(|e| (p.memory_input.read(cx).value().to_string(), e.failed))
+            })
+        };
+        assert_eq!(shown(&view, vcx), Some(("Lives by the sea".into(), false)));
+        view.update_in(vcx, |p, window, cx| p.close_editor(window, cx));
+        assert_eq!(shown(&view, vcx), Some(("Prefers tea".into(), true)));
+        // Another one is written first.
+        write("Grows beans", &view, vcx);
+        assert_eq!(shown(&view, vcx), Some(("Grows beans".into(), false)));
+        view.update_in(vcx, |p, window, cx| p.close_editor(window, cx));
+        assert_eq!(shown(&view, vcx), Some(("Prefers tea".into(), true)));
+        // Settings closed with them, or before they were refused: they are there when
+        // it is opened again.
+        for save_first in [false, true] {
+            let held = daemon.hold::<methods::MemoriesAdd>();
+            view.update_in(vcx, |p, window, cx| {
+                if save_first {
+                    p.save_memory(window, cx);
+                }
+            });
+            vcx.update(|window, _| window.remove_window());
+            let gone = view.downgrade();
+            drop(view);
+            vcx.run_until_parked();
+            assert!(gone.upgrade().is_none());
+            held.release();
+            vcx.run_until_parked();
+            let s = stores.clone();
+            (view, vcx) =
+                vcx.add_window_view(move |window, cx| PersonalizationPane::new(s, window, cx));
+            vcx.run_until_parked();
+            assert_eq!(shown(&view, vcx), Some(("Prefers tea".into(), true)));
+        }
     }
 }

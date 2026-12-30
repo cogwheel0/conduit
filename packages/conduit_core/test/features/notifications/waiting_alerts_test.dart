@@ -1067,16 +1067,21 @@ void main() {
     late List<WaitingPromptChange> changes;
     late HermesPromptWatch watch;
     late ProviderContainer container;
+    late List<bool> waits;
 
     setUp(() {
       container = ProviderContainer();
       addTearDown(container.dispose);
+      waits = [];
       changes = [];
       container.read(waitingPromptChangesProvider).stream.listen(changes.add);
       watch = HermesPromptWatch(
         container,
         connectionId: 'conn-1',
         fallbackSessionId: 'session-9',
+        waits: (waiting) {
+          if (waits.lastOrNull != waiting) waits.add(waiting);
+        },
         title: (_) => 'Garden irrigation',
       );
     });
@@ -1130,6 +1135,7 @@ void main() {
             .has((it) => it.key, 'key')
             .equals(opened.key);
         check(withdrawn).deepEquals([raised.single.dedupKey]);
+        check(waits).deepEquals([true, false]);
       });
     });
 
@@ -1170,6 +1176,38 @@ void main() {
       check(changes.last).isA<WaitingPromptSettled>();
       watch.observe(question);
       check(changes).length.equals(2);
+    });
+
+    test('a turn in an Open WebUI chat says that it waits, and opens no '
+        'prompt', () {
+      final said = <bool>[];
+      final watch = HermesPromptWatch(
+        container,
+        connectionId: null,
+        fallbackSessionId: 'session-9',
+        waits: said.add,
+        title: (_) => null,
+      );
+      void approval(String state) => watch.observe(
+        answer({
+          kHermesApprovalMeta: {'state': state, 'approvalId': 'approval-7'},
+        }),
+      );
+      approval('pending');
+      approval('approved');
+      watch
+        ..observe(
+          answer({
+            kHermesDecisionMeta: {
+              'state': 'pending',
+              'requestId': 'question-2',
+            },
+          }),
+        )
+        ..settle('question-2')
+        ..end();
+      check(said).deepEquals([true, false, true, false, false]);
+      check(changes).isEmpty();
     });
   });
 }

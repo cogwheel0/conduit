@@ -40,6 +40,9 @@ final class CalendarService {
   static const int _maxEditors = 8;
   final Random _random = Random.secure();
 
+  /// The invitation answered last.
+  ({String key, CalendarEventModel event, cal.CalendarOwner owner})? _answered;
+
   cal.CalendarAgenda get _notifier =>
       _container.read(cal.calendarAgendaProvider.notifier);
   time.CalendarZone get _zone => _container.read(cal.calendarZoneProvider);
@@ -209,7 +212,15 @@ final class CalendarService {
 
   Future<CalendarEventDetail> respond(CalendarRsvpEdit edit) async {
     final data = await _requireData();
-    final event = _storedEvent(data, edit.key);
+    final owner = _owner();
+    final event = switch (_answered) {
+      // Declined, it is in the agenda no more, and can still be answered.
+      final last? when last.key == edit.key && _notifier.isCurrentOwner(last.owner) =>
+        _itemOrNull(data, edit.key) is CalendarEventModel
+            ? _storedEvent(data, edit.key)
+            : last.event,
+      _ => _storedEvent(data, edit.key),
+    };
     final status = switch (edit.answer) {
       'accepted' => CalendarRsvp.accepted,
       'tentative' => CalendarRsvp.tentative,
@@ -220,8 +231,9 @@ final class CalendarService {
       ),
     };
     final stored = await _guard(
-      () => _notifier.respond(event, status, owner: _owner()),
+      () => _notifier.respond(event, status, owner: owner),
     );
+    _answered = (key: edit.key, event: event, owner: owner);
     // A declined invitation leaves the agenda, so the sheet keeps the event
     // it was opened on, with the answer the server stored.
     final dto = _itemDto(event, _firstDayOf(event, data), data);
@@ -445,10 +457,11 @@ final class CalendarService {
     );
   }
 
+  CalendarAgendaItem? _itemOrNull(cal.CalendarAgendaData data, String key) =>
+      data.items.where((item) => item.key == key).firstOrNull;
+
   CalendarAgendaItem _item(cal.CalendarAgendaData data, String key) {
-    for (final item in data.items) {
-      if (item.key == key) return item;
-    }
+    if (_itemOrNull(data, key) case final item?) return item;
     throw RpcError(
       code: ConduitErrorCodes.notFound,
       args: const <String, String>{'reason': 'notFound'},

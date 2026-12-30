@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show DioException;
@@ -67,6 +68,7 @@ import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user_settings.dart';
+import 'package:conduit_core/providers/unanswered_changes.dart';
 import 'package:conduit_core/models/knowledge_base.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
@@ -194,6 +196,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
     show clearReadChatThreads;
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart'
     show webEmbedServerRuleWaitProvider;
+import 'package:uuid/uuid.dart' show Uuid;
 
 export 'package:conduit_core/providers/storage_providers.dart';
 
@@ -206,6 +209,7 @@ part 'app_providers_conversations.dart';
 part 'app_providers_current_user.dart';
 part 'app_providers_default_model.dart';
 part 'app_providers_feature_availability.dart';
+part 'app_providers_folder_changes.dart';
 part 'app_providers_mark_read.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
