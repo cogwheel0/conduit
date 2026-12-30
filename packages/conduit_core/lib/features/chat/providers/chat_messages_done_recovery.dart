@@ -626,20 +626,32 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
 
   /// Whether the chat is to be read for [event]: it tells of an answer this page
   /// has not read, or of the end of one it doesn't follow. The pieces of an
-  /// answer ask for it once. The start of one that is here has it followed.
+  /// answer, many a second, ask for it until it is here: again after a pause where
+  /// the read failed or came without it, and longer each time. The start of one
+  /// that is here has it followed.
   bool _readsChatForAnswer(String type, Map<String, dynamic> event) {
     if (!followsOthers) return false;
-    final id = event['message_id']?.toString();
+    final id = event['message_id']?.toString() ?? '';
     final isNew =
-        id != null &&
+        id.isNotEmpty &&
         !_messages.any(
           (message) =>
               message.id == id || message.versions.any((v) => v.id == id),
         );
     switch (type) {
       case 'response:completion' || 'chat:completion':
-        if (!isNew || id == _askedForAnswer) return false;
-        _askedForAnswer = id;
+        if (!isNew) return false;
+        final asked = _askedForAnswer;
+        final times = asked?.id == id ? asked!.times : 0;
+        if (times > 0 &&
+            asked!.since.elapsed < const Duration(seconds: 3) * times) {
+          return false;
+        }
+        _askedForAnswer = (
+          id: id,
+          since: steadyStopwatch()..start(),
+          times: times + 1,
+        );
         return true;
       case 'chat:active':
         final active = switch (event['data']) {

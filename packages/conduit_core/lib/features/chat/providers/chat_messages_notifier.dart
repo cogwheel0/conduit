@@ -130,7 +130,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   // chat. Unlike a locally-started stream, this transport did not observe the
   // whole response, so server snapshots must keep reconciling it even after a
   // live socket attaches.
-  String? _reopenedStreamingMessageId, _askedForAnswer;
+  String? _reopenedStreamingMessageId;
+  ({String id, Stopwatch since, int times})? _askedForAnswer;
   int _reopenedSocketCatchUpPollsRemaining = 0;
   bool _awaitingFirstReopenedSocketActivity = false;
   DateTime? _lastReopenedSnapshotAt;
@@ -1650,9 +1651,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // conversation (CDT-RFC-001 Phase 1). Falls back to a direct fetch when
       // the engine is inert/unavailable (no database, reviewer mode).
       final refreshed = await pullChatOrFetch(ref, conversationId);
-      if (refreshed == null) {
-        return;
-      }
+      if (refreshed == null) return;
       if (!ref.mounted) {
         return;
       }

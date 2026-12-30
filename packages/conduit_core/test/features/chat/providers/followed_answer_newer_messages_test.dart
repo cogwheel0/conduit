@@ -67,6 +67,10 @@ class _Web implements HttpClientAdapter {
   int taskReads = 0;
   int reads = 0;
 
+  /// Whether the chat can be read, and how often that failed.
+  bool chatReads = true;
+  int failedReads = 0;
+
   /// The last piece of the answer m3 the server has sent.
   int? sequence;
 
@@ -90,6 +94,10 @@ class _Web implements HttpClientAdapter {
     );
     switch (options.path) {
       case '/api/v1/chats/$_chat':
+        if (!chatReads) {
+          failedReads++;
+          throw StateError('no connection');
+        }
         reads++;
         final reply = json({
           ...?server.getChatById(_chat),
@@ -122,9 +130,11 @@ class _Client extends FakeSyncApiClient {
   _Client(super.server);
 
   bool offline = false;
+  int reads = 0;
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    reads++;
     if (offline) throw StateError('no connection');
     return super.getChatRaw(id);
   }
@@ -172,9 +182,7 @@ Map<String, Object?> _history(
           'role': index.isEven ? 'user' : 'assistant',
           'content': content,
           if (index.isOdd) 'done': done,
-          'user_id': index < 2 || !others
-              ? FakeOpenWebUiServer.userId
-              : 'wren',
+          'user_id': index < 2 || !others ? FakeOpenWebUiServer.userId : 'wren',
           'timestamp': index + 1,
         },
     },
@@ -540,6 +548,54 @@ void main() {
     });
   });
 
+  for (final (what, fails) in [('fails', true), ('comes without it', false)]) {
+    test('an answer of another device is asked for again where the first read '
+        '$what, but not at every word', () {
+      return onFakeTime(() async {
+        final socket = FakeSocketInjector();
+        final page = await _Page.open(
+          stored: _ended,
+          others: false,
+          socket: socket,
+        );
+        void connected(bool isIt) {
+          page.client.offline = !isIt;
+          page.web.chatReads = isIt;
+        }
+
+        Future<void> words(int count) async {
+          for (var i = 0; i < count; i++) {
+            socket.emitChatEvent(
+              'response:completion',
+              {'type': 'response.output_text.delta', 'delta': 'w'},
+              conversationId: _chat,
+              messageId: 'm3',
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
+        }
+
+        try {
+          final before = page.client.reads;
+          connected(!fails);
+          await words(10);
+          check(page.client.reads - before).equals(1);
+          check(page.web.failedReads).equals(fails ? 1 : 0);
+          check(texts(page)).deepEquals(['Robin?', 'robin']);
+          page
+            ..save(asked('wr'))
+            ..server.runTask(_chat, 'task-1');
+          connected(true);
+          await words(15);
+          check(texts(page).take(3)).deepEquals(['Robin?', 'robin', 'Wren?']);
+          check(page.messages.last.isStreaming).isTrue();
+        } finally {
+          await page.close();
+        }
+      });
+    });
+  }
+
   test('the end of an answer that could not be followed brings the rest', () {
     return onFakeTime(() async {
       final socket = FakeSocketInjector();
@@ -566,6 +622,37 @@ void main() {
         await Future<void>.delayed(const Duration(seconds: 2));
         check(texts(page).last).equals('wren');
         check(page.messages.last.isStreaming).isFalse();
+      } finally {
+        await page.close();
+      }
+    });
+  });
+
+  test('an event that names no answer brings none', () {
+    return onFakeTime(() async {
+      final socket = FakeSocketInjector();
+      final page = await _Page.open(
+        stored: _ended,
+        others: false,
+        socket: socket,
+      );
+      try {
+        final reads = page.web.reads + page.client.reads;
+        for (final id in [null, '']) {
+          for (final (type, payload) in [
+            ('chat:active', {'active': false}),
+            ('response:completion', {'delta': 'w'}),
+          ]) {
+            socket.emitChatEvent(
+              type,
+              payload,
+              conversationId: _chat,
+              messageId: id,
+            );
+            await Future<void>.delayed(const Duration(seconds: 5));
+          }
+        }
+        check(page.web.reads + page.client.reads).equals(reads);
       } finally {
         await page.close();
       }
