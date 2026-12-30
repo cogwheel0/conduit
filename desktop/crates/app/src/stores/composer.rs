@@ -984,6 +984,8 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// `models.setPinned` was refused: the model is as it was.
+    PinNotSaved,
     /// Hermes didn't change its approval mode: the one it has, None when that
     /// can't be read either.
     ApprovalModeNotChanged { kept: Option<String> },

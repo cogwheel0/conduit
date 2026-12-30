@@ -1588,7 +1588,7 @@
   "memoryDisabledDescription": "Las memorias guardadas permanecen en el servidor, pero no se insertarán en los chats.",
   "manageMemories": "Gestionar memorias",
   "manageMemoriesDescription": "Añade, edita y elimina los datos que el servidor recuerda sobre ti.",
-  "savedMemoriesCount": "{count} memorias guardadas",
+  "savedMemoriesCount": "{count, plural, =1{1 memoria guardada} other{{count} memorias guardadas}}",
   "memoryEditorDescription": "Mantén las memorias breves y específicas para que el servidor pueda aplicarlas de forma consistente.",
   "memoryHint": "Ejemplo: Prefiero respuestas concisas con ejemplos de código.",
   "memoryTypeLabel": "Tipo",

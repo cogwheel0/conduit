@@ -1587,7 +1587,7 @@
   "memoryDisabledDescription": "Opgeslagen herinneringen blijven op de server, maar worden niet in chats ingevoegd.",
   "manageMemories": "Herinneringen beheren",
   "manageMemoriesDescription": "Voeg feiten toe, bewerk en verwijder ze die de server over jou onthoudt.",
-  "savedMemoriesCount": "{count} opgeslagen herinneringen",
+  "savedMemoriesCount": "{count, plural, =1{1 opgeslagen herinnering} other{{count} opgeslagen herinneringen}}",
   "memoryEditorDescription": "Houd herinneringen kort en specifiek zodat de server ze consistent kan toepassen.",
   "memoryHint": "Voorbeeld: ik geef de voorkeur aan beknopte antwoorden met codevoorbeelden.",
   "memoryTypeLabel": "Type",

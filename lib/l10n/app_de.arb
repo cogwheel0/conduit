@@ -1590,7 +1590,7 @@
   "memoryDisabledDescription": "Gespeicherte Erinnerungen bleiben auf dem Server, werden aber nicht in Chats eingefügt.",
   "manageMemories": "Erinnerungen verwalten",
   "manageMemoriesDescription": "Füge Fakten hinzu, bearbeite und entferne sie, die sich der Server über dich merkt.",
-  "savedMemoriesCount": "{count} gespeicherte Erinnerungen",
+  "savedMemoriesCount": "{count, plural, =1{1 gespeicherte Erinnerung} other{{count} gespeicherte Erinnerungen}}",
   "memoryEditorDescription": "Halte Erinnerungen kurz und konkret, damit der Server sie zuverlässig anwenden kann.",
   "memoryHint": "Beispiel: Ich bevorzuge kurze Antworten mit Codebeispielen.",
   "memoryTypeLabel": "Typ",
