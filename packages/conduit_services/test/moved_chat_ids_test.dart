@@ -720,6 +720,7 @@ void main() {
     addTearDown(untap);
     // As a version choice does, or the scope's own linger: nothing is left
     // here that follows the chat to its new id.
+    await turns.settled(old);
     turns.forgetIdle(old);
     expect(turns.hasScope(old), isFalse);
 
