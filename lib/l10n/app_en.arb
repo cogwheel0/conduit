@@ -4481,7 +4481,7 @@
   "@manageMemoriesDescription": {
     "description": "Subtitle for the memories management card."
   },
-  "savedMemoriesCount": "{count} saved memories",
+  "savedMemoriesCount": "{count, plural, =1{1 saved memory} other{{count} saved memories}}",
   "@savedMemoriesCount": {
     "description": "Shows how many memories are saved.",
     "placeholders": {

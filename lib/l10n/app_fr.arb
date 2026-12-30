@@ -1588,7 +1588,7 @@
   "memoryDisabledDescription": "Les mémoires restent sur le serveur, mais ne seront pas injectées dans les chats.",
   "manageMemories": "Gérer les mémoires",
   "manageMemoriesDescription": "Ajoutez, modifiez et supprimez les informations que le serveur retient sur vous.",
-  "savedMemoriesCount": "{count} mémoires enregistrées",
+  "savedMemoriesCount": "{count, plural, one{{count} mémoire enregistrée} other{{count} mémoires enregistrées}}",
   "memoryEditorDescription": "Gardez les mémoires courtes et précises pour que le serveur les applique correctement.",
   "memoryHint": "Exemple : je préfère des réponses concises avec des exemples de code.",
   "memoryTypeLabel": "Type",
