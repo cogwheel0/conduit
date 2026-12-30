@@ -454,6 +454,46 @@ fn notes_go_with_the_person_who_had_the_account(cx: &mut gpui_kit::TestAppContex
     }
 }
 
+/// The question about a draft that was refused, answered once another person has the
+/// account: no note is made of it, and it isn't shown.
+#[gpui_kit::test]
+fn a_question_about_a_note_goes_with_the_person(cx: &mut gpui_kit::TestAppContext) {
+    use crate::shell::sheet::HeldAnswers;
+    use crate::stores::navigation::AreaItem;
+    for keeps in [true, false] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        daemon.on::<methods::NotesSave>(|p| {
+            if p["id"].is_string() {
+                let mut e = conduit_daemon::protocol::error("conflict", "read-only now");
+                e.args.insert("reason".into(), "readOnly".into());
+                return Err(e);
+            }
+            Ok(serde_json::to_value(bench::detail("n2", "main", "kept")).unwrap())
+        });
+        bench::pane(&area, vcx).update(vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx))
+        });
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+        vcx.run_until_parked();
+        let mut asked = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+        assert_eq!(asked.len(), 1);
+        vcx.update(|_, cx| crate::stores::chat_list::start_over(&stores, cx));
+        vcx.run_until_parked();
+        asked.remove(0).send(keeps).unwrap();
+        vcx.run_until_parked();
+        let saves = daemon.calls::<methods::NotesSave>();
+        assert!(saves.iter().all(|save| save["id"] == "n1"), "{saves:?}");
+        area.read_with(vcx, |a, _| assert!(a.note_pane().is_none()));
+        let shown = stores
+            .navigation
+            .read_with(vcx, |n, _| n.selected_item().cloned());
+        assert_eq!(shown, None, "keeps: {keeps}");
+    }
+}
+
 /// A link in a note opens as one in an answer Open WebUI holds: a chat, a
 /// channel and a file of the account's server in the app, a path alone among
 /// them, and any other in the browser.

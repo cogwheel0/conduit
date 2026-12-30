@@ -1798,10 +1798,11 @@ pub fn scope_change(last: Option<&Scope>, next: &Scope) -> ScopeChange {
     }
 }
 
-pub use start_over::start_over;
+pub use start_over::{follow_person, start_over};
 
 /// Wires the list to the daemon's events and to account and route changes.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    follow_person(stores, cx);
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "chat-list",

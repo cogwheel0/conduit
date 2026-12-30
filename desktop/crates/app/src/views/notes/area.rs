@@ -258,9 +258,15 @@ impl NotesArea {
         );
         let ask = present_sheet(window, spec, cx);
         let stores = self.stores.clone();
+        let person = self.person;
         cx.spawn_in(window, async move |this, cx| {
             let keep = ask.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // Another person has the account since: nothing of the draft is
+                // kept or shown.
+                if this.stores.chat_list.read(cx).person() != person {
+                    return;
+                }
                 // Answered after another account became active: the draft
                 // goes nowhere, and is offered again under its own account.
                 if !pane.read(cx).account_active(cx) {

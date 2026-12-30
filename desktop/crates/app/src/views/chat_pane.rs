@@ -707,10 +707,7 @@ impl ChatPane {
             }),
             cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
-                if let ComposerEvent::DraftsReplaced { known } = event {
-                    if *known {
-                        crate::stores::chat_list::start_over(&this.stores, cx);
-                    }
+                if let ComposerEvent::DraftsReplaced = event {
                     // The chat kept is of the data before, though its id is the one
                     // selected: it is opened anew, with its draft.
                     this.chat = None;

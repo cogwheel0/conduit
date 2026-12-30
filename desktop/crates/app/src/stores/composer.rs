@@ -67,12 +67,14 @@ mod pins;
 mod same_drafts;
 mod search;
 mod settings;
+mod whose;
 pub use aside::RequestTicket;
 pub use draft_words::DraftWords;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub use owed::WayHome;
+pub use whose::DraftsRead;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;
@@ -897,10 +899,8 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
-    /// The account in charge has other stored drafts now ([`same_drafts`]). `known`:
-    /// they are another person's, or the data was deleted. Else it can't be told, as
-    /// none was read before the session ended.
-    DraftsReplaced { known: bool },
+    /// The account in charge has other stored drafts now ([`same_drafts`]).
+    DraftsReplaced,
     /// A file could not be added or uploaded (`id`: its chip, if it has
     /// one; `https_only`: for the server's address, as
     /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).

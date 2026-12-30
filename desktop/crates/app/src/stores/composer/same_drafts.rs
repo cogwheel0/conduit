@@ -62,9 +62,9 @@ impl ComposerStore {
             return false;
         };
         self.same_drafts.unsure = false;
+        self.drafts_were_read(&now, cx);
         if !self.left_behind.are_from(&now) {
-            let known = self.left_behind.are_known();
-            cx.emit(ComposerEvent::DraftsReplaced { known });
+            cx.emit(ComposerEvent::DraftsReplaced);
             return true;
         }
         self.save_owed(cx);
