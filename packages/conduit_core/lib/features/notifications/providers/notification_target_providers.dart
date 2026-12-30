@@ -271,23 +271,44 @@ class NotificationTargets extends _$NotificationTargets {
   ) async {
     if (!_isCurrent(owner)) throw NotificationTargetsOwnerChangedException();
 
-    // Read through the shared providers rather than fetching again. A failed
-    // read is a denial: webhooks default to off, not on.
-    final permissions = await _settled(userPermissionsProvider);
-    final config = await _settled(backendConfigProvider);
+    // Read through the shared providers rather than fetching again. Without an
+    // answer the last one counts.
+    await _settled(userPermissionsProvider);
+    await _settled(backendConfigProvider);
     if (!_isCurrent(owner)) throw NotificationTargetsOwnerChangedException();
-    if (permissions == null ||
-        config == null ||
-        !notificationTargetsPermitted(
-          config: config.value,
-          serverId: owner._ownership.serverId,
-          user: ref.read(currentUserProvider2),
-          permissions: permissions.value,
-        )) {
-      throw const NotificationTargetsUnavailableException();
+    if (!_may(owner, notificationTargetsPermitted)) {
+      await ref.read(userPermissionsRereadsProvider).mayHaveChanged();
+      if (!_isCurrent(owner)) throw NotificationTargetsOwnerChangedException();
+      if (!_may(owner, notificationTargetsPermitted)) {
+        throw accountPermissionsUnread(
+              ref.read,
+              switchedOn: (config) => config.enableUserWebhooks,
+            ) ??
+            const NotificationTargetsUnavailableException();
+      }
     }
     return owner;
   }
+
+  /// [permitted] by what is known now. Not by the provider that watches the
+  /// same: this one is built again when that changes.
+  bool _may(
+    NotificationTargetsOwner owner,
+    bool Function({
+      required BackendConfig? config,
+      required String serverId,
+      required User? user,
+      required Map<String, dynamic> permissions,
+    })
+    permitted,
+  ) => permitted(
+    config: settledServerAnswer<BackendConfig?>(
+      ref.read(backendConfigProvider),
+    ),
+    serverId: owner._ownership.serverId,
+    user: ref.read(currentUserProvider2),
+    permissions: ref.read(accountPermissionsProvider) ?? const {},
+  );
 
   /// The first settled value of [provider], or null when it failed or this
   /// notifier rebuilt first.

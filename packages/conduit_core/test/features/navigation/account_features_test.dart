@@ -302,14 +302,14 @@ void main() {
         ..has((f) => f.imageGeneration, 'imageGeneration').isTrue()
         ..has((f) => f.webSearch, 'webSearch').isTrue();
 
-      // While they refresh, the old answer no longer counts.
+      // While they refresh, the server's last word counts.
       loaded.invalidate(userPermissionsProvider);
       check(loaded.read(userPermissionsProvider).isLoading).isTrue();
       check(loaded.read(accountFeaturesProvider))
-        ..has((f) => f.imageGeneration, 'imageGeneration').isFalse()
-        ..has((f) => f.webSearch, 'webSearch').isFalse();
+        ..has((f) => f.imageGeneration, 'imageGeneration').isTrue()
+        ..has((f) => f.webSearch, 'webSearch').isTrue();
 
-      // Settled again, they count again.
+      // And so does the new one.
       refreshed.complete(allowed);
       await loaded.read(userPermissionsProvider.future);
       check(loaded.read(accountFeaturesProvider))

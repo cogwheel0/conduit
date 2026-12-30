@@ -5,6 +5,7 @@ import 'dart:io'
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderException;
 
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/auth/openwebui_account_security.dart'
     show OpenWebUiChangeOutcome, openWebUiChangeOutcome;
 import 'package:conduit_core/error/api_error.dart';
@@ -110,6 +111,10 @@ bool gotNoAnswer(Object error) => unansweredBy(error) != null;
 /// the server behind it answers for itself alone.
 ({Uri? asked})? unansweredBy(Object error) {
   if (error is ProviderException) return unansweredBy(error.exception);
+  if (error is RightsUnread) {
+    final cause = error.cause;
+    return cause == null ? (asked: null) : unansweredBy(cause);
+  }
   if (tailscaleRefusalIn(error) != null) return null;
   switch (error) {
     case DioException(:final type, :final response, :final requestOptions):
