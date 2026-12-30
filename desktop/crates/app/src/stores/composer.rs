@@ -1246,6 +1246,7 @@ pub struct ComposerStore {
     /// shown, under whatever id that chat has by then.
     draft_reading: Option<u64>,
     _draft_read: Option<Task<()>>,
+    _waited_read: Option<Task<()>>,
     draft_reads: u64,
     next_id: u64,
     /// Bumped by [`Self::reset`]: answers to an older account are dropped.
@@ -1407,6 +1408,7 @@ impl ComposerStore {
             draft_unknown: false,
             draft_reading: None,
             _draft_read: None,
+            _waited_read: None,
             draft_reads: 0,
             next_id: 0,
             scope: 0,
@@ -1647,6 +1649,7 @@ impl ComposerStore {
         }
         self.ask_copies_again(cx);
         self.save_owed(cx);
+        self.read_what_waited(cx);
         self.hold_gateway_files_again();
         self.forget_models();
         cx.notify();

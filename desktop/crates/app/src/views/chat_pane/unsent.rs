@@ -116,7 +116,7 @@ impl ChatPane {
             let rpc = self.stores.connection.read(cx).rpc();
             let call = rpc.call::<methods::QueueAdd>(&add);
             cx.spawn(async move |_, _| {
-                (call.await.map(|_| ()))
+                (call.await.map(|queue| queue.kept))
                     .inspect_err(|e| log::warn!("queue.add (chat not shown): {e}"))
             })
         };
@@ -137,7 +137,7 @@ impl ChatPane {
     fn queue_answered(
         &mut self,
         number: u64,
-        queued: Result<(), RpcError>,
+        queued: Result<bool, RpcError>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -158,13 +158,15 @@ impl ChatPane {
                 let message = self.queueing.remove(at);
                 return self.not_sent(vec![message.used], cx);
             }
-            Ok(()) => {
+            Ok(kept) => {
                 let message = self.queueing.remove(at);
                 self.composer
                     .update(cx, |c, cx| c.message_taken(&message.used, cx));
-                // The queue lives only while Conduit is open: said once.
-                if ours && !std::mem::replace(&mut self.queue_noted, true) {
-                    let note = cx.l10n().queued_drafts_session_note();
+                if ours && self.queue_noted.insert(kept) {
+                    let note = match kept {
+                        true => cx.l10n().queued_drafts_kept_note(),
+                        false => cx.l10n().queued_drafts_session_note(),
+                    };
                     self.toast(NoticeLevel::Info, note, cx);
                 }
             }
