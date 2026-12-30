@@ -27,6 +27,8 @@ import '../../../shared/widgets/user_avatar.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
@@ -179,7 +181,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     );
     final threadAsync = ref.watch(thread);
     final refused = ref.watch(channelRefusedProvider(widget.channelId));
+    final parentId = widget.parentMessage.id;
     final own = !refused && ref.read(thread.notifier).holdsOwnMessages;
+    final changes = ref.watch(channelChangesProvider);
+    final me = ref.watch(currentUserProvider2);
     ref.listen(isOnlineProvider, (_, online) {
       if (online && !(threadAsync.isRead && own)) ref.invalidate(thread);
     });
@@ -254,9 +259,11 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                             sliver: SliverToBoxAdapter(child: reason),
                           ),
                           data: (messages) => _ThreadReplies(
-                            messages: messages
-                                .where((m) => m.id != widget.parentMessage.id)
-                                .toList(),
+                            messages: shownChannelMessages(
+                              messages,
+                              changes,
+                              me,
+                            ).where((m) => m.id != parentId).toList(),
                             api: api,
                             theme: theme,
                             currentUserId: ref

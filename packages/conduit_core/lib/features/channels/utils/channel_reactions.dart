@@ -1,4 +1,5 @@
 import '../../../models/channel_message.dart';
+import '../../../models/user.dart';
 import '../../../services/api_service.dart';
 import '../../../utils/emoji_shortcodes.dart';
 
@@ -69,6 +70,55 @@ EmojiReactions _together(
     people: people.values.nonNulls.toList(),
     mine: mine,
   );
+}
+
+/// [reactions] with [me]'s [emoji] among them, or without it under any name it
+/// is saved under.
+List<MessageReaction> withReactionOf(
+  User me,
+  List<MessageReaction> reactions,
+  String emoji, {
+  required bool on,
+}) {
+  final shown = reactionEmoji(emoji);
+  bool same(MessageReaction reaction) => reactionEmoji(reaction.name) == shown;
+  bool mine(Map<String, dynamic> user) =>
+      (user['id'] ?? user['user_id']) == me.id;
+  final has = reactions.any((r) => same(r) && r.users.any(mine));
+  if (has == on) return reactions;
+  if (!on) {
+    return [
+      for (final reaction in reactions)
+        if (!same(reaction) || !reaction.users.any(mine))
+          reaction
+        else if (reaction.count > 1)
+          reaction.copyWith(
+            users: [
+              for (final user in reaction.users)
+                if (!mine(user)) user,
+            ],
+            count: reaction.count - 1,
+          ),
+    ];
+  }
+  final user = <String, dynamic>{'id': me.id, 'name': me.name ?? me.username};
+  final there = reactions.indexWhere(same);
+  return [
+    for (final (index, reaction) in reactions.indexed)
+      if (index == there)
+        reaction.copyWith(
+          users: [...reaction.users, user],
+          count: reaction.count + 1,
+        )
+      else
+        reaction,
+    if (there < 0)
+      MessageReaction(
+        name: shortcodeForEmoji(shown) ?? shown,
+        users: [user],
+        count: 1,
+      ),
+  ];
 }
 
 extension ChannelReactionRequests on ApiService {

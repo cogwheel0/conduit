@@ -603,7 +603,67 @@ void main() {
       expect(edited.replyCount, 80);
       expect(edited.reactions.single.name, '🌱');
       expect(edited.user?.name, 'Juniper');
-      expect(told().single.upserts.single, edited);
+      expect(told().first.upserts.single.content, 'Sow in April');
+      expect(told().last.upserts.single, edited);
+    });
+
+    test('a change is told in the channel and over its thread at once, and '
+        'taken back when the server refuses it', () async {
+      server.page = [server.root!];
+      await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+      await root();
+      const ref = ChannelMessageRef(channelId: 'c1', messageId: 'm1');
+      for (final (change, changed) in [
+        (
+          () => channels.react(
+            const ChannelReact(
+              channelId: 'c1',
+              messageId: 'm1',
+              emoji: '🌱',
+              add: true,
+            ),
+          ),
+          (ChannelMessageDto m) => m.reactions.single.mine,
+        ),
+        (
+          () => channels.pin(
+            const ChannelPin(channelId: 'c1', messageId: 'm1', pinned: true),
+          ),
+          (ChannelMessageDto m) => m.pinned,
+        ),
+        (() => channels.deleteMessage(ref), null),
+      ]) {
+        heard.clear();
+        server.refusal = Completer<void>();
+        final answer = change();
+        final refused = expectLater(answer, throwsA(anything));
+        await pumpEventQueue();
+        List<ChannelMessagesChanged> inChannel() => [
+          for (final e in heard)
+            if (e.event == ConduitEvents.channelsMessage)
+              if (ChannelMessagesChanged.fromJson(e.payload) case final change
+                  when change.parentId == null)
+                change,
+        ];
+        if (changed == null) {
+          expect(inChannel().single.removed, ['m1']);
+          // The thread stays open until it is taken.
+          expect(told(), isEmpty);
+        } else {
+          expect(changed(inChannel().single.upserts.single), isTrue);
+          expect(changed(told().single.upserts.single), isTrue);
+        }
+        server.refusal!.complete();
+        await refused;
+        await pumpEventQueue();
+        expect(inChannel(), hasLength(2));
+        final back = inChannel().last.upserts.single;
+        expect(back.content, 'Sow in May');
+        expect(changed?.call(back) ?? false, isFalse);
+        if (changed != null) {
+          expect(changed(told().last.upserts.single), isFalse);
+        }
+      }
     });
 
     test('gives up a reaction under each name it is saved under, and shows '
@@ -986,6 +1046,9 @@ final class _ThreadServer implements HttpClientAdapter {
   /// The paths read.
   final asked = <String>[];
 
+  /// While set, each change is refused once it completes.
+  Completer<void>? refusal;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -994,7 +1057,10 @@ final class _ThreadServer implements HttpClientAdapter {
   ) async {
     asked.add(options.path);
     final Object? answer;
-    if (options.path.endsWith('/update')) {
+    if (refusal case final refusal? when options.method != 'GET') {
+      await refusal.future;
+      answer = null;
+    } else if (options.path.endsWith('/update')) {
       // The bare row, as Open WebUI answers an edit.
       answer = {
         'id': 'm1',

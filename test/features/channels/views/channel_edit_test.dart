@@ -334,6 +334,10 @@ void main() {
     await tester.enterText(field, 'Low tide at seven');
     final edited = find.widgetWithText(TextField, 'Low tide at seven');
     await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    // Shown while the server is asked.
+    expect(edited, findsNothing);
+    expect(find.textContaining('Low tide at seven'), findsOneWidget);
     await _answered(tester);
     expect(find.text(_failure), findsOneWidget);
     expect(edited, findsOneWidget);
@@ -349,7 +353,7 @@ void main() {
 
   for (final another in [false, true]) {
     testWidgets('an edit saved while '
-        "${another ? 'another message is being edited' : 'words are typed on'} "
+        "${another ? 'another message' : 'it'} is edited again "
         'leaves the editor and its words', (tester) async {
       const page = ChannelPage(channelId: 'c1');
       final (server, _) = await _open(tester, page, post: _post);
@@ -363,10 +367,14 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
 
-      if (another) {
-        await _onMessage(tester, 'High tide at noon', 'Edit');
-        await tester.pumpAndSettle();
-      }
+      // The field went with the save: it is opened again.
+      expect(find.widgetWithText(TextField, 'Low tide at seven'), findsNothing);
+      await _onMessage(
+        tester,
+        another ? 'High tide at noon' : 'Low tide at seven',
+        'Edit',
+      );
+      await tester.pumpAndSettle();
       final words = another ? 'High tide at one' : 'Low tide at seven sharp';
       await tester.enterText(
         find.widgetWithText(
@@ -403,26 +411,36 @@ void main() {
             (tester) => _confirm(tester, 'Delete Channel'),
           ),
         ]) {
-      testWidgets(
-        'a refused $what '
-        '${leaves ? 'says nothing over another page' : 'says so'}',
-        (tester) async {
-          const page = ChannelPage(channelId: 'c1');
-          final (server, _) = await _open(tester, page, post: _post);
-          var asked = 0;
-          server
-            ..failing = path
-            ..onFailure = () {
-              asked++;
-              if (leaves) NavigationService.router.go(Routes.notes);
-            };
-          await act(tester);
-          await _answered(tester);
-          check(asked).equals(1);
-          expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
-          await tester.pumpAndSettle(const Duration(seconds: 10));
-        },
-      );
+      testWidgets('a refused $what '
+          '${leaves ? 'says nothing over another page' : 'says so'}', (
+        tester,
+      ) async {
+        const page = ChannelPage(channelId: 'c1');
+        final (server, _) = await _open(tester, page, post: _post);
+        var asked = 0;
+        server
+          ..failing = path
+          ..onFailure = () {
+            asked++;
+            if (leaves) NavigationService.router.go(Routes.notes);
+          };
+        final changed = switch (what) {
+          'reaction' => () => find.text('👍 2').evaluate().isNotEmpty,
+          'pin' =>
+            () => find.byIcon(Icons.push_pin_outlined).evaluate().isNotEmpty,
+          'delete' => () => find.textContaining('Low tide').evaluate().isEmpty,
+          _ => null,
+        };
+        expect(changed?.call() ?? false, isFalse);
+        await act(tester);
+        await tester.pump();
+        expect(changed?.call() ?? true, isTrue);
+        await _answered(tester);
+        if (!leaves) expect(changed?.call() ?? false, isFalse);
+        check(asked).equals(1);
+        expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      });
     }
   }
 

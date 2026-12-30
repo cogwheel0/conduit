@@ -44,6 +44,8 @@ import '../../navigation/utils/chat_list_back.dart';
 import '../../navigation/widgets/sidebar_page_leading_button.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
@@ -772,75 +774,46 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   // Reactions
   // ---------------------------------------------------------------------------
 
-  Future<void> _toggleReaction(ChannelMessage message, String emoji) async {
+  /// Asks for a [change], which shows at once ([ChannelChanges]), and says it
+  /// where the server refuses it. Whether it was taken.
+  Future<bool> _change(
+    String what,
+    Future<void> Function(ChannelChanges changes) change,
+  ) async {
     final api = ref.read(apiServiceProvider);
-    if (api == null) return;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final channelId = widget.channelId;
-    final operationGeneration = _operationGeneration;
+    if (api == null) return false;
+    final operation = (
+      api,
+      ref.read(openWebUiAuthSessionEpochProvider),
+      widget.channelId,
+      _operationGeneration,
+    );
+    try {
+      await change(ref.read(channelChangesProvider.notifier));
+      return true;
+    } catch (e, s) {
+      _sayRefused(what, e, s, operation);
+      return false;
+    }
+  }
+
+  Future<void> _toggleReaction(ChannelMessage message, String emoji) async {
     final currentUserId = ref.read(currentUserProvider).value?.id;
     if (currentUserId == null) return;
-
-    final reactions = reactionsByEmoji(
+    final mine = reactionsByEmoji(
       message.reactions,
       userId: currentUserId,
+    ).any((r) => r.emoji == reactionEmoji(emoji) && r.mine.isNotEmpty);
+    await _change(
+      'reaction-failed',
+      (changes) => changes.react(widget.channelId, message, emoji, on: !mine),
     );
-    final existing = reactions.any(
-      (r) => r.emoji == reactionEmoji(emoji) && r.mine.isNotEmpty,
-    );
-
-    try {
-      // The API returns bool; the socket handler will
-      // re-fetch the message with updated reactions.
-      if (existing) {
-        await api.removeEmojiReaction(
-          channelId,
-          message.id,
-          emoji,
-          reactions: message.reactions,
-          userId: currentUserId,
-        );
-      } else {
-        await api.addEmojiReaction(channelId, message.id, emoji);
-      }
-    } catch (e, s) {
-      _sayRefused('reaction-failed', e, s, (
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      ));
-    }
   }
 
-  Future<void> _deleteMessage(ChannelMessage message) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) return;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final channelId = widget.channelId;
-    final operationGeneration = _operationGeneration;
-    try {
-      await api.deleteChannelMessage(channelId, message.id);
-      if (!_ownsChannelOperation(
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      )) {
-        return;
-      }
-      ref
-          .read(channelMessagesProvider(channelId).notifier)
-          .removeMessage(message.id);
-    } catch (e, s) {
-      _sayRefused('delete-message-failed', e, s, (
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      ));
-    }
-  }
+  Future<void> _deleteMessage(ChannelMessage message) => _change(
+    'delete-message-failed',
+    (changes) => changes.delete(widget.channelId, message.id),
+  );
 
   // ---------------------------------------------------------------------------
   // Message editing
@@ -867,82 +840,34 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       return;
     }
 
-    final api = ref.read(apiServiceProvider);
-    if (api == null) return;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final channelId = widget.channelId;
-    final operationGeneration = _operationGeneration;
-
-    try {
-      final json = await api.updateChannelMessage(
-        channelId,
-        message.id,
-        content: newContent,
-      );
-      if (!_ownsChannelOperation(
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      )) {
-        return;
-      }
-      ref
-          .read(channelMessagesProvider(channelId).notifier)
-          .applyEditResponse(ChannelMessage.fromJson(json));
-      // Another message's edit begun since, or words typed on, stay.
-      if (_editingMessageId == message.id &&
-          _editController.text.trim() == newContent) {
-        _cancelEditing();
-      }
-    } catch (e, st) {
-      _sayRefused('edit-message-failed', e, st, (
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      ));
+    final generation = _operationGeneration;
+    _cancelEditing();
+    final taken = await _change(
+      'edit-message-failed',
+      (changes) => changes.edit(widget.channelId, message.id, newContent),
+    );
+    // The words typed stay, unless another edit has begun since.
+    if (taken ||
+        !mounted ||
+        generation != _operationGeneration ||
+        _editingMessageId != null) {
+      return;
     }
+    setState(() {
+      _editingMessageId = message.id;
+      _editController.text = newContent;
+    });
   }
 
   // ---------------------------------------------------------------------------
   // Pin / unpin
   // ---------------------------------------------------------------------------
 
-  Future<void> _togglePin(ChannelMessage message) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) return;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final channelId = widget.channelId;
-    final operationGeneration = _operationGeneration;
-
-    try {
-      final json = await api.pinMessage(
-        channelId,
-        message.id,
-        isPinned: !message.isPinned,
-      );
-      if (json == null ||
-          !_ownsChannelOperation(
-            api,
-            authSessionEpoch,
-            channelId,
-            operationGeneration,
-          )) {
-        return;
-      }
-      ref
-          .read(channelMessagesProvider(channelId).notifier)
-          .applyPinResponse(ChannelMessage.fromJson(json));
-    } catch (e, st) {
-      _sayRefused('pin-message-failed', e, st, (
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      ));
-    }
-  }
+  Future<void> _togglePin(ChannelMessage message) => _change(
+    'pin-message-failed',
+    (changes) =>
+        changes.pin(widget.channelId, message, pinned: !message.isPinned),
+  );
 
   // ---------------------------------------------------------------------------
   // Message actions
@@ -1546,6 +1471,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final messages = channelMessagesProvider(widget.channelId);
     final messagesAsync = ref.watch(messages);
     final own = !refused && ref.read(messages.notifier).holdsOwnMessages;
+    final changes = ref.watch(channelChangesProvider);
+    final me = ref.watch(currentUserProvider2);
     ref.listen(isOnlineProvider, (_, online) {
       if (online) _readAgain(read: messagesAsync.isRead && own);
     });
@@ -1582,7 +1509,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                                 conduitAdaptiveToolbarHeightOf(context),
                             bottom: math.max(0, _composerHeight - Spacing.xl),
                           ),
-                          child: _buildMessageList(messages, theme, l10n),
+                          child: _buildMessageList(
+                            shownChannelMessages(messages, changes, me),
+                            theme,
+                            l10n,
+                          ),
                         ),
                       ),
                     ),
