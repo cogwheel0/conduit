@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -222,7 +225,7 @@ void main() {
     await compare(tester);
     await tester.runAsync(() => engine.reachedDrain);
     await tester.pump();
-    expect(composerText(tester), draft);
+    expect(composerText(tester), isEmpty);
   }
 
   Future<void> finishCommit(WidgetTester tester) async {
@@ -456,59 +459,47 @@ void main() {
     );
   });
 
-  for (final edited in [false, true]) {
-    composerTest('words left in the box by a send that failed '
-        '${edited ? 'stay when they were edited' : 'go'} once their message '
-        'is answered', (tester) async {
-      late ProviderContainer container;
-      container = await pump(
-        tester,
-        draftHost: (text, _, onPrepared) async {
-          await durableSend(
-            container,
-            text,
-            null,
-            onAssistantPlaceholderCreated: onPrepared,
-          );
-          return null;
-        },
-      );
-      Future<String?> stored() => pumpDatabaseOperation(
-        tester,
-        () => ComposerDraftStore(db).read('chat', 'chat-a'),
-      );
-      await recording(tester, container, 'sent-recording');
-      await tester.enterText(find.byType(TextField), 'Four tiles');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
-      await settle(tester);
-      if (edited) {
-        await tester.enterText(find.byType(TextField), 'Five tiles');
-        await settle(tester);
-      }
-      final words = edited ? 'Five tiles' : 'Four tiles';
-      expect(composerText(tester), words);
-      expect(await stored(), contains(words));
+  composerTest('a message that failed stands in its chat, not in the box '
+      'too', (tester) async {
+    late ProviderContainer container;
+    container = await pump(
+      tester,
+      draftHost: (text, _, onPrepared) async {
+        await durableSend(
+          container,
+          text,
+          null,
+          onAssistantPlaceholderCreated: onPrepared,
+        );
+        return null;
+      },
+    );
+    await recording(tester, container, 'sent-recording');
+    await tester.enterText(find.byType(TextField), 'Four tiles');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await tester.enterText(find.byType(TextField), 'Five tiles');
+    await settle(tester);
 
-      final messages = container.read(chatMessagesProvider);
-      container.read(chatMessagesProvider.notifier).setMessages([
-        for (final message in messages)
-          message.role == 'assistant'
-              ? message.copyWith(content: 'Fired.', isStreaming: false)
-              : message,
-      ]);
-      await settle(tester);
-      expect(composerText(tester), edited ? words : isEmpty);
-      expect(await stored(), edited ? contains(words) : anyOf(isNull, isEmpty));
-      expect(
-        await pumpDatabaseOperation(
-          tester,
-          () => db.composerRecordingsDao.readPcm('sent-recording'),
-        ),
-        isEmpty,
-      );
-    });
-  }
+    expect(
+      container.read(chatMessagesProvider).map((message) => message.content),
+      contains('Four tiles'),
+    );
+    expect(composerText(tester), 'Five tiles');
+    final stored = await pumpDatabaseOperation(
+      tester,
+      () => ComposerDraftStore(db).read('chat', 'chat-a'),
+    );
+    expect(stored, contains('Five tiles'));
+    expect(stored, isNot(contains('Four tiles')));
+    expect(
+      await pumpDatabaseOperation(
+        tester,
+        () => db.composerRecordingsDao.readPcm('sent-recording'),
+      ),
+      isEmpty,
+    );
+  });
 
   composerTest('a send goes out though the draft\'s saved recordings cannot be '
       'read', (tester) async {
@@ -776,8 +767,7 @@ void main() {
     expect(sends.single.text, draft);
     expect(sends.single.models, ['alpha', 'beta']);
     expect(ordinarySends, isEmpty);
-    // The host has not committed anything, so the draft is still the user's.
-    expect(composerText(tester), draft);
+    expect(composerText(tester), isEmpty);
 
     refusal.complete(null);
     await settle(tester);
@@ -801,9 +791,7 @@ void main() {
     expect(sends, isEmpty);
   });
 
-  composerTest('a refused admission keeps the draft where it was', (
-    tester,
-  ) async {
+  composerTest('a refused comparison brings its words back', (tester) async {
     final refusal = Completer<ChatSendPlaceholderHandle?>();
     await pump(tester, host: () => refusal.future);
     await tester.enterText(find.byType(TextField), draft);
@@ -811,13 +799,76 @@ void main() {
 
     expect(sends.single.text, draft);
     expect(sends.single.models, ['alpha', 'beta']);
-    // Nothing is cleared while the host is still deciding.
-    expect(composerText(tester), draft);
+    expect(composerText(tester), isEmpty);
 
     refusal.complete(null);
     await settle(tester);
     expect(composerText(tester), draft);
   });
+
+  // The box is empty at the press; what is not taken comes back.
+  for (final (what, meanwhile, shown, kept) in [
+    ('where it was written', null, draft, draft),
+    ('above what was typed since', 'And when?', '$draft\n\nAnd when?', null),
+    ('in the chat that was left', #otherChat, '', draft),
+    ('in the draft, after another sign-in', #signIn, null, draft),
+  ]) {
+    composerTest('a message that is refused is $what', (tester) async {
+      final refusal = Completer<ChatSendPlaceholderHandle?>();
+      final container = await pump(
+        tester,
+        draftHost: (_, _, _) => refusal.future,
+      );
+      final file = FileUploadState(
+        file: File('/tides/chart.txt'),
+        fileName: 'chart.txt',
+        fileSize: 1,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: 'chart',
+      );
+      container.read(attachedFilesProvider.notifier).addUploaded([file]);
+      await tester.enterText(find.byType(TextField), draft);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      // In the frame of the press, before anything is waited for.
+      await tester.pump();
+      expect(composerText(tester), isEmpty);
+      expect(container.read(boxFilesProvider), isEmpty);
+
+      switch (meanwhile) {
+        case final String typed:
+          await tester.enterText(find.byType(TextField), typed);
+        case #otherChat:
+          container
+              .read(activeConversationProvider.notifier)
+              .set(_stored('chat-b'));
+        case #signIn:
+          signIn.rotate();
+      }
+      await settle(tester);
+      refusal.complete(null);
+      await settle(tester);
+
+      if (shown != null) expect(composerText(tester), shown);
+      if (meanwhile != #otherChat) {
+        expect(container.read(boxFilesProvider), [file]);
+      }
+      final stored = await pumpDatabaseOperation(
+        tester,
+        () => ComposerDraftStore(db).read('chat', 'chat-a'),
+      );
+      expect(stored, contains(kept ?? 'And when?'));
+      if (meanwhile == #otherChat) {
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_stored('chat-a'));
+        await settle(tester);
+        expect(composerText(tester), draft);
+        expect(container.read(boxFilesProvider), [file]);
+      }
+    });
+  }
 
   composerTest('a chat opened while the setup sheet is showing is not sent '
       'the turn composed in the one before', (tester) async {

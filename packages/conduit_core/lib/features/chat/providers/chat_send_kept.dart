@@ -13,6 +13,9 @@ SentMessage? _keepSent(
 }) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
+    if (fromBox) {
+      if (messages.takePressed() case final pressed?) return pressed;
+    }
     final active = ref.read(activeConversationProvider) as Conversation?;
     final folderId = ref.read(newChatDraftFolderProvider) as String?;
     final temporary = openChatIsTemporary(ref.read);
@@ -40,7 +43,7 @@ SentMessage? _keepSent(
       },
       plain: windows,
       withItems: fromBox,
-      boxHasIt: fromBox && !windows,
+      boxTakesBack: fromBox && !windows,
     );
   } catch (error) {
     // Its drafts' storage can't be opened: the message goes out all the same.
@@ -66,6 +69,32 @@ SentMessage? _keepSentWith(
   model: turn.now(ref),
   waitsFor: turn.waitsFor,
 );
+
+/// Keeps [message] as its message box is emptied, at the press of Send, for the
+/// send that comes ([SentMessages.pressed]). Once that is over [dropPressedMessage]
+/// lets go of one it never came to.
+void keepPressedMessage(dynamic ref, String message) {
+  try {
+    (ref.read(sentMessagesProvider) as SentMessages).pressed(
+      _keepSentWith(
+        ref,
+        message,
+        TurnModel.chosenNow(ref, ref.read(activeConversationProvider)),
+        fromBox: true,
+      ),
+    );
+  } catch (_) {
+    // As in [_keepSent]: the message goes out all the same.
+  }
+}
+
+void dropPressedMessage(dynamic ref) {
+  try {
+    (ref.read(sentMessagesProvider) as SentMessages).takePressed()?.refused();
+  } catch (_) {
+    // As it was kept: without its drafts' storage there is none.
+  }
+}
 
 /// Keeps [words], to which a message of the chat on show was edited, until the edit
 /// is safe: who sent it says so, or that it was refused. Null where this chat keeps
@@ -99,15 +128,34 @@ Future<void> _whileKept(
   } finally {
     if (own && sent != null) {
       final placed = handle;
-      // Not placed in the chat, it is still where it was sent from. So is one
-      // that the message box lets go of once it is taken; a Hermes or Direct run
-      // can have taken it, and nobody that run's.
-      if (placed == null || sent.boxHasIt && !placed.taken || placed.accepted) {
+      // Not placed in the chat, it goes back to where it was sent from. So does
+      // one that its chat can't send again, unless a Hermes or Direct run can
+      // have taken it.
+      if (placed != null &&
+          sent.boxTakesBack &&
+          !placed.taken &&
+          !_goesAgainIn(shownIn!, placed.userMessageId)) {
+        placed._backInBox = true;
+      }
+      if (placed == null || placed.backInBox || placed.accepted) {
         sent.refused();
       } else {
         standsFailed(sent, shownIn!);
       }
     }
+  }
+}
+
+bool _goesAgainIn(ProviderContainer shownIn, String? messageId) {
+  try {
+    return questionGoesAgain(
+      shownIn
+          .read(chatMessagesProvider)
+          .where((message) => message.id == messageId)
+          .firstOrNull,
+    );
+  } on StateError {
+    return true; // Closed as it failed.
   }
 }
 

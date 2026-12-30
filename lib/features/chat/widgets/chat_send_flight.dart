@@ -89,13 +89,11 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   @visibleForTesting
   bool get isActive => _flight != null;
 
-  /// Starts the composer's text, while it still is the draft that was sent,
-  /// toward the bubble of [messageId], when it
-  /// shows within half a second. Never waits: it returns at once, and a
-  /// flight it cannot make is skipped.
-  void launch(String messageId) {
+  /// Has the composer's text stand where it is, as Send is pressed, until its
+  /// message shows ([launch]), its send ends without one, or something new is
+  /// typed there. The field may be emptied under it.
+  void lift() {
     if (!mounted) return;
-    if (_flight?.messageId == messageId) return;
     _end();
     final media = context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
     if (media?.disableAnimations ?? false) return;
@@ -114,17 +112,27 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
       return;
     }
     final flight = _Flight(
-      messageId: messageId,
       source: source,
       sentText: source.widget.controller.text,
       from: from,
       fromTransform: box.getTransformTo(null),
     );
     _flight = flight;
-    // The copy stands in the words' place from the next frame on, whatever
-    // becomes of the field meanwhile.
     source._setHidden(flight.sentText);
     _portal.show();
+  }
+
+  /// Starts the text that stands ([lift]), or else the composer's while it still
+  /// is the draft that was sent, toward the bubble of [messageId], when it
+  /// shows within half a second. Never waits: it returns at once, and a
+  /// flight it cannot make is skipped.
+  void launch(String messageId) {
+    if (!mounted) return;
+    if (_flight?.messageId == messageId) return;
+    if (_flight?.messageId != null || _flight == null) lift();
+    final flight = _flight;
+    if (flight == null) return;
+    flight.messageId = messageId;
     final waiting = _targets[messageId];
     if (waiting != null && waiting.isNotEmpty) {
       _land(flight, waiting.last);
@@ -147,7 +155,8 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
   /// was sent with or the one its server gave it since.
   bool _goesTo(_Flight flight, String messageId) =>
       flight.messageId == messageId ||
-      widget.currentMessageId?.call(flight.messageId) == messageId;
+      flight.messageId != null &&
+          widget.currentMessageId?.call(flight.messageId!) == messageId;
 
   void _attachTarget(_ChatSendFlightTargetState target) {
     final id = target.widget.messageId;
@@ -213,6 +222,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     flight
       ..to = to
       ..started = true;
+    flight.source._syncHidden();
     _progress
       ..value = 0
       ..animateWith(SpringSimulation(_spring, 0, 1, 0));
@@ -252,8 +262,17 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
 
   /// New words are in the field where the old ones still stand: these go.
   void _typedOver(_ChatSendFlightSourceState source) {
+    if (_standsAt(source)) _end();
+  }
+
+  /// The send of the text that stands ended without a message.
+  void _drop() {
+    if (_flight case final flight? when flight.messageId == null) _end();
+  }
+
+  bool _standsAt(_ChatSendFlightSourceState source) {
     final flight = _flight;
-    if (flight != null && !flight.started && flight.source == source) _end();
+    return flight != null && !flight.started && flight.source == source;
   }
 
   void _attachSource(_ChatSendFlightSourceState source) => _source = source;
@@ -331,14 +350,14 @@ RenderBox? _laidOut(RenderBox? box) =>
 
 class _Flight {
   _Flight({
-    required this.messageId,
     required this.source,
     required this.sentText,
     required this.from,
     required this.fromTransform,
   });
 
-  final String messageId;
+  /// Null until the message has one.
+  String? messageId;
   final _ChatSendFlightSourceState source;
   final String sentText;
   final _TextSnapshot from;
@@ -394,6 +413,13 @@ class ChatPageSendFlight {
 class ChatSendFlightDraft {
   String? text;
   VoidCallback? _onSettle;
+  VoidCallback? _onLift;
+
+  /// Send was pressed: what the field shows stands there on, though it is emptied.
+  void lift(String text) {
+    this.text = text;
+    _onLift?.call();
+  }
 
   /// The send ended, whether it was taken, refused or failed: a field that
   /// still holds its text shows it again.
@@ -440,8 +466,12 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   @override
   void initState() {
     super.initState();
-    widget.sent._onSettle = _release;
+    widget.sent
+      .._onSettle = _release
+      .._onLift = _lift;
   }
+
+  void _lift() => _scope?.lift();
 
   @override
   void didChangeDependencies() {
@@ -456,8 +486,14 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   void didUpdateWidget(ChatSendFlightSource oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.sent, widget.sent)) {
-      if (oldWidget.sent._onSettle == _release) oldWidget.sent._onSettle = null;
-      widget.sent._onSettle = _release;
+      if (oldWidget.sent._onSettle == _release) {
+        oldWidget.sent
+          .._onSettle = null
+          .._onLift = null;
+      }
+      widget.sent
+        .._onSettle = _release
+        .._onLift = _lift;
       _release();
     }
     if (identical(oldWidget.controller, widget.controller)) return;
@@ -490,6 +526,7 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   }
 
   void _release() {
+    _scope?._drop();
     if (_holding) _setHidden(null);
   }
 
@@ -500,15 +537,24 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
     if (text.isNotEmpty && text != _hiddenWhile) _scope?._typedOver(this);
   }
 
+  // Emptied, the field would draw its hint through the words that stand there.
   void _syncHidden() {
-    final text = _hiddenWhile;
-    _box?.hidden = text != null && widget.controller.text == text;
+    final hidden = _hiddenWhile;
+    final text = widget.controller.text;
+    _box?.hidden =
+        hidden != null &&
+        (text == hidden ||
+            text.isEmpty && (_scope?._standsAt(this) ?? false));
   }
 
   @override
   void dispose() {
     if (_hiddenWhile != null) widget.controller.removeListener(_onChanged);
-    if (widget.sent._onSettle == _release) widget.sent._onSettle = null;
+    if (widget.sent._onSettle == _release) {
+      widget.sent
+        .._onSettle = null
+        .._onLift = null;
+    }
     _hiddenWhile = null;
     _box = null;
     _scope?._detachSource(this);

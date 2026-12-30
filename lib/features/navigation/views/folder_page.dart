@@ -725,10 +725,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
     void Function()? retireFiles;
-    // The message is in its chat, failed, and its files are in the tray still.
+    // The message is in its chat, failed: its files go out of the box with it,
+    // unless only the box can send it again.
     void leaveFiles() {
       final (id, retire) = (pendingSend?.userMessageId, retireFiles);
       if (id == null || retire == null) return;
+      if (!pendingSend!.backInBox) return retire();
       container.read(leftInBoxProvider).left(id, retire);
     }
 

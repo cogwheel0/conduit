@@ -68,6 +68,11 @@ final class ChatSendPlaceholderHandle {
   /// The question as it goes out, with what its files are.
   ChatMessage? _question;
 
+  /// Whether it failed and can't be sent again from its chat: the message box it
+  /// was sent from shows it again.
+  bool get backInBox => _backInBox;
+  bool _backInBox = false;
+
   /// Completes once the message will not be lost: [accepted], or handed to a
   /// Hermes or Direct run.
   Future<void> get whenTaken => _taken.future;

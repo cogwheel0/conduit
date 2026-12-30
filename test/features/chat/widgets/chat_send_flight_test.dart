@@ -203,6 +203,13 @@ void main() {
         tester.renderObject(_copy),
         paints..paragraph(offset: Offset.zero),
       );
+      // Not over the emptied field's hint, until they take off.
+      if (!messages.contains('b')) {
+        expect(
+          tester.renderObject(find.byType(ChatSendFlightSource)),
+          paintsNothing,
+        );
+      }
       expect(
         tester.renderObject(_copy),
         paints..something((method, arguments) {
@@ -214,6 +221,10 @@ void main() {
       );
     }
     await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      tester.renderObject(find.byType(ChatSendFlightSource)),
+      paints..paragraph(),
+    );
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
     expect(_copy, findsNothing);

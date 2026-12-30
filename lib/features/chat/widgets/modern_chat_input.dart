@@ -1,3 +1,4 @@
+import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
@@ -388,10 +389,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// focus loss during active typing (e.g. from widget tree restructures).
   DateTime _lastEditTime = DateTime(0);
 
-  /// Counts edits to the composer text. A send that completes later may clear
-  /// the composer only if nothing was edited since it took the draft, even
-  /// when the text was typed back to what it was.
-  int _editGeneration = 0;
   String _observedText = '';
   ComposerDraftBinding? _draftBinding;
   final _draftNotice = RetryNotice();
@@ -399,6 +396,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ChatSendPlaceholderHandle? _draftSendOwner;
 
   bool _sendingDraft = false;
+
+  /// The last send the box was emptied for; the native page counts its own upwards.
+  int _emptiedForSend = 0;
 
   /// [_postDraft] is out: the expanded editor, which holds a copy of the
   /// words, is not opened, or it would put them back once they are posted.
@@ -1010,7 +1010,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     if (!widget.enabled || !widget.canSend) return;
     final text = _controller.text.trim();
-    final files = ref.read(attachedFilesProvider);
+    final files = ref.read(boxFilesProvider);
     // The core's busy rule. A queued draft may hold files still uploading,
     // so Enter takes what Queue takes. Otherwise, as Send does, it waits for
     // every file: the send would leave out one still uploading. While a
@@ -1657,60 +1657,97 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         !widget.enabled) {
       return;
     }
-    // Edits made after this point belong to a newer draft.
-    final draftGeneration = _editGeneration;
-    _flightDraft.text = _controller.text;
-    // The draft is the user's until the turn is durably admitted: a refusal
-    // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
     final sentSnapshot = _controller.snapshotDraft();
     // A folder's page, and this box with it, gives way to the chat meanwhile.
     final binding = _draftBinding;
-    final left = ref.read(leftInBoxProvider);
-    final edits = binding?.draftEdits;
+    final container = ProviderScope.containerOf(context, listen: false);
     final recordings = _savedRecordingIds(originDraft);
-    ChatSendPlaceholderHandle? prepared;
-    final committed = await send(
-      wireText,
-      files,
-      (handle) {
-        prepared = handle;
-        _draftSendOwner = handle;
-        _noteSent(handle);
-      },
-    );
-    if (committed != null) {
-      await binding?.markSent(originDraft, sentSnapshot, edits: edits);
-      unawaited(_discardSentRecordings(originDraft, recordings));
-    } else if (prepared?.userMessageId case final id?) {
-      left.left(id, () {
-        unawaited(binding?.markSent(originDraft, sentSnapshot, edits: edits));
-        unawaited(_discardSentRecordings(originDraft, recordings));
-        if (mounted &&
-            draftGeneration == _editGeneration &&
-            _controller.snapshotDraft() == sentSnapshot) {
-          _controller
-            ..clearMentions()
-            ..clear();
-        }
-      });
-    }
-    // Clear only the composer that sent the turn: same account, showing the
-    // chat the turn went into, and not edited since.
-    if (committed == null ||
-        !sameAccount() ||
-        !committed.ownsActiveChat(ref) ||
-        draftGeneration != _editGeneration) {
-      return;
-    }
-    _controller.clearMentions();
-    _controller.clear();
+    _flightDraft.lift(_controller.text);
+    final number = _emptyBoxFor(container, wireText);
+    container.read(leavingBoxProvider.notifier).leaves(files.attachments);
     _focusNode.unfocus();
     unawaited(_hideAttachmentPanels());
     try {
       SystemChannels.textInput.invokeMethod('TextInput.hide');
     } catch (_) {
       // Silently handle if keyboard dismissal fails
+    }
+
+    ChatSendPlaceholderHandle? prepared;
+    var taken = false;
+    try {
+      final committed = await send(
+        wireText,
+        files,
+        (handle) {
+          prepared = handle;
+          _draftSendOwner = handle;
+          _noteSent(handle);
+        },
+      );
+      // One that failed stands in its chat, unless only the box can send it again.
+      taken = committed != null || prepared != null && !prepared!.backInBox;
+    } finally {
+      dropPressedMessage(container);
+      container.read(leavingBoxProvider.notifier).over();
+      if (taken) {
+        binding?.sendTaken(number);
+        unawaited(_discardSentRecordings(originDraft, recordings));
+      } else {
+        await _giveBack(
+          prepared,
+          binding,
+          originDraft,
+          sentSnapshot,
+          recordings,
+        );
+      }
+    }
+  }
+
+  /// Empties the box of [message] as it is sent, and gives the send's number.
+  int _emptyBoxFor(ProviderContainer container, String message) {
+    // First, so that the words are nowhere lost should the app end now.
+    keepPressedMessage(container, message);
+    final send = --_emptiedForSend;
+    _draftBinding?.emptyFor(send);
+    _controller
+      ..clearMentions()
+      ..clear();
+    return send;
+  }
+
+  /// Has a message that was not taken in its message box again. One that stands in
+  /// its chat, too, goes out of the box once it is answered there.
+  Future<void> _giveBack(
+    ChatSendPlaceholderHandle? prepared,
+    ComposerDraftBinding? binding,
+    ComposerDraftContext origin,
+    String snapshot,
+    Future<List<String>> recordings,
+  ) async {
+    // A new chat's message can have made the chat it is in now.
+    final at = prepared != null && mounted && prepared.ownsActiveChat(ref)
+        ? ref.read(composerDraftContextProvider)
+        : origin;
+    if (binding != null) {
+      await binding.giveBack(at, snapshot);
+    } else if (mounted) {
+      _controller.restoreDraft(snapshot);
+    }
+    if (!mounted) return;
+    if (prepared?.userMessageId case final id?) {
+      final edits = binding?.draftEdits;
+      ref.read(leftInBoxProvider).left(id, () {
+        unawaited(binding?.markSent(at, snapshot, edits: edits));
+        unawaited(_discardSentRecordings(origin, recordings));
+        if (mounted && _controller.snapshotDraft() == snapshot) {
+          _controller
+            ..clearMentions()
+            ..clear();
+        }
+      });
     }
   }
 
@@ -1881,7 +1918,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   void _handleComposerChanged() {
     if (_controller.text != _observedText) {
       _observedText = _controller.text;
-      _editGeneration++;
       widget.onHasWords?.call(_observedText.trim().isNotEmpty);
     }
     if (!mounted || _isDeactivated) return;
@@ -3839,12 +3875,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Watch only upload send-state booleans so metadata/progress churn does not
     // fan out through the whole composer.
     final hasUploadsInProgress = ref.watch(
-      attachedFilesProvider.select(
+      boxFilesProvider.select(
         (files) => files.any((f) => f.status == FileUploadStatus.uploading),
       ),
     );
     final allUploadsComplete = ref.watch(
-      attachedFilesProvider.select(
+      boxFilesProvider.select(
         (files) =>
             files.isEmpty ||
             files.every((f) => f.status == FileUploadStatus.completed),
@@ -3852,7 +3888,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     // Files alone make a message: Send stands in for the voice call.
     final hasFiles = ref.watch(
-      attachedFilesProvider.select((files) => files.isNotEmpty),
+      boxFilesProvider.select((files) => files.isNotEmpty),
     );
     final hasDraft = _hasText || hasFiles;
 
@@ -6265,7 +6301,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       !_expandModalOpen &&
       widget.onPostDraft == null &&
       ref
-          .read(attachedFilesProvider)
+          .read(boxFilesProvider)
           .every((file) => file.status == FileUploadStatus.completed) &&
       run.sends(
         dictationTarget(ref.read),

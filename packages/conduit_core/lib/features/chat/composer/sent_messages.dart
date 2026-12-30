@@ -39,7 +39,8 @@ final class SentMessages {
   /// need not wait for it: whoever empties the message box does
   /// ([SentMessage.stored]). [plain] where the host's drafts are plain texts.
   /// Without [withItems] the message takes nothing that is attached there.
-  /// [boxHasIt] says that the message box holds on to it until it is taken; with
+  /// [boxTakesBack] says that the message box shows it again where it fails and
+  /// can't be sent again from its chat; with
   /// [takes] the stored draft is emptied, in the same write. [model] is the one it
   /// goes to, whatever the draft is for; undecided where that isn't known.
   /// [picked] is what was picked in a plain [text] ([StoredPicks]).
@@ -49,7 +50,7 @@ final class SentMessages {
     required StoredComposerModel model,
     bool plain = false,
     bool withItems = true,
-    bool boxHasIt = false,
+    bool boxTakesBack = false,
     bool takes = false,
     String? picked,
   }) {
@@ -63,12 +64,25 @@ final class SentMessages {
       words: SentWords(text, plain: plain),
       model: model,
       withItems: withItems,
-      boxHasIt: boxHasIt,
+      boxTakesBack: boxTakesBack,
       takes: takes,
       picked: picked,
     );
     _kept.add(message);
     return message;
+  }
+
+  SentMessage? _pressed;
+
+  /// [message] left its message box as Send was pressed: its send, which can wait
+  /// before it keeps one, takes this ([takePressed]).
+  void pressed(SentMessage? message) => _pressed = message;
+
+  /// The one that was [pressed], once.
+  SentMessage? takePressed() {
+    final pressed = _pressed;
+    _pressed = null;
+    return pressed;
   }
 
   /// One message is to wait in a queue ([WaitingMessage.keep]).
@@ -152,7 +166,7 @@ final class SentMessage {
     required SentWords words,
     required StoredComposerModel model,
     required bool withItems,
-    required this.boxHasIt,
+    required this.boxTakesBack,
     required bool takes,
     required String? picked,
   }) : _rows = [_Row(store, words)],
@@ -174,7 +188,7 @@ final class SentMessage {
   }
 
   SentMessage._waited(this._messages, this._rows)
-    : boxHasIt = false,
+    : boxTakesBack = false,
       waited = true,
       _inQueue = true {
     stored = Future.wait([for (final row in _rows) ?row._before]);
@@ -184,7 +198,7 @@ final class SentMessage {
 
   /// One, or those that waited and go out together.
   final List<_Row> _rows;
-  final bool boxHasIt;
+  final bool boxTakesBack;
   Future<void> Function()? _readAgain;
   bool _over = false;
 

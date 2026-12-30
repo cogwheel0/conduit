@@ -983,6 +983,39 @@ class ComposerDraftBinding {
     }
   }
 
+  static String _above(String snapshot, String newer) =>
+      joinDrafts(snapshot, newer, between: '\n\n') ?? '';
+
+  /// The words [snapshot] that [origin]'s input was emptied for ([emptyFor]) were
+  /// not taken: they are in that draft again, above what was written since,
+  /// whichever draft the input shows now.
+  Future<void> giveBack(ComposerDraftContext origin, String snapshot) async {
+    final draft = _disposed ? null : (_shows(origin) ? _draft : _find(origin));
+    if (draft == null) {
+      await origin.store?.saveOver(
+        origin.scope,
+        origin.chatId,
+        (row) => _above(snapshot, row),
+      );
+      return;
+    }
+    if (draft == _draft) _observe();
+    draft
+      ..shown = _above(snapshot, draft.shown)
+      ..edits += 1
+      ..known = true
+      ..emptiedFor = null
+      ..putIn = false
+      ..sent = false;
+    if (draft == _draft && _requested == _context) {
+      _prefill = null;
+      _revision++;
+      _edited = true;
+      _show(draft);
+    }
+    await _write(draft);
+  }
+
   /// What [origin]'s input shows takes the recordings begun after this along as
   /// it is sent: older ones belong to what is under it. Null: all of them.
   DateTime? takesRecordingsAfter(ComposerDraftContext origin) => _disposed

@@ -455,7 +455,9 @@ void main() {
       final queued = await tester.runAsync(() => db.select(db.outboxOps).get());
       expect(queued, isEmpty);
       expect(container.read(attachedFilesProvider), [same(checked)]);
-      expect(composerText(tester), 'compare this');
+      // Another account's box doesn't get the words of the first one.
+      final another = what == 'another account signs in';
+      expect(composerText(tester), another ? isEmpty : 'compare this');
     });
   }
 
@@ -831,7 +833,7 @@ void main() {
 
   // A Hermes turn gives up its words once it goes to its run. One whose new
   // session could not be made never did, and the page cleared them anyway.
-  testPage('a Hermes send whose session cannot be made keeps its draft', (
+  testPage('a Hermes send whose session cannot be made stands in its chat, failed', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -855,8 +857,12 @@ void main() {
 
     expect(hermes.sessionsAsked, 1);
     expect(hermes.turns, 0);
-    expect(composerText(tester), 'compare this');
-    expect(container.read(attachedFilesProvider), [same(image)]);
+    final [question, answer] = container.read(chatMessagesProvider);
+    expect(question.content, 'compare this');
+    expect(answer.error, isNotNull);
+    // Retry sends the picture again too: the box has neither.
+    expect(composerText(tester), isEmpty);
+    expect(container.read(attachedFilesProvider), isEmpty);
   });
 
   for (final (id, reason, left) in [
@@ -902,6 +908,8 @@ void main() {
       expect(gone.asked, id == 'hermes-local:gone');
       expect(find.text(reason), left ? findsNothing : findsOneWidget);
       if (left) return;
+      // A screen reader says it, as the words come back.
+      expect(_saidAloud(reason), findsOneWidget);
       expect(composerText(tester), 'compare this');
       expect(container.read(attachedFilesProvider), [same(file)]);
       expect(container.read(chatMessagesProvider), isEmpty);
