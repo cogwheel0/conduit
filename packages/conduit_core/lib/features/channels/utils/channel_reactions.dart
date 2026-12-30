@@ -1,3 +1,4 @@
+import '../../../models/answer_unreadable.dart';
 import '../../../models/channel_message.dart';
 import '../../../models/user.dart';
 import '../../../services/api_service.dart';
@@ -128,11 +129,18 @@ extension ChannelReactionRequests on ApiService {
     String channelId,
     String messageId,
     String emoji,
-  ) => addMessageReaction(
-    channelId,
-    messageId,
-    shortcodeForEmoji(emoji) ?? emoji,
+  ) async => _taken(
+    await addMessageReaction(
+      channelId,
+      messageId,
+      shortcodeForEmoji(emoji) ?? emoji,
+    ),
   );
+
+  /// The answer is declared as whether it was done.
+  static void _taken(bool done) {
+    if (!done) throw const AnswerUnreadable('channel reaction: not done');
+  }
 
   /// Takes the user's reaction [emoji] back, under every name [reactions]
   /// has it. One that is refused leaves the others to be tried, and is thrown
@@ -153,7 +161,7 @@ extension ChannelReactionRequests on ApiService {
     (Object, StackTrace)? refused;
     for (final name in mine) {
       try {
-        await removeMessageReaction(channelId, messageId, name);
+        _taken(await removeMessageReaction(channelId, messageId, name));
       } catch (error, stackTrace) {
         refused ??= (error, stackTrace);
       }

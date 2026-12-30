@@ -57,7 +57,7 @@ final class _Server implements ApiService {
     String id, {
     required bool isPinned,
   }) async {
-    await _ask('pin $isPinned');
+    if (await _ask('pin $isPinned') == false) return null;
     return {'id': id, 'is_pinned': isPinned, 'pinned_by': 'ada'};
   }
 
@@ -245,6 +245,20 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         expect(server.asked, hasLength(1));
         expect(errors, isEmpty);
+        expect(done(m2(shown())), isFalse);
+      });
+    });
+  }
+
+  for (final name in ['a reaction', 'a pin']) {
+    test('$name the server answers without having done it goes back', () {
+      inChannel((async) {
+        final (:press, :done) = actions[name]!;
+        final errors = heard([press()]);
+        async.flushMicrotasks();
+        server.asked.single.$2.complete(false);
+        async.flushMicrotasks();
+        expect(errors, hasLength(1));
         expect(done(m2(shown())), isFalse);
       });
     });

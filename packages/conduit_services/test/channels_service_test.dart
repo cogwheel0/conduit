@@ -607,6 +607,25 @@ void main() {
       expect(told().last.upserts.single, edited);
     });
 
+    test('an edit of a message no list holds, or none any more, answers with '
+        'its new words', () async {
+      const edit = ChannelMessageEdit(
+        channelId: 'c1',
+        messageId: 'm1',
+        content: 'Sow in April',
+      );
+      expect((await channels.editMessage(edit)).content, 'Sow in April');
+
+      server.page = [server.root!];
+      await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+      server.onEdit = () => container
+          .read(channelMessagesProvider('c1').notifier)
+          .removeMessage('m1');
+      final edited = await channels.editMessage(edit);
+      expect(edited.content, 'Sow in April');
+      expect(edited.user?.name, 'Juniper');
+    });
+
     test('a change is told in the channel and over its thread at once, and '
         'taken back when the server refuses it', () async {
       server.page = [server.root!];
@@ -1046,6 +1065,9 @@ final class _ThreadServer implements HttpClientAdapter {
   /// The paths read.
   final asked = <String>[];
 
+  /// What happens while an edit is out.
+  void Function()? onEdit;
+
   /// While set, each change is refused once it completes.
   Completer<void>? refusal;
 
@@ -1061,6 +1083,7 @@ final class _ThreadServer implements HttpClientAdapter {
       await refusal.future;
       answer = null;
     } else if (options.path.endsWith('/update')) {
+      onEdit?.call();
       // The bare row, as Open WebUI answers an edit.
       answer = {
         'id': 'm1',

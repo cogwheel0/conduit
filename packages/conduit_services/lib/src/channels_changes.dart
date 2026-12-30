@@ -20,8 +20,8 @@ extension _ChangesUnderWay on ChannelsService {
         message;
   }
 
-  /// Message [id] as the server has it, or what is known of it: its id.
-  ChannelMessage _held(String channelId, String id) {
+  /// Message [id] as the server has it, if a list here holds it.
+  ChannelMessage? _held(String channelId, String id) {
     final key = '$channelId/$id';
     ChannelMessage? found = _onPage(channelId, id) ?? _roots[key];
     for (final watched in _watched.keys) {
@@ -34,7 +34,7 @@ extension _ChangesUnderWay on ChannelsService {
         found = _among(_container.read(thread).value, id);
       }
     }
-    return found ?? ChannelMessage(id: id, channelId: channelId);
+    return found;
   }
 
   static ChannelMessage? _among(List<ChannelMessage>? messages, String id) =>

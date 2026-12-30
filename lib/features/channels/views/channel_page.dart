@@ -810,10 +810,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
   }
 
-  Future<void> _deleteMessage(ChannelMessage message) => _change(
-    'delete-message-failed',
-    (changes) => changes.delete(widget.channelId, message.id),
-  );
+  Future<void> _deleteMessage(ChannelMessage message) async {
+    final gone = await _change(
+      'delete-message-failed',
+      (changes) => changes.delete(widget.channelId, message.id),
+    );
+    // Its thread went with it.
+    if (gone && mounted && _threadParent?.id == message.id) {
+      setState(() => _threadParent = null);
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Message editing

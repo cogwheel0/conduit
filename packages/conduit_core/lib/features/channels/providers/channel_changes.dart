@@ -3,6 +3,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -180,7 +181,7 @@ class ChannelChanges extends Notifier<Map<String, ChannelChange>> {
       send: (api, on) async {
         final json = await api.pinMessage(channelId, id, isPinned: on);
         if (json == null) {
-          return (ChannelMessage message) => message.copyWith(isPinned: on);
+          throw const AnswerUnreadable('channel pin: no message');
         }
         final answer = ChannelMessage.fromJson(json);
         return (ChannelMessage message) => message.withPinResponse(answer);

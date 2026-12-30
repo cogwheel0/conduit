@@ -572,11 +572,13 @@ final class ChannelsService {
     }
     final session = _session();
     _api();
+    final before = _held(edit.channelId, edit.messageId);
     await _changes.edit(edit.channelId, edit.messageId, content);
     _sameAccount(session);
-    final message = _held(edit.channelId, edit.messageId);
+    // A list read again meanwhile can be without it.
     return _message(
-      _shown(message) ??
+      _shown(_held(edit.channelId, edit.messageId)) ??
+          before?.copyWith(content: content) ??
           ChannelMessage(
             id: edit.messageId,
             channelId: edit.channelId,
@@ -599,7 +601,8 @@ final class ChannelsService {
     _api();
     await _changes.react(
       react.channelId,
-      _held(react.channelId, react.messageId),
+      _held(react.channelId, react.messageId) ??
+          ChannelMessage(id: react.messageId, channelId: react.channelId),
       react.emoji,
       on: react.add,
     );
@@ -611,7 +614,8 @@ final class ChannelsService {
     _api();
     await _changes.pin(
       pin.channelId,
-      _held(pin.channelId, pin.messageId),
+      _held(pin.channelId, pin.messageId) ??
+          ChannelMessage(id: pin.messageId, channelId: pin.channelId),
       pinned: pin.pinned,
     );
     _sameAccount(session);

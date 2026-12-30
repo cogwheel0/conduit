@@ -185,6 +185,16 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     final own = !refused && ref.read(thread.notifier).holdsOwnMessages;
     final changes = ref.watch(channelChangesProvider);
     final me = ref.watch(currentUserProvider2);
+    final page = channelMessagesProvider(widget.channelId);
+    final onPage = ref.watch(page).value;
+    // As it is now: it was opened with what it was then. Until the server took
+    // its deletion, the thread still hangs off it.
+    final parent =
+        [
+          if (ref.read(page.notifier).holdsOwnMessages) ...?onPage,
+          if (own) ...?threadAsync.value,
+        ].where((m) => m.id == parentId).firstOrNull ??
+        widget.parentMessage;
     ref.listen(isOnlineProvider, (_, online) {
       if (online && !(threadAsync.isRead && own)) ref.invalidate(thread);
     });
@@ -233,7 +243,8 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                         if (!refused)
                           SliverToBoxAdapter(
                             child: _ParentMessageTile(
-                              message: widget.parentMessage,
+                              message:
+                                  changes[parentId]?.over(parent, me) ?? parent,
                               api: api,
                               theme: theme,
                               appReplies: appReplyActions,

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/channel_list_tab.dart';
+import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -389,6 +390,51 @@ void main() {
       expect(find.widgetWithText(TextField, words), findsOneWidget);
     });
   }
+
+  testWidgets("a thread beside its channel shows its first message's changes, "
+      'and goes with it', (tester) async {
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    await _onMessage(tester, 'Low tide', 'Thread');
+    await tester.pumpAndSettle();
+    Finder inThread(String words) => find.descendant(
+      of: find.byType(ThreadPanel),
+      matching: find.textContaining(words, findRichText: true),
+    );
+    expect(inThread('Low tide at six'), findsOneWidget);
+
+    Future<void> edit() async {
+      await _onPost(tester, 'Edit');
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Low tide at six'),
+        'Low tide at seven',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(inThread('Low tide at seven'), findsOneWidget);
+      await _answered(tester);
+    }
+
+    server.failing = '/m1/update';
+    await edit();
+    expect(inThread('Low tide at six'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+
+    server.failing = null;
+    await edit();
+    expect(inThread('Low tide at seven'), findsOneWidget);
+
+    server.failing = '/m1/delete';
+    await _onPost(tester, 'Delete');
+    await _answered(tester);
+    expect(inThread('Low tide at seven'), findsOneWidget);
+    server.failing = null;
+    await _onPost(tester, 'Delete');
+    await tester.pumpAndSettle();
+    expect(find.byType(ThreadPanel), findsNothing);
+  });
 
   for (final leaves in [false, true]) {
     for (final (what, path, act)
