@@ -130,8 +130,14 @@ impl ToastStore {
     /// What was said about `about` no longer holds (its file left): its
     /// notice goes.
     pub fn dismiss_about(&mut self, about: &str, cx: &mut Context<Self>) {
+        self.dismiss_each_about(|other| other == about, cx);
+    }
+
+    /// [`Self::dismiss_about`], for all that `gone` says.
+    pub fn dismiss_each_about(&mut self, gone: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         let before = self.toasts.len();
-        self.toasts.retain(|t| t.about.as_deref() != Some(about));
+        self.toasts
+            .retain(|t| !t.about.as_deref().is_some_and(&gone));
         if self.toasts.len() != before {
             cx.notify();
         }
