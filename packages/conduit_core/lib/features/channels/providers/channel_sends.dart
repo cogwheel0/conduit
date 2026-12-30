@@ -32,8 +32,13 @@ final class ChannelSend {
   /// It isn't sent, and waits for [ChannelSends.again].
   final bool failed;
 
-  /// The server's time of the newest message there was as it was sent.
+  /// The server's time of the newest message there was as it was sent; 0 where
+  /// none was known.
   final int after;
+
+  /// Where it stands among the server's times: at the end while it is on its
+  /// way, and where it isn't known what was there as it was sent.
+  int get _place => failed && after > 0 ? after : 1 << 62;
 
   /// Whether it left this device once: the server can have it since.
   final bool wentOut;
@@ -77,7 +82,8 @@ final channelSendsProvider = NotifierProvider<ChannelSends, List<ChannelSend>>(
 );
 
 /// [held], newest first, with [sends] of the same channel or thread among them:
-/// those on their way at the end, and one that wasn't sent where it was then.
+/// those on their way at the end, and one that wasn't sent where it was then
+/// ([ChannelSend._place]).
 List<ChannelMessage> withChannelSends(
   List<ChannelMessage> held,
   Iterable<ChannelSend> sends,
@@ -89,9 +95,7 @@ List<ChannelMessage> withChannelSends(
   if (shown.isEmpty) return held;
   final all = [...held];
   for (final send in shown) {
-    final index = send.failed
-        ? all.indexWhere((m) => _at(m, shown) <= send.after)
-        : 0;
+    final index = all.indexWhere((m) => _at(m, shown) <= send._place);
     all.insert(index < 0 ? all.length : index, send.message);
   }
   return all;
@@ -100,7 +104,7 @@ List<ChannelMessage> withChannelSends(
 int _at(ChannelMessage message, List<ChannelSend> sends) {
   for (final send in sends) {
     if (identical(send.message, message)) {
-      return send.failed ? send.after : 1 << 62;
+      return send._place;
     }
   }
   return message.createdAt ?? 0;

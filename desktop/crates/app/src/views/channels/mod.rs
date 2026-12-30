@@ -1345,6 +1345,8 @@ pub fn current_pane(cx: &App) -> Option<Entity<ChannelPane>> {
 #[cfg(test)]
 mod day_tests;
 #[cfg(test)]
+mod edit_keys_tests;
+#[cfg(test)]
 mod kept_words_tests;
 #[cfg(test)]
 mod read_only_tests;

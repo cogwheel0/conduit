@@ -50,6 +50,11 @@ abstract class DraftSave with _$DraftSave {
     /// The account that had the chats as it was written, of either server:
     /// refused (`auth.sessionExpired`) once another one has them.
     String? account,
+
+    /// The messages of [Draft.returned] that the window has: what they brought is
+    /// the draft's from now on, and [text] and [items] take its place. Alone, that
+    /// is all it says. One that isn't named stays as it is, whatever is stored.
+    List<String>? returned,
   }) = _DraftSave;
 
   factory DraftSave.fromJson(Map<String, dynamic> json) =>
@@ -85,6 +90,11 @@ abstract class Draft with _$Draft {
     /// where it can't be told, and from a host whose own composer keeps the drafts.
     /// It means nothing else.
     String? keptIn,
+
+    /// The messages that were not sent and are in this answer again, by their ids.
+    /// They are kept beside the draft until a save names them
+    /// ([DraftSave.returned]): this answer can be lost, or come too late.
+    List<String>? returned,
   }) = _Draft;
 
   factory Draft.fromJson(Map<String, dynamic> json) => _$DraftFromJson(json);

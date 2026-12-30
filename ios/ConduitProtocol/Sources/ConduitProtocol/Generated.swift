@@ -39347,6 +39347,10 @@ public struct DraftSave: Codable, Equatable, Sendable {
   /// The account that had the chats as it was written, of either server:
   /// refused (`auth.sessionExpired`) once another one has them.
   public var account: String?
+  /// The messages of [Draft.returned] that the window has: what they brought is
+  /// the draft's from now on, and [text] and [items] take its place. Alone, that
+  /// is all it says. One that isn't named stays as it is, whatever is stored.
+  public var returned: [String]?
 
   public init(
     chatId: String? = nil,
@@ -39355,7 +39359,8 @@ public struct DraftSave: Codable, Equatable, Sendable {
     mentions: [ComposerMentionDto]? = nil,
     items: [DraftItemDto]? = nil,
     model: String? = nil,
-    account: String? = nil
+    account: String? = nil,
+    returned: [String]? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
@@ -39364,6 +39369,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.items = items
     self.model = model
     self.account = account
+    self.returned = returned
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39374,6 +39380,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     case items
     case model
     case account
+    case returned
   }
 
   public init(from decoder: Decoder) throws {
@@ -39385,6 +39392,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
+    self.returned = try container.decodeIfPresent([String].self, forKey: .returned)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39396,6 +39404,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.items, forKey: .items)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.account, forKey: .account)
+    try container.encodeIfPresent(self.returned, forKey: .returned)
   }
 }
 
@@ -39421,6 +39430,10 @@ public struct Draft: Codable, Equatable, Sendable {
   /// where it can't be told, and from a host whose own composer keeps the drafts.
   /// It means nothing else.
   public var keptIn: String?
+  /// The messages that were not sent and are in this answer again, by their ids.
+  /// They are kept beside the draft until a save names them
+  /// ([DraftSave.returned]): this answer can be lost, or come too late.
+  public var returned: [String]?
 
   public init(
     text: String = "",
@@ -39428,7 +39441,8 @@ public struct Draft: Codable, Equatable, Sendable {
     stored: Bool = true,
     items: [DraftItemDto]? = nil,
     model: DraftModelDto? = nil,
-    keptIn: String? = nil
+    keptIn: String? = nil,
+    returned: [String]? = nil
   ) {
     self.text = text
     self.mentions = mentions
@@ -39436,6 +39450,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.items = items
     self.model = model
     self.keptIn = keptIn
+    self.returned = returned
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39445,6 +39460,7 @@ public struct Draft: Codable, Equatable, Sendable {
     case items
     case model
     case keptIn
+    case returned
   }
 
   public init(from decoder: Decoder) throws {
@@ -39455,6 +39471,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
     self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
     self.keptIn = try container.decodeIfPresent(String.self, forKey: .keptIn)
+    self.returned = try container.decodeIfPresent([String].self, forKey: .returned)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39465,6 +39482,7 @@ public struct Draft: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.items, forKey: .items)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.keptIn, forKey: .keptIn)
+    try container.encodeIfPresent(self.returned, forKey: .returned)
   }
 }
 
@@ -61869,12 +61887,12 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x63e19ec85571, // dto Draft
+  0x59ee16bf9d73, // dto Draft
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
   0xbf6f48210bbf, // dto DraftModelDto
   0xa8d70f7a0ad8, // dto DraftRef
-  0x7fbe4e0256d0, // dto DraftSave
+  0x3d51f691c3f2, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument

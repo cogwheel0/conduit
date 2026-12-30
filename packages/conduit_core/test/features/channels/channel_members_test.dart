@@ -246,6 +246,24 @@ void main() {
       check(harness.requests).length.equals(sent);
     });
 
+    test('a sheet closed while the rights are read sends nothing, and hears so '
+        'when that fails', () async {
+      final rights = Completer<Map<String, dynamic>>();
+      final harness = await _Harness.open(
+        directory: _people(1, 5),
+        channel: _groupChannel(),
+        permissions: rights.future,
+      );
+      final controller = harness.controller();
+      await harness.settled();
+      final pending = controller.removeMember('user-3');
+      await pumpEventQueue();
+      harness.container.dispose();
+      rights.completeError(StateError('offline'));
+      check(await pending).equals(ChannelMemberMutationResult.ownerChanged);
+      check(harness.mutations).isEmpty();
+    });
+
     test('a mutation that succeeds after an account switch changes nothing '
         'here and reloads nothing', () async {
       final removal = Completer<ResponseBody>();
@@ -584,7 +602,7 @@ class _Harness {
         // The shared permissions transport is covered with its own provider;
         // here the policy is a fixture these tests can state.
         userPermissionsProvider.overrideWith((ref) async {
-          if (permissions is Map<String, dynamic>) return permissions;
+          if (permissions is FutureOr<Map<String, dynamic>>) return permissions;
           throw permissions;
         }),
         // Advanced stays off: membership management does not depend on it.

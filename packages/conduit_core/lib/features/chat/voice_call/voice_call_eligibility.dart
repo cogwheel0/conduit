@@ -538,7 +538,7 @@ Future<void> _resolvePermissionsIfNeeded(
       !voiceCallUsesOpenWebUiTransport(ref, model) ||
       ref.read(authNavigationStateProvider) !=
           AuthNavigationState.authenticated ||
-      ref.read(accountPermissionsProvider) != null) {
+      accountPermissionsSaid(ref.read)) {
     return;
   }
   final remaining = _remainingReadinessTime(deadline);
