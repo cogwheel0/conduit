@@ -14,6 +14,7 @@ import 'package:flutter/rendering.dart'
         PipelineOwner,
         RenderBox,
         RenderObject,
+        RenderProxyBox,
         RenderSliver,
         RenderViewport,
         ScrollCacheExtent,
@@ -2633,6 +2634,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     );
   }
 
+  /// Whether a chat's first turn was laid out where it stays: under the top
+  /// bar, with room for all of it. A taller one is still moved to its end.
+  bool _firstTurnIsInPlace() {
+    final viewport = _viewportRect;
+    final first = _rowRect(_messageIds.first);
+    final last = _rowRect(_messageIds.last);
+    return viewport != null &&
+        first != null &&
+        last != null &&
+        first.top >= viewport.top + widget.topContentInset - _geometryEpsilon &&
+        last.bottom <= viewport.bottom - widget.bottomPadding;
+  }
+
   Widget _buildViewport({
     required int centerIndex,
     required double anchor,
@@ -2802,19 +2816,25 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       ),
     );
 
+    final startsChat =
+        _messageIds.isNotEmpty &&
+        _messageIds.first == widget.pinnedUserMessageId;
     return Stack(
       key: _viewportKey,
       children: [
         Positioned.fill(
           child: Opacity(
             key: const ValueKey<String>('sliver-transcript-visibility'),
-            opacity: shouldHide ? 0 : 1,
-            child: ExcludeSemantics(
-              excluding: shouldHide,
-              child: IgnorePointer(
-                key: const ValueKey<String>('sliver-transcript-interaction'),
-                ignoring: shouldHide,
-                child: scrollableTranscript,
+            opacity: shouldHide && !startsChat ? 0 : 1,
+            child: _PaintedWhen(
+              shouldHide && startsChat ? _firstTurnIsInPlace : null,
+              child: ExcludeSemantics(
+                excluding: shouldHide,
+                child: IgnorePointer(
+                  key: const ValueKey<String>('sliver-transcript-interaction'),
+                  ignoring: shouldHide,
+                  child: scrollableTranscript,
+                ),
               ),
             ),
           ),
@@ -2835,6 +2855,39 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           ),
       ],
     );
+  }
+}
+
+/// Paints its child only where [test], asked once all is laid out, allows it.
+class _PaintedWhen extends SingleChildRenderObjectWidget {
+  const _PaintedWhen(this.test, {required super.child});
+
+  final bool Function()? test;
+
+  @override
+  _RenderPaintedWhen createRenderObject(BuildContext context) =>
+      _RenderPaintedWhen(test);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPaintedWhen renderObject,
+  ) => renderObject.test = test;
+}
+
+class _RenderPaintedWhen extends RenderProxyBox {
+  _RenderPaintedWhen(this._test);
+
+  bool Function()? _test;
+  set test(bool Function()? value) {
+    if (value == _test) return;
+    _test = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_test?.call() ?? true) super.paint(context, offset);
   }
 }
 

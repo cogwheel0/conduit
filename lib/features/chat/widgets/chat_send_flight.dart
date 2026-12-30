@@ -114,6 +114,10 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
       fromTransform: box.getTransformTo(null),
     );
     _flight = flight;
+    // The copy stands in the words' place from the next frame on, whatever
+    // becomes of the field meanwhile.
+    source._setHidden(flight.sentText);
+    _portal.show();
     final waiting = _targets[messageId];
     if (waiting != null && waiting.isNotEmpty) {
       _land(flight, waiting.last);
@@ -205,8 +209,6 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     flight
       ..to = to
       ..started = true;
-    flight.source._setHidden(flight.sentText);
-    _portal.show();
     _progress
       ..value = 0
       ..animateWith(SpringSimulation(_spring, 0, 1, 0));
@@ -666,12 +668,22 @@ class _RenderFlightCopy extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final flight = scope._flight;
-    final to = flight?.to;
-    final targetBox = _laidOut(flight?.target?._box);
-    final scopeBox = _laidOut(scope.context.findRenderObject() as RenderBox?);
-    if (flight == null || to == null || targetBox == null || scopeBox == null) {
+    if (flight == null) return;
+    final to = flight.to;
+    if (to == null) {
+      final toLocal = Matrix4.tryInvert(getTransformTo(null));
+      if (toLocal == null) return;
+      final canvas = context.canvas
+        ..save()
+        ..translate(offset.dx, offset.dy)
+        ..transform(toLocal.storage);
+      _paintSnapshot(canvas, flight.from, flight.fromTransform, Offset.zero, 1);
+      canvas.restore();
       return;
     }
+    final targetBox = _laidOut(flight.target?._box);
+    final scopeBox = _laidOut(scope.context.findRenderObject() as RenderBox?);
+    if (targetBox == null || scopeBox == null) return;
     final t = scope._progress.value;
     // Followed live: the bubble moves as its turn is pinned to the top.
     final toTransform = targetBox.getTransformTo(null);

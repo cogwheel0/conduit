@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,6 +166,42 @@ void main() {
     expect(_copy, findsNothing);
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
     expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('the words stand where they were from the first frame, whether '
+      'the field is emptied or its bubble is late', (tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    final field = tester.getTopLeft(find.byType(ChatSendFlightSource));
+    _sent.text = controller.text;
+    _scopeKey.currentState!.launch('b');
+    controller.clear();
+    for (final messages in [
+      ['a'],
+      ['a'],
+      ['a', 'b'],
+    ]) {
+      await tester.pumpWidget(
+        _Harness(controller: controller, messages: messages),
+      );
+      expect(
+        tester.renderObject(_copy),
+        paints..paragraph(offset: Offset.zero),
+      );
+      expect(
+        tester.renderObject(_copy),
+        paints..something((method, arguments) {
+          if (method != #transform) return false;
+          final at = Matrix4.fromFloat64List(arguments.single as Float64List);
+          return at.getTranslation().x == field.dx &&
+              at.getTranslation().y == field.dy;
+        }),
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(_copy, findsNothing);
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
   });
 
   testWidgets('the field shows new text typed while the old text flies', (
