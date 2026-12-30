@@ -694,10 +694,18 @@ Future<void> _runLibreChatTurn(
   // say anything and an open question, which has its own card, do not), and
   // the parts are the whole answer from then on.
   List<Map<String, dynamic>>? lastParts;
-  List<StructuredOutputBlock> blocksOf(List<Map<String, dynamic>> parts) =>
-      parseOpenWebUIStructuredOutput(
-        LibreChatMessageMapper.outputItems(parts, inProgress: true),
-      );
+  // What its tools found, which the words cite.
+  var attachments = const <Map<String, dynamic>>[];
+  List<StructuredOutputBlock> blocksOf(
+    List<Map<String, dynamic>> parts, [
+    LibreChatCitations? citations,
+  ]) => parseOpenWebUIStructuredOutput(
+    LibreChatMessageMapper.outputItems(
+      parts,
+      inProgress: true,
+      citations: citations,
+    ),
+  );
   bool holdsAnswer(List<StructuredOutputBlock> blocks) => blocks.any(
     (block) =>
         block is! StructuredOutputReasoningBlock ||
@@ -772,7 +780,8 @@ Future<void> _runLibreChatTurn(
     materialize();
     if (update.parts.isEmpty) return;
     // Read once: this runs for every word of the reply.
-    final blocks = blocksOf(update.parts);
+    final citations = LibreChatCitations.fromAttachments(update.attachments);
+    final blocks = blocksOf(update.parts, citations);
     // Parts with nothing to show replace nothing, neither a saved reply nor
     // what was streamed before a reconnect.
     if (!holdsAnswer(blocks) && showsAnswer()) return;
@@ -781,6 +790,11 @@ Future<void> _runLibreChatTurn(
       updateAssistant((message) => message.copyWith(output: null));
     }
     lastParts = update.parts;
+    attachments = update.attachments;
+    if (citations.sources.length != run.assistant!.sources.length) {
+      final sources = parseOpenWebUISourceList(citations.sources);
+      updateAssistant((message) => message.copyWith(sources: sources));
+    }
     final projection = projector.project(blocks);
     switch (projection) {
       case StructuredOutputStreamingAppend(content: final fragment):
@@ -808,9 +822,13 @@ Future<void> _runLibreChatTurn(
     if (settled) return;
     settled = true;
     final parts = lastParts;
+    final citations = LibreChatCitations.fromAttachments(attachments);
     final endedItems = parts == null
         ? null
-        : LibreChatMessageMapper.outputItems(parts);
+        : LibreChatMessageMapper.outputItems(parts, citations: citations);
+    final sources = parts == null
+        ? null
+        : parseOpenWebUISourceList(citations.sources);
     if (endedItems != null) {
       projector.project(parseOpenWebUIStructuredOutput(endedItems));
     }
@@ -820,6 +838,7 @@ Future<void> _runLibreChatTurn(
     run.assistant = _withoutPendingAction(run.assistant!).copyWith(
       content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
+      sources: sources ?? run.assistant!.sources,
       isStreaming: false,
       error: error ?? run.assistant!.error,
     );
@@ -832,6 +851,7 @@ Future<void> _runLibreChatTurn(
         run.assistantMessageId,
         (message) => _withoutPendingAction(message).copyWith(
           output: endedItems ?? message.output,
+          sources: sources ?? message.sources,
           error: error ?? message.error,
         ),
       );
@@ -938,6 +958,13 @@ Future<void> _runLibreChatTurn(
             lastParts = [
               for (final part in reply)
                 if (part is Map) Map<String, dynamic>.from(part),
+            ];
+          }
+          final found = frame?.responseMessage?['attachments'];
+          if (found is List) {
+            attachments = [
+              for (final attachment in found)
+                if (attachment is Map) Map<String, dynamic>.from(attachment),
             ];
           }
           settle(error: _libreChatFrameError(frame, source), announce: !lostTrack);

@@ -182,7 +182,11 @@ abstract final class LibreChatMessageMapper {
       final isLast = index == parts.length - 1;
       switch (part['type']) {
         case 'text':
-          final text = cite.rewrite(partText(part['text']));
+          var written = partText(part['text']);
+          if (inProgress && isLast) {
+            written = LibreChatCitations.withoutOpenAnchor(written);
+          }
+          final text = cite.rewrite(written);
           if (text.trim().isEmpty) continue;
           items.add({
             'type': 'message',
@@ -518,6 +522,12 @@ final class LibreChatCitations {
     'image': 'images',
     'video': 'videos',
   };
+
+  static final RegExp _openAnchor = RegExp(r'(?:\\ue202|\ue202)\w*$');
+
+  /// [text] without an anchor at its very end, which may still be written.
+  static String withoutOpenAnchor(String text) =>
+      text.replaceFirst(_openAnchor, '');
 
   /// [text] with every citation anchor that names a known source turned
   /// into `[n]`, and every other citation marker removed.

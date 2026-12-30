@@ -572,6 +572,35 @@ void main() {
       ]);
     });
 
+    test('wait for the end of an anchor still being written', () {
+      String shown(String text, {bool inProgress = true}) => '${[
+        for (final item in LibreChatMessageMapper.outputItems(
+          [
+            {'type': 'text', 'text': text},
+          ],
+          inProgress: inProgress,
+          citations: LibreChatCitations.fromAttachments([
+            {
+              'type': 'web_search',
+              'web_search': {
+                'turn': 0,
+                'organic': [
+                  {'title': 'A', 'link': 'https://a.example'},
+                ],
+              },
+            },
+          ]),
+        ))
+          ((item['content'] as List).single as Map)['text'],
+      ].single}';
+      check(shown('Noon\ue202turn0sea')).equals('Noon');
+      check(shown(r'Noon\ue202turn0search0')).equals('Noon');
+      check(shown('Noon\ue202turn0search0.')).equals('Noon [1].');
+      check(
+        shown('Noon\ue202turn0search0', inProgress: false),
+      ).equals('Noon [1]');
+    });
+
     test('drop anchors to sources that do not exist', () {
       check(
         LibreChatCitations.none().rewrite('Hiturn3search9 there'),

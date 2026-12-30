@@ -212,6 +212,16 @@ final class FakeLibreChatChat {
     });
   }
 
+  /// A tool found [attachment], such as a web search's results.
+  void found(Map<String, dynamic> attachment) =>
+      _emit({'event': 'attachment', 'data': attachment});
+
+  /// The server saved [reply], and its stream ends.
+  void finished(Map<String, dynamic> reply) {
+    _emit({'final': true, 'responseMessage': reply});
+    unawaited(_streams.last.close());
+  }
+
   void _emit(Map<String, dynamic> json) => _streams.last.add(
     Uint8List.fromList(
       utf8.encode('event: message\ndata: ${jsonEncode(json)}\n\n'),
