@@ -498,10 +498,18 @@ class Folders extends _$Folders {
     folders,
   ) async {
     _ownFolder(folders, id);
-    // Worked out before the request: a pull that lands while it is out
-    // already drops the subfolders from the list.
-    final subtree = folderSubtree(folders, id);
+    final container = ref.container;
+    final subtree = <String>{};
     await _changeAtOnce(account, _FolderChange.delete(id, subtree), () async {
+      // The server deletes what is in the folder as it has it, so not by what
+      // is only shown. Worked out before the request: a pull that lands while
+      // it is out already drops the subfolders from the list.
+      subtree.addAll(
+        folderSubtree(
+          container.read(foldersProvider.notifier)._known ?? folders,
+          id,
+        ),
+      );
       await account.send(
         (api) => api.deleteFolderRaw(id, deleteContents: false),
       );
@@ -521,7 +529,7 @@ class Folders extends _$Folders {
       container,
       (account) => container
           .read(foldersBeingMadeProvider.notifier)
-          ._during(account, name, parentId, () async {
+          ._during(account, name, parentId, (wasListed) async {
             final created = await account.send(
               (api) => api.createFolder(name: name, parentId: parentId),
             );
@@ -533,7 +541,12 @@ class Folders extends _$Folders {
               // The folder is made: the refresh below reads the list again.
             }
             account.require();
-            upsertFolderFromRemote(folder);
+            // Listed already, it can have been changed since, or deleted.
+            if (!wasListed()) {
+              container
+                  .read(foldersProvider.notifier)
+                  .upsertFolderFromRemote(folder);
+            }
             refreshConversationsCache(container, includeFolders: true);
             return folder;
           }),
@@ -541,7 +554,8 @@ class Folders extends _$Folders {
   }
 
   /// Shows [change] in the list at once and makes it with [make], after those
-  /// asked for before of the same part of the folder. Refused, or without an
+  /// asked for before of the same part of the folder; a delete after every move,
+  /// which can take a folder out of it or into it. Refused, or without an
   /// answer, it shows no longer.
   Future<void> _changeAtOnce(
     OpenWebUiAccountHold account,
@@ -552,7 +566,7 @@ class Folders extends _$Folders {
     final db = account.database;
     final changes = db == null ? null : _folderChanges[db] ??= [];
     void show({required bool tell}) {
-      if (!account.isCurrent) return;
+      if (!_isInCharge(container, db)) return;
       final folders = container.read(foldersProvider.notifier);
       if (folders._known case final known?) folders._replaceState(known);
       if (tell) container.read(foldersShownOtherwiseProvider.notifier)._count();
@@ -560,7 +574,8 @@ class Folders extends _$Folders {
 
     final before = [
       for (final other in changes ?? const <_FolderChange>[])
-        if (other.id == change.id && other.part == change.part)
+        if (other.id == change.id && other.part == change.part ||
+            change.part == 'folder' && other.part == 'parent')
           other.answered.future,
     ];
     changes?.add(change);

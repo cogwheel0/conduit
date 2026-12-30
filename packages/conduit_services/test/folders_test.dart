@@ -30,6 +30,7 @@ import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -231,52 +232,68 @@ void main() {
   for (final forMac in [true, false]) {
     test('while the server is asked, the windows are told and list the folders '
         'with the change${forMac ? '' : ', but none being made for a phone'}; '
-        'refused, they are told again', () async {
-      final database = AppDatabase(NativeDatabase.memory());
-      addTearDown(database.close);
-      final told = <String>[];
-      final events = EventBus()
-        ..attach('window', (envelope) => told.add(envelope.event));
-      start(
-        folders: const [Folder(id: 'work', name: 'Work')],
-        database: database,
-        events: events,
-        listsFoldersBeingMade: forMac,
-      );
-      Future<List<(String, bool, bool)>> listed() async => [
-        for (final folder in (await chats.list()).folders)
-          (folder.name, folder.id.startsWith('local:'), folder.canWrite),
-      ];
-      expect(await listed(), [('Work', false, true)]);
-      await pumpEventQueue();
-      told.clear();
+        'refused, they are told again', () {
+      // On fake time, and none of it passes after the start: what is told then
+      // is told at once, and not by the list's own delayed word.
+      fakeAsync((async) {
+        final database = AppDatabase(NativeDatabase.memory());
+        addTearDown(database.close);
+        final told = <String>[];
+        final events = EventBus()
+          ..attach('window', (envelope) => told.add(envelope.event));
+        start(
+          folders: const [Folder(id: 'work', name: 'Work')],
+          database: database,
+          events: events,
+          listsFoldersBeingMade: forMac,
+        );
+        List<(String, bool, bool)>? listed() {
+          List<(String, bool, bool)>? folders;
+          unawaited(
+            chats.list().then(
+              (list) => folders = [
+                for (final folder in list.folders)
+                  (
+                    folder.name,
+                    folder.id.startsWith('local:'),
+                    folder.canWrite,
+                  ),
+              ],
+            ),
+          );
+          async.elapse(Duration.zero);
+          return folders;
+        }
 
-      final hold = api.hold = Completer<void>();
-      final renaming = expectLater(
-        chats.renameFolder(const RenameFolder(id: 'work', name: 'Field')),
-        throwsA(anything),
-      );
-      await pumpEventQueue();
-      expect(told, contains(ConduitEvents.chatsChanged));
-      expect(await listed(), [('Field', false, true)]);
-      told.clear();
-      final making = expectLater(
-        chats.createFolder(const CreateFolder(name: 'Shed')),
-        throwsA(anything),
-      );
-      await pumpEventQueue();
-      if (forMac) expect(told, contains(ConduitEvents.chatsChanged));
-      expect(await listed(), [
-        ('Field', false, true),
-        if (forMac) ('Shed', true, false),
-      ]);
+        expect(listed(), [('Work', false, true)]);
+        async.elapse(const Duration(minutes: 1));
+        told.clear();
 
-      told.clear();
-      hold.completeError(StateError('refused'));
-      await Future.wait([renaming, making]);
-      await pumpEventQueue();
-      expect(told, contains(ConduitEvents.chatsChanged));
-      expect(await listed(), [('Work', false, true)]);
+        final hold = api.hold = Completer<void>();
+        final refused = <Object>[];
+        void ask(Future<Object?> change) {
+          unawaited(change.then((_) {}, onError: refused.add));
+          async.elapse(Duration.zero);
+        }
+
+        ask(chats.renameFolder(const RenameFolder(id: 'work', name: 'Field')));
+        expect(told, contains(ConduitEvents.chatsChanged));
+        expect(listed(), [('Field', false, true)]);
+        told.clear();
+        ask(chats.createFolder(const CreateFolder(name: 'Shed')));
+        if (forMac) expect(told, contains(ConduitEvents.chatsChanged));
+        expect(listed(), [
+          ('Field', false, true),
+          if (forMac) ('Shed', true, false),
+        ]);
+
+        told.clear();
+        hold.completeError(StateError('refused'));
+        async.elapse(Duration.zero);
+        expect(refused, hasLength(2));
+        expect(told, contains(ConduitEvents.chatsChanged));
+        expect(listed(), [('Work', false, true)]);
+      });
     });
   }
 
@@ -576,10 +593,7 @@ void main() {
     Completer<void>? accessAsked;
 
     /// [client] in place of the recorded routes.
-    FolderSettingsService settings(
-      List<Folder> folders, {
-      ApiService? client,
-    }) {
+    FolderSettingsService settings(List<Folder> folders, {ApiService? client}) {
       api = _FolderApi();
       epoch = Object();
       listed = Completer<void>();
@@ -663,22 +677,26 @@ void main() {
       expect(api.calls, isEmpty);
     });
 
-    test("a folder's settings read for one account are not the next one's",
-        () async {
-      final gate = accessGate = Completer<void>();
-      final asked = accessAsked = Completer<void>();
-      addTearDown(() => accessGate = accessAsked = null);
-      final folders = settings(const <Folder>[Folder(id: 'work', name: 'Work')]);
-      await container.read(activeServerProvider.future);
-      listed.complete();
-      final reading = folders.get('work');
-      // Another account signs in while the settings are put together.
-      await asked.future;
-      epoch = Object();
-      container.invalidate(openWebUiAuthSessionEpochProvider);
-      gate.complete();
-      await expectLater(reading, refused(ConduitErrorCodes.conflict));
-    });
+    test(
+      "a folder's settings read for one account are not the next one's",
+      () async {
+        final gate = accessGate = Completer<void>();
+        final asked = accessAsked = Completer<void>();
+        addTearDown(() => accessGate = accessAsked = null);
+        final folders = settings(const <Folder>[
+          Folder(id: 'work', name: 'Work'),
+        ]);
+        await container.read(activeServerProvider.future);
+        listed.complete();
+        final reading = folders.get('work');
+        // Another account signs in while the settings are put together.
+        await asked.future;
+        epoch = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        gate.complete();
+        await expectLater(reading, refused(ConduitErrorCodes.conflict));
+      },
+    );
 
     test('a server that is not there is told as not reached', () async {
       final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -697,7 +715,8 @@ void main() {
       await container.read(activeServerProvider.future);
       listed.complete();
       for (final asked in <Future<Object?> Function()>[
-        () => folders.update(const FolderUpdate(id: 'work', name: 'Field work')),
+        () =>
+            folders.update(const FolderUpdate(id: 'work', name: 'Field work')),
         () => folders.update(const FolderUpdate(id: 'work', icon: 'briefcase')),
         () => folders.overview('work'),
       ]) {
@@ -744,7 +763,9 @@ void main() {
     // A rename still on its way when the icon changes: the name read
     // before it is not sent back over it.
     test('an icon-only change sends no name', () async {
-      final folders = settings(const <Folder>[Folder(id: 'work', name: 'Work')]);
+      final folders = settings(const <Folder>[
+        Folder(id: 'work', name: 'Work'),
+      ]);
       await container.read(activeServerProvider.future);
       listed.complete();
       try {

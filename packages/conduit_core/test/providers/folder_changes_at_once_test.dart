@@ -18,6 +18,7 @@ import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -321,19 +322,14 @@ void main() {
     final sidebar = await _Sidebar.open();
     final made = _made(sidebar.folders.createFolder('Field'));
     check(await sidebar.drawn()).equals('[Field], Home, Work/Quarter, Work');
-    await sidebar.read(
-      list: [...sidebar.api.server.getFolders(), _raw('made', 'FIELD')],
-    );
-    check(await sidebar.drawn()).equals('FIELD, Home, Work/Quarter, Work');
     // One of that name in another place is another folder, and so is one that
     // somebody else shares.
-    await sidebar.read(
-      list: [
-        ...sidebar.api.server.getFolders(),
-        _raw('other', 'Field', 'home'),
-        {..._raw('theirs', 'Field'), 'shared': true},
-      ],
-    );
+    final others = [
+      ...sidebar.api.server.getFolders(),
+      _raw('other', 'Field', 'home'),
+      {..._raw('theirs', 'Field'), 'shared': true},
+    ];
+    await sidebar.read(list: others);
     check((await sidebar.drawn()).split(', ')).unorderedEquals([
       '[Field]',
       'Field',
@@ -342,9 +338,125 @@ void main() {
       'Work/Quarter',
       'Work',
     ]);
+    await sidebar.read(
+      list: [...sidebar.api.server.getFolders(), _raw('made', 'FIELD')],
+    );
+    check(await sidebar.drawn()).equals('FIELD, Home, Work/Quarter, Work');
     sidebar.api.asked.single.completeError(StateError('refused'));
     check(await made).isFalse();
-    check(await sidebar.drawn()).not((it) => it.contains('['));
+    check(await sidebar.drawn()).equals('FIELD, Home, Work/Quarter, Work');
+  });
+
+  for (final (name, change, after) in [
+    (
+      'renamed',
+      (_Sidebar s) => s.folders.renameFolder('made', 'Shed'),
+      'Home, Work/Quarter, Shed, Work',
+    ),
+    (
+      'moved',
+      (_Sidebar s) => s.folders.moveFolder('made', 'home'),
+      'Home/Field, Home, Work/Quarter, Work',
+    ),
+    ('deleted', (_Sidebar s) => s.folders.deleteFolder('made'), _asStored),
+  ]) {
+    test('a folder read before the answer and $name then is not there twice, '
+        'and stays so', () async {
+      final sidebar = await _Sidebar.open();
+      final made = _made(sidebar.folders.createFolder('Field'));
+      await sidebar.drawn();
+      sidebar.api.server.seedFolderRaw(_raw('made', 'Field'));
+      await sidebar.read();
+      check(await sidebar.drawn()).equals('Field, Home, Work/Quarter, Work');
+
+      final changed = _made(change(sidebar));
+      check(await sidebar.drawn()).equals(after);
+      sidebar.api.asked.last.complete();
+      check(await changed).isTrue();
+      check(await sidebar.drawn()).equals(after);
+      sidebar.api.asked.first.complete();
+      check(await made).isTrue();
+      check(await sidebar.drawn()).equals(after);
+    });
+  }
+
+  for (final (name, moved, target, deleted, whenMoved, whenNot) in [
+    (
+      'into it',
+      'home',
+      'work',
+      'work',
+      (shown: '', chats: [null, null]),
+      (shown: 'Home', chats: ['home', null]),
+    ),
+    (
+      'out of it',
+      'q3',
+      'home',
+      'work',
+      (shown: 'Home, Home/Quarter', chats: ['home', 'q3']),
+      (shown: 'Home', chats: ['home', null]),
+    ),
+  ]) {
+    for (final taken in [true, false]) {
+      test(
+        'a delete waits for a move $name, and with that '
+        '${taken ? 'made' : 'refused'} clears what the server deletes',
+        () async {
+          final sidebar = await _Sidebar.open();
+          for (final folder in ['home', 'q3']) {
+            await sidebar.db.chatsDao.upsertEnvelopeStub(
+              id: 'chat-$folder',
+              title: 'Tides',
+              folderId: Value(folder),
+              createdAt: 1,
+              updatedAt: 1,
+            );
+          }
+          final asked = sidebar.api.asked;
+          final move = _made(sidebar.folders.moveFolder(moved, target));
+          await pumpEventQueue();
+          final delete = _made(sidebar.folders.deleteFolder(deleted));
+          check(await sidebar.drawn()).equals(whenMoved.shown);
+          check(asked).length.equals(1);
+
+          taken
+              ? asked[0].complete()
+              : asked[0].completeError(StateError('no'));
+          check(await move).equals(taken);
+          final after = taken ? whenMoved : whenNot;
+          check(await sidebar.drawn()).equals(after.shown);
+          check(asked).length.equals(2);
+          asked[1].complete();
+          check(await delete).isTrue();
+          check(await sidebar.drawn()).equals(after.shown);
+          check(
+            sidebar.api.server.getFolders().map((f) => f['id']),
+          ).unorderedEquals([
+            for (final row in await sidebar.db.select(sidebar.db.folders).get())
+              row.id,
+          ]);
+          check([
+            for (final folder in ['home', 'q3'])
+              (await sidebar.db.chatsDao.getChat('chat-$folder'))!.folderId,
+          ]).deepEquals(after.chats);
+        },
+      );
+    }
+  }
+
+  test('two asked for with one name stand there once', () async {
+    final sidebar = await _Sidebar.open();
+    final both = [
+      for (final name in ['Field', 'field'])
+        _made(sidebar.folders.createFolder(name)),
+    ];
+    check(await sidebar.drawn()).equals('[Field], Home, Work/Quarter, Work');
+    for (final asked in sidebar.api.asked) {
+      asked.completeError(StateError('refused'));
+    }
+    check(await Future.wait(both)).deepEquals([false, false]);
+    check(await sidebar.drawn()).equals(_asStored);
   });
 
   test('a folder being made is among no folders that can be opened or '
@@ -358,6 +470,36 @@ void main() {
     sidebar.api.asked.single.complete();
     check(await made).isTrue();
   });
+
+  test(
+    'what is refused once the account is back is gone from its list',
+    () async {
+      for (final (change, shown) in [
+        (
+          (_Sidebar s) => s.folders.renameFolder('work', 'Field'),
+          'Field, Home, Field/Quarter',
+        ),
+        ((_Sidebar s) => s.folders.deleteFolder('work'), 'Home'),
+        (
+          (_Sidebar s) => s.folders.createFolder('Field'),
+          '[Field], Home, Work/Quarter, Work',
+        ),
+      ]) {
+        final sidebar = await _Sidebar.open();
+        final made = _made(change(sidebar));
+        await sidebar.drawn();
+        final other = AppDatabase(NativeDatabase.memory());
+        addTearDown(other.close);
+        sidebar.use(other);
+        await sidebar.drawn();
+        sidebar.use(sidebar.db);
+        check(await sidebar.drawn()).equals(shown);
+        sidebar.api.asked.single.completeError(StateError('refused'));
+        check(await made).isFalse();
+        check(await sidebar.drawn()).equals(_asStored);
+      }
+    },
+  );
 
   test('another account shows nothing of it, whatever the answer', () async {
     for (final answered in [true, false]) {

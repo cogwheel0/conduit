@@ -13,7 +13,7 @@ FolderSummary folderSummaryOf(Folder folder) => FolderSummary(
   expanded: folder.isExpanded,
   shared: folder.shared,
   ownerName: folder.shared ? folder.ownerName : null,
-  canWrite: folder.canWrite && !folderIsBeingMade(folder),
+  canWrite: folder.canWrite,
   // A curated icon, or any shortcode Open WebUI knows (one chosen on the
   // web, such as `fire`).
   icon: folderIconEmoji(folder.meta?['icon']?.toString()),

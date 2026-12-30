@@ -205,6 +205,14 @@ void main() {
           Folder(id: 'a', name: 'Harbour'),
           Folder(id: 'z', name: 'Wharf'),
         ],
+        conversations: [
+          Conversation(
+            id: 'chat',
+            title: 'Low tide',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        ],
       ),
     );
     await tester.pumpAndSettle();
@@ -212,7 +220,7 @@ void main() {
       tester.element(find.text('Harbour')),
     );
     container.read(foldersBeingMadeProvider.notifier).state = const [
-      Folder(id: 'local:1', name: 'Shed'),
+      Folder(id: 'local:making:1', name: 'Shed'),
     ];
     await tester.pumpAndSettle();
 
@@ -236,15 +244,20 @@ void main() {
     expect(named, contains('Harbour'));
     expect(named, isNot(contains('Shed')));
 
-    // No other folder goes into it.
-    unawaited(
-      menu('Wharf').actions
-          .singleWhere((action) => action.label == AppLocalizationsEn().move)
-          .onSelected(),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Harbour'), findsNWidgets(2));
-    expect(find.text('Shed'), findsOneWidget);
+    // No other folder goes into it, and no chat.
+    for (final moved in ['Wharf', 'Low tide']) {
+      unawaited(
+        menu(moved).actions
+            .singleWhere((action) => action.label == AppLocalizationsEn().move)
+            .onSelected(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Harbour'), findsNWidgets(2), reason: moved);
+      expect(find.text('Shed'), findsOneWidget, reason: moved);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Harbour'), findsOneWidget);
+    }
     semantics.dispose();
   });
 
