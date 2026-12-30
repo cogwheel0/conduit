@@ -119,13 +119,14 @@ void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
 
   testWidgets('closes for a tapped notification, but not with words for the '
-      'compaction in it', (tester) async {
+      'compaction in it, nor while it is asked for', (tester) async {
     _tall(tester);
+    final gateway = _Gateway();
     await tester.pumpWidget(
       ProviderScope(
         overrides: _withReport(
           () async => _desktopReport,
-          service: _service(_Gateway()),
+          service: _service(gateway),
         ),
         child: MaterialApp(
           navigatorKey: NavigationService.navigatorKey,
@@ -151,6 +152,14 @@ void main() {
     expect(focus, findsOneWidget);
 
     await tester.enterText(focus, '');
+    await tester.tap(find.text(_l10n.hermesContextCompactNow));
+    expect(NavigationService.closeOverChat(), isFalse);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpAndSettle();
+    expect(gateway.calls('session.compress'), hasLength(1));
+    expect(find.text(_l10n.hermesContextCompacted), findsOneWidget);
     expect(NavigationService.closeOverChat(), isTrue);
     await tester.pumpAndSettle();
     expect(focus, findsNothing);

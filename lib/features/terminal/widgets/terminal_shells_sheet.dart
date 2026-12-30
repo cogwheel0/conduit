@@ -58,10 +58,12 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
   String? _opening;
   bool _notOpened = false;
   bool _left = false;
-  bool _ending = false;
+
+  /// The shells being ended: several can be at once.
+  final _ending = <String>{};
 
   @override
-  bool get holdsOpen => _opening != null || _ending;
+  bool get holdsOpen => _opening != null || _ending.isNotEmpty;
 
   bool get _current => widget.coordinator.shellsPage == widget.page;
 
@@ -144,7 +146,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
     );
     if (!confirmed || !mounted) return;
     if (!_current) return _close();
-    _ending = true;
+    if (!_ending.add(id)) return;
     try {
       await widget.coordinator.endShell(widget.page, id);
     } on Object catch (error) {
@@ -161,7 +163,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
         );
       }
     } finally {
-      _ending = false;
+      _ending.remove(id);
     }
     if (mounted) await _load();
   }

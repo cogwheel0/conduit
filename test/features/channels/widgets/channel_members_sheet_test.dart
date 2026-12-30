@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/widgets/channel_members_sheet.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -320,6 +321,48 @@ void main() {
     await tester.tap(find.byKey(const Key('workspace-principal-user-user-6')));
     await tester.pump();
     expect(find.text('Add (1)'), findsOneWidget);
+  });
+
+  testWidgets('adding members closes for a tapped notification until someone '
+      'is picked', (tester) async {
+    await _Harness.open(
+      tester,
+      directory: _people(1, 5),
+      channel: _groupChannel(owner: 'user-1'),
+      userId: 'user-1',
+      permissions: const {
+        'access_grants': {'allow_users': false},
+      },
+      groups: const [
+        {'id': 'group-1', 'name': 'Editors'},
+      ],
+    );
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('channel-members-add');
+    await tap('channel-add-members-pick');
+    check(NavigationService.closeOverChat()).isTrue();
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkspacePrincipalPicker), findsNothing);
+    expect(find.byType(ChannelAddMembersSheet), findsNothing);
+    expect(find.byType(ChannelMembersSheet), findsNothing);
+
+    await tap('host-open');
+    await tap('channel-members-add');
+    await tap('channel-add-members-pick');
+    await tap('workspace-principal-group-group-1');
+    check(NavigationService.closeOverChat()).isFalse();
+    await tap('workspace-principal-add');
+    check(NavigationService.closeOverChat()).isFalse();
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelAddMembersSheet), findsOneWidget);
+    await tap('channel-add-remove-group-group-1');
+    check(NavigationService.closeOverChat()).isTrue();
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelMembersSheet), findsNothing);
   });
 
   testWidgets('the sheet closes when the account changes underneath it', (
@@ -744,6 +787,7 @@ class _Harness {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,

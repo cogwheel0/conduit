@@ -89,7 +89,7 @@ class _HermesContextUsageSheetState
   }
 
   @override
-  bool get holdsOpen => _focus.text.trim().isNotEmpty;
+  bool get holdsOpen => _compacting || _focus.text.trim().isNotEmpty;
 
   HermesContextReportKey get _reportKey =>
       (service: _service, sessionId: widget.sessionId);

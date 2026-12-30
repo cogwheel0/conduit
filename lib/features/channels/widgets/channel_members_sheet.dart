@@ -146,6 +146,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
     final state = ref.read(channelMembersControllerProvider(_owner));
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (_) => ChannelAddMembersSheet(
         owner: _owner,
         onMembersChanged: widget.onMembersChanged,
@@ -411,11 +412,16 @@ class ChannelAddMembersSheet extends ConsumerStatefulWidget {
 }
 
 class _ChannelAddMembersSheetState
-    extends ConsumerState<ChannelAddMembersSheet> {
+    extends ConsumerState<ChannelAddMembersSheet>
+    with HoldsOpen {
   final List<WorkspacePrincipalPreview> _selected = [];
   bool _submitting = false;
   bool _closing = false;
   String? _error;
+
+  /// Whoever is being added stays picked until the server has answered.
+  @override
+  bool get holdsOpen => _selected.isNotEmpty;
 
   ChannelMembersOwner get _owner => widget.owner;
 

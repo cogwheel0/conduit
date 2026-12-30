@@ -51,11 +51,15 @@ class HermesBackgroundWorkSheet extends ConsumerStatefulWidget {
 }
 
 class _HermesBackgroundWorkSheetState
-    extends ConsumerState<HermesBackgroundWorkSheet> {
+    extends ConsumerState<HermesBackgroundWorkSheet>
+    with HoldsOpen {
   /// The subagent shown in full, when one is.
   String? _selected;
   final Set<String> _killing = {};
   _Notice? _notice;
+
+  @override
+  bool get holdsOpen => _killing.isNotEmpty;
 
   /// Moves the elapsed times on while the sheet is open.
   Timer? _clock;
@@ -448,7 +452,7 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail>
   }
 
   @override
-  bool get holdsOpen => _steer.text.trim().isNotEmpty;
+  bool get holdsOpen => _busy || _steer.text.trim().isNotEmpty;
 
   @override
   void didUpdateWidget(_SubagentDetail old) {
