@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import '../../features/chat/composer/composer_draft_store.dart'
+    show draftWithMessages;
 import '../../features/chat/composer/stored_composer_item.dart';
 import '../app_database.dart';
 
@@ -220,7 +222,8 @@ extension SentWordsRows on AppDatabase {
   /// [words] are on their way from the draft [scope]/[chatId], with what is
   /// stored beside its words, unless not [withItems]. With [takes] that is out of
   /// the draft then. [model] is the one they are sent to, as it is stored: never
-  /// the draft's, which can be for another.
+  /// the draft's, which can be for another. Nor is what was picked in plain words:
+  /// that is [picked], as [StoredPicks] has it.
   Future<void> putSentWords(
     String id,
     String scope,
@@ -228,6 +231,7 @@ extension SentWordsRows on AppDatabase {
     SentWords words, {
     required bool withItems,
     required bool takes,
+    String? picked,
     String? model,
   }) => transaction(() async {
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
@@ -244,27 +248,49 @@ extension SentWordsRows on AppDatabase {
     final beside = await composerItemsDao.read(scope, resolved);
     await composerItemsDao.replace(own, resolved, [
       if (withItems)
-        ...beside.where((item) => !StoredComposerModel.isOne(item)),
+        ...beside.where(
+          (item) => !StoredComposerModel.isOne(item) && !StoredPicks.isOne(item),
+        ),
+      ?picked,
       ?model,
     ]);
-    if (!takes) return;
+    if (takes) await _take(scope, resolved, words);
+    if (takes && withItems) await composerItemsDao.discardChat(scope, resolved);
+  });
+
+  /// [words] are out of the draft [scope]/[chatId], unless that is newer.
+  Future<void> _take(String scope, String chatId, SentWords words) async {
     // Stored a moment after it is typed, the draft can be behind the message.
-    final draft = await composerDraftsDao.readDraft(scope, resolved);
-    if (draft != null && words.text.startsWith(draft.content.trim())) {
+    final draft = await composerDraftsDao.readDraft(scope, chatId);
+    final typed = draft?.content.trim();
+    if (draft != null &&
+        typed != null &&
+        (words.text.startsWith(typed) ||
+            // A plain draft has what was picked by its name.
+            words.plain &&
+                draftWithMessages('', [words.text], plain: true)
+                    .startsWith(typed))) {
       await composerDraftsDao.saveDraft(
         scope: scope,
-        chatId: resolved,
+        chatId: chatId,
         content: '',
         updatedAt: draft.updatedAt,
       );
+      // What was picked in them goes with them: else it would be the next ones'.
+      final beside = await composerItemsDao.read(scope, chatId);
+      if (beside.any(StoredPicks.isOne)) {
+        await composerItemsDao.replace(scope, chatId, [
+          ...beside.where((item) => !StoredPicks.isOne(item)),
+        ]);
+      }
     }
-    if (withItems) await composerItemsDao.discardChat(scope, resolved);
-  });
+  }
 
   /// Message [id] waits in the queue of the chat whose draft is [scope]/[chatId],
   /// with [items] beside its words. A chat that isn't stored yet has no draft of
   /// its own: until it is ([placeWaitingWords]) they are New Chat's, with the
-  /// [model] they are for. Whether they are where they belong.
+  /// [model] they are for. With [takes] both are out of the draft then, and what
+  /// else came into that stays. Whether they are where they belong.
   Future<bool> putWaitingWords(
     String id,
     String scope,
@@ -272,6 +298,7 @@ extension SentWordsRows on AppDatabase {
     SentWords words,
     List<String> items, {
     required String? model,
+    bool takes = false,
   }) => transaction(() async {
     await dropSentWords(id);
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
@@ -294,6 +321,16 @@ extension SentWordsRows on AppDatabase {
       ...items,
       if (gone) ?model,
     ]);
+    if (takes) {
+      await _take(scope, resolved, words);
+      final left = await composerItemsDao.read(scope, resolved);
+      for (final item in items) {
+        final at = left.indexWhere((other) => sameComposerItem(other, item));
+        if (at >= 0) left.removeAt(at);
+      }
+      final only = left.every(StoredComposerModel.isOne);
+      await composerItemsDao.replace(scope, resolved, only ? const [] : left);
+    }
     return !gone;
   });
 

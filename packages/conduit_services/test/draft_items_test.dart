@@ -107,10 +107,12 @@ final class _HeldStore extends ComposerDraftStore {
   Future<bool> saveItems(
     String scope,
     String chatId,
-    List<String> items,
-  ) async {
+    List<String> items, {
+    Set<String>? seen,
+  }) async {
     if (!asked.isCompleted) asked.complete();
-    return await stores.future && await super.saveItems(scope, chatId, items);
+    return await stores.future &&
+        await super.saveItems(scope, chatId, items, seen: seen);
   }
 }
 
@@ -896,6 +898,31 @@ void main() {
       const DraftSave(chatId: chatId, items: [note]),
     );
     check(saved.stored).isFalse();
+  });
+
+  test('what was picked in a message of the last run is in its words, not in '
+      'newer ones', () async {
+    ComposerMentionDto skill(int start) => ComposerMentionDto(
+      start: start,
+      end: start + 6,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    const words = r'Ask $Tides now';
+    final (services, _) = run();
+    // Picked so late that the stored draft doesn't have it.
+    await services.drafts.save(const DraftSave(text: ' Ask'));
+    final sent = await services.drafts.keepSent(
+      SendTurn(text: words, mentions: [skill(4)], fromDraft: true),
+    );
+    const newer = '$words, please';
+    await services.drafts.save(const DraftSave(text: newer));
+    // As in the next run: nobody has it.
+    sent!.notSent();
+    final draft = await services.drafts.get(const DraftRef());
+    check(draft.text).equals('$newer\n\n$words');
+    check(draft.mentions).isNotNull().deepEquals([skill(newer.length + 6)]);
   });
 
   test('words of a chat that has no row here are not stored, and it is said, '

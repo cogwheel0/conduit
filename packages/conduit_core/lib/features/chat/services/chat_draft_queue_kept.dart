@@ -1,13 +1,58 @@
 part of 'chat_draft_queue.dart';
 
 /// Whether what waits in the open chat is there again after the app was ended.
-/// Not in a temporary or another person's chat, nor yet in one that only a host's
-/// window or page shows, in a scope of its own.
-final queueIsKeptProvider = Provider<bool>((ref) {
-  if (ref.watch(windowsKeepDraftsProvider)) return false;
+/// Not in a temporary or another person's chat, nor in one that a page shows in a
+/// scope of its own, beside the app's.
+final queueIsKeptProvider = Provider<bool>(_isKept);
+
+bool _isKept(Ref ref) {
   final place = ref.watch(composerDraftContextProvider);
   return !place.temporary && place.store != null;
-});
+}
+
+/// Whether one that waits in the open chat could not be stored, as far as is
+/// known: another try of it can be on its way.
+final queueLacksOneProvider = NotifierProvider<QueueLacksOne, bool>(
+  QueueLacksOne.new,
+);
+
+class QueueLacksOne extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void _set(bool lacks) => state = lacks;
+}
+
+/// The queue's share of a chat scope (see `chatSessionScopeOverrides`): the
+/// queue itself and everything derived from the scope's chat, made again in
+/// the scope so they follow its conversation and answer, not the root's.
+List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
+  chatMainAnswerActiveProvider.overrideWith(_chatMainAnswerActive),
+  chatDraftQueueOfferProvider.overrideWith(_chatDraftQueueOffer),
+  activeChatDraftQueueProvider.overrideWith(_activeChatDraftQueue),
+  chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
+  queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
+  chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
+  queueLacksOneProvider.overrideWith(QueueLacksOne.new),
+  queueOutlivesAccountProvider.overrideWithValue(false),
+  composerDraftContextProvider.overrideWith(openChatDraftContext),
+  queueIsKeptProvider.overrideWith(
+    (ref) => ref.watch(windowsKeepDraftsProvider) && _isKept(ref),
+  ),
+  chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
+  chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
+];
+
+/// How a host whose windows keep their drafts stores the files of a message that
+/// waits in a [ChatDraftQueueChat] chat, as they are now. When it can say more of
+/// them, this changes.
+final waitingFilesProvider =
+    Provider<
+      List<String> Function(ChatDraftQueueChat kind, List<FileUploadState>)
+    >(
+      (_) =>
+          (_, _) => const [],
+    );
 
 /// A waiting message on the disk, and what it was as that was written.
 final class _KeptDraft {
@@ -46,6 +91,19 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   void _keepWhatWaits() {
     listenSelf((_, _) => _keepSoon());
     ref.listen(queuedDraftAttachmentsProvider, (_, _) => _keepSoon());
+    ref.listen(waitingFilesProvider, (_, _) => _keepSoon());
+    ref.onDispose(_nobodyWaits);
+  }
+
+  /// The chat is closed, and its queue is gone: what is kept of it is in the draft
+  /// when that is read next. A batch on its way is too, if it is not sent.
+  void _nobodyWaits() {
+    for (final batch in _batches.values) {
+      batch.queueClosed();
+    }
+    for (final kept in _kept.values) {
+      if (!kept.out) kept.message.leave();
+    }
   }
 
   void _keepSoon() {
@@ -68,6 +126,7 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
       final gone = _kept.remove(id)!;
       if (!gone.out) gone.message.drop();
     }
+    _tellLack();
     _under.removeWhere((id, _) => !state.any((queue) => queue.id == id));
     try {
       final queue = _active;
@@ -89,6 +148,8 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
     if (from.chatId != queue.chatId) return;
     final held = ref.read(queuedDraftAttachmentsProvider);
     final model = ref.read(selectedModelProvider);
+    final windows = container.read(windowsKeepDraftsProvider);
+    final stores = windows ? container.read(waitingFilesProvider) : null;
     var before = _under.putIfAbsent(queue.id, () => _last);
     for (final (at, draft) in queue.drafts.indexed) {
       final files = [
@@ -107,6 +168,11 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
         );
       }
       before = kept.place;
+      final beside = [
+        ...?stores?.call(queue.kind, files),
+        for (final item in draft.contextAttachments)
+          StoredComposerContext(item).encode(),
+      ];
       final now = [
         from.store,
         draft.text,
@@ -116,22 +182,20 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
           file.fileId,
           file.error,
         ],
-        for (final item in draft.contextAttachments) item.id,
+        ...beside,
       ];
       if (kept.out || kept.isStill(now)) continue;
       kept.was = now;
       kept.message.keep(
         from,
-        SentWords(draft.text, place: kept.place),
-        items: (known) => container.read(draftItemsProvider.exists)
+        SentWords(draft.text, plain: windows, place: kept.place),
+        items: (known) => !windows && container.read(draftItemsProvider.exists)
             ? container
                   .read(draftItemsProvider)
                   .storedAs(files, draft.contextAttachments, known: known)
-            : Future.value([
-                for (final item in draft.contextAttachments)
-                  StoredComposerContext(item).encode(),
-              ]),
+            : Future.value(beside),
         model: model == null ? null : storedModel(container.read, model),
+        written: _tellLack,
       );
     }
   }
@@ -160,11 +224,56 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
 
   /// The batch of queue [queueId] is over. Not sent, it waits on.
   void _batchOver(String queueId, List<String> ids) {
-    if (_batches.remove(queueId) == null) return;
+    final batch = _batches.remove(queueId);
+    if (batch == null) return;
+    if (!ref.mounted) return batch.notSent();
     for (final id in ids) {
       _kept[id]?.out = false;
     }
     _keepSoon();
+  }
+
+  /// The message [draftId], queued just now, is in the stored draft of its chat
+  /// still ([WaitingMessage.takesDraft]).
+  void takeFromDraft(String draftId) {
+    _keep();
+    _kept[draftId]?.message.takesDraft = true;
+  }
+
+  void _tellLack() {
+    if (!ref.mounted) return;
+    ref
+        .read(queueLacksOneProvider.notifier)
+        ._set(_kept.values.any((kept) => kept.message.failed));
+  }
+
+  /// Whether all that waits in queue [queueId] is on the disk, tried once more
+  /// where it was not: what does as that is known, whatever came or went, or was
+  /// changed, meanwhile. A message whose chat was deleted has no place there, and
+  /// counts.
+  Future<bool> allKept(String queueId) async {
+    for (final kept in _kept.values) {
+      if (kept.message.failed) kept.was = const [];
+    }
+    while (true) {
+      final asked = _writesOf(queueId);
+      await Future.wait([for (final (_, stored) in asked) ?stored]);
+      if (ref.mounted &&
+          !const ListEquality<Object>().equals(_writesOf(queueId), asked)) {
+        continue;
+      }
+      return asked.every((one) => one.$1 != null && !one.$1!.failed);
+    }
+  }
+
+  List<(WaitingMessage?, Future<void>?)> _writesOf(String queueId) {
+    _keep();
+    return [
+      for (final queue in state)
+        if (queue.id == queueId)
+          for (final draft in queue.drafts)
+            (_kept[draft.id]?.message, _kept[draft.id]?.message.stored),
+    ];
   }
 
   /// What is kept of [queue]'s messages, once it is written: for who puts them

@@ -4,6 +4,7 @@
   "mentions": [],
   "fileIds": [],
   "context": [],
+  "fromDraft": false,
   "openChat": true,
   "shownTray": [
     "file:/tmp/kiln-log.txt",

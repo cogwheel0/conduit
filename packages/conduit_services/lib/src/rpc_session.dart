@@ -1244,7 +1244,7 @@ class RpcSession {
 
     // queue.*: messages queued behind a running answer.
     _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueRead(r.id));
-    _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAddToShown(r));
+    _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAddStored(r));
     _on(ConduitMethodSpecs.queueEdit, (r) => _requireTurns().queueEdit(r));
     _on(ConduitMethodSpecs.queueRemove, (r) => _requireTurns().queueRemove(r));
     _on(

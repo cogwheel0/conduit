@@ -187,23 +187,21 @@ void main() {
     addTearDown(turns.dispose);
     items = DraftItemsService(runtime.container);
     addTearDown(items.dispose);
+    turns.draftItems = items;
     waiting = WaitingMessages(
-      runtime.container,
       chats: () => turns.chatsAnAccountChangeEnds,
-      draftOf: (chatId) {
+      copied: () {
         final asks = keeping;
         keeping = null;
         asks?.call();
-        return drafts.contextFor(chatId, null);
+        return turns.queuedCopiesMade();
       },
-      copy: items.keep,
     );
     drafts = DraftsService(
       runtime.container,
       temporary: TemporaryChats(),
       windowsPickModels: true,
       items: items,
-      waiting: waiting,
     );
     accounts = AccountsService(
       runtime.container,
@@ -768,6 +766,7 @@ void main() {
           .isNotNull()
           .deepEquals([skill(all.length - 5)]);
       check(draft.items).isNotNull().deepEquals([
+        const DraftItemDto(context: note),
         DraftItemDto(
           file: DraftFileDto(
             name: 'file',
@@ -777,7 +776,6 @@ void main() {
             account: ada,
           ),
         ),
-        const DraftItemDto(context: note),
       ]);
       check(queued()).isEmpty();
       check(asked()).deepEquals(['Is the kettle on?']);
@@ -822,7 +820,7 @@ void main() {
         check([
           for (final item in draft.items!)
             item.context?.name ?? item.file?.fileId,
-        ]).deepEquals(['Shopping', 'up-1', 'Tea times']);
+        ]).deepEquals(['Shopping', 'Tea times', 'up-1']);
       });
     }
 
@@ -897,7 +895,7 @@ void main() {
         check(draft.text).equals(
           stays
               ? 'Half a thought\n\nMilk?'
-              : 'Half a thought$behind\n\nMilk?',
+              : 'Half a thought\n\nMilk?$behind',
         );
       });
 
@@ -1076,16 +1074,47 @@ void main() {
           .equals('Half a thought\n\nAnd the lid?\n\nThen pour.\n\nMilk?');
     });
 
-    test('an account whose drafts can\'t be stored is not left, and they go on '
-        'waiting for their answer', () async {
+    test('one taken out while the others are stored does not keep the '
+        'account', () async {
+      final last = turns.queueGet(chatId).drafts.last.id;
+      keeping = () => turns.queueRemove(
+        QueueDraftRef(chatId: chatId, draftId: last),
+      );
+      final left = await leave(force: true);
+      check(left.outcome).equals(AccountChangeOutcome.done);
+      await inCharge(bo);
+      check((await back()).text).equals('Half a thought\n\nAnd the lid?');
+    });
+
+    test('one queued while the others are stored, and not to be stored itself, '
+        'keeps the account', () async {
       final app = runtime.container;
       await until(app, appDatabaseProvider, (database) => database != null);
+      await pumpEventQueue();
       await app
           .read(appDatabaseProvider)!
           .customStatement(
-            'CREATE TRIGGER full BEFORE UPDATE ON composer_drafts '
+            'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
             "BEGIN SELECT RAISE(ABORT, 'full'); END",
           );
+      keeping = () =>
+          turns.queueAdd(const QueueAdd(chatId: chatId, text: 'Milk?'));
+      await check(leave(force: true)).throws<Object>();
+      check(queued()).deepEquals(['And the lid?', 'Then pour.', 'Milk?']);
+    });
+
+    test('an account where one can\'t be stored is not left, and they go on '
+        'waiting for their answer', () async {
+      final app = runtime.container;
+      await until(app, appDatabaseProvider, (database) => database != null);
+      await pumpEventQueue();
+      await app
+          .read(appDatabaseProvider)!
+          .customStatement(
+            'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+            "BEGIN SELECT RAISE(ABORT, 'full'); END",
+          );
+      turns.queueAdd(const QueueAdd(chatId: chatId, text: 'Milk?'));
       await check(leave(force: true)).throws<Object>();
       check((await accounts.list()).activeAccountId).equals(ada);
       check(turns.answersAnAccountChangeEnds).isTrue();
@@ -1096,7 +1125,7 @@ void main() {
       answer.complete();
       await owui.chats.taskStarted.future;
       check(asked())
-          .deepEquals(['Is the kettle on?', 'And the lid?\n\nThen pour.']);
+          .deepEquals(['Is the kettle on?', 'And the lid?\n\nThen pour.\n\nMilk?']);
     });
 
     test('of two chats, when the draft of one can\'t be stored, both go on '
@@ -1110,7 +1139,6 @@ void main() {
         const SendTurn(chatId: other, model: 'kettle-model', text: 'Rain?'),
       );
       await owui.chats.taskStarted.future;
-      turns.queueAdd(const QueueAdd(chatId: other, text: 'And tomorrow?'));
       final app = runtime.container;
       await until(app, appDatabaseProvider, (database) => database != null);
       await app
@@ -1120,12 +1148,27 @@ void main() {
             "WHEN NEW.chat_id = '$other' "
             "BEGIN SELECT RAISE(ABORT, 'full'); END",
           );
+      turns.queueAdd(const QueueAdd(chatId: other, text: 'And tomorrow?'));
       await check(leave(force: true)).throws<Object>();
       check((await drafts.get(chat)).text).equals('Half a thought');
-      owui.chats.taskStarted = Completer<void>();
+      const both = 'And the lid?\n\nThen pour.';
+      Future<void> nextAsked() {
+        owui.chats.taskStarted = Completer<void>();
+        return owui.chats.taskStarted.future;
+      }
+
+      var next = nextAsked();
       answer.complete();
-      await owui.chats.taskStarted.future;
-      check(asked().last).equals('And the lid?\n\nThen pour.');
+      while (!asked().contains(both)) {
+        await next;
+        next = nextAsked();
+      }
+      // The other chat's answer runs still, so its message waits.
+      check(asked()).deepEquals(['Is the kettle on?', 'Rain?', both]);
+      final elsewhere = turns.queueGet(other);
+      check(elsewhere.answering).isTrue();
+      check([for (final draft in elsewhere.drafts) draft.text])
+          .deepEquals(['And tomorrow?']);
     });
 
     test('signing out says that they are lost, with no answer running '
@@ -1248,7 +1291,7 @@ void main() {
         ..text('answer', 'It is ');
       final chat = (await sending).chatId;
       server.fake.addConversation(chat);
-      turns.queueAdd(QueueAdd(chatId: chat, text: 'And the lid?'));
+      await turns.queueAddStored(QueueAdd(chatId: chat, text: 'And the lid?'));
 
       server.fake
         ..expireAccessTokens()
@@ -1264,8 +1307,6 @@ void main() {
       final storage = app
           .read(libreChatDatabaseManagerProvider)
           .openForServerId(account);
-      Future<String?> stored() =>
-          ComposerDraftStore(storage).read('chat', chat);
       List<String> queued() => [
         for (final draft in turns.queueGet(chat).drafts) draft.text,
       ];
@@ -1287,11 +1328,13 @@ void main() {
               .equals('And the lid?');
           check(queued()).isEmpty();
         case 'stays':
-          await waiting.during(() async {
-            await waiting.keep();
-            check(await stored()).equals('And the lid?');
-          });
-          check(await stored() ?? '').isEmpty();
+          await waiting.during(waiting.keep);
+          // On the disk beside the draft, for as long as it waits.
+          final kept = await storage.select(storage.composerDrafts).get();
+          check([
+            for (final row in kept)
+              if (row.content.contains('And the lid?')) row.scope,
+          ]).single.startsWith('chat:sent:');
           check(queued()).deepEquals(['And the lid?']);
         default:
           await signsInAgain();
