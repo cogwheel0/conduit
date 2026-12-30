@@ -81,6 +81,12 @@ fn joined(stored: &str, typed: &str) -> String {
     }
 }
 
+/// Whether `stored` has `words` in it as [`joined`] puts them: lines of their own.
+fn holds(stored: &str, words: &str) -> bool {
+    let apart = |text: &str| format!("\n\n{}\n\n", text.trim());
+    words.trim().is_empty() || apart(stored).contains(&apart(words))
+}
+
 impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
@@ -156,35 +162,11 @@ impl Owed {
 }
 
 impl OneShot {
-    /// Whether it had that file.
-    fn file_gone(&mut self, held: &str, error: &str) -> bool {
-        let mut had = false;
-        for file in &mut self.attachments {
-            if file.held_id().as_deref() == Some(held) {
-                had = true;
-                file.state = UploadState::Failed {
-                    error: error.to_string(),
-                    retry: file.bytes.is_some(),
-                };
-            }
-        }
-        had
-    }
-
-    /// [`ComposerStore::refused_at_send`] for a message that isn't back in the
-    /// box yet: a file the daemon no longer holds comes back as failed. True
-    /// when it has that file, whose chip says so then.
-    pub fn refused_at_send(&mut self, e: &RpcError) -> bool {
-        let refusal = UploadError::from_rpc(e);
-        (e.args.get("fileId"))
-            .filter(|_| refusal.reason.as_deref() == Some("heldFileGone"))
-            .is_some_and(|held| self.file_gone(held, &refusal.message))
-    }
-
-    /// The queue refused the message with `e`, for one of its files: that is marked here,
+    /// The message was refused with `e`, for one of its files: that is marked here,
     /// before the message goes to wherever its home is by now, and says why there.
-    /// For [`ComposerStore::file_refused`]; none where no file here is the one.
-    pub fn refused_by_queue(&mut self, e: &RpcError) -> Option<RefusedFile> {
+    /// For [`ComposerStore::file_refused`]; none where no file here is the one, or
+    /// nothing is wrong with it.
+    pub fn refused_with(&mut self, e: &RpcError) -> Option<RefusedFile> {
         let mut refusal = UploadError::from_rpc(e);
         let named = e.args.get("fileId")?;
         let file = (self.attachments.iter_mut()).find(|a| a.held_id().as_ref() == Some(named))?;
@@ -194,6 +176,7 @@ impl OneShot {
                 retry: file.bytes.is_some(),
             };
             return Some(RefusedFile {
+                scope: self.scope,
                 id: file.local_id,
                 held: None,
                 says: ComposerEvent::AttachmentFailed {
@@ -204,8 +187,14 @@ impl OneShot {
             });
         }
         refusal.reason.as_ref()?;
+        // The model was changed elsewhere: in its box it is held anew for that one.
+        if refusal.reason.as_deref() == Some("heldForAnother") {
+            file.held_for = None;
+            return None;
+        }
         refusal.retry = Retry::Manual;
         Some(RefusedFile {
+            scope: self.scope,
             id: file.local_id,
             held: Some(named.clone()),
             says: file.refuse_away(refusal),
@@ -241,15 +230,18 @@ impl OneShot {
 #[derive(Clone, Debug)]
 pub struct WayHome {
     home: DraftKey,
+    text: String,
     /// Its home has these words already, as far as they were stored.
     has: bool,
     /// The other drafts that it went out from, each with the number of that send.
     from: Vec<(DraftKey, u64)>,
 }
 
-/// A file that was refused as its message was sent, or by a queue
-/// ([`OneShot::refused_by_queue`]).
+/// A file that was refused as its message was sent or queued
+/// ([`OneShot::refused_with`]).
 pub struct RefusedFile {
+    /// Whose it is, as in [`OneShot`].
+    scope: u64,
     pub(super) id: u64,
     /// Held by the daemon still: its Try Again holds it anew.
     pub(super) held: Option<String>,
@@ -261,6 +253,10 @@ impl ComposerStore {
     /// it isn't in this one, or that doesn't know yet where its message goes.
     pub fn file_refused(&mut self, refused: RefusedFile, cx: &mut Context<Self>) {
         self.release_held_ids(refused.held.iter().cloned().collect(), cx);
+        // The last account's is named to nobody in this one.
+        if refused.scope != self.scope {
+            return;
+        }
         self.judge_refused(cx);
         let file = self.attachments.iter().find(|a| a.local_id == refused.id);
         let judged = file.is_some_and(|a| refused.held.is_some() && a.refused_away.is_none());
@@ -285,7 +281,7 @@ impl ComposerStore {
         self.owed
             .drafts
             .insert(key.clone(), (save, text.to_string()));
-        let home = key.clone();
+        let (home, saved) = (key.clone(), text.to_string());
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -307,7 +303,7 @@ impl ComposerStore {
                         *last != save || !draft.stored && !words.is_empty() && on_server
                     });
                     if draft.stored {
-                        s.is_stored(&home, save, cx);
+                        s.is_stored(&home, save, &saved, cx);
                     }
                 }
                 Err(e) => log::warn!("drafts.save: {e}"),
@@ -336,6 +332,14 @@ impl ComposerStore {
     /// The message with `along` was `taken`, and its draft is stored as empty;
     /// or it was not, and that is still as it was.
     pub(crate) fn draft_settled(&mut self, along: &Along, taken: bool, cx: &mut Context<Self>) {
+        if taken {
+            // What came into this draft before it was sent went along.
+            self.leave(true, cx, |way, before, owed| {
+                let home = owed.now(&way.home);
+                let mut sent = along.sending.iter();
+                sent.any(|(key, send)| *send > before && owed.now(key) == home)
+            });
+        }
         let out = self.still_out(along);
         for key in &out {
             self.owed.sending.remove(key);
@@ -372,15 +376,21 @@ impl ComposerStore {
         homes.find(|key| !self.owed.is_gone(key))
     }
 
-    /// The way of a message that was not sent to its `home` ([`Self::home_of`]). The
-    /// other drafts that `along` went out from go on standing as they are stored.
-    pub fn way_home(&self, home: &DraftKey, along: &mut Along) -> WayHome {
+    /// The way of `text`, a message that was not sent, to its `home`
+    /// ([`Self::home_of`]). The other drafts that `along` went out from go on standing
+    /// as they are stored.
+    pub fn way_home(&self, home: &DraftKey, text: &str, along: &mut Along) -> WayHome {
         let home = self.owed.now(home);
         let has = self.still_out(along).contains(&home);
         let (own, from) = (std::mem::take(&mut along.sending).into_iter())
             .partition(|(key, _)| self.owed.now(key) == home);
         along.sending = own;
-        WayHome { home, has, from }
+        WayHome {
+            home,
+            text: text.to_string(),
+            has,
+            from,
+        }
     }
 
     /// The box shown, of the message's home, has it, and holds `text`.
@@ -388,7 +398,7 @@ impl ComposerStore {
         if way.from.is_empty() {
             return;
         }
-        self.let_go_once_stored(way);
+        self.let_go_once_stored(way, cx);
         // Of a draft that wasn't read yet, once it is.
         self.save_typed(text, cx);
     }
@@ -398,7 +408,7 @@ impl ComposerStore {
         if self.takes_back(&used) {
             // It can have its server's id by now.
             let (home, has) = (self.owed.now(&way.home), way.has);
-            self.let_go_once_stored(way);
+            self.let_go_once_stored(way, cx);
             self.keep(home, text, used, has, cx);
         }
     }
@@ -406,17 +416,26 @@ impl ComposerStore {
     /// The drafts a message went out from let go of its words once its home is stored
     /// anew, with them ([`Self::is_stored`]). Until then, and if Conduit quits before,
     /// they stand there.
-    pub fn let_go_once_stored(&mut self, way: WayHome) {
+    pub fn let_go_once_stored(&mut self, way: WayHome, cx: &mut Context<Self>) {
         if !way.from.is_empty() {
             self.owed.leaving.push((way, self.owed.saves));
+            // It can be deleted already.
+            self.leave_the_gone(cx);
         }
     }
 
-    /// `key`'s draft is stored as the save of that number said.
-    fn is_stored(&mut self, key: &DraftKey, save: u64, cx: &mut Context<Self>) {
+    /// Messages whose home is deleted stay where they were written.
+    fn leave_the_gone(&mut self, cx: &mut Context<Self>) {
+        self.leave(false, cx, |way, _, owed| owed.is_gone(&owed.now(&way.home)));
+    }
+
+    /// `key`'s draft is stored as `text`, by the save of that number. One that has not
+    /// a message's words can be confirmed after it was refused, too: asked for once
+    /// more, or before the words are merged into the draft.
+    fn is_stored(&mut self, key: &DraftKey, save: u64, text: &str, cx: &mut Context<Self>) {
         let key = self.owed.now(key);
         self.leave(true, cx, |way, before, owed| {
-            save > before && owed.now(&way.home) == key
+            save > before && owed.now(&way.home) == key && holds(text, &way.text)
         });
     }
 
@@ -749,7 +768,7 @@ impl ComposerStore {
             self.let_go_left(used, cx);
         }
         self.lasting.deleted(of_it);
-        self.leave(false, cx, |way, _, owed| owed.is_gone(&owed.now(&way.home)));
+        self.leave_the_gone(cx);
     }
 
     /// [`Self::let_go`] for a message whose files may be on their way: those are
@@ -775,15 +794,6 @@ impl ComposerStore {
         }
         if let Some(held) = self.owed.unsent.remove(&home) {
             self.put_draft(held, cx);
-        }
-    }
-
-    /// `held`, a file of an unsent message that is not in the box, is gone from
-    /// where the daemon held it: once it is back, only Try Again sends it.
-    pub(super) fn gone_from_unsent(&mut self, held: &str, error: &str) {
-        let aside = self.aside.as_mut().map(|aside| &mut aside.used);
-        for used in self.owed.unsent.values_mut().chain(aside) {
-            used.file_gone(held, error);
         }
     }
 

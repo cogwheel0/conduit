@@ -240,7 +240,7 @@ impl ChatPane {
             let Step::Refused(Some(e)) = &message.step else {
                 continue;
             };
-            match message.used.refused_by_queue(e) {
+            match message.used.refused_with(e) {
                 Some(file) => files.push(file),
                 None => self.say_queue_refused(&chat_id, e, cx),
             }
@@ -294,18 +294,39 @@ impl ChatPane {
             return self.not_sent(vec![used], cx);
         }
         // Others let go of it only once it is stored there.
-        let way = (!temporary).then(|| store.way_home(&key, &mut used.along));
+        let way = (!temporary).then(|| store.way_home(&key, text, &mut used.along));
         if in_box {
             return (self.composer).update(cx, |c, cx| c.give_home(text, used, way, window, cx));
         }
         // First: it knows by the draft's send which words are there.
         self.composer_store.update(cx, |c, cx| {
             if let Some(way) = way {
-                c.let_go_once_stored(way);
+                c.let_go_once_stored(way, cx);
             }
             c.keep_unsent(key, text, used.clone(), cx)
         });
         self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
+    }
+
+    /// `text` was refused with `e`: [`Self::goes_home`], with a file it was refused
+    /// for marked. True where that says why.
+    pub(super) fn refused_goes_home(
+        &mut self,
+        home: Home,
+        text: &str,
+        used: OneShot,
+        e: &RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut used = used.unresolved(e);
+        let refused = used.refused_with(e);
+        self.goes_home(home, text, used, window, cx);
+        let Some(file) = refused else {
+            return false;
+        };
+        (self.composer_store).update(cx, |c, cx| c.file_refused(file, cx));
+        true
     }
 
     /// Unsent messages with no place to go back to, by what they `used`.

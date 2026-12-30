@@ -198,8 +198,8 @@ fn what_a_refused_message_held_is_stored_with_its_chat(cx: &mut TestAppContext) 
     show(&store, chat("b"), cx);
     let home = chat("a").unwrap();
     store.update(cx, |s, cx| {
-        let way = s.way_home(&home, &mut used.along);
-        s.let_go_once_stored(way);
+        let way = s.way_home(&home, "Look", &mut used.along);
+        s.let_go_once_stored(way, cx);
         s.keep_unsent(home, "Look", used, cx);
     });
     // Its chat's draft is read first.
@@ -210,6 +210,29 @@ fn what_a_refused_message_held_is_stored_with_its_chat(cx: &mut TestAppContext) 
     }
     assert_eq!(stored("a"), ["tides.txt"]);
     assert!(stored("new").is_empty());
+}
+
+/// A message on its way to a chat ends there with one that is sent from that chat after
+/// it, which has it; not with one that was sent before.
+#[gpui_kit::test]
+fn only_a_later_message_takes_refused_words_along(cx: &mut TestAppContext) {
+    for later in [false, true] {
+        let disk = Disk::default();
+        let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+        let mut refused = store.update(cx, |s, cx| s.clear_draft(cx));
+        show(&store, chat("a"), cx);
+        let home = chat("a").unwrap();
+        store.update(cx, |s, cx| {
+            let before = s.clear_draft(cx);
+            let way = s.way_home(&home, "Look", &mut refused);
+            s.let_go_once_stored(way, cx);
+            let taken = if later { s.clear_draft(cx) } else { before };
+            s.draft_settled(&taken, true, cx);
+            let stands = s.owed.sending.contains_key(&new_chat().unwrap());
+            assert_eq!(stands, !later);
+        });
+        cx.run_until_parked();
+    }
 }
 
 #[gpui_kit::test]

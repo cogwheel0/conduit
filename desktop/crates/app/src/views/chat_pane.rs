@@ -2476,9 +2476,8 @@ impl ChatPane {
                             folder,
                             temporary,
                         };
-                        this.goes_home(home, &text, used.unresolved(&e), window, cx);
                         // A file the daemon refused says so on its own chip.
-                        if !this.composer.update(cx, |c, cx| c.refused_at_send(&e, cx)) {
+                        if !this.refused_goes_home(home, &text, used, &e, window, cx) {
                             let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
