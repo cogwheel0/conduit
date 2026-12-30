@@ -179,6 +179,9 @@ class ConduitMarkdownPreprocessor {
 
     var output = input.contains('\r') ? input.replaceAll('\r\n', '\n') : input;
 
+    // Before anything reads the output in a tag's value as the answer's text.
+    output = _withWholeOpeners(output);
+
     output = _stripLinkReferenceDefinitions(output);
 
     // Fix fence issues
@@ -816,7 +819,27 @@ class ConduitMarkdownPreprocessor {
         buffer.write(input.substring(idx));
         return buffer.toString();
       }
+      if (end != -1) {
+        final tag = input.substring(idx, end + 1);
+        // One that took in its section's end found the quote of other words.
+        if (_detailsClose.hasMatch(tag) &&
+            !tag.contains('\u0000') &&
+            _bodyBehindTag.matchAsPrefix(input, end + 1) == null) {
+          end = -1;
+        }
+      }
       if (end == -1) {
+        if (_endOfUnfinished(input, idx) case final last?
+            when pos < scanLimit) {
+          buffer.write(
+            input
+                .substring(idx, last)
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;'),
+          );
+          searchFrom = copyFrom = last;
+          continue;
+        }
         // Unterminated tag — copy verbatim and continue after the marker.
         buffer.write(input.substring(idx, idx + '<details'.length));
         searchFrom = idx + '<details'.length;
@@ -837,6 +860,55 @@ class ConduitMarkdownPreprocessor {
     buffer.write(input.substring(copyFrom));
     return buffer.toString();
   }
+
+  /// [input] with each of [spreadSemanticOpeners] on one line, but in fenced
+  /// code: there it is an example.
+  static String _withWholeOpeners(String input) {
+    final openers = spreadSemanticOpeners(input);
+    if (openers.isEmpty) return input;
+    final buffer = StringBuffer();
+    final fences = FenceScanner();
+    var from = 0;
+    for (final (:start, :end, :tag) in openers) {
+      final before = input.substring(from, start);
+      buffer.write(before);
+      if (before.isNotEmpty) {
+        before.substring(0, before.length - 1).split('\n').forEach(fences.read);
+      }
+      from = fences.fence == null ? end : start;
+      if (from == end) {
+        buffer.write(tag);
+        fences.read(tag);
+        // The rest of its line is empty.
+        if (input.startsWith('\n', end)) {
+          buffer.write('\n');
+          from++;
+        }
+      }
+    }
+    buffer.write(input.substring(from));
+    return buffer.toString();
+  }
+
+  /// Where the section ends that a tag at [start] opens whose value never does,
+  /// if it is to be text: a `>` in the value would end the tag, and what is
+  /// before it be lost. Open WebUI reads one that ends its line as the tag's.
+  ///
+  /// Null with masked code before that end, which can have the value's quote.
+  static int? _endOfUnfinished(String input, int start) {
+    if (_angleInLine.matchAsPrefix(input, start) == null) return null;
+    final end = _detailsClose.allMatches(input, start).firstOrNull?.end;
+    return end == null || input.substring(start, end).contains('\u0000')
+        ? null
+        : end;
+  }
+
+  static final _angleInLine = RegExp(
+    r'<details(?:(?!</details)[^>])*(?:</details|>[^\n])',
+    caseSensitive: false,
+  );
+
+  static final _bodyBehindTag = RegExp(r'[ \t]*(?:\n|$|<summary>)');
 
   /// Escapes raw `<`/`>` inside the quoted attribute values of a single-line
   /// `<details ...>` opening tag so the tag regex reaches the real
