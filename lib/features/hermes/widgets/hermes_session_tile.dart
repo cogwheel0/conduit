@@ -202,6 +202,8 @@ Future<void> runHermesSessionAction(
   String failureMessage,
   Future<void> Function() action,
 ) async {
+  // The row leaves its list before Hermes has answered.
+  final page = Navigator.of(context, rootNavigator: true).context;
   try {
     await action();
   } catch (error) {
@@ -210,8 +212,8 @@ Future<void> runHermesSessionAction(
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (context.mounted) {
-      UiUtils.showMessage(context, failureMessage, isError: true);
+    if (page.mounted) {
+      UiUtils.showMessage(page, failureMessage, isError: true);
     }
   }
 }
@@ -280,7 +282,7 @@ Future<void> deleteHermesSessionAsking(
   if (!confirmed || !context.mounted) return;
   await runHermesSessionAction(context, l10n.hermesSessionDeleteFailed, () {
     requireHermesSessionOwner(ref, owner);
-    return deleteHermesSessionLeavingIt(ref, sessionId);
+    return deleteHermesSession(ref, sessionId);
   });
 }
 
@@ -372,7 +374,10 @@ ConduitContextMenuAction? hermesSessionCommandAction(
 /// Deletes a Hermes session and leaves its chat where it is the open one
 /// ([deleteHermesSessionLeavingIt]).
 Future<void> deleteHermesSession(WidgetRef ref, String sessionId) =>
-    deleteHermesSessionLeavingIt(ref, sessionId);
+    deleteHermesSessionLeavingIt(
+      ProviderScope.containerOf(ref.context, listen: false),
+      sessionId,
+    );
 
 /// How an open asked for by id went.
 enum HermesSessionOpenOutcome {
