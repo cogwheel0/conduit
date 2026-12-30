@@ -423,6 +423,43 @@ List<({int start, int end, String tag})> spreadSemanticOpeners(String text) {
   }
 }
 
+/// [text] with each of [spreadSemanticOpeners] on one line that opens a section
+/// there, as [sectionsOf] says of the lines of the text it is given; any other, as
+/// in code, stays as it was written.
+String withWholeSemanticOpeners(
+  String text,
+  bool Function(int line) Function(String whole) sectionsOf,
+) {
+  var openers = spreadSemanticOpeners(text);
+  // Without the ones left as they are, the text around the others reads
+  // differently: they are looked at again, but not without end.
+  for (var round = 0; round < 3 && openers.isNotEmpty; round++) {
+    final written = StringBuffer();
+    final openerLines = <int>[];
+    var from = 0;
+    var line = 0;
+    for (final (:start, :end, :tag) in openers) {
+      final before = text.substring(from, start);
+      written
+        ..write(before)
+        ..write(tag);
+      line += '\n'.allMatches(before).length;
+      openerLines.add(line);
+      from = end;
+    }
+    written.write(text.substring(from));
+    final whole = written.toString();
+    final opensSection = sectionsOf(whole);
+    final kept = [
+      for (final (index, opener) in openers.indexed)
+        if (opensSection(openerLines[index])) opener,
+    ];
+    if (kept.length == openers.length) return whole;
+    openers = kept;
+  }
+  return text;
+}
+
 final _quotedAttributeStart = RegExp(r'(\s+)([\w-]+)="');
 final _spreadingCharacter = RegExp(r'\r\n?|[\n<>\u2028\u2029]');
 final _openerEnd = RegExp(r'\s*>(?=\r?\n|$)');

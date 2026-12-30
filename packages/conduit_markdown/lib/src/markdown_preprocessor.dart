@@ -862,33 +862,12 @@ class ConduitMarkdownPreprocessor {
   }
 
   /// [input] with each of [spreadSemanticOpeners] on one line, but in fenced
-  /// code: there it is an example.
-  static String withWholeOpeners(String input) {
-    final openers = spreadSemanticOpeners(input);
-    if (openers.isEmpty) return input;
-    final buffer = StringBuffer();
-    final fences = FenceScanner();
-    var from = 0;
-    for (final (:start, :end, :tag) in openers) {
-      final before = input.substring(from, start);
-      buffer.write(before);
-      if (before.isNotEmpty) {
-        before.substring(0, before.length - 1).split('\n').forEach(fences.read);
-      }
-      from = fences.fence == null ? end : start;
-      if (from == end) {
-        buffer.write(tag);
-        fences.read(tag);
-        // The rest of its line is empty.
-        if (input.startsWith('\n', end)) {
-          buffer.write('\n');
-          from++;
-        }
-      }
-    }
-    buffer.write(input.substring(from));
-    return buffer.toString();
-  }
+  /// code, as that is once mended ([readFences]): there it is an example.
+  static String withWholeOpeners(String input) =>
+      withWholeSemanticOpeners(input, (whole) {
+        final lines = readFences(whole).lines;
+        return (line) => lines[line] == FencedLine.none;
+      });
 
   /// Where the section ends that a tag at [start] opens whose value never does,
   /// if it is to be text: a `>` in the value would end the tag, and what is
