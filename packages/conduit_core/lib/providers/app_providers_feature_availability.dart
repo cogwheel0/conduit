@@ -189,7 +189,7 @@ class UserPermissionsRereads {
 
   void _readBy(_PermissionsAsker asker, Map<String, dynamic> answer) {
     _lastRead = (asker, clock.now());
-    _keepPermissions(asker, answer);
+    unawaited(_keepPermissions(asker, answer));
   }
 
   _PermissionsAsker get _asker => (
@@ -477,27 +477,32 @@ class AccountPermissions extends Notifier<Map<String, dynamic>?> {
       ref.watch(_keptPermissionsProvider);
 }
 
-/// What the device kept of the server's last word to this person.
+/// What the device kept of the server's last word to this person. It never
+/// throws, as every screen hangs on it: where it can't be read, there is none.
 final _keptPermissionsProvider = Provider<Map<String, dynamic>?>((ref) {
   if (!PreferencesStore.isReady) return null;
   // Read anew for each session: the one before has kept what it was told.
   ref.watch(openWebUiAuthSessionEpochProvider);
-  final account = ref.watch(
-    apiServiceProvider.select((api) => api?.serverConfig.id),
-  );
-  final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
-  if (account == null || userId == null) return null;
-  final kept = PreferencesStore.getString(_keptPermissionsKey(account));
-  if (kept == null) return null;
   try {
+    final account = ref.watch(
+      apiServiceProvider.select((api) => api?.serverConfig.id),
+    );
+    final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
+    if (account == null || userId == null) return null;
+    final kept = PreferencesStore.getString(_keptPermissionsKey(account));
+    if (kept == null) return null;
     if (jsonDecode(kept) case {
       'user': final String user,
       'permissions': final Map<String, dynamic> permissions,
     } when user == userId) {
       return permissions;
     }
-  } on FormatException {
-    // As if nothing had been kept.
+  } catch (error) {
+    DebugLogger.warning(
+      'kept-permissions-unread',
+      scope: 'permissions',
+      data: {'error': error.runtimeType.toString()},
+    );
   }
   return null;
 });
@@ -505,25 +510,28 @@ final _keptPermissionsProvider = Provider<Map<String, dynamic>?>((ref) {
 String _keptPermissionsKey(String accountId) =>
     accountScopedPreferenceKey(PreferenceKeys.accountPermissions, accountId);
 
-void _keepPermissions(_PermissionsAsker asker, Map<String, dynamic> answer) {
+/// Nobody waits for it, and what goes wrong is only logged: the answer itself
+/// is there.
+Future<void> _keepPermissions(
+  _PermissionsAsker asker,
+  Map<String, dynamic> answer,
+) async {
   final (api, _, userId) = asker;
   if (api == null || userId == null || !PreferencesStore.isReady) return;
-  final key = _keptPermissionsKey(api.serverConfig.id);
-  if (isClearedAccountPreferenceKey(key)) return;
-  final now = jsonEncode({'user': userId, 'permissions': answer});
-  if (PreferencesStore.getString(key) == now) return;
-  unawaited(
-    PreferencesStore.put(
-      key,
-      now,
-    ).then((_) => removeClearedAccountPreferences([key])).onError((error, _) {
-      DebugLogger.warning(
-        'permissions-not-kept',
-        scope: 'permissions',
-        data: {'error': error.runtimeType.toString()},
-      );
-    }),
-  );
+  try {
+    final key = _keptPermissionsKey(api.serverConfig.id);
+    if (isClearedAccountPreferenceKey(key)) return;
+    final now = jsonEncode({'user': userId, 'permissions': answer});
+    if (PreferencesStore.getString(key) == now) return;
+    await PreferencesStore.put(key, now);
+    await removeClearedAccountPreferences([key]);
+  } catch (error) {
+    DebugLogger.warning(
+      'permissions-not-kept',
+      scope: 'permissions',
+      data: {'error': error.runtimeType.toString()},
+    );
+  }
 }
 
 final _saidPermissionsProvider =

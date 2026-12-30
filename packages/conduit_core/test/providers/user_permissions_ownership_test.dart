@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -74,6 +76,24 @@ class _Online extends Notifier<bool> {
 }
 
 final _onlineProvider = NotifierProvider<_Online, bool>(_Online.new);
+
+/// A client without its server's settings.
+class _Nameless implements ApiService {
+  _Nameless(this._api);
+
+  final ApiService _api;
+
+  @override
+  ApiAuthSnapshot captureAuthSnapshot() => _api.captureAuthSnapshot();
+
+  @override
+  Future<Map<String, dynamic>> getUserPermissions({
+    ApiAuthSnapshot? authSnapshot,
+  }) async => _policyDenies;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// An Open WebUI server's permissions route, answering per bearer token. It
 /// sits behind the real [ApiService] auth interceptor, so what it records is
@@ -876,6 +896,31 @@ void main() {
       await pumpEventQueue();
       expect(rows(c), everyElement(isFalse));
       expect(c.read(memoriesPermittedProvider).value, isFalse);
+    });
+
+    test('breaks nothing where no client can be made, or one that names no '
+        'server', () async {
+      ProviderContainer withClient(ApiService Function() client) {
+        final c = ProviderContainer(
+          overrides: [
+            apiServiceProvider.overrideWith((ref) => client()),
+            currentUserProvider2.overrideWithValue(_accountA),
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) => 1),
+          ],
+        );
+        addTearDown(c.dispose);
+        return c;
+      }
+
+      final none = withClient(() => throw StateError('no server'));
+      expect(none.read(accountPermissionsProvider), isNull);
+      final nameless = withClient(() => _Nameless(api));
+      expect(nameless.read(accountPermissionsProvider), isNull);
+      expect(
+        await nameless.read(userPermissionsProvider.future),
+        _policyDenies,
+      );
+      expect(nameless.read(accountPermissionsProvider), _policyDenies);
     });
 
     test('is nobody else\'s, and goes with the account', () async {
