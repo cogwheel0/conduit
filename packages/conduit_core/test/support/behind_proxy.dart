@@ -81,6 +81,9 @@ final class BehindProxy implements HttpClientAdapter {
   bool Function(String path)? proxied;
   String? proxiedHost;
 
+  /// What answers in [proxy]'s place who doesn't ask for JSON, or `/health`.
+  ProxyAnswer? forPages, forHealth;
+
   /// The cookie [proxy] lets through.
   String? admitted;
 
@@ -110,17 +113,22 @@ final class BehindProxy implements HttpClientAdapter {
       return openWebUi.fetch(options, requestStream, cancelFuture);
     }
     await held?.future;
-    return ResponseBody.fromString(
-      answer.body,
-      answer.status,
-      headers: {
-        if (answer.type case final type?)
-          Headers.contentTypeHeader: type.split(','),
-        if (answer.location case final location?)
-          'location': location.split(','),
-      },
-    );
+    return _said(switch (options.headers['Accept']) {
+      _ when forHealth != null && path == '/health' => forHealth!,
+      'application/json' => answer,
+      _ => forPages ?? answer,
+    });
   }
+
+  ResponseBody _said(ProxyAnswer answer) => ResponseBody.fromString(
+    answer.body,
+    answer.status,
+    headers: {
+      if (answer.type case final type?)
+        Headers.contentTypeHeader: type.split(','),
+      if (answer.location case final location?) 'location': location.split(','),
+    },
+  );
 
   @override
   void close({bool force = false}) {}

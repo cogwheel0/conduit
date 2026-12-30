@@ -125,9 +125,9 @@ mixin _HealthApi on _ApiServiceBase {
     }
   }
 
-  /// What answers `/health` for somebody without a session, which Open WebUI
-  /// does for anybody: its status, or null when nothing came.
-  Future<int?> healthStatusForAnybody() async {
+  /// Reads `/health` as somebody without a session, whom Open WebUI answers as
+  /// anybody. Throws what answers otherwise, a redirect too.
+  Future<void> readHealthAsAnybody() async {
     final headers = _publicHealthHeaders(includeServerHeaders: true)
       ..removeWhere(
         (name, _) => name.toLowerCase() == HttpHeaders.authorizationHeader,
@@ -139,17 +139,16 @@ mixin _HealthApi on _ApiServiceBase {
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 10),
         followRedirects: false,
-        validateStatus: (_) => true,
         responseType: ResponseType.stream,
-        headers: headers,
+        // As the interceptors have it: some proxies go by what is asked for.
+        headers: {HttpHeaders.acceptHeader: 'application/json', ...headers},
       ),
     )..httpClientAdapter = _dio.httpClientAdapter;
     try {
-      final response = await dio.get<dynamic>('/health');
-      unawaited(dropUnread(response));
-      return response.statusCode;
-    } on DioException {
-      return null;
+      unawaited(dropUnread(await dio.get<dynamic>('/health')));
+    } on DioException catch (error) {
+      unawaited(dropUnread(error.response));
+      rethrow;
     }
   }
 

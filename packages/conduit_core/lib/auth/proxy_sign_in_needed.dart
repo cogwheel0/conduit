@@ -41,6 +41,9 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// What another answer said since the last question: that a proxy gave it.
   bool? _seen;
 
+  /// Who waits for the question that the pause puts off ([askAboutRefusal]).
+  Completer<_Answer>? _putOff;
+
   /// Sent elsewhere, but to no proxy's sign-in, or refused where the server
   /// answers anybody: not asked about again before the server itself answers.
   var _isNoSignIn = false;
@@ -57,7 +60,10 @@ final class ProxySignInNeeded extends Notifier<String?> {
     final api = ref.watch(apiServiceProvider);
     api?.onAnswered =
         ({required byProxy, required sentElsewhere, required refused}) {
-          if (!byProxy) _isNoSignIn = false;
+          if (!byProxy) {
+            _isNoSignIn = false;
+            _putOff = null;
+          }
           if (ask(byProxy: byProxy)) return;
           if (sentElsewhere) _askAfterRedirect();
           if (refused) _askAfterRefusal()?.ignore();
@@ -65,7 +71,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
     ref.onDispose(() {
       api?.onAnswered = null;
       _pause?.cancel();
-      _question = _pause = _seen = null;
+      _question = _pause = _seen = _putOff = null;
       _isNoSignIn = _asksForAnybody = false;
     });
     return null;
@@ -112,13 +118,18 @@ final class ProxySignInNeeded extends Notifier<String?> {
 
   /// Asks what refused the session check, which was not the server, and runs
   /// [isNone] when that is no proxy asking for its sign-in and the client is
-  /// still the one in use. False where nothing is asked.
+  /// still the one in use. In the pause it waits for the question put off, and
+  /// for nothing once the server itself answers. False where nothing is asked.
   bool askAboutRefusal(void Function() isNone) {
     final api = ref.read(apiServiceProvider);
     final token = api?.authToken;
-    final asked = _askAfterRefusal();
+    var asked = _askAfterRefusal();
+    if (asked != null && _question == null) {
+      asked = (_putOff ??= Completer<_Answer>()).future;
+    }
     asked?.then((answer) {
       if (answer != _Answer.proxy &&
+          answer != _Answer.overtaken &&
           ref.mounted &&
           identical(api, ref.read(apiServiceProvider)) &&
           token == api?.authToken) {
@@ -224,11 +235,11 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _putQuestion(api).ignore();
     });
     late final Future<_Answer> question;
-    return question = _question = () async {
+    question = _question = () async {
       final answer = await _askWho(
         api,
       ).onError((_, _) => _Answer.unreadable);
-      if (!identical(question, _question)) return _Answer.none;
+      if (!identical(question, _question)) return _Answer.overtaken;
       _question = null;
       final isNoSignIn =
           answer == _Answer.noSignIn ||
@@ -244,15 +255,23 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _putQuestion(api).ignore();
       return answer;
     }();
+    _putOff?.complete(question);
+    _putOff = null;
+    return question;
   }
 
   Future<_Answer> _askWho(ApiService api) async {
     if (_asksForAnybody && state == null) {
-      return switch (await api.healthStatusForAnybody()) {
-        401 || 403 => _Answer.proxy,
-        200 => _Answer.noSignIn,
-        _ => _Answer.none,
-      };
+      try {
+        await api.readHealthAsAnybody();
+        return _Answer.noSignIn;
+      } on DioException catch (error) {
+        return switch (error.response?.statusCode) {
+          401 || 403 => _Answer.proxy,
+          _ when sentToProxySignIn(error) => _Answer.proxy,
+          _ => _Answer.none,
+        };
+      }
     }
     try {
       await api.getCurrentUser();
@@ -297,4 +316,8 @@ enum _Answer {
 
   /// Nobody whose answer tells: none came, or the server is in trouble.
   none,
+
+  /// Whoever it was, what was asked about is over: the account signed in anew,
+  /// or another client is in use.
+  overtaken,
 }
