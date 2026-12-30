@@ -1,0 +1,162 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:clock/clock.dart';
+
+/// Whether [error] says that nothing listens there: macOS and iOS, Linux and
+/// Android, Windows. Not a timeout, nor this app being out of sockets.
+bool nothingListens(Object? error) =>
+    error is SocketException &&
+    const {61, 111, 10061}.contains(error.osError?.errorCode);
+
+/// Whether something listens on this device's [port].
+Future<bool> loopbackPortAnswers(int port) async {
+  try {
+    final socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      timeout: const Duration(seconds: 2),
+    );
+    socket.destroy();
+    return true;
+  } catch (error) {
+    return !nothingListens(error);
+  }
+}
+
+/// Finds out that the node's proxy is gone though the node says it is
+/// connected, and has the node started anew. iOS takes a suspended app's
+/// listening sockets away, and nothing tells the node
+/// (https://github.com/tailscale/tailscale/issues/21353).
+///
+/// One look and one start at a time. Between two starts there is a pause that
+/// grows, and after the last of them a node that can't come up is left alone
+/// until the app comes to the front again.
+final class TailscaleNodeWatch {
+  TailscaleNodeWatch({
+    required int? Function() port,
+    required bool Function() failed,
+    required Future<bool> Function(int port) answers,
+    required Future<void> Function() restart,
+  }) : _port = port,
+       _failed = failed,
+       _answers = answers,
+       _restart = restart;
+
+  /// The proxy's port while the node says it is ready, else null.
+  final int? Function() _port;
+
+  /// Whether the node stopped on an error.
+  final bool Function() _failed;
+  final Future<bool> Function(int port) _answers;
+
+  /// Says at once that the node is starting, and completes once it was started.
+  final Future<void> Function() _restart;
+
+  /// How long after the last start the next may come, by how many there were.
+  static const pauses = [
+    Duration.zero,
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+    Duration(minutes: 2),
+  ];
+
+  /// How long a look that found the port holds.
+  static const _fresh = Duration(seconds: 2);
+
+  int _starts = 0;
+  DateTime? _startedAt;
+  DateTime? _seenAt;
+
+  /// Whether the node's last start was this one's: only then is a node that
+  /// stopped on an error its to start again.
+  bool _ours = false;
+  Future<void>? _looking;
+  Timer? _later;
+  bool _closed = false;
+
+  /// The app came to the front.
+  void cameToFront() {
+    if (_starts > 1) _starts = 1;
+    _seenAt = null;
+    unawaited(look());
+  }
+
+  /// Before a request goes to the proxy: the tap that brings the app back can
+  /// be told before the app is said to be in front. Completes once the port
+  /// answered, or a new node is starting, which the request then waits for.
+  Future<void> beforeRequest() async {
+    final seen = _seenAt;
+    if (_port() == null ||
+        seen != null && clock.now().difference(seen) < _fresh) {
+      return;
+    }
+    await look();
+  }
+
+  /// Nothing listened on [port] as a request came to it.
+  void refused(int port) {
+    if (port != _port()) return;
+    _seenAt = null;
+    unawaited(look());
+  }
+
+  /// The node was started or stopped for another reason.
+  void startedElsewhere() {
+    _ours = false;
+    _later?.cancel();
+    _later = null;
+  }
+
+  Future<void> look() => _looking ??= _look().whenComplete(() {
+    _looking = null;
+  });
+
+  Future<void> _look() async {
+    if (_closed) return;
+    if (_port() case final port?) {
+      if (await _answers(port)) {
+        _seenAt = clock.now();
+        _starts = 0;
+        _ours = false;
+        return;
+      }
+      if (_closed || port != _port()) return;
+    } else if (!(_ours && _failed())) {
+      return;
+    }
+    if (_starts == pauses.length) return;
+    final last = _startedAt;
+    if (last != null) {
+      final wait = pauses[_starts] - clock.now().difference(last);
+      if (wait > Duration.zero) return _lookAfter(wait);
+    }
+    _later?.cancel();
+    _later = null;
+    _starts++;
+    _startedAt = clock.now();
+    _seenAt = null;
+    // Not waited for: a request waits for the node itself, no longer than it
+    // may.
+    unawaited(
+      _restart().then((_) {
+        _ours = true;
+        if (!_closed && _failed() && _starts < pauses.length) {
+          _lookAfter(pauses[_starts]);
+        }
+      }),
+    );
+  }
+
+  void _lookAfter(Duration wait) {
+    _later ??= Timer(wait, () {
+      _later = null;
+      unawaited(look());
+    });
+  }
+
+  void close() {
+    _closed = true;
+    _later?.cancel();
+  }
+}
