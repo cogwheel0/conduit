@@ -436,7 +436,9 @@ final class DraftsService {
   /// Without a session it isn't open, and nobody can say what is in it.
   void _checkStorage(_Account account) {
     if (account.id == null ||
-        DraftItemsService.storageOfAccount(_container) != null) {
+        DraftItemsService.storageOfAccount(_container) != null ||
+        // The demo has none, whatever account is there.
+        _container.read(reviewerModeProvider)) {
       return;
     }
     throw const RpcError(

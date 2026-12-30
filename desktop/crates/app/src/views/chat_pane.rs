@@ -412,12 +412,7 @@ impl ChatPane {
             let (composer, store) = (composer.downgrade(), composer_store.downgrade());
             accounts.before_change(move |cx| {
                 let typed = composer.read_with(cx, |c, cx| c.text(cx));
-                let saves = typed.and_then(|t| {
-                    store.update(cx, |c, cx| match c.is_unsure_of_drafts() {
-                        true => vec![],
-                        false => c.save_on_quit(&t, cx),
-                    })
-                });
+                let saves = typed.and_then(|t| store.update(cx, |c, cx| c.save_on_leaving(&t, cx)));
                 saves.unwrap_or_default()
             });
         });

@@ -12,8 +12,6 @@ import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
     show ComposerDraftStore;
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
-import 'package:conduit_core/providers/app_providers.dart'
-    show reviewerModeProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -123,56 +121,84 @@ void main() {
     });
   }
 
-  test('is not stored elsewhere as the session is refused right after the start, '
-      'and is there again once the same person has signed in', () async {
-    final (first, before) = await start();
-    final ada = await signIn(first);
-    await before.save(DraftSave(text: 'High tide?', account: ada));
-    await first.dispose();
-    owui
-      ..revokeSessions()
-      ..changePassword('ada@example.com', 'pw-ada-new');
+  test(
+    'is not stored elsewhere as the session is refused right after the start, '
+    'and is there again once the same person has signed in',
+    () async {
+      final (first, before) = await start();
+      final ada = await signIn(first);
+      await before.save(DraftSave(text: 'High tide?', account: ada));
+      await first.dispose();
+      owui
+        ..revokeSessions()
+        ..changePassword('ada@example.com', 'pw-ada-new');
 
-    final (next, drafts) = await start();
-    final app = next.container;
-    final newer = DraftSave(text: 'High tide, or low?', account: ada);
-    Future<void> refused() async => check(drafts.save(newer)).throws<RpcError>();
-    // Before anything is known of the session, and once it is refused.
-    await refused();
-    await until(
-      app,
-      authStateManagerProvider,
-      (auth) => auth.value?.status == AuthStatus.credentialError,
-    );
-    await refused();
-    await check(drafts.get(const DraftRef())).throws<RpcError>();
-    final device = ComposerDraftStore(app.read(directLocalDatabaseProvider));
-    check(await device.read('new:', '')).isNull();
+      final (next, drafts) = await start();
+      final app = next.container;
+      final newer = DraftSave(text: 'High tide, or low?', account: ada);
+      Future<void> refused() async =>
+          check(drafts.save(newer)).throws<RpcError>();
+      // Before anything is known of the session, and once it is refused.
+      await refused();
+      await until(
+        app,
+        authStateManagerProvider,
+        (auth) => auth.value?.status == AuthStatus.credentialError,
+      );
+      await refused();
+      await check(drafts.get(const DraftRef())).throws<RpcError>();
+      final device = ComposerDraftStore(app.read(directLocalDatabaseProvider));
+      check(await device.read('new:', '')).isNull();
 
-    final auth = AuthService(app);
-    addTearDown(auth.dispose);
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada-new'),
-    );
-    await until(
-      app,
-      openWebUiCertifiedDatabaseServerProvider,
-      (server) => server == ada,
-    );
-    check((await drafts.get(const DraftRef())).text).equals('High tide?');
-    await drafts.save(newer);
-    check((await drafts.get(const DraftRef())).text)
-        .equals('High tide, or low?');
-  });
+      final auth = AuthService(app);
+      addTearDown(auth.dispose);
+      await auth.loginWithPassword(
+        const PasswordLogin(
+          username: 'ada@example.com',
+          password: 'pw-ada-new',
+        ),
+      );
+      await until(
+        app,
+        openWebUiCertifiedDatabaseServerProvider,
+        (server) => server == ada,
+      );
+      check((await drafts.get(const DraftRef())).text).equals('High tide?');
+      await drafts.save(newer);
+      check((await drafts.get(const DraftRef())).text)
+          .equals('High tide, or low?');
+    },
+  );
 
-  test('is kept on this device in the demo, which has no account', () async {
-    final (runtime, drafts) = await start();
-    await runtime.container
-        .read(reviewerModeProvider.notifier)
-        .setEnabled(true);
-    await drafts.save(const DraftSave(text: 'High tide?'));
-    check((await drafts.get(const DraftRef())).text).equals('High tide?');
-  });
+  for (final server in [false, true]) {
+    test(
+      'is kept on this device in the demo, which has no account, '
+      '${server ? 'also beside a server nobody signed in to' : 'as ever'}',
+      () async {
+        final (runtime, drafts) = await start();
+        String? account;
+        if (server) {
+          final accounts = AccountsService(
+            runtime.container,
+            events: EventBus(),
+          );
+          addTearDown(accounts.dispose);
+          final added = await accounts.add(
+            AddAccount(
+              server: ServerDraft(name: 'Lab', url: owui.url),
+              force: true,
+            ),
+          );
+          account = added.accounts.activeAccountId!;
+        }
+        final auth = AuthService(runtime.container);
+        addTearDown(auth.dispose);
+        await auth.setReviewerMode(enabled: true);
+        await drafts.save(DraftSave(text: 'High tide?', account: account));
+        check((await drafts.get(const DraftRef())).text).equals('High tide?');
+      },
+    );
+  }
 }
 
 /// Once [ok] holds for what [provider] says.

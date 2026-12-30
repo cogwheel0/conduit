@@ -121,8 +121,8 @@ impl ComposerStore {
     pub fn window_goes(&mut self, text: &str, cx: &mut Context<Self>) {
         let shown = self.accounts.in_charge.as_ref();
         let signed_out = shown.is_some_and(|id| self.left_behind.signed_out.contains(id));
-        if !signed_out && !self.is_unsure_of_drafts() {
-            for save in self.save_on_quit(text, cx) {
+        if !signed_out {
+            for save in self.save_on_leaving(text, cx) {
                 cx.background_spawn(save).detach();
             }
         }
@@ -130,6 +130,20 @@ impl ComposerStore {
         let words = &mut cx.default_global::<Words>().0;
         words.values_mut().for_each(end_unknown);
         self.leave_behind(cx);
+    }
+
+    /// The window or the account goes with `text` in the box: the saves to wait for. None
+    /// while it isn't sure which drafts there are; it is owed then.
+    pub fn save_on_leaving(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
+        if self.is_unsure_of_drafts() {
+            self.save_typed(text, cx);
+            return vec![];
+        }
+        self.save_on_quit(text, cx)
     }
 
     /// The account is left: what the daemon has not confirmed stays for it.

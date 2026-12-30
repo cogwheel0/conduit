@@ -1048,6 +1048,62 @@ fn an_open_chat_is_read_again_for_other_drafts(cx: &mut TestAppContext) {
     }
 }
 
+/// A text from outside, changed just before its window or its account goes without a
+/// session: it is there again as it was then, before the draft.
+#[gpui_kit::test]
+fn a_change_to_a_text_from_outside_is_left_behind_too(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    for window_goes in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        super::outside_text::share("Shared note", false, &pane, vcx);
+        accounts.lock().unwrap().no_session = true;
+        let session = |has: bool, vcx: &mut VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+            });
+            vcx.run_until_parked();
+        };
+        session(false, vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(" today");
+        assert_eq!(text_of(&pane, vcx), "Shared note today");
+
+        let next = if window_goes {
+            drop(pane);
+            vcx.update(|window, _| window.remove_window());
+            vcx.run_until_parked();
+            None
+        } else {
+            let switch = AccountChange::Switch {
+                account_id: "b".into(),
+            };
+            drop((stores.accounts).update(vcx, |a, cx| a.change(switch, false, cx)));
+            vcx.run_until_parked();
+            accounts.lock().unwrap().no_session = false;
+            has_the_chats("b", &accounts, &stores, vcx);
+            Some(pane)
+        };
+        accounts.lock().unwrap().no_session = false;
+        let whole = "Shared note today\n\nPeas first";
+        let (pane, vcx) = match next {
+            Some(pane) => {
+                has_the_chats("a", &accounts, &stores, vcx);
+                (pane, vcx)
+            }
+            None => {
+                session(true, vcx);
+                pane_in_a_window(&stores, &mut vcx.cx)
+            }
+        };
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), whole, "the window goes: {window_goes}");
+        assert_eq!(accounts.lock().unwrap().drafts["a"], whole);
+    }
+}
+
 /// The main window is replaced by the sign-in window, and there is a new one once there
 /// is a session again: what was in its box is there, for the same stored drafts only.
 #[gpui_kit::test]
