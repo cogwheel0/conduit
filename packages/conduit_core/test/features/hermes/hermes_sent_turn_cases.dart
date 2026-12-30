@@ -89,6 +89,26 @@ void _sentTurnCases() {
     check(shown()).deepEquals(['adm-2: Ferry']);
   });
 
+  test('a gateway that lists no queue shows no message on its way, and tells '
+      'of none', () async {
+    final legacy = _Authority()..readyPayload = const {};
+    final service = _service(
+      legacy,
+      rest: _Rest({
+        'GET /api/sessions/local-1/messages': (_) =>
+            (200, {'messages': <Object>[]}),
+      }),
+    );
+    await service.readQueue('local-1');
+    final told = <String>[];
+    final telling = service.queueChanges.listen(told.add);
+    addTearDown(telling.cancel);
+    await service.queue('local-1', 'And the parking');
+    await pumpEventQueue();
+    check(told).isEmpty();
+    check(service.queuedTurnsFor('local-1')).isNull();
+  });
+
   test('a message on its way is taken out by the id the gateway gave '
       'it', () async {
     final sending = service.queue('local-1', 'And the parking');

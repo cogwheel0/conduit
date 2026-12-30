@@ -36,7 +36,8 @@ final class _HermesQueueListing {
 }
 
 /// A message on its way into a queue. It is shown there from the press on, under
-/// its submission id until the gateway has named it.
+/// its submission id until the gateway has named it. It can't be edited before
+/// that: an editor would lose its row to the gateway's.
 final class _HermesSentTurn {
   _HermesSentTurn(String submissionId, String text)
     : turn = HermesQueuedTurn(
@@ -70,16 +71,20 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       _storedIdForRuntime(sessionId) ??
       sessionId;
 
-  /// Shows [text] in [sessionId]'s queue while [submit] takes it there under
-  /// [submissionId], which gives the gateway's id for it.
+  /// Shows [text] in [sessionId]'s queue, where that is listed, while [submit]
+  /// takes it there under [submissionId], which gives the gateway's id for it.
   Future<void> _whileSent(
     String sessionId,
     String submissionId,
     String text,
     Future<String?> Function() submit,
   ) async {
-    final sent = _HermesSentTurn(submissionId, text);
     final queue = _queueOf(sessionId);
+    if (queuedTurnsFor(queue) == null) {
+      await submit();
+      return;
+    }
+    final sent = _HermesSentTurn(submissionId, text);
     (_queues.sent[queue] ??= []).add(sent);
     _queueChanges.add(queue);
     try {
@@ -422,11 +427,6 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String? submissionId,
   }) async {
     final id = submissionId ?? const Uuid().v4();
-    final admitted = await _admittedId(storedId, turnId);
-    if (admitted == null) {
-      return (outcome: HermesQueueOutcome.gone, submissionId: id);
-    }
-    turnId = admitted;
     var binding = await _resume(storedId);
     if (!_canonical) {
       return (outcome: HermesQueueOutcome.unsupported, submissionId: id);
