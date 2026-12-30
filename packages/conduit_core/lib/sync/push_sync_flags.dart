@@ -2,14 +2,22 @@ part of 'push_sync.dart';
 
 /// A chat's pin and archive, which the server only toggles.
 extension _Flags on PushSync {
+  /// The server answered a switch with a 404, and it is as it was.
+  static const _notTaken = SyncTerminalException(
+    statusCode: 404,
+    message: 'the change of the chat was not taken',
+  );
+
   Future<void> _setChatPinned(
     SyncApiClient client,
     String chatId, {
     required bool desired,
+    int? opSeq,
   }) async {
     var livePinned = await client.getChatPinned(chatId);
+    var taken = true;
     if (livePinned != desired) {
-      final taken = await client.togglePin(chatId) != null;
+      taken = await client.togglePin(chatId) != null;
       try {
         livePinned = await client.getChatPinned(chatId);
       } on SyncTerminalException {
@@ -19,12 +27,13 @@ extension _Flags on PushSync {
       }
     }
     if (livePinned != desired) {
+      if (!taken) throw _notTaken;
       DebugLogger.warning(
         'pin-confirm-mismatch',
         scope: 'sync/push',
         data: {'chatId': chatId, 'desired': desired, 'actual': livePinned},
       );
-      await _storeChatPinMirror(chatId, livePinned);
+      await _storeServerPlace(chatId, pinned: livePinned, opSeq: opSeq);
     }
   }
 
@@ -33,6 +42,7 @@ extension _Flags on PushSync {
     String chatId, {
     required bool desired,
     Map<String, dynamic>? initialRaw,
+    int? opSeq,
   }) async {
     var liveRaw = initialRaw ?? await client.getChatRaw(chatId);
     if (liveRaw == null) {
@@ -45,8 +55,9 @@ extension _Flags on PushSync {
     }
 
     var liveArchived = liveRaw['archived'] == true;
+    var taken = true;
     if (liveArchived != desired) {
-      await client.toggleArchive(chatId);
+      taken = await client.toggleArchive(chatId) != null;
       liveRaw = await client.getChatRaw(chatId);
       if (liveRaw == null) {
         DebugLogger.warning(
@@ -57,27 +68,51 @@ extension _Flags on PushSync {
         return;
       }
       liveArchived = liveRaw['archived'] == true;
+      // The server takes a chat out of its folder with either.
+      if (opSeq != null) {
+        await _storeServerPlace(
+          chatId,
+          folderId: Value(liveRaw['folder_id'] as String?),
+          opSeq: opSeq,
+        );
+      }
     }
 
     if (liveArchived != desired) {
+      if (!taken) throw _notTaken;
       DebugLogger.warning(
         'archive-confirm-mismatch',
         scope: 'sync/push',
         data: {'chatId': chatId, 'desired': desired, 'actual': liveArchived},
       );
-      await _storeChatArchiveMirror(chatId, liveArchived);
+      await _storeServerPlace(chatId, archived: liveArchived, opSeq: opSeq);
     }
   }
 
-  Future<void> _storeChatArchiveMirror(String chatId, bool archived) {
-    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
-      ChatsCompanion(archived: Value(archived)),
-    );
-  }
-
-  Future<void> _storeChatPinMirror(String chatId, bool pinned) {
-    return (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
-      ChatsCompanion(pinned: Value(pinned)),
+  /// Stores what the server says, but for what was changed here again since the
+  /// update [opSeq] was queued.
+  Future<void> _storeServerPlace(
+    String chatId, {
+    bool? pinned,
+    bool? archived,
+    Value<String?> folderId = const Value.absent(),
+    required int? opSeq,
+  }) async {
+    if (opSeq != null) {
+      await _db.chatsDao.applyServerPinAndArchive(
+        chatId,
+        pinned: pinned,
+        archived: archived,
+        folderId: folderId,
+        settledSeq: opSeq,
+      );
+      return;
+    }
+    await _db.chatsDao.updateEnvelope(
+      chatId,
+      pinned: Value.absentIfNull(pinned),
+      archived: Value.absentIfNull(archived),
+      folderId: folderId,
     );
   }
 }

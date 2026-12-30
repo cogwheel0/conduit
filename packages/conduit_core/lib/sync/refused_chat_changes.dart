@@ -3,6 +3,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -136,12 +137,31 @@ class RefusedChatChanges {
           folderId: Value(server['folder_id'] as String?),
           settledSeq: op.seq,
         );
+        if (ChatUpdateEdits.decode(op.payload).title) {
+          await _putTitleBack(op, chat.title, server['title']);
+        }
         // Undone: the update waits for the session in use now.
         if (!identical(_session(), session)) throw _Waits(refused);
       });
       if (!identical(_session(), session)) return;
       _tell?.call(ChatRefusal.changed, chat.title);
     });
+  }
+
+  /// The title [shown] goes back to the [server]'s, unless the chat was renamed
+  /// again since.
+  Future<void> _putTitleBack(OutboxOp op, String shown, Object? server) async {
+    if (server is! String || server == shown) return;
+    final later = await _db.outboxDao.pendingChatEdits(
+      op.chatId!,
+      exceptSeq: op.seq,
+    );
+    if (later.title) return;
+    await _db.chatsDao.updateServerGeneratedTitle(
+      op.chatId!,
+      server,
+      renamedHere: true,
+    );
   }
 
   /// What tells of a move refused by a 404 and put back, to the session in use
