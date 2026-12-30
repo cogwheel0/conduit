@@ -107,7 +107,7 @@ void main() {
     (_marsh, _loom),
     (_loom, _marsh),
     (_loom, _kiln),
-  ])
+  ]) {
     for (final fails in [false, true]) {
       test(
         '$before, then $next${fails ? ', whose list fails' : ''}: a chat of the same id has the name its own '
@@ -157,6 +157,7 @@ void main() {
         },
       );
     }
+  }
 
   test('a Hermes session of the same id has the name its own connection gives '
       'it, and none while that loads', () async {
