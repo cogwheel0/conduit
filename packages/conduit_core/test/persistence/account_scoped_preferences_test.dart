@@ -65,7 +65,7 @@ void main() {
     );
     await activate('a');
     await SettingsService.setNotificationsEnabled(false);
-    // Hermes and Direct follow the device-level switch, which follows the
+    // Hermes, Direct and LibreChat follow the device-level switch, which follows the
     // one the user set last.
     check(PreferencesStore.getBool(PreferenceKeys.notificationsEnabled))
         .equals(false);

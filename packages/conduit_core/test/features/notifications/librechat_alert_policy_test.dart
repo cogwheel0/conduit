@@ -307,13 +307,14 @@ void main() {
     setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
     tearDown(PreferencesStore.debugReset);
 
-    test('with no device-level choice, an Open WebUI account\'s switch '
-        'does not stand in for LibreChat', () {
-      check(notificationsEnabledForScope('librechat:lc-1', activeValue: true))
-          .isFalse();
-      // Hermes keeps following it, as before (#1814's ground, not this).
-      check(notificationsEnabledForScope('hermes:conn-1', activeValue: true))
-          .isTrue();
+    test('with no device-level choice, LibreChat follows the Open WebUI '
+        'account\'s switch, as Hermes does', () {
+      for (final scope in ['librechat:lc-1', 'hermes:conn-1']) {
+        for (final on in [true, false]) {
+          check(notificationsEnabledForScope(scope, activeValue: on))
+              .equals(on);
+        }
+      }
     });
 
     test('the device-level choice decides', () async {
