@@ -750,14 +750,13 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
     final markdownStyle = ConduitMarkdownStyle.fromTheme(context);
     final highlightLanguage = codeHighlightLanguage(widget.language);
 
-    // The card is a neutral tint of the label colour so it sits in the
-    // monochrome page; syntax colours stay muted inside it.
+    final theme = context.conduitTheme;
     final highlightTheme = CodeSyntaxTheme.highlightTheme(
-      isDark: isDark,
+      theme,
       boldText: markdownStyle.boldText,
     );
     final ink = markdownStyle.textPrimary;
-    final codeBackground = ink.withValues(alpha: isDark ? 0.09 : 0.04);
+    final codeBackground = CodeSyntaxTheme.cardTint(theme);
     final borderColor = ink.withValues(alpha: isDark ? 0.10 : 0.07);
     final code = widget.code;
     final softWrap = _softWrap(context);
