@@ -32,7 +32,6 @@ import '../../core/utils/native_unread_account_section.dart';
 import '../../core/utils/tts_voice_utils.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/theme/theme_providers.dart';
-import '../../shared/utils/ui_utils.dart';
 import '../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../shared/widgets/sign_out_options_dialog.dart';
 import '../auth/widgets/browser_sign_in_settings_sheet.dart'
@@ -45,6 +44,7 @@ import '../profile/widgets/stt_language_picker.dart'
     show showDeviceSttLanguagePickerSheet;
 import '../push/widgets/push_target_actions.dart'
     show setPushEnabledFromNativeSheet;
+import 'account_choices.dart';
 import 'settings_page_module.dart';
 import 'pages/push_page_ids.dart' show pushTargetSignInActionId;
 import 'pages/server_address_settings_pages.dart'
@@ -90,6 +90,12 @@ class SettingsController {
   /// visit doesn't report on the next.
   int _passwordVisit = 0;
   Future<void> _nativeSheetControlQueue = Future<void>.value();
+
+  late final _accountChoices = AccountChoices(
+    ref: () => ref,
+    owner: _controlOwner,
+    sayFailed: () => _showMessage((l10n) => l10n.errorMessage),
+  );
 
   /// Hands over the app root's ref. Settings events that arrive before it
   /// are dropped, as there is no app to act in yet.
@@ -142,6 +148,7 @@ class SettingsController {
   void _forgetPages() {
     _nativeSheetDraftValues.clear();
     _passwordVisit++;
+    _accountChoices.forget();
     _clearNewMemoryDraft();
     _startMemorySession();
     ref.read(settingsPagesProvider.notifier).clear();
@@ -152,6 +159,7 @@ class SettingsController {
   /// [modules] it read while it was up, as no provider may be read then.
   void pageClosed(String detailId, {List<SettingsPageModule>? modules}) {
     if (detailId == 'password') _startPasswordVisit();
+    if (detailId == systemPromptPageId) _accountChoices.promptClosed();
     final List<SettingsPageModule> owners;
     if (modules != null) {
       owners = modules;
@@ -189,6 +197,7 @@ class SettingsController {
         }
         _nativeSheetDraftValues.clear();
         _passwordVisit++;
+        _accountChoices.promptClosed();
         _clearNewMemoryDraft();
         _startMemorySession();
         // The sheet forgets every page it was handed as it closes; so does
@@ -211,6 +220,7 @@ class SettingsController {
         final owner = _controlOwner();
         final draft = _newMemoryDraftVisit;
         final sequence = ++_controlsQueued;
+        _accountChoices.asked(sequence, event.id, event.value);
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
             if (owner != _controlOwner()) return;
@@ -228,6 +238,9 @@ class SettingsController {
       case NativeSheetDetailAppeared(:final detailId):
         // A password typed on an earlier visit is not combined with this one.
         if (detailId == 'password') _startPasswordVisit();
+        if (detailId == systemPromptPageId && _accountChoices.promptOpened()) {
+          return;
+        }
         // Back on the memory list, an Add Memory page left without Done is
         // gone: the next one starts empty, as it is drawn. The memory pages
         // are drawn again from the list too, without what they said.
@@ -583,18 +596,12 @@ class SettingsController {
           await _runNativeMemoryAction(
             (memories, owner) => memories.clearAll(owner: owner),
           );
-        case 'memory-enabled':
-          if (value is bool) {
-            await ref
-                .read(personalizationSettingsProvider.notifier)
-                .setMemoryEnabled(value);
-          }
-        case 'system-prompt':
-          if (value is String) {
-            await ref
-                .read(personalizationSettingsProvider.notifier)
-                .setSystemPrompt(value);
-          }
+        case memoryEnabledId when value is bool:
+          await _accountChoices.setMemory(_controlHandled!, value);
+        case systemPromptPageId when value is String:
+          await _accountChoices.setPrompt(_controlHandled!, value);
+        case nativeSystemPromptRetryId:
+          await _accountChoices.retryPrompt(_controlHandled!);
         case 'stt-engine':
           if (value == SttPreference.serverOnly.name) {
             await ref
@@ -1381,16 +1388,11 @@ class SettingsController {
     return true;
   }
 
-  /// Says why a row tapped in the native sheet did nothing: it went away
-  /// while the sheet was open (Advanced turned off, the account lost access).
-  /// The sheet has already closed, so the message shows over the app.
-  /// Shows a short message over the app, in the language it is in now.
+  /// Says a short message where Settings is, in the language the app is in now.
   void _showMessage(String Function(AppLocalizations l10n) message) {
-    final context = NavigationService.context;
-    if (context == null || !context.mounted) return;
-    final l10n = AppLocalizations.of(context);
-    if (l10n == null) return;
-    UiUtils.showMessage(context, message(l10n));
+    final l10n = currentAppLocalizations();
+    // An alert stays until it is answered; what comes next doesn't wait.
+    unawaited(_surface.say(l10n, message(l10n)));
   }
 
   Future<void> _handleNativeTtsVoicePick(

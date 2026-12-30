@@ -22,6 +22,7 @@ import '../utils/external_link_launcher.dart';
 import 'deferred_embedded_preview.dart';
 import 'held_web_view.dart';
 import 'horizontal_gesture_ownership.dart';
+import 'page_message_asker.dart';
 import 'page_touches.dart';
 import 'web_embed_media_player.dart';
 import 'web_embed_rule_wait.dart';
@@ -29,6 +30,7 @@ import 'web_embed_scope.dart';
 import 'webview_content_height.dart';
 
 part 'web_content_embed_cards.dart';
+part 'web_content_embed_channel.dart';
 part 'web_content_embed_opening.dart';
 
 const _embedDefaultHeight = kWebEmbedDefaultHeight;
@@ -231,6 +233,9 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
         fillAvailableHeight: widget.fillAvailableHeight,
         previewTitle: widget.previewTitle,
         previewDescription: widget.previewDescription,
+        asks:
+            !isRemoteWebEmbedSource(source) &&
+            PageMessageAsker.maybeOf(context) != null,
         debugTreatAsSupported: widget.debugTreatAsSupported,
         debugSeedControllerForTesting: widget.debugSeedControllerForTesting,
         debugOnControllerReset: widget.debugOnControllerReset,
@@ -311,57 +316,6 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
   }
 }
 
-/// A way from a held page to the app: the page posts to [bridge], a JavaScript
-/// expression, and is handed each answer by its global function [deliverName].
-class WebContentChannel {
-  WebContentChannel(this.receive);
-
-  /// What to hand to the page for one message of it, in order.
-  final Future<List<String>> Function(String message) receive;
-
-  final String _handlerName = 'conduit_page_${_random()}';
-  final String _token = _random();
-  final String deliverName = 'conduitDeliver_${_random()}';
-
-  String get bridge =>
-      nativeBridgeScript(handlerName: _handlerName, token: _token);
-
-  static String _random() {
-    final random = Random.secure();
-    return [
-      for (var i = 0; i < 16; i++)
-        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ].join();
-  }
-
-  void listen(InAppWebViewController controller, String origin) {
-    controller.addJavaScriptHandler(
-      handlerName: _handlerName,
-      // Typed: the plugin hands a handler that takes any argument only the bare
-      // arguments, without the origin checked here.
-      callback: (JavaScriptHandlerFunctionData data) async {
-        if (!directMcpAppBridgeMessageAllowed(
-          data,
-          expectedOrigin: origin,
-          expectedToken: _token,
-        )) {
-          return false;
-        }
-        final messages = await receive(data.args[1] as String);
-        if (messages.isEmpty) return true;
-        // In one script: another answer's messages must not come between.
-        await controller.evaluateJavascript(
-          source: [
-            for (final message in messages)
-              '$deliverName(${jsonEncode(message)});',
-          ].join('\n'),
-        );
-        return true;
-      },
-    );
-  }
-}
-
 /// The web view [WebContentEmbed] shows a page in, exactly as given.
 class WebContentFrame extends StatefulWidget {
   const WebContentFrame({
@@ -375,6 +329,7 @@ class WebContentFrame extends StatefulWidget {
     this.fillAvailableHeight = false,
     this.previewTitle,
     this.previewDescription,
+    this.asks = false,
     this.debugTreatAsSupported,
     this.debugSeedControllerForTesting = false,
     this.debugOnControllerReset,
@@ -399,6 +354,7 @@ class WebContentFrame extends StatefulWidget {
     this.debugTreatAsSupported,
   }) : source = document,
        offline = true,
+       asks = false,
        argsText = '',
        serverRule = '',
        deferUntilExpanded = false,
@@ -425,6 +381,7 @@ class WebContentFrame extends StatefulWidget {
     super.key,
     required String document,
     this.showChrome = false,
+    this.asks = false,
     this.initialHeight,
     this.onHeight,
     this.onStopped,
@@ -464,6 +421,7 @@ class WebContentFrame extends StatefulWidget {
     this.debugTreatAsSupported,
   }) : source = document,
        offline = true,
+       asks = false,
        argsText = '',
        serverRule = '',
        deferUntilExpanded = false,
@@ -502,6 +460,10 @@ class WebContentFrame extends StatefulWidget {
   final bool fillAvailableHeight;
   final String? previewTitle;
   final String? previewDescription;
+
+  /// Whether the page may ask to send a message, through the
+  /// [PageMessageAsker] around it.
+  final bool asks;
 
   /// How high it is until its page is measured.
   final double? initialHeight;
@@ -845,6 +807,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
               fillAvailableHeight: widget.fillAvailableHeight,
               dark: _dark,
               serverRule: widget.serverRule ?? '',
+              asksToSend: widget.asks ? PageMessageAsker.script : null,
             );
       final baseUrl = WebUri(_address);
       await controller.loadData(
@@ -1231,7 +1194,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         databaseEnabled: !_hasHosts,
         thirdPartyCookiesEnabled: !_hasHosts,
         geolocationEnabled: !_hasHosts,
-        javaScriptHandlersForMainFrameOnly: _hasHosts,
+        javaScriptHandlersForMainFrameOnly: _hasHosts || widget.asks,
         javaScriptHandlersOriginAllowList: _hasHosts
             ? {Uri.parse(_address).origin}
             : null,
@@ -1268,6 +1231,11 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
               }
             },
           );
+        }
+        if (widget.asks) {
+          PageMessageAsker.listen(controller, () => context, () {
+            return mounted && requestId == _loadRequestId;
+          });
         }
         unawaited(_handleWebViewCreated(controller, requestId));
       },
@@ -1386,6 +1354,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     bool fillAvailableHeight = false,
     bool? dark,
     String serverRule = '',
+    String? asksToSend,
   }) => wrapSandboxedHtmlDocument(
     source,
     argsText: argsText,
@@ -1394,6 +1363,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     dark: dark,
     network: WebEmbedNetwork.allowed,
     fillAvailableHeight: fillAvailableHeight,
+    asksToSend: asksToSend,
   );
 
   static String _wrapRemoteDocument(
