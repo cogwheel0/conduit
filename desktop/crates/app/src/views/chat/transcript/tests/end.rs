@@ -1,0 +1,299 @@
+//! What is on the page as an answer ends, frame by frame ([`super::super::rest`]).
+
+use super::super::rest::Rest;
+use super::*;
+
+const HEADER: f32 = 48.;
+const ROOM: f32 = 76.;
+const PAGE: f32 = 800.;
+
+/// `n` paragraphs, some of them code and tables.
+fn words(n: usize) -> String {
+    (0..n)
+        .map(|n| match n % 7 {
+            3 => format!(
+                "```rust\nfn orbit_{n}(period: f64) -> f64 {{\n    360.0 / period\n}}\n```\n\n"
+            ),
+            5 => format!("| Moon | Days |\n|---|---|\n| Io {n} | 1.8 |\n| Europa | 3.6 |\n\n"),
+            _ => format!(
+                "Paragraph {n}: a steady stream of words about orbits, tides and clockwork, \
+                 with **bold** and `code`, so that it takes more than one line.\n\n"
+            ),
+        })
+        .collect()
+}
+
+fn text(md: &str) -> MessageBlockDto {
+    MessageBlockDto {
+        markdown: Some(md.into()),
+        ..empty_block(MessageBlockKind::Text)
+    }
+}
+
+fn thought(done: bool) -> MessageBlockDto {
+    MessageBlockDto {
+        body: Some("First the orbits.\n\nThen the tides.".into()),
+        done: Some(done),
+        pending: Some(!done),
+        duration_seconds: done.then_some(3),
+        ..empty_block(MessageBlockKind::Reasoning)
+    }
+}
+
+fn picture() -> MessageBlockDto {
+    MessageBlockDto {
+        statuses: Some(vec![]),
+        ..text("![A moon](https://moons.example/io.png)")
+    }
+}
+
+fn said(id: &str, blocks: Vec<MessageBlockDto>) -> ChatMessageDto {
+    let content: String = blocks.iter().filter_map(|b| b.markdown.clone()).collect();
+    ChatMessageDto {
+        blocks,
+        ..message(id, "assistant", &content)
+    }
+}
+
+type Cut = fn(&str) -> Vec<MessageBlockDto>;
+
+const WHOLE: Cut = |md| vec![text(md)];
+const AFTER_A_THOUGHT: Cut = |md| vec![thought(true), text(md)];
+const AROUND_A_THOUGHT: Cut = |md| {
+    let (one, two) = md.split_at(md.find("\n\n").map_or(md.len(), |at| at + 2));
+    vec![text(one), thought(true), text(two)]
+};
+
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    /// How the answer is cut while it is written, and as it is stored.
+    live: Cut,
+    stored: Cut,
+    suggestions: usize,
+    /// Scrolled up by this much before the end.
+    up: f32,
+    /// Nothing is drawn for so many frames after the end.
+    hidden: usize,
+    reduce: bool,
+}
+
+const PLAIN: Case = Case {
+    name: "plain",
+    live: WHOLE,
+    stored: WHOLE,
+    suggestions: 0,
+    up: 0.,
+    hidden: 0,
+    reduce: false,
+};
+
+const CASES: &[Case] = &[
+    PLAIN,
+    Case {
+        name: "with suggestions",
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "with many suggestions",
+        suggestions: 9,
+        ..PLAIN
+    },
+    Case {
+        name: "under Reduce Motion",
+        suggestions: 3,
+        reduce: true,
+        ..PLAIN
+    },
+    Case {
+        name: "while the window is hidden",
+        suggestions: 3,
+        hidden: 60,
+        ..PLAIN
+    },
+    Case {
+        name: "a thought that ends with it",
+        live: |md| vec![thought(false), text(md)],
+        stored: AFTER_A_THOUGHT,
+        ..PLAIN
+    },
+    Case {
+        name: "a thought only the stored copy has",
+        stored: AFTER_A_THOUGHT,
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "stored as one text",
+        live: AROUND_A_THOUGHT,
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "stored as two texts",
+        stored: AROUND_A_THOUGHT,
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "stored in other words",
+        stored: |md| vec![text(&format!("Well: {md}"))],
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "stored with a line more",
+        stored: |md| vec![text(&format!("{md}That is all."))],
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "stored with a picture",
+        stored: |md| vec![text(md), picture()],
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "read further up",
+        up: 260.,
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "read further up, a thought more",
+        up: 260.,
+        stored: AFTER_A_THOUGHT,
+        suggestions: 3,
+        ..PLAIN
+    },
+    Case {
+        name: "read further up, stored as one text",
+        up: 260.,
+        live: AROUND_A_THOUGHT,
+        ..PLAIN
+    },
+];
+
+/// How far what is in view moved in each frame from the end of the answer on (up is
+/// negative), and whether the view had come to rest before it.
+fn moves(case: &Case, long: usize, chat: usize, cx: &mut TestAppContext) -> Vec<(f32, bool)> {
+    let before: Vec<_> = (0..chat)
+        .flat_map(|i| {
+            [
+                message(&format!("u{i}"), "user", "Which moon?"),
+                said(&format!("b{i}"), vec![text(&words(3))]),
+            ]
+        })
+        .collect();
+    let question = message("q", "user", "How long is a day there?");
+    let mut messages = before.clone();
+    messages.extend([question.clone(), message("a1", "assistant", "")]);
+    let (store, transcript, cx, daemon) = open_with(messages, cx);
+    cx.update(|_, cx| cx.set_reduce_motion(case.reduce));
+    transcript.update(cx, |t, cx| {
+        t.set_top_inset(HEADER, cx);
+        t.composer_room().set(ROOM);
+    });
+    let frame = |draws: bool, cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_micros(16_667));
+        if draws {
+            paint_in(&transcript, PAGE, cx);
+        }
+        cx.run_until_parked();
+    };
+    let md = words(long);
+    store.update(cx, |s, cx| s.on_event(&started("a1"), cx));
+    let mut out = 0;
+    while out < md.len() {
+        out = (out + 120).min(md.len());
+        let blocks = (case.live)(&md[..out]);
+        store.update(cx, |s, cx| s.on_event(&blocks_event("a1", blocks), cx));
+        frame(true, cx);
+    }
+    if case.up > 0. {
+        transcript.update(cx, |t, cx| t.scroll_by(px(-case.up), cx));
+        (0..5).for_each(|_| frame(true, cx));
+    }
+    let copy = |suggestions: usize| {
+        let mut blocks = (case.stored)(&md);
+        blocks.extend((suggestions > 0).then(|| MessageBlockDto {
+            follow_ups: Some((0..suggestions).map(|i| format!("And moon {i}?")).collect()),
+            ..empty_block(MessageBlockKind::FollowUps)
+        }));
+        let turn = [question.clone(), said("a1", blocks)];
+        chat_result(before.iter().cloned().chain(turn).collect())
+    };
+    // Each row in view, by its key, and where it starts.
+    let places = |cx: &mut VisualTestContext| -> Vec<(String, f32)> {
+        transcript.read_with(cx, |t, _| {
+            let view = t.list.viewport_bounds();
+            let rows = t.keys.iter().enumerate();
+            let rows = rows.filter_map(|(ix, key)| Some((key, t.list.bounds_for_item(ix)?)));
+            rows.filter(|(_, row)| row.bottom() > view.top() && row.top() < view.bottom())
+                .map(|(key, row)| (key.clone(), f32::from(row.top())))
+                .collect()
+        })
+    };
+    let mut was = places(cx);
+    daemon.returns::<methods::ChatsGet>(copy(0));
+    let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+        chat_id: "c1".into(),
+        message_id: "a1".into(),
+        text: md.clone(),
+        reasoning: None,
+        usage: None,
+    });
+    store.update(cx, |s, cx| s.on_event(&ended, cx));
+    let mut moves = vec![];
+    for n in 0..140 {
+        // Its suggestions come, and then its chat's name.
+        if n == 21 {
+            daemon.returns::<methods::ChatsGet>(copy(case.suggestions));
+        }
+        if n == 21 || n == 100 {
+            store.update(cx, |s, cx| s.fetch(cx));
+        }
+        let rests = transcript.read_with(cx, |t, _| matches!(t.rest, Some(Rest::At { .. })));
+        frame(n >= case.hidden, cx);
+        if n < case.hidden {
+            continue;
+        }
+        let now = places(cx);
+        let moved = (was.iter())
+            .find_map(|(key, at)| now.iter().find(|(k, _)| k == key).map(|(_, now)| now - at));
+        moves.push((
+            moved.expect("something stays in view"),
+            rests || case.up > 0.,
+        ));
+        was = now;
+    }
+    moves
+}
+
+/// The page never goes back up, and nothing on it moves once the answer's last words are
+/// there; nor at all under somebody who reads further up.
+#[gpui_kit::test]
+fn nothing_moves_after_the_last_word(cx: &mut TestAppContext) {
+    let mut faults = vec![];
+    for (long, chat) in [(4, 3), (9, 0), (10, 3)] {
+        // A chat that fits its page has nothing further up.
+        for case in CASES.iter().filter(|case| case.up == 0. || chat > 0) {
+            let moves = moves(case, long, chat, cx);
+            let at = |n: usize| format!("frame {n} by {:.0}", moves[n].0);
+            let back = (0..moves.len()).find(|n| moves[*n].0 > 1.);
+            let late = (0..moves.len()).find(|n| moves[*n].1 && moves[*n].0.abs() > 1.);
+            let rested = moves.last().is_some_and(|(_, rests)| *rests);
+            for (fault, n) in [("back", back), ("late", late)] {
+                faults.extend(
+                    n.map(|n| format!("{} ({long}, {chat}): {fault}, {}", case.name, at(n))),
+                );
+            }
+            if !rested {
+                faults.push(format!("{} ({long}, {chat}): never at rest", case.name));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}

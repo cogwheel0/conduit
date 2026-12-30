@@ -47,6 +47,25 @@ impl Stale {
     }
 }
 
+/// Whether the stored copy of the finished answer `live` is one that was saved while it
+/// was written: its text a strict beginning of the answer's, or its words of those it
+/// shows. The text alone doesn't say it where a thought or a tool stands before the
+/// words: until the answer has ended, it is stored as one that isn't over.
+pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
+    fn words(blocks: &[MessageBlockDto]) -> String {
+        let texts = blocks.iter().filter(|b| b.kind == MessageBlockKind::Text);
+        texts.filter_map(|b| b.markdown.as_deref()).collect()
+    }
+    let begins = |stored: &str, live: &str| {
+        let (stored, live) = (stored.trim_end(), live.trim_end());
+        stored.len() < live.len() && live.starts_with(stored)
+    };
+    messages.iter().any(|m| {
+        m.id == live.message_id
+            && (begins(&m.content, &live.text) || begins(&words(&m.blocks), &words(&live.blocks)))
+    })
+}
+
 impl ChatStore {
     /// The [`Stale`] of an answer asked for now in place of `old`.
     pub(super) fn stale_before(&self, old: &str) -> Option<Stale> {
