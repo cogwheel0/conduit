@@ -477,7 +477,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   void didUpdateWidget(AssistantMessageWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    final messageChanged = oldWidget.message.id != widget.message.id;
+    final id = _firstIdOf(widget.message.id);
+    final sameAnswer = _firstIdOf(oldWidget.message.id) == id;
+    final messageChanged = !sameAnswer;
 
     if (messageChanged) {
       _lastStreamingContent = null;
@@ -512,7 +514,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         oldWidget.message.metadata?['responseDone'] != true &&
         widget.message.metadata?['responseDone'] == true;
     if (responseCompleted &&
-        oldWidget.message.id == widget.message.id &&
+        sameAnswer &&
         _hapticMemory.markFired(
           widget.message.id,
           StreamingHapticEvent.turnCompleted,
@@ -521,9 +523,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
 
     // Genuine streaming end: allow the action row to replace the indicator.
-    if (oldWidget.isStreaming &&
-        !widget.isStreaming &&
-        oldWidget.message.id == widget.message.id) {
+    if (oldWidget.isStreaming && !widget.isStreaming && sameAnswer) {
       _hasStreamedThisMessage = true;
       _actionRowSettled = true;
     }
@@ -2089,14 +2089,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return buildDefault(context);
   }
 
+  /// The id an answer was first shown with: a new one is the same answer's.
+  String _firstIdOf(String id) => ref.read(chatMessagesProvider.exists)
+      ? ref.read(chatMessagesProvider.notifier).shownIds.first(id)
+      : id;
+
   String _markdownStateScopeId() {
     final selectedVersionIndex = _activeVersionIndex;
     if (selectedVersionIndex >= 0 &&
         selectedVersionIndex < widget.message.versions.length) {
       final versionId = widget.message.versions[selectedVersionIndex].id;
-      return '${widget.message.id}|version:$versionId';
+      return '${_firstIdOf(widget.message.id)}|version:$versionId';
     }
-    return '${widget.message.id}|current';
+    return '${_firstIdOf(widget.message.id)}|current';
   }
 
   String _followUpStateScopeId() {
@@ -2104,9 +2109,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (selectedVersionIndex >= 0 &&
         selectedVersionIndex < widget.message.versions.length) {
       final versionId = widget.message.versions[selectedVersionIndex].id;
-      return 'follow-ups|${widget.message.id}|version:$versionId';
+      return 'follow-ups|${_firstIdOf(widget.message.id)}|version:$versionId';
     }
-    return 'follow-ups|${widget.message.id}|current';
+    return 'follow-ups|${_firstIdOf(widget.message.id)}|current';
   }
 
   List<Map<String, dynamic>>? _resolveActiveEmbeds() {

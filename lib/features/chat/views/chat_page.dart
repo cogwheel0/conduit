@@ -8,7 +8,7 @@ import '../../../shared/utils/platform_scroll_physics.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
-    show ValueListenable, visibleForTesting;
+    show listEquals, ValueListenable, visibleForTesting;
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
@@ -656,6 +656,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _didStartupFocus = false; // one-time auto-focus on startup
   String? _lastConversationId;
   int _conversationOwnerGeneration = 0;
+
+  /// The turn on screen ended here: what still comes under it (suggestions)
+  /// no longer takes the page along. A row built anew does: it has another
+  /// height at first.
+  bool _followedTurnEnded = false;
+  bool _turnRan = false;
+  List<String> _shownRowIds = const [];
   // The conversation a transcript drag started in.
   int _dragOwnerGeneration = 0;
   int? _timelineHistoryIndexDesyncLogGeneration;
@@ -759,6 +766,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String? _currentMessageId(String? id) => id == null
       ? null
       : ref.read(chatMessagesProvider.notifier).currentMessageId(id);
+
+  /// The id the list keeps message [id]'s place under: a new id from the
+  /// server must not build its row anew.
+  String _rowId(String id) =>
+      ref.read(chatMessagesProvider.notifier).shownIds.first(id);
 
   bool get _isUserInteractingWithScroll =>
       _bottomAnchorController.isUserInteractingWithScroll;
@@ -2761,7 +2773,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final pinnedMessageId = _wantsPinToTop ? _pinnedUserMessageId : null;
     return pinnedMessageId == null
         ? null
-        : _timelineViewportController.distanceFromMessageTop(pinnedMessageId);
+        : _timelineViewportController.distanceFromMessageTop(
+            _rowId(pinnedMessageId),
+          );
   }
 
   void _updateBottomAnchorTracking() {
@@ -3174,7 +3188,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     ref.read(openWebUiLivePromptProvider.notifier).leftConversation(outgoingId);
 
+    // The same messages under the id a chat gets once it is stored.
+    final opened = ref.read(activeConversationProvider);
+    if (opened != null &&
+        opened.messages.isNotEmpty &&
+        listEquals(
+          [for (final message in opened.messages) _rowId(message.id)],
+          [
+            for (final message in _timelineModelSource ?? const <ChatMessage>[])
+              _rowId(message.id),
+          ],
+        )) {
+      _saveCurrentScrollAnchor(conversationId: outgoingId);
+      _lastConversationId = conversationId;
+      markConversationRead(ref, conversationId);
+      return;
+    }
+
     _conversationOwnerGeneration += 1;
+    _followedTurnEnded = _turnRan = false;
     // Another chat: its own scroll decides whether the bar names it.
     _headerShowsTitle.value = false;
     markConversationRead(ref, outgoingId);
@@ -3372,7 +3404,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return;
       }
 
-      final targetId = _pinnedUserMessageId;
+      final pinnedId = _pinnedUserMessageId;
+      final targetId = pinnedId == null ? null : _rowId(pinnedId);
       if (targetId == null) {
         _cancelFailedPinToTopSettlement(
           generation: generation,
@@ -3575,6 +3608,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Rebuild the list shell only when streaming starts or ends so pin-to-top
     // cleanup runs on completion without rebuilding on every streamed chunk.
     final isStreaming = watchRef.watch(isChatStreamingProvider);
+    _followedTurnEnded = !isStreaming && (_followedTurnEnded || _turnRan);
+    _turnRan = isStreaming;
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
     final messages = watchRef.read(chatMessagesProvider);
@@ -3814,15 +3849,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       extentMemory.record(extentKeyFor(message), extent);
     }
 
+    final rowIds = [for (final id in messageIds) _rowId(id)];
+    if (!listEquals(rowIds, _shownRowIds)) _followedTurnEnded = false;
+    _shownRowIds = rowIds;
+    final follows =
+        _timelineScrollMode == _ChatTimelineScrollMode.followingLatest;
     final viewport = ChatTimelineViewport(
       controller: _timelineViewportController,
       ownerGeneration: _conversationOwnerGeneration,
-      messageIds: messageIds,
+      messageIds: rowIds,
       rowRebuildKeys: _rowRebuildKeysMemo,
       estimateRowExtent: estimateRowExtent,
       onRowExtentMeasured: rememberRowExtent,
       initialAnchor: _initialScrollAnchor,
-      pinnedUserMessageId: _wantsPinToTop ? _pinnedUserMessageId : null,
+      pinnedUserMessageId: switch (_pinnedUserMessageId) {
+        final id? when _wantsPinToTop => _rowId(id),
+        _ => null,
+      },
       leadingContent: _buildHermesShowEarlierHeader(context),
       liveFooter: timeline.runningFooterHost == null
           ? null
@@ -3846,9 +3889,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       cacheExtent: _chatMessageScrollCachePixels,
       physics: platformAlwaysScrollablePhysics(context),
       maintainVisibleAnchor:
-          _timelineScrollMode == _ChatTimelineScrollMode.freeScrolling,
-      followLatest:
-          _timelineScrollMode == _ChatTimelineScrollMode.followingLatest,
+          _timelineScrollMode == _ChatTimelineScrollMode.freeScrolling ||
+          (follows && _followedTurnEnded),
+      followLatest: follows && !_followedTurnEnded,
       pinAutomatic: _shouldAutoFollowPinnedTurn,
       hideUntilSettled: hideForInitialPin,
       onPointerDown: () {
@@ -4398,7 +4441,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final candidateIndices = _selectMarkdownPrewarmCandidatesFromVisibleIds(
       messages: messages,
       layoutMetadata: layoutMetadata,
-      visibleMessageIds: _timelineViewportController.visibleMessageIds,
+      visibleMessageIds: [
+        for (final id in _timelineViewportController.visibleMessageIds)
+          _currentMessageId(id)!,
+      ],
       maxCount: 12,
     );
     final rawContents = <String>[];

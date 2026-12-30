@@ -1,0 +1,330 @@
+/// After an answer's last word nothing on the page moves by itself: what a
+/// server still sends (ids, suggestions, the chat's own id) leaves every line
+/// where it was.
+library;
+
+import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_user_settings.dart';
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../support/native_database.dart';
+import '../../../support/temporary_folder.dart';
+
+class _Active extends ActiveConversationNotifier {
+  _Active(this.initial);
+  final Conversation? initial;
+  @override
+  Conversation? build() => initial;
+}
+
+class _Messages extends ChatMessagesNotifier {
+  _Messages(this.initial);
+  final List<ChatMessage> initial;
+  @override
+  List<ChatMessage> build() => initial;
+}
+
+class _Storage extends Fake implements OptimizedStorageService {
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {}
+}
+
+class _Pers extends PersonalizationSettings {
+  @override
+  Future<ServerUserSettings> build() async => const ServerUserSettings();
+}
+
+class _NoProfiles extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => const [];
+}
+
+class _Engine extends SyncEngine {
+  @override
+  SyncStatus build() => const SyncStatus();
+  @override
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
+  @override
+  Future<PullResult?> requestPull({required String reason}) async => null;
+  @override
+  Future<void> drainOutbox() async {}
+}
+
+class _Api extends ApiService {
+  _Api()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'p',
+          name: 'p',
+          url: 'https://page.example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+  @override
+  Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
+      const {};
+}
+
+class _Conversations extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => const [];
+}
+
+class _Models extends Models {
+  @override
+  Future<List<Model>> build() async => const [
+    Model(id: 'alpha', name: 'Alpha'),
+  ];
+}
+
+class _Folders extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [];
+}
+
+class _Tools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => const [];
+}
+
+class _Selected extends SelectedModel {
+  @override
+  Model? build() => const Model(id: 'alpha', name: 'Alpha');
+}
+
+Conversation _chat(String id) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: 'A chat',
+    createdAt: DateTime.utc(2026, 7, 13),
+    updatedAt: DateTime.utc(2026, 7, 13),
+  ),
+  ChatStorageKind.openWebUi,
+);
+
+/// More blocks than a finished answer builds in one frame.
+String _answer(int parts) => [
+  for (var i = 0; i < parts; i++) ...[
+    '## Part ${i + 1}',
+    'mark${i}x the tide comes in slowly over the **flat sand** and turns.',
+    '- one\n- two\n- three',
+    '```dart\nfinal tide = $i;\n```',
+  ],
+].join('\n\n');
+
+final _mark = RegExp(r'mark\w+x');
+
+/// The top of every marked line between the bars.
+Map<String, double> _lines(WidgetTester tester) {
+  final lines = <String, double>{};
+  void visit(RenderObject node) {
+    if (node is RenderParagraph && node.hasSize) {
+      final mark = _mark.firstMatch(node.text.toPlainText())?[0];
+      final top = node.localToGlobal(Offset.zero).dy;
+      if (mark != null && top > 90 && top < 640) lines[mark] = top;
+    }
+    node.visitChildrenForSemantics(visit);
+  }
+
+  final list = find.byType(ChatTimelineViewport).evaluate().firstOrNull;
+  if (list != null) visit(list.renderObject!);
+  return lines;
+}
+
+/// [messages] as the server gives them back, the turn on screen under new ids.
+List<ChatMessage> _reread(List<ChatMessage> messages) => [
+  for (final (i, message) in messages.indexed)
+    message.copyWith(
+      id: i < messages.length - 2 ? message.id : 'server-${message.id}',
+      isStreaming: false,
+    ),
+];
+
+typedef _After = void Function(
+  ProviderContainer app,
+  ChatMessagesNotifier chat,
+);
+
+void main() {
+  setUpAll(useTemporaryFolder);
+
+  final after = <String, _After>{
+    'suggestions': (_, chat) => chat.setFollowUps(chat.state.last.id, const [
+      'When is low tide?',
+      'And in winter?',
+      'Who measures it?',
+    ]),
+    'the answer under a new id': (_, chat) =>
+        chat.renameMessage(chat.state.last.id, 'server-answer'),
+    'the turn read again under new ids': (_, chat) =>
+        chat.setMessages(_reread(chat.state)),
+    'the chat under a new id': (app, chat) => app
+        .read(activeConversationProvider.notifier)
+        .set(_chat('server-chat').copyWith(messages: chat.state)),
+  };
+
+  for (final atEnd in [false, true]) {
+    for (final MapEntry(key: what, value: comes) in after.entries) {
+      testWidgets('${atEnd ? 'at the end' : 'pinned'}: $what moves nothing', (
+        tester,
+      ) async {
+        final (:app, :close) = await _open(tester);
+        final chat = app.read(chatMessagesProvider.notifier);
+        try {
+          await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+          await _settle(tester);
+          chat.appendToLastMessage(_answer(20));
+          await _settle(tester);
+          if (atEnd) {
+            await tester.drag(
+              find.byType(ChatTimelineViewport),
+              const Offset(0, -9000),
+            );
+            await _settle(tester);
+          }
+          chat
+            ..appendToLastMessage('\n\n${atEnd ? '' : 'markLatex '}The end.')
+            ..finishStreaming();
+          await tester.pump();
+
+          final before = _lines(tester);
+          check(before).isNotEmpty();
+          comes(app, chat);
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            check(because: 'frame $frame', _lines(tester)).deepEquals(before);
+          }
+        } finally {
+          await close();
+        }
+      });
+    }
+  }
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  }
+}
+
+Future<({ProviderContainer app, Future<void> Function() close})> _open(
+  WidgetTester tester,
+) async {
+  tester.view.physicalSize = const Size(400, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final errorBuilder = ErrorWidget.builder;
+  final onError = FlutterError.onError;
+  final db = AppDatabase(
+    DatabaseConnection(
+      NativeDatabase.memory(),
+      closeStreamsSynchronously: true,
+    ),
+  );
+  await tester.runAsync(
+    () => db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'stored',
+            title: 'A chat',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        ),
+  );
+  final container = ProviderContainer(
+    overrides: [
+      apiServiceProvider.overrideWithValue(_Api()),
+      appDatabaseProvider.overrideWith((ref) => db),
+      syncEngineProvider.overrideWith(_Engine.new),
+      isAuthenticatedProvider2.overrideWithValue(true),
+      reviewerModeProvider.overrideWithValue(false),
+      selectedModelProvider.overrideWith(_Selected.new),
+      activeConversationProvider.overrideWith(() => _Active(_chat('stored'))),
+      chatMessagesProvider.overrideWith(() => _Messages(const [])),
+      optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+      isOnlineProvider.overrideWithValue(true),
+      conversationsProvider.overrideWith(_Conversations.new),
+      modelsProvider.overrideWith(_Models.new),
+      foldersProvider.overrideWith(_Folders.new),
+      toolsListProvider.overrideWith(_Tools.new),
+      personalizationSettingsProvider.overrideWith(_Pers.new),
+      directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
+      currentUserProvider2.overrideWithValue(
+        const User(
+          id: 'me',
+          username: 'me',
+          email: 'me@example.test',
+          role: 'user',
+        ),
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const ChatPage(),
+      ),
+    ),
+  );
+  await _settle(tester);
+  return (
+    app: container,
+    close: () async {
+      container.read(chatMessagesProvider.notifier)
+        ..clearMessages()
+        ..finishStreaming();
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await _settle(tester);
+      await pumpDatabaseOperation(tester, db.close);
+      ErrorWidget.builder = errorBuilder;
+      FlutterError.onError = onError;
+    },
+  );
+}
