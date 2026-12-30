@@ -237,7 +237,8 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
       );
 
   /// Reads the bases unless they are here. False when they could not be read,
-  /// so that an empty list then does not mean that there are none.
+  /// so that an empty list then does not mean that there are none. Without an
+  /// Open WebUI account there are none to read.
   Future<bool> ensureBases() {
     // Check if already loaded in state
     if (state.bases.isNotEmpty) return Future.value(true);
@@ -248,7 +249,7 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
     // Check cache
     final api = _ownerApi;
     final scope = _scope;
-    if (api == null || scope == null) return Future.value(false);
+    if (api == null || scope == null) return Future.value(true);
 
     final cached = _cacheManager._getCachedBases(scope);
     if (cached != null && cached.isNotEmpty) {

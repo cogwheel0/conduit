@@ -172,11 +172,18 @@ void main() {
     test('ensureBases tells none from a list that could not be read', () async {
       final api = _AwayApi();
       final container = ProviderContainer(
-        overrides: [apiServiceProvider.overrideWithValue(api)],
+        overrides: [
+          apiServiceProvider.overrideWith(
+            (ref) => ref.watch(_activeKnowledgeApiProvider),
+          ),
+        ],
       );
       addTearDown(container.dispose);
       final notifier = container.read(knowledgeCacheProvider.notifier);
 
+      // No account, so nothing to read.
+      check(await notifier.ensureBases()).isTrue();
+      container.read(_activeKnowledgeApiProvider.notifier).set(api);
       check(await notifier.ensureBases()).isFalse();
       check(container.read(knowledgeCacheProvider).isLoading).isFalse();
       api.away = false;
