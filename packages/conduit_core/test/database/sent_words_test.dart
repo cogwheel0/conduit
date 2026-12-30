@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/sent_words.dart';
@@ -131,6 +133,82 @@ void main() {
       await db.composerItemsDao.read('new:', ''),
       because: 'the same file',
     ).deepEquals([file]);
+  });
+
+  /// What was picked in a plain draft, `$Log` at each of [starts].
+  String picked(List<int> starts) => jsonEncode({
+    'kind': 'mentions',
+    'mentions': [
+      for (final start in starts)
+        {'start': start, 'end': start + 4, 'id': 'log', 'label': 'Log'},
+    ],
+  });
+
+  /// The app ended with [text], sent from New Chat with [items]. With [takes] its
+  /// box was emptied.
+  Future<void> sentWith(String text, List<String> items, {bool takes = true}) =>
+      ComposerDraftStore(db).saveItems('new:', '', items).then(
+        (_) => ComposerDraftStore(db).sending(
+          '00000000-0000-4000-8000-${'${++ids}'.padLeft(12, '0')}',
+          'new:',
+          '',
+          SentWords(text, plain: true),
+          takes: takes,
+        ),
+      );
+
+  test('what was picked in one that comes back is where its words are', () async {
+    final store = ComposerDraftStore(db);
+    await sentWith(r'Ask $Log', [picked([4]), file]);
+    await sentWith(r'🌊 $Log or $Log', [picked([3, 11])]);
+    // Typed since: nothing was picked in these.
+    await store.save('new:', '', r'Ask $Log too');
+    final draft = await store.readAll('new:', '');
+    check(draft.text)
+        .equals('Ask \$Log too\n\nAsk \$Log\n\n🌊 \$Log or \$Log');
+    check(draft.items).deepEquals([file, picked([18, 27, 35])]);
+  });
+
+  test('it is behind what was picked in newer words', () async {
+    final store = ComposerDraftStore(db);
+    await sentWith(r'Ask $Log', [picked([4])]);
+    await store.putWithWords('new:', '', [picked([0])], (_) => r'$Log first');
+    final draft = await store.readAll('new:', '');
+    check(draft.text).equals('\$Log first\n\nAsk \$Log');
+    check(draft.items).deepEquals([picked([0, 16])]);
+  });
+
+  test('it stays where its words are still in the box', () async {
+    final store = ComposerDraftStore(db);
+    await store.save('new:', '', r'Ask $Log');
+    await sentWith(r'Ask $Log', [picked([4])], takes: false);
+    final draft = await store.readAll('new:', '');
+    check(draft.text).equals(r'Ask $Log');
+    check(draft.items).deepEquals([picked([4])]);
+  });
+
+  test("a phone's draft has it in its one text", () async {
+    final store = ComposerDraftStore(db);
+    const newer =
+        r'{"v":1,"text":"$Log first","mentions":[{"start":0,"end":4,'
+        '"idType":"M","id":"log","label":"Log","kind":"skill"}]}';
+    await store.saveItems('new:', '', [file]);
+    await ComposerDraftStore(db).sending(
+      '00000000-0000-4000-8000-${'${++ids}'.padLeft(12, '0')}',
+      'new:',
+      '',
+      const SentWords(r'Ask <$log|Log> and <@U:wren|Wren>'),
+      takes: true,
+    );
+    await store.save('new:', '', newer);
+    final draft = await store.readAll('new:', '');
+    check(draft.text).equals(
+      r'{"v":1,"text":"$Log first\n\nAsk $Log and @Wren","mentions":['
+      '{"start":0,"end":4,"idType":"M","id":"log","label":"Log","kind":"skill"},'
+      '{"start":16,"end":20,"idType":"M","id":"log","label":"Log","kind":"skill"},'
+      '{"start":25,"end":30,"idType":"U","id":"wren","label":"Wren","kind":"entity"}]}',
+    );
+    check(draft.items).deepEquals([file]);
   });
 
   for (final (what, forget) in <(String, Future<void> Function(AppDatabase))>[

@@ -877,6 +877,35 @@ void main() {
     check(saved.stored).isFalse();
   });
 
+  test('what was picked in a message of the last run is in its words, not in '
+      'newer ones', () async {
+    ComposerMentionDto skill(int start) => ComposerMentionDto(
+      start: start,
+      end: start + 6,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    const words = r'Ask $Tides now';
+    final (services, _) = run();
+    final place = await services.drafts.contextFor(null, null);
+    await services.drafts.save(DraftSave(text: words, mentions: [skill(4)]));
+    await ComposerDraftStore(
+      runtime.container.read(directLocalDatabaseProvider),
+    ).sending(
+      '00000000-0000-4000-8000-000000000001',
+      place.scope,
+      place.chatId,
+      const SentWords(words, plain: true),
+      takes: true,
+    );
+    const newer = '$words, please';
+    await services.drafts.save(const DraftSave(text: newer));
+    final draft = await services.drafts.get(const DraftRef());
+    check(draft.text).equals('$newer\n\n$words');
+    check(draft.mentions).isNotNull().deepEquals([skill(newer.length + 6)]);
+  });
+
   test('words of a chat that has no row here are not stored, and it is said, '
       'with something picked in them, too', () async {
     const chatId = 'direct-local:pier';

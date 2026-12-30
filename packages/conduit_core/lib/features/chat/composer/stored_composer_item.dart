@@ -45,6 +45,37 @@ sealed class StoredComposerItem {
   };
 }
 
+/// What was picked in the words of a plain draft, stored with its items: a host
+/// whose windows keep their drafts writes and reads it. Here only the places in the
+/// words count, `start` and `end`: they move as the words do. The phones' drafts
+/// have what was picked in their own text.
+abstract final class StoredPicks {
+  static bool isOne(String payload) => _of(payload) != null;
+
+  static List<dynamic>? _of(String payload) {
+    try {
+      return switch (jsonDecode(payload)) {
+        {'kind': 'mentions', 'mentions': final List<dynamic> picks} => picks,
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// All [parts] as one, each moved [by] so much; null where nothing is picked.
+  static String? joined(Iterable<({String payload, int by})> parts) {
+    final picks = {
+      for (final (:payload, :by) in parts)
+        for (final pick in _of(payload) ?? const [])
+          if (pick case {'start': final int start, 'end': final int end})
+            jsonEncode({...pick, 'start': start + by, 'end': end + by}),
+    };
+    if (picks.isEmpty) return null;
+    return '{"kind":"mentions","mentions":[${picks.join(',')}]}';
+  }
+}
+
 /// Something unsent that comes together with more in one draft, and the model it is
 /// for: none where nobody picked one. Without anything it [holds], it has no say.
 typedef UnsentPart = ({bool holds, StoredComposerModel? model});
