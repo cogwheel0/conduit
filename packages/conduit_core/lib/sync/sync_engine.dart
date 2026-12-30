@@ -49,6 +49,7 @@ import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/sync/server_print.dart' show messagePrintsOn;
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -846,9 +847,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final clock = _boundClock;
     final backoff = _boundBackoff;
     final completion = _boundCompletionRunner;
-    // The drainer pushes through the PushSync instances embedded in adapters;
-    // _buildAdapters() already builds (and null-guards on) PushSync internally,
-    // so a separate _buildPushSync() here would be a discarded duplicate.
+    // This builds, and null-guards on, the PushSync that the drainer pushes through.
     final adapters = _buildAdapters();
     if (db == null ||
         client == null ||
@@ -905,6 +904,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         if (!identical(_drainer, drainer) || _closed || !ref.mounted) return;
         wake.set(timed: timed, retry: retry);
       },
+      onTried: (op) => sendTried(db, client, op),
       testGate: ref.read(outboxDrainGateProvider),
     );
   }

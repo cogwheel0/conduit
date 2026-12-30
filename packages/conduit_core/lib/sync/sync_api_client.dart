@@ -9,6 +9,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/kept_replies.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -359,7 +360,8 @@ abstract interface class SyncApiClient {
 }
 
 /// Production implementation over [ApiService].
-class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
+class ApiSyncApiClient
+    implements SyncApiClient, ChatOwnershipProbe, KnowsSends {
   /// [ownsDatabase] tells whether the session [api] sends as now owns the
   /// account of a database ([ownedBy]).
   ApiSyncApiClient(
@@ -375,6 +377,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
 
   /// The session this client's requests go as, once [ownedBy] bound it.
   final ApiAuthSnapshot? _session;
+
+  @override
+  SendsAhead get sendsAhead => api.sendsAhead;
 
   @override
   SyncApiClient? ownedBy(AppDatabase db) => _ownsDatabase(db)

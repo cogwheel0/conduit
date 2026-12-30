@@ -8,6 +8,7 @@ import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/note_sync.dart';
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -20,13 +21,20 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 /// implicitly via [pullOverlap] + each list item's `updatedAt` and the
 /// dedicated [watermarkKey]; those NEVER meet the chat (seconds) domain (R-09).
 class NoteAdapter
-    implements SyncEntityAdapter, ParkedOpRecovery, KnowsWhatItHolds {
+    implements
+        SyncEntityAdapter,
+        ParkedOpRecovery,
+        KnowsWhatItHolds,
+        KnowsSends {
   NoteAdapter({required NotePullSync pull, required NotePushSync push})
     : _pull = pull,
       _push = push;
 
   final NotePullSync _pull;
   final NotePushSync _push;
+
+  @override
+  SendsAhead? get sendsAhead => _pull.sendsAhead;
 
   @override
   String get watermarkKey => SyncMetaDao.kNotesPullWatermarkKey;

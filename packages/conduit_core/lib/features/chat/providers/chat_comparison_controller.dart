@@ -114,7 +114,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
   /// As for [durableSend].
   List<FileUploadState>? attachmentStates,
-}) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
+}) => goingAhead(ref, (ahead) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
   final activeAtSendStart = ref.read(activeConversationProvider);
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -570,6 +570,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     // goes wrong next, the outbox owns the send.
     committed = true;
     handles.first.accepted = true;
+    await _storedAhead(ahead, db, activeConversation.id, {...assistantIds});
     noteAnswerer(activeConversation, db);
     final presentingTurn = handles.first.ownsActiveChat(ref);
     try {
@@ -604,7 +605,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   } finally {
     await databaseLease?.release();
   }
-}));
+})));
 
 Map<String, dynamic> _durableComparisonAssistantPayload({
   required ComparisonSlotSnapshot slot,

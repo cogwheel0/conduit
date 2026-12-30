@@ -28,6 +28,7 @@ extension _MissingChats on SyncEngine {
             whenIdle: () async {
               final activity = InteractionActivity.instance;
               if (activity.isInteracting) await activity.whenIdle;
+              await sendsAheadOf(client)?.letThemPass();
             },
           );
         } catch (error, stackTrace) {

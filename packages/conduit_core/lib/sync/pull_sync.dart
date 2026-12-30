@@ -36,6 +36,7 @@ import 'package:conduit_core/sync/chat_merger.dart' show MergeOutcome;
 import 'package:conduit_core/sync/server_print.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -513,9 +514,11 @@ class PullSync {
        _onAnswered = onAnswered,
        _fetchMemo = fetchMemo,
        _readerAccountId = readerAccountId,
-       _onListedReads = onListedReads;
+       _onListedReads = onListedReads,
+       _sends = sendsAheadOf(client);
 
   final SyncApiClient _client;
+  final SendsAhead? _sends;
   final AppDatabase _db;
   final ConversationLocks _locks;
   final IdRemapper? _remapper;
@@ -631,6 +634,7 @@ class PullSync {
       var page = 1;
       var stop = false;
       while (!stop) {
+        await _sends?.letThemPass();
         final items = await _client.getChatListPage(page);
         final changedBefore = changed.length;
         final maxSeenBefore = maxSeen;
@@ -680,6 +684,7 @@ class PullSync {
       var page = 1;
       var stop = false;
       while (!stop) {
+        await _sends?.letThemPass();
         final items = await _client.getArchivedChatListPage(page);
         final archivedChangedBefore = archivedChanged.length;
         final maxSeenBefore = maxSeen;
@@ -813,73 +818,64 @@ class PullSync {
     }
 
     // 5. Chat fetches: newest-first (list order already is), worker pool of
-    // exactly kPullFetchConcurrency sharing one queue index.
+    // exactly kPullFetchConcurrency.
     final toFetch = changed.values.toList(growable: false);
     _onProgress?.call(0, toFetch.length);
     final hasPendingCreateHashes = _remapper == null
         ? false
         : await _db.outboxDao.hasPendingCreateContentHashes();
-    var nextIndex = 0;
     var completedFetches = 0;
-    Future<void> worker() async {
-      while (true) {
-        if (nextIndex >= toFetch.length) return;
-        final item = toFetch[nextIndex++];
-        try {
-          if (await _canSkipOverlapFetch(item)) {
-            // Skips count as success for the watermark rule: the local row
-            // provably holds this exact server state already.
-            continue;
-          }
-          // A chat that is gone counts as success; no local change in Phase 1
-          // (deletion reconcile is Phase 3). Neither it nor a chat whose
-          // every copy predated a push of it is recorded as fetched: nothing
-          // of it was stored.
-          final fetched = await _fetchAndMerge(
-            item.id,
-            listLastReadAt: item.lastReadAt,
-            readStateSince: readStateSince,
-            hasPendingCreateHashes: hasPendingCreateHashes,
-          );
-          switch (fetched) {
-            case _ChatFetch.stored:
-              _fetchMemo?.recordFetched(item.id, item.updatedAt);
-            case _ChatFetch.stale:
-              if (listed.contains(item.id)) staleFetches++;
-            case _ChatFetch.missing || _ChatFetch.gone:
-              final memo = _fetchMemo;
-              if (fetched == _ChatFetch.missing) {
-                missing[item.id] = item.updatedAt;
-                if (memo != null && memo.missing[item.id] != item.updatedAt) {
-                  // Once: a date held for good would have every cycle read all
-                  // since. Not for one asked for in every cycle anyway.
-                  if (listed.contains(item.id)) staleFetches++;
-                  continue;
-                }
-              }
-              // Or every cycle would ask for it again.
-              await _db.chatsDao.forgetHeldText(item.id);
-          }
-        } catch (error, stackTrace) {
-          // One read whatever its date is asked for in every cycle anyway.
-          if (listed.contains(item.id)) failedFetches++;
-          DebugLogger.error(
-            'chat-fetch-failed',
-            scope: 'sync/pull',
-            error: error,
-            stackTrace: stackTrace,
-            data: {'chatId': item.id},
-          );
-        } finally {
-          completedFetches++;
-          _onProgress?.call(completedFetches, toFetch.length);
+    await readFourAtATime(toFetch, _sends, (item) async {
+      try {
+        if (await _canSkipOverlapFetch(item)) {
+          // Skips count as success for the watermark rule: the local row
+          // provably holds this exact server state already.
+          return;
         }
+        // A chat that is gone counts as success; no local change in Phase 1
+        // (deletion reconcile is Phase 3). Neither it nor a chat whose
+        // every copy predated a push of it is recorded as fetched: nothing
+        // of it was stored.
+        final fetched = await _fetchAndMerge(
+          item.id,
+          listLastReadAt: item.lastReadAt,
+          readStateSince: readStateSince,
+          hasPendingCreateHashes: hasPendingCreateHashes,
+        );
+        switch (fetched) {
+          case _ChatFetch.stored:
+            _fetchMemo?.recordFetched(item.id, item.updatedAt);
+          case _ChatFetch.stale:
+            if (listed.contains(item.id)) staleFetches++;
+          case _ChatFetch.missing || _ChatFetch.gone:
+            final memo = _fetchMemo;
+            if (fetched == _ChatFetch.missing) {
+              missing[item.id] = item.updatedAt;
+              if (memo != null && memo.missing[item.id] != item.updatedAt) {
+                // Once: a date held for good would have every cycle read all
+                // since. Not for one asked for in every cycle anyway.
+                if (listed.contains(item.id)) staleFetches++;
+                return;
+              }
+            }
+            // Or every cycle would ask for it again.
+            await _db.chatsDao.forgetHeldText(item.id);
+        }
+      } catch (error, stackTrace) {
+        // One read whatever its date is asked for in every cycle anyway.
+        if (listed.contains(item.id)) failedFetches++;
+        DebugLogger.error(
+          'chat-fetch-failed',
+          scope: 'sync/pull',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'chatId': item.id},
+        );
+      } finally {
+        completedFetches++;
+        _onProgress?.call(completedFetches, toFetch.length);
       }
-    }
-
-    await Future.wait([
-      for (var i = 0; i < kPullFetchConcurrency; i++) worker(),
-    ]);
+    });
 
     _fetchMemo?.missing = missing;
 
