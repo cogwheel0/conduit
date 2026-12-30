@@ -21,7 +21,9 @@ impl Sender {
     /// started since.
     fn can_send(&self, cx: &App) -> bool {
         let chat = self.host.store.upgrade();
-        self.may && chat.is_some_and(|chat| !chat.read(cx).is_streaming())
+        self.may
+            && chat.is_some_and(|chat| !chat.read(cx).is_streaming())
+            && self.host.pane.takes_words(cx)
     }
 }
 

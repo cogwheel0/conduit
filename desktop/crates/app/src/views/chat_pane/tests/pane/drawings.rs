@@ -142,6 +142,15 @@ fn a_drawing_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
     may(false, vcx);
     assert_eq!(ask(3, "Show July", vcx), (Some(json!(false)), 1));
     may(true, vcx);
+    let listing = daemon.hold::<methods::ModelsList>();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reconnected(cx))
+    });
+    vcx.run_until_parked();
+    let list_out = ask(3, "Show July", vcx);
+    assert_eq!(list_out, (Some(json!(false)), 1), "asked with its list out");
+    listing.release();
+    vcx.run_until_parked();
 
     answer(false, vcx);
     assert_eq!(ask(4, "Show July", vcx), (Some(json!(false)), 2));

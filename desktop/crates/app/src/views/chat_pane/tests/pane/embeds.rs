@@ -32,6 +32,11 @@ fn opens(view: &Entity<EmbedView>, vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
+fn only_words(sent: &serde_json::Value) {
+    let files = &sent["fileIds"];
+    assert!(files.is_null() || files == &json!([]), "{files}");
+}
+
 /// The person is asked each time, with the words it wants to send; a yes sends
 /// them alone, and one no ends it for that page, also opened again. A page by its
 /// address has no way to ask, and none asks where no message may go.
@@ -53,6 +58,12 @@ fn a_tools_page_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
         p.composer
             .update(cx, |c, cx| c.set_text("My own words", window, cx));
     });
+    let box_is_kept = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!(p.composer.read(cx).text(cx), "My own words");
+            assert_eq!(p.composer_store.read(cx).attachments.len(), 1);
+        });
+    };
     let may = || RowFlags {
         can_follow_up: true,
         ..Default::default()
@@ -86,7 +97,16 @@ fn a_tools_page_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
         assert_eq!(asked.last().unwrap()["asksToSend"] == true, asks);
     }
 
+    // With the chat's model list out nothing could go: not asked.
     answer(true, vcx);
+    let listing = daemon.hold::<methods::ModelsList>();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reconnected(cx))
+    });
+    assert_eq!(says(june, "Show June", vcx), 0, "asked with its list out");
+    listing.release();
+    vcx.run_until_parked();
+
     let sending = daemon.hold::<methods::TurnsSend>();
     assert_eq!(says(june, "Show June", vcx), 1);
     // On its way: no other, though the answer wasn't drawn again since.
@@ -96,12 +116,8 @@ fn a_tools_page_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
     let sent = daemon.calls::<methods::TurnsSend>();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["text"], "Show June");
-    let files = &sent[0]["fileIds"];
-    assert!(files.is_null() || files == &json!([]), "{files}");
-    pane.read_with(vcx, |p, cx| {
-        assert_eq!(p.composer.read(cx).text(cx), "My own words");
-        assert_eq!(p.composer_store.read(cx).attachments.len(), 1);
-    });
+    only_words(&sent[0]);
+    box_is_kept(vcx);
 
     // A page by its address, and an answer that takes no message: not asked.
     assert_eq!(says(site, "Show June", vcx), 1);
@@ -146,4 +162,19 @@ fn a_tools_page_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
     }
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 3);
+
+    // Taken by the chat, it leaves the box as it was, too.
+    vcx.update(|_, cx| cx.remove_global::<HeldAnswers>());
+    daemon.returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u9".into(),
+        assistant_message_id: "a9".into(),
+    });
+    turns_to("<button>September</button>", vcx);
+    says(june, "Show September", vcx);
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 4);
+    assert_eq!(sent[3]["text"], "Show September");
+    only_words(&sent[3]);
+    box_is_kept(vcx);
 }
