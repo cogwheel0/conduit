@@ -75,42 +75,51 @@ void _outOfReachCases(_DropMidTurn dropMidTurn) {
 
   /// Ordering: the turn ends unheard, out of reach; then the network is back.
   /// The chat no longer counts as running from its end on, and is read again
-  /// once a socket stands, also where the first try for one fails.
-  fakeTimeTest('has its chat read again as the network comes back, and shows '
-      'no turn until then', () async {
-    final gateway = _Gateway()..running = true;
-    final dropped = await dropMidTurn(
-      gateway,
-      away: const SocketException('Network is unreachable'),
-    );
-    final online = NotifierProvider<_Online, bool>(_Online.new);
-    final container = ProviderContainer(
-      overrides: [
-        hermesApiServiceProvider.overrideWithValue(dropped.service),
-        isOnlineProvider.overrideWith((ref) => ref.watch(online)),
-      ],
-    );
-    addTearDown(container.dispose);
-    final read = <String>[];
-    container
-      ..listen(isOnlineProvider, (_, _) {})
-      ..listen(hermesDesktopTranscriptChangesProvider, (_, next) {
-        if (next.value case final change?) read.add(change.storedId);
-      });
+  /// once a socket stands: also where the first try for one fails, and where one
+  /// stood all along, over which Hermes gave no answer.
+  for (final stands in [false, true]) {
+    fakeTimeTest('has its chat read again as the network comes back, and shows '
+        'no turn until then${stands ? ', its socket still up' : ''}', () async {
+      final gateway = _Gateway(authority: stands)..running = true;
+      final dropped = await dropMidTurn(
+        gateway,
+        away: stands ? null : const SocketException('Network is unreachable'),
+      );
+      if (stands) {
+        gateway.handler = (method, _) =>
+            method == 'prompt.receipt' ? _Gateway.silent : null;
+      }
+      final online = NotifierProvider<_Online, bool>(_Online.new);
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(dropped.service),
+          isOnlineProvider.overrideWith((ref) => ref.watch(online)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final read = <String>[];
+      container
+        ..listen(isOnlineProvider, (_, _) {})
+        ..listen(hermesDesktopTranscriptChangesProvider, (_, next) {
+          if (next.value case final change?) read.add(change.storedId);
+        });
 
-    await dropped.events;
-    check(dropped.service.turnStateFor('stored-1'))
-        .equals(HermesDesktopTurnState.idle);
-    await Future<void>.delayed(const Duration(minutes: 1));
-    read.clear();
+      await dropped.events;
+      check(dropped.service.turnStateFor('stored-1'))
+          .equals(HermesDesktopTurnState.idle);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      read.clear();
 
-    container.read(online.notifier).back();
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    check(read).isEmpty();
-    gateway.away = null;
-    await Future<void>.delayed(const Duration(seconds: 5));
-    check(read).deepEquals(['stored-1']);
-  });
+      final sockets = gateway.sockets.length;
+      container.read(online.notifier).back();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!stands) check(read).isEmpty();
+      gateway.away = null;
+      await Future<void>.delayed(const Duration(seconds: 5));
+      check(read).deepEquals(['stored-1']);
+      check(gateway.sockets).length.equals(stands ? sockets : sockets + 1);
+    });
+  }
 
   /// Ordering: a gateway takes each new socket, and drops it as it is asked for
   /// the session. A pause lies between the tries, and the turn is told that the

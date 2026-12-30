@@ -106,6 +106,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       sessionId: storedId,
       promptAccepted: () => promptAcknowledged,
       promptUnsure: () => promptUnsure && !promptAcknowledged,
+      newestRowBefore: newestRow,
     );
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a

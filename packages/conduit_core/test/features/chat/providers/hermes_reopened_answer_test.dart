@@ -51,6 +51,7 @@ final class _Api extends HermesApiService {
   _Api() : super(config: _hermes, dio: Dio());
 
   late StreamController<HermesRunEvent> turn;
+  int? newestRow;
 
   @override
   Future<HermesResponseStream> streamResponseWithReasoning(
@@ -62,7 +63,11 @@ final class _Api extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     String? reasoningEffort,
     CancelToken? cancelToken,
-  }) async => HermesResponseStream(events: turn.stream, sessionId: 'session-1');
+  }) async => HermesResponseStream(
+    events: turn.stream,
+    sessionId: 'session-1',
+    newestRowBefore: Future.value(newestRow),
+  );
 
   @override
   Future<String> createSession({
@@ -606,6 +611,23 @@ void main() {
       ..has((it) => it.content, 'content').equals(_said)
       ..has((it) => it.id, 'id').equals(kept.id)
       ..has((it) => it.error, 'error').isNull();
+  });
+
+  test('an answer whose end was not heard stays beside the one another client '
+      'got to the same question just before', () async {
+    service.newestRow = 13;
+    await ask([
+      _toolStarts,
+      _toolEnds,
+      const HermesTokenDelta('Yes, ten.'),
+      const HermesRunError('Gone.', code: AnswerErrorCode.hermesUnsure),
+    ]);
+    openAgain(_rows(10));
+    check(container.read(chatMessagesProvider).last)
+      ..has((it) => it.content, 'content').equals('Yes, ten.')
+      ..has((it) => it.error, 'error').isNotNull();
+    openAgain([..._rows(10), ..._rows(14)]);
+    check(shown()).deepEquals([...asStored, ...asStored]);
   });
 
   for (final reopened in [true, false]) {

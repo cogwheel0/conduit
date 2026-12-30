@@ -5,15 +5,19 @@ extension HermesUnheardEnds on HermesDesktopApiService {
   /// The network is back: takes Hermes up again, by which those chats are read.
   Future<void> hearEndsAgain() async {
     final reach = _reachWait((_) {});
-    while (_unheardEnds.isNotEmpty && !_closed) {
-      try {
-        await _ensureConnected();
-        return;
-      } catch (error) {
-        if (!hermesOutOfReach(error) || !await reach.again()) break;
+    try {
+      while (_unheardEnds.isNotEmpty && !_closed) {
+        try {
+          await _ensureConnected();
+          // A socket that stood all along didn't read them as it came.
+          _readUnheardEnds();
+        } catch (error) {
+          if (!hermesOutOfReach(error) || !await reach.again()) return;
+        }
       }
+    } finally {
+      reach.close();
     }
-    reach.close();
   }
 
   void _readUnheardEnds() {

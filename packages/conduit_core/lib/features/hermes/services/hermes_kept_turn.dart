@@ -15,6 +15,7 @@ final class HermesKeptTurn {
     this.question,
     this.after = 0,
     this.askedSince = 0,
+    this.sentAfter,
     this.at,
   });
 
@@ -30,6 +31,10 @@ final class HermesKeptTurn {
   final ChatMessage? question;
   final int after;
   final int askedSince;
+
+  /// The newest row Hermes had as it was asked, where that is known. [after] is
+  /// only what this chat had read: rows between the two are another client's.
+  final int? sentAfter;
 
   /// Where the answer already stands by its own id.
   final int? at;
@@ -174,6 +179,19 @@ int? _shownAt(List<ChatMessage> messages, HermesKeptTurn turn) {
     if (asked.isEmpty || !isOwn(messages[asked.last])) return none;
     return (held: _answerAround(messages, asked.last + 1, turn), whole: false);
   }
+  if (turn.sentAfter case final sentAfter?) {
+    final sent = asked.firstWhereOrNull(
+      (index) =>
+          isOwn(messages[index]) &&
+          (hermesChatMessageRowId(messages[index]) ?? 0) > sentAfter,
+    );
+    if (sent != null) {
+      final rows = _answerAround(messages, sent + 1, turn);
+      if (_endUnheard(turn, [for (final index in rows) messages[index]])) {
+        return (held: rows, whole: true);
+      }
+    }
+  }
   final place = asked
       .where((index) => isOwn(messages[index]))
       .elementAtOrNull(turn.askedSince);
@@ -224,7 +242,11 @@ bool _endUnheard(HermesKeptTurn turn, List<ChatMessage> rows) {
       last != null &&
       last.content.trim().isNotEmpty &&
       !last.statusHistory.any(_isTool) &&
-      rows.every((row) => (hermesChatMessageRowId(row) ?? 0) > turn.after);
+      rows.every(
+        (row) =>
+            (hermesChatMessageRowId(row) ?? 0) >
+            (turn.sentAfter ?? turn.after),
+      );
 }
 
 /// Whether [rows] hold the words of [answer] and its tools, in its order. They

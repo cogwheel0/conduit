@@ -340,6 +340,42 @@ void main() {
     }
   });
 
+  /// Another client asked the same after this chat was last read (row 3), and
+  /// before the turn was sent (row 5).
+  test('an answer whose end was not heard is not taken for the one another '
+      'client got to the same question', () {
+    final others = [
+      _message('user', asked.content, row: 4),
+      _message('assistant', 'Closed since noon.', row: 5),
+    ];
+    final own = [
+      _message('user', asked.content, row: 6),
+      _message('assistant', 'It is. Until ten.', row: 7),
+    ];
+    for (final (rows, shown) in [
+      (others, ['Closed since noon.']),
+      ([...others, ...own], ['Closed since noon.', 'It is. Until ten.']),
+    ]) {
+      final kept = HermesKeptTurn(
+        answer: _message('assistant', 'It Until').copyWith(
+          error: ChatMessageError(
+            failure: AnswerFailure(AnswerErrorCode.hermesUnsure),
+          ),
+        ),
+        finished: true,
+        question: asked,
+        after: 3,
+        sentAfter: 5,
+      );
+      final joined = joinHermesKeptTurns(rows, [kept]);
+      check(joined.found[kept]?.whole).equals(rows == others ? null : true);
+      check([
+        for (final message in joined.messages)
+          if (message.role == 'assistant') message.content,
+      ]).deepEquals(shown);
+    }
+  });
+
   // As with an older page of a long turn, put before what is on screen.
   test('an answer already shown is there once beside stored rows of its turn, '
       'with or without the last one', () {
