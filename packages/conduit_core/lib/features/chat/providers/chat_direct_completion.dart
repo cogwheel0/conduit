@@ -1,5 +1,37 @@
 part of 'chat_providers.dart';
 
+/// The answer [accumulator] has by now, still being written, over the one shown
+/// or, while its chat isn't, [seed].
+ChatMessage _directAnswerSoFar(
+  dynamic ref,
+  _DirectConversationOwner owner,
+  ChatMessage seed,
+  DirectStreamingAccumulator accumulator,
+) {
+  final shown = _isDirectConversationOwnerActive(ref, owner)
+      ? (ref.read(chatMessagesProvider) as List<ChatMessage>)
+            .where((message) => message.id == seed.id)
+            .firstOrNull
+      : null;
+  final base = shown ?? seed;
+  final tools = accumulator.toolOutput;
+  return base.copyWith(
+    content: accumulator.render(done: false),
+    output: tools.isEmpty ? base.output : tools,
+    files: mergeDirectGeneratedImageFiles(
+      base.files,
+      accumulator.generatedImageFiles,
+    ),
+    usage: accumulator.usage,
+    sources: accumulator.sources,
+    metadata: <String, dynamic>{
+      ...?base.metadata,
+      kDirectMcpApprovalMetadataKey: ?accumulator.mcpApproval,
+    },
+    isStreaming: true,
+  );
+}
+
 /// Stores [assistant] and has its chat uploaded: waited for, unless the answer
 /// [goesOn].
 Future<void> _persistCompletedDirectAssistant(

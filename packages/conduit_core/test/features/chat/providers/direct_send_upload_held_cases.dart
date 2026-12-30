@@ -114,6 +114,91 @@ void _uploadHeldCases() {
     });
   }
 
+  for (final onServer in [false, true]) {
+    test('the words of an answer are stored as the app goes to the background, '
+        'in a chat the server ${onServer ? 'has' : 'is to have'}', () async {
+      final store = keeps();
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter, account: store);
+      final locks = container.read(chatLocksProvider);
+      var asked = 'Draw a heron';
+      Future<void>? send = durableSend(container, asked, null);
+      await adapter.asked.future;
+      if (onServer) {
+        adapter.events
+          ..add(const DirectContentDelta('There it stands.'))
+          ..add(const DirectStreamDone());
+        await adapter.finish();
+        await send;
+        final made = container.read(activeConversationProvider)!.id;
+        await locks.runExclusive(
+          made,
+          () => IdRemapper(store.store).remapChat(
+            localId: made,
+            serverId: 'srv-heron',
+            serverCreatedAt: 1,
+            serverUpdatedAt: 1,
+          ),
+        );
+        final chats = container.read(activeConversationProvider.notifier);
+        chats.set(
+          container
+              .read(activeConversationProvider)!
+              .copyWith(id: 'srv-heron'),
+        );
+        adapter.prepareNextRun();
+        send = durableSend(container, asked = 'And an egret', null);
+        await adapter.asked.future;
+      }
+      final db = store.store;
+      Future<MessageRow> last(String role) async =>
+          (await (db.select(db.messages)
+                    ..where((t) => t.role.equals(role))
+                    ..orderBy([(t) => OrderingTerm.asc(t.orderIndex)]))
+                  .get())
+              .last;
+      final question = await last('user');
+      check(question.content).equals(asked);
+
+      final saved = Completer<void>();
+      final saving = locks.runInBackground(
+        question.chatId,
+        () => locks.lend(question.chatId, saved.future),
+      );
+      adapter.events.add(const DirectContentDelta('It wades'));
+      await pumpEventQueue();
+      await container.read(chatMessagesProvider.notifier).persistPauseCheckpoint();
+
+      final answer = await last('assistant');
+      check(answer.content).equals('It wades');
+      check(answer.parentId).equals(question.id);
+      check(answer.dirty).isTrue();
+      check(await last('user')).equals(question);
+      check(
+        await db.outboxDao.hasUnconfirmedUpdate(question.chatId) ||
+            await db.outboxDao.liveCreateForChat(question.chatId) != null,
+      ).isTrue();
+
+      saved.complete();
+      await saving;
+      // Ended there, the app finds them as it starts again.
+      final again = _directContainer(_WaitingAdapter(), account: store);
+      final opened = await again.read(
+        loadConversationProvider(question.chatId).future,
+      );
+      check(opened.messages.last.content).equals('It wades');
+      check(opened.messages.last.isStreaming).isFalse();
+      check((await last('assistant')).dirty).isTrue();
+
+      adapter.events
+        ..add(const DirectContentDelta(' in the reeds.'))
+        ..add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+      check((await last('assistant')).content).equals('It wades in the reeds.');
+    });
+  }
+
   test('a message that waits as the chat gets its server\'s id goes into the '
       'chat it is now', () async {
     final account = keeps();
