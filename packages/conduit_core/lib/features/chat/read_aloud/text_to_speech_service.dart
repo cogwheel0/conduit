@@ -9,7 +9,7 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show ConduitMarkdownPreprocessor;
+    show ConduitMarkdownPreprocessor, streamingSpeechParts;
 
 import 'tts_manager.dart';
 
@@ -338,9 +338,10 @@ class TextToSpeechService implements VoiceModeSpeech {
   }
 
   @override
-  List<String> splitReplyForSpeech(String text) => splitTextForSpeech(
+  List<String> splitReplyForSpeech(String text) => streamingSpeechParts(
     ConduitMarkdownPreprocessor.replyToSpeak(text, growing: false),
-  );
+    splitOn: TtsManager.instance.config.splitOn,
+  ).chunks;
 
   /// Splits text into chunks for TTS playback.
   List<String> splitTextForSpeech(String text, {bool seekable = false}) {

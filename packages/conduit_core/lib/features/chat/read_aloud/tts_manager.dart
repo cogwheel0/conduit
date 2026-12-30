@@ -1347,9 +1347,9 @@ class TtsManager {
     required bool finalized,
   }) async {
     if (_activeSession?.id != session.id) return;
-
-    final advance = advanceStreamingChunks(
-      chunks: splitTextForSpeech(accumulatedText),
+    final advance = advanceStreamingSpeech(
+      text: accumulatedText,
+      splitOn: _config.splitOn,
       fedChunkCount: _streamingFedChunkCount,
       spokenText: _streamingSpokenText,
       finalized: finalized,

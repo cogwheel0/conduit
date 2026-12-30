@@ -104,8 +104,10 @@ List<String> getMessageContentParts(
   String content, {
   String splitOn = speechSplitOnPunctuation,
 }) {
-  final sanitizedContent = stripDetailsForSpeech(content);
+  return _splitSpeech(stripDetailsForSpeech(content), splitOn);
+}
 
+List<String> _splitSpeech(String sanitizedContent, String splitOn) {
   switch (splitOn) {
     case speechSplitOnParagraphs:
       return extractParagraphsForAudio(sanitizedContent);
@@ -116,6 +118,35 @@ List<String> getMessageContentParts(
     default:
       return extractSentencesForAudio(sanitizedContent);
   }
+}
+
+final _sentenceEnd = RegExp(r'[.!?](?=\s|$)');
+
+/// Splits a growing answer without merging speech across a tool boundary.
+/// The final chunk is still buffered unless it ended at such a boundary.
+({List<String> chunks, bool trailingComplete}) streamingSpeechParts(
+  String content, {
+  String splitOn = speechSplitOnPunctuation,
+}) {
+  final boundaries = <int>[];
+  final visible = stripDetailsForSpeech(
+    content,
+    onToolBoundary: boundaries.add,
+  );
+  final chunks = <String>[];
+  var from = 0;
+  for (final boundary in boundaries) {
+    final beforeTool = visible.substring(from, boundary);
+    final end = _sentenceEnd.allMatches(beforeTool).lastOrNull?.end;
+    if (end == null) continue;
+    chunks.addAll(_splitSpeech(beforeTool.substring(0, end), splitOn));
+    from += end;
+  }
+  final trailing = _splitSpeech(visible.substring(from), splitOn);
+  return (
+    chunks: [...chunks, ...trailing],
+    trailingComplete: boundaries.isNotEmpty && trailing.isEmpty,
+  );
 }
 
 /// The chunks a streaming feed made speakable, plus the cursor to resume from.
@@ -135,6 +166,23 @@ class StreamingChunkAdvance {
   /// Everything handed to playback so far, concatenated. The cursor is
   /// re-derived from this after a re-split.
   final String spokenText;
+}
+
+/// Advances speech from a growing reply, releasing complete text at tool boundaries.
+StreamingChunkAdvance advanceStreamingSpeech({
+  required String text,
+  required String splitOn,
+  required int fedChunkCount,
+  required String spokenText,
+  required bool finalized,
+}) {
+  final parts = streamingSpeechParts(text, splitOn: splitOn);
+  return advanceStreamingChunks(
+    chunks: parts.chunks,
+    fedChunkCount: fedChunkCount,
+    spokenText: spokenText,
+    finalized: finalized || parts.trailingComplete,
+  );
 }
 
 /// Advances a streaming read-aloud by one feed of the whole answer so far.
@@ -186,7 +234,18 @@ StreamingChunkAdvance advanceStreamingChunks({
         continue;
       }
     }
-    pending.add(trimmed);
+    // A snapshot can remove a tool tile and merge its spoken prefix into
+    // the following chunk. Consume that prefix before queuing the suffix.
+    final prefixEnd = cursor == resolved.cursor + 1
+        ? _mergedSpokenPrefixEnd(trimmed, alreadyHeard)
+        : null;
+    if (prefixEnd != null) {
+      heardCursor = alreadyHeard.length;
+      final suffix = trimmed.substring(prefixEnd).trimLeft();
+      if (suffix.isNotEmpty) pending.add(suffix);
+    } else {
+      pending.add(trimmed);
+    }
   }
 
   // Whatever is left of the old response playback heard stays on the end. Mid
@@ -200,6 +259,28 @@ StreamingChunkAdvance advanceStreamingChunks({
     fedChunkCount: cursor,
     spokenText: spoken.toString(),
   );
+}
+
+final _whitespace = RegExp(r'\s');
+final _nonWhitespace = RegExp(r'\S');
+
+int? _mergedSpokenPrefixEnd(String chunk, String heard) {
+  // The cursor stores old chunks without separators, so a newly merged
+  // chunk can have whitespace that the already-spoken text lacks.
+  final compact = heard.replaceAll(_whitespace, '');
+  if (compact.isEmpty) return null;
+  var index = 0;
+  for (final match in _nonWhitespace.allMatches(chunk)) {
+    if (chunk.codeUnitAt(match.start) != compact.codeUnitAt(index++))
+      return null;
+    if (index == compact.length) {
+      return match.end == chunk.length ||
+              _whitespace.matchAsPrefix(chunk, match.end) != null
+          ? match.end
+          : null;
+    }
+  }
+  return null;
 }
 
 /// Where the feed cursor sits in a freshly derived split, and the text behind
