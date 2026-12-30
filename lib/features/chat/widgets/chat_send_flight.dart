@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
+import 'painted_when.dart';
 
 /// Carries the text of a message just sent from the composer into its bubble
 /// in the transcript.
@@ -189,7 +190,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     final targetBox = _laidOut(flight.target?._box);
     final scopeBox = _laidOut(context.findRenderObject() as RenderBox?);
     final to = targetBox == null ? null : _TextSnapshot.capture(targetBox);
-    if (targetBox != null && _obscured(targetBox) && flight.framesLeft > 0) {
+    if (targetBox != null && !isPainted(targetBox) && flight.framesLeft > 0) {
       to?.dispose();
       flight.framesLeft--;
       SchedulerBinding.instance
@@ -200,7 +201,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     if (targetBox == null ||
         scopeBox == null ||
         to == null ||
-        _obscured(targetBox) ||
+        !isPainted(targetBox) ||
         targetBox.size.height >
             scopeBox.size.height * ChatSendFlightScope.maxHeightFraction) {
       to?.dispose();
@@ -212,15 +213,6 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     _progress
       ..value = 0
       ..animateWith(SpringSimulation(_spring, 0, 1, 0));
-  }
-
-  /// Whether something above [box] paints it fully transparent, as the
-  /// transcript is while it settles.
-  static bool _obscured(RenderBox box) {
-    for (var node = box.parent; node != null; node = node.parent) {
-      if (node is RenderOpacity && node.opacity == 0) return true;
-    }
-    return false;
   }
 
   void _onStatus(AnimationStatus status) {
@@ -247,6 +239,12 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     });
     // The copy may still paint in this frame; its painters go after it.
     SchedulerBinding.instance.addPostFrameCallback((_) => flight.dispose());
+  }
+
+  /// New words are in the field where the old ones still stand: these go.
+  void _typedOver(_ChatSendFlightSourceState source) {
+    final flight = _flight;
+    if (flight != null && !flight.started && flight.source == source) _end();
   }
 
   void _attachSource(_ChatSendFlightSourceState source) => _source = source;
@@ -484,7 +482,11 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   }
 
   // Any change once the text arrived gives the field back for good.
-  void _onChanged() => _holding ? _setHidden(null) : _syncHidden();
+  void _onChanged() {
+    _holding ? _setHidden(null) : _syncHidden();
+    final text = widget.controller.text;
+    if (text.isNotEmpty && text != _hiddenWhile) _scope?._typedOver(this);
+  }
 
   void _syncHidden() {
     final text = _hiddenWhile;

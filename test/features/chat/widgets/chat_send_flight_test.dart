@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
+import 'package:conduit/features/chat/widgets/painted_when.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +24,7 @@ class _Harness extends StatefulWidget {
     required this.messages,
     this.disableAnimations = false,
     this.keyedById = true,
+    this.painted,
   });
 
   final TextEditingController controller;
@@ -31,6 +33,9 @@ class _Harness extends StatefulWidget {
 
   /// Whether a bubble is built anew when its message's id changes.
   final bool keyedById;
+
+  /// Whether the transcript is painted.
+  final bool Function()? painted;
 
   @override
   State<_Harness> createState() => _HarnessState();
@@ -65,18 +70,21 @@ class _HarnessState extends State<_Harness> {
                 child: Column(
                   children: [
                     Expanded(
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          for (final (index, id) in widget.messages.indexed)
-                            ChatSendFlightTarget(
-                              key: widget.keyedById
-                                  ? ValueKey<String>('bubble-$id')
-                                  : ValueKey<int>(index),
-                              messageId: id,
-                              child: Text('text of $id', style: style),
-                            ),
-                        ],
+                      child: PaintedWhen(
+                        widget.painted,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            for (final (index, id) in widget.messages.indexed)
+                              ChatSendFlightTarget(
+                                key: widget.keyedById
+                                    ? ValueKey<String>('bubble-$id')
+                                    : ValueKey<int>(index),
+                                messageId: id,
+                                child: Text('text of $id', style: style),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     ChatSendFlightSource(
@@ -202,6 +210,68 @@ void main() {
     await tester.pump();
     expect(_copy, findsNothing);
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
+  });
+
+  testWidgets('words typed anew where the old ones still stand take their '
+      'place', (tester) async {
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    _sent.text = controller.text;
+    _scopeKey.currentState!.launch('b');
+    controller.clear();
+    await tester.pump();
+    expect(_copy, findsOneWidget);
+    controller.text = 'next';
+    await tester.pump();
+    expect(_copy, findsNothing);
+    expect(
+      tester.renderObject(find.byType(ChatSendFlightSource)),
+      paints..paragraph(),
+    );
+    await tester.pumpWidget(
+      _Harness(controller: controller, messages: ['a', 'b']),
+    );
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+  });
+
+  testWidgets('a flight waits for a bubble that is not painted yet', (
+    tester,
+  ) async {
+    var painted = false;
+    late StateSetter rebuild;
+    Widget host(List<String> messages) => StatefulBuilder(
+      builder: (context, setState) {
+        rebuild = setState;
+        return _Harness(
+          controller: controller,
+          messages: messages,
+          painted: painted ? null : () => false,
+        );
+      },
+    );
+    await tester.pumpWidget(host(['a']));
+    _sent.text = controller.text;
+    _scopeKey.currentState!.launch('b');
+    await tester.pumpWidget(host(['a', 'b']));
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_copy, findsOneWidget, reason: 'frame $frame');
+      expect(
+        tester.renderObject(_copy),
+        paintsExactlyCountTimes(#drawParagraph, 1),
+      );
+    }
+    rebuild(() => painted = true);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 100));
+    // Both texts, one fading into the other: it flies.
+    expect(
+      tester.renderObject(_copy),
+      paintsExactlyCountTimes(#drawParagraph, 2),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(_copy, findsNothing);
   });
 
   testWidgets('the field shows new text typed while the old text flies', (
