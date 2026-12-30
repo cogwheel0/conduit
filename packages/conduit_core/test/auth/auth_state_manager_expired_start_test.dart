@@ -126,7 +126,10 @@ void main() {
 
         check(process.current)
           ..has((it) => it.isAuthenticated, 'signed in').isFalse()
-          ..has((it) => it.token, 'token').isNull();
+          ..has((it) => it.token, 'token').isNull()
+          ..has((it) => it.user, 'user').isNull();
+        check(await device.storage.getAuthToken()).isNull();
+        check(await device.storage.getLocalUser()).isNull();
       });
     });
   }

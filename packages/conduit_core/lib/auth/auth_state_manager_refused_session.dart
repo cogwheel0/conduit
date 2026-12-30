@@ -189,6 +189,19 @@ extension RefusedOpenWebUiSession on AuthStateManager {
   Future<void> _answerRefusalOf(String token) async {
     if (_current.user == null) return onTokenInvalidated();
     await _renewBrowserSessionInBackground(token, rejected: true);
+    if (!_ref.mounted ||
+        _current.status != AuthStatus.credentialError ||
+        _current.hasValidToken) {
+      return;
+    }
+    // Ended for good: the user goes too, here and as stored on the device.
+    _lastTransactionalSessionRevision = null;
+    _update((current) => current.copyWith(clearUser: true));
+    try {
+      await _ref.read(optimizedStorageServiceProvider).clearUserScopedAuthData();
+    } catch (error) {
+      _logAuthenticationFailure('user-auth-cache-clear-failed', error);
+    }
   }
 
   /// The active account's saved password, or null when it signs in otherwise.
