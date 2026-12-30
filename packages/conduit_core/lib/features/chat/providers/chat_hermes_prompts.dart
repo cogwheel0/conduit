@@ -45,23 +45,27 @@ Set<String> _hermesOpenPromptIds(Map<String, dynamic>? metadata) {
 
 /// Tells the waiting alerts about the prompts a Hermes turn's answer opens
 /// and settles, as its projection changes, and settles those still open
-/// when the turn ends. Only a turn of a Hermes connection has one: a Hermes
-/// turn inside an Open WebUI chat belongs to that chat.
+/// when the turn ends. A Hermes turn inside an Open WebUI chat belongs to that
+/// chat, and has no [connectionId]: it only says whether it [waits].
 final class HermesPromptWatch {
   HermesPromptWatch(
     this._ref, {
     required this.connectionId,
     required this.fallbackSessionId,
     required this.title,
+    this.waits,
   });
 
   final dynamic _ref;
-  final String connectionId;
+  final String? connectionId;
 
   /// The session the turn began in, for an answer Hermes has not yet named
   /// its session in.
   final String? fallbackSessionId;
   final String? Function(String sessionId) title;
+
+  /// Told whether the turn waits for the person, after each change.
+  final void Function(bool waits)? waits;
   Set<String> _open = const <String>{};
   bool _ended = false;
 
@@ -83,9 +87,13 @@ final class HermesPromptWatch {
     final now = _hermesOpenPromptIds(
       message.metadata,
     ).difference(_answered);
-    for (final id in _open.difference(now)) {
-      announceWaitingPrompt(_ref, WaitingPromptSettled(_key(id)));
+    final connectionId = this.connectionId;
+    if (connectionId == null || connectionId.isEmpty) {
+      _open = now;
+      waits?.call(now.isNotEmpty);
+      return;
     }
+    _open.difference(now).forEach(_settled);
     final named = message.metadata?['hermesSessionId'];
     final sessionId = named is String && named.isNotEmpty
         ? named
@@ -93,6 +101,7 @@ final class HermesPromptWatch {
     if (sessionId == null || sessionId.isEmpty) {
       // Not yet attributable: tried again on the next change.
       _open = _open.intersection(now);
+      waits?.call(_open.isNotEmpty);
       return;
     }
     for (final id in now.difference(_open)) {
@@ -109,6 +118,7 @@ final class HermesPromptWatch {
       );
     }
     _open = now;
+    waits?.call(_open.isNotEmpty);
   }
 
   /// Settles the question [promptId], answered here.
@@ -117,14 +127,19 @@ final class HermesPromptWatch {
       return;
     }
     _open = _open.difference({promptId});
+    waits?.call(_open.isNotEmpty);
+    _settled(promptId);
+  }
+
+  void _settled(String promptId) {
+    if (connectionId?.isNotEmpty != true) return;
     announceWaitingPrompt(_ref, WaitingPromptSettled(_key(promptId)));
   }
 
   void end() {
     _ended = true;
-    for (final id in _open) {
-      announceWaitingPrompt(_ref, WaitingPromptSettled(_key(id)));
-    }
+    _open.forEach(_settled);
     _open = const <String>{};
+    waits?.call(false);
   }
 }

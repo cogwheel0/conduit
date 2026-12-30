@@ -127,6 +127,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
     show composerTraySendProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        answerHoldProvider,
         chatWakelockCoordinatorProvider,
         isChatStreamingProvider;
 import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
@@ -803,6 +804,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
+    ref.listenManual(answerHoldProvider, (_, _) {});
     ref.listenManual(proxySignInNoticeProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the

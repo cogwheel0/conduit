@@ -275,6 +275,8 @@ Future<List<HermesTurnCompletion>> _runTurn(
   await whileRunning?.call(registry);
   await dispatch;
   await Future<void>.delayed(Duration.zero);
+  // However it ended, nothing holds the app for it any more.
+  check(container.read(localChatGenerationActiveProvider)).isFalse();
   return announced;
 }
 
@@ -1121,6 +1123,7 @@ void main() {
     addTearDown(container.dispose);
 
     var answeringWhileRunning = false;
+    final waiting = <int>[];
     final announced = await _runTurn(
       container,
       inOpenWebUiChat: true,
@@ -1130,6 +1133,10 @@ void main() {
           container.read(activeConversationProvider)!,
           container.read(answeringChatIdsProvider),
         );
+        waiting.add(container.read(localChatGenerationsWaitingProvider));
+        events.add(const HermesApprovalRequested(approvalId: 'approval-7'));
+        await pumpEventQueue();
+        waiting.add(container.read(localChatGenerationsWaitingProvider));
         events.add(const HermesRunDone());
         await events.close();
       },
@@ -1139,6 +1146,8 @@ void main() {
     check(watched).isEmpty();
     check(announced).isEmpty();
     check(answeringWhileRunning).isTrue();
+    // Nor does it hold the app while it waits for the person.
+    check(waiting).deepEquals([0, 1]);
     check(container.read(answeringChatIdsProvider)).isEmpty();
   });
 
