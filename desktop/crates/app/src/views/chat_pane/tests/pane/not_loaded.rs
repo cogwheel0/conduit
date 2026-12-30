@@ -53,6 +53,48 @@ fn a_chat_that_cannot_be_read_says_so_until_it_is(cx: &mut TestAppContext) {
     assert_eq!(said(vcx), (false, 1), "with its messages there");
 }
 
+/// Behind inbuilt Tailscale, it is read once that is up: also the second time.
+#[gpui_kit::test]
+fn a_chat_that_cannot_be_read_is_once_tailscale_is_up(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::stores::tailscale::wire(&stores, cx));
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+        {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1}
+    ])));
+    let node = |state: &str, vcx: &mut VisualTestContext| {
+        stores.tailscale.update(vcx, |t, cx| {
+            let mut snapshot = t.snapshot.clone();
+            snapshot.status.state = state.into();
+            t.apply_event(snapshot, cx);
+        });
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, cx| {
+            p.chat
+                .as_ref()
+                .unwrap()
+                .store
+                .read(cx)
+                .load_failed
+                .is_some()
+        })
+    };
+    for chat in ["chat-a", "chat-b"] {
+        let refused = conduit_daemon::protocol::error("net.tailscaleNotConnected", "starting");
+        daemon.once::<methods::ChatsGet>(Err(refused));
+        stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        assert!(node("starting", vcx), "{chat}: still starting");
+        assert!(!node("connected", vcx), "{chat}: up");
+    }
+    // One that fails with Tailscale up is not read each time that is said.
+    let refused = conduit_daemon::protocol::error("net.unreachable", "refused");
+    daemon.once::<methods::ChatsGet>(Err(refused));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-c", cx));
+    vcx.run_until_parked();
+    let reads = daemon.calls::<methods::ChatsGet>().len();
+    assert!(node("connected", vcx), "chat-c: it was up");
+    assert_eq!(daemon.calls::<methods::ChatsGet>().len(), reads);
+}
+
 /// Its page is headed as the sidebar calls the chat, on either side.
 #[gpui_kit::test]
 fn a_chat_that_cannot_be_read_keeps_its_listed_title(cx: &mut TestAppContext) {

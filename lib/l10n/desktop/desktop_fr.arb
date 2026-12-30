@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "Posez votre question. La réponse s'affiche ici et est enregistrée avec vos conversations.",
   "desktopQuickAskEmptyNotSaved": "Posez votre question. La réponse s'affiche ici.",
+  "desktopQuickAskNotSentInChat": "Votre message n'a pas été envoyé. Il est dans la zone de saisie de sa conversation.",
   "desktopOpenInConduit": "Ouvrir dans Conduit",
   "desktopOpenFilesTooMany": "{count, plural, one{{count} fichier de plus n'a pas été joint : vous pouvez en ouvrir jusqu'à {max} à la fois.} other{{count} fichiers de plus n'ont pas été joints : vous pouvez en ouvrir jusqu'à {max} à la fois.}}",
   "@desktopOpenFilesTooMany": {

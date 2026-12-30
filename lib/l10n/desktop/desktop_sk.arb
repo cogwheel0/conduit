@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "Opýtajte sa na čokoľvek. Odpoveď sa zobrazí tu a uloží sa k vašim konverzáciám.",
   "desktopQuickAskEmptyNotSaved": "Opýtajte sa na čokoľvek. Odpoveď sa zobrazí tu.",
+  "desktopQuickAskNotSentInChat": "Vaša správa nebola odoslaná. Nájdete ju v poli na správu jej chatu.",
   "desktopOpenInConduit": "Otvoriť v Conduite",
   "desktopOpenFilesTooMany": "{count, plural, one{Ďalší {count} súbor nebol pripojený: naraz môžete otvoriť najviac {max}.} few{Ďalšie {count} súbory neboli pripojené: naraz môžete otvoriť najviac {max}.} many{Ďalších {count} súboru nebolo pripojených: naraz môžete otvoriť najviac {max}.} other{Ďalších {count} súborov nebolo pripojených: naraz môžete otvoriť najviac {max}.}}",
   "@desktopOpenFilesTooMany": {

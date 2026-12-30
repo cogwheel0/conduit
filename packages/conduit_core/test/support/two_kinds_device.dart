@@ -75,6 +75,7 @@ final class TwoKindsDevice {
     );
 
   final _processes = <ProviderContainer>[];
+  var _signIns = 0;
 
   /// While set, Open WebUI takes a request and answers once it completes.
   Completer<void>? openWebUiHeld;
@@ -102,9 +103,11 @@ final class TwoKindsDevice {
   Future<void> _answer(HttpRequest request) async {
     await openWebUiHeld?.future;
     final path = request.uri.path;
+    // Each sign-in has a session of its own.
+    if (path == '/api/v1/auths/signin') _signIns++;
     final body = switch (path) {
       '/api/v1/auths/' || '/api/v1/auths/signin' => {
-        'token': legacyToken(user: 'ada'),
+        'token': legacyToken(user: 'ada', exp: 4102444800 + _signIns),
         'id': 'ada',
         'name': 'Ada',
         'email': 'ada@example.com',

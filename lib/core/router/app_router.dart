@@ -26,6 +26,7 @@ import '../../features/auth/views/proxy_auth_route.dart';
 import '../../features/auth/views/server_connection_page.dart';
 import '../../features/auth/views/sso_sign_in_route.dart';
 import '../../features/chat/views/chat_page.dart';
+import '../../features/chat/widgets/chat_opening_page.dart';
 import '../../features/navigation/views/folder_page.dart';
 import '../../features/navigation/widgets/drawer_shell_page.dart';
 import '../../features/navigation/views/splash_launcher_page.dart';
@@ -186,7 +187,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               path: Routes.chat,
               name: RouteNames.chat,
               pageBuilder: (context, state) =>
-                  _buildNoTransitionPage(state: state, child: const ChatPage()),
+                  _buildNoTransitionPage(
+                    state: state,
+                    child: const ChatOpeningOver(child: ChatPage()),
+                  ),
               routes: [
                 chatNoteRoute(
                   (state, child) =>

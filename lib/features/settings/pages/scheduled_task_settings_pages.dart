@@ -25,7 +25,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
-import '../../../shared/utils/ui_utils.dart';
 import '../../automations/scheduled_task_format.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 import '../../navigation/providers/sidebar_providers.dart';
@@ -332,8 +331,9 @@ final class _TaskView {
   bool runsFailed = false;
   bool hasMoreRuns = false;
 
-  /// The state the switch was moved to, until the server answers.
+  /// The state the switch was moved to last, until the server answers.
   bool? pendingActive;
+  int presses = 0;
   bool deleting = false;
 
   /// Whether the task was deleted from one of the pages: any other says so,
@@ -1547,16 +1547,17 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   }
 
   /// A change made from a task's row on the list, for the account the list
-  /// was drawn for.
+  /// was drawn for. The row waits for it, unless it is one that shows at once.
   Future<void> _listChange(
     AppLocalizations l10n,
     String taskId,
     Future<void> Function(AutomationsOwner owner) change, {
     required String failure,
+    bool waits = true,
   }) async {
     final owner = _notifier.captureOwner();
     if (owner == null || _listBusy.contains(taskId)) return;
-    _listBusy.add(taskId);
+    if (waits) _listBusy.add(taskId);
     _listNotice = null;
     if (_listShown) await _applyList(l10n);
     try {
@@ -1568,7 +1569,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         _listNotice = scheduledTaskErrorText(l10n, error, fallback: failure);
       }
     } finally {
-      _listBusy.remove(taskId);
+      if (waits) _listBusy.remove(taskId);
     }
     if (_listShown) await _applyList(l10n);
   }
@@ -1768,6 +1769,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     if (owner == null || !(active ? actions.canResume : actions.canPause)) {
       return;
     }
+    final press = ++view.presses;
     view
       ..pendingActive = active
       ..error = null;
@@ -1786,7 +1788,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         fallback: l10n.scheduledTaskChangeFailed,
       );
     } finally {
-      view.pendingActive = null;
+      if (view.presses == press) view.pendingActive = null;
     }
     await _redrawTask(view);
   }
@@ -2004,14 +2006,13 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       case ConversationSelectionDisposition.canceled:
         break;
       case ConversationSelectionDisposition.failed:
-        final context = NavigationService.context;
-        if (context != null && context.mounted) {
-          UiUtils.showMessage(
-            context,
+        unawaited(
+          _surface.say(
+            l10n,
             l10n.scheduledTaskOpenResultFailed,
             isError: true,
-          );
-        }
+          ),
+        );
     }
   }
 
@@ -2379,14 +2380,18 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     // A row of a task's page, or of the list's row for that task.
     switch (field) {
       case 'active' when editor == null && view != null && value is bool:
-        await _setActive(l10n, view, value);
+        // The changes behind it don't wait for the server.
+        unawaited(_setActive(l10n, view, value));
         return true;
       case 'active' when editor == null && extra != null:
-        await _listChange(
-          l10n,
-          taskId,
-          (owner) => _notifier.setActive(taskId, extra == 'on', owner: owner),
-          failure: l10n.scheduledTaskChangeFailed,
+        unawaited(
+          _listChange(
+            l10n,
+            taskId,
+            (owner) => _notifier.setActive(taskId, extra == 'on', owner: owner),
+            failure: l10n.scheduledTaskChangeFailed,
+            waits: false,
+          ),
         );
         return true;
       case 'delete' when view != null:

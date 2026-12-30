@@ -86,6 +86,7 @@ impl ComposerStore {
         if by_hand && self.from_outside() {
             self.take_outside_along(cx);
         }
+        self.show_folder_pair();
         self.refresh_models(cx);
         // One opened as temporary has the stored draft from now on: at once, or
         // when what came from outside is gone.

@@ -286,6 +286,12 @@ final class _DirectConversationOwner {
 
   /// The run's place among the chats answering here, while it runs.
   AnsweringHereHold? answering;
+
+  /// The run's place among the app's running generations, while it runs.
+  ChatGenerationHold? generation;
+
+  /// Its answer is stored here, however it ended; the upload can go on.
+  void Function()? onAnswerStored;
   final ChatDatabaseLocation? location;
   final String? persistenceOwnerId;
   DatabaseLifetimeLease? databaseLease;
@@ -591,12 +597,13 @@ Future<String> persistWithResolvedDirectConversationOwner({
   required String recordedChatId,
   required Future<String?> Function(String recordedId) resolveCurrentId,
   required Future<void> Function(String currentId) persist,
+  bool turnWrite = false,
 }) async {
   var lockChatId = recordedChatId;
   for (var attempt = 0; attempt < 2; attempt++) {
     String? rerouteChatId;
     var didPersist = false;
-    await locks.runExclusive(lockChatId, () async {
+    Future<void> write() async {
       final resolvedChatId = await resolveCurrentId(lockChatId);
       if (resolvedChatId == null) {
         throw StateError('Direct conversation owner is no longer available.');
@@ -607,7 +614,11 @@ Future<String> persistWithResolvedDirectConversationOwner({
       }
       await persist(resolvedChatId);
       didPersist = true;
-    });
+    }
+
+    await (turnWrite
+        ? locks.runTurnWrite(lockChatId, write)
+        : locks.runExclusive(lockChatId, write));
     if (didPersist) return lockChatId;
     if (rerouteChatId == null) break;
     lockChatId = rerouteChatId!;

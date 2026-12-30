@@ -34,6 +34,8 @@ final class PageMessages {
   /// The question to put to the person about [text], which [page] asks to send
   /// into [chat], the one open now (null for none). [canSend]: a follow-up could
   /// be sent there. Null where they are not to be asked: then it is not sent.
+  /// [page] names the page by its place and what it holds: another version of an
+  /// answer can have another in the same place.
   PageMessageQuestion? ask({
     required Object page,
     required String? text,

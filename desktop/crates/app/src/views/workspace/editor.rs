@@ -3,13 +3,14 @@
 //! Access… and More buttons, the form scrolling under it, Revert and Save
 //! along the bottom edge), and the error words.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::{Button, IconButton};
-use conduit_protocol::{RpcError, WorkspaceDetail, WorkspaceItem};
+use conduit_protocol::{ErrorCode, RpcError, WorkspaceDetail, WorkspaceItem, WorkspaceRef};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -19,9 +20,11 @@ use gpui_kit::{
 
 use super::{ItemCommand, WorkspaceMenu, WorkspacePane, display_name};
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::stores::Stores;
 use crate::stores::navigation::WorkspaceSection;
 use crate::views::chat::error_words::refusal_text;
-use crate::views::forms;
+use crate::views::chat_pane::send_refusal::or_by_code;
+use crate::views::{forms, not_loaded};
 
 /// What an editor tells the pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +43,9 @@ pub enum EditorEvent {
 pub trait ItemEditor {
     /// The item it edits; None while it makes a new one.
     fn item_id(&self) -> Option<String>;
+    /// The item it edits, while that wasn't read, or not yet: there is no form
+    /// then.
+    fn unread(&self) -> Option<&String>;
     /// The form differs from what was loaded.
     fn is_dirty(&self, cx: &App) -> bool;
     /// Reads the item again.
@@ -77,8 +83,9 @@ pub fn failure_text(e: &RpcError, l: &L10n) -> String {
     refused_text(e, l.error_message(), l)
 }
 
-/// What a failed workspace call says: `what` did not work, with the server's
-/// own reason when it gave one (a taken id, a limit).
+/// What a failed workspace call says: that the server wasn't reached or the
+/// session ended, where that is why; else that `what` did not work, with the
+/// server's own reason when it gave one (a taken id, a limit).
 pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     if crate::stores::rpc::file_needs_https(e) {
         return l.server_takes_files_https_only();
@@ -86,9 +93,35 @@ pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     let sentence = match e.code.as_str() {
         "rpc.unauthorized" | "auth.unauthorized" => l.desktop_workspace_denied(),
         "rpc.notFound" | "resource.notFound" => l.desktop_workspace_not_found(),
-        _ => what,
+        _ => {
+            let reason = e.args.get("reason").map(String::as_str);
+            let failed = l.desktop_action_failed();
+            let why = or_by_code(failed.clone(), Some(&e.code), reason, l);
+            if why == failed { what } else { why }
+        }
     };
     refusal_text(sentence, e, l)
+}
+
+/// What reading `item` gave, or why it wasn't read. The session looks for a
+/// server that wasn't reached from then on, and says when it is there
+/// ([`WorkspacePane::read_failed_again`]).
+pub fn item_read(
+    result: Result<WorkspaceDetail, RpcError>,
+    item: WorkspaceRef,
+    stores: &Stores,
+    cx: &mut App,
+) -> Result<WorkspaceDetail, String> {
+    stores.session.update(cx, |s, cx| match &result {
+        Ok(_) => s.item_read(&item),
+        Err(e) => {
+            log::warn!("workspace.get {:?}: {e}", item.kind);
+            if e.code == ErrorCode::ConnectionFailed {
+                s.look_for_server(item, cx);
+            }
+        }
+    });
+    result.map_err(|e| failure_text(&e, cx.l10n()))
 }
 
 /// A form row with its label over a full-width control (a text area, the
@@ -153,7 +186,11 @@ pub struct Frame {
     pub can_save: bool,
     pub read_only: bool,
     pub creating: bool,
-    pub loading: bool,
+    /// [`ItemEditor::unread`]: in place of the form stands `failure` with Try
+    /// Again, or that it loads.
+    pub unread: Option<String>,
+    /// What the list called it last: a search or a filter leaves it out.
+    pub listed: Rc<RefCell<Option<String>>>,
     pub failure: Option<String>,
     /// The body's scroll position, when the editor keeps one (to bring a
     /// section into view).
@@ -229,7 +266,7 @@ pub type EditorFn<V> = Rc<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 /// the buttons along the bottom. `revert` (Cancel for a new item) and
 /// `save` run the editor's.
 #[allow(clippy::too_many_arguments)]
-pub fn frame<V: 'static>(
+pub fn frame<V: ItemEditor + 'static>(
     id: &'static str,
     frame: Frame,
     pane: WeakEntity<WorkspacePane>,
@@ -242,6 +279,16 @@ pub fn frame<V: 'static>(
     let r = t.roles;
     let l = cx.l10n().clone();
     let section = frame.section;
+    let unread = frame.unread.is_some();
+    // Headed as the list calls it, while it says nothing of itself.
+    let listed = frame.unread.as_ref().and_then(|id| {
+        let pane = pane.upgrade()?;
+        if let Some(item) = pane.read(cx).lists.get(&section)?.item(id) {
+            *frame.listed.borrow_mut() = Some(display_name(item));
+        }
+        frame.listed.borrow().clone()
+    });
+    let title = listed.unwrap_or_else(|| frame.title.clone());
     let item = frame.item.clone();
     let commands: Vec<Option<(String, ItemCommand)>> = match (&item, pane.upgrade()) {
         (Some(item), Some(p)) => p
@@ -279,7 +326,7 @@ pub fn frame<V: 'static>(
                         .text_size(px(t.metrics.body + 4.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(r.text)
-                        .child(frame.title.clone()),
+                        .child(title.clone()),
                 )
                 .when_some(frame.subtitle.clone(), |d, s| {
                     d.child(
@@ -333,10 +380,20 @@ pub fn frame<V: 'static>(
                 })),
             )
         });
-    let mut content = body;
-    if let Some(failure) = frame.failure.clone() {
-        content.push(forms::form_error("workspace-editor-failure", failure, cx).into_any_element());
-    }
+    // In the bar with Save, which stays in view however long the form is. The
+    // server's own reason can be long too: that scrolls.
+    let failure = (frame.failure.clone()).filter(|_| !unread).map(|failure| {
+        div()
+            .id("workspace-editor-why")
+            .mx(px(24.))
+            .flex_none()
+            .max_h(px(108.))
+            .overflow_y_scroll()
+            .child(
+                forms::form_error("workspace-editor-failure", failure, cx)
+                    .debug_selector(|| "workspace-editor-failure".into()),
+            )
+    });
     let scroll = div()
         .id(SharedString::from(format!("{id}-scroll")))
         .flex_1()
@@ -352,9 +409,9 @@ pub fn frame<V: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(16.))
-                .children(content),
+                .children(body),
         );
-    let footer = (!frame.read_only && !frame.loading).then(|| {
+    let footer = (!frame.read_only && !unread).then(|| {
         let revert_view = cx.entity().downgrade();
         let save_view = cx.entity().downgrade();
         let revert_fn = revert.clone();
@@ -381,50 +438,38 @@ pub fn frame<V: 'static>(
         } else {
             l.save()
         };
-        div()
-            .flex_none()
-            .px(px(24.))
-            .py(px(12.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .border_t_1()
-            .border_color(r.divider)
-            .when(frame.dirty && !frame.creating, |d| {
-                d.child(
-                    div()
-                        .id("workspace-editor-edited")
-                        .role(Role::Status)
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(icon(IconName::Pencil, 12., r.text_subtle))
-                        .says(l.desktop_workspace_edited()),
-                )
-            })
-            .child(div().flex_1())
-            .child(left)
-            .child(
-                Button::new("workspace-editor-save", label)
-                    .primary()
-                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
-                        crate::keymap::AreaKey::SaveWorkspaceItem,
-                    )))
-                    .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
-                    .on_click(Rc::new(move |_, window, cx| {
-                        let f = save_fn.clone();
-                        let _ = save_view.update(cx, |v, cx| f(v, window, cx));
-                    })),
-            )
+        let edited = (frame.dirty && !frame.creating).then(|| {
+            div()
+                .id("workspace-editor-edited")
+                .role(Role::Status)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(t.metrics.small))
+                .text_color(r.text_subtle)
+                .child(icon(IconName::Pencil, 12., r.text_subtle))
+                .says(l.desktop_workspace_edited())
+                .into_any_element()
+        });
+        let save = Button::new("workspace-editor-save", label)
+            .primary()
+            .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
+                crate::keymap::AreaKey::SaveWorkspaceItem,
+            )))
+            .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
+            .on_click(Rc::new(move |_, window, cx| {
+                let f = save_fn.clone();
+                let _ = save_view.update(cx, |v, cx| f(v, window, cx));
+            }));
+        footer_row(edited, left, save)
     });
     let save_key = save.clone();
     let key_view = cx.entity().downgrade();
+    let retry = Rc::new(cx.listener(|v, _, window, cx| v.reload(window, cx)));
     div()
         .id(id)
         .role(Role::Form)
-        .aria_label(SharedString::from(frame.title.clone()))
+        .aria_label(SharedString::from(title))
         .size_full()
         .flex()
         .flex_col()
@@ -436,26 +481,73 @@ pub fn frame<V: 'static>(
             let k = &e.keystroke;
             let m = &k.modifiers;
             if k.key == "s" && crate::keymap::held(m).only_primary() {
-                let f = save_key.clone();
-                let _ = key_view.update(cx, |v, cx| f(v, window, cx));
+                if !unread {
+                    let f = save_key.clone();
+                    let _ = key_view.update(cx, |v, cx| f(v, window, cx));
+                }
                 cx.stop_propagation();
             }
         })
         .child(heading)
-        .child(if frame.loading {
+        .child(if unread {
             div()
                 .flex_1()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(r.text_subtle)
-                .child(frame.failure.clone().unwrap_or_else(|| l.desktop_loading()))
+                .map(|d| match frame.failure.clone() {
+                    Some(why) => {
+                        let line = not_loaded::line("workspace-editor-retry", why, retry, cx);
+                        d.child(line.items_center().max_w(px(420.)).text_center())
+                    }
+                    None => d.child(l.desktop_loading()),
+                })
                 .into_any_element()
         } else {
             scroll.into_any_element()
         })
-        .children(footer)
+        .children((failure.is_some() || footer.is_some()).then(|| {
+            div()
+                .debug_selector(|| "workspace-editor-bar".into())
+                .flex_none()
+                .py(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .border_t_1()
+                .border_color(r.divider)
+                .children(failure)
+                .children(footer)
+        }))
         .into_any_element()
+}
+
+/// The least a form's buttons have, in the smallest window with its sidebar open.
+const LEAST_FOR_BUTTONS: f32 = 119.;
+
+/// What a form ends with. In a narrow one the buttons stand below each other, the
+/// margins give way, and then what the buttons say; a button is never cut.
+fn footer_row(edited: Option<AnyElement>, left: Button, save: Button) -> gpui_kit::Div {
+    let margin = || div().flex_basis(px(24.)).flex_shrink_1().min_w(px(12.));
+    let whole = |button: Button| div().max_w_full().child(button.shrinks());
+    div()
+        .flex()
+        .child(margin())
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(LEAST_FOR_BUTTONS))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .children(edited.map(|e| div().mr_auto().child(e)))
+                .child(whole(left).debug_selector(|| "workspace-editor-left".into()))
+                .child(whole(save).debug_selector(|| "workspace-editor-right".into())),
+        )
+        .child(margin())
 }
 
 /// The subtitle under an item's name: its owner, and Read-only when the
@@ -515,6 +607,19 @@ pub mod bench {
         }
     }
 
+    /// Rights to change every section.
+    pub fn manages_all() -> conduit_protocol::WorkspaceAccess {
+        conduit_protocol::WorkspaceAccess {
+            models: manage(),
+            knowledge: manage(),
+            prompts: manage(),
+            tools: manage(),
+            skills: manage(),
+            allow_user_grants: false,
+            admin: false,
+        }
+    }
+
     /// `kind`'s item as `workspace.get`/`save` answer it, from its JSON.
     pub fn detail(kind: WorkspaceKind, item: serde_json::Value) -> WorkspaceDetail {
         let field = match kind {
@@ -528,6 +633,28 @@ pub mod bench {
         let mut json = serde_json::json!({"kind": kind, "writeAccess": true, "grants": []});
         json[field] = item;
         serde_json::from_value(json).expect("a workspace detail")
+    }
+}
+
+impl WorkspacePane {
+    /// The network or the server came back, or the machine woke: each section
+    /// whose last read failed (and is not being read) is read once more, and
+    /// so is an open item that has nothing to show.
+    pub(super) fn read_failed_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let failed: Vec<WorkspaceSection> = self
+            .lists
+            .iter()
+            .filter(|(_, l)| l.error.is_some() && !l.loading)
+            .map(|(s, _)| *s)
+            .collect();
+        for section in failed {
+            self.load(section, false, cx);
+        }
+        for editor in self.editors.values() {
+            if editor.unread(cx) {
+                editor.reload_if_clean(window, cx);
+            }
+        }
     }
 }
 
@@ -550,5 +677,336 @@ mod tests {
             failure_text(&refused, &l),
             l.server_takes_files_https_only()
         );
+    }
+
+    /// What wasn't saved says why where that is known, in place of its own
+    /// sentence; the server's reason for a refusal stays with that.
+    #[test]
+    fn a_failure_with_a_sentence_of_its_own_names_the_reason() {
+        let l = L10n::new("en");
+        let failed = l.workspace_model_save_failed();
+        for (code, said) in [
+            ("net.connectionFailed", l.desktop_couldnt_reach_server()),
+            ("auth.sessionExpired", l.desktop_sign_in_again_body()),
+            ("rpc.serverError", failed.clone()),
+        ] {
+            let e = conduit_daemon::protocol::error(code, "no");
+            assert_eq!(refused_text(&e, failed.clone(), &l), said, "{code}");
+        }
+    }
+
+    /// However long the form is, a save that failed says so in view.
+    #[gpui_kit::test]
+    fn a_save_that_fails_says_so_in_view(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::{WorkspaceKind, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        page.run_until_parked();
+        daemon.on::<methods::WorkspaceSave>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "net.connectionFailed",
+                "away",
+            ))
+        });
+        let long = "Bring a map.\n".repeat(200);
+        for (section, kind, item) in [
+            (
+                WorkspaceSection::Models,
+                WorkspaceKind::Models,
+                serde_json::json!({"id": "trail", "name": "Trail", "baseModelId": "base"}),
+            ),
+            (
+                WorkspaceSection::Knowledge,
+                WorkspaceKind::Knowledge,
+                serde_json::json!({"id": "trail", "name": "Trail"}),
+            ),
+            (
+                WorkspaceSection::Prompts,
+                WorkspaceKind::Prompts,
+                serde_json::json!({"id": "trail", "name": "Trail", "command": "trail", "content": long}),
+            ),
+            (
+                WorkspaceSection::Tools,
+                WorkspaceKind::Tools,
+                serde_json::json!({"id": "trail", "name": "Trail", "content": long}),
+            ),
+            (
+                WorkspaceSection::Skills,
+                WorkspaceKind::Skills,
+                serde_json::json!({"id": "trail", "name": "Trail", "content": long}),
+            ),
+        ] {
+            daemon.returns::<methods::WorkspaceGet>(bench::detail(kind, item));
+            let before = daemon.calls::<methods::WorkspaceSave>().len();
+            pane.update_in(page, |p, window, cx| {
+                p.section = section;
+                p.open_now(section, Some("trail".into()), window, cx);
+            });
+            page.run_until_parked();
+            assert!(page.debug_bounds("workspace-editor-failure").is_none());
+            pane.update_in(page, |p, window, cx| {
+                rename(&p.editors[&section], window, cx);
+                p.editors[&section].clone().save(window, cx)
+            });
+            page.run_until_parked();
+            let saves = daemon.calls::<methods::WorkspaceSave>().len();
+            assert_eq!(saves, before + 1, "{kind:?} wasn't saved");
+            let said = page.debug_bounds("workspace-editor-failure");
+            let said = said.unwrap_or_else(|| panic!("{kind:?} says nothing"));
+            let height = page.update(|window, _| window.viewport_size().height);
+            assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
+            // Reverted, nothing is left to save, and nothing to say.
+            let revert = page.debug_bounds("workspace-editor-left").unwrap();
+            page.simulate_click(revert.center(), gpui_kit::Modifiers::none());
+            page.run_until_parked();
+            assert!(!pane.read_with(page, |p, cx| p.editors[&section].is_dirty(cx)));
+            let said = page.debug_bounds("workspace-editor-failure");
+            assert!(said.is_none(), "{kind:?} still says it after Revert");
+        }
+
+        // A server's reason of many lines, in a short window: it is all there,
+        // and leaves Save and Revert in view.
+        page.simulate_resize(gpui_kit::size(px(800.), px(420.)));
+        daemon.on::<methods::WorkspaceSave>(|_| {
+            let mut refused = conduit_daemon::protocol::error("rpc.serverError", "no");
+            let reason = "Line 4 has no closing bracket. ".repeat(120);
+            refused.args.insert("detail".into(), reason);
+            Err(refused)
+        });
+        pane.update_in(page, |p, window, cx| {
+            p.editors[&WorkspaceSection::Skills]
+                .clone()
+                .save(window, cx)
+        });
+        page.run_until_parked();
+        let said = page.debug_bounds("workspace-editor-failure").unwrap();
+        let bar = page.debug_bounds("workspace-editor-bar").unwrap();
+        assert!(said.size.height > px(420.), "cut short: {said:?}");
+        assert!(
+            bar.bottom() <= px(420.) && bar.size.height < px(200.),
+            "{bar:?}"
+        );
+
+        // The smallest window with its sidebar open, in German: 143 px are left
+        // for the form.
+        page.update(|_, cx| cx.set_global(L10n::new("de")));
+        let (right, bottom) = (px(443.), px(420.));
+        page.simulate_resize(gpui_kit::size(right, bottom));
+        pane.update_in(page, |p, window, cx| {
+            let editor = p.editors[&WorkspaceSection::Skills].clone();
+            rename(&editor, window, cx);
+            editor.save(window, cx);
+        });
+        page.run_until_parked();
+        assert!(page.debug_bounds("workspace-editor-failure").is_some());
+        for button in ["workspace-editor-left", "workspace-editor-right"] {
+            let at = page.debug_bounds(button).unwrap();
+            assert!(
+                at.left() > px(311.) && at.right() < right - px(11.) && at.bottom() <= bottom,
+                "{button}: {at:?}"
+            );
+            assert!(at.size.width > px(60.), "{button}: {at:?}");
+        }
+    }
+
+    /// `Ctrl+S`, and what stands there while it saves, are wider than `⌘S`.
+    #[gpui_kit::test]
+    fn wide_buttons_are_whole_in_the_narrowest_form(cx: &mut gpui_kit::TestAppContext) {
+        use crate::keymap::{AreaKey, area_stroke, describe};
+        struct Row(SharedString, f32);
+        impl gpui_kit::Render for Row {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let revert = Button::new("left", cx.l10n().desktop_workspace_revert());
+                let keys = describe(&area_stroke(AreaKey::SaveWorkspaceItem), false);
+                let save = Button::new("right", self.0.clone())
+                    .primary()
+                    .shortcut(keys);
+                div().w(px(self.1)).child(footer_row(None, revert, save))
+            }
+        }
+        crate::views::sheet::bench::bench(cx);
+        cx.update(|cx| cx.set_global(L10n::new("de")));
+        let l = L10n::new("de");
+        let mut widths = vec![];
+        for (label, room) in [
+            (l.save(), 600.),
+            (l.save(), 143.),
+            (l.desktop_saving(), 143.),
+        ] {
+            let (_, row) = cx.add_window_view(|_, _| Row(label.into(), room));
+            row.run_until_parked();
+            for button in ["workspace-editor-left", "workspace-editor-right"] {
+                let at = row.debug_bounds(button).unwrap();
+                assert!(
+                    at.left() >= px(12.) && at.right() <= px(room - 12.),
+                    "{button} in {room}: {at:?}"
+                );
+                assert_eq!(at.size.height, px(28.), "{button} in {room}: {at:?}");
+            }
+            widths.push(
+                row.debug_bounds("workspace-editor-right")
+                    .unwrap()
+                    .size
+                    .width,
+            );
+        }
+        // With room for it, the shortcut is there.
+        assert!(widths[0] > px(119.), "{widths:?}");
+    }
+
+    fn rename(editor: &super::super::EditorView, window: &mut Window, cx: &mut App) {
+        use super::super::EditorView::*;
+        let name = "Trail Guide";
+        match editor {
+            Model(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Knowledge(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Prompt(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Tool(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Skill(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+        }
+    }
+
+    /// An item that can't be read shows why, with Try Again, and no form that
+    /// could be taken for an empty item. It is read by that button, or once
+    /// the network or the server is back.
+    #[gpui_kit::test]
+    fn an_item_that_cannot_be_read_offers_try_again(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::connection::ConnectionEvent;
+        use crate::stores::session::{SERVER_RECHECK, tests::server};
+        use conduit_protocol::{ServerReachability, WorkspaceKind, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        for (section, kind) in [
+            (WorkspaceSection::Models, WorkspaceKind::Models),
+            (WorkspaceSection::Knowledge, WorkspaceKind::Knowledge),
+            (WorkspaceSection::Prompts, WorkspaceKind::Prompts),
+            (WorkspaceSection::Tools, WorkspaceKind::Tools),
+            (WorkspaceSection::Skills, WorkspaceKind::Skills),
+        ] {
+            // "answers": the server is there again by the time it is asked,
+            // also for an item that was read since.
+            for way in ["button", "network", "server", "answers", "answers"] {
+                let away = conduit_daemon::protocol::error("net.connectionFailed", "away");
+                daemon.once::<methods::WorkspaceGet>(Err(away));
+                let answers = way == "answers";
+                daemon.returns::<methods::ServersStatus>(server(if answers {
+                    ServerReachability::Reachable
+                } else {
+                    ServerReachability::Unreachable
+                }));
+                if answers {
+                    daemon.returns::<methods::WorkspaceGet>(bench::detail(
+                        kind,
+                        serde_json::json!({"id": "trail", "name": "Trail"}),
+                    ));
+                }
+                pane.update_in(page, |p, window, cx| {
+                    p.section = section;
+                    p.open_now(section, Some("trail".into()), window, cx);
+                });
+                page.run_until_parked();
+                if answers {
+                    pane.read_with(page, |p, cx| {
+                        assert!(!p.editors[&section].unread(cx), "{kind:?} {way}")
+                    });
+                    continue;
+                }
+                let retry = page.debug_bounds("workspace-editor-retry");
+                let retry = retry.unwrap_or_else(|| panic!("{kind:?}: no Try Again"));
+                daemon.returns::<methods::WorkspaceGet>(bench::detail(
+                    kind,
+                    serde_json::json!({"id": "trail", "name": "Trail"}),
+                ));
+                match way {
+                    "button" => {
+                        page.simulate_click(retry.center(), gpui_kit::Modifiers::none());
+                    }
+                    "network" => stores
+                        .connection
+                        .update(page, |_, cx| cx.emit(ConnectionEvent::Reachable)),
+                    _ => {
+                        let back = server(ServerReachability::Reachable);
+                        daemon.returns::<methods::ServersStatus>(back);
+                        page.executor().advance_clock(SERVER_RECHECK);
+                    }
+                }
+                page.run_until_parked();
+                pane.read_with(page, |p, cx| {
+                    assert!(!p.editors[&section].unread(cx), "{kind:?} {way}")
+                });
+                assert!(page.debug_bounds("workspace-editor-retry").is_none());
+            }
+        }
+    }
+
+    /// A server that answers the check and never gives the items is asked for
+    /// each once more, not in a circle, also for two of them, and again in
+    /// another account.
+    #[gpui_kit::test]
+    fn an_item_is_read_once_more_where_only_the_check_is_answered(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::session::{SERVER_RECHECK, tests::server};
+        use conduit_protocol::{ServerReachability, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        daemon.returns::<methods::ServersStatus>(server(ServerReachability::Reachable));
+        // Another error after ten ends a circle, so that the count is what fails.
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        daemon.on::<methods::WorkspaceGet>(move |_| {
+            let code = if reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 10 {
+                "rpc.serverError"
+            } else {
+                "net.connectionFailed"
+            };
+            Err(conduit_daemon::protocol::error(code, "away"))
+        });
+        let kinds = || {
+            let calls = daemon.calls::<methods::WorkspaceGet>();
+            let mut kinds: Vec<String> = calls.iter().map(|c| c["kind"].to_string()).collect();
+            kinds.sort();
+            kinds
+        };
+        // What one account used up is open again for the next.
+        let mut each = 0;
+        for account in ["a", "b"] {
+            if account == "b" {
+                crate::views::sheet::bench::switch_account(&stores, page);
+            }
+            pane.update_in(page, |p, window, cx| {
+                for section in [WorkspaceSection::Tools, WorkspaceSection::Prompts] {
+                    p.open_now(section, Some("trail".into()), window, cx);
+                }
+            });
+            page.run_until_parked();
+            page.executor().advance_clock(SERVER_RECHECK * 3);
+            page.run_until_parked();
+            each += 2;
+            let asked = [vec!["\"prompts\""; each], vec!["\"tools\""; each]].concat();
+            assert_eq!(kinds(), asked, "account {account}");
+        }
+        assert!(page.debug_bounds("workspace-editor-retry").is_some());
+
+        // Switched on or off meanwhile, the row says why it wasn't.
+        daemon.once::<methods::WorkspaceToggle>(Err(conduit_daemon::protocol::error(
+            "net.connectionFailed",
+            "away",
+        )));
+        pane.update(page, |p, cx| {
+            p.toggle(WorkspaceSection::Prompts, "trail".into(), cx)
+        });
+        page.run_until_parked();
+        let said = stores.toasts.read_with(page, |t, _| {
+            t.toasts.last().map(|toast| toast.message.to_string())
+        });
+        let reach = L10n::new("en").desktop_couldnt_reach_server();
+        assert_eq!(said, Some(reach));
     }
 }

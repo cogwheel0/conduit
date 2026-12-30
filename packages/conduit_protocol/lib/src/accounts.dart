@@ -13,6 +13,10 @@ abstract class AccountUser with _$AccountUser {
     String? name,
     String? email,
 
+    /// What an empty chat greets with, by the core's rule (`deriveGreetingName`):
+    /// the first name, where it can tell it. Null without any name.
+    String? greetingName,
+
     /// As the server reported it: usually a server-relative path, which the
     /// window loads through `/files` like any other server image.
     String? avatarUrl,

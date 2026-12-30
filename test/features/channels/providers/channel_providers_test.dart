@@ -362,8 +362,11 @@ void main() {
         notifier.updateMessage(
           const ChannelMessage(id: 'm1', content: 'before', replyCount: 2),
         );
-        notifier.applyEditResponse(
-          const ChannelMessage(id: 'm1', content: 'after'),
+        notifier.changeMessage(
+          'm1',
+          (message) => message.withEditResponse(
+            const ChannelMessage(id: 'm1', content: 'after'),
+          ),
         );
 
         final message = container.read(provider).requireValue.single;

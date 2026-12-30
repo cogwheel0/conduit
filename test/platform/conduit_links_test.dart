@@ -13,6 +13,7 @@ import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
@@ -46,7 +47,10 @@ class _Selection extends ConversationSelection {
   var opening = SharedLinkOpening.opened;
 
   @override
-  Future<SharedLinkOpening> selectById(String chatId) async {
+  Future<SharedLinkOpening> selectById(
+    String chatId, {
+    ChatOpenAttempt? page,
+  }) async {
     asked.add(chatId);
     return opening;
   }

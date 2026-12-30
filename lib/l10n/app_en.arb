@@ -4481,7 +4481,7 @@
   "@manageMemoriesDescription": {
     "description": "Subtitle for the memories management card."
   },
-  "savedMemoriesCount": "{count} saved memories",
+  "savedMemoriesCount": "{count, plural, =1{1 saved memory} other{{count} saved memories}}",
   "@savedMemoriesCount": {
     "description": "Shows how many memories are saved.",
     "placeholders": {
@@ -5405,6 +5405,14 @@
   "notificationsEnabledDescription": "Allow notification banners and system alerts.",
   "@notificationsEnabledDescription": {
     "description": "Master toggle description."
+  },
+  "notificationOtherChatsTitle": "Other Chats on This Device",
+  "@notificationOtherChatsTitle": {
+    "description": "Title of the switch for the notifications of chats that no Open WebUI account keeps: Hermes, LibreChat, and Direct and Apple chats stored on this device. Shown under Allow Notifications, which is the Open WebUI account's."
+  },
+  "notificationOtherChatsDescription": "Notifications for chats not kept in Open WebUI.",
+  "@notificationOtherChatsDescription": {
+    "description": "Subtitle of the switch notificationOtherChatsTitle. Two lines at most on a small phone."
   },
   "notificationSoundTitle": "Sound",
   "@notificationSoundTitle": {
@@ -8799,13 +8807,13 @@
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."
   },
-  "folderProjectSettings": "Project Settings",
+  "folderProjectSettings": "Folder Settings",
   "@folderProjectSettings": {
-    "description": "Menu item and title of the folder project settings sheet, where a folder's default knowledge, system prompt and models are edited."
+    "description": "Menu item and title of the folder settings sheet, where a folder's default knowledge, system prompt and models are edited."
   },
   "folderProjectSettingsDescription": "Defaults for new chats in this folder. The server applies its knowledge and system prompt to every chat in it.",
   "@folderProjectSettingsDescription": {
-    "description": "Subtitle of the folder project settings sheet. Explains that the server applies the folder's knowledge and system prompt to its chats."
+    "description": "Subtitle of the folder settings sheet. Explains that the server applies the folder's knowledge and system prompt to its chats."
   },
   "folderProjectModels": "Default Models",
   "@folderProjectModels": {
@@ -8817,23 +8825,23 @@
   },
   "folderProjectNoKnowledge": "No knowledge attached.",
   "@folderProjectNoKnowledge": {
-    "description": "Shown in the folder project settings when no knowledge is attached to the folder."
+    "description": "Shown in the folder settings when no knowledge is attached to the folder."
   },
   "folderProjectNoModels": "No default model. New chats use your default.",
   "@folderProjectNoModels": {
-    "description": "Shown in the folder project settings when the folder has no default models."
+    "description": "Shown in the folder settings when the folder has no default models."
   },
   "folderProjectAddKnowledge": "Add Knowledge",
   "@folderProjectAddKnowledge": {
-    "description": "Button in the folder project settings that opens a list of knowledge bases and files to attach to the folder."
+    "description": "Button in the folder settings that opens a list of knowledge bases and files to attach to the folder."
   },
   "folderProjectAddModel": "Add Model",
   "@folderProjectAddModel": {
-    "description": "Button in the folder project settings that opens a list of models to add as folder defaults."
+    "description": "Button in the folder settings that opens a list of models to add as folder defaults."
   },
   "folderProjectNothingToAdd": "Nothing left to add.",
   "@folderProjectNothingToAdd": {
-    "description": "Shown in the folder project settings list when every available item is already attached."
+    "description": "Shown in the folder settings list when every available item is already attached."
   },
   "folderProjectNotAvailable": "Not available — new chats skip it",
   "@folderProjectNotAvailable": {
@@ -8871,17 +8879,17 @@
   "@folderProjectKindNote": {
     "description": "Label for a note entry attached to a folder."
   },
-  "folderProjectOwnerChanged": "The signed-in account changed, so nothing was saved. Reopen project settings to continue.",
+  "folderProjectOwnerChanged": "The signed-in account changed, so nothing was saved. Reopen the folder's settings to continue.",
   "@folderProjectOwnerChanged": {
-    "description": "Message shown when the signed-in account changed while the folder project settings were open, so nothing was saved."
+    "description": "Message shown when the signed-in account changed while the folder settings were open, so nothing was saved."
   },
-  "folderProjectReadOnly": "This shared folder is read-only, so its project settings can't be changed.",
+  "folderProjectReadOnly": "This shared folder is read-only, so its settings can't be changed.",
   "@folderProjectReadOnly": {
-    "description": "Message shown when the folder is shared with read-only access and its project settings cannot be saved."
+    "description": "Message shown when the folder is shared with read-only access and its settings cannot be saved."
   },
   "folderProjectGone": "This folder is no longer available.",
   "@folderProjectGone": {
-    "description": "Message shown when the folder was removed while its project settings were open."
+    "description": "Message shown when the folder was removed while its settings were open."
   },
   "folderProjectModelFallbackNotice": "This folder's default model isn't available, so your default model is used.",
   "@folderProjectModelFallbackNotice": {
@@ -9769,7 +9777,7 @@
   "@chatMergeChooseDescription": {
     "description": "Explains the sheet that lists the finished responses of a model comparison to merge: at least two must be chosen and the originals are kept."
   },
-  "folderProjectComparisonFallbackNotice": "This project's saved models can't all be used, so the chat starts with fewer of them. A comparison uses exactly two.",
+  "folderProjectComparisonFallbackNotice": "This folder's saved models can't all be used, so the chat starts with fewer of them. A comparison uses exactly two.",
   "@folderProjectComparisonFallbackNotice": {
     "description": "Short notice on a folder page when the folder's saved default models cannot all be used, so a new chat starts with fewer of them. It also covers a folder that saves more or fewer than the two models a comparison uses."
   },
@@ -13189,6 +13197,14 @@
   "@pushExplainNotificationsOff": {
     "description": "Detail sheet explanation when push works but the account's notifications switch is off."
   },
+  "pushStatusOtherChatsOff": "On · Notifications are off on this device",
+  "@pushStatusOtherChatsOff": {
+    "description": "Push status of a Hermes connection when push works but notificationOtherChatsTitle is off, so pushes are not shown."
+  },
+  "pushExplainOtherChatsOff": "Push is set up, but notifications for Hermes are turned off on this device, so they aren't shown.",
+  "@pushExplainOtherChatsOff": {
+    "description": "Detail sheet explanation for a Hermes connection when push works but notificationOtherChatsTitle is off."
+  },
   "pushExplainNeedsAdminSetup": "Push needs the open-source Conduit Push function on this server, and only an admin can install it. Send your admin the setup link.",
   "@pushExplainNeedsAdminSetup": {
     "description": "Detail sheet explanation when a non-admin's Open WebUI server lacks the function."
@@ -14512,7 +14528,7 @@
   },
   "nativeChatPageNotSent": "Not sent",
   "@nativeChatPageNotSent": {
-    "description": "Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot."
+    "description": "Under a message that did not go out: a question on the native iPhone chat page, where the reason follows after a middle dot, and a channel message, where a Retry button follows."
   },
   "nativeChatPageOpensStandardPage": "Opens the standard chat page.",
   "@nativeChatPageOpensStandardPage": {

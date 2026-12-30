@@ -191,6 +191,7 @@ extension on ChannelsService {
       }
     }
     final hasOlder = list.hasMore();
+    messages = _allShown(messages);
     _snapshots[key] = messages;
     _pages[key] = list.pagesRead;
     // One just read may have been left meanwhile, and is heard again now.

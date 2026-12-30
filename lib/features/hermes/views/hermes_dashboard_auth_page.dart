@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../../platform/tailscale_webview_proxy.dart';
+import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -95,14 +97,22 @@ final class _HermesWindowState extends State<_HermesWindow>
       },
     );
     _cookieGeneration = HermesDashboardCookieStore.begin(_root.toString());
-    HermesDashboardCookieStore.snapshot(_root.toString()).then(
-      (value) {
-        if (mounted) setState(() => _cookieBaseline = value);
-      },
-      onError: (_, _) {
-        if (mounted) setState(() => _cookieBaseline = const {});
-      },
-    );
+    unawaited(_readBaseline());
+  }
+
+  /// What the store holds before this sign-in, once nothing of an account
+  /// signed out of with all others is left there. Without it no page shows.
+  Future<void> _readBaseline() async {
+    final cleared = await WebViewCookieHelper.clearOwedToEverybody();
+    if (!mounted) return;
+    if (!cleared) return stop((l10n) => l10n.earlierSignInNotCleared);
+    Set<String> baseline;
+    try {
+      baseline = await HermesDashboardCookieStore.snapshot(_root.toString());
+    } catch (_) {
+      baseline = const {};
+    }
+    if (mounted) setState(() => _cookieBaseline = baseline);
   }
 
   /// A page the Tailscale rule must cover never loads without it: the

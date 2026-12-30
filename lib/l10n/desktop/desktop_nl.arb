@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "Vraag maar raak. Het antwoord verschijnt hier en wordt bij je chats bewaard.",
   "desktopQuickAskEmptyNotSaved": "Vraag maar raak. Het antwoord verschijnt hier.",
+  "desktopQuickAskNotSentInChat": "Je bericht is niet verstuurd. Het staat in het invoerveld van zijn chat.",
   "desktopOpenInConduit": "Openen in Conduit",
   "desktopOpenFilesTooMany": "{count, plural, one{Nog 1 bestand is niet bijgevoegd: je kunt er maximaal {max} tegelijk openen.} other{Nog {count} bestanden zijn niet bijgevoegd: je kunt er maximaal {max} tegelijk openen.}}",
   "@desktopOpenFilesTooMany": {

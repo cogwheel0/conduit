@@ -10241,7 +10241,7 @@ extension ConduitStrings {
 
   /// Not sent
   ///
-  /// Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot.
+  /// Under a message that did not go out: a question on the native iPhone chat page, where the reason follows after a middle dot, and a channel message, where a Retry button follows.
   public var nativeChatPageNotSent: String { self.table.text("nativeChatPageNotSent") }
 
   /// Opens the standard chat page.

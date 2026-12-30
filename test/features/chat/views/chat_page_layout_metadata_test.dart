@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -719,6 +720,35 @@ void main() {
     check(summary.last.groupMessageIds).deepEquals(['hermes-1', 'hermes-2']);
     check(summary[1].groupMessageIds).isEmpty();
     check(summary[2].groupMessageIds).isEmpty();
+  });
+
+  test('the layout signature reacts to whether a question goes again', () {
+    // The files' number stays as it is.
+    Object signature(String source, [List<String>? read]) =>
+        debugBuildChatListStableLayoutSignatureForTesting([
+          ChatMessage(
+            id: 'question',
+            role: 'user',
+            content: 'Read this',
+            timestamp: DateTime(2026),
+            files: [
+              {'source': source, 'url': 'tides'},
+            ],
+          ),
+          ChatMessage(
+            id: 'answer',
+            role: 'assistant',
+            content: 'High at six.',
+            timestamp: DateTime(2026),
+            metadata: {
+              if (read != null)
+                kOpenRouterFileAnnotationsMetadataKey: {'attachmentIds': read},
+            },
+          ),
+        ]);
+    const pdf = 'direct_openrouter_pdf';
+    check(signature('direct_local')).not((it) => it.equals(signature(pdf)));
+    check(signature(pdf)).not((it) => it.equals(signature(pdf, ['tides'])));
   });
 
   test('the layout signature reacts to the decision-card flag', () {

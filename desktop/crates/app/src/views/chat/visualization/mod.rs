@@ -44,7 +44,6 @@ use super::page_message;
 use super::rows::RowHost;
 use super::server_rule;
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sheet::{SheetSpec, present_sheet};
 
 const FIRST_HEIGHT: f32 = 160.;
 const MAX_HEIGHT: f32 = 2400.;
@@ -124,7 +123,7 @@ pub struct VisualizationView {
     shown: VisualizationDto,
     /// The call ended: what was never accepted is incomplete.
     done: bool,
-    /// A follow-up may be sent now.
+    /// The answer takes a follow-up ([`Self::can_send`]).
     can_send: bool,
     height: f32,
     page: Option<Page>,
@@ -575,11 +574,9 @@ impl VisualizationView {
 
     // -- Sending -------------------------------------------------------------
 
-    /// The chat it stands in while its window shows that chat.
-    fn chat(&self, cx: &App) -> Option<String> {
-        let store = self.host.store.upgrade()?;
-        let chat = store.read(cx).chat_id().to_string();
-        self.host.shows(&chat, cx).then_some(chat)
+    /// A message may go now.
+    fn can_send(&self, cx: &App) -> bool {
+        self.can_send && self.host.pane.takes_words(cx)
     }
 
     /// The page asks to send `text` as the person's next message
@@ -591,23 +588,17 @@ impl VisualizationView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let chat = self.chat(cx);
-        let page = format!("{}:{}", chat.as_deref().unwrap_or_default(), self.id);
+        let chat = self.host.chat_on_screen(cx);
+        let page = page_message::name_of(chat.as_deref(), &self.id, &[&self.shown.html]);
+        let can_send = self.can_send(cx);
         let question =
-            page_message::app(|m| m.ask(&page, text.as_deref(), chat.as_deref(), self.can_send));
+            page_message::app(|m| m.ask(&page, text.as_deref(), chat.as_deref(), can_send));
         let Some(question) = question else {
             return self.answer(&request, false);
         };
         self.asking = true;
         let generation = self.generation;
-        let l10n = cx.l10n().clone();
-        let spec = SheetSpec::new(
-            l10n.answer_send_message_title(),
-            question.text.clone(),
-            l10n.send(),
-            l10n.cancel(),
-        );
-        let agreed = present_sheet(window, spec, cx);
+        let agreed = question.put(window, cx);
         cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
             let agreed = agreed.await;
             let sending = this.update_in(cx, |v, window, cx| {
@@ -615,10 +606,13 @@ impl VisualizationView {
                 // It may have no place of its own any more ([`live`]).
                 cx.notify();
                 // Another page by now is not the one that asked.
-                let chat = v.chat(cx).filter(|_| generation == v.generation);
-                let words = page_message::app(|m| {
-                    m.answered(question, agreed, chat.as_deref(), v.can_send)
-                });
+                let chat = v
+                    .host
+                    .chat_on_screen(cx)
+                    .filter(|_| generation == v.generation);
+                let can_send = v.can_send(cx);
+                let words =
+                    page_message::app(|m| m.answered(question, agreed, chat.as_deref(), can_send));
                 let pane = v.host.pane.clone();
                 words.and_then(|words| pane.send_alone(words, window, cx))
             });

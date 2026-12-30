@@ -17,7 +17,6 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show hermesChatDrafts;
-import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -54,6 +53,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
     show hermesMessagesToChatMessages;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
 /// The connection [service] talks to, as the device's stores key it: its
 /// endpoint, and that endpoint with [principalId] (null without an
@@ -78,24 +78,27 @@ hermesSessionConnectionIdentity(
 }
 
 /// Deletes Hermes session [sessionId] and leaves its chat where it is the
-/// open one, through [ref] (anything that reads providers), for every list
-/// that offers Delete: the phone's, its native drawer's and the desktop's.
-/// Says whether Hermes deleted it.
+/// open one, through [container], for every list that offers Delete: the
+/// phone's, its native drawer's and the desktop's. Says whether Hermes deleted it.
+///
+/// Not through a widget's ref: the row goes at once, and its ref with it.
 ///
 /// Leaving the chat keeps the next send from going on in a session that no
 /// longer exists. Unrelated chats are left as they are.
-Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
+Future<bool> deleteHermesSessionLeavingIt(
+  ProviderContainer container,
+  String sessionId,
+) async {
   // Supersede an older in-flight open immediately. A newer open is allowed to
   // finish, but a successful delete below still tears down the same remote
   // session when the endpoint/principal have not changed.
-  ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
-  final configController =
-      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
+  container.read(hermesSessionNavigationEpochProvider.notifier).bump();
+  final configController = container.read(hermesConfigProvider.notifier);
   final admission = configController.captureSessionActionAdmission();
   if (admission == null) {
     throw StateError('Hermes connection is changing. Try again.');
   }
-  final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
+  final service = container.read(hermesApiServiceProvider);
   if (service == null) return false;
   final principalId = configController.documentTrustPrincipalId();
   final connection = hermesSessionConnectionIdentity(service, principalId);
@@ -104,8 +107,29 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   final draftOwner = connectionIdentity == null
       ? null
       : configController.draftOwnerOf(connectionIdentity);
+  void leave() {
+    if (container.read(hermesActiveSessionProvider) == sessionId) {
+      container.read(hermesActiveSessionProvider.notifier).set(null);
+    }
+    final activeConversation = container.read(activeConversationProvider);
+    final activeConnectionIdentity =
+        activeConversation?.metadata[kHermesConnectionIdentityMetadataKey];
+    final belongsToDeletedSession =
+        isNativeHermesConversation(activeConversation) &&
+        (activeConversation!.id == 'local:hermes_$sessionId' ||
+            activeConversation.metadata['hermesSessionId'] == sessionId) &&
+        (activeConnectionIdentity == connectionIdentity ||
+            activeConnectionIdentity == null);
+    if (belongsToDeletedSession) {
+      container.read(activeConversationProvider.notifier).clear();
+    }
+  }
+
   final deleteCommitted =
-      await ref.read(hermesSessionsProvider.notifier).delete(sessionId) as bool;
+      // Before Hermes has answered. Refused, only the row comes back.
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .delete(sessionId, onAsked: leave);
   if (!deleteCommitted) return false;
 
   // An endpoint/principal replacement supersedes this completion. Transient
@@ -114,43 +138,25 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   // session. Likewise, a same-identity open may have won its GET immediately
   // before this DELETE committed and cannot preserve the now-stale binding.
   final configuredEndpointIdentity = HermesConfigController.connectionEndpoint(
-    (ref.read(hermesConfigProvider) as HermesConfig).baseUrl,
+    container.read(hermesConfigProvider).baseUrl,
   );
   // Narrow tests may inject a service without also seeding persisted config.
   // Production config remains authoritative whenever it contains an endpoint.
   final currentEndpointIdentity =
       configuredEndpointIdentity ??
       HermesConfigController.connectionEndpoint(
-        (ref.read(hermesApiServiceProvider) as HermesBackendService?)
-                ?.config
-                .baseUrl ??
-            '',
+        container.read(hermesApiServiceProvider)?.config.baseUrl ?? '',
       );
   if (currentEndpointIdentity != endpointIdentity ||
       configController.documentTrustPrincipalId() != principalId) {
     return true;
   }
 
-  if (ref.read(hermesActiveSessionProvider) == sessionId) {
-    ref.read(hermesActiveSessionProvider.notifier).set(null);
-  }
-  (ref.read(draftBoxesProvider) as DraftBoxes).forget(
+  leave();
+  container.read(draftBoxesProvider).forget(
     '$kHermesSessionConversationIdPrefix$sessionId',
     owner: draftOwner,
   );
-
-  final activeConversation = ref.read(activeConversationProvider);
-  final activeConnectionIdentity =
-      activeConversation?.metadata[kHermesConnectionIdentityMetadataKey];
-  final belongsToDeletedSession =
-      isNativeHermesConversation(activeConversation) &&
-      (activeConversation!.id == 'local:hermes_$sessionId' ||
-          activeConversation.metadata['hermesSessionId'] == sessionId) &&
-      (activeConnectionIdentity == connectionIdentity ||
-          activeConnectionIdentity == null);
-  if (belongsToDeletedSession) {
-    ref.read(activeConversationProvider.notifier).clear();
-  }
   return true;
 }
 

@@ -492,8 +492,13 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
   /// written, which the move would cut off, or while the active account is
   /// being signed in to, on the client the move would rebuild.
   bool _upgradeHeldBack() =>
+      _replying() || ref.read(openWebUiSignInPendingProvider)();
+
+  /// Also in a chat that isn't open: a change of account leaves that one to the
+  /// server, but on the phone it arrives through the client that a move rebuilds.
+  bool _replying() =>
       ref.read(accountChangeReplyGuardProvider)() ||
-      ref.read(openWebUiSignInPendingProvider)();
+      ref.read(addressChangeReplyGuardProvider)();
 
   /// The proxy session of [endpointId], the route in use when its sign-in
   /// began, was signed in to again: its refusals were of the session
@@ -542,7 +547,7 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
   void _recheckSession() {
     try {
       if (_inBackground) return;
-      if (ref.read(accountChangeReplyGuardProvider)()) {
+      if (_replying()) {
         _retry?.cancel();
         _retry = Timer(_retryDelay, () => _schedule('recheck'));
         return;

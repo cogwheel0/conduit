@@ -219,9 +219,8 @@ void main() {
       tester.element(find.byType(ChannelPage)),
     ).read(channelTypingUsersProvider.notifier);
     final shared = jsonDecode(
-      File(
-        'packages/conduit_core/test/fixtures/channel_typing.json',
-      ).readAsStringSync(),
+      File('packages/conduit_core/test/fixtures/channel_typing.json')
+          .readAsStringSync(),
     ) as Map<String, dynamic>;
     for (final raw in shared['cases'] as List<dynamic>) {
       final wanted = raw as Map<String, dynamic>;
@@ -320,8 +319,8 @@ void main() {
     expectDraft('after cancelling it');
   });
 
-  testWidgets('a message the server refuses stays in the composer, with its '
-      'mention and its reply; one it takes leaves what was typed since', (
+  testWidgets('a message shows as it is sent, and one the server refuses keeps '
+      'its mention and its reply for Retry, beside what is typed since', (
     tester,
   ) async {
     final api = await _pump(
@@ -353,27 +352,33 @@ void main() {
     await tester.pump();
 
     const sent = (content: '<@M:tern|Tern> low tide at six', replyToId: 'm-1');
+    final refusal = Completer<Map<String, dynamic>>();
+    api.onPost = () => refusal.future;
     await send();
+    expect(text.text, isEmpty);
+    expect(find.text('Replying to Birch'), findsNothing);
+    final shown = find.textContaining('low tide at six', findRichText: true);
+    expect(shown, findsOneWidget);
+    expect(find.text('Not sent'), findsNothing);
+    await tester.enterText(field, 'bring boots');
+    refusal.completeError(StateError('refused'));
     await tester.pumpAndSettle();
     expect(api.posted, [sent]);
-    expect(text.text, '@Tern low tide at six');
-    expect(find.text('Replying to Birch'), findsOneWidget);
+    expect(find.text('Not sent'), findsOneWidget);
+    expect(text.text, 'bring boots');
 
-    // Sent again, whole, while the next message is begun behind it.
-    final answer = Completer<Map<String, dynamic>>();
-    api.onPost = () => answer.future;
-    await send();
-    expect(api.posted, [sent, sent]);
-    await tester.enterText(field, '@Tern low tide at six bring boots');
-    answer.complete({
+    api.onPost = () async => {
       'id': 'm-2',
       'user_id': 'ash',
       'content': sent.content,
       'created_at': 2,
-    });
+    };
+    await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
+    expect(api.posted, [sent, sent]);
+    expect(find.text('Not sent'), findsNothing);
+    expect(shown, findsOneWidget);
     expect(text.text, 'bring boots');
-    expect(find.text('Replying to Birch'), findsNothing);
   });
 
   testWidgets('words typed anew while a post is out stay whole, also when they '
@@ -414,7 +419,7 @@ void main() {
 
   for (final inThread in [false, true]) {
     testWidgets('a ${inThread ? 'thread' : 'channel'} that becomes read-only '
-        'while a message is out keeps the words the server refused', (
+        'while a message is out keeps the one the server refused', (
       tester,
     ) async {
       final api = await _pump(
@@ -473,24 +478,8 @@ void main() {
       expect(_notice, findsOneWidget);
       expect(find.text('Low tide at six'), findsOneWidget);
 
-      // Nothing is sent or put in there any more, by the buttons or the keys.
-      expect(
-        find.byKey(const ValueKey('composer-overflow-button')),
-        findsNothing,
-      );
-      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
-      await tester.tap(field);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pumpAndSettle();
-      expect(api.posted, hasLength(1));
-      expect(find.text('Low tide at six'), findsOneWidget);
-
-      // With the words gone, only the notice is left.
-      await tester.enterText(field, '');
-      await tester.pumpAndSettle();
-      expect(_notice, findsOneWidget);
+      expect(find.text('Not sent'), findsOneWidget);
+      // The box went with the channel's posts.
       expect(find.byType(ModernChatInput), findsNothing);
     });
   }
@@ -566,40 +555,6 @@ void main() {
     expect(api.posted.single.content, 'See you at six');
   });
 
-  testWidgets('the expanded editor, which holds its own copy of the words, '
-      'cannot be opened while they are being posted', (tester) async {
-    final api = await _pump(
-      tester,
-      channel: Future.value(_dm(birchArchived: false)),
-    );
-    await tester.pumpAndSettle();
-    final field = find.descendant(
-      of: find.byType(ModernChatInput),
-      matching: find.byType(EditableText),
-    );
-    final expand = find.byKey(const ValueKey('composer-expand-button'));
-    Future<void> send() async {
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pump(const Duration(milliseconds: 500));
-    }
-
-    await tester.enterText(field, 'Low tide\nat six\nby the\nold pier');
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(expand, findsOneWidget);
-    final answer = Completer<Map<String, dynamic>>();
-    api.onPost = () => answer.future;
-    await send();
-    expect(api.posted, hasLength(1));
-    expect(expand, findsNothing);
-
-    // Refused: the words are the user's again, and so is the editor.
-    answer.completeError(StateError('refused'));
-    await tester.pumpAndSettle();
-    expect(expand, findsOneWidget);
-  });
-
   testWidgets(
     'a thread, like its channel, shows that it is read-only where the '
     'user may only read',
@@ -662,7 +617,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final (behind, left) in [('', ''), (' bring boots', 'bring boots')]) {
+    for (final behind in ['', 'bring boots']) {
       final answer = Completer<Map<String, dynamic>>();
       api.onPost = () => answer.future;
       await tester.enterText(field, 'Low tide at six');
@@ -670,11 +625,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      await tester.enterText(field, 'Low tide at six$behind');
+      expect(text.text, isEmpty);
+      await tester.enterText(field, behind);
       await show('b');
       await tester.enterText(field, 'Elsewhere');
       answer.complete({
-        'id': 'r$left',
+        'id': 'r$behind',
         'user_id': 'ash',
         'content': 'Low tide at six',
         'parent_id': 'a',
@@ -683,7 +639,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(text.text, 'Elsewhere');
       await show('a');
-      expect(text.text, left);
+      expect(text.text, behind);
     }
   });
 

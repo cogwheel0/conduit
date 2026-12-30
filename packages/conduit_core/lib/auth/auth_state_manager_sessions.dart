@@ -558,7 +558,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
     }
     if (!mine()) return;
-    if (!await _ref.read(cookieJarProvider).completePendingClear()) return;
+    if (!await _clearWebStoreBehind(left, mine)) return;
     if (!mine()) return;
     // A reset that failed part-way left more than this cleared.
     if (PreferencesStore.getBool(PreferenceKeys.incompleteAppDataClear) ==

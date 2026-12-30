@@ -62,6 +62,7 @@ const Map<String, IconData> settingsMaterialIcons = {
   'globe': Icons.language,
   'bubble.left': Icons.chat_bubble_outline,
   'bubble.left.and.bubble.right': Icons.forum_outlined,
+  'bubble.left.and.text.bubble.right': Icons.question_answer_outlined,
   'quote.bubble': Icons.format_quote_outlined,
   'text.bubble': Icons.chat_outlined,
   'waveform': Icons.graphic_eq,

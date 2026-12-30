@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_node_watch.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_storage.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/tailscale_runtime_port.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
@@ -69,6 +71,11 @@ final tailscaleCacheDirProvider = Provider<Future<String?> Function()>(
       () async => null,
 );
 
+/// Whether something listens on a port of this device.
+final tailscaleProxyAnswersProvider = Provider<Future<bool> Function(int port)>(
+  (ref) => loopbackPortAnswers,
+);
+
 /// Bumped after each successful Tailscale Sign Out & Reset so open settings
 /// windows discard pending auth-key drafts even when no key was saved.
 final tailscaleResetEpochProvider = NotifierProvider<_TailscaleResetEpoch, int>(
@@ -111,6 +118,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
   /// the node, whose keys the wipe is removing.
   bool _heldForWipe = false;
 
+  /// How long a node that is to be started anew has to stop. One whose sockets
+  /// the system took can take minutes, and is left to it.
+  static const _stopLimit = Duration(seconds: 2);
+
+  late TailscaleNodeWatch _watch;
+
   Future<void> _serialized(Future<void> Function() change) {
     final run = _lifecycle.then((_) => change());
     _lifecycle = run.then<void>((_) {}, onError: (Object _) {});
@@ -122,6 +135,32 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     _disposed = false;
     final runtime = ref.watch(tailscaleRuntimePortProvider);
 
+    final router = ref.read(tailscaleRouterProvider);
+    final watch = _watch = TailscaleNodeWatch(
+      port: () => !_heldForWipe && state.config.enabled &&
+              state.status.hasProxyReady
+          ? state.status.proxyPort
+          : null,
+      failed: () =>
+          !_heldForWipe && state.config.enabled &&
+          state.status.state == TailscaleConnectionState.error,
+      answers: ref.watch(tailscaleProxyAnswersProvider),
+      restart: _startAnew,
+      rebind: runtime.rebind,
+    );
+    final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
+      if (phase == AppLifecyclePhase.resumed) {
+        lookAtNode();
+      } else if (phase.isBackground) {
+        watch.leftFront();
+      }
+    });
+    ref.onDispose(() {
+      phases.cancel();
+      watch.close();
+      if (identical(router.nodeWatch, watch)) router.nodeWatch = null;
+    });
+
     _eventSub?.cancel();
     _eventSub = runtime.events.listen(_handleRuntimeEvent);
     ref
@@ -129,6 +168,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
         .attachNode(
           askNode: runtime.routeTo,
           tellTailnetOnly: runtime.setTailnetOnlyHosts,
+          watch: watch,
         );
 
     ref.onDispose(() {
@@ -444,6 +484,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     if (!_disposed && state.config.enabled) await _startNode(state.config);
   });
 
+  /// The app is in use again, or the computer woke: looks whether the node's
+  /// proxy is still there, whatever became of the tries before.
+  void lookAtNode() => _watch.cameToFront();
+
   /// Requests a fresh status & peer snapshot from the native `tsnet` node.
   Future<TailscaleStatus> refreshStatus() async {
     await bootstrap();
@@ -475,8 +519,33 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     return state.status;
   }
 
-  Future<void> _startNode(TailscaleConfig config) async {
+  /// Starts the node anew, its proxy being gone. Says at once that it is
+  /// starting, so that requests wait for it, and which hosts need it stays as
+  /// it was.
+  Future<void> _startAnew() {
+    DebugLogger.warning('proxy-gone-restarting', scope: 'tailscale/controller');
+    final generation = ++_nodeGeneration;
+    _setSnapshot(
+      state.copyWith(
+        status: state.status.copyWith(
+          state: TailscaleConnectionState.starting,
+          proxyPort: 0,
+          clearProxyCredentials: true,
+          clearErrorMessage: true,
+        ),
+      ),
+    );
+    ref.read(tailscaleRouterProvider).endThroughNode();
+    return _serialized(() async {
+      // Turned off, or started by somebody else, meanwhile.
+      if (generation != _nodeGeneration || !state.config.enabled) return;
+      await _startNode(state.config, stopLimit: _stopLimit);
+    });
+  }
+
+  Future<void> _startNode(TailscaleConfig config, {Duration? stopLimit}) async {
     if (_heldForWipe) return;
+    if (stopLimit == null) _watch.startedElsewhere();
     final runtime = ref.read(tailscaleRuntimePortProvider);
     if (!runtime.isAvailable) {
       _setSnapshot(state.copyWith(status: const TailscaleStatus.unavailable()));
@@ -497,7 +566,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     );
     // The node being replaced may still be saving keys: stop it and let its
     // writes land before reading the state the new one starts from.
-    await runtime.stop();
+    final stopped = runtime.stop();
+    await (stopLimit == null
+        ? stopped
+        : stopped.timeout(stopLimit, onTimeout: () {}));
     await storage.settled();
     final Map<String, String> initialState;
     final String authKey;
@@ -567,6 +639,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
   Future<void> _stopNode() async {
     _nodeGeneration++;
+    _watch.startedElsewhere();
     final runtime = ref.read(tailscaleRuntimePortProvider);
     _setSnapshot(
       state.copyWith(
@@ -611,13 +684,46 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
             state.copyWith(config: state.config.copyWith(hasSavedNode: true)),
           );
         }
+      case TailscaleReboundEvent(:final reason, :final done, :final took):
+        DebugLogger.log(
+          done ? 'node-rebound' : 'node-not-rebound',
+          scope: 'tailscale/controller',
+          data: {'reason': reason, 'ms': took.inMilliseconds},
+        );
       // Sign-out reports the keys gone once storage has removed them.
       case TailscaleStateClearEvent():
         storage.clearStateStore().ignore();
     }
   }
 
-  void _setSnapshot(TailscaleSnapshot next) {
+  /// [next] with the tailnet as this one knows it, while Tailscale is on and
+  /// not connected: a node that starts names none of its devices yet, and one
+  /// nobody knows would be reached over the ordinary network meanwhile.
+  TailscaleSnapshot _keepingTailnet(TailscaleSnapshot next) {
+    final status = next.status;
+    final known = stateOrNull?.status;
+    if (known == null ||
+        !next.config.enabled ||
+        status.state == TailscaleConnectionState.connected) {
+      return next;
+    }
+    return next.copyWith(
+      status: status.copyWith(
+        magicDnsSuffix: status.magicDnsSuffix ?? known.magicDnsSuffix,
+        peers: status.peers.isEmpty ? known.peers : null,
+      ),
+    );
+  }
+
+  /// The one way a snapshot becomes the state, whoever brings it.
+  void _setSnapshot(TailscaleSnapshot brought) {
+    final next = _keepingTailnet(brought);
+    if (next.status.state != stateOrNull?.status.state) {
+      DebugLogger.log(
+        'node-${next.status.state.name}',
+        scope: 'tailscale/controller',
+      );
+    }
     state = next;
     ref
         .read(tailscaleRouterProvider)
@@ -626,6 +732,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
           status: next.status,
           configLoaded: next.initialized,
         );
+    _watch.nodeChanged();
   }
 
   static String _defaultNodeHostname() {

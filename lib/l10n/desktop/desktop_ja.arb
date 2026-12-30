@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "何でも質問してください。回答はここに表示され、チャットに保存されます。",
   "desktopQuickAskEmptyNotSaved": "何でも質問してください。回答はここに表示されます。",
+  "desktopQuickAskNotSentInChat": "メッセージは送信されませんでした。元のチャットの入力欄にあります。",
   "desktopOpenInConduit": "Conduitで開く",
   "desktopOpenFilesTooMany": "さらに{count}個のファイルは添付されませんでした。一度に開けるのは{max}個までです。",
   "@desktopOpenFilesTooMany": {

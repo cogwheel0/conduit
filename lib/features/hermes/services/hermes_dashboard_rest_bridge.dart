@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -21,24 +22,38 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
   }) {
     final origin = root.toString();
     final generation = HermesDashboardCookieStore.begin(origin);
-    final baseline = HermesDashboardCookieStore.snapshot(origin);
+    // One that failed is not kept: the next request clears and reads again.
+    Future<Set<String>>? kept;
+    Future<Set<String>> baseline() => kept ??= _baselineOf(origin)
+      ..then<void>((_) {}, onError: (Object _) => kept = null);
+    baseline().ignore();
     return HermesDashboardRestBridge._(
       accessHeaders,
       HermesDashboardRestSession(
         root: root,
         accessHeaders: accessHeaders,
         openPage: _HeadlessDashboardPage.new,
-        beforeOpen: () => baseline,
+        beforeOpen: baseline,
         afterResponse: () async => HermesDashboardCookieStore.register(
           origin,
           generation: generation,
-          baseline: await baseline,
+          baseline: await baseline(),
         ),
       ),
     );
   }
 
   HermesDashboardRestBridge._(this._accessHeaders, this._session);
+
+  static Future<Set<String>> _baselineOf(String origin) async {
+    if (!await WebViewCookieHelper.clearOwedToEverybody()) {
+      throw HermesDashboardUnavailable(
+        'An earlier sign-in could not be cleared, so the Hermes dashboard is '
+        'unavailable.',
+      );
+    }
+    return HermesDashboardCookieStore.snapshot(origin);
+  }
 
   /// Signs [root]'s dashboard session out ([HermesDashboardSignOut]) from a
   /// hidden page of its own, closed again after.

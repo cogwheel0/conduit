@@ -5,6 +5,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReleasesProvider;
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -12,7 +14,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
 
 /// Reads what the Hermes tab lists (conversations, bots and rooms) again when
 /// it could not be read and something makes that worth trying: the list comes
-/// on screen, the app comes to the front, the network is back, or the
+/// on screen, the app comes to the front, the network or inbuilt Tailscale is back, or the
 /// schedules, which ask on a timer of their own, can be read again. Watched
 /// only while the list is on screen.
 ///
@@ -42,6 +44,9 @@ final hermesFailedListReadsProvider = Provider.autoDispose<void>((ref) {
   // Weak: neither is started for this.
   ref.listen(isOnlineProvider, weak: true, (was, online) {
     if (was == false && online) readAgain();
+  });
+  ref.listen(tailscaleReleasesProvider, weak: true, (was, _) {
+    if (was != null) readAgain();
   });
   ref.listen(hermesJobsProvider, weak: true, (was, jobs) {
     if ((was?.hasError ?? false) && !jobs.hasError) readAgain();

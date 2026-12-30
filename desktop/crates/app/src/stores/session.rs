@@ -237,6 +237,10 @@ pub struct SessionStore {
     /// A signed-out account's pasted-token notice is owed: `auth.status` is
     /// read again, in its own slot, until a read applies (`server_status`).
     notice_owed: bool,
+    /// Whether a server that answers now is told as back, and the items it was
+    /// looked for since ([`Self::look_for_server`]).
+    owes_server_back: bool,
+    looked_for: Vec<conduit_protocol::WorkspaceRef>,
     _notice: Option<Task<()>>,
     _backends: Vec<Task<()>>,
     _status: Option<Task<()>>,
@@ -304,6 +308,8 @@ impl SessionStore {
             _refresh: None,
             _auth: None,
             notice_owed: false,
+            owes_server_back: false,
+            looked_for: vec![],
             _notice: None,
             _backends: vec![],
             _status: None,
@@ -411,12 +417,10 @@ impl SessionStore {
         if self.facts_for != active {
             self.facts_for = active;
             self.auth = None;
-            self.server = None;
             self.system_capabilities = None;
             self.capabilities_failed = false;
-            self._status = None;
-            self._recheck = None;
             self._capabilities = None;
+            self.forget_server();
         }
     }
 
@@ -670,13 +674,6 @@ impl SessionStore {
             },
             cx,
         ));
-    }
-
-    /// The last `servers.status` answer said out of reach.
-    fn server_unreachable_now(&self) -> bool {
-        self.server
-            .as_ref()
-            .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
     }
 
     /// `direct.list` and `hermes.settings` may wait on a server: each lands

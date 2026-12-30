@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "Chiedi quello che vuoi. La risposta compare qui e viene salvata con le tue chat.",
   "desktopQuickAskEmptyNotSaved": "Chiedi quello che vuoi. La risposta compare qui.",
+  "desktopQuickAskNotSentInChat": "Il tuo messaggio non è stato inviato. È nella casella di testo della sua chat.",
   "desktopOpenInConduit": "Apri in Conduit",
   "desktopOpenFilesTooMany": "{count, plural, one{1 altro file non è stato allegato: puoi aprirne fino a {max} alla volta.} other{Altri {count} file non sono stati allegati: puoi aprirne fino a {max} alla volta.}}",
   "@desktopOpenFilesTooMany": {

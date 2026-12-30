@@ -127,9 +127,9 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
     show composerTraySendProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        answerHoldProvider,
         chatWakelockCoordinatorProvider,
-        isChatStreamingProvider,
-        localChatGenerationActiveProvider;
+        isChatStreamingProvider;
 import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
 
 import 'features/release_notes/release_notes_coordinator.dart';
@@ -445,19 +445,6 @@ void main() {
               tablet: _shortestSideAtLeast(600),
             ),
           ),
-          // A reply streaming in the background (screen locked, another chat
-          // open) is cut off by an account switch just like a visible one.
-          accountChangeReplyGuardProvider.overrideWith((ref) {
-            return () {
-              try {
-                return ref.read(isChatStreamingProvider) ||
-                    ref.read(localChatGenerationActiveProvider) ||
-                    BackgroundStreamingHandler.instance.hasActiveReplyStreams;
-              } catch (_) {
-                return false;
-              }
-            };
-          }),
           // Replies still being written in the background are Open WebUI's,
           // which arrive through the active account's address.
           addressChangeReplyGuardProvider.overrideWith((ref) {
@@ -817,6 +804,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
+    ref.listenManual(answerHoldProvider, (_, _) {});
     ref.listenManual(proxySignInNoticeProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the

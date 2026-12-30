@@ -355,8 +355,8 @@ void main() {
     check(before.thread).isGreaterThan(thread);
   });
 
-  testWidgets('a message sent without a connection stays in the box, and the '
-      'page says why', (tester) async {
+  testWidgets('a message sent without a connection says that it was not sent, '
+      'and why', (tester) async {
     await open(tester);
     connect(false);
     await tester.enterText(find.byType(EditableText).first, 'High tide?');
@@ -366,7 +366,9 @@ void main() {
     check(server.posts).equals(1);
     expect(find.text(_why), findsOneWidget);
     final box = tester.widget<EditableText>(find.byType(EditableText).first);
-    check(box.controller.text).equals('High tide?');
+    check(box.controller.text).isEmpty();
+    expect(find.text('High tide?'), findsOneWidget);
+    expect(find.text('Not sent'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
   });
 

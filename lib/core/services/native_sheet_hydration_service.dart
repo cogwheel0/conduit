@@ -34,6 +34,7 @@ import 'package:conduit_core/models/server_memory.dart';
 
 import '../network/image_header_utils.dart';
 
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -73,6 +74,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         directConnectionProfilesProvider;
 
 import '../utils/native_librechat_server_pages.dart';
+import '../utils/current_localizations.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_profile_root.dart';
@@ -717,9 +719,20 @@ class NativeSheetHydrationService {
                 }
               },
         onTogglePinned: canTogglePinnedModels
-            ? (modelId) => _ref
-                  .read(personalizationSettingsProvider.notifier)
-                  .togglePinnedModel(modelId)
+            ? (modelId) async {
+                try {
+                  await _ref
+                      .read(personalizationSettingsProvider.notifier)
+                      .togglePinnedModel(modelId);
+                } catch (_) {
+                  // Over the picker, which has the row right as it opens again.
+                  final l10n = currentAppLocalizations();
+                  await bridge.presentAlert(
+                    title: l10n.errorMessage,
+                    actions: [NativeSheetAlertAction('ok', l10n.ok)],
+                  );
+                }
+              }
             : null,
         onReasoningEffortChanged: effortPolicy.visible ? effortRow?.pick : null,
         models: nativePresentationOptions,
@@ -1974,41 +1987,13 @@ class NativeSheetHydrationService {
       final advanced = _ref.read(appSettingsProvider).advancedFeaturesEnabled;
 
       await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: 'memory-manage',
-          title: l10n.manageMemories,
-          subtitle: l10n.savedMemoriesCount(memories.length),
-          items: [
-            buildNativeMemoryAddItem(l10n),
-            if (memories.isEmpty)
-              NativeSheetItemConfig(
-                id: 'memory-empty-info',
-                title: l10n.noMemoriesSaved,
-                sfSymbol: 'note.text',
-                kind: NativeSheetItemKind.info,
-              )
-            else ...[
-              for (final memory in memories)
-                NativeSheetItemConfig(
-                  id: 'memory-edit:${Uri.encodeComponent(memory.id)}',
-                  title: truncateNativeSheetMemory(memory.content),
-                  subtitle: nativeSheetMemoryUpdatedSubtitle(l10n, memory),
-                  sfSymbol: 'quote.bubble',
-                ),
-              NativeSheetItemConfig(
-                id: 'memory-clear-all',
-                title: l10n.clearAllMemories,
-                subtitle: l10n.clearAllMemoriesDescription,
-                sfSymbol: 'clear',
-                destructive: true,
-              ),
-            ],
-          ],
+        buildNativeMemoryList(l10n, memories),
+        detailSheets: buildNativeMemoryPages(
+          l10n,
+          memories,
+          _ref.read(unsavedMemoriesProvider),
+          advanced: advanced,
         ),
-        detailSheets: [
-          buildNativeMemoryAddDetail(l10n, advanced: advanced),
-          ...buildNativeMemoryEditDetails(l10n, memories, advanced: advanced),
-        ],
       );
     } catch (error, stackTrace) {
       DebugLogger.error(

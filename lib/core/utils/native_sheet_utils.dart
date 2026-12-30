@@ -1922,17 +1922,38 @@ NativeSheetItemConfig? buildNativeOpenRouterImageGenerationModelItem(
   );
 }
 
+/// The row of Your System Prompt that sends again the text the server did not
+/// take. The Settings controller keeps that text.
+const nativeSystemPromptRetryId = 'system-prompt-retry';
+
+/// [notice] says why the text on the page is not saved.
 NativeSheetDetailConfig buildNativeSystemPromptDetail(
   AppLocalizations l10n, {
   required String value,
   String? subtitle,
+  String? notice,
 }) {
   return NativeSheetDetailConfig(
     id: 'system-prompt',
     title: l10n.yourSystemPrompt,
     subtitle: subtitle ?? l10n.yourSystemPromptDescription,
     discardPrompt: nativeDiscardPrompt(l10n),
+    edited: notice != null,
     items: [
+      if (notice != null) ...[
+        NativeSheetItemConfig(
+          id: 'system-prompt-notice',
+          title: notice,
+          sfSymbol: 'exclamationmark.triangle',
+          kind: NativeSheetItemKind.info,
+        ),
+        NativeSheetItemConfig(
+          id: nativeSystemPromptRetryId,
+          title: l10n.retry,
+          sfSymbol: 'arrow.clockwise',
+          accent: true,
+        ),
+      ],
       NativeSheetItemConfig(
         id: 'system-prompt',
         title: l10n.yourSystemPrompt,
@@ -2011,6 +2032,7 @@ const nativePushDistributorsRetryId = 'push-distributors-retry';
 
 /// Control id of the Notifications page's Waiting for You switch.
 const nativeNotificationWaitingId = 'notification-waiting';
+const nativeNotificationOtherChatsId = 'notification-other-chats';
 
 /// The push groups of the Notifications page, on iOS and Android alike: the
 /// switch, and while push is on, a row into the per-target list and the

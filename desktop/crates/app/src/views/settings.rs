@@ -897,6 +897,9 @@ impl SettingsView {
             {
                 profile.update(cx, |p, _| p.forget_security());
             }
+            if self.tab == Tab::Personalization {
+                self.stores.memories.update(cx, |m, _| m.left());
+            }
             // Recording belongs to the pane it started in, and so does
             // Preview Voice.
             self.settings.update(cx, |s, cx| s.stop_recording(cx));
@@ -3836,6 +3839,36 @@ mod language_tests {
             profile.read_with(vcx, |p, _| p.security.is_none()),
             "the key outlives the tab"
         );
+    }
+
+    /// What was refused is said until its page is left, and is there when the page is
+    /// opened after it.
+    #[gpui_kit::test]
+    fn a_refused_memory_change_is_said_until_the_page_is_left(cx: &mut TestAppContext) {
+        use crate::stores::memories::Refused;
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Language, window, cx)
+        });
+        stores
+            .memories
+            .update(vcx, |m, _| m.failed = Some(Refused::Switch));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Personalization, cx));
+        assert_eq!(
+            stores.memories.read_with(vcx, |m, _| m.failed),
+            Some(Refused::Switch)
+        );
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        assert_eq!(stores.memories.read_with(vcx, |m, _| m.failed), None);
     }
 
     #[gpui_kit::test]

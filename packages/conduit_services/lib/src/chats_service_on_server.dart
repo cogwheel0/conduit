@@ -104,14 +104,6 @@ extension _ChatsServiceOnServer on ChatsService {
     return AccountScope.capture(_container);
   }
 
-  /// Archives, or brings back, a chat the server does not have yet.
-  Future<void> _archiveUnsent(AppDatabase database, String id, bool archived) =>
-      database.chatsDao.updateEnvelopeWithOutbox(
-        id,
-        archived: Value(archived),
-        enqueue: true,
-      );
-
   /// [changeOpenWebUiChatOnServer], with its refusals as the windows read
   /// them. [before] ends the log line of one refused; [store] writes what the
   /// server took to the account's database; [unsent] changes a chat the server
@@ -140,34 +132,6 @@ extension _ChatsServiceOnServer on ChatsService {
         unsent: unsent,
       ),
     );
-  }
-
-  /// Pins Open WebUI chat [id], or unpins it, and gives the id it went by.
-  /// The pin a queued update would put back (after a folder move cleared it)
-  /// is the one the server took last, so one that cannot be stored here is not
-  /// done.
-  Future<String> _pinOnServer(String id, bool pinned) async {
-    Object? notStored;
-    final sent = await _onServer(
-      id,
-      'the chat was pinned',
-      (api, id) => api.pinConversation(id, pinned),
-      store: (database, id) async {
-        try {
-          await database.chatsDao.updateEnvelope(id, pinned: Value(pinned));
-        } catch (error) {
-          notStored = error;
-          rethrow;
-        }
-      },
-      unsent: (database, id) => database.chatsDao.updateEnvelopeWithOutbox(
-        id,
-        pinned: Value(pinned),
-        enqueue: true,
-      ),
-    );
-    if (notStored case final error?) throw error;
-    return sent.id;
   }
 
   /// Makes [change] to the tags of Open WebUI chat [id], which answers with

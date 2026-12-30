@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import java.nio.ByteBuffer
@@ -221,6 +222,21 @@ class BackgroundStreamingServiceStopTest {
             assertTrue(shadow.isStoppedBySelf)
             service.destroy()
         }
+    }
+
+    /** Android ends the app unless the service stops as its day's time is used up. */
+    @Test
+    fun theServiceStopsAtAndroidsOwnTimeLimit() {
+        val service = createService()
+        service.deliver(startCall(), 1)
+        assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld)
+
+        service.get().onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+
+        assertTrue(shadowOf(service.get()).isForegroundStopped)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld)
+        service.destroy()
     }
 
     @Test

@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show defaultModelProvider, modelsProvider;
+import 'package:conduit_core/sync/clock.dart' show syncClockProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -17,6 +18,7 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/online.dart';
+import 'support/step_clock.dart' show OutboxClock;
 
 /// When Stop comes: as the message fails, as the app sees that it is offline
 /// and the message only waits, once the windows show it as queued, and of a
@@ -37,7 +39,13 @@ void main() {
     addTearDown(() => temporary.deleteSync(recursive: true));
     runtime = await startTestCore(
       temporary,
-      overrides: [onlineIsTheTests],
+      overrides: [
+        onlineIsTheTests,
+        // Nothing is tried a second time. A message tried twice waits though the
+        // app is online, and one that comes to wait before its turn has begun has
+        // no turn to end: nothing says [ConduitEvents.turnFinished].
+        syncClockProvider.overrideWithValue(OutboxClock()),
+      ],
     );
     addTearDown(runtime.dispose);
     owui = await FakeOwuiAuthServer.start(

@@ -1022,10 +1022,11 @@ void main() {
           chat['pinned'],
           chat['archived'],
         ),
-      ).equals(('Wading birds', 'birds', true, true));
+        // Archived, it left its folder.
+      ).equals(('Wading birds', null, true, true));
       final row = (await db.select(db.chats).get()).single;
       check((row.id, row.title, row.folderId, row.pinned, row.archived))
-          .equals((chatId, 'Wading birds', 'birds', true, true));
+          .equals((chatId, 'Wading birds', null, true, true));
       check(client.createChatCalls).equals(1);
       check(await waiting()).isEmpty();
     }
@@ -1378,6 +1379,10 @@ void main() {
       await pumpEventQueue();
       client.holdCreate!.complete();
       await Future.wait([sending, arranging]);
+      await db
+          .select(db.outboxOps)
+          .watch()
+          .firstWhere((waiting) => waiting.isEmpty);
 
       final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
       final made = server.getChatById(chatId)!;
@@ -1388,9 +1393,9 @@ void main() {
           made['pinned'],
           made['archived'],
         ),
-      ).equals(('Wading birds', 'birds', true, true));
+      ).equals(('Wading birds', null, true, true));
       final chat = '/api/v1/chats/$chatId';
-      check(app.web.asked)..contains(chat)..contains('$chat/folder');
+      check(app.web.asked.where((path) => path.startsWith(chat))).isEmpty();
       check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
     });
 
