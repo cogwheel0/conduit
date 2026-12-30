@@ -419,9 +419,10 @@ void main() {
 
   test('a question goes again unless a file of it is there by its name '
       'alone', () {
-    final read = {
-      kOpenRouterFileAnnotationsMetadataKey: {'annotations': <Object>[]},
+    Map<String, Object?> reading(Object? ids) => {
+      kOpenRouterFileAnnotationsMetadataKey: {'attachmentIds': ?ids},
     };
+    final read = reading(['charts', 'tides']);
     for (final (source, answered, goes) in [
       (null, null, true),
       ('direct_local', null, true),
@@ -430,6 +431,8 @@ void main() {
       ('hermes_responses_file', read, false),
       ('direct_openrouter_pdf', null, false),
       ('direct_openrouter_pdf', read, true),
+      ('direct_openrouter_pdf', reading(['charts']), false),
+      ('direct_openrouter_pdf', reading(null), false),
     ]) {
       ChatMessage message(
         String id,

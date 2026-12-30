@@ -50,13 +50,17 @@ bool isFileOnNoServer(Object? file) =>
 
 /// Whether [question] can be sent again as its message has it. A file that went
 /// to Hermes as it was, or a PDF to OpenRouter, is there by its name alone; what
-/// OpenRouter read in the PDF is in the [answer] it gave.
+/// OpenRouter read in a PDF is in the [answer] it gave, which names those it read.
+/// Whether that, and a document's text, is from here is asked as it is sent again.
 bool questionGoesAgain(ChatMessage? question, {ChatMessage? answer}) =>
     !(question?.files ?? const <Map<String, dynamic>>[]).any(
       (file) => switch (file['source']) {
         'hermes_desktop_file' || 'hermes_responses_file' => true,
         'direct_openrouter_pdf' =>
-          answer?.metadata?[kOpenRouterFileAnnotationsMetadataKey] == null,
+          switch (answer?.metadata?[kOpenRouterFileAnnotationsMetadataKey]) {
+            {'attachmentIds': final List read} => !read.contains(file['url']),
+            _ => true,
+          },
         _ => false,
       },
     );

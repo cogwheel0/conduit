@@ -266,9 +266,12 @@ Future<void> _regenerateHermesMessage(
     const error = HermesAttachmentsUnsupportedException(
       FileRefusal(FileRefusalReason.notRegenerated),
     );
-    installAssistant(
-      assistantMessage(isStreaming: false, error: chatMessageErrorFor(error)),
-    );
+    // An answer that is there stays.
+    if (previousAssistant == null) {
+      installAssistant(
+        assistantMessage(isStreaming: false, error: chatMessageErrorFor(error)),
+      );
+    }
     throw error;
   }
   final useResponses =
@@ -371,6 +374,43 @@ Future<void> _regenerateHermesMessage(
   );
 }
 
+/// Refuses to answer the last question again where [buildDirectChatMessages] would
+/// refuse it: for a document whose text isn't from here, or a PDF that no reading from
+/// here names. Null when nothing has to be read for that, and where there is no answer
+/// to lose.
+Future<void>? _requireDirectFilesHere(dynamic ref, _ResolvedDirectRoute route) {
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final answer = messages.lastOrNull;
+  if (answer?.role != 'assistant') return null;
+  final question = messages.where((m) => m.role == 'user').lastOrNull;
+  const refusal = DirectFileRefusedException(
+    FileRefusal(FileRefusalReason.notRegenerated),
+  );
+  if (!questionGoesAgain(question, answer: answer)) throw refusal;
+  const checked = {'direct_local', 'direct_openrouter_pdf'};
+  final files = [
+    for (final file in question?.files ?? const <Map<String, dynamic>>[])
+      if (checked.contains(file['source'])) file,
+  ];
+  if (files.isEmpty) return null;
+  return () async {
+    final key =
+        await ref.read(directDeviceTrustKeyProvider.future) as List<int>;
+    final read = trustedOpenRouterFileAnnotationEnvelope(
+      answer!.metadata?[kOpenRouterFileAnnotationsMetadataKey],
+      verificationKey: key,
+      profile: route.profile,
+    ).attachmentIds;
+    final here = files.every(
+      (file) => file['source'] == 'direct_local'
+          ? trustedDirectDocumentFromDescriptor(file, verificationKey: key) !=
+                null
+          : read.contains(file['url']),
+    );
+    if (!here) throw refusal;
+  }();
+}
+
 Future<void> _regenerateDirectMessage(
   dynamic ref, {
   required _ResolvedDirectRoute route,
@@ -417,15 +457,6 @@ Future<void> _regenerateDirectMessage(
   final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
       ? existing.last
       : null;
-  // Before the answer there is replaced: refused, it stays.
-  if (!questionGoesAgain(
-    existing[userIndex],
-    answer: visiblePreviousAssistant,
-  )) {
-    throw const DirectFileRefusedException(
-      FileRefusal(FileRefusalReason.notRegenerated),
-    );
-  }
   final imageModel = _imageModelFor(
     ref,
     route,
@@ -1118,6 +1149,11 @@ Future<void> regenerateMessage(
     throw Exception('No active conversation');
   }
   if (!reviewerMode && directRoute != null) {
+    // Before the answer there is replaced: refused, it stays.
+    if (_requireDirectFilesHere(ref, directRoute) case final checked?) {
+      await checked;
+      if (!ownsCurrentPreparationState()) return;
+    }
     await _regenerateDirectMessage(ref, route: directRoute, choices: choices);
     return;
   }

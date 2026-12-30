@@ -6569,11 +6569,12 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
 }) {
   // Older rows not loaded yet change how the first answer is grouped.
   final buffer = StringBuffer(followsUnloadedRows ? '<\u0000' : '');
-  for (final message in messages) {
+  for (final (index, message) in messages.indexed) {
     buffer
       ..write(message.id)
       ..write('\u0000')
       ..write(message.role)
+      ..write(answerGoesAgain(messages, index) ? '' : '!')
       ..write('\u0000')
       ..write(message.model ?? '')
       ..write('\u0000')
