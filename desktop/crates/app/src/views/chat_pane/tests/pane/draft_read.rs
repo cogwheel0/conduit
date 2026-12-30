@@ -698,20 +698,79 @@ fn words_refused_as_the_account_is_left_come_back_with_it(cx: &mut TestAppContex
     }
 }
 
-/// Nothing is kept of an account that was signed out of meanwhile.
+/// Words typed into a box whose draft could not be read are below that draft once the
+/// account is back.
 #[gpui_kit::test]
-fn refused_words_go_with_a_sign_out(cx: &mut TestAppContext) {
+fn words_typed_over_an_unread_draft_come_back_with_the_account(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("Peas first");
+    has_the_chats("b", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+    (accounts.lock().unwrap().drafts).insert("a".into(), "Beans".into());
+    has_the_chats("a", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Beans\n\nPeas first");
+}
+
+/// An account whose session can't be read for a moment, or that a list doesn't name for
+/// one, was not signed out of: its words stay.
+#[gpui_kit::test]
+fn refused_words_stay_with_an_account_that_has_no_session(cx: &mut TestAppContext) {
     use crate::stores::accounts::tests::{account, list};
     let (daemon, stores, pane, vcx) = bench(cx);
     let accounts = two_accounts(&daemon);
     types_in_new_chat(&accounts, &stores, &pane, vcx);
     vcx.simulate_input(" quickly");
     has_the_chats("b", &accounts, &stores, vcx);
-    stores.accounts.update(vcx, |a, cx| {
-        a.adopt(list(vec![account("b", "Blake", true, true)]), cx)
-    });
-    vcx.run_until_parked();
+    let b = || account("b", "Blake", true, true);
+    for told in [
+        list(vec![account("a", "Avery", false, false), b()]),
+        list(vec![b()]),
+    ] {
+        stores.accounts.update(vcx, |a, cx| a.adopt(told, cx));
+        vcx.run_until_parked();
+    }
     has_the_chats("a", &accounts, &stores, vcx);
     wait_past_saves(vcx);
-    assert_eq!(text_of(&pane, vcx), "Peas first");
+    assert_eq!(text_of(&pane, vcx), "Peas first quickly");
+}
+
+/// Nothing is kept of an account that was signed out of, in charge or not.
+#[gpui_kit::test]
+fn refused_words_go_with_a_sign_out(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    for in_charge in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        accounts.lock().unwrap().settling = true;
+        vcx.simulate_input(" quickly");
+        if !in_charge {
+            accounts.lock().unwrap().settling = false;
+            has_the_chats("b", &accounts, &stores, vcx);
+        }
+        daemon.returns::<methods::AccountsRemove>(conduit_protocol::AccountChangeResult {
+            outcome: conduit_protocol::AccountChangeOutcome::Done,
+            accounts: list(vec![account("b", "Blake", true, true)]),
+            leaving: None,
+        });
+        let sign_out = AccountChange::Remove {
+            account_id: "a".into(),
+        };
+        drop((stores.accounts).update(vcx, |a, cx| a.change(sign_out, false, cx)));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::AccountsRemove>().len(), 1);
+        {
+            let mut there = accounts.lock().unwrap();
+            there.settling = false;
+            there.drafts.remove("a");
+        }
+        has_the_chats("a", &accounts, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), "", "in charge: {in_charge}");
+    }
 }

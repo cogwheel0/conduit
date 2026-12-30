@@ -5212,11 +5212,16 @@ impl ComposerStore {
         }
         // Not known, nothing is written over the stored draft.
         if self.draft_unknown {
-            self._draft = None;
+            self._draft = Some(Typing {
+                words: Some((key, words)),
+                unread: true,
+                _save: Task::ready(()),
+            });
             return;
         }
         self._draft = Some(Typing {
             words: Some((key.clone(), words.clone())),
+            unread: false,
             _save: cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(400))
@@ -5561,6 +5566,8 @@ impl ComposerStore {
 struct Typing {
     /// Until then. None of what came from outside ([`aside`]).
     words: Option<(DraftKey, DraftWords)>,
+    /// Their draft could not be read: they are not stored before that.
+    unread: bool,
     _save: Task<()>,
 }
 

@@ -208,6 +208,7 @@ impl ComposerStore {
         let text = text.to_string();
         self._draft = Some(Typing {
             words: None,
+            unread: false,
             _save: cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(400))

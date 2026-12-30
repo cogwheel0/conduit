@@ -118,6 +118,8 @@ pub enum AccountsEvent {
     /// A change was refused because a reply is still being written in the
     /// account it would leave: ask, then [`AccountsStore::confirm_blocked`].
     Blocked(AccountChange),
+    /// This account was signed out of: what it had here is deleted.
+    SignedOut(String),
 }
 
 /// A display name for an account: its user's name, else its email, else the
@@ -444,12 +446,6 @@ impl AccountsStore {
         self.list
             .as_ref()
             .map_or(&[], |l| l.libre_chat_accounts.as_slice())
-    }
-
-    /// Whether account `id`, of either server, is signed in.
-    pub fn has_session(&self, id: &str) -> bool {
-        self.accounts().iter().any(|a| a.id == id && a.has_session)
-            || (self.libre_chat_accounts().iter()).any(|a| a.id == id && a.has_session)
     }
 
     /// Whether `id` is a saved LibreChat account's.
@@ -791,7 +787,12 @@ impl AccountsStore {
                         self.blocked = Some(change.clone());
                         cx.emit(AccountsEvent::Blocked(change));
                     }
-                    Some(notice) => self.tell(generation, notice, cx),
+                    Some(notice) => {
+                        if let AccountChange::Remove { account_id } = change {
+                            cx.emit(AccountsEvent::SignedOut(account_id));
+                        }
+                        self.tell(generation, notice, cx)
+                    }
                 }
             }
             Err(error) => {

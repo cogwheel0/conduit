@@ -46,7 +46,7 @@ use crate::actions::{
 };
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::accounts::UploadAccounts;
+use crate::stores::accounts::{AccountsEvent, UploadAccounts};
 use crate::stores::chat::{
     AnswerReadiness, BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage,
     Subscribe,
@@ -516,11 +516,11 @@ impl ChatPane {
                     this.composer_store
                         .update(cx, |c, cx| c.take_up_left_behind(cx));
                 }
-                let stores = &this.stores;
-                this.composer_store.update(cx, |c, cx| {
-                    let accounts = stores.accounts.read(cx);
-                    c.keep_left_behind_of(|id| accounts.has_session(id));
-                });
+            }),
+            cx.subscribe(&stores.accounts, |this, _, event, cx| {
+                if let AccountsEvent::SignedOut(account) = event {
+                    this.composer_store.update(cx, |c, _| c.signed_out(account));
+                }
             }),
             // The Chat menu says Start or Stop Dictation.
             cx.observe(&dictation, {

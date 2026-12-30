@@ -103,23 +103,26 @@ impl Owed {
 
     /// What the daemon has not confirmed, by the draft it is for, with `typing`, which it
     /// was not asked for yet. Not of a message on its way: that has its words.
-    pub(super) fn unconfirmed(
-        &self,
-        typing: Option<(DraftKey, DraftWords)>,
-    ) -> HashMap<DraftKey, Left> {
+    pub(super) fn unconfirmed(&self, typing: Option<Typing>) -> HashMap<DraftKey, Vec<Left>> {
         let owed = (self.drafts.iter())
             .filter(|(key, _)| !self.sending.contains_key(key))
             .map(|(key, (_, words))| (key.clone(), words.clone()));
-        let over = |key: &DraftKey| self.stored.get(key).cloned();
-        let left = owed.chain(typing).map(|(key, words)| {
-            let over = over(&key);
-            (key, Left { words, over })
-        });
-        let below = self.below.iter().map(|(key, words)| {
-            let words = words.clone();
-            (key.clone(), Left { words, over: None })
-        });
-        below.chain(left).collect()
+        let unread = typing.as_ref().is_some_and(|typing| typing.unread);
+        let typed = typing.and_then(|typing| typing.words);
+        let (below, typed) = if unread { (typed, None) } else { (None, typed) };
+        // All that is in the box takes the place of what was owed for it.
+        let whole: HashMap<_, _> = owed.chain(typed).collect();
+        let mut left = HashMap::<_, Vec<_>>::new();
+        for (key, words) in whole {
+            let over = self.stored.get(&key).cloned();
+            left.entry(key).or_default().push(Left { words, over });
+        }
+        let kept = (self.below.iter()).map(|(key, words)| (key.clone(), words.clone()));
+        for (key, words) in kept.chain(below) {
+            let over = None;
+            left.entry(key).or_default().push(Left { words, over });
+        }
+        left
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -158,6 +161,10 @@ impl Owed {
         {
             let key = self.now(&key);
             self.drafts.insert(key, owed);
+        }
+        let stored = self.stored.extract_if(|key, _| old(key));
+        for (key, words) in stored.collect::<Vec<_>>() {
+            self.stored.insert(self.now(&key), words);
         }
     }
 
@@ -307,7 +314,7 @@ impl ComposerStore {
         self.owed.saves += 1;
         let save = self.owed.saves;
         self.owed.drafts.insert(key.clone(), (save, words.clone()));
-        let (home, saved) = (key.clone(), words.to_string());
+        let (home, saved, scope) = (key.clone(), words.to_string(), self.scope);
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -320,6 +327,8 @@ impl ComposerStore {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
+                // Another account's by now.
+                Ok(_) if s.scope != scope => {}
                 // Words nothing stores stay owed, which keeps them while the app
                 // runs: another person's chat. Not a temporary one, which leaves
                 // nothing behind.
@@ -787,6 +796,7 @@ impl ComposerStore {
         let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
         self.owed.gone.insert(id.to_string());
         self.owed.drafts.retain(|key, _| !of_it(key));
+        self.owed.stored.retain(|key, _| !of_it(key));
         self.owed.sending.retain(|key, _| !of_it(key));
         self.owed.below.retain(|key, _| !of_it(key));
         if self.draft.as_ref().is_some_and(of_it) {
