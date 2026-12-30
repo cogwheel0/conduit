@@ -248,16 +248,14 @@ impl ToastStore {
         cx: &mut Context<Self>,
     ) {
         let (retry, action_label) = action.map_or((None, None), |(run, label)| (Some(run), label));
-        // The same notice twice in a row is one, unless it carries an action
+        // The same notice twice in a row is one, unless either carries an action
         // (Open, Try Again): each one's action stays reachable. A notice
         // about something is the same only as one about the same thing:
         // each keeps its own, to leave with it. The newer one has its whole time.
-        if retry.is_none()
-            && self
-                .toasts
-                .last()
-                .is_some_and(|t| t.message == message && t.level == level && t.about == about)
-        {
+        let same = |t: &Toast| {
+            t.retry.is_none() && t.message == message && t.level == level && t.about == about
+        };
+        if retry.is_none() && self.toasts.last().is_some_and(same) {
             self.toasts.pop();
         }
         let has_action = retry.is_some();
@@ -450,6 +448,17 @@ mod tests {
         store.update(cx, |s, cx| s.show(NoticeLevel::Error, "Not saved", cx));
         assert_eq!(left(8, cx), 1, "it went with the first one's time");
         assert_eq!(left(3, cx), 0);
+        // One with a button is not replaced by one without.
+        store.update(cx, |s, cx| {
+            let again = Some(Retry::new(|_| {}));
+            s.show_with_retry(NoticeLevel::Error, "Not saved", again, cx);
+            s.show(NoticeLevel::Error, "Not saved", cx);
+        });
+        let buttons = store.read_with(cx, |s, _| {
+            let toasts = s.toasts.iter();
+            toasts.map(|t| t.retry.is_some()).collect::<Vec<_>>()
+        });
+        assert_eq!(buttons, [true, false]);
     }
 
     /// A notice with an action stays long enough to use it; one without
