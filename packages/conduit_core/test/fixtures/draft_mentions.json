@@ -1,0 +1,26 @@
+{
+  "about": "Which of the names picked in a draft (`$` a skill, `@` a person, channel or model) still stand in its text: `stands` has their indices in `mentions`, in the order they are given back. Places are UTF-16 offsets. Read by the services' DraftMentions and the Mac's DraftWords.",
+  "cases": [
+    {"name": "at its place", "text": "Ask $Tides now", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": [0]},
+    {"name": "a person", "text": "Ask @Riley now", "mentions": [{"start": 4, "end": 10, "id": "u-1", "label": "Riley", "idType": "U", "kind": "entity"}], "stands": [0]},
+    {"name": "behind an emoji, whose length is two", "text": "🌊 $Tides", "mentions": [{"start": 3, "end": 9, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": [0]},
+    {"name": "an emoji counted as one", "text": "🌊 $Tides", "mentions": [{"start": 2, "end": 8, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "the words moved", "text": "Ask  $Tides now", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "the name changed", "text": "Ask $Tidal now", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "the other sign", "text": "Ask @Tides now", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "no words", "text": "", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "ends behind the words", "text": "Ask $Tide", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "begins before them", "text": "$Tides", "mentions": [{"start": -1, "end": 5, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "ends before it begins", "text": "$Tides", "mentions": [{"start": 6, "end": 0, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "ends within an emoji", "text": "$🌊", "mentions": [{"start": 0, "end": 2, "id": "tide-tables", "label": "🌊", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "begins within an emoji", "text": "🌊$Tides", "mentions": [{"start": 1, "end": 8, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "a name with an emoji", "text": "Ask $🌊 now", "mentions": [{"start": 4, "end": 7, "id": "tide-tables", "label": "🌊", "idType": "M", "kind": "skill"}], "stands": [0]},
+    {"name": "no name", "text": "Ask $ now", "mentions": [{"start": 4, "end": 5, "id": "tide-tables", "label": "", "idType": "M", "kind": "skill"}], "stands": []},
+    {"name": "in the order of their places", "text": "$Tides and @Riley", "mentions": [{"start": 11, "end": 17, "id": "u-1", "label": "Riley", "idType": "U", "kind": "entity"}, {"start": 0, "end": 6, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": [1, 0]},
+    {"name": "the same place twice: the first counts", "text": "$Tides", "mentions": [{"start": 0, "end": 6, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}, {"start": 0, "end": 6, "id": "other", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": [0]},
+    {"name": "one within another: the one that ends first counts", "text": "$Tides", "mentions": [{"start": 0, "end": 6, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}, {"start": 0, "end": 5, "id": "tide", "label": "Tide", "idType": "M", "kind": "skill"}], "stands": [1]},
+    {"name": "overlapping: the one that begins first counts", "text": "$A$B", "mentions": [{"start": 2, "end": 4, "id": "b", "label": "B", "idType": "M", "kind": "skill"}, {"start": 0, "end": 4, "id": "ab", "label": "A$B", "idType": "M", "kind": "skill"}], "stands": [1]},
+    {"name": "one that isn't there takes no other's place", "text": "$Tides", "mentions": [{"start": 0, "end": 4, "id": "tide-tables", "label": "Tie", "idType": "M", "kind": "skill"}, {"start": 0, "end": 6, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": [1]},
+    {"name": "side by side", "text": "$Tides$Tides", "mentions": [{"start": 0, "end": 6, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}, {"start": 6, "end": 12, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "stands": [0, 1]}
+  ]
+}

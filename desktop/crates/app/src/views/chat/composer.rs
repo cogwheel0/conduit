@@ -487,20 +487,21 @@ impl ChatComposer {
                     // The draft read landed: the stored draft goes into the
                     // field, before the words of a new chat that was opened as
                     // temporary. It never writes over text.
-                    ComposerEvent::DraftLoaded { key, text }
+                    ComposerEvent::DraftLoaded { key, words }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
                         let typed = this.text(cx);
-                        if typed.is_empty() {
-                            this.set_text(text, window, cx);
+                        let picked = words.mentions();
+                        if typed.is_empty() && picked.is_empty() {
+                            this.set_text(words, window, cx);
                         } else if typed.trim().is_empty() {
-                            this.restore_with(text, &[], window, cx);
+                            this.restore_with(words, picked, window, cx);
                             this.text_changed(cx);
                         } else {
                             // Someone may be typing: the caret stays with it.
                             let state = this.input.read(cx);
                             let after = state.value().len() - state.cursor();
-                            this.restore_with(text, &[], window, cx);
+                            this.restore_with(words, picked, window, cx);
                             this.input.update(cx, |s, cx| {
                                 let caret = s.value().len() - after;
                                 s.set_selected_range(caret..caret, cx);
@@ -1463,8 +1464,9 @@ impl ChatComposer {
         let state = self.input.read(cx);
         let value = state.value().to_string();
         let cursor = state.cursor();
+        let mentions = self.mentions(cx);
         self.composer
-            .update(cx, |c, cx| c.draft_changed(&value, cx));
+            .update(cx, |c, cx| c.draft_changed(&value, mentions, cx));
         let options = self.composer.read(cx).options.clone();
         // `#` as the model the message goes to takes context (an `@` one's).
         let context = self.composer.read(cx).context_offered();

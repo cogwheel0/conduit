@@ -4,6 +4,7 @@
 use super::*;
 use crate::stores::rpc::fake::Hold;
 
+mod draft_mentions;
 mod refused_words;
 
 const ACCEPTED: &str = r#"{"chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"}"#;
@@ -619,8 +620,7 @@ fn a_first_message_refused_from_elsewhere_is_new_chats_draft(cx: &mut TestAppCon
     daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
         text: words.into(),
         stored: true,
-        items: None,
-        model: None,
+        ..Default::default()
     });
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();

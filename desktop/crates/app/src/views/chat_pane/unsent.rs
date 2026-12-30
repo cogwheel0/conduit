@@ -10,7 +10,7 @@ use gpui_kit::{App, AsyncApp, Context, WeakEntity, Window};
 use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::TurnOptions;
-use crate::stores::composer::{Along, DraftKey, OneShot};
+use crate::stores::composer::{Along, DraftKey, DraftWords, OneShot};
 use crate::stores::toasts::Retry;
 use crate::views::chat::rows::queued::{https_helps, use_https_address};
 
@@ -431,7 +431,7 @@ impl ChatPane {
             (text, used) = OneShot::merge(&text, used, &next, kept);
             used.along = Along {
                 recordings: along.recordings,
-                draft: draft.map(|(key, _)| (key, text.clone())),
+                draft: draft.map(|(key, _)| (key, DraftWords::new(&*text, &used.mentions))),
                 sending,
             };
         }

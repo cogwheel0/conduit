@@ -39309,12 +39309,16 @@ public struct DraftRef: Codable, Equatable, Sendable {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored.
+/// as it is stored, but for [DraftSave.mentions], which go with the text.
 public struct DraftSave: Codable, Equatable, Sendable {
   public var chatId: String?
   public var folderId: String?
   /// Empty: the draft has no words.
   public var text: String?
+  /// What was picked in [text] (`@`, `$`). It is written with that: null beside a
+  /// text clears what was stored, and without one it is not looked at. One counts
+  /// only while its name stands at its place.
+  public var mentions: [ComposerMentionDto]?
   /// All that the message holds beside its words, in order.
   public var items: [DraftItemDto]?
   /// The id of the model that somebody picked for this new chat, by hand, by a
@@ -39330,6 +39334,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     chatId: String? = nil,
     folderId: String? = nil,
     text: String? = nil,
+    mentions: [ComposerMentionDto]? = nil,
     items: [DraftItemDto]? = nil,
     model: String? = nil,
     account: String? = nil
@@ -39337,6 +39342,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.chatId = chatId
     self.folderId = folderId
     self.text = text
+    self.mentions = mentions
     self.items = items
     self.model = model
     self.account = account
@@ -39346,6 +39352,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     case chatId
     case folderId
     case text
+    case mentions
     case items
     case model
     case account
@@ -39356,6 +39363,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.mentions = try container.decodeIfPresent([ComposerMentionDto].self, forKey: .mentions)
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
@@ -39366,6 +39374,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.mentions, forKey: .mentions)
     try container.encodeIfPresent(self.items, forKey: .items)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.account, forKey: .account)
@@ -39376,6 +39385,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
 /// `ComposerDraftStore`). Reply to `drafts.get` and `drafts.save`.
 public struct Draft: Codable, Equatable, Sendable {
   public var text: String
+  /// What was picked in [text], where its name stands; null: nothing. The host's
+  /// own composer keeps its own.
+  public var mentions: [ComposerMentionDto]?
   /// False where nothing is kept: a temporary or read-only chat, or no
   /// account database. The composer then holds the text only while open.
   public var stored: Bool
@@ -39389,11 +39401,13 @@ public struct Draft: Codable, Equatable, Sendable {
 
   public init(
     text: String = "",
+    mentions: [ComposerMentionDto]? = nil,
     stored: Bool = true,
     items: [DraftItemDto]? = nil,
     model: DraftModelDto? = nil
   ) {
     self.text = text
+    self.mentions = mentions
     self.stored = stored
     self.items = items
     self.model = model
@@ -39401,6 +39415,7 @@ public struct Draft: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case text
+    case mentions
     case stored
     case items
     case model
@@ -39409,6 +39424,7 @@ public struct Draft: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.mentions = try container.decodeIfPresent([ComposerMentionDto].self, forKey: .mentions)
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
     self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
@@ -39417,6 +39433,7 @@ public struct Draft: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.mentions, forKey: .mentions)
     try container.encode(self.stored, forKey: .stored)
     try container.encodeIfPresent(self.items, forKey: .items)
     try container.encodeIfPresent(self.model, forKey: .model)
@@ -61805,12 +61822,12 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x28cdc6d37f34, // dto Draft
+  0x5e460c7da8a3, // dto Draft
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
   0xbf6f48210bbf, // dto DraftModelDto
   0xa8d70f7a0ad8, // dto DraftRef
-  0x41160ffc543a, // dto DraftSave
+  0x7fbe4e0256d0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument

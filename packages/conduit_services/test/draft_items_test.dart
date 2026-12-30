@@ -10,6 +10,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart'
     show AppDatabase, ChatsCompanion;
+import 'package:conduit_core/database/daos/sent_words.dart' show SentWords;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -292,6 +293,114 @@ void main() {
       final stored = await draft.store!.readItems(draft.scope, draft.chatId);
       check(stored).isNotNull().length.equals(items.length + 1);
       check(stored.last).equals(later);
+    }
+  });
+
+  test('what was picked in its words is there again in the next run, while its '
+      'name is at its place', () async {
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    await services.drafts.save(
+      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+    );
+    await services.drafts.save(const DraftSave(items: [note]));
+
+    final (next, _) = run();
+    final draft = await next.drafts.get(const DraftRef());
+    check(draft.text).equals(r'Ask $Tides now');
+    check(draft.mentions).isNotNull().deepEquals([skill]);
+    check(draft.items).isNotNull().deepEquals([note]);
+
+    // Its words were changed by something that doesn't know of it.
+    final place = await next.drafts.contextFor(null, null);
+    final store = place.store!;
+    for (final words in [r'So ask $Tides now', r'Ask Tides $', '']) {
+      await store.save(place.scope, place.chatId, words);
+      final changed = await next.drafts.get(const DraftRef());
+      check(changed.text).equals(words);
+      check(because: words, changed.mentions).isNull();
+    }
+
+    await next.drafts.save(
+      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+    );
+    // A window that names none has the name as text.
+    await next.drafts.save(const DraftSave(text: r'Ask $Tides now'));
+    check((await next.drafts.get(const DraftRef())).mentions).isNull();
+    check(await store.readItems(place.scope, place.chatId)).length.equals(1);
+
+    // Nor where a new run saves the box of the last one, and never read it.
+    await next.drafts.save(
+      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+    );
+    final (last, _) = run();
+    await last.drafts.save(const DraftSave(text: r'Ask $Tides now'));
+    final typed = await last.drafts.get(const DraftRef());
+    check(typed.mentions).isNull();
+    check(typed.items).isNotNull().deepEquals([note]);
+  });
+
+  test('a save of words that waits as their storage is closed is stored '
+      'first', () async {
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    final busy = Completer<void>();
+    final other = database.transaction(() => busy.future);
+    final saving = services.drafts.save(
+      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+    );
+    await pumpEventQueue();
+    final closing = database.close();
+    busy.complete();
+    await other;
+    check((await saving).stored).isTrue();
+    await closing;
+  });
+
+  test('a save leaves a message of the last run, which never went out, for '
+      'the next read', () async {
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    final place = await services.drafts.contextFor(null, null);
+    final lastRun = ComposerDraftStore(
+      runtime.container.read(directLocalDatabaseProvider),
+    );
+    for (final (at, mentions) in [
+      [skill],
+      <ComposerMentionDto>[],
+    ].indexed) {
+      await lastRun.sending(
+        '00000000-0000-4000-8000-00000000000$at',
+        place.scope,
+        place.chatId,
+        SentWords('Unsent $at', plain: true),
+        withItems: false,
+      );
+      await services.drafts.save(
+        DraftSave(text: r'Ask $Tides now', mentions: mentions),
+      );
+      final draft = await services.drafts.get(const DraftRef());
+      check(draft.text).equals('Ask \$Tides now\n\nUnsent $at');
+      check(draft.mentions ?? []).deepEquals(mentions);
     }
   });
 
@@ -768,6 +877,43 @@ void main() {
     check(saved.stored).isFalse();
   });
 
+  test('words of a chat that has no row here are not stored, and it is said, '
+      'with something picked in them, too', () async {
+    const chatId = 'direct-local:pier';
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    for (final hasRow in [false, true]) {
+      if (hasRow) {
+        await database
+            .into(database.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: chatId,
+                title: 'Pier',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            );
+      }
+      for (final mentions in [null, [skill]]) {
+        final saved = await services.drafts.save(
+          DraftSave(chatId: chatId, text: r'Ask $Tides now', mentions: mentions),
+        );
+        check(saved.stored).equals(hasRow);
+        final draft = await services.drafts.get(const DraftRef(chatId: chatId));
+        check(draft.text).equals(hasRow ? r'Ask $Tides now' : '');
+        check(draft.mentions ?? []).deepEquals(hasRow ? mentions ?? [] : []);
+      }
+    }
+  });
+
   test("a Hermes chat's is there in the next run, too", () async {
     const chatId = 'local:hermes_s1';
     final (services, routes) = run();
@@ -823,6 +969,32 @@ void main() {
     final draft = await services.drafts.get(const DraftRef(chatId: chatId));
     check((draft.stored, draft.items)).equals((true, null));
     final database = runtime.container.read(directLocalDatabaseProvider);
+    check(await database.composerItemsDao.everyPayload()).isEmpty();
+
+    // Its words are one text there, with what was picked in them.
+    const stored = 'direct-local:quay';
+    await database
+        .into(database.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: stored,
+            title: 'Quay',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    const words =
+        r'{"v":1,"text":"Ask $Tides now","mentions":[{"start":4,"end":10,'
+        '"idType":"M","id":"tide-tables","label":"Tides","kind":"skill"}]}';
+    final place = await services.drafts.contextFor(stored, null);
+    await place.store!.save(place.scope, place.chatId, words);
+    final shown = await services.drafts.get(const DraftRef(chatId: stored));
+    check((shown.text, shown.mentions)).equals((words, null));
+    final saved = await services.drafts.save(
+      DraftSave(chatId: stored, text: shown.text),
+    );
+    check(saved.toJson().containsKey('mentions')).isFalse();
+    check(await place.store!.read(place.scope, place.chatId)).equals(words);
     check(await database.composerItemsDao.everyPayload()).isEmpty();
   });
 }

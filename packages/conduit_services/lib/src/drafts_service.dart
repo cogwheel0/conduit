@@ -41,6 +41,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
+import 'draft_mentions.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
@@ -124,8 +125,11 @@ final class DraftsService {
     }
     return _inDraft(context, (kept) async {
       final stored = await store.readAll(context.scope, context.chatId);
+      final mentions =
+          kept?.mentions ?? DraftMentions.of(stored.items, stored.text);
       return Draft(
         text: kept?.text ?? stored.text,
+        mentions: _items == null || mentions.isEmpty ? null : mentions,
         items: _items == null
             ? null
             : DraftItemsService.told(kept?.items ?? stored.items),
@@ -135,6 +139,25 @@ final class DraftsService {
         },
       );
     }, tells: true);
+  }
+
+  /// [text] is the draft's from now on, with [mentions] in it: one write.
+  Future<void> _saveWords(
+    ComposerDraftContext draft,
+    MessagesInDraft? kept,
+    String text,
+    List<ComposerMentionDto> mentions,
+  ) async {
+    final all = kept?.behind(text) ?? text;
+    if (_items case final items?) {
+      final picked = kept?.mentionsBehind(text, mentions) ?? mentions;
+      await items.saveWords(draft, all, DraftMentions.encode(all, picked));
+    } else {
+      await draft.store!.save(draft.scope, draft.chatId, all);
+    }
+    kept
+      ?..text = text
+      ..mentions = DraftMentions.standing(text, mentions);
   }
 
   /// What was given back to the windows' chats of a sign-in, until one has said that
@@ -251,7 +274,7 @@ final class DraftsService {
   }) => _waiting?.inDraft(draft, work, tells: tells) ?? work(null);
 
   Future<Draft> save(DraftSave request) async {
-    final DraftSave(:text, :items, :account, :model) = request;
+    final DraftSave(:text, :mentions, :items, :account, :model) = request;
     if (account != null) {
       // The place found from here on is this account's ([_checkAccount]).
       if (_account().id == null) await _serverKnown();
@@ -283,9 +306,7 @@ final class DraftsService {
           );
         }
         if (text != null) {
-          final stored = kept?.behind(text) ?? text;
-          await store.save(context.scope, context.chatId, stored);
-          kept?.text = text;
+          await _saveWords(context, kept, text, mentions ?? const []);
         }
         if (items == null || _items == null) return true;
         final stored = await _items.save(
