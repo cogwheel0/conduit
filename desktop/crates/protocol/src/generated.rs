@@ -16613,6 +16613,12 @@ pub struct Draft {
     /// then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<DraftModelDto>,
+    /// Stands for the account's stored drafts, in the reply to `drafts.get`: the same
+    /// word for as long as they are there, and another once they were deleted. Null
+    /// where it can't be told, and from a host whose own composer keeps the drafts.
+    /// It means nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_in: Option<String>,
 }
 
 impl Default for Draft {
@@ -16623,6 +16629,7 @@ impl Default for Draft {
             stored: default_draft_stored(),
             items: None,
             model: None,
+            kept_in: None,
         }
     }
 }
@@ -35429,7 +35436,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x5e460c7da8a3, // dto Draft
+    0x63e19ec85571, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
     0xbf6f48210bbf, // dto DraftModelDto

@@ -618,6 +618,7 @@ fn a_first_message_refused_from_elsewhere_is_new_chats_draft(cx: &mut TestAppCon
     assert_eq!(last.map(|s| &s["text"]), Some(&words.into()));
     assert!(saves.iter().all(|s| s["chatId"] != "c9"));
     daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+        kept_in: None,
         text: words.into(),
         stored: true,
         ..Default::default()
@@ -950,6 +951,7 @@ fn what_is_typed_goes_along_to_a_new_chat_of_the_other_kind(cx: &mut TestAppCont
         let (daemon, stores, pane, held, vcx) = sent_in(!to_temporary, false, cx);
         if !to_temporary {
             daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+                kept_in: None,
                 text: "A list of birds".into(),
                 ..Default::default()
             });

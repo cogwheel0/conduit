@@ -499,20 +499,65 @@ void main() {
         '<summary>Tool Executed</summary>\n'
         '</details>';
 
-    test('passes a pipe tool block through and escapes the text around it', () {
-      const text = 'Let me <b>search</b>.\n$toolBlock\nFinal <i>answer</i>.';
-      final rendered = renderSemanticMessageBlocks([
-        const SemanticTextBlock.openWebUI(text),
-      ]);
+    /// [toolBlock] with [output] in its tag as it is (issue #3363).
+    String rawBlock(String output) => toolBlock.replaceFirst('ok', output);
+    const rawOutputs = [
+      'tide 4.2\nwind 3',
+      'tide 4.2\r\nwind 3',
+      'wind >=2026-01-01 12:00:00-00:00 key=value',
+      'wind <5 & <b>kelp</b>',
+      '->\n```\n~~~\n[a]: b\n`x\n    <summary>y</summary>\n',
+      '\n</details>\n<details>\n',
+      // Line breaks to a pattern's `^`, `$` and `.`, but not to Markdown.
+      'tide\u2028[a]: b\u2029wind',
+    ];
 
-      check(rendered).contains(toolBlock);
-      check(rendered).contains('Let me &lt;b&gt;search&lt;/b&gt;.');
-      check(rendered).contains('Final &lt;i&gt;answer&lt;/i&gt;.');
-      final details = _renderedDetails(rendered);
-      check(details).length.equals(1);
-      check(details.single.attributes['type']).equals('tool_calls');
-      check(details.single.attributes['name']).equals('search_web');
-      check(_leakedDetailsText(rendered)).isEmpty();
+    test('passes a pipe tool block through and escapes the text around it', () {
+      for (final output in ['ok', ...rawOutputs]) {
+        final rendered = renderSemanticMessageBlocks([
+          SemanticTextBlock.openWebUI(
+            'Let me <b>search</b>.\n${rawBlock(output)}\n'
+            'Final <i>answer</i>.',
+          ),
+        ]);
+
+        if (output == 'ok') check(rendered).contains(toolBlock);
+        check(rendered).contains('Let me &lt;b&gt;search&lt;/b&gt;.');
+        check(rendered).contains('Final &lt;i&gt;answer&lt;/i&gt;.');
+        final details = _renderedDetails(rendered);
+        check(because: output, details).length.equals(1);
+        check(details.single.attributes['type']).equals('tool_calls');
+        check(details.single.attributes['name']).equals('search_web');
+        check(_leakedDetailsText(rendered)).isEmpty();
+        final call = segmentAssistantMessage(rendered)
+            .whereType<ToolCallsMessageBlock>()
+            .single
+            .calls
+            .single;
+        check(call.result).equals('"${output.replaceAll('\r\n', '\n')}"');
+      }
+    });
+
+    test('keeps all of an output with line separators', () {
+      const output = 'tide\u2028[a]: b\u2029~~~ wind';
+      for (final before in ['Hi.', 'Use ```\ncode\n``` so.']) {
+        final blocks = segmentAssistantMessage(
+          renderSemanticMessageBlocks([
+            SemanticTextBlock.openWebUI(before),
+            SemanticDetailsBlock.toolCall(
+              id: 'c1',
+              name: 'run',
+              arguments: '{}',
+              done: true,
+              result: 'x``$output',
+            ),
+            const SemanticTextBlock.openWebUI('It is `done`.'),
+          ]),
+        );
+        check(
+          blocks.whereType<ToolCallsMessageBlock>().single.calls.single.result,
+        ).equals('"x``$output"');
+      }
     });
 
     test('keeps every tag escaped for Direct answer text', () {
@@ -570,27 +615,41 @@ void main() {
     });
 
     test('closes a fence before Open WebUI text that carries a block', () {
-      final rendered = renderSemanticMessageBlocks([
-        const SemanticTextBlock.openWebUI('Here:\n```python\nprint(1)'),
-        const SemanticTextBlock.openWebUI('$toolBlock\nDone.'),
-      ]);
+      // The second with raw output in its tag.
+      for (final block in [toolBlock, toolBlock.replaceFirst('ok', '>\n<')]) {
+        final rendered = renderSemanticMessageBlocks([
+          const SemanticTextBlock.openWebUI('Here:\n```python\nprint(1)'),
+          SemanticTextBlock.openWebUI('$block\nDone.'),
+        ]);
 
-      check(rendered).contains('print(1)\n```\n\n');
-      check(_renderedDetails(rendered)).length.equals(1);
+        check(rendered).contains('print(1)\n```\n\n');
+        check(_renderedDetails(rendered)).length.equals(1);
+      }
     });
 
     test('keeps well-formed blocks inside code as code', () {
-      for (final text in [
-        'Example:\n```html\n$toolBlock\n```\nAfter.',
-        'Example:\n~~~\n$toolBlock\n~~~',
-        'Unclosed:\n```\n$toolBlock',
-      ]) {
-        final rendered = renderSemanticMessageBlocks([
-          SemanticTextBlock.openWebUI(text),
-        ]);
+      String thought(String title, String body) =>
+          '<details type="reasoning" title="$title">\n'
+          '<summary>Thinking</summary>\n$body\n</details>\nAnswer.';
+      for (final block in [toolBlock, rawBlock('a>b'), rawBlock('a\n<b')]) {
+        final fenced = 'Example:\n```html\n$block\n```\nAfter.';
+        for (final (text, sections) in [
+          (fenced, 0),
+          ('Example:\n~~~\n$block\n~~~', 0),
+          ('Unclosed:\n```\n$block', 0),
+          (thought('plain', fenced), 1),
+          (thought('raw >\n', fenced), 1),
+        ]) {
+          final rendered = renderSemanticMessageBlocks([
+            SemanticTextBlock.openWebUI(text),
+          ]);
 
-        check(rendered).contains(toolBlock);
-        check(_renderedDetails(rendered)).isEmpty();
+          check(because: text, rendered).contains(block);
+          check(
+            because: text,
+            _renderedDetails(rendered),
+          ).length.equals(sections);
+        }
       }
     });
 
@@ -609,9 +668,12 @@ void main() {
         '$opener\n<summary>x</summary>\n</details> tail',
         // Not at column 0.
         '  $opener\n<summary>x</summary>\n</details>',
-        // Raw angle bracket inside an attribute value.
-        '<details type="tool_calls" result="a>b">\n<summary>x</summary>\n'
+        // A quote inside an attribute value ends it.
+        '<details type="tool_calls" result="{"a":\n1}">\n<summary>x</summary>\n'
             '</details>',
+        // A value that ends in the tag of another section.
+        '<details type="tool_calls" result="a\n<details type="reasoning">\n'
+            '<summary>x</summary>\nuse </details> here',
         // A details tag mentioned mid-line inside the body.
         '$opener\n<summary>x</summary>\nuse <details> here\n</details>',
         // Unbalanced nesting.

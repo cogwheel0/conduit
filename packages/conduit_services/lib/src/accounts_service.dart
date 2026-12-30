@@ -32,6 +32,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
+import 'demo_mode.dart';
 import 'event_bus.dart';
 import 'servers_service.dart';
 import 'settled.dart';
@@ -100,6 +101,7 @@ final class AccountsService {
         ),
         (previous, next) {
           if (next) {
+            noWayBackToDemo(_container);
             _endFinishedAddition();
             unawaited(_endLibreChatAddition());
           }
@@ -530,7 +532,10 @@ final class AccountsService {
           stillFrom: scope == null ? null : () => scope.isCurrent,
           stillCurrent: stillCurrent,
         );
-    if (result == PrimarySwitchResult.done) _ended(addition);
+    if (result == PrimarySwitchResult.done) {
+      _ended(addition);
+      await endDemo(_container);
+    }
     if (wasInCharge && asked.isCurrent) {
       return _result(AccountChangeOutcome.alreadyActive, announce: true);
     }
@@ -729,6 +734,7 @@ final class AccountsService {
     if (fromLibreChat != null) {
       _libreChatAddition = _LibreChatAddition(config.id, from: fromLibreChat);
     }
+    await endDemo(_container, added: config.id);
     _container.invalidate(openWebUiAccountsProvider);
     return _result(AccountChangeOutcome.needsSignIn, announce: true);
   }
@@ -895,6 +901,9 @@ final class AccountsService {
     final outcome = await _container
         .read(primaryAccountSwitcherProvider)
         .signOutOfOpenWebUi(request.accountId, force: request.force);
+    if (outcome != OpenWebUiAccountChangeResult.blockedByActiveReply) {
+      await backToDemoWithout(_container, request.accountId);
+    }
     return _result(await _settled(_outcome(outcome)), announce: true);
   }
 

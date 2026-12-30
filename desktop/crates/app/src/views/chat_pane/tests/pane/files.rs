@@ -408,8 +408,8 @@ fn a_chat_deleted_elsewhere_lets_its_messages_files_go(cx: &mut TestAppContext) 
     );
 }
 
-/// Another account takes over while notices are up: those of the last one's message box
-/// go with it, also of a file that isn't in the box shown. Others stay.
+/// Another account takes over while notices are up: the last one's go with it, also of
+/// a file that isn't in the box shown.
 #[gpui_kit::test]
 fn notices_of_the_message_box_go_with_their_account(cx: &mut TestAppContext) {
     use crate::stores::composer::ComposerEvent;
@@ -426,6 +426,7 @@ fn notices_of_the_message_box_go_with_their_account(cx: &mut TestAppContext) {
                     id,
                     name: name.into(),
                     https_only: None,
+                    said: None,
                 });
             }
         });
@@ -438,5 +439,5 @@ fn notices_of_the_message_box_go_with_their_account(cx: &mut TestAppContext) {
     assert_eq!(before.len(), 3, "{before:?}");
     assert!(before[0].contains("Heron.png") && before[1].contains("Tide table.txt"));
     super::first_message::switch_account(&stores, vcx);
-    assert_eq!(said(vcx), ["Copied"]);
+    assert_eq!(said(vcx), Vec::<String>::new());
 }

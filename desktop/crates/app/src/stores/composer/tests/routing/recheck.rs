@@ -20,6 +20,7 @@ fn store_refusing(
         reason: Some(reason.into()),
         limit: None,
         refusal: None,
+        said: None,
     };
     store_failing(refusal, gate, cx)
 }

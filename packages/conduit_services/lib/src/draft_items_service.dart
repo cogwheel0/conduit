@@ -21,6 +21,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
 import 'composer_wire.dart';
@@ -105,14 +106,42 @@ final class DraftItemsService {
   /// Those whose drafts the account in charge has: its own, and this
   /// computer's, which are nobody's.
   List<AppDatabase> get _inCharge => [
-    ?_container.read(
-      _container.read(primaryAccountKindProvider) ==
-              PrimaryAccountKind.libreChat
-          ? libreChatDatabaseProvider
-          : appDatabaseProvider,
-    ),
+    ?ofAccount,
     _container.read(directLocalDatabaseProvider),
   ];
+
+  /// The storage of the account in charge.
+  AppDatabase? get ofAccount => storageOfAccount(_container);
+
+  static AppDatabase? storageOfAccount(ProviderContainer container) =>
+      container.read(
+        container.read(primaryAccountKindProvider) ==
+                PrimaryAccountKind.libreChat
+            ? libreChatDatabaseProvider
+            : appDatabaseProvider,
+      );
+
+  /// [Draft.keptIn]: an id that is stored with the drafts in [database], and goes with
+  /// them. Null where it can't be read, as while that is closed.
+  static Future<String?> idOf(AppDatabase? database) async {
+    const key = 'stored_drafts_id';
+    try {
+      return await database?.transaction(() async {
+        final there = await database.syncMetaDao.getValue(key);
+        if (there != null) return there;
+        final id = const Uuid().v4();
+        await database.syncMetaDao.setValue(key, id);
+        return id;
+      });
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'stored-drafts-id-unread',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
+  }
 
   /// [text] is [draft]'s from now on, with what was [picked] in it
   /// ([DraftMentions.encode]). All else beside it stays, as it is at the moment of

@@ -271,6 +271,7 @@ fn a_file_the_core_refuses_says_why_and_stays_for_try_again(cx: &mut TestAppCont
                 reason: Some("tooManyImages".into()),
                 limit: Some(4),
                 refusal: None,
+                said: None,
             })
         })
     });
@@ -481,6 +482,7 @@ fn a_librechat_file_refused_for_https_says_where_to_sign_in() {
         id: Some(1),
         name: "Tide table.txt".into(),
         https_only: Some(whose),
+        said: None,
     };
     assert_eq!(
         crate::views::chat::composer::composer_notice(&l, &failed),
@@ -507,6 +509,7 @@ fn a_chip_that_leaves_or_is_tried_again_says_which(cx: &mut TestAppContext) {
                 reason: Some("documentTooLarge".into()),
                 limit: None,
                 refusal: None,
+                said: None,
             })
         })
     });

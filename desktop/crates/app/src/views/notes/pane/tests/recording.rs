@@ -422,6 +422,74 @@ fn a_transcript_refused_for_the_servers_address_says_so(cx: &mut gpui_kit::TestA
     }
 }
 
+/// A file the server didn't take for a note says why, as in a message, but not
+/// where the note was opened under no account: another one may be in use by now.
+#[gpui_kit::test]
+fn a_file_refused_for_a_note_says_what_the_server_said(cx: &mut gpui_kit::TestAppContext) {
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let pane = bench::pane(&area, vcx);
+    let mut refused = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+    for (key, value) in [("name", "Harbour"), ("detail", "Not a type we take")] {
+        refused.args.insert(key.into(), value.into());
+    }
+    let tides = l10n.desktop_attachment_failed("tides.txt");
+    let heron = l10n.desktop_attachment_failed("heron.png");
+    let says = l10n.answer_error_server_says("Harbour", "Not a type we take");
+    for (account, words) in [
+        (Some("a".to_string()), format!("{tides}\n{says}")),
+        (None, tides.clone()),
+    ] {
+        let files = vec![
+            ("tides.txt".to_string(), Some(refused.clone())),
+            ("heron.png".to_string(), None),
+        ];
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        pane.update(vcx, |p, cx| {
+            p.opened_under = account;
+            p.say_not_attached(files, false, cx)
+        });
+        assert_eq!(said(&stores, vcx), [(words, None), (heron.clone(), None)]);
+    }
+}
+
+/// A file for a note that isn't taken, through the pane's own path: told while its
+/// account is in use, gone with that notice as another takes charge, and told to
+/// nobody where it is refused only after the switch.
+#[gpui_kit::test]
+fn a_file_refused_for_the_last_accounts_note_is_not_told_to_the_next(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use crate::views::sheet::bench::switch_account;
+    for late in [false, true] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        let pane = bench::pane(&area, vcx);
+        daemon.on::<methods::NotesSave>(|p| {
+            let page = p["pageId"].as_str().unwrap_or("main").to_string();
+            Ok(serde_json::to_value(bench::detail("n1", &page, "kept")).unwrap())
+        });
+        // The file goes up once the note is saved, and there is no server to take it.
+        let saving = daemon.hold::<methods::NotesSave>();
+        pane.update(vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx));
+            p.attach_paths(vec!["tides.txt".into()], cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1, "late {late}");
+        if late {
+            switch_account(&stores, vcx);
+        }
+        drop(saving);
+        vcx.run_until_parked();
+        if !late {
+            let failed = vcx.update(|_, cx| cx.l10n().desktop_attachment_failed("tides.txt"));
+            assert_eq!(said(&stores, vcx), [(failed, None)]);
+            switch_account(&stores, vcx);
+        }
+        assert_eq!(said(&stores, vcx), [], "late {late}");
+    }
+}
+
 /// What the note says about its microphone: the message and its button.
 fn said(stores: &Stores, vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, Option<String>)> {
     vcx.run_until_parked();

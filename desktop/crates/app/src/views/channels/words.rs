@@ -80,7 +80,7 @@ impl ChannelWords {
         let composer_store = make_store(cx);
         let thread_store = make_store(cx);
         for store in [&composer_store, &thread_store] {
-            say_https_only(store, stores.toasts.clone(), cx);
+            say_why_not_taken(store, stores.toasts.clone(), cx);
         }
         let make_composer =
             |store: &Entity<ComposerStore>, window: &mut Window, cx: &mut Context<Self>| {
@@ -127,7 +127,8 @@ impl ChannelWords {
         }
     }
 
-    fn follow(&self, active: Option<&str>) {
+    /// `active` is in use now.
+    pub fn follow(&self, active: Option<&str>) {
         let away = self.gone || self.account.as_deref() != active;
         self.away.store(away, Ordering::Relaxed);
     }
@@ -296,14 +297,15 @@ fn person(account: &AccountSummary) -> Option<String> {
     email.or_else(|| user.name.clone())
 }
 
-/// Says why the server took no file of `store`'s when that is its address: the
-/// file's chip has no room for it.
-fn say_https_only(
+/// Says why the server took no file of `store`'s, where that is known: the
+/// file's chip has no room for it. Not under another account, which it is
+/// nothing to: the chip keeps the reason.
+fn say_why_not_taken(
     store: &Entity<ComposerStore>,
     toasts: Entity<ToastStore>,
     cx: &mut Context<ChannelWords>,
 ) {
-    cx.subscribe(store, move |_, store, event, cx| {
+    cx.subscribe(store, move |words, store, event, cx| {
         let about = composer_notice_about(store.entity_id(), event);
         match event {
             ComposerEvent::FileGone { .. } => {
@@ -312,7 +314,10 @@ fn say_https_only(
             ComposerEvent::AttachmentFailed {
                 https_only: Some(_),
                 ..
-            } => {
+            }
+            | ComposerEvent::AttachmentFailed { said: Some(_), .. }
+                if !words.away.load(Ordering::Relaxed) =>
+            {
                 if let Some(text) = composer_notice(&cx.l10n().clone(), event) {
                     toasts.update(cx, |t, cx| {
                         t.show_about(NoticeLevel::Warning, about, text, cx)

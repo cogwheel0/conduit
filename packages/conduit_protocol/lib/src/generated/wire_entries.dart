@@ -316,7 +316,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto DirectRef': 0x1e044beb7fa0,
   'dto DirectTestResult': 0xd55c7c0a2f5f,
   'dto DirectVoiceProviderDto': 0x023d5cd4e85b,
-  'dto Draft': 0x5e460c7da8a3,
+  'dto Draft': 0x63e19ec85571,
   'dto DraftFileDto': 0x98c8d3837ea8,
   'dto DraftItemDto': 0x496df1b7f239,
   'dto DraftModelDto': 0xbf6f48210bbf,

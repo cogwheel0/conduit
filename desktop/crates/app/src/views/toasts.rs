@@ -68,8 +68,8 @@ struct Drawn {
 impl Drawn {
     /// Takes in the store's toasts, each as it is now: gone ones stay in their
     /// place, leaving, and new ones join at the end. A new one about the same thing as one
-    /// that is leaving replaced it: it takes its slot, with no fade between,
-    /// unless that one only made room ([`ToastStore::pushed_out`]).
+    /// that is leaving, or in the same words, replaced it: it takes its slot, with
+    /// no fade between, unless that one only made room ([`ToastStore::pushed_out`]).
     fn sync(&mut self, live: &[Toast], pushed_out: &[u64]) {
         for drawn in &mut self.toasts {
             drawn.leaving = !live.iter().any(|t| t.id == drawn.toast.id);
@@ -82,8 +82,8 @@ impl Drawn {
             let replaced = self.toasts.iter_mut().find(|d| {
                 d.leaving
                     && !pushed_out.contains(&d.toast.id)
-                    && d.toast.about.is_some()
                     && d.toast.about == toast.about
+                    && (d.toast.about.is_some() || d.toast.message == toast.message)
             });
             match replaced {
                 Some(drawn) => {
@@ -350,6 +350,7 @@ mod tests {
             action_label: None,
             about: about.map(Into::into),
             stays: false,
+            outlasts: false,
         }
     }
 
@@ -377,6 +378,11 @@ mod tests {
             shown(&drawn),
             [(1, 4, true), (2, 2, true), (5, 5, false), (6, 6, false)]
         );
+        // The same words again, about nothing.
+        let mut again = toast(8, None);
+        again.message = "Message 5".into();
+        drawn.sync(&[toast(6, Some("file")), again], &[]);
+        assert_eq!(shown(&drawn)[2..], [(5, 8, false), (6, 6, false)]);
         // Two about one thing at once (two notifications of one chat) are two.
         drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], &[]);
         assert!(shown(&drawn).ends_with(&[(6, 6, false), (7, 7, false)]));

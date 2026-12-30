@@ -6,6 +6,7 @@ use super::*;
 use crate::stores::accounts::AccountsStore;
 use crate::stores::files::save_marked;
 use crate::stores::rpc::file_needs_https;
+use crate::views::chat::composer_notices::attachment_failed_text;
 
 /// Whether `opened`, the account a file was uploaded for, is the one in use. A
 /// change of accounts under way is waited for: it can be about another one.
@@ -296,7 +297,7 @@ impl NotePane {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             flushed.await;
             let mut last: Option<NoteDetail> = None;
-            let mut failed = vec![];
+            let mut not_attached = vec![];
             // Said once, however many files it was for.
             let mut https_only = false;
             for path in paths {
@@ -311,14 +312,14 @@ impl NotePane {
                         log::warn!("uploading {name} for a note: {e}");
                         match file_needs_https(&e) {
                             true => https_only = true,
-                            false => failed.push(name),
+                            false => not_attached.push((name, Some(e))),
                         }
                         continue;
                     }
                 };
                 if !still_in_use(&accounts, opened.as_deref(), cx).await {
                     log::warn!("{name} not attached: the account changed");
-                    failed.push(name);
+                    not_attached.push((name, None));
                     continue;
                 }
                 match rpc
@@ -332,10 +333,11 @@ impl NotePane {
                     Ok(detail) => last = Some(detail),
                     Err(e) => {
                         log::warn!("notes.attach: {e}");
-                        failed.push(name);
+                        not_attached.push((name, Some(e)));
                     }
                 }
             }
+            let ours = still_in_use(&accounts, opened.as_deref(), cx).await;
             let _ = this.update(cx, |this, cx| {
                 // The cards belong to the page they were attached to: another
                 // page shown now keeps its own (that page shows them when it
@@ -353,19 +355,35 @@ impl NotePane {
                     this.editor.update(cx, |e, cx| e.append_cards(&links, cx));
                     this.playable_changed(cx);
                 }
-                for name in failed {
-                    let text = this.l(cx).desktop_attachment_failed(&name);
-                    this.toast(NoticeLevel::Error, text, cx);
-                }
-                // Last: only the newest notices stay when there are many.
-                if https_only {
-                    let text = this.l(cx).server_takes_files_https_only();
-                    this.toast(NoticeLevel::Error, text, cx);
+                // The next account is told nothing of the last one's files.
+                if ours {
+                    this.say_not_attached(not_attached, https_only, cx);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The files that were not attached, by name, and why, where that is known;
+    /// `https_only`: some for the server's address.
+    pub(super) fn say_not_attached(
+        &mut self,
+        files: Vec<(String, Option<RpcError>)>,
+        https_only: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let l = self.l(cx);
+        // Opened under no account, it can't be told whose server refused them.
+        let known = self.opened_under.is_some();
+        for (name, why) in files {
+            let text = attachment_failed_text(&name, why.as_ref().filter(|_| known), &l);
+            self.toast(NoticeLevel::Error, text, cx);
+        }
+        // Last: only the newest notices stay when there are many.
+        if https_only {
+            self.toast(NoticeLevel::Error, l.server_takes_files_https_only(), cx);
+        }
     }
 
     /// Runs a toolbar menu's command.

@@ -838,6 +838,27 @@ void main() {
     check(draft.items).isNotNull().deepEquals([file(kept)]);
   });
 
+  test('drafts that were deleted are not those stored since', () async {
+    final container = runtime.container;
+    final databases = container.read(libreChatDatabaseManagerProvider);
+    Future<String?> keptIn() async {
+      _parked
+        ..database = databases.openForServerId('librechat-1')
+        ..inCharge = true;
+      container
+        ..invalidate(libreChatDatabaseProvider)
+        ..invalidate(primaryAccountKindProvider);
+      final (services, _) = run();
+      return (await services.drafts.get(const DraftRef())).keptIn;
+    }
+
+    final before = await keptIn();
+    check(before).isNotNull();
+    check(because: 'the next run', await keptIn()).equals(before);
+    await databases.deleteFor('librechat-1');
+    check(await keptIn()).isNotNull().not((it) => it.equals(before!));
+  });
+
   test('a draft of another account is refused, also before it is known which '
       'one is in charge', () async {
     final (services, _) = run();

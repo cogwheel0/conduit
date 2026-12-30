@@ -30,8 +30,10 @@ impl From<DraftKey> for Home {
 /// What a stored draft is to hold, and which save asked for it last.
 #[derive(Default)]
 pub(super) struct Owed {
-    drafts: HashMap<DraftKey, (u64, DraftWords)>,
+    pub(super) drafts: HashMap<DraftKey, (u64, DraftWords)>,
     saves: u64,
+    /// What the daemon last said it has of each.
+    pub(super) stored: HashMap<DraftKey, String>,
     /// The drafts last stored as none.
     emptied: HashSet<DraftKey>,
     /// The drafts whose message is being sent, with the number of that send (of
@@ -42,7 +44,7 @@ pub(super) struct Owed {
     pub(super) sending: HashMap<DraftKey, u64>,
     /// What was typed for drafts that could not be read, and left: it goes
     /// below them once they can be.
-    below: HashMap<DraftKey, DraftWords>,
+    pub(super) below: HashMap<DraftKey, DraftWords>,
     /// What went with the words of unsent messages, for chats that are not
     /// open: a message left there, or one that was not sent. What of it outlasts
     /// the app is stored apart ([`lasting`]).
@@ -67,7 +69,7 @@ pub(super) struct Owed {
 /// last one from then on.
 const WAITS: [u64; 3] = [2, 5, 10];
 
-fn waits() -> impl Iterator<Item = Duration> {
+pub(super) fn waits() -> impl Iterator<Item = Duration> {
     let last = WAITS[WAITS.len() - 1];
     let waits = WAITS.into_iter().chain(std::iter::repeat(last));
     waits.map(Duration::from_secs)
@@ -87,6 +89,7 @@ impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
+        self.stored.clear();
         self.emptied.clear();
         self.sending.clear();
         self.below.clear();
@@ -95,6 +98,11 @@ impl Owed {
         self.returned.clear();
         self.saving = None;
         self.leaving.clear();
+    }
+
+    /// No words are owed, and nothing waits that was not sent.
+    pub(super) fn is_nothing(&self) -> bool {
+        self.drafts.is_empty() && self.below.is_empty() && self.unsent.is_empty()
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -133,6 +141,10 @@ impl Owed {
         {
             let key = self.now(&key);
             self.drafts.insert(key, owed);
+        }
+        let stored = self.stored.extract_if(|key, _| old(key));
+        for (key, words) in stored.collect::<Vec<_>>() {
+            self.stored.insert(self.now(&key), words);
         }
     }
 
@@ -179,6 +191,7 @@ impl OneShot {
                     id: Some(file.local_id),
                     name: file.name.clone(),
                     https_only: None,
+                    said: None,
                 },
             });
         }
@@ -281,7 +294,10 @@ impl ComposerStore {
         self.owed.saves += 1;
         let save = self.owed.saves;
         self.owed.drafts.insert(key.clone(), (save, words.clone()));
-        let (home, saved) = (key.clone(), words.to_string());
+        if self.is_unsure_of_drafts() {
+            return;
+        }
+        let (home, saved, scope) = (key.clone(), words.to_string(), self.scope);
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -294,6 +310,8 @@ impl ComposerStore {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
+                // Another account's by now.
+                Ok(_) if s.scope != scope => {}
                 // Words nothing stores stay owed, which keeps them while the app
                 // runs: another person's chat. Not a temporary one, which leaves
                 // nothing behind.
@@ -304,6 +322,7 @@ impl ComposerStore {
                         *last != save || !draft.stored && !words.is_empty() && on_server
                     });
                     if draft.stored {
+                        s.owed.stored.insert(s.owed.now(&home), saved.clone());
                         s.is_stored(&home, save, &saved, cx);
                     }
                 }
@@ -487,8 +506,8 @@ impl ComposerStore {
         }
     }
 
-    /// The app quits with `text` in the box: the saves the daemon has not
-    /// confirmed, to wait for before it stops. Asked here once more, as
+    /// The app quits, or the account is about to be left, with `text` in the box: the
+    /// saves the daemon has not confirmed, to wait for before that. Asked here once more, as
     /// [`Self::save_now`]'s own tasks no longer run by then.
     pub fn save_on_quit(
         &mut self,
@@ -760,6 +779,7 @@ impl ComposerStore {
         let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
         self.owed.gone.insert(id.to_string());
         self.owed.drafts.retain(|key, _| !of_it(key));
+        self.owed.stored.retain(|key, _| !of_it(key));
         self.owed.sending.retain(|key, _| !of_it(key));
         self.owed.below.retain(|key, _| !of_it(key));
         if self.draft.as_ref().is_some_and(of_it) {
@@ -819,6 +839,7 @@ impl ComposerStore {
 
     /// Another account: nothing owed in the last one is saved or shown there.
     pub(super) fn drop_owed(&mut self, cx: &mut Context<Self>) {
+        self.leave_behind(cx);
         for used in std::mem::take(&mut self.owed.unsent).values() {
             self.let_go(used, cx);
         }
@@ -944,6 +965,7 @@ impl ComposerStore {
             let read = call.await;
             // From where nothing is stored come words the core gave back.
             let returned = matches!(&read, Ok(draft) if !draft.stored);
+            let kept_in = read.as_ref().ok().and_then(|draft| draft.kept_in.clone());
             let (mut stored, items) = match read {
                 Ok(draft) => {
                     let picked = draft.mentions.unwrap_or_default();
@@ -957,6 +979,7 @@ impl ComposerStore {
                     return;
                 }
                 let key = s.owed.now(&key);
+                s.first_read_from(&kept_in);
                 match (&mut stored, returned) {
                     (Ok(words), true) => {
                         let text = words.to_string();
@@ -969,6 +992,9 @@ impl ComposerStore {
                     .as_ref()
                     .map_or_else(|_| DraftWords::default(), Clone::clone);
                 let nothing_back = back.is_empty();
+                if stored.is_ok() {
+                    s.owed.stored.insert(key.clone(), back.to_string());
+                }
                 if let Some((_, owed)) = s.owed.drafts.get(&key) {
                     stored = Ok(match returned {
                         true => joined(owed.clone(), back),
@@ -981,6 +1007,9 @@ impl ComposerStore {
                     && let Ok(words) = &stored
                 {
                     s.save_now(&key, words.clone(), cx);
+                }
+                if let Ok(words) = &mut stored {
+                    s.with_left_behind(&key, words, kept_in, cx);
                 }
                 if let Some((chat, words)) = &s.owed.saving
                     && key.chat_id.as_deref() == Some(chat)
@@ -1275,6 +1304,7 @@ mod tests {
                 Ok(serde_json::json!({"text": p["text"], "stored": false}))
             });
             daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+                kept_in: None,
                 text: String::new(),
                 stored: false,
                 mentions: None,
@@ -1300,6 +1330,7 @@ mod tests {
                 error: None,
             };
             daemon.once::<methods::DraftsGet>(Ok(conduit_protocol::Draft {
+                kept_in: None,
                 text: "And storks?".into(),
                 stored: false,
                 mentions: None,
@@ -1336,6 +1367,7 @@ mod tests {
 
     fn gives_back(text: &str, daemon: &FakeDaemon) -> Given {
         let draft = conduit_protocol::Draft {
+            kept_in: None,
             text: text.into(),
             stored: false,
             mentions: None,

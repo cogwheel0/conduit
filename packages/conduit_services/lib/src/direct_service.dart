@@ -22,6 +22,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'changed_elsewhere.dart';
+import 'demo_mode.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.
@@ -259,6 +260,9 @@ final class DirectService {
         debugMessage: error.message,
       );
     }
+    if (profile.isUsable) {
+      await endDemo(_container, usable: PreferredBackend.direct);
+    }
     return (await list()).copyWith(savedId: profile.id);
   }
 
@@ -351,6 +355,10 @@ final class DirectService {
     await _container
         .read(directConnectionProfilesProvider.notifier)
         .setEnabled(id, enabled);
+    final profiles = _container.read(directConnectionProfilesProvider).value;
+    if (enabled && (profiles?.any((p) => p.id == id && p.isUsable) ?? false)) {
+      await endDemo(_container, usable: PreferredBackend.direct);
+    }
     return list();
   }
 

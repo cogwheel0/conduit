@@ -1200,6 +1200,8 @@ class Conversations extends _$Conversations {
       title: 'Welcome to Conduit (Demo)',
       createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
       updatedAt: DateTime.now().subtract(const Duration(minutes: 10)),
+      // Nothing keeps a read in the demo.
+      lastReadAt: DateTime.now(),
       messages: [
         ChatMessage(
           id: 'demo-msg-1',
