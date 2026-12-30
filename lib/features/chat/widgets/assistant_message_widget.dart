@@ -1958,19 +1958,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   bool _viewingVersion(ChatMessage message) =>
       _activeVersionIndex >= 0 && _activeVersionIndex < message.versions.length;
 
-  /// The card for a failed Hermes turn Hermes classified, or null for any
-  /// other error (shown as the banner).
+  /// The card for a failed Hermes turn that Hermes classified.
   Widget? _buildHermesErrorCard() {
     final message = widget.message;
     if (message is! ChatMessage || _activeVersionIndex >= 0) return null;
     final surface = hermesErrorSurfaceOf(message);
     if (surface == null) return null;
+    final retries = !widget.readOnly && widget.allowsRegenerate;
     return HermesErrorCard(
       surface: surface,
       errorText: message.error?.failure?.known == null
           ? message.error?.content
           : assistantErrorText(AppLocalizations.of(context)!, message.error!),
-      onRetry: widget.readOnly ? null : widget.onRegenerate,
+      onRetry: retries ? widget.onRegenerate : null,
       onContinue: widget.readOnly ? null : () => _handleFollowUpTap('continue'),
     );
   }

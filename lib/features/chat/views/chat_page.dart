@@ -28,6 +28,8 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 import 'dart:async';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show answerGoesAgain;
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -4331,6 +4333,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
             answerModel: latestMessage.model,
             error: latestMessage.error,
+            goesAgain: rowMetadata.goesAgain,
           ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(
@@ -6569,11 +6572,12 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
 }) {
   // Older rows not loaded yet change how the first answer is grouped.
   final buffer = StringBuffer(followsUnloadedRows ? '<\u0000' : '');
-  for (final message in messages) {
+  for (final (index, message) in messages.indexed) {
     buffer
       ..write(message.id)
       ..write('\u0000')
       ..write(message.role)
+      ..write(answerGoesAgain(messages, index) ? '' : '!')
       ..write('\u0000')
       ..write(message.model ?? '')
       ..write('\u0000')
@@ -6705,6 +6709,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
           for (final member in layout.groupIndices) messages[member].id,
         ]),
         regenerateFrom: messages[layout.writtenAgainFrom ?? index].id,
+        goesAgain: answerGoesAgain(messages, index),
         replacesArchivedAssistant: layout.replacesArchivedAssistant,
         showFollowUps: layout.showFollowUps,
         timeLine: timeLines[message.id],

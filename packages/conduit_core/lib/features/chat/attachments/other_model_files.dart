@@ -3,6 +3,8 @@ import 'package:conduit_core/features/chat/utils/file_utils.dart'
     show getFileUrl;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
+import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart'
+    show kOpenRouterFileAnnotationsMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart'
     show kHermesLocalDocumentIdPrefix;
 import 'package:conduit_core/models/chat_message.dart';
@@ -45,6 +47,33 @@ bool isFileOnNoServer(Object? file) =>
           'direct_openrouter_pdf',
         }.contains(file['source']) ||
         isDeviceDocumentId(getFileUrl(file) ?? ''));
+
+/// Whether [question] can be sent again as its message has it. A file that went
+/// to Hermes as it was, or a PDF to OpenRouter, is there by its name alone; what
+/// OpenRouter read in a PDF is in the [answer] it gave, which names those it read.
+/// Whether that, and a document's text, is from here is asked as it is sent again.
+bool questionGoesAgain(ChatMessage? question, {ChatMessage? answer}) =>
+    !(question?.files ?? const <Map<String, dynamic>>[]).any(
+      (file) => switch (file['source']) {
+        'hermes_desktop_file' || 'hermes_responses_file' => true,
+        'direct_openrouter_pdf' =>
+          switch (answer?.metadata?[kOpenRouterFileAnnotationsMetadataKey]) {
+            {'attachmentIds': final List read} => !read.contains(file['url']),
+            _ => true,
+          },
+        _ => false,
+      },
+    );
+
+/// [questionGoesAgain] of what answer [index] of [messages] replies to.
+bool answerGoesAgain(List<ChatMessage> messages, int index) {
+  for (var at = index - 1; at >= 0; at--) {
+    if (messages[at].role == 'user') {
+      return questionGoesAgain(messages[at], answer: messages[index]);
+    }
+  }
+  return true;
+}
 
 /// Every id [message]'s files go by: its attachments, and the address in
 /// each file it shows (a device document's own `id` is another).
