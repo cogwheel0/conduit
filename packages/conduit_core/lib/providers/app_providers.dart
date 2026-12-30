@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show DioException;
@@ -67,6 +68,7 @@ import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user_settings.dart';
+import 'package:conduit_core/providers/unanswered_changes.dart';
 import 'package:conduit_core/models/knowledge_base.dart';
 
 import 'package:conduit_core/services/settings_service.dart';

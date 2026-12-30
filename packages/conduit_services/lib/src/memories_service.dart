@@ -42,7 +42,9 @@ final class MemoriesService {
     );
     final List<ServerMemory> items;
     try {
-      items = await readFirstAnswer(_container, userMemoriesProvider);
+      final shown = await readFirstAnswer(_container, userMemoriesProvider);
+      // The windows lay the changes not answered yet over it themselves.
+      items = _memories.said ?? shown;
     } on ServerMemoriesOffException {
       return const MemoryList();
     }

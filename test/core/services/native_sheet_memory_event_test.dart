@@ -88,10 +88,15 @@ class _MemoryOn extends PersonalizationSettings {
   ) async {
     final place = changes.length;
     changes.add(to);
+    final before = state.requireValue;
+    final shown = AsyncData(apply(before));
+    state = shown;
     await changeGate?.future;
-    if (refusal case final error?) throw error;
-    if (place == refusedAt) throw StateError('server unavailable');
-    state = AsyncData(apply(state.requireValue));
+    if (refusal != null || place == refusedAt) {
+      // Unless it was changed again since.
+      if (identical(state, shown)) state = AsyncData(before);
+      throw refusal ?? StateError('server unavailable');
+    }
     return state.requireValue;
   }
 
@@ -260,10 +265,27 @@ final class _NativeSettings {
   PlatformNativeSheetApplyDetailPatchRequest patch(String detailId) =>
       patches.lastWhere((patch) => patch.detailId == detailId);
 
-  List<PlatformNativeSheetItem> items(String detailId) => [
-    ...patch(detailId).items,
-    for (final section in patch(detailId).sections) ...section.items,
-  ];
+  /// The rows of a page as it was drawn last, by itself or with the page that leads
+  /// to it.
+  List<PlatformNativeSheetItem> items(String detailId) {
+    for (final patch in patches.reversed) {
+      if (patch.detailId == detailId) {
+        return [
+          ...patch.items,
+          for (final section in patch.sections) ...section.items,
+        ];
+      }
+      for (final page in patch.detailSheets ?? const []) {
+        if (page.id == detailId) {
+          return [
+            ...page.items,
+            for (final section in page.sections) ...section.items,
+          ];
+        }
+      }
+    }
+    throw StateError('$detailId was never drawn');
+  }
 
   Future<void> detailAppeared(String detailId) async {
     NativeSheetBridge.instance.onDetailAppeared(
@@ -616,8 +638,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 10));
     });
 
-    testWidgets('keeps Add Memory open with the text, and Retry sends it '
-        'again', (tester) async {
+    testWidgets('has the text of an added memory on Add Memory again, and Retry '
+        'sends it', (tester) async {
       final native = await _pumpApp(tester);
       await native.detailAppeared('memory-manage');
       native.api.failingWrites = 1;
@@ -628,16 +650,110 @@ void main() {
       expect(rows.first.title, AppLocalizationsEn().errorMessage);
       final retry = rows.singleWhere((row) => row.id == nativeMemoryAddRetryId);
       expect(retry.value, isNull);
+      // It had closed as the memory was in the list.
       expect(
         native.container.read(settingsPagesProvider).closeRequests.keys,
-        isNot(contains('memory-add')),
+        contains('memory-add'),
       );
+      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
 
       // The Retry row sends the text that failed, as the page's own row does.
       await native.control(retry.id, retry.value);
       expect(native.api.adds.map((write) => write.content), [
         'I prefer metric units',
       ]);
+    });
+
+    testWidgets('has the words again, though Settings was used on meanwhile, '
+        'until they are let go of', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('memory-manage');
+      Future<void> leave(String page) async {
+        NativeSheetBridge.instance.onDetailLeft(
+          PlatformNativeSheetDetailAppearedEvent(detailId: page),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Object? words(String page, String row) =>
+          native.items(page).singleWhere((item) => item.id == row).value;
+      native.api
+        ..failingWrites = 2
+        ..writeGate = Completer<void>();
+      await native.detailAppeared('memory-edit:m1');
+      await native.control('memory-save:m1', 'Prefers metric units always');
+      await leave('memory-edit:m1');
+      await native.detailAppeared('memory-manage');
+      await native.detailAppeared('memory-add');
+      await native.control('memory-add-content', 'Lives by the sea');
+      await leave('memory-add');
+      await native.detailAppeared('memory-manage');
+      // At once, though the server has said nothing.
+      expect(
+        native
+            .items('memory-manage')
+            .where((row) => row.id.startsWith('memory-edit:'))
+            .map((row) => row.title),
+        ['Lives by the sea', 'Prefers metric units always'],
+      );
+      // Typing on the next one as the refusals come.
+      await native.detailAppeared('memory-add');
+      final drawn = native.patches.length;
+      native.api.writeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        native.patches.skip(drawn).expand(
+          (patch) => [patch.detailId, ...?patch.detailSheets?.map((s) => s.id)],
+        ),
+        isNot(contains('memory-add')),
+      );
+      expect(find.text(AppLocalizationsEn().errorMessage), findsWidgets);
+
+      await leave('memory-add');
+      await native.detailAppeared('memory-manage');
+      expect(words('memory-add', 'memory-add-content'), 'Lives by the sea');
+      expect(
+        words('memory-edit:m1', 'memory-save:m1'),
+        'Prefers metric units always',
+      );
+      expect(
+        native
+            .items('memory-manage')
+            .where((row) => row.id.startsWith('memory-edit:'))
+            .map((row) => row.title),
+        ['Prefers metric units'],
+      );
+
+      // Opened, and left: the page has asked whether they may go.
+      await native.detailAppeared('memory-add');
+      await leave('memory-add');
+      await native.detailAppeared('memory-manage');
+      expect(words('memory-add', 'memory-add-content'), '');
+      await native.control('memory-save-retry:m1', null);
+      expect(native.api.updates.single.content, 'Prefers metric units always');
+      expect(native.api.adds, isEmpty);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
+    testWidgets('a slow server holds up no change behind the one it is asked '
+        'about', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('personalization-memory');
+      _MemoryOn.changeGate = Completer<void>();
+      native.api.writeGate = Completer<void>();
+      await native.control('memory-enabled', false);
+      await native.detailAppeared('memory-manage');
+      await native.control('memory-delete:m1', true);
+      expect(
+        native.items('memory-manage').map((row) => row.id),
+        contains('memory-empty-info'),
+      );
+      await native.control('memory-enabled', true);
+      expect(_MemoryOn.changes, [false, true]);
+      _MemoryOn.changeGate!.complete();
+      native.api.writeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(native.api.deleted, ['m1']);
     });
 
     testWidgets('Retry sends nothing more once text typed since went in', (

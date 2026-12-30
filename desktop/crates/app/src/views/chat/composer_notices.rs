@@ -40,6 +40,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::OwnModelGone
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
+        ComposerEvent::PinNotSaved => "pin",
         ComposerEvent::ApprovalModeNotChanged { .. } | ComposerEvent::ApprovalModeChangeBegun => {
             "approval-mode"
         }
@@ -141,6 +142,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
         ComposerEvent::OwnModelGone => l10n.chat_backend_model_unavailable(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::PinNotSaved => l10n.failed_to_update_pin(),
         ComposerEvent::ApprovalModeNotChanged { kept: Some(mode) } => {
             l10n.desktop_hermes_approval_mode_kept(&approval_mode_label(mode, l10n))
         }

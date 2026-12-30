@@ -1,4 +1,5 @@
 import 'package:conduit_core/models/server_memory.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../services/native_sheet_bridge.dart';
@@ -15,6 +16,39 @@ const nativeMemoryNewSaveId = 'memory-new-save';
 /// and path as they change; the memory id follows, URI-encoded.
 const nativeMemoryTypePrefix = 'memory-type:';
 const nativeMemoryPathPrefix = 'memory-path:';
+
+/// A memory's words that its server refused.
+final class UnsavedMemory {
+  const UnsavedMemory(this.content, {this.type, this.path});
+
+  final String content;
+  final String? type;
+  final String? path;
+}
+
+/// The words of memories that the account's server refused: they are on their page
+/// when it is opened, until they are saved or let go of there.
+class UnsavedMemories {
+  /// Of memories to be added; the Add page has the first.
+  final adds = <UnsavedMemory>[];
+
+  /// Of memories that were edited, by their id then.
+  final edits = <String, UnsavedMemory>{};
+
+  void letGo(UnsavedMemory words) {
+    adds.removeWhere((other) => identical(other, words));
+    edits.removeWhere((_, other) => identical(other, words));
+  }
+
+  void clear() {
+    adds.clear();
+    edits.clear();
+  }
+}
+
+final unsavedMemoriesProvider = Provider<UnsavedMemories>(
+  (_) => UnsavedMemories(),
+);
 
 /// The Add memory row. It opens the Add memory page.
 NativeSheetItemConfig buildNativeMemoryAddItem(AppLocalizations l10n) {
@@ -93,7 +127,7 @@ const nativeMemoryAddRetryId = 'memory-add-retry';
 const nativeMemorySaveRetryPrefix = 'memory-save-retry:';
 
 /// Sends again the text its page last failed to send. The row holds no
-/// text of its own: the Settings controller keeps the attempt, so a Retry
+/// text of its own: [UnsavedMemories] keeps the attempt, so a Retry
 /// never sends text older than what was typed since.
 NativeSheetItemConfig _nativeMemoryRetry(AppLocalizations l10n, String id) =>
     NativeSheetItemConfig(
@@ -124,6 +158,7 @@ NativeSheetDetailConfig buildNativeMemoryAddDetail(
       title: l10n.addMemory,
       subtitle: l10n.memoryEditorDescription,
       discardPrompt: nativeDiscardPrompt(l10n),
+      edited: notice != null,
       items: [
         if (notice != null) _nativeMemoryNotice(pageId, notice),
         if (notice != null && canRetry && content.trim().isNotEmpty)
@@ -143,6 +178,7 @@ NativeSheetDetailConfig buildNativeMemoryAddDetail(
     id: pageId,
     title: l10n.addMemory,
     discardPrompt: nativeDiscardPrompt(l10n),
+    edited: notice != null,
     confirmActionId: nativeMemoryNewSaveId,
     confirmActionLabel: l10n.save,
     sections: [
@@ -186,20 +222,100 @@ String nativeSheetMemoryClassification(
   return path == null || path.isEmpty ? type : '$type · $path';
 }
 
+/// The list of memories, with Add memory and Clear all.
+NativeSheetDetailConfig buildNativeMemoryList(
+  AppLocalizations l10n,
+  List<ServerMemory> memories,
+) {
+  return NativeSheetDetailConfig(
+    id: 'memory-manage',
+    title: l10n.manageMemories,
+    subtitle: l10n.savedMemoriesCount(memories.length),
+    items: [
+      buildNativeMemoryAddItem(l10n),
+      if (memories.isEmpty)
+        NativeSheetItemConfig(
+          id: 'memory-empty-info',
+          title: l10n.noMemoriesSaved,
+          sfSymbol: 'note.text',
+          kind: NativeSheetItemKind.info,
+        )
+      else ...[
+        for (final memory in memories)
+          NativeSheetItemConfig(
+            id: 'memory-edit:${Uri.encodeComponent(memory.id)}',
+            title: truncateNativeSheetMemory(memory.content),
+            subtitle: nativeSheetMemoryUpdatedSubtitle(l10n, memory),
+            sfSymbol: 'quote.bubble',
+          ),
+        NativeSheetItemConfig(
+          id: 'memory-clear-all',
+          title: l10n.clearAllMemories,
+          subtitle: l10n.clearAllMemoriesDescription,
+          sfSymbol: 'clear',
+          destructive: true,
+        ),
+      ],
+    ],
+  );
+}
+
+/// The pages under the list of memories: Add memory, and one of each. They hold the
+/// words of [unsaved] ones; [currentId] is the id a memory has by now.
+List<NativeSheetDetailConfig> buildNativeMemoryPages(
+  AppLocalizations l10n,
+  List<ServerMemory> memories,
+  UnsavedMemories unsaved, {
+  required String Function(String id) currentId,
+  required bool advanced,
+}) {
+  final refused = unsaved.adds.firstOrNull;
+  return [
+    buildNativeMemoryAddDetail(
+      l10n,
+      advanced: advanced,
+      content: refused?.content ?? '',
+      type: refused?.type ?? ServerMemory.userType,
+      path: refused?.path,
+      notice: refused == null ? null : l10n.errorMessage,
+      canRetry: refused != null,
+    ),
+    ...buildNativeMemoryEditDetails(
+      l10n,
+      memories,
+      advanced: advanced,
+      unsaved: {
+        for (final MapEntry(:key, :value) in unsaved.edits.entries)
+          currentId(key): value,
+      },
+    ),
+  ];
+}
+
 /// The page of each memory: its text, with [advanced] its type and path,
-/// each saved as it changes, then Delete.
+/// each saved as it changes, then Delete. [unsaved] has the words of the ones whose
+/// server refused them, by id.
 List<NativeSheetDetailConfig> buildNativeMemoryEditDetails(
   AppLocalizations l10n,
   List<ServerMemory> memories, {
   bool advanced = false,
+  Map<String, UnsavedMemory> unsaved = const {},
 }) => [
   for (final memory in memories)
-    buildNativeMemoryEditDetail(l10n, memory, advanced: advanced),
+    buildNativeMemoryEditDetail(
+      l10n,
+      memory,
+      advanced: advanced,
+      content: unsaved[memory.id]?.content,
+      notice: unsaved.containsKey(memory.id) ? l10n.errorMessage : null,
+      canRetry: unsaved.containsKey(memory.id),
+    ),
 ];
 
 /// The page of [memory]. [content] is the text the page holds, when it is
 /// not yet the memory's, and [notice] why a change to it did not go
-/// through; with [canRetry], the text has a row that saves it again.
+/// through; with [canRetry], the text has a row that saves it again. The page is the
+/// one of the id [pageOf], where the memory has got another since.
 NativeSheetDetailConfig buildNativeMemoryEditDetail(
   AppLocalizations l10n,
   ServerMemory memory, {
@@ -207,13 +323,15 @@ NativeSheetDetailConfig buildNativeMemoryEditDetail(
   String? content,
   String? notice,
   bool canRetry = false,
+  String? pageOf,
 }) {
-  final encoded = Uri.encodeComponent(memory.id);
+  final encoded = Uri.encodeComponent(pageOf ?? memory.id);
   final pageId = 'memory-edit:$encoded';
   return NativeSheetDetailConfig(
     id: pageId,
     title: l10n.editMemory,
     discardPrompt: nativeDiscardPrompt(l10n),
+    edited: notice != null && content != null,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(

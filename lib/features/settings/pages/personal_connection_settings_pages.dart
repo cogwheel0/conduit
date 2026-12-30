@@ -1431,7 +1431,8 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       return true;
     }
     if (field == 'enabled' && extra != null) {
-      await _setEnabledFromList(l10n, key, extra == 'on');
+      // The changes behind it don't wait for the server.
+      unawaited(_setEnabledFromList(l10n, key, extra == 'on'));
       return true;
     }
     final editor = _editors[key];
@@ -1489,7 +1490,7 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
         await _applyEditor(l10n, editor);
         return true;
       case 'enabled-now' when value is bool:
-        await _setEnabledNow(l10n, editor, value);
+        unawaited(_setEnabledNow(l10n, editor, value));
         return true;
       case 'test':
         await _test(l10n, editor);

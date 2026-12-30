@@ -133,7 +133,8 @@ final class _Rig {
   /// without timers, so draining the event queue is enough.
   Future<void> settle(Future<Object?> work) async {
     await work;
-    await pumpEventQueue();
+    // A switch lets go of the page before its server has answered.
+    await pumpEventQueue(times: 60);
   }
 }
 
