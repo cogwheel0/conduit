@@ -6,6 +6,7 @@ import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -50,12 +51,16 @@ void main() {
   group('capability', () {
     // Each case is one way the account may not use webhook destinations. The
     // list load and every operation must refuse before any request.
-    final denied = <String, void Function(_Session session)>{
-      'server flag off': (s) => s.config = _config(enabled: false),
-      'server flag missing': (s) => s.config = _config(enabled: null),
+    // Not known is no refusal, and nothing the requests for destinations said.
+    final unread = <String, void Function(_Session session)>{
       'config from another server': (s) =>
           s.config = _config(serverId: 'other-server'),
       'config without a server': (s) => s.config = _config(serverId: null),
+    };
+    final denied = <String, void Function(_Session session)>{
+      'server flag off': (s) => s.config = _config(enabled: false),
+      'server flag missing': (s) => s.config = _config(enabled: null),
+      ...unread,
       'no permission document entry': (s) => s.permissions = const {},
       'permission off': (s) => s.permissions = const {
         'features': {'webhooks': false},
@@ -70,15 +75,18 @@ void main() {
           notificationTargetsProvider.notifier,
         );
         final owner = notifier.captureOwner()!;
+        final refusal = unread.containsKey(key)
+            ? isA<RightsUnread>()
+            : isA<NotificationTargetsUnavailableException>();
 
         await expectLater(
           session.container.read(notificationTargetsProvider.future),
-          throwsA(isA<NotificationTargetsUnavailableException>()),
+          throwsA(refusal),
         );
         for (final MapEntry(key: name, value: run) in _operations.entries) {
           await expectLater(
             run(notifier, owner),
-            throwsA(isA<NotificationTargetsUnavailableException>()),
+            throwsA(refusal),
             reason: name,
           );
         }
@@ -156,12 +164,12 @@ void main() {
       session.switchAccount();
       await expectLater(
         session.container.read(notificationTargetsProvider.future),
-        throwsA(same(unread)),
+        throwsA(isA<RightsUnread>().having((e) => e.cause, 'cause', unread)),
       );
       session.server.requests.clear();
       await expectLater(
         notifier.sendTest('ops', owner: notifier.captureOwner()!),
-        throwsA(same(unread)),
+        throwsA(isA<RightsUnread>().having((e) => e.cause, 'cause', unread)),
       );
       check(session.server.requests).isEmpty();
     });

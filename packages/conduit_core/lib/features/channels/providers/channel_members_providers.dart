@@ -616,7 +616,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         permissions = await ref.read(userPermissionsProvider.future);
       } catch (_) {
         // The server's last word, or, without one, nothing.
-        permissions = ref.read(accountPermissionsProvider);
+        if (ref.mounted) permissions = ref.read(accountPermissionsProvider);
       }
     }
     if (!_ownerIsCurrent) {

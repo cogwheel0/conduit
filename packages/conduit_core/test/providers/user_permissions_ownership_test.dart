@@ -941,7 +941,7 @@ void main() {
       ('a yes from before', true, true),
       ('a no from before', false, false),
     ]) {
-      test('sharing goes by $name when there is no answer in time', () async {
+      fakeTimeTest('sharing goes by $name when there is no answer in time', () async {
         final c = before == null
             ? container()
             : await startedAgain({
@@ -958,7 +958,6 @@ void main() {
             updatedAt: DateTime(2026),
           ),
           askServer: false,
-          timeout: const Duration(milliseconds: 1),
         );
         expect(state.canPublish, may);
       });

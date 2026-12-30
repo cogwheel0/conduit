@@ -8,6 +8,7 @@ import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -104,10 +105,10 @@ void main() {
           calendarAgendaProvider.notifier,
         );
         final owner = calendar.captureOwner()!;
-        // Not known is told as the failure it is, not as a refusal.
-        final refusal = access != null || session.permissionsError == null
-            ? isA<CalendarUnavailableException>()
-            : same(session.permissionsError);
+        // Not known is no refusal, and nothing the calendar's requests said.
+        final refusal = access == null
+            ? isA<RightsUnread>()
+            : isA<CalendarUnavailableException>();
 
         await expectLater(
           session.container.read(calendarAgendaProvider.future),

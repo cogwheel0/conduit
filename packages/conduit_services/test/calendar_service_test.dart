@@ -15,6 +15,8 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -42,6 +44,7 @@ void main() {
   ProviderContainer container({
     User user = _ava,
     FutureOr<Map<String, dynamic>> Function()? permissions,
+    bool asksServer = false,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -51,9 +54,10 @@ void main() {
         authTokenProvider3.overrideWithValue('token'),
         activeServerProvider.overrideWith((ref) async => _server),
         backendConfigProvider.overrideWith(_Config.new),
-        userPermissionsProvider.overrideWith(
-          (ref) async => await permissions?.call() ?? const {},
-        ),
+        if (!asksServer)
+          userPermissionsProvider.overrideWith(
+            (ref) async => await permissions?.call() ?? const {},
+          ),
       ],
     );
     addTearDown(container.dispose);
@@ -134,6 +138,65 @@ void main() {
     },
   );
 
+  test('rights refused with an error are no missing or refused calendar', () async {
+    for (final status in [403, 404]) {
+      final c = container(
+        user: _ava.copyWith(role: 'user'),
+        permissions: () => throw DioException(
+          requestOptions: RequestOptions(),
+          type: DioExceptionType.badResponse,
+          response: Response(
+            requestOptions: RequestOptions(),
+            statusCode: status,
+          ),
+        ),
+      );
+      await c.read(activeServerProvider.future);
+      final service = CalendarService(c);
+      addTearDown(service.dispose);
+      await expectLater(
+        service.createCalendar(const CalendarCreate(name: 'Tides')),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.serverError)
+              .having((e) => e.args, 'args', isEmpty),
+        ),
+      );
+    }
+  });
+
+  test('a no is asked for once more when it is two minutes old', () {
+    fakeAsync((async) {
+      final c = container(
+        user: _ava.copyWith(role: 'user'),
+        asksServer: true,
+      );
+      final service = CalendarService(c);
+      String? failure() {
+        String? told;
+        unawaited(
+          service
+              .agenda(const CalendarAgendaQuery())
+              .then((agenda) => told = agenda.failure ?? 'none'),
+        );
+        async.elapse(const Duration(seconds: 1));
+        return told;
+      }
+
+      expect(failure(), 'unavailable');
+      api.rights = const {
+        'features': {'calendar': true},
+      };
+      async.elapse(const Duration(minutes: 1));
+      expect(failure(), 'unavailable');
+      expect(api.rightsRead, 1);
+      async.elapse(const Duration(minutes: 1));
+      expect(failure(), 'none');
+      expect(api.rightsRead, 2);
+      service.dispose();
+    });
+  });
+
   test(
     "a saved event's editor saves later edits to it, not as another event",
     () async {
@@ -164,6 +227,17 @@ void main() {
 /// The account's server, answered from memory.
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
+
+  var rights = const <String, dynamic>{};
+  var rightsRead = 0;
+
+  @override
+  Future<Map<String, dynamic>> getUserPermissions({
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    rightsRead++;
+    return rights;
+  }
 
   var created = 0;
 
@@ -279,6 +353,9 @@ final class _Api extends ApiService {
 }
 
 final class _Config extends BackendConfigNotifier {
+  @override
+  Future<void> refresh({bool firstWillDo = false}) async {}
+
   @override
   Future<BackendConfig?> build() async =>
       const BackendConfig(serverId: 'server', enableCalendar: true);

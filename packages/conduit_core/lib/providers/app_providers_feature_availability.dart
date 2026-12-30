@@ -446,28 +446,27 @@ Future<void> accountPermissionsRead(FeatureAvailabilityReader read) async {
 bool accountPermissionsSaid(FeatureAvailabilityReader read) =>
     read(_saidPermissionsProvider) != null;
 
-/// Why it isn't known whether the account may use something the server has only
+/// That it isn't known whether the account may use something the server has only
 /// where [switchedOn] says so; null once it is known. For who would refuse it:
 /// this is no refusal.
-Object? accountPermissionsUnread(
+RightsUnread? accountPermissionsUnread(
   FeatureAvailabilityReader read, {
   required bool? Function(BackendConfig config) switchedOn,
 }) {
-  final config = read(backendConfigProvider);
-  if (config.value case final said?) {
-    if (switchedOn(said) != true) return null;
-  } else {
-    return config.error;
-  }
-  if (read(currentUserProvider2)?.role == 'admin' ||
-      read(accountPermissionsProvider) != null) {
-    return null;
-  }
+  final server = read(apiServiceProvider)?.serverConfig.id;
+  if (server == null) return null;
   final permissions = read(userPermissionsProvider);
-  return permissions.error ??
-      (permissions.isLoading
-          ? TimeoutException('The permissions are still being read')
-          : null);
+  final config = read(backendConfigProvider);
+  final said = config.value;
+  // The one kept on the device can be another server's.
+  if (said == null || said.serverId != server) {
+    return RightsUnread(config.error ?? permissions.error);
+  }
+  final known =
+      switchedOn(said) != true ||
+      read(currentUserProvider2)?.role == 'admin' ||
+      read(accountPermissionsProvider) != null;
+  return known ? null : RightsUnread(permissions.error);
 }
 
 class AccountPermissions extends Notifier<Map<String, dynamic>?> {
