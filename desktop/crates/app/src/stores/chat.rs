@@ -3197,11 +3197,14 @@ impl ChatStore {
         self.missing && self.detail.is_none()
     }
 
+    /// A temporary chat, as it was opened or, opened again, as the daemon says.
+    pub fn is_temporary(&self) -> bool {
+        self.temporary || self.detail.as_ref().is_some_and(|d| d.temporary)
+    }
+
     /// Edit and rate apply, too: [`Self::can_run_again`] in a stored chat.
     pub fn can_branch(&self) -> bool {
-        !self.temporary
-            && !self.detail.as_ref().is_some_and(|d| d.temporary)
-            && self.can_run_again()
+        !self.is_temporary() && self.can_run_again()
     }
 
     /// An answer may be asked for again: a chat of this account with nothing

@@ -74,7 +74,7 @@ impl ChatPane {
         let store = chat.store.clone();
         let (chat_id, temporary) = {
             let store = store.read(cx);
-            (store.chat_id().to_string(), store.temporary)
+            (store.chat_id().to_string(), store.is_temporary())
         };
         let replied = (store.read(cx).takes_replies())
             .then(|| self.composer_store.read(cx).sent_from())

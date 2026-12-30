@@ -660,3 +660,126 @@ fn the_words_of_a_last_accounts_note_are_nobody_elses(cx: &mut TestAppContext) {
     );
     assert_eq!(drafts.lock().unwrap()["c1"], "And egrets?");
 }
+
+/// A temporary chat that was left and opened again is one still: with another chat
+/// open, what it did not take has no draft to go to, and is said to be lost, once.
+#[gpui_kit::test]
+fn words_of_a_temporary_chat_opened_again_are_said_to_be_lost(cx: &mut TestAppContext) {
+    for how in ["note", "message", "queue"] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        held.release();
+        vcx.run_until_parked();
+        daemon.returns::<methods::DraftsSave>(conduit_protocol::Draft {
+            stored: false,
+            ..Default::default()
+        });
+        daemon.on::<methods::ChatsGet>(|p| {
+            Ok(serde_json::json!({"chat": {
+                "summary": {"id": p["id"], "title": "Marsh", "updatedAtMs": 1,
+                    "pinned": false, "archived": false, "tags": [], "shared": false,
+                    "readOnly": false},
+                "messages": [],
+                "readOnly": false,
+                "abilities": {},
+                "temporary": p["id"] == "local:t1",
+            }}))
+        });
+        let refused = || Err(conduit_daemon::protocol::error("internal", "refused"));
+        daemon.on::<methods::NotesSave>(move |_| refused());
+        daemon.on::<methods::TurnsSend>(move |_| refused());
+        daemon.on::<methods::QueueAdd>(move |_| refused());
+        let open = |chat: &str, vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+            seconds(3, vcx);
+        };
+        open("local:t1", vcx);
+        type_text("And egrets?", &pane, vcx);
+        let calls = || {
+            daemon.calls::<methods::NotesSave>().len()
+                + daemon.calls::<methods::TurnsSend>().len()
+                + daemon.calls::<methods::QueueAdd>().len()
+        };
+        let before = calls();
+        let holds = (
+            daemon.hold::<methods::NotesSave>(),
+            daemon.hold::<methods::TurnsSend>(),
+            daemon.hold::<methods::QueueAdd>(),
+        );
+        pane.update_in(vcx, |p, window, cx| {
+            if how == "note" {
+                return p.save_as_note("And egrets?".into(), window, cx);
+            }
+            p.composer.update(cx, |c, cx| {
+                (c.streaming, c.queue_offer) = (how == "queue", how == "queue");
+                c.submit(window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        assert_eq!(calls(), before + 1, "{how}");
+        open("c9", vcx);
+        holds.0.release();
+        holds.1.release();
+        holds.2.release();
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "", "{how}");
+        assert_eq!(notices(&stores, vcx), 1, "{how}");
+        if how == "note" {
+            let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!(said, 1, "told twice");
+        }
+    }
+}
+
+/// A note that failed is back as it was typed, with the spaces it starts with: in the
+/// box, where its mention is one still, and in the draft with another chat open.
+#[gpui_kit::test]
+fn a_note_that_failed_is_back_as_it_was_typed(cx: &mut TestAppContext) {
+    for shown in [true, false] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        keeps_drafts(&daemon);
+        held.release();
+        vcx.run_until_parked();
+        daemon.on::<methods::NotesSave>(|_| {
+            Err(conduit_daemon::protocol::error("internal", "refused"))
+        });
+        let words = "    \u{1F426} @Kestrel, and egrets?\n";
+        let mention = conduit_protocol::ComposerMentionDto {
+            start: 7,
+            end: 15,
+            id: "k".into(),
+            label: "Kestrel".into(),
+            id_type: "M".into(),
+            kind: conduit_protocol::MentionKind::Entity,
+        };
+        let mentions = |vcx: &mut VisualTestContext| {
+            pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx))
+        };
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                c.restore_with(words, std::slice::from_ref(&mention), window, cx)
+            })
+        });
+        seconds(3, vcx);
+        assert_eq!(mentions(vcx), std::slice::from_ref(&mention));
+        let saving = daemon.hold::<methods::NotesSave>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.save_as_note(words.into(), window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+        assert_eq!(typed(&pane, vcx), "");
+        if !shown {
+            stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+        }
+        saving.release();
+        seconds(8, vcx);
+        if !shown {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            seconds(3, vcx);
+        }
+        assert_eq!(typed(&pane, vcx), words, "{shown}");
+        if shown {
+            assert_eq!(mentions(vcx), [mention]);
+        }
+    }
+}

@@ -274,7 +274,7 @@ impl ChatPane {
                 Home {
                     chat_id: Some(store.chat_id().to_string()),
                     folder: None,
-                    temporary: store.temporary,
+                    temporary: store.is_temporary(),
                 }
             }
             None => Home {
@@ -287,7 +287,7 @@ impl ChatPane {
 
     /// `text`, with what it `used`, was not sent. It goes back into the message
     /// box where its home is shown, before what was typed since, and else into
-    /// the home's draft. What has no home left is said to be lost.
+    /// the home's draft. What has no home left is said to be lost: false then.
     pub(super) fn goes_home(
         &mut self,
         home: Home,
@@ -295,13 +295,14 @@ impl ChatPane {
         mut used: OneShot,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let chat = DraftKey {
             chat_id: home.chat_id,
             folder_id: home.folder,
         };
         let Some(key) = self.composer_store.read(cx).home_of(&chat, &used.along) else {
-            return self.not_sent(vec![used], cx);
+            self.not_sent(vec![used], cx);
+            return false;
         };
         let temporary = home.temporary;
         let shown = (key.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
@@ -310,12 +311,14 @@ impl ChatPane {
         let unstored = !temporary || key == chat || store.is_temporary();
         let in_box = unstored && store.finds_back(&key, shown, temporary, &mut used);
         if !in_box && (temporary || !store.takes_back(&used)) {
-            return self.not_sent(vec![used], cx);
+            self.not_sent(vec![used], cx);
+            return false;
         }
         // Others let go of it only once it is stored there.
         let way = (!temporary).then(|| store.way_home(&key, text, &mut used.along));
         if in_box {
-            return (self.composer).update(cx, |c, cx| c.give_home(text, used, way, window, cx));
+            (self.composer).update(cx, |c, cx| c.give_home(text, used, way, window, cx));
+            return true;
         }
         // First: it knows by the draft's send which words are there.
         self.composer_store.update(cx, |c, cx| {
@@ -325,6 +328,7 @@ impl ChatPane {
             c.keep_unsent(key, text, used.clone(), cx)
         });
         self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
+        true
     }
 
     /// `text` was refused with `e`: [`Self::goes_home`], with a file it was refused

@@ -1298,9 +1298,7 @@ impl ChatPane {
             && !self.only_temporary(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
-                (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary))
-                    && !s.messages().is_empty()
-                    && !s.is_streaming()
+                s.is_temporary() && !s.messages().is_empty() && !s.is_streaming()
             })
     }
 
@@ -1348,7 +1346,7 @@ impl ChatPane {
         let saving = self.composer_store.read(cx).is_saving(from);
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                let temporary = s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary);
+                let temporary = s.is_temporary();
                 saved = s.chat_id() == from && !to.starts_with("local:") && (temporary || saving);
                 s.temporary &= !saved;
                 s.remap(from, to, cx);
@@ -2544,7 +2542,7 @@ impl ChatPane {
             return self.first_queues(message, cx);
         };
         let store = chat.store.read(cx);
-        let (chat_id, temporary) = (store.chat_id().to_string(), store.temporary);
+        let (chat_id, temporary) = (store.chat_id().to_string(), store.is_temporary());
         self.queue_all(chat_id, temporary, [message], window, cx);
     }
 
@@ -2999,9 +2997,10 @@ impl ChatPane {
         let used = self.composer_store.read(cx).text_only();
         let home = self.home_here(cx);
         let account = self.account.clone();
-        let (taken, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
-        // Given back as taken: the mentions' places are in that text.
-        let text = if taken.is_empty() { text } else { taken };
+        // Given back as it was typed, with the mentions' places in that: what
+        // `take_text` gives is trimmed.
+        let mentions = self.composer.read(cx).mentions(cx);
+        self.composer.update(cx, |c, cx| c.take_text(window, cx));
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = used.with_mentions(mentions).with_along(held);
         cx.spawn_in(window, async move |this, cx| {
@@ -3024,8 +3023,9 @@ impl ChatPane {
                         if this.account != account {
                             return this.not_sent(vec![used], cx);
                         }
-                        this.goes_home(home, &text, used, window, cx);
-                        this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                        if this.goes_home(home, &text, used, window, cx) {
+                            this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                        }
                     }
                 }
             });
@@ -5004,7 +5004,7 @@ impl Render for ChatPane {
             // A temporary chat (as opened, or as the server says it is).
             temporary: self.chat.as_ref().is_some_and(|chat| {
                 let s = chat.store.read(cx);
-                s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
+                s.is_temporary()
             }),
             saves: !self.only_temporary(cx),
             read_only,
