@@ -944,16 +944,14 @@ class ConduitMarkdownPreprocessor {
     return input.replaceAll(_emoji, '');
   }
 
-  /// [input] with every link and image, `[text](address)` or `[text][label]`,
-  /// as its text. As a pattern this ran to the end of the text at each `[`
-  /// that nothing closes.
-  static String _linksAsTheirText(String input) {
+  /// The source and label ranges of links and images recognized by speech cleanup.
+  static Iterable<({int start, int end, int labelStart, int labelEnd})>
+  speechLinks(String input) sync* {
     final opening = NextInText(input, '[');
     final bracket = NextInText(input, ']');
     final parenthesis = NextInText(input, ')');
-    final buffer = StringBuffer();
-    var copied = 0;
     var open = opening.from(0);
+    var copied = 0;
     while (open < input.length) {
       final textEnd = bracket.from(open + 1);
       final target = textEnd + 1;
@@ -969,11 +967,25 @@ class ConduitMarkdownPreprocessor {
         continue;
       }
       final isImage = open > copied && input[open - 1] == '!';
-      buffer
-        ..write(input.substring(copied, isImage ? open - 1 : open))
-        ..write(input.substring(open + 1, textEnd));
       copied = close + 1;
+      yield (
+        start: isImage ? open - 1 : open,
+        end: copied,
+        labelStart: open + 1,
+        labelEnd: textEnd,
+      );
       open = opening.from(copied);
+    }
+  }
+
+  static String _linksAsTheirText(String input) {
+    final buffer = StringBuffer();
+    var copied = 0;
+    for (final link in speechLinks(input)) {
+      buffer
+        ..write(input.substring(copied, link.start))
+        ..write(input.substring(link.labelStart, link.labelEnd));
+      copied = link.end;
     }
     if (copied == 0) return input;
     buffer.write(input.substring(copied));

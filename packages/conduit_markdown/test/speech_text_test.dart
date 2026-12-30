@@ -111,6 +111,35 @@ void main() {
       expect(streamingSpeechParts('I will $tool').trailingComplete, isFalse);
     });
 
+    test('keeps link titles out of speech at a tool boundary', () {
+      const link = 'Read [the guide](https://example.test "Version. two")';
+      for (final (text, expected) in [
+        ('$link$tool', <String>[]),
+        ('$link.$tool', ['Read the guide.']),
+      ]) {
+        expect(
+          advanceStreamingSpeech(
+            text: text,
+            splitOn: speechSplitOnNone,
+            fedChunkCount: 0,
+            spokenText: '',
+            finalized: false,
+          ).chunks,
+          expected,
+        );
+      }
+    });
+
+    test('omits masked fence padding from unsplit captions', () {
+      expect(
+        streamingSpeechParts(
+          'Before.\n```\ncode\n```\nAfter.',
+          splitOn: speechSplitOnNone,
+        ).chunks,
+        ['Before.\nAfter.'],
+      );
+    });
+
     test('releases completed prose around formatting and code', () {
       for (final (source, expected) in [
         ('**Checking.**$tool', 'Checking.'),

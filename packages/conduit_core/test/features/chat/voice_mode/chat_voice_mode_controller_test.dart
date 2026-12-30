@@ -2095,25 +2095,20 @@ void main() {
       await controller.start(startNewConversation: false);
       await input.completeCurrent('first assistant turn', close: false);
       await _until(() => tts.finishedTexts.isNotEmpty);
-      tts.emitChunkStarted(0);
+      const queuedText = 'The ferry arrives just before noon.';
+      check(tts.finishedTexts.single!.contains(queuedText)).isFalse();
+      tts.emitChunkStarted(0, text: queuedText);
       await _until(
         () => container
             .read(chatVoiceModeControllerProvider)
-            .spokenResponse
-            .trim()
-            .isNotEmpty,
+            .spokenResponse == queuedText,
       );
 
       // On a loudspeaker without echo cancellation, the recognizer hears the
       // reply and returns it as a transcript: lower case, no punctuation, and
       // sometimes a word misheard (#900).
       final spoken = RegExp(r"[\w']+")
-          .allMatches(
-            container
-                .read(chatVoiceModeControllerProvider)
-                .spokenResponse
-                .toLowerCase(),
-          )
+          .allMatches(queuedText.toLowerCase())
           .map((match) => match[0]!)
           .toList();
       check(spoken.length).isGreaterOrEqual(4);

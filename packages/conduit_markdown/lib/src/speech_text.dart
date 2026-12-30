@@ -113,7 +113,9 @@ List<String> _splitSpeech(String sanitizedContent, String splitOn) {
     case speechSplitOnParagraphs:
       return extractParagraphsForAudio(sanitizedContent);
     case speechSplitOnNone:
-      final cleaned = ConduitMarkdownPreprocessor.cleanText(sanitizedContent);
+      final cleaned = ConduitMarkdownPreprocessor.cleanText(
+        sanitizedContent.replaceAll(_blankLinePadding, ''),
+      );
       return cleaned.isEmpty ? const [] : [cleaned];
     case speechSplitOnPunctuation:
     default:
@@ -121,9 +123,23 @@ List<String> _splitSpeech(String sanitizedContent, String splitOn) {
   }
 }
 
+final _blankLinePadding = RegExp(r'^[ \t]+(?=\r?$)', multiLine: true);
 final _sentenceEnd = RegExp(
   r'''[.!?](?:[*_~"'”’»\)\]\}]|&quot;|&#39;)*(?=\s|$)|\n''',
 );
+
+int? _lastSentenceEnd(String text) {
+  final links = ConduitMarkdownPreprocessor.speechLinks(text).iterator;
+  var hasLink = links.moveNext();
+  int? end;
+  for (final match in _sentenceEnd.allMatches(text)) {
+    while (hasLink && links.current.end <= match.start) {
+      hasLink = links.moveNext();
+    }
+    if (!hasLink || match.start < links.current.start) end = match.end;
+  }
+  return end;
+}
 
 String _maskFencedSpeech(String text) {
   if (!text.contains('```') && !text.contains('~~~')) return text;
@@ -150,7 +166,7 @@ String _maskFencedSpeech(String text) {
   var from = 0;
   for (final boundary in boundaries) {
     final beforeTool = visible.substring(from, boundary);
-    final end = _sentenceEnd.allMatches(beforeTool).lastOrNull?.end;
+    final end = _lastSentenceEnd(beforeTool);
     if (end == null) continue;
     chunks.addAll(_splitSpeech(beforeTool.substring(0, end), splitOn));
     from += end;
