@@ -8,9 +8,7 @@
 //!   html/mermaid/chart, highlighted by tree-sitter;
 //! * `[n](conduit-cite:n)` links as inline citation pills.
 
-use std::cell::Cell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use gpui_kit::base::text::{
@@ -22,14 +20,15 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
-    Image, ImageFormat, Pixels, RenderImage, Rgba, Role, SharedString, StyledText, SvgRenderer,
-    Window, div, img, px, relative,
+    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla, Image,
+    ImageFormat, RenderImage, Rgba, Role, SharedString, StyledText, SvgRenderer, Window, div, img,
+    px, relative,
 };
 
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, mono_font, with_alpha};
+use crate::views::code_marks::{self, CodeMarks, Place};
 use crate::views::focus::{ControlExt as _, Ring};
 use crate::views::kit::ClickHandler;
 
@@ -63,7 +62,7 @@ pub fn previewable(lang: &str) -> bool {
 pub struct Fill {
     pub color: Hsla,
     /// Takes where the element is laid out.
-    pub place: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
+    pub place: Option<Place>,
 }
 
 /// The fill for a node's element, if it has one: the text view paints its own behind
@@ -596,6 +595,7 @@ pub struct CodeBlock {
     /// What the reader's fold choice is kept under: the block in its
     /// message, which stays the same as streamed code grows.
     fold_key: Option<SharedString>,
+    marks: CodeMarks,
 }
 
 impl CodeBlock {
@@ -609,6 +609,7 @@ impl CodeBlock {
             collapsed: false,
             in_bubble: false,
             fold_key: None,
+            marks: CodeMarks::default(),
         }
     }
     /// Run in the header (a Python block whose chat's server runs code).
@@ -631,6 +632,10 @@ impl CodeBlock {
     /// it); otherwise open until folded.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+    pub fn marks(mut self, marks: CodeMarks) -> Self {
+        self.marks = marks;
         self
     }
     pub fn in_bubble(mut self, in_bubble: bool) -> Self {
@@ -700,7 +705,12 @@ impl RenderOnce for CodeBlock {
         };
         let chosen =
             window.use_keyed_state(ElementId::Name(fold_id.into()), cx, |_, _| None::<bool>);
-        let open = chosen.read(cx).unwrap_or(!self.collapsed);
+        let mut open = chosen.read(cx).unwrap_or(!self.collapsed);
+        if !open && self.marks.show.is_some() {
+            // As its chevron opens it: to stay.
+            chosen.update(cx, |chosen, _| *chosen = Some(true));
+            open = true;
+        }
         // A folded block shows no code: nothing to highlight.
         let styles = if open {
             self.lang
@@ -860,6 +870,11 @@ impl RenderOnce for CodeBlock {
                     .clone();
                 let wide = scroll.max_offset().x > px(0.5);
                 let keys = scroll.clone();
+                let text = code_text(
+                    &self.code,
+                    &code_marks::marked(styles, &self.marks.fills, r.text),
+                );
+                let (layout, show, view) = (text.layout().clone(), self.marks.show, scroll.clone());
                 let name =
                     crate::strings::fill(&strings.code_block, &[("name", &language_name(&lang))]);
                 d.child(
@@ -892,8 +907,8 @@ impl RenderOnce for CodeBlock {
                                 )
                         })
                         .pt(px(2.))
-                        .px(px(12.))
-                        .pb(px(12.))
+                        .px(px(CODE_PAD))
+                        .pb(px(CODE_PAD))
                         .font_family(mono_font())
                         .text_size(px(t.metrics.code))
                         .line_height(relative(CODE_LEADING))
@@ -904,9 +919,16 @@ impl RenderOnce for CodeBlock {
                         .flex()
                         .child(
                             div()
+                                .on_children_prepainted(move |_, window, _| {
+                                    if let Some((range, place)) = &show {
+                                        place.set(code_marks::show(
+                                            range, &layout, &view, CODE_PAD, window,
+                                        ));
+                                    }
+                                })
                                 .debug_selector(|| "code-card-text".into())
                                 .flex_none()
-                                .child(code_text(&self.code, &styles)),
+                                .child(text),
                         ),
                 )
             })
@@ -959,6 +981,8 @@ const CODE_GROUP: &str = "conduit-code-card";
 /// action labels 11).
 const CODE_HEAD_BUTTON: f32 = 24.;
 const CODE_HEAD_TEXT: f32 = 11.;
+/// The room around the code.
+const CODE_PAD: f32 = 12.;
 /// Code's line height (SPEC: 1.45).
 const CODE_LEADING: f32 = 1.45;
 

@@ -123,6 +123,7 @@ fn chat_text_in(
             part,
             streaming,
             in_bubble,
+            text: state.entity_id(),
         })
         .plugin(super::remote_image::MediaBlockPlugin { server })
         .plugin(super::pdf_card::PdfLinkPlugin {

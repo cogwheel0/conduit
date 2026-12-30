@@ -45,6 +45,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, mono_font, with_alpha};
+use conduit_components::views::code_marks::CodeMarks;
 use conduit_components::views::focus::{ControlExt as _, Ring};
 use conduit_components::views::markdown::{CodeBlock, code_lines, language_name};
 use gpui_kit::base::text::{
@@ -160,6 +161,8 @@ pub struct ChatCodePlugin {
     pub streaming: bool,
     /// It stands in a bubble, which its blocks stand apart from.
     pub in_bubble: bool,
+    /// The state of the text it is in.
+    pub text: gpui_kit::EntityId,
 }
 
 impl MarkdownPlugin for ChatCodePlugin {
@@ -210,7 +213,7 @@ impl MarkdownPlugin for ChatCodePlugin {
                 window,
                 cx,
             ),
-            _ => self.code_block(data, cx),
+            _ => self.code_block(data, super::found::in_code(self.text, node, cx), cx),
         }
     }
 }
@@ -219,12 +222,13 @@ impl ChatCodePlugin {
     /// Code as a code block, with Preview for HTML, Mermaid and charts, and
     /// Run for Python where the chat's server runs code; folded to its header
     /// with Always Collapse Code Blocks.
-    fn code_block(&self, data: CodeData, cx: &mut App) -> AnyElement {
+    fn code_block(&self, data: CodeData, marks: CodeMarks, cx: &mut App) -> AnyElement {
         let CodeData { lang, code, at, .. } = data;
         let block = CodeBlock::new(code.clone())
             .lang(lang.clone())
             .collapsed(crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks)
             .in_bubble(self.in_bubble)
+            .marks(marks)
             .fold_key(format!("{}-{at}", self.key));
         let block = match &self.part {
             Some(part) => {

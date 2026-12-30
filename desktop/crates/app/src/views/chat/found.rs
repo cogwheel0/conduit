@@ -2,17 +2,19 @@
 //! note's title, a citation, a PDF's chip, a formula. The text view paints a fill
 //! behind words alone, and scrolls to words alone. An element has its place in the
 //! source, which says where its text is: with a match there it stands on that one's
-//! fill, whole, and Find scrolls to it.
+//! fill, whole, and Find scrolls to it. A code block marks the letters itself: its
+//! text is what it shows.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use conduit_components::views::code_marks::{CodeMarks, Place};
 use conduit_components::views::markdown::{Fill, FillOf};
-use gpui_kit::base::text::{RangeHighlight, RenderedText};
+use gpui_kit::base::text::{MarkdownNode, RangeHighlight, RenderedText};
 use gpui_kit::{App, Bounds, EntityId, Global, Pixels, Window, px};
 
 /// How long an element is waited for: its row is drawn, and its chunk, by then.
@@ -25,7 +27,7 @@ pub struct Found {
     /// The match to scroll to, and when that was asked.
     to_show: RefCell<Option<(Range<usize>, Instant)>>,
     /// Where its element is in this frame.
-    place: Rc<Cell<Option<Bounds<Pixels>>>>,
+    place: Place,
 }
 
 impl Found {
@@ -93,6 +95,33 @@ pub fn is_marked(state: EntityId, cx: &App) -> bool {
     let all = cx.try_global::<AllFound>();
     all.and_then(|all| all.texts.get(&state))
         .is_some_and(|found| found.strong_count() > 0)
+}
+
+/// The matches in the code of a block, `node` in `state`'s text.
+pub fn in_code(state: EntityId, node: &MarkdownNode, cx: &App) -> CodeMarks {
+    let found = (cx.try_global::<AllFound>()).and_then(|all| all.texts.get(&state)?.upgrade());
+    let at = |found: &Found| found.text.range_for_source(node.source_range()?);
+    let Some((found, at)) = found.and_then(|found| at(&found).map(|at| (found, at))) else {
+        return CodeMarks::default();
+    };
+    // One can begin before the code or end behind it.
+    let inside = |range: Range<usize>| {
+        let range = range.start.max(at.start)..range.end.min(at.end);
+        (range.start < range.end).then(|| range.start - at.start..range.end - at.start)
+    };
+    let fills = (found.marks.iter())
+        .filter_map(|mark| Some((inside(mark.range())?, mark.background())))
+        .collect();
+    let shows = found.shows(&at, cx.background_executor().now());
+    let shown = found
+        .to_show
+        .borrow()
+        .as_ref()
+        .map(|(range, _)| range.clone());
+    CodeMarks {
+        fills,
+        show: (shown.filter(|_| shows).and_then(inside)).map(|range| (range, found.place.clone())),
+    }
 }
 
 /// The fill of an element in `state`'s text: that of the current match, if it holds
