@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider;
@@ -658,6 +658,35 @@ void main() {
     expect(bob, isNotEmpty);
     expect(told, isNot(contains(old)));
     expect(told.where((id) => id.startsWith('chat-')), isEmpty);
+  });
+
+  step('a chat that the server made as the account changed is one chat with '
+      'its words, once that account is back', () async {
+    final ada = await signIn('ada@example.com', 'pw-ada');
+    final (old, storing) = await creationHeld();
+    final container = runtime.container;
+    final left = container.read(appDatabaseProvider)!;
+    await signIn('bob@example.com', 'pw-bob');
+    await left.close();
+    owui.chats.holdNewChats!.complete();
+    await storing;
+    expect(owui.chats.stored, hasLength(1));
+
+    await accounts.switchTo(AccountRef(accountId: ada));
+    await certified(ada);
+    final database = container.read(appDatabaseProvider)!;
+    // The id could not be stored here: nothing of the server's is known.
+    expect([
+      for (final chat in await database.select(database.chats).get()) chat.id,
+    ], [old]);
+    await container.read(syncEngineProvider.notifier).drainNow();
+
+    final chat = (await database.select(database.chats).get()).single;
+    expect(chat.id, owui.chats.stored.keys.single);
+    expect(
+      [for (final m in await database.messagesDao.getForChat(chat.id)) m.content],
+      ['Which shelf?', 'Answer to: Which shelf?'],
+    );
   });
 
   step('a chat made here that another drain is storing as the daemon stops '

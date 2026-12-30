@@ -6,7 +6,7 @@ import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show primaryAccountProvider;
+    show personInChargeProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -232,7 +232,7 @@ Object? whereFlutterShows(BuildContext context, WidgetRef ref) =>
         NavigationService.currentRouteRevision,
         ref.read(conversationSelectionProvider).generation,
         ref.read(activeConversationProvider)?.id,
-        ref.read(primaryAccountProvider),
+        ref.read(personInChargeProvider),
       )
     : null;
 

@@ -5,7 +5,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../persistence/account_scoped_preferences.dart';
-import '../providers/app_providers.dart' show settledActiveAccountIdProvider;
+import '../providers/app_providers.dart' show activePersonProvider;
 import '../persistence/persistence_keys.dart';
 import '../persistence/preferences_store.dart';
 
@@ -1412,7 +1412,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   AppSettings build() {
     // Model and chat defaults belong to the active Open WebUI account, so a
     // settled switch reloads them. Device-wide settings read the same values.
-    ref.watch(settledActiveAccountIdProvider);
+    ref.watch(activePersonProvider);
     final hostDefaults = ref.watch(appSettingsHostDefaultsProvider);
     if (PreferencesStore.isReady) {
       return SettingsService._loadSettingsSync(hostDefaults);

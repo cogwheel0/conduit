@@ -8,6 +8,7 @@ import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/adaptive_dropdown_field.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
@@ -24,6 +25,7 @@ class DirectMcpContentSheet extends ConsumerStatefulWidget {
   static Future<String?> show(BuildContext context) =>
       ThemedSheets.showRoundedPage<String>(
         context: context,
+        routeSettings: const ClosesForChat(),
         builder: (_) => const DirectMcpContentSheet(),
       );
 
@@ -32,7 +34,8 @@ class DirectMcpContentSheet extends ConsumerStatefulWidget {
       _DirectMcpContentSheetState();
 }
 
-class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet> {
+class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
+    with HoldsOpen {
   final _searchController = TextEditingController();
   String? _serverId;
   String? _preview;
@@ -41,6 +44,12 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet> {
   DirectMcpPromptSummary? _argumentPrompt;
   bool _loading = false;
   final _loads = DirectMcpContentLoadSession();
+
+  /// Whether what loads, or is shown, was asked for with words typed here.
+  bool _fromWords = false;
+
+  @override
+  bool get holdsOpen => _fromWords && (_loading || _preview != null);
 
   @override
   void dispose() {
@@ -69,6 +78,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet> {
   ) async {
     final l10n = AppLocalizations.of(context)!;
     final loader = ref.read(directMcpPromptPreviewLoaderProvider);
+    _fromWords = arguments.isNotEmpty;
     _beginLoad();
     final outcome = await _loads.loadPrompt(loader, server, prompt, arguments);
     _finishLoad(
@@ -94,6 +104,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet> {
   ) async {
     final l10n = AppLocalizations.of(context)!;
     final loader = ref.read(directMcpResourcePreviewLoaderProvider);
+    _fromWords = false;
     _beginLoad();
     final outcome = await _loads.loadResource(loader, server, resource);
     _finishLoad(
@@ -522,12 +533,17 @@ class _DirectMcpPromptArgumentsForm extends StatefulWidget {
 }
 
 class _DirectMcpPromptArgumentsFormState
-    extends State<_DirectMcpPromptArgumentsForm> {
+    extends State<_DirectMcpPromptArgumentsForm>
+    with HoldsOpen {
   final _formKey = GlobalKey<FormState>();
   late final Map<String, TextEditingController> _controllers = {
     for (final argument in widget.prompt.arguments)
       argument.name: TextEditingController(),
   };
+
+  @override
+  bool get holdsOpen =>
+      _controllers.values.any((controller) => controller.text.isNotEmpty);
 
   @override
   void dispose() {

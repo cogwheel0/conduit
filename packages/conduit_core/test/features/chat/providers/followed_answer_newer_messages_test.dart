@@ -15,6 +15,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -28,6 +29,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../support/on_fake_time.dart';
+import 'support/chat_transport_harness.dart';
 
 const _chat = 'chat-robin';
 
@@ -36,11 +38,41 @@ class _TestClock implements SyncClock {
   int nowEpochSeconds() => clock.now().millisecondsSinceEpoch ~/ 1000;
 }
 
+const _heron = ServerConfig(
+  id: 'heron',
+  name: 'Heron',
+  url: 'https://heron.example.test',
+);
+
+class _Socket extends MockSocketService {
+  _Socket(super.injector);
+
+  @override
+  ServerConfig get serverConfig => _heron;
+
+  @override
+  Future<bool> ensureConnected({
+    Duration timeout = const Duration(seconds: 2),
+  }) async => true;
+}
+
 /// Open WebUI over HTTP, for the reads the open page makes itself.
 class _Web implements HttpClientAdapter {
   _Web(this.server);
 
   final FakeOpenWebUiServer server;
+
+  /// Whether the chat's tasks can be read, and how often they were.
+  bool tasksRead = true;
+  int taskReads = 0;
+  int reads = 0;
+
+  /// Whether the chat can be read, and how often that failed.
+  bool chatReads = true;
+  int failedReads = 0;
+
+  /// The last piece of the answer m3 the server has sent.
+  int? sequence;
 
   /// Once set, the page's next read of the chat waits for it, with the copy
   /// the server had when it was asked.
@@ -62,7 +94,15 @@ class _Web implements HttpClientAdapter {
     );
     switch (options.path) {
       case '/api/v1/chats/$_chat':
-        final reply = json(server.getChatById(_chat));
+        if (!chatReads) {
+          failedReads++;
+          throw StateError('no connection');
+        }
+        reads++;
+        final reply = json({
+          ...?server.getChatById(_chat),
+          if (sequence != null) 'stream_sequences': {'m3': sequence},
+        });
         final hold = holdRead;
         if (hold != null && !readHeld.isCompleted) {
           readHeld.complete();
@@ -70,6 +110,8 @@ class _Web implements HttpClientAdapter {
         }
         return reply;
       case '/api/v1/chats/$_chat/runs' || '/api/tasks/chat/$_chat':
+        taskReads++;
+        if (!tasksRead) throw StateError('no connection');
         return json({
           'run_ids': server.getTaskIdsByChat(_chat),
           'task_ids': server.getTaskIdsByChat(_chat),
@@ -88,9 +130,11 @@ class _Client extends FakeSyncApiClient {
   _Client(super.server);
 
   bool offline = false;
+  int reads = 0;
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    reads++;
     if (offline) throw StateError('no connection');
     return super.getChatRaw(id);
   }
@@ -122,7 +166,10 @@ class _Reads extends QueryInterceptor {
 
 /// The turns of [messages], the first this account's and any after it another
 /// person's, who may reply in the shared chat.
-Map<String, Object?> _history(List<(String, bool)> messages) => {
+Map<String, Object?> _history(
+  List<(String, bool)> messages, {
+  bool others = true,
+}) => {
   'title': 'Birds',
   'history': {
     'currentId': 'm${messages.length - 1}',
@@ -135,7 +182,7 @@ Map<String, Object?> _history(List<(String, bool)> messages) => {
           'role': index.isEven ? 'user' : 'assistant',
           'content': content,
           if (index.isOdd) 'done': done,
-          'user_id': index < 2 ? FakeOpenWebUiServer.userId : 'wren',
+          'user_id': index < 2 || !others ? FakeOpenWebUiServer.userId : 'wren',
           'timestamp': index + 1,
         },
     },
@@ -159,6 +206,7 @@ class _Page {
   final _Web web;
   final _Client client;
   final ProviderContainer container;
+  bool others = true;
 
   List<ChatMessage> get messages => container.read(chatMessagesProvider);
 
@@ -167,29 +215,33 @@ class _Page {
 
   /// Another client's save of the whole chat.
   void save(List<(String, bool)> messages) =>
-      server.saveFromTask(_chat, _history(messages));
+      server.saveFromTask(_chat, _history(messages, others: others));
 
-  /// Opens the chat as the store has it; the server has [later] by then.
-  static Future<_Page> open({List<(String, bool)>? later}) async {
+  /// Opens the chat as the store has it; the server has [later] by then. With
+  /// [others], every message after the first two is another person's.
+  static Future<_Page> open({
+    List<(String, bool)> stored = const [('Robin?', true), ('rob', false)],
+    List<(String, bool)>? later,
+    bool others = true,
+    FakeSocketInjector? socket,
+    bool tasksRead = true,
+  }) async {
     final server =
         FakeOpenWebUiServer(nowEpochSeconds: _TestClock().nowEpochSeconds)
           ..seedChat(
             id: _chat,
-            blob: _history([('Robin?', true), ('rob', false)]),
+            blob: _history(stored, others: others),
             createdAt: 1,
             updatedAt: 1,
           )
           ..runTask(_chat, 'task-1');
+    if (later == null && stored.last.$2) server.endTask(_chat, 'task-1');
     final reads = _Reads();
     final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
-    final web = _Web(server);
+    final web = _Web(server)..tasksRead = tasksRead;
     final client = _Client(server);
     final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'heron',
-        name: 'Heron',
-        url: 'https://heron.example.test',
-      ),
+      serverConfig: _heron,
       workerManager: WorkerManager(),
     );
     api.dio.httpClientAdapter = web;
@@ -208,13 +260,16 @@ class _Page {
           ),
         ),
         apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(
+          socket == null ? null : _Socket(socket) as SocketService,
+        ),
         syncApiClientProvider.overrideWith((ref) => client),
         syncClockProvider.overrideWithValue(_TestClock()),
         isOnlineProvider.overrideWith((ref) => true),
       ],
     );
-    final page = _Page._(server, db, reads, web, client, container);
+    final page = _Page._(server, db, reads, web, client, container)
+      ..others = others;
     container
       ..listen(syncEngineProvider, (_, _) {})
       ..listen(chatMessagesProvider, (_, _) {});
@@ -232,7 +287,7 @@ class _Page {
           ),
         );
     await Future<void>.delayed(const Duration(seconds: 10));
-    check(page.messages.last.isStreaming).isTrue();
+    if (!stored.last.$2) check(page.messages.last.isStreaming).isTrue();
     return page;
   }
 
@@ -376,6 +431,297 @@ void main() {
           ('Wren?', false),
           ('wr', true),
         ]);
+      } finally {
+        await page.close();
+      }
+    });
+  });
+
+  List<(String, bool)> asked(String answer, {bool done = false}) => [
+    ..._ended,
+    ('Wren?', true),
+    (answer, done),
+  ];
+
+  // Asked in the browser, and opened here before the answer ends: what this
+  // device has stored ends with an earlier answer.
+  test('an answer asked on another device is followed to its end where the '
+      'chat was stored before it', () {
+    return onFakeTime(() async {
+      final page = await _Page.open(
+        stored: _ended,
+        later: asked('wr'),
+        others: false,
+      );
+      try {
+        await page.pull();
+        await Future<void>.delayed(const Duration(seconds: 5));
+        check(texts(page)).deepEquals(['Robin?', 'robin', 'Wren?', 'wr']);
+        check(page.messages.last.isStreaming).isTrue();
+        page
+          ..save(asked('wren', done: true))
+          ..server.endTask(_chat, 'task-1');
+        await Future<void>.delayed(const Duration(seconds: 30));
+        check(texts(page).last).equals('wren');
+        check(page.messages.last.isStreaming).isFalse();
+      } finally {
+        await page.close();
+      }
+    });
+  });
+
+  test('an answer another device asks for while the chat is open is written '
+      'here as it comes', () {
+    return onFakeTime(() async {
+      final socket = FakeSocketInjector();
+      final page = await _Page.open(
+        stored: _ended,
+        others: false,
+        socket: socket,
+      );
+      void keep(String answer, {bool done = false}) {
+        final blob = _history(asked(answer, done: done), others: false);
+        ((blob['history']! as Map)['messages'] as Map)['m3']['output'] = [
+          {
+            'type': 'message',
+            'id': 'item-1',
+            'role': 'assistant',
+            'status': done ? 'completed' : 'in_progress',
+            'content': [
+              {'type': 'output_text', 'text': answer},
+            ],
+          },
+        ];
+        page.server.saveFromTask(_chat, blob);
+        page.web.sequence = done ? null : answer.length;
+      }
+
+      // Kept before it is sent, as Open WebUI does.
+      void write(String answer) {
+        keep(answer);
+        socket.emitChatEvent(
+          'response:completion',
+          {
+            'type': 'response.output_text.delta',
+            'item_id': 'item-1',
+            'output_index': 0,
+            'content_index': 0,
+            'delta': answer.substring(answer.length - 1),
+            'sequence': answer.length,
+          },
+          conversationId: _chat,
+          messageId: 'm3',
+        );
+      }
+
+      String shown() =>
+          page.container.read(streamingContentProvider) ?? texts(page).last;
+      try {
+        check(page.messages.last.isStreaming).isFalse();
+        page.server.runTask(_chat, 'task-1');
+        write('w');
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(texts(page)).deepEquals(['Robin?', 'robin', 'Wren?', 'w']);
+        check(page.messages.last.isStreaming).isTrue();
+        await Future<void>.delayed(const Duration(seconds: 5));
+        final reads = page.web.reads;
+        write('wr');
+        write('wre');
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        check(shown()).equals('wre');
+        // Once, as the first piece says nothing of what came before it.
+        check(page.web.reads).equals(reads + 1);
+        keep('wren', done: true);
+        page.server.endTask(_chat, 'task-1');
+        socket.emitChatEvent(
+          'chat:active',
+          {'active': false},
+          conversationId: _chat,
+          messageId: 'm3',
+        );
+        await Future<void>.delayed(const Duration(seconds: 30));
+        check(texts(page).last).equals('wren');
+        check(page.messages.last.isStreaming).isFalse();
+      } finally {
+        await page.close();
+      }
+    });
+  });
+
+  for (final (what, fails) in [('fails', true), ('comes without it', false)]) {
+    test('an answer of another device is asked for again where the first read '
+        '$what, but not at every word', () {
+      return onFakeTime(() async {
+        final socket = FakeSocketInjector();
+        final page = await _Page.open(
+          stored: _ended,
+          others: false,
+          socket: socket,
+        );
+        void connected(bool isIt) {
+          page.client.offline = !isIt;
+          page.web.chatReads = isIt;
+        }
+
+        Future<void> words(int count) async {
+          for (var i = 0; i < count; i++) {
+            socket.emitChatEvent(
+              'response:completion',
+              {'type': 'response.output_text.delta', 'delta': 'w'},
+              conversationId: _chat,
+              messageId: 'm3',
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
+        }
+
+        try {
+          final before = page.client.reads;
+          connected(!fails);
+          await words(10);
+          check(page.client.reads - before).equals(1);
+          check(page.web.failedReads).equals(fails ? 1 : 0);
+          check(texts(page)).deepEquals(['Robin?', 'robin']);
+          page
+            ..save(asked('wr'))
+            ..server.runTask(_chat, 'task-1');
+          connected(true);
+          await words(15);
+          check(texts(page).take(3)).deepEquals(['Robin?', 'robin', 'Wren?']);
+          check(page.messages.last.isStreaming).isTrue();
+        } finally {
+          await page.close();
+        }
+      });
+    });
+  }
+
+  test('the end of an answer that could not be followed brings the rest', () {
+    return onFakeTime(() async {
+      final socket = FakeSocketInjector();
+      final page = await _Page.open(
+        stored: _ended,
+        later: asked('wr'),
+        others: false,
+        socket: socket,
+        tasksRead: false,
+      );
+      try {
+        await page.pull();
+        await Future<void>.delayed(const Duration(seconds: 5));
+        check(texts(page).last).equals('wr');
+        page
+          ..save(asked('wren', done: true))
+          ..server.endTask(_chat, 'task-1');
+        socket.emitChatEvent(
+          'chat:active',
+          {'active': false},
+          conversationId: _chat,
+          messageId: 'm3',
+        );
+        await Future<void>.delayed(const Duration(seconds: 2));
+        check(texts(page).last).equals('wren');
+        check(page.messages.last.isStreaming).isFalse();
+      } finally {
+        await page.close();
+      }
+    });
+  });
+
+  test('an event that names no answer brings none', () {
+    return onFakeTime(() async {
+      final socket = FakeSocketInjector();
+      final page = await _Page.open(
+        stored: _ended,
+        others: false,
+        socket: socket,
+      );
+      try {
+        final reads = page.web.reads + page.client.reads;
+        for (final id in [null, '']) {
+          for (final (type, payload) in [
+            ('chat:active', {'active': false}),
+            ('response:completion', {'delta': 'w'}),
+          ]) {
+            socket.emitChatEvent(
+              type,
+              payload,
+              conversationId: _chat,
+              messageId: id,
+            );
+            await Future<void>.delayed(const Duration(seconds: 5));
+          }
+        }
+        check(page.web.reads + page.client.reads).equals(reads);
+      } finally {
+        await page.close();
+      }
+    });
+  });
+
+  // The server keeps the answer before it starts writing it.
+  for (final (what, heard) in [
+    ('its start is heard', true),
+    ('only its end is heard', false),
+  ]) {
+    test('an answer read before the server began it is not left as cut off: '
+        '$what', () {
+      return onFakeTime(() async {
+        final socket = FakeSocketInjector();
+        final page = await _Page.open(
+          stored: _ended,
+          others: false,
+          socket: socket,
+        );
+        void active(bool active) => socket.emitChatEvent(
+          'chat:active',
+          {'active': active},
+          conversationId: _chat,
+          messageId: 'm3',
+        );
+        try {
+          page.save(asked(''));
+          await page.pull();
+          await Future<void>.delayed(const Duration(seconds: 1));
+          page.server.runTask(_chat, 'task-1');
+          if (heard) {
+            active(true);
+            await Future<void>.delayed(const Duration(seconds: 1));
+            check(page.messages.last.isStreaming).isTrue();
+            check(page.messages.last.error).isNull();
+          }
+          page
+            ..save(asked('wren', done: true))
+            ..server.endTask(_chat, 'task-1');
+          active(false);
+          await Future<void>.delayed(const Duration(seconds: 30));
+          check(texts(page).last).equals('wren');
+          check(page.messages.last.isStreaming).isFalse();
+          check(page.messages.last.error).isNull();
+        } finally {
+          await page.close();
+        }
+      });
+    });
+  }
+
+  test('an answer that nothing writes any more does not run here', () {
+    return onFakeTime(() async {
+      final page = await _Page.open(
+        stored: _ended,
+        later: asked('wr'),
+        others: false,
+      );
+      try {
+        page.server.endTask(_chat, 'task-1');
+        await page.pull();
+        await Future<void>.delayed(const Duration(seconds: 30));
+        check(texts(page).last).equals('wr');
+        check(page.messages.last.isStreaming).isFalse();
+        final reads = page.web.taskReads;
+        await page.pull();
+        await Future<void>.delayed(const Duration(minutes: 5));
+        check(page.web.taskReads).equals(reads);
       } finally {
         await page.close();
       }

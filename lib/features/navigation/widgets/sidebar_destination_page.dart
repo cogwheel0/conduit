@@ -138,7 +138,7 @@ class _SidebarDestinationPageState
       if (previous == true && !enabled) _leaveWhenNoLongerOpened();
     });
     // The words go with the account they were typed in.
-    ref.listen(primaryAccountProvider, (_, _) {
+    ref.listen(personInChargeProvider, (_, _) {
       setState(_searchController.clear);
     });
     ref.listen(nativeDrawerChosenProvider, (previous, chosen) {

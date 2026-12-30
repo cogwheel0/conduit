@@ -137,12 +137,19 @@ void main() {
     changed();
     check(await sent).equals('Atlantic/Azores');
 
+    // Somebody else has the account at once: their first sign-in.
+    sent = robinServer.next();
+    user = const User(id: 'u3', username: 'wren', email: '', role: 'user');
+    changed();
+    check(await sent).equals('Atlantic/Azores');
+
     check(robinServer.zones).deepEquals([
       'Asia/Kolkata',
       'Asia/Kolkata',
       'Europe/Paris',
       'Europe/Lisbon',
       'Europe/Paris',
+      'Atlantic/Azores',
       'Atlantic/Azores',
     ]);
     check(blakeServer.zones).deepEquals(['Asia/Kolkata']);

@@ -344,14 +344,19 @@ final class LibreChatRunRegistry {
           .updateMessageById(run.assistantMessageId, _withoutPendingAction);
     }
     _publishAwaiting();
+    final streams = _ref.read(libreChatStreamClientProvider);
+    if (streams == null) {
+      // Without a session there is nobody to ask.
+      _endHere(run);
+      return run._overThere;
+    }
     final fallback = Timer(_ref.read(libreChatStopFallbackProvider), () {
       if (run.isDone) return;
       DebugLogger.warning('stop-fallback', scope: 'librechat/turn');
       _endHere(run);
     });
     final conversationId = run.conversationId;
-    final streams = _ref.read(libreChatStreamClientProvider);
-    if (conversationId != null && streams != null) {
+    if (conversationId != null) {
       unawaited(() async {
         try {
           await streams.abort(
@@ -371,6 +376,9 @@ final class LibreChatRunRegistry {
             scope: 'librechat/turn',
             data: {'status': error.statusCode},
           );
+          if (error is LibreChatSessionExpiredException && !run.isDone) {
+            _endHere(run);
+          }
         }
       }());
     }

@@ -1424,7 +1424,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     if (through != null && now != null && now != through.url) return;
     // Through the container: it follows what this notifier publishes.
     final needed = _ref.container.read(proxySignInNeededProvider.notifier);
-    if (!needed.ask()) _publishAuthIssue();
+    if (needed.ask()) return;
+    if (!needed.askAboutRefusal(_publishAuthIssue)) _publishAuthIssue();
   }
 
   void _publishAuthIssue() {

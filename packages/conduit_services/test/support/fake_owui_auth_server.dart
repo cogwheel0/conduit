@@ -177,6 +177,10 @@ final class FakeOwuiAuthServer {
   /// Lets every request through all the same.
   bool proxyOpen = false;
 
+  /// Whether that proxy refuses with a 401, without a redirect, as Authelia
+  /// does what asks for no page.
+  bool proxyRefusesAtOnce = false;
+
   /// Another cookie it lets through.
   String? proxyAlsoTakes;
 
@@ -393,7 +397,9 @@ final class FakeOwuiAuthServer {
         return;
       }
       response
-        ..statusCode = HttpStatus.found
+        ..statusCode = proxyRefusesAtOnce
+            ? HttpStatus.unauthorized
+            : HttpStatus.found
         ..headers.set(
           HttpHeaders.locationHeader,
           'http://127.0.0.1:${_server.port}/oauth2/start',

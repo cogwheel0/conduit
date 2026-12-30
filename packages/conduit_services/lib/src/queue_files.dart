@@ -182,6 +182,71 @@ extension _QueuedFiles on TurnsService {
     return refusal == null ? null : _QueuedFileRefused(refusal);
   }
 
+  /// How the files of a message that waits are stored, by what is known now: one
+  /// held here by the drafts' own copy, or while there is none by its name, to be
+  /// attached again. [owner] is the account whose chat it is.
+  List<String> Function(ChatDraftQueueChat, List<FileUploadState>)
+  _waitingFilesOf(String? owner) =>
+      (kind, files) => [
+        for (final file in files)
+          StoredComposerFile(
+            name: file.fileName,
+            size: file.fileSize,
+            kept: _queuedCopies[file.fileId],
+            fileId: _isHeldHere(file) ? null : file.fileId,
+            failed: _isHeldHere(file) && _queuedCopies[file.fileId] == null,
+            isImage: file.isImage,
+            destination: _isHeldHere(file)
+                ? AttachmentDestination.device
+                : kind == ChatDraftQueueChat.libreChat
+                ? AttachmentDestination.libreChat
+                : AttachmentDestination.openWebUi,
+            account: owner,
+          ).encode(),
+      ];
+
+  /// Gives the drafts a copy of each of [files], which wait in [session]: what is
+  /// held here goes with this run.
+  void _copyQueued(_ChatSession session, Iterable<FileUploadState> files) {
+    final items = draftItems;
+    if (items == null ||
+        !session.scope.container.read(queueIsKeptProvider)) {
+      return;
+    }
+    for (final file in files) {
+      final id = file.fileId!;
+      // It waits in another message, too.
+      if (_queuedCopies.containsKey(id) || _copying.containsKey(id)) continue;
+      _copying[id] = _copyOne(session, file, items).whenComplete(() {
+        _copying.remove(id);
+      });
+    }
+  }
+
+  Future<void> _copyOne(
+    _ChatSession session,
+    FileUploadState file,
+    DraftItemsService items,
+  ) async {
+    try {
+      final copy = await items.keep(file.fileName, file.file.openRead());
+      if (_disposed || !_queuedFiles.contains(file.fileId)) {
+        await items.letGo([copy]);
+        return;
+      }
+      _queuedCopies[file.fileId!] = copy;
+      if (!session.scope.isDisposed) {
+        session.scope.container.invalidate(waitingFilesProvider);
+      }
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'waiting-file-not-copied',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   /// The ids of the files that messages name: those that wait in an open queue,
   /// and those `queue.restore` can bring back, in a chat that is open or, with
   /// [closedToo], can be opened again.
@@ -215,6 +280,11 @@ extension _QueuedFiles on TurnsService {
       final gone = _queuedFiles.difference(_namedFiles(closedToo: true));
       if (gone.isEmpty) return;
       _queuedFiles.removeAll(gone);
+      final copies = [
+        for (final id in gone) ?_queuedCopies.remove(id),
+      ];
+      // A row that names one has it still.
+      if (copies.isNotEmpty) unawaited(draftItems?.letGo(copies));
       unawaited(_directFiles?.release(gone.nonNulls));
     });
   }

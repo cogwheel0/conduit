@@ -114,7 +114,20 @@ final class LibreChatTurnFailed extends LibreChatTurnUpdate {
   final bool illegalRequest;
 }
 
-typedef _Asked = ({Map<String, dynamic>? status, LibreChatTurnFailed? refused});
+typedef _Asked = ({
+  Map<String, dynamic>? status,
+  LibreChatTurnFailed? refused,
+  bool expired,
+});
+
+/// The client that follows a turn after [last], which is it while its account's
+/// session lasts; [expired], that said it has ended. Another once there is one: a
+/// sign-in is waited for. Null when the account was left, or the turn cancelled.
+typedef LibreChatTurnClient =
+    FutureOr<LibreChatStreamClient?> Function(
+      LibreChatStreamClient last, {
+      required bool expired,
+    });
 
 /// Runs LibreChat turns from start to end, across dropped connections.
 ///
@@ -132,6 +145,9 @@ typedef _Asked = ({Map<String, dynamic>? status, LibreChatTurnFailed? refused});
 /// it stays open ([LibreChatSilenceWatch]): its connection may be dead. What
 /// the server then says counts at once: that the reply is over, or how far
 /// it is. After the device joined a network, a silent stream is opened anew.
+///
+/// A client is closed with its session, and reaches nothing any more: the turn
+/// goes on with the one [_client] gives.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
@@ -140,7 +156,9 @@ final class LibreChatTurnRunner {
     CancelToken? cancelToken,
     this.lifecycle = const StaticAppLifecycle(),
     this.network = const AlwaysOnlineConnectivityPort(),
+    LibreChatTurnClient? client,
   }) : assert(maxReconnects > 0),
+       _client = client,
        _sleep = sleep ?? Future<void>.delayed,
        _cancelToken = cancelToken {
     // Once here: a listener added by each wait would stay on the token.
@@ -150,7 +168,10 @@ final class LibreChatTurnRunner {
     });
   }
 
-  final LibreChatStreamClient _streams;
+  LibreChatStreamClient _streams;
+
+  /// Without it, the turn has one client, and fails with its session.
+  final LibreChatTurnClient? _client;
   final int maxReconnects;
   final Future<void> Function(Duration delay) _sleep;
 
@@ -236,6 +257,7 @@ final class LibreChatTurnRunner {
     var onlyAsked = status != null;
 
     var asking = false;
+    var expired = false;
 
     // Whether the server still writes this reply. Active proves nothing
     // unless both sides name the generation: it may be a newer turn's.
@@ -286,6 +308,21 @@ final class LibreChatTurnRunner {
       while (true) {
         // The token's listener ran before there was this stream to close.
         if (_cancelled) return;
+        if (_client case final client?) {
+          final now = client(_streams, expired: expired);
+          if (now is Future && reached) {
+            reached = false;
+            yield const LibreChatTurnReach(reached: false);
+          }
+          final next = await now;
+          if (_cancelled || next == null) return;
+          expired = false;
+          if (!identical(next, _streams)) {
+            _streams = next;
+            resumeNext = true;
+            failures = 0;
+          }
+        }
         try {
           final stream = _stream = CancelToken();
           watch.start();
@@ -346,14 +383,16 @@ final class LibreChatTurnRunner {
             scope: 'librechat/turn',
             data: {'status': error.statusCode},
           );
-          if (_refusal(error) case final refused?) {
+          expired = _waitsForSession(error);
+          if (expired ? null : _refusal(error) case final refused?) {
             yield refused;
             return;
           }
         } on DioException catch (error) {
           // The body broke off after the stream opened.
           final cause = error.error;
-          if (cause is LibreChatSessionExpiredException) throw cause;
+          expired = _waitsForSession(cause);
+          if (!expired && cause is LibreChatSessionExpiredException) throw cause;
           DebugLogger.warning(
             'follow-dropped',
             scope: 'librechat/turn',
@@ -371,6 +410,7 @@ final class LibreChatTurnRunner {
         if (_cancelled) return;
         final asked = silent;
         silent = null;
+        if (expired) continue;
         // The subscription ended without a final frame: the connection
         // dropped, or the server closed a paused stream. Pick it up again.
         if (asked == null && failures < maxReconnects) {
@@ -378,8 +418,11 @@ final class LibreChatTurnRunner {
         } else {
           // A long think or tool call sends nothing, and a proxy that drops
           // quiet connections can use up every try while the reply goes on.
-          final (:status, :refused) = await (asked ?? _ask(conversationId));
+          final answer = await (asked ?? _ask(conversationId));
           if (_cancelled) return;
+          expired = answer.expired;
+          if (expired) continue;
+          final (:status, :refused, expired: _) = answer;
           if (refused != null) {
             yield refused;
             return;
@@ -420,8 +463,7 @@ final class LibreChatTurnRunner {
   }
 
   /// Asks the server about the reply it writes in [conversationId]: its
-  /// status, null when it can't be asked, or how it refused to say. An ended
-  /// session is thrown.
+  /// status, null when it can't be asked, or how it refused to say.
   Future<_Asked> _ask(String conversationId) async {
     try {
       final status = await _streams.status(
@@ -429,17 +471,23 @@ final class LibreChatTurnRunner {
         cancelToken: _cancelToken,
         receiveTimeout: const Duration(seconds: 20),
       );
-      return (status: status, refused: null);
+      return (status: status, refused: null, expired: false);
     } on LibreChatApiException catch (error) {
-      if (_cancelled) return (status: null, refused: null);
+      if (_cancelled || _waitsForSession(error)) {
+        return (status: null, refused: null, expired: !_cancelled);
+      }
       DebugLogger.warning(
         'status-failed',
         scope: 'librechat/turn',
         data: {'status': error.statusCode},
       );
-      return (status: null, refused: _refusal(error));
+      return (status: null, refused: _refusal(error), expired: false);
     }
   }
+
+  /// Whether [error] is the end of a session that the turn outlives.
+  bool _waitsForSession(Object? error) =>
+      _client != null && error is LibreChatSessionExpiredException;
 
   /// The snapshot [status] carries, as the stream sends it.
   static LibreChatStreamSync _syncOf(Map<String, dynamic> status) {

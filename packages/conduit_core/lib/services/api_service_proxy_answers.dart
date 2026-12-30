@@ -2,7 +2,7 @@ part of 'api_service.dart';
 
 /// Reports [response] when it is a proxy in front of [server] turning the
 /// request away, its session there having expired, and tells the client of
-/// the answer, and whether that sent it elsewhere.
+/// the answer, and whether that sent it elsewhere or refused it.
 void _noteWhoAnswered(
   _ApiServiceBase api,
   Response<dynamic> response,
@@ -39,7 +39,11 @@ void _noteWhoAnswered(
   if (byProxy ||
       byOpenWebUi ||
       (status != null && status >= 200 && status < 300)) {
-    api.onAnswered?.call(byProxy: byProxy, sentElsewhere: refused && !refusal);
+    api.onAnswered?.call(
+      byProxy: byProxy,
+      sentElsewhere: refused && !refusal,
+      refused: refusal && !byOpenWebUi,
+    );
   }
 }
 

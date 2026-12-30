@@ -28,6 +28,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -70,16 +71,17 @@ final class AccountsService {
   }) : _events = events {
     _watches = <ProviderSubscription<Object?>>[
       // Which account is active, after a switch, an addition or a sign-in
-      // through any window or path.
-      _container.listen<String?>(settledActiveAccountIdProvider, (
-        previous,
-        next,
-      ) {
-        if (previous != null && previous != next && !sharesAppContainer) {
-          _resetUserScoped();
-        }
-        _announceSoon();
-      }),
+      // through any window or path; and who has it.
+      for (final owner in <ProviderListenable<Object?>>[
+        settledActiveAccountIdProvider,
+        activeAccountHolderProvider,
+      ])
+        _container.listen<Object?>(owner, (previous, next) {
+          if (previous != null && previous != next && !sharesAppContainer) {
+            _resetUserScoped();
+          }
+          _announceSoon();
+        }),
       // What a server is called depends on the others saved: one renamed or
       // moved can change the name of another. While the accounts are read
       // again their last names stand, so a change over that read is seen.
@@ -611,7 +613,6 @@ final class AccountsService {
     await _container
         .read(primaryAccountSwitcherProvider)
         .signOutOfLibreChat(accountId);
-    waiting?.forget(accountId);
     return _result(AccountChangeOutcome.done, announce: true);
   }
 
@@ -903,7 +904,6 @@ final class AccountsService {
         .read(primaryAccountSwitcherProvider)
         .signOutOfOpenWebUi(request.accountId, force: request.force);
     if (outcome != OpenWebUiAccountChangeResult.blockedByActiveReply) {
-      waiting?.forget(request.accountId);
       await backToDemoWithout(_container, request.accountId);
     }
     return _result(await _settled(_outcome(outcome)), announce: true);

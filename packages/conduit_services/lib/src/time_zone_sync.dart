@@ -41,8 +41,9 @@ final class TimeZoneSync {
   final SystemService _system;
   late final List<ProviderSubscription<Object?>> _subscriptions;
 
-  /// The zone last asked for, per account, in its current sign-in.
-  final _asked = <String, String>{};
+  /// The zone last asked for, per account, in its current sign-in, and for
+  /// whom.
+  final _asked = <String, (String, String)>{};
 
   /// The last send asked for, per account: the next one waits for it.
   final _last = <String, Future<void>>{};
@@ -60,22 +61,24 @@ final class TimeZoneSync {
       return;
     }
     final zone = _system.timeZone;
-    if (zone == null || _container.read(currentUserProvider2) == null) return;
-    if (_asked[account] == zone) return;
-    _asked[account] = zone;
+    final user = _container.read(currentUserProvider2)?.id;
+    if (zone == null || user == null) return;
+    final ask = (zone, user);
+    if (_asked[account] == ask) return;
+    _asked[account] = ask;
     _last[account] = (_last[account] ?? Future<void>.value())
-        .then((_) => _sendFor(account, zone))
+        .then((_) => _sendFor(account, ask))
         // updateTimezone logs its own failures; nothing waits on this one.
         .catchError((Object _) {});
   }
 
-  Future<void> _sendFor(String account, String zone) async {
+  Future<void> _sendFor(String account, (String, String) ask) async {
     final api = _container.read(apiServiceProvider);
     if (api == null || api.serverConfig.id != account) {
-      if (_asked[account] == zone) _asked.remove(account);
+      if (_asked[account] == ask) _asked.remove(account);
       return;
     }
-    await api.updateTimezone(zone);
+    await api.updateTimezone(ask.$1);
   }
 
   void dispose() {

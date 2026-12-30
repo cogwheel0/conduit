@@ -16,6 +16,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
@@ -54,6 +55,7 @@ class AudioPlayerDialog extends StatefulWidget {
   }) {
     return ThemedDialogs.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (context) =>
           AudioPlayerDialog(fileId: fileId, api: api, fileName: fileName),
     );
@@ -67,6 +69,7 @@ class AudioPlayerDialog extends StatefulWidget {
   }) {
     return ThemedDialogs.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (context) =>
           AudioPlayerDialog(localFilePath: filePath, fileName: fileName),
     );

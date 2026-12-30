@@ -1025,6 +1025,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       showHandle: false,
       padding: const EdgeInsets.symmetric(
         vertical: Spacing.md,

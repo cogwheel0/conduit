@@ -185,7 +185,7 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
   int _basesRequestGeneration = 0;
   int _fileRequestEpoch = 0;
   final Map<String, int> _fileRequestGenerations = {};
-  Future<void>? _basesInFlight;
+  Future<bool>? _basesInFlight;
   Object? _basesInFlightToken;
   final Map<String, Future<void>> _filesInFlight = {};
   final Map<String, Object> _filesInFlightTokens = {};
@@ -236,9 +236,12 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
         scope.authSessionEpoch,
       );
 
-  Future<void> ensureBases() {
+  /// Reads the bases unless they are here. False when they could not be read,
+  /// so that an empty list then does not mean that there are none. Without an
+  /// Open WebUI account there are none to read.
+  Future<bool> ensureBases() {
     // Check if already loaded in state
-    if (state.bases.isNotEmpty) return Future<void>.value();
+    if (state.bases.isNotEmpty) return Future.value(true);
 
     final existingRequest = _basesInFlight;
     if (existingRequest != null) return existingRequest;
@@ -246,12 +249,12 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
     // Check cache
     final api = _ownerApi;
     final scope = _scope;
-    if (api == null || scope == null) return Future<void>.value();
+    if (api == null || scope == null) return Future.value(true);
 
     final cached = _cacheManager._getCachedBases(scope);
     if (cached != null && cached.isNotEmpty) {
       state = state.copyWith(bases: cached);
-      return Future<void>.value();
+      return Future.value(true);
     }
 
     final ownerGeneration = _ownerGeneration;
@@ -270,7 +273,7 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
     return request;
   }
 
-  Future<void> _loadBases({
+  Future<bool> _loadBases({
     required ApiService api,
     required _KnowledgeCacheScope scope,
     required int ownerGeneration,
@@ -281,15 +284,17 @@ class KnowledgeCacheNotifier extends Notifier<KnowledgeCacheState> {
       final bases = await api.getKnowledgeBases();
       if (!_owns(api: api, scope: scope, ownerGeneration: ownerGeneration) ||
           requestGeneration != _basesRequestGeneration) {
-        return;
+        return false;
       }
       _cacheManager._cacheBases(scope, bases);
       state = state.copyWith(bases: bases, isLoading: false);
+      return true;
     } catch (_) {
       if (_owns(api: api, scope: scope, ownerGeneration: ownerGeneration) &&
           requestGeneration == _basesRequestGeneration) {
         state = state.copyWith(isLoading: false);
       }
+      return false;
     } finally {
       if (identical(_basesInFlightToken, requestToken)) {
         _basesInFlight = null;

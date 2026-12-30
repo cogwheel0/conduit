@@ -10,6 +10,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_items.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -433,5 +434,221 @@ void main() {
     check(waits()!.drafts.single.text).equals('One');
     check(log.lines.join()).contains('sent-words-not-kept');
     check(log.lines.join()).not((it) => it.contains('One'));
+  });
+
+  group("in a window's chat", () {
+    late ChatSessionScope window;
+
+    /// Opens the chat [id] in a window, with an answer that runs there. The app
+    /// itself has none open.
+    Future<void> openWindow(
+      String id, {
+      bool keepsDrafts = true,
+      String? userId,
+      List<String> Function(List<FileUploadState> files)? files,
+      ChatDraftQueueSend? sends,
+    }) async {
+      window = ChatSessionScope.open(
+        app.container,
+        overrides: [
+          windowsKeepDraftsProvider.overrideWithValue(keepsDrafts),
+          if (files != null)
+            waitingFilesProvider.overrideWithValue((_, held) => files(held)),
+          if (sends != null) chatDraftQueueSendProvider.overrideWithValue(sends),
+        ],
+      );
+      final open = window;
+      addTearDown(open.dispose);
+      window.container.listen(chatDraftQueueProvider, (_, _) {});
+      window.container
+          .read(selectedModelProvider.notifier)
+          .set((await app.container.read(modelsProvider.future)).first);
+      window.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              Conversation(
+                id: id,
+                title: id,
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                userId: userId,
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      window.container.read(chatMessagesProvider.notifier).setMessages([
+        ChatMessage(
+          id: 'a-$id',
+          role: 'assistant',
+          content: 'About',
+          timestamp: DateTime.utc(2026),
+          isStreaming: true,
+        ),
+      ]);
+    }
+
+    ChatDraftQueueController waiting() =>
+        window.container.read(chatDraftQueueProvider.notifier);
+    ChatDraftQueue queue() =>
+        window.container.read(activeChatDraftQueueProvider)!;
+    ComposerDraftStore store() => window.container
+        .read(composerDraftContextProvider)
+        .store!;
+    Future<void> isWritten() async {
+      await pumpEventQueue();
+      await waiting().keptOf(queue());
+      await store().flush();
+    }
+
+    test('it is in the draft again once the app was ended', () async {
+      await stored(account, 'k');
+      await start();
+      await openWindow('k');
+      check(window.container.read(queueIsKeptProvider)).isTrue();
+      await store().save('chat', 'k', 'Half a thought');
+      waiting()
+        ..enqueue('One')
+        ..enqueue('Two');
+      check(waiting().takeLifetimeNotice()).isFalse();
+      await isWritten();
+      check(await store().read('chat', 'k')).equals('Half a thought');
+      check(await ComposerDraftStore(account).read('chat', 'k'))
+          .equals('Half a thought\n\nOne\n\nTwo');
+    });
+
+    test('it is in the draft again once its chat is closed, also when that was '
+        'at once', () async {
+      await stored(account, 'k');
+      await start();
+      await openWindow('k');
+      check(waiting().enqueue('One')).isNotNull();
+      await isWritten();
+      waiting().enqueue('Two');
+      final drafts = store();
+      await Future<void>.microtask(() {});
+      window.dispose();
+      await pumpEventQueue();
+      check(await drafts.read('chat', 'k')).equals('One\n\nTwo');
+    });
+
+    for (final (what, ends, back) in <(String, void Function(SentMessage), String?)>[
+      ('before its send began', (_) {}, 'One'),
+      ('in its send', (kept) => kept.refused(), 'One'),
+      ('after its server had it', (kept) => kept.safe().ignore(), null),
+    ]) {
+      test('on its way as its chat is closed, it is in the draft again unless it '
+          'was sent: it ended $what', () async {
+        await stored(account, 'k');
+        await start();
+        final goes = Completer<SentMessage>();
+        final over = Completer<void>();
+        await openWindow('k', sends: (
+          ref,
+          text,
+          fileIds, {
+          required attachmentStates,
+          toolIds,
+          contextAttachments,
+          onAssistantPlaceholderCreated,
+          onCommitted,
+          agreed,
+          askedBy,
+          kept,
+        }) async {
+          goes.complete(kept);
+          await over.future;
+          ends(kept!);
+          throw ChatSendNotSent('its chat is closed');
+        });
+        check(waiting().enqueue('One')).isNotNull();
+        await isWritten();
+        final drafts = store();
+        window.container.read(chatMessagesProvider.notifier).setMessages([
+          ChatMessage(
+            id: 'a-k',
+            role: 'assistant',
+            content: 'About',
+            timestamp: DateTime.utc(2026),
+          ),
+        ]);
+        await goes.future;
+        window.dispose();
+        await pumpEventQueue();
+        check(await drafts.read('chat', 'k')).isNull();
+        over.complete();
+        await pumpEventQueue();
+        check(await drafts.read('chat', 'k')).equals(back);
+        check(await ComposerDraftStore(account).read('chat', 'k')).equals(back);
+      });
+    }
+
+    test('one that could not be stored is known not to be, and is tried '
+        'again', () async {
+      await stored(account, 'k');
+      await start();
+      await openWindow('k');
+      await account.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      check(waiting().enqueue('One')).isNotNull();
+      await isWritten();
+      check(await waiting().allKept(queue().id)).isFalse();
+      await account.customStatement('DROP TRIGGER full');
+      check(await waiting().allKept(queue().id)).isTrue();
+      check(await ComposerDraftStore(account).read('chat', 'k')).equals('One');
+    });
+
+    test('one queued while the others are being stored counts, too', () async {
+      await stored(account, 'k');
+      await start();
+      await openWindow('k');
+      check(waiting().enqueue('One')).isNotNull();
+      final kept = waiting().allKept(queue().id);
+      await account.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+        "WHEN NEW.content LIKE '%Two%' BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      waiting().enqueue('Two');
+      check(await kept).isFalse();
+    });
+
+    test('its files are stored as the host says now', () async {
+      await stored(account, 'k');
+      await start();
+      await openWindow('k', files: (held) => [
+        for (final file in held) 'file ${file.fileName}',
+      ]);
+      window.container.read(attachedFilesProvider.notifier).addUploaded([
+        FileUploadState(
+          file: File('remote://up-1'),
+          fileName: 'tides.txt',
+          fileSize: 4,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: 'up-1',
+        ),
+      ]);
+      check(waiting().enqueue('One')).isNotNull();
+      await isWritten();
+      final again = ComposerDraftStore(account);
+      check((await again.readAll('chat', 'k')).items)
+          .deepEquals(['file tides.txt']);
+    });
+
+    test('in another person\'s chat, and in a page of the app beside its open '
+        'chat, nothing is kept', () async {
+      await stored(account, 'k');
+      await start();
+      for (final (keepsDrafts, userId) in [(true, 'somebody'), (false, null)]) {
+        await openWindow('k', keepsDrafts: keepsDrafts, userId: userId);
+        check(window.container.read(queueIsKeptProvider)).isFalse();
+        check(waiting().enqueue('One')).isNotNull();
+        await pumpEventQueue();
+        check(await account.select(account.composerDrafts).get()).isEmpty();
+        window.dispose();
+      }
+    });
   });
 }

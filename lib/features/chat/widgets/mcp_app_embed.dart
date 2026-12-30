@@ -508,6 +508,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed>
       ),
       initialUserScripts: UnmodifiableListView([
         heldNetworkScript(),
+        ...fieldZoomScripts(),
       ]),
       initialSettings: directMcpAppWebViewSettings(
         origin,

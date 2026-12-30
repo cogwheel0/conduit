@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +50,7 @@ class ChannelMembersSheet extends ConsumerStatefulWidget {
   }) {
     return ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (_) =>
           ChannelMembersSheet(owner: owner, onMembersChanged: onMembersChanged),
     );
@@ -59,13 +61,20 @@ class ChannelMembersSheet extends ConsumerStatefulWidget {
       _ChannelMembersSheetState();
 }
 
-class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet> {
+class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
+    with HoldsOpen {
   static const _searchDebounce = Duration(milliseconds: 300);
 
   final _searchController = TextEditingController();
   Timer? _debounce;
   bool _closing = false;
   String? _actionError;
+
+  /// Removals whose outcome is still to be said.
+  int _removing = 0;
+
+  @override
+  bool get holdsOpen => _removing > 0;
 
   ChannelMembersOwner get _owner => widget.owner;
 
@@ -117,7 +126,13 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet> {
     );
     if (!confirmed || !mounted) return;
     setState(() => _actionError = null);
-    final result = await _controller.removeMember(member.id);
+    _removing++;
+    final ChannelMemberMutationResult result;
+    try {
+      result = await _controller.removeMember(member.id);
+    } finally {
+      _removing--;
+    }
     if (result == ChannelMemberMutationResult.done) {
       widget.onMembersChanged?.call();
     }
@@ -139,6 +154,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet> {
     final state = ref.read(channelMembersControllerProvider(_owner));
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (_) => ChannelAddMembersSheet(
         owner: _owner,
         onMembersChanged: widget.onMembersChanged,
@@ -404,11 +420,16 @@ class ChannelAddMembersSheet extends ConsumerStatefulWidget {
 }
 
 class _ChannelAddMembersSheetState
-    extends ConsumerState<ChannelAddMembersSheet> {
+    extends ConsumerState<ChannelAddMembersSheet>
+    with HoldsOpen {
   final List<WorkspacePrincipalPreview> _selected = [];
   bool _submitting = false;
   bool _closing = false;
   String? _error;
+
+  /// Whoever is being added stays picked until the server has answered.
+  @override
+  bool get holdsOpen => _selected.isNotEmpty;
 
   ChannelMembersOwner get _owner => widget.owner;
 

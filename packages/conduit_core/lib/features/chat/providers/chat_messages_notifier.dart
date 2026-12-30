@@ -31,6 +31,8 @@ Duration debugRemoteTaskPollDelayForTesting({
 
 // Chat messages notifier class
 class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
+  ChatMessagesNotifier({this.followsOthers = true});
+  final bool followsOthers;
   static const _passiveRefreshDebounce = Duration(milliseconds: 350);
   static const int _remoteTaskFastPollCount = 10;
 
@@ -129,6 +131,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   // whole response, so server snapshots must keep reconciling it even after a
   // live socket attaches.
   String? _reopenedStreamingMessageId;
+  ({String id, Stopwatch since, int times})? _askedForAnswer;
   int _reopenedSocketCatchUpPollsRemaining = 0;
   bool _awaitingFirstReopenedSocketActivity = false;
   DateTime? _lastReopenedSnapshotAt;
@@ -1534,7 +1537,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     };
 
     if (!refreshingTypes.contains(type)) {
-      return false;
+      return _readsChatForAnswer(type, event);
     }
     // A filter can add a message or update a branch outside the local window.
     // Its event is authoritative even when this device started the turn.
@@ -1648,9 +1651,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // conversation (CDT-RFC-001 Phase 1). Falls back to a direct fetch when
       // the engine is inert/unavailable (no database, reviewer mode).
       final refreshed = await pullChatOrFetch(ref, conversationId);
-      if (refreshed == null) {
-        return;
-      }
+      if (refreshed == null) return;
       if (!ref.mounted) {
         return;
       }

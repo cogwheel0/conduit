@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/core/services/haptic_service.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,10 +16,66 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/file_type_utils.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/conduit_loading.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/widgets/sheet_handle.dart';
+import '../../../shared/widgets/themed_sheets.dart';
+
+/// Has the user pick one of the account's files on the server: in the iPhone's
+/// own list, or in [ServerFilePickerSheet], which also says that there are
+/// none or that they could not be read.
+///
+/// [sayInstead] says that where the sheet would not be seen, and answers
+/// whether it did.
+Future<void> showServerFilePicker(
+  BuildContext context, {
+  required ValueChanged<FileInfo> onSelected,
+  bool Function(String message)? sayInstead,
+}) async {
+  if (PlatformUiCapabilities.isIOS) {
+    final l10n = AppLocalizations.of(context)!;
+    var nothing = l10n.noItemsToDisplay;
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      forgetFailure(container, userFilesProvider);
+      final files = await readFirstAnswer(container, userFilesProvider);
+      if (!context.mounted) return;
+      if (files.isNotEmpty) {
+        // From the top view controller: over the native chat page too.
+        final selectedId = await NativeSheetBridge.instance
+            .presentOptionsSelector(
+              title: l10n.files,
+              options: [
+                for (final file in files)
+                  NativeSheetOptionConfig(
+                    id: file.id,
+                    label: file.displayName,
+                    subtitle: file.filename,
+                    sfSymbol: 'doc',
+                  ),
+              ],
+              rethrowErrors: true,
+            );
+        if (selectedId == null || !context.mounted) return;
+        final picked = files.where((file) => file.id == selectedId).firstOrNull;
+        if (picked != null) onSelected(picked);
+        return;
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      nothing = l10n.failedToLoadFiles;
+    }
+    if (sayInstead?.call(nothing) ?? false) return;
+  }
+  await ThemedSheets.showCustom<void>(
+    context: context,
+    routeSettings: const ClosesForChat(),
+    isScrollControlled: true,
+    builder: (_) => ServerFilePickerSheet(onSelected: onSelected),
+  );
+}
 
 /// Bottom sheet for attaching files that already exist on the server.
 class ServerFilePickerSheet extends ConsumerStatefulWidget {

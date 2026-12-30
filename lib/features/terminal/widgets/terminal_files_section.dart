@@ -18,6 +18,7 @@ import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../controllers/terminal_coordinator.dart';
@@ -481,6 +482,8 @@ Future<void> showTerminalFileDialog(
   if (!navigator.mounted) return;
   final route = DialogRoute<void>(
     context: context,
+    // An HTML file is a page that can be in use.
+    settings: _isHtml(preview) ? null : const ClosesForChat(),
     themes: InheritedTheme.capture(from: context, to: navigator.context),
     builder: (dialogContext) {
       return ThemedDialogs.buildBase(
