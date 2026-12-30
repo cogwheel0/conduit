@@ -3243,6 +3243,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _handleViewportOwnerChanged() {
     if (!mounted) return;
     _savedScrollAnchors.clear();
+    // The core keeps the messages only for the account they are of: the page
+    // stays where it is then.
+    if (ref.read(chatMessagesProvider).isNotEmpty) return;
     _initialScrollAnchor = null;
     _hasPrewarmedAttachedViewport = false;
     _lastVisibleMessageIds = const <String>{};

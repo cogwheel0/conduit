@@ -528,7 +528,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _stopNonTailToolTaskMonitor();
     _teardownPassiveConversationSync();
     _cancelDbMessagesWatch();
-    state = _messagesOutsideTheStore(active);
+    state = _messagesOfSameAccount();
     _finishStreamingProfile(reason: 'openwebui_context_changed');
     final generation = ++_openWebUiContextRebindGeneration;
     Future.microtask(() {

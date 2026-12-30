@@ -31,7 +31,6 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../support/on_fake_time.dart';
-import '../../support/scripted_librechat_chat.dart';
 
 final class _Preferred extends PreferredBackendController {
   @override

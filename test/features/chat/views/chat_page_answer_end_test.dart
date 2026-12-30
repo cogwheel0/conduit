@@ -31,6 +31,8 @@ import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/answer_copies.dart'
+    show storedAnswerShows;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -38,6 +40,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
@@ -91,13 +94,9 @@ class _Engine extends SyncEngine {
 }
 
 class _Api extends ApiService {
-  _Api()
+  _Api({String id = 'p', String url = 'https://page.example.test'})
     : super(
-        serverConfig: const ServerConfig(
-          id: 'p',
-          name: 'p',
-          url: 'https://page.example.test',
-        ),
+        serverConfig: ServerConfig(id: id, name: id, url: url),
         workerManager: WorkerManager(),
       );
   @override
@@ -436,7 +435,241 @@ void main() {
       });
     }
   }
+
+  // Right after its end the server can still hold an answer as it was half
+  // written.
+  group('a half-written copy after the end shortens nothing:', () {
+    const start = 'markStartx the moon pulls the sea.';
+    const rest =
+        'markRestx the sea follows, twice a day.\n\nmarkTailx the end.';
+    String thought({required bool done}) =>
+        '<details type="reasoning" done="$done"${done ? ' duration="4"' : ''}>\n'
+        '<summary>${done ? 'Thought for 4 seconds' : 'Thinking…'}</summary>\n'
+        '> Orbits first.\n</details>';
+    String tool({required bool done}) =>
+        '<details type="tool_calls" done="$done" id="c1" name="gauge" '
+        'arguments="{}">\n<summary>${done ? 'Tool Executed' : 'Executing...'}'
+        '</summary>\n${done ? '3 metres' : ''}\n</details>';
+    Map<String, dynamic> message(String text) => {
+      'type': 'message',
+      'role': 'assistant',
+      'content': [
+        {'type': 'output_text', 'text': text},
+      ],
+    };
+    const orbits = {
+      'type': 'reasoning',
+      'status': 'completed',
+      'summary': <Object>[],
+      'content': [
+        {'type': 'output_text', 'text': 'Orbits first.'},
+      ],
+    };
+    const call = {
+      'type': 'function_call',
+      'id': 'c1',
+      'call_id': 'c1',
+      'name': 'gauge',
+      'arguments': '{}',
+      'status': 'completed',
+    };
+    const result = {
+      'type': 'function_call_output',
+      'call_id': 'c1',
+      'output': [
+        {'type': 'input_text', 'text': '3 metres'},
+      ],
+    };
+    String shows(List<Map<String, dynamic>> output) =>
+        storedAnswerShows('', output);
+
+    final cases = <String, (String, String, List<Map<String, dynamic>>?)>{
+      'words alone': ('$start\n\n$rest', start, null),
+      'a thought': (
+        '${thought(done: true)}\n$start\n\n$rest',
+        '${thought(done: false)}\n$start',
+        null,
+      ),
+      'a thought, the words with other gaps': (
+        '$start\n${thought(done: true)}\n$rest',
+        '$start\n\n${thought(done: true)}\n\nmarkRestx the sea',
+        null,
+      ),
+      'a tool': (
+        '$start\n${tool(done: true)}\n$rest',
+        '$start\n${tool(done: false)}',
+        null,
+      ),
+      'a tool, the words with other gaps': (
+        '$start\n${tool(done: true)}\n$rest',
+        '$start\n\n\n${tool(done: true)}\n\n\nmarkRestx the sea',
+        null,
+      ),
+      'a thought as an output item': (
+        shows([orbits, message('$start\n\n$rest')]),
+        shows([orbits, message(start)]),
+        [orbits, message(start)],
+      ),
+      'a tool as output items': (
+        shows([message(start), call, result, message(rest)]),
+        shows([message(start), call]),
+        [message(start), call],
+      ),
+      'a tool as output items, streamed as text': (
+        '$start\n${tool(done: true)}\n$rest',
+        shows([message(start), call, result, message('markRestx the sea')]),
+        [message(start), call, result, message('markRestx the sea')],
+      ),
+    };
+    for (final MapEntry(key: what, value: (whole, half, output))
+        in cases.entries) {
+      testWidgets(what, (tester) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        final chat = app.read(chatMessagesProvider.notifier);
+        try {
+          await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+          await _settle(tester);
+          chat
+            ..appendToLastMessage(whole)
+            // As the server's "done" marks it.
+            ..updateMessageById(
+              chat.state.last.id,
+              (message) => message.copyWith(
+                metadata: {...?message.metadata, 'responseDone': true},
+              ),
+            )
+            ..finishStreaming();
+          await _settle(tester);
+          final before = _lines(tester);
+          check(before).containsKey('markTailx');
+
+          final open = app.read(activeConversationProvider)!;
+          app
+              .read(activeConversationProvider.notifier)
+              .set(
+                open.copyWith(
+                  messages: [
+                    ...chat.state.take(chat.state.length - 1),
+                    chat.state.last.copyWith(
+                      content: half,
+                      output: output,
+                      metadata: null,
+                    ),
+                  ],
+                ),
+              );
+          for (var frame = 0; frame < 10; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            check(because: 'frame $frame', _lines(tester)).deepEquals(before);
+          }
+
+          // The same way, the finished copy is taken.
+          app
+              .read(activeConversationProvider.notifier)
+              .set(
+                open.copyWith(
+                  messages: [
+                    ...chat.state.take(chat.state.length - 1),
+                    chat.state.last.copyWith(
+                      content: '$whole\n\nmarkStoredx and more.',
+                      metadata: null,
+                    ),
+                  ],
+                ),
+              );
+          await _settle(tester);
+          check(chat.state.last.content).endsWith('markStoredx and more.');
+        } finally {
+          await close();
+        }
+      });
+    }
+  });
+
+  // The client is made anew when the server is reached another way, too.
+  group('a new client', () {
+    const user = User(
+      id: 'me',
+      username: 'me',
+      email: 'me@example.test',
+      role: 'user',
+    );
+    final changes = <String, (bool, void Function(ProviderContainer))>{
+      'for the same account leaves the page as it is': (
+        true,
+        (app) =>
+            app.read(_client.notifier).set(_Api(url: 'https://other.test')),
+      ),
+      'for another server shows none of the messages': (
+        false,
+        (app) => app.read(_client.notifier).set(_Api(id: 'q')),
+      ),
+      'for another user shows none of the messages': (
+        false,
+        (app) => app.read(_signedIn.notifier).set(user.copyWith(id: 'another')),
+      ),
+      'with nobody signed in shows none of the messages': (
+        false,
+        (app) => app.read(_signedIn.notifier).set(null),
+      ),
+    };
+    for (final MapEntry(key: what, value: (stays, change)) in changes.entries) {
+      testWidgets(what, (tester) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        final chat = app.read(chatMessagesProvider.notifier);
+        try {
+          await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+          await _settle(tester);
+          chat
+            ..appendToLastMessage(_answer(20))
+            ..finishStreaming();
+          await _settle(tester);
+          final before = _lines(tester);
+          check(before).containsKey('markAskedx');
+
+          change(app);
+          for (var frame = 0; frame < 20; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            check(
+              because: 'frame $frame',
+              _lines(tester),
+            ).deepEquals(stays ? before : const {});
+          }
+          if (!stays) check(chat.state).isEmpty();
+        } finally {
+          await close();
+        }
+      });
+    }
+  });
 }
+
+final class _Value<T> extends Notifier<T> {
+  _Value(this._first);
+  final T Function() _first;
+
+  @override
+  T build() => _first();
+  void set(T value) => state = value;
+}
+
+final _client = NotifierProvider<_Value<ApiService>, ApiService>(
+  () => _Value(_Api.new),
+);
+final _signedIn = NotifierProvider<_Value<User?>, User?>(
+  () => _Value(
+    () => const User(
+      id: 'me',
+      username: 'me',
+      email: 'me@example.test',
+      role: 'user',
+    ),
+  ),
+);
 
 /// Prepares text at once, or once [_gate] opens while [hold] is on.
 class _HeldCompiler extends MarkdownCompileService {
@@ -472,6 +705,7 @@ Future<void> _settle(WidgetTester tester) async {
 Future<({ProviderContainer app, Future<void> Function() close})> _open(
   WidgetTester tester, {
   bool newChat = false,
+  bool realCore = false,
   MarkdownCompileService? compiler,
 }) async {
   tester.view.physicalSize = const Size(400, 800);
@@ -502,8 +736,11 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
     overrides: [
       if (compiler != null)
         markdownCompileServiceProvider.overrideWithValue(compiler),
-      apiServiceProvider.overrideWithValue(_Api()),
-      appDatabaseProvider.overrideWith((ref) => db),
+      apiServiceProvider.overrideWith((ref) => ref.watch(_client)),
+      if (realCore)
+        ...openWebUiStorageOpenOverrides(database: db)
+      else
+        appDatabaseProvider.overrideWith((ref) => db),
       syncEngineProvider.overrideWith(_Engine.new),
       isAuthenticatedProvider2.overrideWithValue(true),
       reviewerModeProvider.overrideWithValue(false),
@@ -511,7 +748,8 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       activeConversationProvider.overrideWith(
         () => _Active(newChat ? null : _chat('stored')),
       ),
-      chatMessagesProvider.overrideWith(() => _Messages(const [])),
+      if (!realCore)
+        chatMessagesProvider.overrideWith(() => _Messages(const [])),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isOnlineProvider.overrideWithValue(true),
       conversationsProvider.overrideWith(_Conversations.new),
@@ -520,14 +758,7 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       toolsListProvider.overrideWith(_Tools.new),
       personalizationSettingsProvider.overrideWith(_Pers.new),
       directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
-      currentUserProvider2.overrideWithValue(
-        const User(
-          id: 'me',
-          username: 'me',
-          email: 'me@example.test',
-          role: 'user',
-        ),
-      ),
+      currentUserProvider2.overrideWith((ref) => ref.watch(_signedIn)),
     ],
   );
   await tester.pumpWidget(
