@@ -653,6 +653,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     _clearStreamingContent();
 
     final tailBefore = _messages.lastOrNull?.id;
+    shownIds.reread(_messages, serverMessages);
     // Preserve while `_boundRemoteMessageId` is still set. Dropping transport
     // first cleared that binding (and the resume task monitor), so a stale
     // empty echo under the foreign server id could replace the local streaming
