@@ -10,9 +10,11 @@
 //!   can begin with the other. What came behind stays behind them.
 //! * If it begins with neither, or was never read, they go below it. In doubt both are
 //!   kept: twice is better than lost.
-//! * Only what deletes the drafts ends what is kept: a sign-out, the local data
-//!   cleared, or that the account's stored drafts are others now. Which they are comes with
-//!   each one that is read (`Draft.kept_in`), so nothing goes in before that is known.
+//! * Each knows which stored drafts it was typed for, and goes into none but those. A
+//!   draft that is read says which it is one of (`Draft.kept_in`); where it doesn't, all
+//!   wait. What was typed before any was read is for those that are read next, unless the
+//!   account's session ended by then: that can't be told any more, and it ends.
+//! * What deletes the drafts ends it too: a sign-out, or the local data cleared.
 
 use std::collections::{HashMap, HashSet};
 
@@ -38,20 +40,20 @@ impl Left {
     }
 }
 
-/// What is kept of one account.
-#[derive(Default)]
+/// What is kept for one draft of an account.
 struct Kept {
-    /// Which stored drafts it was typed for. None where none was read by then, and
-    /// empty once that can't be found out any more.
-    kept_in: Option<String>,
-    drafts: HashMap<DraftKey, Vec<Left>>,
+    left: Left,
+    /// Which stored drafts it was typed for, as [`LeftBehind::kept_in`] says. None gets
+    /// the next that are read; nothing changes it after that.
+    typed_for: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct LeftBehind {
     /// By the account they are for.
-    words: HashMap<String, Kept>,
-    /// Which stored drafts the account in charge has, as far as one was read.
+    words: HashMap<String, HashMap<DraftKey, Vec<Kept>>>,
+    /// Which stored drafts the account in charge has. None until one was read, and empty
+    /// where its session ended before that.
     kept_in: Option<String>,
     /// The accounts whose drafts were deleted: nothing is kept for one until it has the
     /// chats anew, whenever the box lets go of it.
@@ -62,7 +64,7 @@ impl ComposerStore {
     /// The account is left: what the daemon has not confirmed stays for it.
     pub(super) fn leave_behind(&mut self) {
         let words = self.owed.unconfirmed(self._draft.take());
-        let kept_in = self.left_behind.kept_in.take();
+        let typed_for = self.left_behind.kept_in.take();
         let Some(account) = self.accounts.in_charge.clone() else {
             return;
         };
@@ -70,25 +72,30 @@ impl ComposerStore {
             return;
         }
         let kept = self.left_behind.words.entry(account).or_default();
-        if kept_in.is_some() && kept.kept_in.is_some() && kept_in != kept.kept_in {
-            *kept = Kept::default();
-        }
-        kept.kept_in = kept_in.or(kept.kept_in.take());
         // What the chats' ids are now is known only until the account is let go of. What
         // was kept under an old one is older.
-        let mut before: Vec<_> = std::mem::take(&mut kept.drafts).into_iter().collect();
+        let mut before: Vec<_> = std::mem::take(kept).into_iter().collect();
         before.sort_by_key(|(key, _)| self.owed.now(key) == *key);
-        for (key, words) in before.into_iter().chain(words) {
-            let key = self.owed.now(&key);
-            kept.drafts.entry(key).or_default().extend(words);
+        for (key, words) in before {
+            kept.entry(self.owed.now(&key)).or_default().extend(words);
+        }
+        for (key, words) in words {
+            let words = words.into_iter().map(|left| Kept {
+                left,
+                typed_for: typed_for.clone(),
+            });
+            kept.entry(self.owed.now(&key)).or_default().extend(words);
         }
     }
 
     /// Account `id` has no session now. Which stored drafts it had, if none was read, can't
     /// be told any more once it has one again.
     pub fn session_ended(&mut self, id: &str) {
-        if let Some(kept) = self.left_behind.words.get_mut(id) {
-            kept.kept_in.get_or_insert_default();
+        let kept = self.left_behind.words.get_mut(id).into_iter();
+        for words in kept.flat_map(HashMap::values_mut) {
+            for kept in words {
+                kept.typed_for.get_or_insert_default();
+            }
         }
         if self.accounts.in_charge.as_deref() == Some(id) {
             self.left_behind.kept_in.get_or_insert_default();
@@ -118,7 +125,7 @@ impl ComposerStore {
         };
         self.left_behind.signed_out.remove(account);
         let left = self.left_behind.words.get(account);
-        let keys: Vec<DraftKey> = (left.into_iter().flat_map(|kept| kept.drafts.keys()))
+        let keys: Vec<DraftKey> = (left.into_iter().flat_map(HashMap::keys))
             .filter(|key| self.draft.as_ref() != Some(*key))
             .cloned()
             .collect();
@@ -136,31 +143,26 @@ impl ComposerStore {
         kept_in: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if kept_in.is_some() {
-            self.left_behind.kept_in.clone_from(&kept_in);
-        }
+        // It can't be told: all wait.
+        let Some(now) = kept_in else {
+            return;
+        };
+        self.left_behind.kept_in = Some(now.clone());
         let Some(account) = &self.accounts.in_charge else {
             return;
         };
         let Some(kept) = self.left_behind.words.get_mut(account) else {
             return;
         };
-        match (&kept.kept_in, &kept_in) {
-            // It waits.
-            (Some(_), None) => return,
-            (Some(typed_for), Some(now)) if typed_for != now => {
-                self.left_behind.words.remove(account);
-                return;
-            }
-            _ => {}
+        for words in kept.values_mut() {
+            words.retain_mut(|kept| *kept.typed_for.get_or_insert_with(|| now.clone()) == now);
         }
-        let kept = &mut kept.drafts;
         // The chat can have another id since: what was kept under an old one is older.
         let its = kept.extract_if(|at, _| self.owed.now(at) == *key);
         let mut its: Vec<_> = its.collect();
         its.sort_by_key(|(at, _)| at == key);
-        let left = its.into_iter().flat_map(|(_, left)| left);
-        let whole = left.fold(words.clone(), |stored, left| left.onto(stored));
+        let left = its.into_iter().flat_map(|(_, kept)| kept);
+        let whole = left.fold(words.clone(), |stored, kept| kept.left.onto(stored));
         if whole != *words {
             self.save_now(key, whole.clone(), cx);
             *words = whole;
@@ -179,15 +181,12 @@ mod tests {
 
     /// What the daemon stores of the account in charge's one draft, and whether it takes
     /// a save.
-    type Kept = Arc<Mutex<(String, bool)>>;
+    type Stored = Arc<Mutex<(String, bool)>>;
 
-    fn on_a_draft(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ComposerStore>, Kept) {
+    fn on_a_draft(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ComposerStore>, Stored) {
         let daemon = FakeDaemon::new();
-        let kept = Kept::new(Mutex::new((String::new(), true)));
-        let there = kept.clone();
-        daemon.on::<methods::DraftsGet>(move |_| {
-            Ok(serde_json::json!({"text": there.lock().unwrap().0}))
-        });
+        let kept = Stored::new(Mutex::new((String::new(), true)));
+        reads_say(Some("1"), &daemon, &kept);
         let there = kept.clone();
         daemon.on::<methods::DraftsSave>(move |p| {
             let mut there = there.lock().unwrap();
@@ -199,6 +198,14 @@ mod tests {
         });
         let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
         (daemon, store, kept)
+    }
+
+    /// From now on a draft that is read says it is one of those `id`.
+    fn reads_say(id: Option<&'static str>, daemon: &FakeDaemon, kept: &Stored) {
+        let there = kept.clone();
+        daemon.on::<methods::DraftsGet>(move |_| {
+            Ok(serde_json::json!({"text": there.lock().unwrap().0, "keptIn": id}))
+        });
     }
 
     fn draft(chat: Option<&str>) -> Option<DraftKey> {
@@ -213,7 +220,7 @@ mod tests {
         account: &str,
         chat: Option<&str>,
         stored: &str,
-        (store, kept): (&Entity<ComposerStore>, &Kept),
+        (store, kept): (&Entity<ComposerStore>, &Stored),
         cx: &mut TestAppContext,
     ) {
         *kept.lock().unwrap() = (stored.into(), true);
@@ -228,7 +235,7 @@ mod tests {
     /// `words` are typed, and refused.
     fn types_refused(
         words: &str,
-        (store, kept): (&Entity<ComposerStore>, &Kept),
+        (store, kept): (&Entity<ComposerStore>, &Stored),
         cx: &mut TestAppContext,
     ) {
         kept.lock().unwrap().1 = false;
@@ -354,7 +361,11 @@ mod tests {
                         words: "Three".into(),
                         over: None,
                     };
-                    kept.drafts.insert(draft(Some("c9")).unwrap(), vec![three]);
+                    let three = Kept {
+                        left: three,
+                        typed_for: Some("1".into()),
+                    };
+                    kept.insert(draft(Some("c9")).unwrap(), vec![three]);
                 });
             }
             // The account is left once more before the read is over.
@@ -391,6 +402,72 @@ mod tests {
         opens("b", None, "", both, cx);
         opens("a", None, "One", both, cx);
         store.read_with(cx, |s, _| assert_eq!(s.draft_saved, "One two\n\nThree"));
+    }
+
+    /// Two drafts kept before any was read: the first one read says which they are all of,
+    /// for good.
+    #[gpui_kit::test]
+    fn words_left_behind_are_all_of_the_drafts_first_read(cx: &mut TestAppContext) {
+        for (now, ends, whole) in [
+            ("1", false, "Beans"),
+            ("1", true, "Beans"),
+            ("2", false, ""),
+            ("2", true, ""),
+        ] {
+            let (daemon, store, kept) = on_a_draft(cx);
+            let both = (&store, &kept);
+            reads_say(None, &daemon, &kept);
+            opens("a", Some("c1"), "", both, cx);
+            types_refused("Peas", both, cx);
+            store.update(cx, |s, cx| s.switch_draft(draft(Some("c2")), "Peas", cx));
+            cx.run_until_parked();
+            types_refused("Beans", both, cx);
+            opens("b", None, "", both, cx);
+            store.read_with(cx, |s, _| {
+                let kept = &s.left_behind.words["a"];
+                assert_eq!(kept.len(), 2);
+                assert!(kept.values().flatten().all(|kept| kept.typed_for.is_none()));
+            });
+            reads_say(Some("1"), &daemon, &kept);
+            opens("a", Some("c1"), "", both, cx);
+            store.read_with(cx, |s, _| assert_eq!(s.draft_saved, "Peas"));
+            // The account stays in charge.
+            if ends {
+                store.update(cx, |s, _| s.session_ended("a"));
+            }
+            reads_say(Some(now), &daemon, &kept);
+            kept.lock().unwrap().0.clear();
+            store.update(cx, |s, cx| s.switch_draft(draft(Some("c2")), "Peas", cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| assert_eq!(s.draft_saved, whole, "{now}, {ends}"));
+            assert_eq!(kept.lock().unwrap().0, whole, "{now}, {ends}");
+        }
+    }
+
+    /// The account's session ends before a draft of it says again which they are: what is
+    /// known to be for them stays, and what is typed then goes into none.
+    #[gpui_kit::test]
+    fn words_left_behind_outlast_a_session_that_ends(cx: &mut TestAppContext) {
+        for typed in [None, Some("Beans")] {
+            let (daemon, store, kept) = on_a_draft(cx);
+            let both = (&store, &kept);
+            opens("a", Some("c1"), "One", both, cx);
+            types_refused("One two", both, cx);
+            opens("b", None, "", both, cx);
+            reads_say(None, &daemon, &kept);
+            opens("a", Some("c2"), "", both, cx);
+            store.update(cx, |s, _| s.session_ended("a"));
+            if let Some(typed) = typed {
+                types_refused(typed, both, cx);
+            }
+            opens("b", None, "", both, cx);
+            reads_say(Some("1"), &daemon, &kept);
+            for (chat, whole) in [("c2", ""), ("c1", "One two")] {
+                let stored = if chat == "c1" { "One" } else { "" };
+                opens("a", Some(chat), stored, both, cx);
+                store.read_with(cx, |s, _| assert_eq!(s.draft_saved, whole, "{typed:?}"));
+            }
+        }
     }
 
     /// A draft that was read once, and could not be the next time: what is typed then
