@@ -865,8 +865,7 @@ void main() {
       check(shown.isStreaming).isFalse();
     });
 
-    test('Switch stops reply stops it, keeping the words that came, and the '
-        'chat stays open', () async {
+    test('Switch Anyway leaves it running, in the chat that stays open', () async {
       final adapter = _WaitingAdapter();
       final container = _directContainer(adapter);
       final send = durableSend(container, 'Tell me about tides', null);
@@ -877,15 +876,19 @@ void main() {
 
       // What the phone does once the user agrees to switch.
       container.read(accountChangeStopRepliesProvider)();
-      await send;
-      check(_answering(container, chat)).isFalse();
+      await pumpEventQueue();
+      check(_answering(container, chat)).isTrue();
       resetOpenWebUiAccountState(container);
 
       check(container.read(activeConversationProvider)?.id).equals(chat.id);
-      final shown = container.read(chatMessagesProvider).last;
-      check(shown.content).equals('Words that came');
-      check(shown.isStreaming).isFalse();
+      adapter.events
+        ..add(const DirectContentDelta(', and more'))
+        ..add(const DirectStreamDone());
       await adapter.finish();
+      await send;
+      final shown = container.read(chatMessagesProvider).last;
+      check(shown.content).equals('Words that came, and more');
+      check(shown.isStreaming).isFalse();
     });
   });
   test(

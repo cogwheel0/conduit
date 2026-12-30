@@ -648,6 +648,17 @@ bool _directRouteIsCurrent(dynamic ref, _ResolvedDirectRoute route) =>
       route.binding,
     );
 
+/// Whether a Direct connection still answers in a chat that is stored with an Open
+/// WebUI account, open or not: the answer ends with the account's session.
+final directReplyRunsInAccountChatProvider = Provider<bool Function()>((ref) {
+  final stored =
+      '$_directStoredRunOwnerPrefix${ChatStorageKind.openWebUi.name}/';
+  return () => ref
+      .read(directRunRegistryProvider)
+      .liveOwners
+      .any((owner) => owner.startsWith(stored));
+});
+
 /// Whether the chat of [owner] stays once the account it was sent from is gone:
 /// one of this device's, which nobody closes then ([accountChangeEndsChat]).
 bool _directChatOutlivesAccount(dynamic ref, _DirectConversationOwner owner) =>

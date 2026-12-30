@@ -146,6 +146,13 @@ final libreChatRepliesRunProvider =
       );
     });
 
+/// Whether a LibreChat reply that this session follows still runs, in any chat,
+/// and nobody has stopped it: what [stopAllLibreChatRunsProvider] would stop.
+final anyLibreChatReplyRunsProvider = Provider<bool Function()>((ref) {
+  final live = ref.read(_libreChatLiveRunsProvider);
+  return () => live._runs.any((run) => !run.isDone && !run._stopRequested);
+});
+
 /// Stops every LibreChat reply this session follows, in any chat, once the
 /// user has agreed to leave the account anyway: the open chat's Stop does
 /// not reach the others, and the server would go on writing them for the

@@ -128,8 +128,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         chatWakelockCoordinatorProvider,
-        isChatStreamingProvider,
-        localChatGenerationActiveProvider;
+        isChatStreamingProvider;
 import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
 
 import 'features/release_notes/release_notes_coordinator.dart';
@@ -445,19 +444,6 @@ void main() {
               tablet: _shortestSideAtLeast(600),
             ),
           ),
-          // A reply streaming in the background (screen locked, another chat
-          // open) is cut off by an account switch just like a visible one.
-          accountChangeReplyGuardProvider.overrideWith((ref) {
-            return () {
-              try {
-                return ref.read(isChatStreamingProvider) ||
-                    ref.read(localChatGenerationActiveProvider) ||
-                    BackgroundStreamingHandler.instance.hasActiveReplyStreams;
-              } catch (_) {
-                return false;
-              }
-            };
-          }),
           // Replies still being written in the background are Open WebUI's,
           // which arrive through the active account's address.
           addressChangeReplyGuardProvider.overrideWith((ref) {

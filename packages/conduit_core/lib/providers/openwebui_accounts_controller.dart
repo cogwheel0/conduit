@@ -37,9 +37,12 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
+        anyLibreChatReplyRunsProvider,
         chatMessagesProvider,
         chatSessionRegistryProvider,
+        directReplyRunsInAccountChatProvider,
         isChatStreamingProvider,
+        localChatGenerationActiveProvider,
         openWebUiReplyStreamingProvider,
         stopAllLibreChatRunsProvider,
         stopGenerationSettledProvider,
@@ -111,13 +114,33 @@ bool _rootChatEnds(Ref ref) => accountChangeEndsChat(
 /// would cut off: in the root's chat, or in a chat session scope, the change
 /// closes. A chat kept on this device stays open and its reply runs on, so
 /// it is not counted (nor the on-device generation counter every chat's
-/// Direct run shares). The phone widens it with the background streams it
-/// tracks.
+/// Direct run shares). Nor is an Open WebUI answer in a chat left meanwhile: its
+/// server writes that to its end. LibreChat's and a Direct connection's in such a
+/// chat are, as the change ends them.
 final accountChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   return () {
     try {
       return (_rootChatEnds(ref) && ref.read(isChatStreamingProvider)) ||
           _accountChatScopes(ref)
+              .any((scope) => scope.container.read(isChatStreamingProvider)) ||
+          ref.read(anyLibreChatReplyRunsProvider)() ||
+          ref.read(directReplyRunsInAccountChatProvider)();
+    } catch (_) {
+      return false;
+    }
+  };
+});
+
+/// Whether a reply is still being written that signing out of everything would cut
+/// off: also one in a chat kept on this device, open or not, as those chats and
+/// their connections go, too.
+final fullSignOutReplyGuardProvider = Provider<bool Function()>((ref) {
+  return () {
+    try {
+      return ref.read(accountChangeReplyGuardProvider)() ||
+          ref.read(isChatStreamingProvider) ||
+          ref.read(localChatGenerationActiveProvider) ||
+          _liveChatScopes(ref)
               .any((scope) => scope.container.read(isChatStreamingProvider));
     } catch (_) {
       return false;
@@ -255,10 +278,11 @@ final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
     ]) {
       leaveWaitingMessages(container);
     }
-    // The root's chat as the host's guard counted it: the phone's asks about
-    // the chat on screen whoever owns it.
-    final stops = ref.read(replyStopsProvider)
-      ..add(ref.read(stopGenerationSettledProvider)());
+    final stops = ref.read(replyStopsProvider);
+    // One in a chat kept on this device runs on.
+    if (_rootChatEnds(ref)) {
+      stops.add(ref.read(stopGenerationSettledProvider)());
+    }
     // Each chat session scope's reply too, as the guard counts them.
     for (final scope in _accountChatScopes(ref)) {
       stops.add(scope.container.read(stopGenerationSettledProvider)());
