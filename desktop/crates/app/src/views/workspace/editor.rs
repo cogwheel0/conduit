@@ -380,10 +380,18 @@ pub fn frame<V: ItemEditor + 'static>(
                 })),
             )
         });
-    // In the bar with Save, which stays in view however long the form is.
+    // In the bar with Save, which stays in view however long the form is. The
+    // server's own reason can be long too: that scrolls.
     let failure = (frame.failure.clone()).filter(|_| !unread).map(|failure| {
-        forms::form_error("workspace-editor-failure", failure, cx)
-            .debug_selector(|| "workspace-editor-failure".into())
+        div()
+            .id("workspace-editor-why")
+            .flex_none()
+            .max_h(px(108.))
+            .overflow_y_scroll()
+            .child(
+                forms::form_error("workspace-editor-failure", failure, cx)
+                    .debug_selector(|| "workspace-editor-failure".into()),
+            )
     });
     let scroll = div()
         .id(SharedString::from(format!("{id}-scroll")))
@@ -508,6 +516,7 @@ pub fn frame<V: ItemEditor + 'static>(
         })
         .children((failure.is_some() || footer.is_some()).then(|| {
             div()
+                .debug_selector(|| "workspace-editor-bar".into())
                 .flex_none()
                 .px(px(24.))
                 .py(px(12.))
@@ -730,6 +739,29 @@ mod tests {
             let height = page.update(|window, _| window.viewport_size().height);
             assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
         }
+
+        // A server's reason of many lines, in a short window: it is all there,
+        // and leaves Save and Revert in view.
+        page.simulate_resize(gpui_kit::size(px(800.), px(420.)));
+        daemon.on::<methods::WorkspaceSave>(|_| {
+            let mut refused = conduit_daemon::protocol::error("rpc.serverError", "no");
+            let reason = "Line 4 has no closing bracket. ".repeat(120);
+            refused.args.insert("detail".into(), reason);
+            Err(refused)
+        });
+        pane.update_in(page, |p, window, cx| {
+            p.editors[&WorkspaceSection::Skills]
+                .clone()
+                .save(window, cx)
+        });
+        page.run_until_parked();
+        let said = page.debug_bounds("workspace-editor-failure").unwrap();
+        let bar = page.debug_bounds("workspace-editor-bar").unwrap();
+        assert!(said.size.height > px(420.), "cut short: {said:?}");
+        assert!(
+            bar.bottom() <= px(420.) && bar.size.height < px(200.),
+            "{bar:?}"
+        );
     }
 
     /// An item that can't be read shows why, with Try Again, and no form that
