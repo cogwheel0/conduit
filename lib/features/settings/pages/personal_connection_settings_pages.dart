@@ -101,7 +101,6 @@ final class PersonalConnectionsListState {
     this.cleared = const [],
     this.pending = const {},
     this.notice,
-    this.noticeIsError = false,
   });
 
   final bool advanced;
@@ -118,7 +117,6 @@ final class PersonalConnectionsListState {
   /// with the state each was moved to.
   final Map<String, bool> pending;
   final String? notice;
-  final bool noticeIsError;
 }
 
 /// The account's personal tool servers and terminals: each opening its
@@ -212,7 +210,7 @@ NativeSheetDetailConfig buildPersonalConnectionsPage(
             _note(
               '$pageId-notice',
               state.notice!,
-              state.noticeIsError ? 'exclamationmark.triangle' : 'info.circle',
+              'exclamationmark.triangle',
             ),
         ],
       ),
@@ -963,8 +961,9 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
 
   /// The switches of the list on their way, each with the account it was pressed for.
   final _pending = <String, ({PersonalConnectionsSession owner, bool value})>{};
-  String? _notice;
-  bool _noticeIsError = false;
+
+  /// Why a switch was not saved, with the account it was pressed for.
+  ({PersonalConnectionsSession owner, String text})? _notice;
   final Map<String, _ConnectionEditor> _editors = {};
   final List<ProviderSubscription<Object?>> _following = [];
   bool _redrawQueued = false;
@@ -1084,8 +1083,7 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
         for (final MapEntry(:key, :value) in _pending.entries)
           if (value.owner == snapshot?.session) key: value.value,
       },
-      notice: _notice,
-      noticeIsError: _noticeIsError,
+      notice: _notice?.owner == snapshot?.session ? _notice?.text : null,
     );
     // A list to read only has no switches to act for anyone.
     _drawnFor = moved ? null : snapshot?.session;
@@ -1166,18 +1164,19 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     _notice = null;
     await _applyList(l10n);
     try {
-      final outcome = await _controller.save(
+      await _controller.save(
         owner,
         parsed.kind,
         SetPersonalConnectionEnabled(parsed.identity, value),
       );
-      if (outcome.stale) {
-        _notice = l10n.personalConnectionsSavedForPreviousAccount;
-        _noticeIsError = false;
-      }
     } catch (error) {
-      _notice = personalConnectionSaveError(l10n, error);
-      _noticeIsError = true;
+      // Another account's list has nothing to say about this one's switch.
+      if (owner.isCurrent()) {
+        _notice = (
+          owner: owner,
+          text: personalConnectionSaveError(l10n, error),
+        );
+      }
     } finally {
       if (_pending[key] == pending) _pending.remove(key);
     }

@@ -34,6 +34,7 @@ import 'package:conduit_core/models/server_memory.dart';
 
 import '../network/image_header_utils.dart';
 
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'

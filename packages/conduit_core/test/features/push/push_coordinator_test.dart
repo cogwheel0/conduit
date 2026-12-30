@@ -1146,9 +1146,8 @@ void main() {
       await pumpEventQueue();
       check(h.target(_hermes.scope).notificationsOff).isFalse();
 
-      // Switched off, as the Notifications page does with no account.
-      await PreferencesStore.put(PreferenceKeys.notificationsEnabled, false);
-      h.settings.set(h.settings.state.copyWith(notificationSound: false));
+      // Switched off by its own switch, which changes none of the settings.
+      await h.settings.setDeviceNotificationsEnabled(false);
       await h.until(() => h.target(_hermes.scope).notificationsOff);
       check(h.platform.config!.disabledScopes).deepEquals([_hermes.scope]);
       check(

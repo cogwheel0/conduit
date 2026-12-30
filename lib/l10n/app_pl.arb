@@ -4920,6 +4920,8 @@
   "@notificationsEnabledDescription": {
     "description": "Master toggle description."
   },
+  "notificationOtherChatsTitle": "Inne czaty na tym urządzeniu",
+  "notificationOtherChatsDescription": "Powiadomienia z czatów, których nie ma w Open WebUI.",
   "notificationSoundTitle": "Dźwięk",
   "@notificationSoundTitle": {
     "description": "Toggle title for the notification sound/haptic cue."
@@ -10387,6 +10389,8 @@
   "pushExplainSettingUp": "Conduit rejestruje to urządzenie na serwerze.",
   "pushExplainVerifying": "Serwer wysyła powiadomienie testowe na to urządzenie.",
   "pushExplainNotificationsOff": "Push jest skonfigurowany, ale powiadomienia tego konta są wyłączone, więc się nie wyświetlają.",
+  "pushStatusOtherChatsOff": "Włączone · Powiadomienia są wyłączone na tym urządzeniu",
+  "pushExplainOtherChatsOff": "Push jest skonfigurowany, ale powiadomienia z Hermes są wyłączone na tym urządzeniu, więc się nie wyświetlają.",
   "pushExplainNeedsAdminSetup": "Push wymaga na tym serwerze funkcji open source Conduit Push, a zainstalować ją może tylko administrator. Wyślij administratorowi link do konfiguracji.",
   "pushExplainCanInstall": "Push wymaga na tym serwerze funkcji open source Conduit Push. Jesteś administratorem, więc możesz ją teraz zainstalować.",
   "pushExplainUpdateAvailable": "Push działa. Ta aplikacja zawiera nowszą wersję funkcji Conduit Push.",

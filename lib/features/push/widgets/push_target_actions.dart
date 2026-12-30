@@ -122,7 +122,11 @@ String pushStatusText(AppLocalizations l10n, PushTargetState target) {
   final on =
       target.status == PushStatus.on ||
       target.status == PushStatus.updateAvailable;
-  return on && target.notificationsOff ? l10n.pushStatusNotificationsOff : text;
+  if (!on || !target.notificationsOff) return text;
+  // Hermes goes by this device's switch, not an account's.
+  return target.target.kind == PushTargetKind.hermes
+      ? l10n.pushStatusOtherChatsOff
+      : l10n.pushStatusNotificationsOff;
 }
 
 /// A longer explanation of [target]'s status, for its detail sheet.
@@ -132,10 +136,11 @@ String pushStatusExplanation(AppLocalizations l10n, PushTargetState target) {
     PushStatus.off => l10n.pushExplainOptedOut,
     PushStatus.settingUp => l10n.pushExplainSettingUp,
     PushStatus.verifying => l10n.pushExplainVerifying,
-    PushStatus.on =>
-      target.notificationsOff
-          ? l10n.pushExplainNotificationsOff
-          : l10n.pushExplainOn,
+    PushStatus.on => switch (target.target.kind) {
+      _ when !target.notificationsOff => l10n.pushExplainOn,
+      PushTargetKind.hermes => l10n.pushExplainOtherChatsOff,
+      PushTargetKind.openWebUi => l10n.pushExplainNotificationsOff,
+    },
     PushStatus.needsAdminSetup => l10n.pushExplainNeedsAdminSetup,
     PushStatus.canInstall => l10n.pushExplainCanInstall,
     PushStatus.updateAvailable => l10n.pushExplainUpdateAvailable,
