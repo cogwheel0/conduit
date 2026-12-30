@@ -5393,6 +5393,9 @@ impl Render for ChatPane {
                 .child(
                     div()
                         .track_focus(&self.dock_focus)
+                        // What lies behind it isn't there for the mouse, but the
+                        // wheel moves the chat here, too.
+                        .block_mouse_except_scroll()
                         .absolute()
                         .left_0()
                         .right_0()
@@ -6234,6 +6237,7 @@ mod tests {
 
     mod pane {
         mod auto_playback;
+        mod behind_the_box;
         mod chat_menu;
         mod draft_read;
         mod greeting;
