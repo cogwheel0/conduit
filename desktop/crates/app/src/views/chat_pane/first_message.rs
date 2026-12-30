@@ -198,10 +198,12 @@ impl ChatPane {
     }
 
     /// `message` waits for the first one's chat, and shows as queued.
-    pub(super) fn first_queues(&mut self, message: NextMessage, cx: &mut Context<Self>) {
+    pub(super) fn first_queues(&mut self, mut message: NextMessage, cx: &mut Context<Self>) {
         let Some(first) = self.first_shown(cx).cloned() else {
             return;
         };
+        // Written in New Chat: the draft of the chat it goes to is another.
+        message.options.from_draft = false;
         first.next.borrow_mut().push(message);
         self.show_next(&first, cx);
     }

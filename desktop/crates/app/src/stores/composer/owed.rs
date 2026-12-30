@@ -10,6 +10,8 @@ use super::aside::NEW_CHAT;
 use super::lasting::Held;
 use super::*;
 
+mod waited;
+
 /// Whose message something is. In New Chat what came from outside has the box
 /// beside the draft ([`aside`]).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

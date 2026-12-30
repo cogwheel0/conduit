@@ -93,6 +93,8 @@ pub(super) struct Lasting {
     unread: HashMap<u64, (DraftKey, String)>,
     /// What is stored of the drafts read in this run.
     stored: HashMap<DraftKey, Vec<DraftItemDto>>,
+    /// What was stored of them as another daemon came, which can have added more.
+    more: HashMap<DraftKey, Vec<DraftItemDto>>,
     /// What was refused: not tried again as it is, until the daemon is back.
     refused: HashMap<DraftKey, Vec<DraftItemDto>>,
     saving: bool,
@@ -113,6 +115,14 @@ impl Lasting {
             copies,
             ..Self::default()
         };
+    }
+
+    pub(super) fn may_hold_more(&mut self) {
+        self.more = self.stored.clone();
+    }
+
+    pub(super) fn is_saving(&self) -> bool {
+        self.saving
     }
 
     pub(super) fn moved(&mut self, now: impl Fn(&DraftKey) -> DraftKey) {
@@ -728,6 +738,7 @@ impl ComposerStore {
     }
 
     /// `key`'s draft was read, and holds `items`: back they are, the first time.
+    /// After another daemon ([`Lasting::may_hold_more`]) those that it added are.
     pub(super) fn items_read(
         &mut self,
         key: &DraftKey,
@@ -737,10 +748,17 @@ impl ComposerStore {
         let Some(items) = items.filter(|_| self.lasting.copies.is_some()) else {
             return;
         };
-        if self.lasting.stored.contains_key(key) {
+        let before = self.lasting.more.remove(key);
+        let now = self.lasting.stored.get(key);
+        if now.is_some() && before.is_none() {
             return;
         }
-        self.items_back(key, &items, cx);
+        let known: Vec<_> = before.iter().chain(now).flatten().collect();
+        let is_known = |item: &DraftItemDto| known.iter().any(|other| same_thing(item, other));
+        let added: Vec<_> = (items.iter().filter(|item| !is_known(item)))
+            .cloned()
+            .collect();
+        self.items_back(key, &added, cx);
         self.lasting.stored.insert(key.clone(), items);
     }
 

@@ -1100,3 +1100,105 @@ fn an_uploaded_picture_is_not_sent_again_for_its_copy(cx: &mut TestAppContext) {
         assert_eq!(ids(&disk.items("a")), ids(&stored));
     }
 }
+
+/// A new daemon puts what waited in the last one's queues into the stored drafts:
+/// the words come into the box that is open, once, with their files and beside
+/// those that are there. A chat opened later has them, too.
+#[gpui_kit::test]
+fn what_waited_is_in_the_box_after_a_new_daemon(cx: &mut TestAppContext) {
+    let skill = |start| conduit_protocol::ComposerMentionDto {
+        start,
+        end: start + 6,
+        id: "tide-tables".into(),
+        label: "Tides".into(),
+        id_type: "M".into(),
+        kind: conduit_protocol::MentionKind::Skill,
+    };
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("b"), cx);
+    show(&store, chat("a"), cx);
+    add(&store, "own.txt", cx);
+    let seen = events(&store, cx);
+    let words = |seen: &Arc<Mutex<Vec<ComposerEvent>>>| -> Vec<DraftWords> {
+        let seen = seen.lock().unwrap();
+        let loaded = seen.iter().filter_map(|event| match event {
+            ComposerEvent::DraftLoaded { words, .. } => Some(words.clone()),
+            _ => None,
+        });
+        loaded.collect()
+    };
+    store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+    cx.run_until_parked();
+
+    // The same daemon: nothing is new.
+    let answers = |text: &'static str, more: bool| {
+        let own = serde_json::to_value(disk.items("a")).unwrap();
+        move |p: &serde_json::Value| {
+            let mut items = match at(p).as_str() {
+                "a" => own.as_array().unwrap().clone(),
+                _ => vec![],
+            };
+            if more {
+                items.push(serde_json::json!({"file": {
+                    "name": "waited.txt", "size": 4, "fileId": "up-1",
+                    "destination": "openWebUi",
+                }}));
+            }
+            let mut draft = serde_json::json!({"text": text, "items": items});
+            if more {
+                draft["mentions"] = serde_json::json!([skill(20)]);
+            }
+            Ok(draft)
+        }
+    };
+    daemon.on::<methods::DraftsGet>(answers("Half a thought", false));
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert!(words(&seen).is_empty());
+
+    // Nor in a chat that stores none, whose words come back another way.
+    daemon.on::<methods::DraftsGet>(|_| {
+        Ok(serde_json::json!({
+            "text": "Half a thought\n\nAnd a jug", "items": [], "stored": false,
+        }))
+    });
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert!(words(&seen).is_empty());
+
+    daemon.on::<methods::DraftsGet>(answers("Half a thought\n\nAnd $Tides?", true));
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(words(&seen), [DraftWords::new("And $Tides?", &[skill(4)])]);
+    let held = |cx: &mut TestAppContext| -> Vec<String> {
+        store.read_with(cx, |s, _| {
+            s.attachments.iter().map(|a| a.name.clone()).collect()
+        })
+    };
+    assert_eq!(held(cx), ["waited.txt", "own.txt"]);
+
+    // Read before in this run, without the file.
+    show(&store, chat("b"), cx);
+    assert_eq!(held(cx), ["waited.txt"]);
+    assert_eq!(words(&seen).len(), 2);
+}
+
+/// Words that are still being stored are stored first: after the read they would
+/// take the place of what that found.
+#[gpui_kit::test]
+fn the_draft_is_read_after_a_new_daemon_once_it_is_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let saving = daemon.hold::<methods::DraftsSave>();
+    store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+    cx.run_until_parked();
+    let before = daemon.calls::<methods::DraftsGet>().len();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), before);
+    saving.release();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), before + 1);
+}

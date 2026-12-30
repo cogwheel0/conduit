@@ -125,7 +125,7 @@ impl TurnOptions {
             mentions: self.mentions,
             file_ids: self.file_ids,
             context,
-            from_draft: false,
+            from_draft: self.from_draft,
             open_chat: false,
             shown_tray: None,
         }

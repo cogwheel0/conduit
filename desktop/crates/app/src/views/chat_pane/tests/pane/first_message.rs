@@ -138,6 +138,52 @@ fn a_first_message_shows_at_once_and_later_ones_queue_behind_it(cx: &mut TestApp
     assert!(pane.read_with(vcx, |p, _| p.first.is_none() && p.chat.is_some()));
 }
 
+/// What becomes of queued messages when Conduit closes is said once for a chat
+/// that keeps them, and once for one that doesn't. One written in its chat is
+/// that chat's draft until it is stored; one from New Chat isn't.
+#[gpui_kit::test]
+fn a_queued_message_says_whether_its_chat_keeps_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    daemon.returns::<methods::DraftsGet>(Default::default());
+    daemon.returns::<methods::DraftsSave>(Default::default());
+    let keeps = |kept: bool| conduit_protocol::QueueState {
+        kept,
+        offer: true,
+        answering: true,
+        stop: true,
+        ..crate::stores::chat::empty_queue("c1".into())
+    };
+    let said = |vcx: &mut VisualTestContext| {
+        let (kept, session) = pane.read_with(vcx, |_, cx| {
+            let l10n = crate::l10n::ActiveL10n::l10n(cx);
+            (
+                l10n.queued_drafts_kept_note(),
+                l10n.queued_drafts_session_note(),
+            )
+        });
+        stores.toasts.read_with(vcx, |t, _| {
+            let count = |note: &String| t.toasts.iter().filter(|t| t.message == *note).count();
+            (count(&kept), count(&session))
+        })
+    };
+    daemon.returns::<methods::QueueGet>(keeps(true));
+    daemon.returns::<methods::QueueAdd>(keeps(true));
+    type_and_send("And egrets?", &pane, vcx);
+    type_and_send("Or a grebe?", &pane, vcx);
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!(said(vcx), (1, 0));
+
+    daemon.returns::<methods::QueueAdd>(keeps(false));
+    type_and_send("A coot", &pane, vcx);
+    type_and_send("Two coots", &pane, vcx);
+    assert_eq!(said(vcx), (1, 1));
+    let from_draft: Vec<_> = (daemon.calls::<methods::QueueAdd>().iter())
+        .map(|add| add["fromDraft"] == true)
+        .collect();
+    assert_eq!(from_draft, [false, false, true, true]);
+}
+
 /// Undo is for a chat that exists: a message that waits for its chat to be made
 /// is said to be removed, and nothing offers to put it back.
 #[gpui_kit::test]
