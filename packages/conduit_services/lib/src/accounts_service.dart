@@ -100,6 +100,7 @@ final class AccountsService {
         ),
         (previous, next) {
           if (next) {
+            _addedFromDemo = null;
             _endFinishedAddition();
             unawaited(_endLibreChatAddition());
           }
@@ -167,6 +168,10 @@ final class AccountsService {
   /// own addition tracking is Open WebUI's (it parks no LibreChat account).
   /// Open while [_addingFromLibreChat].
   _LibreChatAddition? _libreChatAddition;
+
+  /// The Open WebUI account added from the demo, until it signs in: given up, it
+  /// leads back there.
+  String? _addedFromDemo;
   bool _announceScheduled = false;
   String? _lastAnnounced;
 
@@ -530,7 +535,10 @@ final class AccountsService {
           stillFrom: scope == null ? null : () => scope.isCurrent,
           stillCurrent: stillCurrent,
         );
-    if (result == PrimarySwitchResult.done) _ended(addition);
+    if (result == PrimarySwitchResult.done) {
+      _ended(addition);
+      await _endDemo();
+    }
     if (wasInCharge && asked.isCurrent) {
       return _result(AccountChangeOutcome.alreadyActive, announce: true);
     }
@@ -567,6 +575,13 @@ final class AccountsService {
   /// again later, and is not being added then.
   void _ended(_LibreChatAddition? addition) {
     if (identical(_libreChatAddition, addition)) _libreChatAddition = null;
+  }
+
+  /// The demo has no server, and is what shows for as long as it is on.
+  Future<bool> _endDemo() async {
+    if (!_container.read(reviewerModeProvider)) return false;
+    await _container.read(reviewerModeProvider.notifier).setEnabled(false);
+    return true;
   }
 
   /// Whether the LibreChat account now in charge is signed in, once its
@@ -730,6 +745,7 @@ final class AccountsService {
     if (fromLibreChat != null) {
       _libreChatAddition = _LibreChatAddition(config.id, from: fromLibreChat);
     }
+    if (await _endDemo()) _addedFromDemo = config.id;
     _container.invalidate(openWebUiAccountsProvider);
     return _result(AccountChangeOutcome.needsSignIn, announce: true);
   }
@@ -898,6 +914,10 @@ final class AccountsService {
         .signOutOfOpenWebUi(request.accountId, force: request.force);
     if (outcome != OpenWebUiAccountChangeResult.blockedByActiveReply) {
       waiting?.forget(request.accountId);
+      if (_addedFromDemo == request.accountId) {
+        _addedFromDemo = null;
+        await _container.read(reviewerModeProvider.notifier).setEnabled(true);
+      }
     }
     return _result(await _settled(_outcome(outcome)), announce: true);
   }

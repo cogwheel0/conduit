@@ -1,0 +1,105 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatHttpAdapterProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show reviewerModeProvider;
+import 'package:conduit_core/testing.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+
+/// Adding an account from inside the demo, which has no server.
+void main() {
+  late ProviderContainer container;
+  late AccountsService accounts;
+  late AuthService auth;
+  late ServersService servers;
+  late FakeOwuiAuthServer owui;
+  late FakeLibreChatServer libreChat;
+
+  setUp(() async {
+    final temporary = Directory.systemTemp.createTempSync('from-demo');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    libreChat = FakeLibreChatServer()
+      ..addUser(email: 'avery@example.com', password: 'pw-avery');
+    final runtime = await startTestCore(
+      temporary,
+      overrides: [libreChatHttpAdapterProvider.overrideWithValue(libreChat)],
+    );
+    addTearDown(runtime.dispose);
+    container = runtime.container;
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    accounts = AccountsService(container, events: EventBus());
+    addTearDown(accounts.dispose);
+    auth = AuthService(container);
+    addTearDown(auth.dispose);
+    servers = ServersService(container);
+    addTearDown(servers.dispose);
+    await auth.setReviewerMode(enabled: true);
+  });
+
+  bool inDemo() => container.read(reviewerModeProvider);
+
+  Future<String> add() async => (await accounts.add(
+    AddAccount(
+      server: ServerDraft(name: 'Studio', url: owui.url),
+    ),
+  )).accounts.activeAccountId!;
+
+  test(
+    'its server is reached, and the demo is over once it signs in',
+    () async {
+      final id = await add();
+      check((await servers.status()).reachability)
+          .equals(ServerReachability.reachable);
+      final signedIn = await auth.loginWithPassword(
+        const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+      );
+      check(signedIn.isAuthenticated).isTrue();
+      check(signedIn.isReviewerMode).isFalse();
+
+      // Signed out later, it does not lead back there.
+      await pumpEventQueue();
+      await accounts.remove(AccountRef(accountId: id, force: true));
+      check(inDemo()).isFalse();
+    },
+  );
+
+  test('given up before a sign-in, it leads back to the demo', () async {
+    await accounts.remove(AccountRef(accountId: await add(), force: true));
+    await pumpEventQueue();
+    check(inDemo()).isTrue();
+    check((await accounts.list()).accounts).isEmpty();
+  });
+
+  test('a LibreChat account that signs in ends the demo', () async {
+    final signedIn =
+        await LibreChatService(
+          container,
+          events: EventBus(),
+          accounts: accounts,
+        ).signIn(
+          LibreChatSignIn(
+            url: libreChat.baseUrl,
+            email: 'avery@example.com',
+            password: 'pw-avery',
+          ),
+        );
+    check(signedIn.outcome).equals(LibreChatSignInOutcome.signedIn);
+    check(inDemo()).isFalse();
+  });
+}
