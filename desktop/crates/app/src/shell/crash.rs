@@ -146,7 +146,11 @@ mod tests {
     #[test]
     fn a_text_the_parser_stumbles_over_is_no_crash() {
         let temp = crate::temp_dir_for_test();
-        let reports = || std::fs::read_dir(temp.path()).unwrap().count();
+        let reports = || {
+            let files = std::fs::read_dir(temp.path()).unwrap().flatten();
+            let texts = files.filter_map(|file| std::fs::read_to_string(file.path()).ok());
+            texts.filter(|text| text.contains(" tide\n")).count()
+        };
         let before = std::panic::take_hook();
         install(temp.path().to_path_buf(), "0.0.0");
         // The one thing of ours that the parser calls stands in for a fault.
@@ -160,6 +164,8 @@ mod tests {
         };
         let tree = markdown::to_mdast("import tide\n*a*", &options);
         let caught = reports();
+        // The hook is the whole process's: another test can panic meanwhile.
+        let _ = std::thread::spawn(|| panic!("of another test")).join();
         let ends = std::thread::spawn(|| panic!("high tide")).join();
         let ended = reports();
         std::panic::set_hook(before);
