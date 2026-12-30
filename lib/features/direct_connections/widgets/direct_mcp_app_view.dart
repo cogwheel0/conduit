@@ -125,6 +125,7 @@ final class _DirectMcpAppViewState extends State<DirectMcpAppView> {
           allowedOriginRules: {origin},
         ),
         heldNetworkScript(),
+        ...fieldZoomScripts(),
       ]),
       initialSettings: directMcpAppWebViewSettings(
         origin,
@@ -269,7 +270,7 @@ final class _DirectMcpAppViewState extends State<DirectMcpAppView> {
 
 /// The settings of a view that shows an app's or a model's page, held to
 /// [hosts] and [frameHosts] ([heldContentBlockers]). It goes with
-/// [heldNetworkScript].
+/// [heldNetworkScript] and [fieldZoomScripts].
 InAppWebViewSettings directMcpAppWebViewSettings(
   String origin, {
   Iterable<String> hosts = const [],
@@ -312,6 +313,7 @@ InAppWebViewSettings directMcpAppWebViewSettings(
       allowsPictureInPictureMediaPlayback: false,
       geolocationEnabled: false,
       disableContextMenu: true,
+      ignoresViewportScaleLimits: true,
       allowsLinkPreview: false,
       isInspectable: false,
       javaScriptHandlersForMainFrameOnly: true,
