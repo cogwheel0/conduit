@@ -65,6 +65,55 @@ void _uploadHeldCases() {
     ]),
   );
 
+  for (final stopped in [false, true]) {
+    test('a turn ${stopped ? 'stopped' : 'refused'} before it is asked says '
+        'that its answer is stored', () async {
+      final account = keeps();
+      final read = Completer<void>();
+      account.api.dio
+        ..interceptors.clear()
+        ..httpClientAdapter = _HeldReads(read);
+      final upload = Completer<void>();
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(
+        adapter,
+        account: account,
+        upload: upload.future,
+        tray: [
+          FileUploadState(
+            file: File('/synthetic/tray/heron.png'),
+            fileName: 'heron.png',
+            fileSize: 3,
+            progress: 1,
+            status: FileUploadStatus.completed,
+            fileId: 'file-heron',
+            isImage: true,
+          ),
+        ],
+      );
+      final shown = Completer<ChatSendPlaceholderHandle>();
+      final send = durableSend(container, 'Which bird?', [
+        'file-heron',
+      ], onAssistantPlaceholderCreated: shown.complete);
+      final handle = await shown.future;
+      await read.future;
+      if (stopped) {
+        container.read(stopGenerationProvider)();
+      } else {
+        (account.api.dio.httpClientAdapter as _HeldReads).refuse();
+      }
+      await handle.whenAnswerStored;
+      final rows = await account.store.select(account.store.messages).get();
+      check(rows.last.role).equals('assistant');
+      check((jsonDecode(rows.last.payload) as Map)['isStreaming'])
+          .equals(false);
+      check(adapter.requests).isEmpty();
+
+      upload.complete();
+      await send.then((_) {}, onError: (Object _) {});
+    });
+  }
+
   test('a message that waits as the chat gets its server\'s id goes into the '
       'chat it is now', () async {
     final account = keeps();
@@ -107,4 +156,27 @@ void _uploadHeldCases() {
     check(rows).length.equals(4);
     check(rows.map((row) => row.chatId).toSet()).deepEquals({'srv-heron'});
   });
+}
+
+/// A server that says when it is first asked, and refuses once told to.
+final class _HeldReads implements HttpClientAdapter {
+  _HeldReads(this.asked);
+  final Completer<void> asked;
+  final _refused = Completer<void>();
+
+  void refuse() => _refused.complete();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (!asked.isCompleted) asked.complete();
+    await Future.any([_refused.future, ?cancelFuture]);
+    return ResponseBody.fromString('{}', 404);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

@@ -746,7 +746,6 @@ Future<void> _dispatchDirectRunFromChat(
         told: told,
         ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
         onRunStarting: onRunStarting,
-        onAnswerStored: sendHandle?._noteAnswerStored,
       );
     } finally {
       stopIndex.untrack(indexedRunKey);
@@ -793,7 +792,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   required _ToldMark told,
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
   void Function()? onRunStarting,
-  void Function()? onAnswerStored,
 }) async {
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -1894,10 +1892,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         owner: owner,
         assistant: completed,
         isCurrentGeneration: () => registry.isLatest(reservation),
-        onStored: () {
-          registry.markDurablyPersisted(reservation);
-          onAnswerStored?.call();
-        },
+        onStored: () => registry.markDurablyPersisted(reservation),
       );
     } on _DirectOpenWebUiAuthSessionChanged {
       registry.discardFinalizedOutput(reservation);

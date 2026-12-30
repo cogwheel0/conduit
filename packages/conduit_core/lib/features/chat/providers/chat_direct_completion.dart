@@ -102,6 +102,7 @@ Future<void> _persistCompletedDirectAssistant(
   if (!persisted || !isCurrentGeneration()) return;
   owner.conversationId = resolvedChatId;
   onStored?.call();
+  if (!goesOn) owner.onAnswerStored?.call();
   if (location.storage != ChatStorageKind.openWebUi) return;
   _requireDirectOwnerAuthSession(ref, owner);
   final upload = _uploadDirectChat(owner, location.database);

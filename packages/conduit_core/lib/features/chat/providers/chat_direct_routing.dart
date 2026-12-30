@@ -286,6 +286,9 @@ final class _DirectConversationOwner {
 
   /// The run's place among the chats answering here, while it runs.
   AnsweringHereHold? answering;
+
+  /// Its answer is stored here, however it ended; the upload can go on.
+  void Function()? onAnswerStored;
   final ChatDatabaseLocation? location;
   final String? persistenceOwnerId;
   DatabaseLifetimeLease? databaseLease;

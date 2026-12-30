@@ -14,6 +14,7 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
+import 'support/step_clock.dart';
 
 /// A Direct message, while the server has yet to answer the save of the one
 /// before it, as with large pictures on a slow line.
@@ -22,6 +23,7 @@ void main() {
   late ScriptedOpenAi provider;
   late FakeOwuiAuthServer owui;
   late TurnsService turns;
+  late StepClock clock;
   late AuthService auth;
   late AccountsService accounts;
   late String model;
@@ -34,11 +36,16 @@ void main() {
   Future<TurnFinished> end(SendTurnAccepted turn) {
     final id = turn.assistantMessageId;
     if (finished[id] case final ended?) return Future.value(ended);
-    return (waiting[id] ??= Completer<TurnFinished>()).future;
+    return clock.during((waiting[id] ??= Completer<TurnFinished>()).future);
   }
 
-  Future<SendTurnAccepted> send(String text, {String? chat}) =>
-      turns.send(SendTurn(model: model, text: text, chatId: chat));
+  /// The next answer to finish, whoever sent its question.
+  Future<TurnFinished> finishes() =>
+      clock.during((waiting[''] ??= Completer<TurnFinished>()).future);
+
+  Future<SendTurnAccepted> send(String text, {String? chat}) => clock.during(
+    turns.send(SendTurn(model: model, text: text, chatId: chat)),
+  );
 
   Future<void> signIn(String name) async {
     await accounts.add(
@@ -104,9 +111,15 @@ void main() {
       if (event != ConduitEvents.turnFinished) return;
       final ended = TurnFinished.fromJson(payload);
       finished[ended.messageId] = ended;
-      waiting.remove(ended.messageId)?.complete(ended);
+      (waiting.remove(ended.messageId) ?? waiting.remove(''))?.complete(ended);
     });
-    turns = TurnsService(runtime.container, events);
+    clock = StepClock();
+    turns = TurnsService(
+      runtime.container,
+      events,
+      now: clock.now,
+      pause: clock.pause,
+    );
     addTearDown(turns.dispose);
     final chats = ChatsService(runtime.container, events: events)
       ..turns = turns;
@@ -160,6 +173,22 @@ void main() {
       check((stored()[second.userMessageId] as Map)['content'])
           .equals('How hot?');
       check(stored()).length.equals(6);
+    });
+
+    test('from the queue is asked at once, too', () async {
+      final asked = provider.asked('hold:kiln');
+      final second = await send('hold:kiln Cone six', chat: chatId);
+      await asked;
+      turns.queueAdd(QueueAdd(chatId: chatId, text: 'How long?'));
+      final third = finishes();
+      provider.release('kiln');
+      check((await end(second)).ok).isTrue();
+      final queued = await third;
+      check(queued.ok).isTrue();
+      check(provider.requests).length.equals(4);
+
+      held.complete();
+      await arrives(queued.messageId, 'Answer to: How long?');
     });
 
     test('is stopped at once, and what it had arrives', () async {
