@@ -26,7 +26,10 @@ class ReviewerMode extends _$ReviewerMode {
 
   Future<void> setEnabled(bool enabled) async {
     _loadGeneration++;
+    final ends = state && !enabled;
     state = enabled;
+    // Its chats are nowhere else, and nobody's.
+    if (ends) ref.read(activeConversationProvider.notifier).clear();
     await _storage.setReviewerMode(enabled);
   }
 

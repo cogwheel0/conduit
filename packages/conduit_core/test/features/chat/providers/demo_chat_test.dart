@@ -12,17 +12,20 @@ import 'package:conduit_core/features/navigation/providers/conversation_selectio
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-final class _Demo extends ReviewerMode {
+/// Has the demo switched on.
+final class _Storage extends Mock implements OptimizedStorageService {
   @override
-  bool build() => true;
+  Future<bool> getReviewerMode() async => true;
 
   @override
-  Future<void> setEnabled(bool enabled) async => state = enabled;
+  Future<void> setReviewerMode(bool enabled) async {}
 }
 
 /// Any request at all fails the test.
@@ -55,13 +58,18 @@ void main() {
           final device = AppDatabase(NativeDatabase.memory());
           container = ProviderContainer(
             overrides: [
-              reviewerModeProvider.overrideWith(_Demo.new),
+              optimizedStorageServiceProvider.overrideWithValue(_Storage()),
               directLocalDatabaseProvider.overrideWithValue(device),
               appDatabaseProvider.overrideWithValue(null),
               apiServiceProvider.overrideWithValue(null),
             ],
           );
+          addTearDown(() {
+            container.dispose();
+            return device.close();
+          });
           container
+            ..listen(reviewerModeProvider, (_, _) {})
             ..listen(conversationsProvider, (_, _) {})
             ..listen(modelsProvider, (_, _) {})
             ..listen(chatMessagesProvider, (_, _) {});
@@ -71,9 +79,6 @@ void main() {
               .set(container.read(modelsProvider).requireValue.first);
           body(clock);
           check(network.clients).equals(0);
-          container.dispose();
-          device.close().ignore();
-          clock.elapse(const Duration(seconds: 1));
         });
       }, network);
     });
@@ -120,15 +125,11 @@ void main() {
         .deepEquals(row.messages.map((m) => m.content));
   });
 
-  inDemo('its welcome chat is no unread one, which nothing could mark read', (
-    clock,
-  ) {
-    check(isConversationUnread(listed().single)).isFalse();
-  });
-
   inDemo('its welcome chat is answered, and offers nothing it cannot do', (
     clock,
   ) {
+    // Nothing could mark it read.
+    check(isConversationUnread(listed().single)).isFalse();
     Conversation? welcome;
     container
         .read(loadConversationProvider(listed().single.id).future)
@@ -265,13 +266,22 @@ void main() {
     });
   }
 
+  inDemo('switched off, its open chat is closed', (clock) {
+    container.read(activeConversationProvider.notifier).set(listed().single);
+    clock.flushMicrotasks();
+    check(messages()).isNotEmpty();
+    container.read(reviewerModeProvider.notifier).setEnabled(false).ignore();
+    done(clock);
+    check(messages()).isEmpty();
+    check(open()).isNull();
+  });
+
   inDemo('the demo left while it answers leaves nothing in the next list', (
     clock,
   ) {
     durableSend(container, 'Show me code', null).ignore();
     clock.elapse(const Duration(milliseconds: 200));
     container.read(reviewerModeProvider.notifier).setEnabled(false).ignore();
-    newChat();
     done(clock);
     check(listed()).isEmpty();
   });

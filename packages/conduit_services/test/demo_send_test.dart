@@ -11,6 +11,8 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/step_clock.dart';
+import 'support/still_time.dart';
 
 /// What a window is told of a message in the demo, whose answers the core writes
 /// itself.
@@ -30,7 +32,13 @@ void main() {
         addTearDown(auth.dispose);
         await auth.setReviewerMode(enabled: true);
         await container.read(modelsProvider.future);
-        final turns = TurnsService(container, events);
+        final clock = StepClock();
+        final turns = TurnsService(
+          container,
+          events,
+          now: clock.now,
+          pause: clock.pause,
+        );
         addTearDown(turns.dispose);
         final chats = ChatsService(container, events: events)..turns = turns;
         addTearDown(chats.dispose);
@@ -45,20 +53,31 @@ void main() {
           }),
         );
 
-        final sent = await turns.send(
-          SendTurn(chatId: into, text: 'Show me code'),
+        final time = StillTime();
+        final sent = await clock.during(
+          time.run(
+            () => turns.send(SendTurn(chatId: into, text: 'Show me code')),
+          ),
         );
         check(told).contains(ConduitEvents.turnStarted);
-        check(over.isCompleted).isFalse();
         if (into != null) check(sent.chatId).equals(into);
+        for (var word = 0; word < 3; word++) {
+          time.tick();
+          await pumpEventQueue();
+        }
+        check(over.isCompleted).isFalse();
 
         // A window that opens it now has it.
         check(await chats.get(sent.chatId)).isNotNull();
         check((await chats.list()).chats.map((chat) => chat.id))
             .contains(sent.chatId);
 
-        await turns.stop(sent.chatId);
-        await over.future;
+        // Before the next word.
+        final stopped = time.run(() => turns.stop(sent.chatId));
+        await pumpEventQueue();
+        check(because: 'Stop ended it', over.isCompleted).isTrue();
+        time.tick();
+        await stopped;
         final chat = (await chats.get(sent.chatId))!;
         check(chat.messages.where((m) => m.role == 'user').single.content)
             .equals('Show me code');
