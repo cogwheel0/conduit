@@ -17,9 +17,15 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show modelsProvider, reviewerModeProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show AuthNavigationState;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show libreChatAuthNavigationStateProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 import 'package:uuid/uuid.dart';
@@ -51,12 +57,14 @@ void main() {
     addTearDown(owui.close);
   });
 
-  Future<(CoreRuntime, DraftsService)> start() async {
+  Future<(CoreRuntime, DraftsService)> start([
+    List<Override> also = const [],
+  ]) async {
     final runtime = await startTestCore(
       data,
       secureStore: secrets,
       preferences: preferences,
-      overrides: [onlineIsTheTests],
+      overrides: [onlineIsTheTests, ...also],
     );
     addTearDown(runtime.dispose);
     final items = DraftItemsService(runtime.container);
@@ -223,6 +231,24 @@ void main() {
         },
       );
     }
+
+    test(
+      'it waits for no LibreChat account whose storage is still to be opened',
+      () async {
+        final (runtime, drafts) = await start([
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatAuthNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.loading,
+          ),
+        ]);
+        await demo(runtime, on: true);
+        final saved = await drafts.save(const DraftSave(text: 'High tide?'));
+        check((saved.text, saved.stored)).equals(('High tide?', false));
+        check((await drafts.get(const DraftRef())).stored).isFalse();
+      },
+    );
 
     // Sent by an earlier version, that is, as this one no longer keeps it.
     for (final earlier in [false, true]) {

@@ -506,8 +506,12 @@ final class DraftsService {
     }
   }
 
-  /// Whether the account in use has storage that isn't open yet.
+  /// Whether the account in use has storage that isn't open yet. The demo waits for
+  /// none.
   bool _storageToCome() =>
+      _accountStorageToCome() && !demoIsOn(_container.read);
+
+  bool _accountStorageToCome() =>
       _container.read(primaryAccountKindProvider) ==
           PrimaryAccountKind.libreChat
       ? _container.read(libreChatDatabaseProvider) == null &&

@@ -9,14 +9,22 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart'
+    show LibreChatServer;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -52,7 +60,11 @@ void main() {
   late ProviderContainer container;
   final network = _NoNetwork();
 
-  void inDemo(String name, void Function(FakeAsync clock) body) {
+  void inDemo(
+    String name,
+    void Function(FakeAsync clock) body, {
+    List<Override> Function()? also,
+  }) {
     test(name, () {
       HttpOverrides.runWithHttpOverrides(() {
         fakeAsync((clock) {
@@ -63,6 +75,7 @@ void main() {
               directLocalDatabaseProvider.overrideWithValue(device),
               appDatabaseProvider.overrideWithValue(null),
               apiServiceProvider.overrideWithValue(null),
+              ...?also?.call(),
             ],
           );
           addTearDown(() {
@@ -320,7 +333,7 @@ void main() {
     check(read).equals(true);
   });
 
-  inDemo('words typed there are not kept, nor once it is over', (clock) {
+  void typedWordsGo(FakeAsync clock) {
     final typed = container.read(composerDraftContextProvider);
     check(typed.store).isNull();
     check(newChatDraftStore(container.read, typed)).isNull();
@@ -329,7 +342,31 @@ void main() {
     check(newChatDraftStore(container.read, typed)).isNull();
     final next = container.read(composerDraftContextProvider);
     check(newChatDraftStore(container.read, next)).isNotNull();
-  });
+  }
+
+  inDemo('words typed there are not kept, nor once it is over', typedWordsGo);
+
+  inDemo(
+    'nor are they beside a LibreChat account that has the chats',
+    typedWordsGo,
+    also: () {
+      final account = AppDatabase(NativeDatabase.memory());
+      addTearDown(account.close);
+      return [
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        activeLibreChatAccountProvider.overrideWithValue(
+          const LibreChatAccount(
+            id: 'librechat:tide',
+            server: LibreChatServer(baseUrl: 'https://tide.example.com'),
+            userId: 'user-tide',
+          ),
+        ),
+        libreChatDatabaseProvider.overrideWithValue(account),
+      ];
+    },
+  );
 
   inDemo('what needs a server is not offered', (clock) {
     check(container.read(notesFeatureEnabledProvider)).isFalse();

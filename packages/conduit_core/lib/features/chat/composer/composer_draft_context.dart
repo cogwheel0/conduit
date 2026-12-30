@@ -310,12 +310,13 @@ bool _isDirect(ComposerDraftRead read, Model? model) => model == null
 /// The account that has the chats, as the owner of what is no Hermes draft.
 ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
   backend: 'account',
-  // Two LibreChat accounts share the rest of the owner: without its own id,
-  // one's unsent text would stay in the other's composer.
-  account: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
-      : demoIsOn(read)
+  // The demo is nobody's, whichever account it is shown over. Two LibreChat
+  // accounts share the rest of the owner: without its own id, one's unsent text
+  // would stay in the other's composer.
+  account: demoIsOn(read)
       ? 'demo'
+      : read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
       : read(activeServerProvider).value?.id ?? 'local',
   principal: _userId(read),
   session: read(openWebUiAuthSessionEpochProvider),
