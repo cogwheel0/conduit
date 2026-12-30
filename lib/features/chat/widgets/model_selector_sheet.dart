@@ -123,7 +123,11 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
           .togglePinnedModel(modelId);
     } catch (_) {
       if (!mounted) return;
-      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.errorMessage,
+        isError: true,
+      );
     }
   }
 

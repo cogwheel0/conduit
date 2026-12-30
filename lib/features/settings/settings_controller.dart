@@ -94,13 +94,13 @@ class SettingsController {
   late final _accountChoices = AccountChoices(
     ref: () => ref,
     owner: _controlOwner,
-    sayFailed: () => _showMessage((l10n) => l10n.errorMessage),
+    sayFailed: () => _sayFailed((l10n) => l10n.errorMessage),
   );
 
   late final _memoryPages = MemoryPages(
     ref: () => ref,
     owner: _controlOwner,
-    say: (message) => _showMessage((_) => message),
+    say: (message) => _sayFailed((_) => message),
   );
 
   /// Hands over the app root's ref. Settings events that arrive before it
@@ -489,7 +489,7 @@ class SettingsController {
             ref.read,
             event.id,
             value,
-          ).onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
+          ).onError((_, _) => _sayFailed((l10n) => l10n.errorMessage));
           await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
@@ -640,7 +640,7 @@ class SettingsController {
                   .read(notificationPermissionProvider.notifier)
                   .request();
               if (answer != NotificationPermission.allowed) {
-                _showMessage((l10n) => l10n.notificationsPermissionDenied);
+                _sayFailed((l10n) => l10n.notificationsPermissionDenied);
               }
             }
           }
@@ -649,7 +649,7 @@ class SettingsController {
               .read(localNotificationServiceProvider)
               .openSystemSettings();
           if (!opened) {
-            _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
+            _sayFailed((l10n) => l10n.notificationSystemSettingsOpenFailed);
           }
         case nativeNotificationCalendarExactId:
           await ref
@@ -928,7 +928,7 @@ class SettingsController {
         // As the Flutter switch did: a switch that did not go through says
         // so.
         if (message == 'native-push-toggle-failed') {
-          _showMessage((l10n) => l10n.errorMessage);
+          _sayFailed((l10n) => l10n.errorMessage);
         }
       },
     );
@@ -946,7 +946,7 @@ class SettingsController {
           .read(localNotificationServiceProvider)
           .openSystemSettings();
       if (!opened) {
-        _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
+        _sayFailed((l10n) => l10n.notificationSystemSettingsOpenFailed);
       }
       return true;
     }
@@ -968,7 +968,7 @@ class SettingsController {
                 error: error,
                 stackTrace: stack,
               );
-              _showMessage((l10n) => l10n.errorMessage);
+              _sayFailed((l10n) => l10n.errorMessage);
             })
             .whenComplete(() async {
               await hydration.hydrateDetail(
@@ -1009,7 +1009,7 @@ class SettingsController {
       );
       // The page is drawn again with whatever choice stands; it says the
       // one asked for did not go through.
-      _showMessage((l10n) => l10n.errorMessage);
+      _sayFailed((l10n) => l10n.errorMessage);
     }
     await hydration.hydrateDetail(NativeSheetRoutes.notificationSettings);
     return true;
@@ -1057,10 +1057,11 @@ class SettingsController {
   }
 
   /// Says a short message where Settings is, in the language the app is in now.
-  void _showMessage(String Function(AppLocalizations l10n) message) {
+  /// Says that something did not go through.
+  void _sayFailed(String Function(AppLocalizations l10n) message) {
     final l10n = currentAppLocalizations();
     // An alert stays until it is answered; what comes next doesn't wait.
-    unawaited(_surface.say(l10n, message(l10n)));
+    unawaited(_surface.say(l10n, message(l10n), isError: true));
   }
 
   Future<void> _handleNativeTtsVoicePick(
