@@ -125,7 +125,7 @@ fn is_page_of(page: &str, address: &str) -> bool {
 /// Whether the proxy's page has a window on `os`. Where it has none, the server's
 /// custom headers are the way through.
 pub fn has_window(os: KeyOs) -> bool {
-    os == KeyOs::Mac
+    matches!(os, KeyOs::Mac | KeyOs::Linux)
 }
 
 /// The system the views offer a proxy's sign-in for.
