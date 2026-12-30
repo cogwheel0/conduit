@@ -11,10 +11,10 @@ use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, ClickHandler, grouped, setting_row};
 use conduit_components::views::model::{Account, Backend};
 use conduit_components::views::settings::{AccountActions, accounts_list_with};
-use conduit_protocol::methods::AccountsKeptOnlyHere;
+use conduit_protocol::methods::{AccountsKeptOnlyHere, AuthSetReviewerMode};
 use conduit_protocol::{
     AccountChangeOutcome, AccountLeaving, AccountSummary, KeptOnlyHereDto, KeptOnlyHereQuery,
-    LibreChatAccountSummary, LibreChatUnreadAccountSummary,
+    LibreChatAccountSummary, LibreChatUnreadAccountSummary, ReviewerMode,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, AsyncApp, Div, Role, SharedString, Window, div, px};
@@ -228,6 +228,18 @@ pub fn sign_outs(accounts: &AccountsStore) -> (bool, Option<(String, String)>) {
         Some((id, name))
     });
     (accounts.count() > 1, in_charge)
+}
+
+/// Sign out of the demo: nothing of it is kept, so nothing is asked.
+pub fn leave_demo(stores: &Stores, cx: &mut App) {
+    let rpc = stores.connection.read(cx).rpc();
+    let call = rpc.call::<AuthSetReviewerMode>(&ReviewerMode { enabled: false });
+    let session = stores.session.clone();
+    cx.spawn(async move |cx: &mut AsyncApp| match call.await {
+        Ok(snapshot) => cx.update(|cx| session.update(cx, |s, cx| s.adopt_auth(snapshot, cx))),
+        Err(e) => log::warn!("auth.setReviewerMode: {e}"),
+    })
+    .detach();
 }
 
 /// Sign out of the account in charge; the next one takes over.
@@ -721,5 +733,70 @@ mod tests {
         }
         // The app's own chat is in the way.
         assert_eq!(leaving_sheet(false, None, &l10n).title, running.clone());
+    }
+
+    /// Signed out of, the demo leaves the first page, with nothing of it listed;
+    /// and a connection saved in it, which no account tells, a list of its own.
+    #[gpui_kit::test]
+    fn the_demo_is_left_with_nothing_of_it_listed(cx: &mut TestAppContext) {
+        use crate::stores::session::{Backend as Shown, Route};
+        use conduit_protocol::ChatList;
+        use std::sync::atomic::Ordering::Relaxed;
+        let (daemon, stores, vcx) = bench(cx);
+        let auth = |demo: bool| {
+            json!({
+                "phase": "unauthenticated", "isAuthenticated": false, "hasToken": false,
+                "isLoading": false, "isReviewerMode": demo,
+            })
+        };
+        daemon.returns::<methods::AccountsList>(list(vec![]));
+        let on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let now = on.clone();
+        daemon.on::<methods::AuthStatus>(move |_| Ok(auth(now.load(Relaxed))));
+        let now = on.clone();
+        daemon.on::<methods::AuthSetReviewerMode>(move |p| {
+            now.store(p["enabled"].as_bool().unwrap(), Relaxed);
+            Ok(auth(now.load(Relaxed)))
+        });
+        vcx.update(|_, cx| crate::stores::chat_list::wire(&stores, cx));
+        for with_connection in [false, true] {
+            on.store(true, Relaxed);
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+            stores.session.update(vcx, |s, cx| {
+                s.needs_onboarding = Some(!with_connection);
+                s.auth = Some(serde_json::from_value(auth(true)).unwrap());
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            stores
+                .session
+                .read_with(vcx, |s, cx| assert_eq!(s.backend(cx), Some(Shown::Demo)));
+            let demo: ChatList = serde_json::from_value(json!({
+                "chats": [{"id": "demo-conv-1", "title": "Welcome", "updatedAtMs": 1}],
+                "folders": [], "hasMore": false,
+            }))
+            .unwrap();
+            stores.chat_list.update(vcx, |c, _| c.list = Some(demo));
+            if with_connection {
+                on.store(false, Relaxed);
+                stores.session.update(vcx, |s, cx| s.refresh(cx));
+            } else {
+                vcx.update(|_, cx| leave_demo(&stores, cx));
+            }
+            vcx.run_until_parked();
+            stores.session.read_with(vcx, |s, cx| {
+                assert_ne!(s.backend(cx), Some(Shown::Demo));
+                assert_eq!(s.route(cx) == Route::Onboarding, !with_connection);
+            });
+            let left = stores.chat_list.read_with(vcx, |c, _| c.list.is_some());
+            assert!(
+                !left,
+                "the demo's chats stay, with a connection: {with_connection}"
+            );
+        }
+        let calls = daemon.calls::<methods::AuthSetReviewerMode>();
+        assert_eq!(calls, [json!({"enabled": false})]);
     }
 }

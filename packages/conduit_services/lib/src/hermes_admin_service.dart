@@ -50,6 +50,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'changed_elsewhere.dart';
+import 'demo_mode.dart';
 import 'event_bus.dart';
 import 'hermes_catalog.dart';
 import 'hermes_connection.dart';
@@ -520,6 +521,7 @@ final class HermesAdminService {
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
     }
+    await _endDemo();
     _announce();
     return connections(savedId: id);
   }
@@ -589,9 +591,13 @@ final class HermesAdminService {
     }
   }
 
+  Future<void> _endDemo() =>
+      endDemoForHermes(_container, hasSession: _dashboardCookies?.hasSession);
+
   /// Puts connection [id] in use: sessions, jobs and servers follow it.
   Future<HermesConnections> activate(String id) => _guard(() async {
     await _config.setActiveConnection(id);
+    await _endDemo();
     _container.invalidate(hermesSessionsProvider);
     _announce();
     return connections();
@@ -619,6 +625,7 @@ final class HermesAdminService {
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.unset, from: PreferredBackend.hermes);
     }
+    await _endDemo();
     _announce();
     return connections();
   });
@@ -829,6 +836,7 @@ final class HermesAdminService {
     _container.invalidate(hermesSessionsProvider);
     _container.invalidate(hermesCapabilitiesProvider);
     _container.invalidate(hermesToolsetsProvider);
+    await _endDemo();
     _announce();
     return HermesDashboardResult(
       signedIn: true,
