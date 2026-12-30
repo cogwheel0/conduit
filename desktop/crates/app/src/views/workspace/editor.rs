@@ -385,6 +385,7 @@ pub fn frame<V: ItemEditor + 'static>(
     let failure = (frame.failure.clone()).filter(|_| !unread).map(|failure| {
         div()
             .id("workspace-editor-why")
+            .mx(px(24.))
             .flex_none()
             .max_h(px(108.))
             .overflow_y_scroll()
@@ -437,13 +438,20 @@ pub fn frame<V: ItemEditor + 'static>(
         } else {
             l.save()
         };
-        div()
+        // In a narrow form the buttons stand below each other, and the margins
+        // give way first: a button is never cut.
+        let margin = || div().flex_basis(px(24.)).flex_shrink_1().min_w(px(12.));
+        let buttons = div()
+            .flex_1()
             .flex()
+            .flex_wrap()
             .items_center()
+            .justify_end()
             .gap(px(8.))
             .when(frame.dirty && !frame.creating, |d| {
                 d.child(
                     div()
+                        .mr_auto()
                         .id("workspace-editor-edited")
                         .role(Role::Status)
                         .flex()
@@ -455,20 +463,34 @@ pub fn frame<V: ItemEditor + 'static>(
                         .says(l.desktop_workspace_edited()),
                 )
             })
-            .child(div().flex_1())
-            .child(left)
             .child(
-                Button::new("workspace-editor-save", label)
-                    .primary()
-                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
-                        crate::keymap::AreaKey::SaveWorkspaceItem,
-                    )))
-                    .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
-                    .on_click(Rc::new(move |_, window, cx| {
-                        let f = save_fn.clone();
-                        let _ = save_view.update(cx, |v, cx| f(v, window, cx));
-                    })),
+                div()
+                    .debug_selector(|| "workspace-editor-left".into())
+                    .flex_none()
+                    .child(left),
             )
+            .child(
+                div()
+                    .debug_selector(|| "workspace-editor-right".into())
+                    .flex_none()
+                    .child(
+                        Button::new("workspace-editor-save", label)
+                            .primary()
+                            .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
+                                crate::keymap::AreaKey::SaveWorkspaceItem,
+                            )))
+                            .disabled(
+                                !frame.can_save
+                                    || frame.saving
+                                    || (!frame.dirty && !frame.creating),
+                            )
+                            .on_click(Rc::new(move |_, window, cx| {
+                                let f = save_fn.clone();
+                                let _ = save_view.update(cx, |v, cx| f(v, window, cx));
+                            })),
+                    ),
+            );
+        div().flex().child(margin()).child(buttons).child(margin())
     });
     let save_key = save.clone();
     let key_view = cx.entity().downgrade();
@@ -518,7 +540,6 @@ pub fn frame<V: ItemEditor + 'static>(
             div()
                 .debug_selector(|| "workspace-editor-bar".into())
                 .flex_none()
-                .px(px(24.))
                 .py(px(12.))
                 .flex()
                 .flex_col()
@@ -729,6 +750,7 @@ mod tests {
             page.run_until_parked();
             assert!(page.debug_bounds("workspace-editor-failure").is_none());
             pane.update_in(page, |p, window, cx| {
+                rename(&p.editors[&section], window, cx);
                 p.editors[&section].clone().save(window, cx)
             });
             page.run_until_parked();
@@ -738,6 +760,13 @@ mod tests {
             let said = said.unwrap_or_else(|| panic!("{kind:?} says nothing"));
             let height = page.update(|window, _| window.viewport_size().height);
             assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
+            // Reverted, nothing is left to save, and nothing to say.
+            let revert = page.debug_bounds("workspace-editor-left").unwrap();
+            page.simulate_click(revert.center(), gpui_kit::Modifiers::none());
+            page.run_until_parked();
+            assert!(!pane.read_with(page, |p, cx| p.editors[&section].is_dirty(cx)));
+            let said = page.debug_bounds("workspace-editor-failure");
+            assert!(said.is_none(), "{kind:?} still says it after Revert");
         }
 
         // A server's reason of many lines, in a short window: it is all there,
@@ -762,6 +791,39 @@ mod tests {
             bar.bottom() <= px(420.) && bar.size.height < px(200.),
             "{bar:?}"
         );
+
+        // The smallest window with its sidebar open, in German: 143 px are left
+        // for the form.
+        page.update(|_, cx| cx.set_global(L10n::new("de")));
+        let (right, bottom) = (px(443.), px(420.));
+        page.simulate_resize(gpui_kit::size(right, bottom));
+        pane.update_in(page, |p, window, cx| {
+            let editor = p.editors[&WorkspaceSection::Skills].clone();
+            rename(&editor, window, cx);
+            editor.save(window, cx);
+        });
+        page.run_until_parked();
+        assert!(page.debug_bounds("workspace-editor-failure").is_some());
+        for button in ["workspace-editor-left", "workspace-editor-right"] {
+            let at = page.debug_bounds(button).unwrap();
+            assert!(
+                at.left() > px(311.) && at.right() < right - px(11.) && at.bottom() <= bottom,
+                "{button}: {at:?}"
+            );
+            assert!(at.size.width > px(60.), "{button}: {at:?}");
+        }
+    }
+
+    fn rename(editor: &super::super::EditorView, window: &mut Window, cx: &mut App) {
+        use super::super::EditorView::*;
+        let name = "Trail Guide";
+        match editor {
+            Model(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Knowledge(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Prompt(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Tool(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Skill(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+        }
     }
 
     /// An item that can't be read shows why, with Try Again, and no form that
