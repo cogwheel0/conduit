@@ -166,7 +166,7 @@ impl ToastStore {
 
     /// One that stays until it is dismissed is left to whoever shows it: it can
     /// be the next account's already, told before the window hears of the switch.
-    fn leave_account(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn leave_account(&mut self, cx: &mut Context<Self>) {
         self.keep(|t| t.outlasts || t.stays, cx);
     }
 

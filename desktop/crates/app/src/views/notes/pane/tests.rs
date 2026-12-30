@@ -413,6 +413,47 @@ fn a_note_reopened_under_another_account_gets_its_own_pane(cx: &mut gpui_kit::Te
     vcx.run_until_parked();
 }
 
+/// Another person has the account now, whose id stays: the open note and one left with
+/// words not saved go, and nothing of them is sent to be saved any more.
+#[gpui_kit::test]
+fn notes_go_with_the_person_who_had_the_account(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesSave>(|_| {
+        let mut e = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::SessionExpired);
+        e.args.insert("reason".into(), "account".into());
+        Err(e)
+    });
+    for left in [true, false] {
+        let pane = bench::pane(&area, vcx);
+        pane.update(vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx))
+        });
+        if left {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+            vcx.run_until_parked();
+        }
+        let saves = daemon.calls::<methods::NotesSave>().len();
+        vcx.update(|_, cx| crate::stores::chat_list::start_over(&stores, cx));
+        vcx.run_until_parked();
+        drop(pane);
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(120));
+        vcx.run_until_parked();
+        let now = daemon.calls::<methods::NotesSave>().len();
+        assert_eq!(now, saves, "saved after they went, left: {left}");
+        area.read_with(vcx, |a, _| assert!(a.note_pane().is_none()));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+        vcx.run_until_parked();
+        let shown = bench::pane(&area, vcx);
+        assert!(!bench::text(&shown, vcx).contains("Cairn"));
+    }
+}
+
 /// A link in a note opens as one in an answer Open WebUI holds: a chat, a
 /// channel and a file of the account's server in the app, a path alone among
 /// them, and any other in the browser.

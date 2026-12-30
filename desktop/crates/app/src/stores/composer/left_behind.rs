@@ -82,6 +82,11 @@ impl LeftBehind {
     pub(super) fn are_from(&self, now: &str) -> bool {
         self.kept_in.as_deref() == Some(now)
     }
+
+    /// Whether any was read before its session ended.
+    pub(super) fn are_known(&self) -> bool {
+        self.kept_in.as_ref().is_some_and(|there| !there.is_empty())
+    }
 }
 
 impl owed::Owed {

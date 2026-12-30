@@ -897,8 +897,10 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
-    /// The account in charge has other stored drafts now ([`same_drafts`]).
-    DraftsReplaced,
+    /// The account in charge has other stored drafts now ([`same_drafts`]). `known`:
+    /// they are another person's, or the data was deleted. Else it can't be told, as
+    /// none was read before the session ended.
+    DraftsReplaced { known: bool },
     /// A file could not be added or uploaded (`id`: its chip, if it has
     /// one; `https_only`: for the server's address, as
     /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).

@@ -43,6 +43,8 @@ pub struct NotesArea {
     pub note: Option<Entity<NotePane>>,
     /// Notes left that are still saving.
     retiring: Vec<Entity<NotePane>>,
+    /// Whose notes they are (`ChatListStore::person`).
+    person: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -75,7 +77,18 @@ impl NotesArea {
             cx.observe_in(&stores.accounts, window, |this, _, window, cx| {
                 this.offer_held_drafts(window, cx)
             }),
+            // Another person has the same account: nothing of the last one's is held
+            // for it, nor saved there.
+            cx.observe(&stores.chat_list, |this, _, cx| {
+                let person = this.stores.chat_list.read(cx).person();
+                if std::mem::replace(&mut this.person, person) != person {
+                    this.note = None;
+                    this.retiring.clear();
+                    cx.notify();
+                }
+            }),
         ];
+        let person = stores.chat_list.read(cx).person();
         // Quitting saves the note shown first.
         cx.on_app_quit(|this, cx| {
             let pending: Vec<_> = this
@@ -112,6 +125,7 @@ impl NotesArea {
             list,
             note: None,
             retiring: vec![],
+            person,
             _subscriptions: subscriptions,
         };
         this.follow(window, cx);

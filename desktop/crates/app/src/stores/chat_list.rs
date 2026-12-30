@@ -40,6 +40,7 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, Weak
 
 mod new_chat_folders;
 mod search;
+mod start_over;
 
 pub use search::SideSearch;
 use search::{connections_of, merged_search};
@@ -223,6 +224,8 @@ pub struct ChatListStore {
     /// Bumped by [`Self::reset`] (another account): answers and Try Again
     /// from before it are dropped.
     account: u64,
+    /// Counts the people who had the account in charge ([`start_over`]).
+    person: u64,
     search_generation: u64,
     _fetch: Option<Task<()>>,
     _sync: Option<Task<()>>,
@@ -295,6 +298,7 @@ impl ChatListStore {
             revision: 0,
             generation: 0,
             account: 0,
+            person: 0,
             search_generation: 0,
             _fetch: None,
             _sync: None,
@@ -1794,6 +1798,8 @@ pub fn scope_change(last: Option<&Scope>, next: &Scope) -> ScopeChange {
     }
 }
 
+pub use start_over::start_over;
+
 /// Wires the list to the daemon's events and to account and route changes.
 pub fn wire(stores: &Stores, cx: &mut App) {
     stores.connection.update(cx, |c, _| {
@@ -1813,11 +1819,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         let s = stores.clone();
         cx.subscribe(&stores.connection, move |_, event, cx| match event {
             ConnectionEvent::Connected { .. } | ConnectionEvent::Gap if main(&s, cx) => {
-                s.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                    c.refresh_pinned_models(cx);
-                });
+                s.chat_list.update(cx, |c, cx| c.refresh_all(cx));
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
                 Event::ModelsChanged if main(&s, cx) => {
@@ -1863,11 +1865,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| c.reset(cx));
             }
             if change.refresh {
-                s.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                    c.refresh_pinned_models(cx);
-                });
+                s.chat_list.update(cx, |c, cx| c.refresh_all(cx));
             }
         }
     };

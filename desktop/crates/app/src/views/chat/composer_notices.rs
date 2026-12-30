@@ -43,7 +43,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
             "approval-mode"
         }
         ComposerEvent::DraftSwitched
-        | ComposerEvent::DraftsReplaced
+        | ComposerEvent::DraftsReplaced { .. }
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
@@ -146,7 +146,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             l10n.desktop_hermes_setting_outcome_unverified()
         }
         ComposerEvent::DraftSwitched
-        | ComposerEvent::DraftsReplaced
+        | ComposerEvent::DraftsReplaced { .. }
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded

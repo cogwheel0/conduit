@@ -895,6 +895,45 @@ fn the_box_goes_on_for_the_same_drafts_only(cx: &mut TestAppContext) {
     }
 }
 
+/// Another person signs in to the account in charge: the search and what is open go, as
+/// with another account. For the same person they stay.
+#[gpui_kit::test]
+fn what_is_shown_starts_over_for_another_person_only(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    for same in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_query("lantern", cx));
+        vcx.run_until_parked();
+        for has in [false, true] {
+            {
+                let mut there = accounts.lock().unwrap();
+                there.no_session = !has;
+                if !same {
+                    there.kept_in = Some("second".into());
+                }
+            }
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+            });
+            vcx.run_until_parked();
+        }
+        let query = stores
+            .chat_list
+            .read_with(vcx, |c, _| c.query().to_string());
+        let open = stores
+            .navigation
+            .read_with(vcx, |n, _| n.selection().chat_id());
+        let kept = ("lantern".to_string(), Some("c1".to_string()));
+        let over = (String::new(), None);
+        assert_eq!((query, open), if same { kept } else { over });
+    }
+}
+
 /// A session that is only said to be gone holds nothing back for long.
 #[gpui_kit::test]
 fn the_box_is_stored_on_though_its_session_is_said_to_be_gone(cx: &mut TestAppContext) {
@@ -996,7 +1035,8 @@ fn a_file_added_before_any_draft_was_read_is_not_of_the_next(cx: &mut TestAppCon
 }
 
 /// A chat is open, shown or behind another area, as the account's drafts turn out to be
-/// others: it is read from the start, with its draft, and what is typed is stored for it.
+/// others: opened next, it is read from the start, with its draft, and what is typed is
+/// stored for it.
 #[gpui_kit::test]
 fn an_open_chat_is_read_again_for_other_drafts(cx: &mut TestAppContext) {
     use crate::stores::accounts::tests::{account, list};
@@ -1028,10 +1068,8 @@ fn an_open_chat_is_read_again_for_other_drafts(cx: &mut TestAppContext) {
             there.drafts.insert("a".into(), "Beans".into());
         }
         session(true, vcx);
-        if behind {
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-        }
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
         assert_eq!(text_of(&pane, vcx), "Beans", "behind: {behind}");
         let now = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.entity_id());
         assert_ne!(now, before, "the chat is still the one before");
