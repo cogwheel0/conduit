@@ -175,10 +175,18 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
     ref.listen(hermesActiveConnectionIdProvider, (_, _) {
       if (_now?.chat.kind == ChatOpeningKind.hermes) _end();
     });
-    // Another account, or none: a chat waited for is the last one's. A try
-    // under way finds that out itself, and may be what switches.
+    // Another account, or none: a chat waited for is the last one's, unless
+    // that is its own, in use at last. A try under way finds that out itself,
+    // and may be what switches.
+    var inUse = ref.read(primaryAccountProvider);
     ref.listen(personInChargeProvider, (_, _) {
-      if (_again != null && _now?.chat.kind != ChatOpeningKind.hermes) _end();
+      final before = inUse;
+      inUse = ref.read(primaryAccountProvider);
+      final now = _now;
+      if (_again == null || now?.chat.kind == ChatOpeningKind.hermes) return;
+      if (before == inUse || inUse != now?.account) return _end();
+      _person = _personNow();
+      _wake();
     });
 
     ref.listen(tailscaleReleasesProvider, (_, _) => _wake());

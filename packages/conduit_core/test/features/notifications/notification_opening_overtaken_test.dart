@@ -134,6 +134,8 @@ typedef _Step = ({
   String does,
   // Another account's pick waits for the switch before it to end.
   bool switched,
+  // Its page says by then that this took too long, with Retry.
+  bool tooLong,
 });
 
 void main() {
@@ -205,6 +207,7 @@ void main() {
       goesOn: () => navigator.answer.complete(true),
       does: 'switch',
       switched: false,
+      tooLong: false,
     ),
     (
       name: 'a switch that fails',
@@ -212,6 +215,7 @@ void main() {
       goesOn: () => switcher.gate.complete(StateError('storage')),
       does: 'error',
       switched: false,
+      tooLong: false,
     ),
     (
       name: 'a switch to an account that is gone',
@@ -219,6 +223,7 @@ void main() {
       goesOn: () => switcher.gate.complete(const AccountNotSaved()),
       does: 'unavailable',
       switched: false,
+      tooLong: false,
     ),
     (
       name: 'a switch to an account in use that needs a sign-in',
@@ -229,6 +234,7 @@ void main() {
       goesOn: () => switcher.gate.complete(_Result.needsSignIn),
       does: 'sign-in',
       switched: false,
+      tooLong: false,
     ),
     (
       name: 'the account settling',
@@ -246,6 +252,25 @@ void main() {
       },
       does: 'gone',
       switched: true,
+      tooLong: false,
+    ),
+    (
+      name: 'the account settling after all',
+      before: () {
+        pick('work');
+        switcher.gate.complete(_Result.done);
+      },
+      goesOn: () {
+        openStore();
+        // Nothing settles it once another was picked.
+        if (PreferencesStore.getString(PreferenceKeys.activeServerId) ==
+            'work') {
+          inUse();
+        }
+      },
+      does: 'gone',
+      switched: true,
+      tooLong: true,
     ),
     (
       name: 'the account\'s sign-in being looked at',
@@ -258,6 +283,7 @@ void main() {
           container.read(_auth.notifier).set(AuthStatus.unauthenticated),
       does: 'sign-in',
       switched: true,
+      tooLong: false,
     ),
     (
       name: 'the account\'s store opening',
@@ -268,6 +294,7 @@ void main() {
       goesOn: openStore,
       does: 'gone',
       switched: true,
+      tooLong: false,
     ),
   ];
 
@@ -315,6 +342,8 @@ void main() {
     for (final (who, comes) in others) {
       final account = who.contains('account');
       if (account && !step.switched) continue;
+      // Picked on a page of its own, which ends the one that waits.
+      if (step.tooLong && who == 'the account it switched from') continue;
       fakeTimeTest('${step.name}: $who comes meanwhile', () async {
         build();
         // A `local:` id is looked up in the account's store.
@@ -329,8 +358,11 @@ void main() {
               ),
             );
         step.before();
-        await Future<void>.delayed(const Duration(seconds: 1));
+        await Future<void>.delayed(Duration(seconds: step.tooLong ? 31 : 1));
         check(navigator.did).isEmpty();
+        check(
+          container.read(chatOpeningProvider)?.failure != null,
+        ).equals(step.tooLong);
 
         comes();
         final hermes = who == 'a Hermes chat';
