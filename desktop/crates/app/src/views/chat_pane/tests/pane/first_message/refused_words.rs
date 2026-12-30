@@ -473,13 +473,17 @@ fn an_older_save_of_their_chat_does_not_let_refused_words_go(cx: &mut TestAppCon
     assert_eq!(stored("").as_deref(), Some(""));
 }
 
-/// "Low tide?", typed in their chat, could not be stored, and is asked for once more
-/// after they were refused. That it is stored now says nothing of the words: they wait
-/// for the chat's draft, or are in its box, that couldn't be read. They stand where
-/// they were written until they are stored with it.
+/// A line typed in their chat could not be stored, and is asked for once more after
+/// they were refused. That it is stored now says nothing of the words, also if it has
+/// them in it: they wait for the chat's draft, or are in its box, that couldn't be
+/// read. They stand where they were written until they are stored with it.
 #[gpui_kit::test]
 fn a_save_without_the_refused_words_does_not_let_them_go(cx: &mut TestAppContext) {
-    for in_box in [false, true] {
+    for (in_box, line) in [
+        (false, "Low tide?"),
+        (false, "Ask And egrets? again"),
+        (true, "Low tide?"),
+    ] {
         let (daemon, stores, pane, held, vcx) = sent(false, cx);
         refuse_the_queue(&daemon);
         let drafts = keeps_drafts(&daemon);
@@ -491,7 +495,7 @@ fn a_save_without_the_refused_words_does_not_let_them_go(cx: &mut TestAppContext
         let failed = || Err(conduit_daemon::protocol::error("internal", "not now"));
         open("c1", vcx);
         daemon.once::<methods::DraftsSave>(failed());
-        type_text("Low tide?", &pane, vcx);
+        type_text(line, &pane, vcx);
         seconds(1, vcx);
         open("c9", vcx);
         let stored = |chat: &str| drafts.lock().unwrap().get(chat).cloned();
@@ -506,33 +510,27 @@ fn a_save_without_the_refused_words_does_not_let_them_go(cx: &mut TestAppContext
         };
         adding.release();
         vcx.run_until_parked();
-        assert_eq!(typed(&pane, vcx).contains("And egrets?"), in_box);
+        let words = |text: String| text.split("\n\n").any(|line| line == "And egrets?");
+        assert_eq!(words(typed(&pane, vcx)), in_box);
         let mut reading = reading;
         for tenth in 0..100 {
             if tenth == 30
                 && let Some(reading) = reading.take()
             {
-                assert_eq!(
-                    stored("c1").as_deref(),
-                    Some("Low tide?"),
-                    "not asked again"
-                );
+                assert_eq!(stored("c1").as_deref(), Some(line), "not asked again");
                 reading.release();
             }
             vcx.executor()
                 .advance_clock(std::time::Duration::from_millis(100));
             vcx.run_until_parked();
-            let has = |chat| stored(chat).is_some_and(|text| text.contains("And egrets?"));
+            let has = |chat| stored(chat).is_some_and(words);
             assert!(
                 has("") || has("c1"),
                 "nowhere after {tenth} tenths, in the box: {in_box}"
             );
         }
         let chats = stored("c1").unwrap_or_default();
-        assert!(
-            chats.contains("Low tide?") && chats.contains("And egrets?"),
-            "{chats}"
-        );
+        assert!(chats.contains(line) && words(chats.clone()), "{chats}");
         assert_eq!(stored("").as_deref(), Some(""), "{in_box}");
     }
 }

@@ -81,6 +81,12 @@ fn joined(stored: &str, typed: &str) -> String {
     }
 }
 
+/// Whether `stored` has `words` in it as [`joined`] puts them: lines of their own.
+fn holds(stored: &str, words: &str) -> bool {
+    let apart = |text: &str| format!("\n\n{}\n\n", text.trim());
+    words.trim().is_empty() || apart(stored).contains(&apart(words))
+}
+
 impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
@@ -170,6 +176,7 @@ impl OneShot {
                 retry: file.bytes.is_some(),
             };
             return Some(RefusedFile {
+                scope: self.scope,
                 id: file.local_id,
                 held: None,
                 says: ComposerEvent::AttachmentFailed {
@@ -187,6 +194,7 @@ impl OneShot {
         }
         refusal.retry = Retry::Manual;
         Some(RefusedFile {
+            scope: self.scope,
             id: file.local_id,
             held: Some(named.clone()),
             says: file.refuse_away(refusal),
@@ -232,6 +240,8 @@ pub struct WayHome {
 /// A file that was refused as its message was sent or queued
 /// ([`OneShot::refused_with`]).
 pub struct RefusedFile {
+    /// Whose it is, as in [`OneShot`].
+    scope: u64,
     pub(super) id: u64,
     /// Held by the daemon still: its Try Again holds it anew.
     pub(super) held: Option<String>,
@@ -243,6 +253,10 @@ impl ComposerStore {
     /// it isn't in this one, or that doesn't know yet where its message goes.
     pub fn file_refused(&mut self, refused: RefusedFile, cx: &mut Context<Self>) {
         self.release_held_ids(refused.held.iter().cloned().collect(), cx);
+        // The last account's is named to nobody in this one.
+        if refused.scope != self.scope {
+            return;
+        }
         self.judge_refused(cx);
         let file = self.attachments.iter().find(|a| a.local_id == refused.id);
         let judged = file.is_some_and(|a| refused.held.is_some() && a.refused_away.is_none());
@@ -413,7 +427,7 @@ impl ComposerStore {
     fn is_stored(&mut self, key: &DraftKey, save: u64, text: &str, cx: &mut Context<Self>) {
         let key = self.owed.now(key);
         self.leave(true, cx, |way, before, owed| {
-            save > before && owed.now(&way.home) == key && text.contains(&way.text)
+            save > before && owed.now(&way.home) == key && holds(text, &way.text)
         });
     }
 

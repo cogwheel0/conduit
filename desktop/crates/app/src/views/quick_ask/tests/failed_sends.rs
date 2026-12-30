@@ -155,6 +155,64 @@ fn a_send_refused_for_a_file_marks_its_chip(cx: &mut TestAppContext) {
     }
 }
 
+/// The account was switched before the refusal: the last one's file is let go of, and
+/// the panel says nothing of it.
+#[gpui_kit::test]
+fn a_file_refused_after_another_account_is_not_named(cx: &mut TestAppContext) {
+    for reason in ["heldFileGone", "imagesTooLarge"] {
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
+        daemon.on::<methods::TurnsSend>(move |_| {
+            let mut e = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound);
+            e.args.insert("reason".into(), reason.into());
+            e.args.insert("fileId".into(), "direct-local:held-7".into());
+            Err(e)
+        });
+        daemon.on::<methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+        });
+        daemon.returns::<methods::FilesReleaseHeld>(conduit_protocol::OkResult { ok: true });
+        view.update_in(vcx, |v, window, cx| {
+            v.open_chat("chat-q".into(), window, cx)
+        });
+        view.update(vcx, |v, cx| {
+            v.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+        });
+        vcx.run_until_parked();
+        let held = daemon.hold::<methods::TurnsSend>();
+        view.update_in(vcx, |v, window, cx| {
+            v.composer_store.update(cx, |c, _| {
+                c.hold_for_test(7, "Heron.png", "direct-local:held-7")
+            });
+            v.send_text("Look at this".into(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(
+            sent[0]["fileIds"],
+            serde_json::json!(["direct-local:held-7"])
+        );
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(
+                list(vec![
+                    account("a", "Avery", false, true),
+                    account("b", "Blake", true, true),
+                ]),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert_eq!(v.notice, None, "{reason}"));
+        let let_go = daemon.calls::<methods::FilesReleaseHeld>();
+        assert!(
+            let_go
+                .iter()
+                .any(|call| call["ids"][0] == "direct-local:held-7")
+        );
+    }
+}
+
 /// A suggested follow-up goes out alone here, too, and leaves the composer as it
 /// is when it is refused.
 #[gpui_kit::test]

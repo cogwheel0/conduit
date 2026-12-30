@@ -1345,7 +1345,8 @@ impl ChatComposer {
     /// A turn's send that failed with `error`: [`Self::give_back`], and a
     /// refusal naming one of its files ([`OneShot::refused_with`])
     /// marks that file's chip with its sentence. True when a chip took the
-    /// refusal: it says so itself.
+    /// refusal: it says so itself. So it is once another account is in charge, to
+    /// which nothing is said of it.
     pub fn send_failed(
         &mut self,
         text: &str,
@@ -1354,6 +1355,11 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.composer.read(cx).takes_back(&used) {
+            self.message_kept(&used, cx);
+            self.composer.update(cx, |c, cx| c.let_go(&used, cx));
+            return true;
+        }
         let mut used = used.unresolved(error);
         let refused = used.refused_with(error);
         self.give_back(text, used, window, cx);

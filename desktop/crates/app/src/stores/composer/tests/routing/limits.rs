@@ -711,3 +711,35 @@ fn try_again_drops_a_refusal_not_judged_yet(cx: &mut TestAppContext) {
     open_all_gates(&gates, cx);
     assert!(done(&store, "Tide table.txt", cx));
 }
+
+/// The account was switched before a message was refused for its file: that is let go
+/// of, and named to nobody.
+#[gpui_kit::test]
+fn a_refused_file_of_the_last_account_is_not_named(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+    for reason in ["heldFileGone", "tooManyDocuments"] {
+        let (daemon, store, _asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let mut used = store.update(cx, |s, cx| {
+            let used = s.one_shot();
+            assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+            used
+        });
+        let mut refusal = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::Conflict);
+        let held = "direct-local:held-Tide table.txt";
+        refusal.args.insert("reason".into(), reason.into());
+        refusal.args.insert("fileId".into(), held.into());
+        let refused = used.refused_with(&refusal).expect("not marked");
+        store.update(cx, |s, cx| s.reset(cx));
+        cx.run_until_parked();
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.file_refused(refused, cx));
+        cx.run_until_parked();
+        assert_eq!(*seen.lock().unwrap(), [], "{reason}");
+        let let_go = released(&daemon).contains(&held.to_string());
+        assert_eq!(let_go, reason != "heldFileGone", "{reason}");
+    }
+}
