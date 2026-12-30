@@ -143,6 +143,12 @@ final _applyDetailPatchChannel = BasicMessageChannel<Object?>(
   NativeSheetHostApi.pigeonChannelCodec,
 );
 
+/// An alert over the sheet.
+final _presentAlertChannel = BasicMessageChannel<Object?>(
+  'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert',
+  NativeSheetHostApi.pigeonChannelCodec,
+);
+
 /// Closing a page of the sheet, which the sheet always does.
 final _closeDetailChannel = BasicMessageChannel<Object?>(
   'dev.flutter.pigeon.conduit.NativeSheetHostApi.closeDetail',
@@ -429,6 +435,38 @@ void main() {
       await native.control('memory-enabled', false);
       expect(shown(), isFalse);
       await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
+    testWidgets('says so over the open sheet, which the app itself lies '
+        'under', (tester) async {
+      final native = await _pumpApp(tester);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final asked = <String>[];
+      messenger.setMockDecodedMessageHandler<Object?>(_presentAlertChannel, (
+        message,
+      ) async {
+        final alert =
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetAlertRequest;
+        asked.add(alert.title);
+        return <Object?>[alert.actions.single.id];
+      });
+      NativeSheetBridge.instance.debugSettingsSheetOpen = true;
+      addTearDown(() {
+        NativeSheetBridge.instance.debugSettingsSheetOpen = false;
+        messenger.setMockDecodedMessageHandler<Object?>(
+          _presentAlertChannel,
+          null,
+        );
+      });
+      await native.detailAppeared('personalization-memory');
+
+      _MemoryOn.refusal = StateError('server unavailable');
+      await native.control('memory-enabled', false);
+
+      expect(asked, [AppLocalizationsEn().errorMessage]);
+      expect(find.text(AppLocalizationsEn().errorMessage), findsNothing);
     });
 
     testWidgets('keeps the system prompt on its page, and Retry sends it '

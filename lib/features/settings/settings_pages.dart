@@ -6,6 +6,7 @@ import '../../core/utils/native_sheet_utils.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/utils/headers_not_sent.dart';
+import '../../shared/utils/ui_utils.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveAlertDialog, AlertAction, AlertActionStyle;
 
@@ -287,6 +288,25 @@ class SettingsSurface {
       ],
     );
     return chosen;
+  }
+
+  /// Says [message] where Settings is: over the native sheet while it is up,
+  /// where a notice of the app's own would lie behind it, else as that notice.
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+  }) async {
+    if (NativeSheetBridge.instance.settingsSheetOpen) {
+      await ask(
+        title: message,
+        actions: [NativeSheetAlertAction('ok', l10n.ok)],
+      );
+      return;
+    }
+    final context = NavigationService.context;
+    if (context == null || !context.mounted) return;
+    UiUtils.showMessage(context, message, isError: isError);
   }
 
   /// Sends page [detail] as a whole -- its bar actions and discard question

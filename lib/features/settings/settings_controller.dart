@@ -32,7 +32,6 @@ import '../../core/utils/native_unread_account_section.dart';
 import '../../core/utils/tts_voice_utils.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/theme/theme_providers.dart';
-import '../../shared/utils/ui_utils.dart';
 import '../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../shared/widgets/sign_out_options_dialog.dart';
 import '../auth/widgets/browser_sign_in_settings_sheet.dart'
@@ -1394,16 +1393,11 @@ class SettingsController {
     return true;
   }
 
-  /// Says why a row tapped in the native sheet did nothing: it went away
-  /// while the sheet was open (Advanced turned off, the account lost access).
-  /// The sheet has already closed, so the message shows over the app.
-  /// Shows a short message over the app, in the language it is in now.
+  /// Says a short message where Settings is, in the language the app is in now.
   void _showMessage(String Function(AppLocalizations l10n) message) {
-    final context = NavigationService.context;
-    if (context == null || !context.mounted) return;
-    final l10n = AppLocalizations.of(context);
-    if (l10n == null) return;
-    UiUtils.showMessage(context, message(l10n));
+    final l10n = currentAppLocalizations();
+    // An alert stays until it is answered; what comes next doesn't wait.
+    unawaited(_surface.say(l10n, message(l10n)));
   }
 
   Future<void> _handleNativeTtsVoicePick(
