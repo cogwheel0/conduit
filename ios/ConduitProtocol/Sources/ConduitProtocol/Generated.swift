@@ -431,6 +431,9 @@ public struct AccessPrincipals: Codable, Equatable, Sendable {
 public struct AccountUser: Codable, Equatable, Sendable {
   public var name: String?
   public var email: String?
+  /// What an empty chat greets with, by the core's rule (`deriveGreetingName`):
+  /// the first name, where it can tell it. Null without any name.
+  public var greetingName: String?
   /// As the server reported it: usually a server-relative path, which the
   /// window loads through `/files` like any other server image.
   public var avatarUrl: String?
@@ -438,16 +441,19 @@ public struct AccountUser: Codable, Equatable, Sendable {
   public init(
     name: String? = nil,
     email: String? = nil,
+    greetingName: String? = nil,
     avatarUrl: String? = nil
   ) {
     self.name = name
     self.email = email
+    self.greetingName = greetingName
     self.avatarUrl = avatarUrl
   }
 
   private enum CodingKeys: String, CodingKey {
     case name
     case email
+    case greetingName
     case avatarUrl
   }
 
@@ -455,6 +461,7 @@ public struct AccountUser: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.email = try container.decodeIfPresent(String.self, forKey: .email)
+    self.greetingName = try container.decodeIfPresent(String.self, forKey: .greetingName)
     self.avatarUrl = try container.decodeIfPresent(String.self, forKey: .avatarUrl)
   }
 
@@ -462,6 +469,7 @@ public struct AccountUser: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encodeIfPresent(self.email, forKey: .email)
+    try container.encodeIfPresent(self.greetingName, forKey: .greetingName)
     try container.encodeIfPresent(self.avatarUrl, forKey: .avatarUrl)
   }
 }
@@ -61579,7 +61587,7 @@ let wireEntries: [UInt64] = [
   0x7d9a9d62c7f2, // dto AccountSignOut
   0xa8f35f3e8a1a, // dto AccountSummary
   0x2c5d16557e66, // dto AccountTwoStepCode
-  0xcebc1e6d1cb8, // dto AccountUser
+  0x802f0b8de0e9, // dto AccountUser
   0xf26136dc5e2d, // dto AccountsChanged
   0x6c4b24e68c84, // dto AddAccount
   0x2aa387a5ef68, // dto AddMessagePair
