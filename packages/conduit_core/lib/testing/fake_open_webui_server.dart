@@ -735,6 +735,7 @@ class FakeOpenWebUiServer {
     final record = _chats[id];
     if (record == null) return null;
     record.archived = !record.archived;
+    record.folderId = null;
     return _toChatResponse(record);
   }
 

@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:dio/dio.dart' show DioException;
 import 'package:drift/drift.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
@@ -42,6 +44,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 
 part 'push_sync_flags.dart';
 part 'push_sync_meanwhile.dart';
+part 'push_sync_place.dart';
 part 'push_sync_prints.dart';
 part 'push_sync_stop.dart';
 part 'push_sync_waiting.dart';
@@ -323,7 +326,12 @@ class PushSync {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
       }
-      if (!chat.bodySynced) {
+      final messages = await _db.messagesDao.getForChat(chatId);
+      meanwhile.read(messages);
+      // Asked for without an op, the chat is saved whole.
+      final placeOnly =
+          opSeq != null && _changesPlaceOnly(chat, edit, messages);
+      if (!chat.bodySynced && !placeOnly) {
         throw _OutboxDeferred(
           'updateChat deferred until body sync completes: $chatId',
         );
@@ -340,8 +348,17 @@ class PushSync {
           'updateChat deferred until folder remap completes: $chatId',
         );
       }
-      final messages = await _db.messagesDao.getForChat(chatId);
-      meanwhile.read(messages);
+      if (placeOnly) {
+        return _pushPlaceOnly(
+          client,
+          chat,
+          edit,
+          meanwhile: meanwhile,
+          folderGone: folderGone,
+          opSeq: opSeq,
+          tellMoveRefused: tellMoveRefused,
+        );
+      }
       final capturedMessageIds = [for (final m in messages) m.id];
       final waiting = await _answersToCome(chatId, messages);
       // A held turn's empty answers never go back: Open WebUI answers a held
@@ -603,135 +620,16 @@ class PushSync {
       }
       final serverUpdatedAt = _epoch(resp['updated_at']) ?? chat.updatedAt;
 
-      // The move, the pin and the archive are asked for one by one: one that
-      // is refused holds back no other, nor what the server took above.
-      SyncTerminalException? refused;
-      Future<bool> takes(Future<void> Function() change) async {
-        try {
-          await change();
-          return true;
-        } on SyncTerminalException catch (error) {
-          refused ??= error;
-          return false;
-        }
-      }
-
-      try {
-        // folder-move delta runs BEFORE the pin/archive reconcile: the server's
-        // update_chat_folder_id forces pinned=false on every move (vendored
-        // models/chats.py), so a pin reconcile must run AFTER the move to re-
-        // assert the desired pinned state — otherwise a pinned chat that is
-        // moved in the same coalesced update silently loses its pin.
-        //
-        // update_chat IGNORES folder_id, so a changed folder must go through
-        // the dedicated /folder endpoint.
-        //
-        // FOLDER-BEFORE-CHAT ORDERING (§7.6, non-negotiable 6): never send a
-        // `local:`-prefixed folder id — the folder's createChat hasn't been
-        // drained+remapped yet, so the server would 400/404 the move. The
-        // pre-flight guard above throws before updateChat so the drainer backs
-        // off this same op until IdRemapper rewrites chats.folderId to the real
-        // server id.
-        final serverFolderId = resp['folder_id'] is String
-            ? resp['folder_id'] as String
-            : null;
-        var movedFolder = edit.folder && chat.folderId != serverFolderId;
-        if (movedFolder &&
-            !edit.pin &&
-            opSeq != null &&
-            resp['pinned'] == true) {
-          // The move clears the server's pin. Its op owns the pin from here,
-          // so a retry after the move landed still puts it back.
-          await _db.transaction(() async {
-            await _db.chatsDao.updateEnvelope(
-              chatId,
-              pinned: const Value(true),
-            );
-            await _db.outboxDao.addUpdateChatEdits(opSeq, const {'pinEdit'});
-          });
-        }
-        Object? moved;
-        if (movedFolder &&
-            !folderGone &&
-            !await takes(() async {
-              moved = await meanwhile.out(
-                client.moveChatToFolder(chatId, chat.folderId),
-              );
-            })) {
-          movedFolder = false;
-        }
-        if (movedFolder && moved == null) {
-          movedFolder = false;
-          // Open WebUI answers 404 for a folder it no longer has (a missing
-          // chat is a 401): the chat stays where the server keeps it, here
-          // too, or every later push would ask again.
-          await _db.chatsDao.updateEnvelope(
-            chatId,
-            folderId: Value(serverFolderId),
-          );
-          if (!folderGone) tellMoveRefused?.call(chat.title);
-        }
-
-        // pin/archive toggle-delta (B1): the server only exposes stateless
-        // toggle endpoints for these axes, so the sync path always drives them
-        // through desired-state reconcilers that probe before toggling and
-        // confirm after. A retry after a post-toggle timeout re-probes and
-        // therefore cannot double-flip. After a folder move the server's pin
-        // is not known (the pre-move ChatResponse copy is stale): Open WebUI
-        // unpinned a moved chat before 0.14.1 and keeps its pin since, so the
-        // reconciler reads it where the pin wanted is on. A move never pins a
-        // chat, so a pin found where none is wanted was made elsewhere.
-        final serverPinned = resp['pinned'] == true;
-        final serverArchived = resp['archived'] == true;
-        final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
-        final needsPinCheck =
-            (movedFolder && desiredPin) ||
-            (edit.pin && desiredPin != serverPinned);
-        final needsArchiveCheck =
-            edit.archive && chat.archived != serverArchived;
-
-        if (needsPinCheck && !needsArchiveCheck) {
-          // Pin lives in a join table; confirm against /pinned (authoritative)
-          // rather than the ChatResponse copy. This path intentionally skips
-          // getChatRaw; no archive liveness check is needed for a pin-only
-          // delta.
-          await takes(
-            () => meanwhile.out(
-              _setChatPinned(client, chatId, desired: desiredPin),
-            ),
-          );
-        } else if (needsArchiveCheck) {
-          // A liveness fetch is needed only for archive reconciliation: the
-          // archive flag rides the ChatResponse, while pin has a dedicated
-          // authoritative endpoint below.
-          final liveRaw = await meanwhile.out(client.getChatRaw(chatId));
-          if (liveRaw != null) {
-            if (needsPinCheck) {
-              await takes(
-                () => meanwhile.out(
-                  _setChatPinned(client, chatId, desired: desiredPin),
-                ),
-              );
-            }
-            await takes(
-              () => meanwhile.out(
-                _setChatArchived(
-                  client,
-                  chatId,
-                  desired: chat.archived,
-                  initialRaw: liveRaw,
-                ),
-              ),
-            );
-          }
-        }
-      } finally {
-        // Noted again however this ends: the folder move, pin and archive
-        // above write too, and one may land before a later request fails, so
-        // a copy or list read between them and the update is older than the
-        // chat as pushed.
-        _db.chatsDao.notePushLanded(chatId);
-      }
+      final refused = await _pushPlace(
+        client,
+        chat,
+        edit,
+        resp,
+        meanwhile: meanwhile,
+        folderGone: folderGone,
+        opSeq: opSeq,
+        tellMoveRefused: tellMoveRefused,
+      );
 
       final taken = {
         for (final message in rows.messages)
