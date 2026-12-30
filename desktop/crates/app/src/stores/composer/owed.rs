@@ -839,7 +839,7 @@ impl ComposerStore {
 
     /// Another account: nothing owed in the last one is saved or shown there.
     pub(super) fn drop_owed(&mut self, cx: &mut Context<Self>) {
-        self.leave_behind();
+        self.leave_behind(cx);
         for used in std::mem::take(&mut self.owed.unsent).values() {
             self.let_go(used, cx);
         }

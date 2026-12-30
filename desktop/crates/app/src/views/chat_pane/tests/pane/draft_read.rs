@@ -995,6 +995,195 @@ fn a_file_added_before_any_draft_was_read_is_not_of_the_next(cx: &mut TestAppCon
     assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
 }
 
+/// The main window is replaced by the sign-in window, and there is a new one once there
+/// is a session again: what was in its box is there, for the same stored drafts only.
+#[gpui_kit::test]
+fn the_box_outlasts_its_window(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    /// Where words are that were kept for the account and are taken up as its session ends.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum At {
+        /// Its draft can't be read any more.
+        Unread,
+        /// It is read, but the session is known to be gone.
+        Unsure,
+        /// In the box, and asked to be stored.
+        Unanswered,
+        Refused,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Typed {
+        /// The window goes before the last words were asked to be stored.
+        JustNow,
+        /// The session is gone, but that is not known yet.
+        Unknowing,
+        Without,
+        /// The window goes with a session, and the save is refused.
+        Refused,
+        /// Before, and kept for the account.
+        Kept(At),
+    }
+    use Typed::*;
+    let kept = [At::Unread, At::Unsure, At::Unanswered, At::Refused].map(Kept);
+    for (typed, same) in [JustNow, Unknowing, Without, Refused]
+        .into_iter()
+        .chain(kept)
+        .flat_map(|typed| [(typed, true), (typed, false)])
+    {
+        let said = format!("typed {typed:?}, same: {same}");
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        let session = |has: bool, vcx: &mut VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, has)]), cx)
+            });
+            vcx.run_until_parked();
+        };
+        match typed {
+            JustNow => {}
+            Refused | Kept(_) => accounts.lock().unwrap().settling = true,
+            Unknowing | Without => accounts.lock().unwrap().no_session = true,
+        }
+        if typed == Without {
+            session(false, vcx);
+        }
+        vcx.simulate_input(" quickly");
+        if typed != JustNow {
+            wait_past_saves(vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), "Peas first quickly", "{said}");
+        if typed != Refused {
+            accounts.lock().unwrap().no_session = true;
+        }
+        let saving = (typed == Kept(At::Unanswered)).then(|| daemon.hold::<methods::DraftsSave>());
+        if let Kept(at) = typed {
+            accounts.lock().unwrap().settling = false;
+            has_the_chats("b", &accounts, &stores, vcx);
+            if at != At::Unread {
+                // Just before the session is gone.
+                let read = serde_json::json!({"text": "Peas first", "keptIn": "first"});
+                daemon.once::<methods::DraftsGet>(Ok(serde_json::from_value(read).unwrap()));
+            }
+            let asked = saves(&daemon).len();
+            if at == At::Unsure {
+                accounts.lock().unwrap().in_charge = "a".into();
+                session(false, vcx);
+            } else {
+                has_the_chats("a", &accounts, &stores, vcx);
+            }
+            let (shown, sent) = match at {
+                At::Unread => ("", false),
+                At::Unsure => ("Peas first", false),
+                At::Unanswered | At::Refused => ("Peas first quickly", true),
+            };
+            assert_eq!(text_of(&pane, vcx), shown, "{said}");
+            assert_eq!(saves(&daemon).len() > asked, sent, "{said}");
+        }
+        if typed != Refused {
+            session(false, vcx);
+        }
+        assert_eq!(accounts.lock().unwrap().drafts["a"], "Peas first", "{said}");
+
+        let gone = pane.downgrade();
+        drop(pane);
+        vcx.update(|window, _| window.remove_window());
+        vcx.run_until_parked();
+        assert!(gone.upgrade().is_none(), "the pane is still held");
+        if let Some(saving) = saving {
+            saving.release();
+            vcx.run_until_parked();
+        }
+        {
+            let mut there = accounts.lock().unwrap();
+            (there.no_session, there.settling) = (false, false);
+            if !same {
+                there.kept_in = Some("second".into());
+                there.drafts.insert("a".into(), "Beans".into());
+            }
+        }
+        session(true, vcx);
+        let (pane, vcx) = pane_in_a_window(&stores, &mut vcx.cx);
+        wait_past_saves(vcx);
+        let text = if same { "Peas first quickly" } else { "Beans" };
+        assert_eq!(text_of(&pane, vcx), text, "{said}");
+        assert_eq!(accounts.lock().unwrap().drafts["a"], text, "{said}");
+    }
+}
+
+/// A window that goes with a session has the last words stored at once. The next one can
+/// be there before it is gone, and has read the draft without them.
+#[gpui_kit::test]
+fn the_last_words_are_stored_as_the_window_goes(cx: &mut TestAppContext) {
+    for next_is_there in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        vcx.simulate_input(" quickly");
+        let old = vcx.update(|window, _| window.window_handle());
+        drop(pane);
+        let cx = &mut vcx.cx;
+        let reading = daemon.hold::<methods::DraftsGet>();
+        let next = next_is_there.then(|| pane_in_a_window(&stores, cx).0);
+        let _ = cx.update_window(old, |_, window, _| window.remove_window());
+        cx.run_until_parked();
+        let stored = std::mem::replace(
+            accounts.lock().unwrap().drafts.get_mut("a").unwrap(),
+            // As it was when it was asked for.
+            "Peas first".into(),
+        );
+        assert_eq!(stored, "Peas first quickly");
+        let next = next.unwrap_or_else(|| pane_in_a_window(&stores, cx).0);
+        reading.release();
+        cx.run_until_parked();
+        let shown = next.read_with(cx, |p, cx| p.composer.read(cx).text(cx));
+        assert_eq!(shown, "Peas first quickly", "{next_is_there}");
+    }
+}
+
+/// Words of a chat that is not open any more are stored by the next window, too.
+#[gpui_kit::test]
+fn words_of_another_chat_outlast_the_window(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    accounts.lock().unwrap().settling = true;
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(" and beans");
+    wait_past_saves(vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    drop(pane);
+    vcx.update(|window, _| window.remove_window());
+    vcx.run_until_parked();
+    accounts.lock().unwrap().settling = false;
+    let asked = daemon.calls::<methods::DraftsSave>().len();
+    let (_pane, _) = pane_in_a_window(&stores, &mut vcx.cx);
+    vcx.cx.run_until_parked();
+    let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+    let of_c1 = saves.iter().filter(|save| save["chatId"] == "c1");
+    let of_c1: Vec<_> = of_c1.map(|save| save["text"].clone()).collect();
+    assert_eq!(of_c1, ["Peas first and beans"]);
+}
+
+/// Nothing is stored any more of an account that was signed out of as the window goes.
+#[gpui_kit::test]
+fn a_window_that_goes_with_a_sign_out_stores_nothing(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountsEvent;
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    vcx.simulate_input(" quickly");
+    let asked = saves(&daemon).len();
+    (stores.accounts).update(vcx, |_, cx| cx.emit(AccountsEvent::SignedOut("a".into())));
+    drop(pane);
+    vcx.update(|window, _| window.remove_window());
+    vcx.cx.run_until_parked();
+    assert_eq!(saves(&daemon).len(), asked);
+}
+
 /// The ways to delete what an account has on this computer.
 #[derive(Clone, Copy, Debug)]
 enum Deletes {

@@ -16,6 +16,9 @@
 //!   account's session ended by then, or the window went: that can't be told any more,
 //!   and it ends.
 //! * What deletes the drafts ends it too: a sign-out, or the local data cleared.
+//!
+//! It outlasts the window it was typed in: what is in the box as that goes is left behind
+//! like that of an account, and the next window's box takes it up.
 
 use std::collections::{HashMap, HashSet};
 
@@ -49,10 +52,23 @@ struct Kept {
     typed_for: Option<String>,
 }
 
+/// What is left behind, by the account it is for.
+#[derive(Default)]
+struct Words(HashMap<String, OfAccount>);
+
+type OfAccount = HashMap<DraftKey, Vec<Kept>>;
+
+impl gpui_kit::Global for Words {}
+
+/// Which stored drafts it was typed for can't be told any more where it isn't known by now.
+fn end_unknown(kept: &mut OfAccount) {
+    for kept in kept.values_mut().flatten() {
+        kept.typed_for.get_or_insert_default();
+    }
+}
+
 #[derive(Default)]
 pub(super) struct LeftBehind {
-    /// By the account they are for.
-    words: HashMap<String, HashMap<DraftKey, Vec<Kept>>>,
     /// Which stored drafts the account in charge has. None until one was read, and empty
     /// where its session ended before that.
     kept_in: Option<String>,
@@ -100,8 +116,24 @@ impl owed::Owed {
 }
 
 impl ComposerStore {
+    /// The window goes with `text` in the box. A session that ends from here on is seen by
+    /// nobody.
+    pub fn window_goes(&mut self, text: &str, cx: &mut Context<Self>) {
+        let shown = self.accounts.in_charge.as_ref();
+        let signed_out = shown.is_some_and(|id| self.left_behind.signed_out.contains(id));
+        if !signed_out && !self.is_unsure_of_drafts() {
+            for save in self.save_on_quit(text, cx) {
+                cx.background_spawn(save).detach();
+            }
+        }
+        self.left_behind.kept_in.get_or_insert_default();
+        let words = &mut cx.default_global::<Words>().0;
+        words.values_mut().for_each(end_unknown);
+        self.leave_behind(cx);
+    }
+
     /// The account is left: what the daemon has not confirmed stays for it.
-    pub(super) fn leave_behind(&mut self) {
+    pub(super) fn leave_behind(&mut self, cx: &mut Context<Self>) {
         let words = self.owed.unconfirmed(self._draft.take());
         let typed_for = self.left_behind.kept_in.take();
         self.same_drafts = Default::default();
@@ -111,7 +143,7 @@ impl ComposerStore {
         if self.left_behind.signed_out.contains(&account) {
             return;
         }
-        let kept = self.left_behind.words.entry(account).or_default();
+        let kept = cx.default_global::<Words>().0.entry(account).or_default();
         // What the chats' ids are now is known only until the account is let go of. What
         // was kept under an old one is older.
         let mut before: Vec<_> = std::mem::take(kept).into_iter().collect();
@@ -131,11 +163,8 @@ impl ComposerStore {
     /// Account `id` has no session now. Which stored drafts it had, if none was read, can't
     /// be told any more once it has one again.
     pub fn session_ended(&mut self, id: &str, cx: &mut Context<Self>) {
-        let kept = self.left_behind.words.get_mut(id).into_iter();
-        for words in kept.flat_map(HashMap::values_mut) {
-            for kept in words {
-                kept.typed_for.get_or_insert_default();
-            }
+        if let Some(kept) = cx.default_global::<Words>().0.get_mut(id) {
+            end_unknown(kept);
         }
         if self.accounts.in_charge.as_deref() == Some(id) {
             self.left_behind.kept_in.get_or_insert_default();
@@ -147,14 +176,15 @@ impl ComposerStore {
 
     /// `account` was signed out of, which deletes its drafts. Only that ends what is kept
     /// of one: a list can be without its session, or without it, for a moment.
-    pub fn signed_out(&mut self, account: &str) {
-        self.left_behind.words.remove(account);
+    pub fn signed_out(&mut self, account: &str, cx: &mut Context<Self>) {
+        cx.default_global::<Words>().0.remove(account);
         self.left_behind.signed_out.insert(account.to_string());
     }
 
     /// Every account was but those `left`, or the local data of all of them is gone.
-    pub fn signed_out_of_all(&mut self, left: &[String]) {
-        (self.left_behind.words).retain(|account, _| left.contains(account));
+    pub fn signed_out_of_all(&mut self, left: &[String], cx: &mut Context<Self>) {
+        let words = &mut cx.default_global::<Words>().0;
+        words.retain(|account, _| left.contains(account));
         let shown = self.accounts.in_charge.clone();
         let gone = shown.filter(|account| !left.contains(account));
         self.left_behind.signed_out.extend(gone);
@@ -167,7 +197,7 @@ impl ComposerStore {
             return;
         };
         self.left_behind.signed_out.remove(account);
-        let left = self.left_behind.words.get(account);
+        let left = cx.default_global::<Words>().0.get(account);
         let keys: Vec<DraftKey> = (left.into_iter().flat_map(HashMap::keys))
             .filter(|key| self.draft.as_ref() != Some(*key))
             .cloned()
@@ -230,7 +260,7 @@ impl ComposerStore {
         let Some(account) = &self.accounts.in_charge else {
             return;
         };
-        let Some(kept) = self.left_behind.words.get_mut(account) else {
+        let Some(kept) = cx.default_global::<Words>().0.get_mut(account) else {
             return;
         };
         for words in kept.values_mut() {
@@ -434,8 +464,9 @@ mod tests {
             opens("a", Some("c1"), "One", both, cx);
             store.update(cx, |s, cx| s.rekey_chat("c1", "c9", cx));
             if left_again {
-                store.update(cx, |s, _| {
-                    let kept = s.left_behind.words.get_mut("a").expect("the account's");
+                store.update(cx, |_, cx| {
+                    let words = cx.default_global::<Words>();
+                    let kept = words.0.get_mut("a").expect("the account's");
                     let three = Left {
                         words: "Three".into(),
                         over: None,
@@ -502,8 +533,8 @@ mod tests {
             cx.run_until_parked();
             types_refused("Beans", both, cx);
             opens("b", None, "", both, cx);
-            store.read_with(cx, |s, _| {
-                let kept = &s.left_behind.words["a"];
+            store.read_with(cx, |_, cx| {
+                let kept = &cx.global::<Words>().0["a"];
                 assert_eq!(kept.len(), 2);
                 assert!(kept.values().flatten().all(|kept| kept.typed_for.is_none()));
             });

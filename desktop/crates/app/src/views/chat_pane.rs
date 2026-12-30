@@ -509,9 +509,9 @@ impl ChatPane {
                 });
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
-                this.composer_store.update(cx, |c, _| match event {
-                    AccountsEvent::SignedOut(account) => c.signed_out(account),
-                    AccountsEvent::SignedOutOfAll { left } => c.signed_out_of_all(left),
+                this.composer_store.update(cx, |c, cx| match event {
+                    AccountsEvent::SignedOut(account) => c.signed_out(account, cx),
+                    AccountsEvent::SignedOutOfAll { left } => c.signed_out_of_all(left, cx),
                     AccountsEvent::Notice(_) | AccountsEvent::Blocked(_) => {}
                 });
             }),
@@ -704,6 +704,12 @@ impl ChatPane {
             // Toasts dock above the composer.
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
             crate::stores::composer::tool_sign_in::follow_sign_outs(&composer_store, cx),
+            // Replaced as there is no session, the pane goes with its window. Closed
+            // otherwise, it stays until there is a next one.
+            cx.on_release(|this, cx| {
+                let typed = this.composer.read(cx).text(cx);
+                (this.composer_store).update(cx, |c, cx| c.window_goes(&typed, cx));
+            }),
             cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
                 if let ComposerEvent::DraftsReplaced = event {
@@ -828,6 +834,7 @@ impl ChatPane {
             this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
         }
         this.sync_selection(cx);
+        (this.composer_store).update(cx, |c, cx| c.take_up_left_behind(cx));
         this.sync_offline(cx);
         this
     }
@@ -2279,7 +2286,7 @@ impl ChatPane {
                 self.read_failed_chat_again(cx);
             }
             ConnectionEvent::LocalDataReset { .. } => {
-                (self.composer_store).update(cx, |c, _| c.signed_out_of_all(&[]));
+                (self.composer_store).update(cx, |c, cx| c.signed_out_of_all(&[], cx));
             }
         }
     }
@@ -6299,13 +6306,21 @@ mod tests {
             stores.accounts.update(cx, |a, cx| {
                 a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
             });
-            let layout = cx.new(|_| LayoutStore::load(scratch.join("window-state.json")));
+            let (pane, vcx) = pane_in_a_window(&stores, cx);
+            (daemon, stores, pane, vcx)
+        }
+
+        fn pane_in_a_window<'a>(
+            stores: &Stores,
+            cx: &'a mut TestAppContext,
+        ) -> (Entity<ChatPane>, &'a mut VisualTestContext) {
+            let at = crate::temp_dir_kept_for_test().join("window-state.json");
+            let layout = cx.new(|_| LayoutStore::load(at));
             let s = stores.clone();
-            let (pane, vcx) = cx.add_window_view(move |window, cx| {
+            cx.add_window_view(move |window, cx| {
                 let approvals = cx.new(|cx| ApprovalsView::new(s.clone(), window, cx));
                 ChatPane::new(s, layout, approvals, window, cx)
-            });
-            (daemon, stores, pane, vcx)
+            })
         }
 
         fn uploaded(name: &str) -> Attachment {
