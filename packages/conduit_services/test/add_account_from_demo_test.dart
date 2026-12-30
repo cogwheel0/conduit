@@ -116,9 +116,10 @@ void main() {
   for (final usable in [true, false]) {
     test(
       'a model provider that is saved ${usable ? 'ends it' : 'switched off '
-                'leaves it on'}',
+                'leaves it on, until it is switched on'}',
       () async {
-        final saved = await DirectService(container).save(
+        final direct = DirectService(container);
+        final saved = await direct.save(
           DirectConnectionEdit(
             name: 'Kiln',
             kind: DirectKind.openai,
@@ -129,7 +130,11 @@ void main() {
         );
         check(saved.connections).length.equals(1);
         if (usable) return chatsWith(PreferredBackend.direct);
+        final id = saved.connections.single.id;
+        await direct.setEnabled(id, false);
         check(inDemo()).isTrue();
+        await direct.setEnabled(id, true);
+        await chatsWith(PreferredBackend.direct);
       },
     );
   }
@@ -165,6 +170,39 @@ void main() {
     );
     await chatsWith(PreferredBackend.hermes);
   });
+
+  for (final how in ['taken into use', 'switched on']) {
+    test('a Hermes server that is $how ends it, if it can answer', () async {
+      final admin = HermesAdminService(container);
+      addTearDown(admin.dispose);
+      final waits = (await admin.saveConnection(
+        const HermesConnectionEdit(
+          name: 'Harbour',
+          baseUrl: 'http://127.0.0.1:9',
+          mode: 'desktop',
+          desktopAuthKind: 'nativePkce',
+        ),
+      )).activeId!;
+      final answers = (await admin.saveConnection(
+        const HermesConnectionEdit(
+          name: 'Quay',
+          baseUrl: 'http://127.0.0.1:10',
+          mode: 'api',
+          apiKey: 'hk-invented',
+        ),
+      )).savedId!;
+      final switched = how == 'switched on';
+      if (switched) {
+        await admin.setEnabled(false);
+        await admin.activate(answers);
+      } else {
+        await admin.activate(waits);
+      }
+      check(inDemo()).isTrue();
+      switched ? await admin.setEnabled(true) : await admin.activate(answers);
+      await chatsWith(PreferredBackend.hermes);
+    });
+  }
 
   test('signed out of, it is the first page again, with none of its chats, and '
       'the windows are told', () async {

@@ -355,6 +355,10 @@ final class DirectService {
     await _container
         .read(directConnectionProfilesProvider.notifier)
         .setEnabled(id, enabled);
+    final profiles = _container.read(directConnectionProfilesProvider).value;
+    if (enabled && (profiles?.any((p) => p.id == id && p.isUsable) ?? false)) {
+      await endDemo(_container, usable: PreferredBackend.direct);
+    }
     return list();
   }
 

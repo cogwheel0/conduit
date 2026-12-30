@@ -594,6 +594,7 @@ final class HermesAdminService {
   /// Puts connection [id] in use: sessions, jobs and servers follow it.
   Future<HermesConnections> activate(String id) => _guard(() async {
     await _config.setActiveConnection(id);
+    await endDemoForHermes(_container);
     _container.invalidate(hermesSessionsProvider);
     _announce();
     return connections();
@@ -621,6 +622,7 @@ final class HermesAdminService {
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.unset, from: PreferredBackend.hermes);
     }
+    await endDemoForHermes(_container);
     _announce();
     return connections();
   });
