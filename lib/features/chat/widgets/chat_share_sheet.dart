@@ -162,9 +162,10 @@ String? _nothingToShare(
   }
   final capabilities = read(libreChatCapabilitiesProvider);
   if (capabilities.isLoading) return null;
-  return capabilities.hasError
-      ? l10n.unableToConnectServer
-      : l10n.libraryAccessAccountCantShare;
+  // Rights that came too late for the sheet can allow it after all.
+  return capabilities.asData?.value.sharedLinks == false
+      ? l10n.libraryAccessAccountCantShare
+      : l10n.unableToConnectServer;
 }
 
 Future<void> _showNativeChatShareSheet({

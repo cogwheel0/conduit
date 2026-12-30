@@ -735,8 +735,9 @@ void main() {
     Future<void> openNativeWhereItMayNotShare(
       WidgetTester tester,
       String? serverShareId,
-      void Function(List<PlatformNativeSheetResultRequest> requests) verify,
-    ) async {
+      void Function(List<PlatformNativeSheetResultRequest> requests) verify, {
+      Future<LibreChatCapabilities>? libreChat,
+    }) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
       NativeSheetBridge.instance.debugIsIOSOverride = true;
@@ -757,7 +758,11 @@ void main() {
         final api = _RecordingShareApiService(serverShareId: serverShareId);
         await tester.pumpWidget(
           ProviderScope(
-            overrides: _signedInOverrides(api, shares: false),
+            overrides: [
+              ..._signedInOverrides(api, shares: false),
+              if (libreChat != null)
+                libreChatCapabilitiesProvider.overrideWith((_) => libreChat),
+            ],
             child: MaterialApp(
               theme: AppTheme.light(TweakcnThemes.t3Chat),
               localizationsDelegates: conduitLocalizationsDelegates,
@@ -767,7 +772,12 @@ void main() {
                   builder: (context) => TextButton(
                     onPressed: () => showChatShareSheet(
                       context: context,
-                      conversation: summary,
+                      conversation: libreChat == null
+                          ? summary
+                          : withChatStorageProvenance(
+                              stampLibreChatProvenance(summary),
+                              ChatStorageKind.libreChat,
+                            ),
                     ),
                     child: const Text('open'),
                   ),
@@ -781,6 +791,7 @@ void main() {
         await tester.tap(find.text('open'));
         await tester.pump();
         await tester.pump();
+        if (libreChat != null) await tester.pump(const Duration(seconds: 6));
 
         verify(requests);
         await _settleToasts(tester);
@@ -819,6 +830,26 @@ void main() {
         expect(find.text(l10n.libraryAccessAccountCantShare), findsOneWidget);
       });
     });
+
+    for (final (late, words) in [
+      (true, l10n.unableToConnectServer),
+      (false, l10n.libraryAccessAccountCantShare),
+    ]) {
+      testWidgets(
+        'for LibreChat, rights that ${late ? 'come too late' : 'say '
+                  'no'} are told as that',
+        (tester) async {
+          final rights = Completer<LibreChatCapabilities>();
+          Timer(Duration(seconds: late ? 7 : 1), () {
+            rights.complete(LibreChatCapabilities(sharedLinks: late));
+          });
+          await openNativeWhereItMayNotShare(tester, null, (requests) {
+            check(requests).isEmpty();
+            expect(find.text(words), findsOneWidget);
+          }, libreChat: rights.future);
+        },
+      );
+    }
   });
 
   testWidgets('copying an existing share re-snapshots every time', (
