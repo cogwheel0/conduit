@@ -426,6 +426,7 @@ fn notices_of_the_message_box_go_with_their_account(cx: &mut TestAppContext) {
                     id,
                     name: name.into(),
                     https_only: None,
+                    said: None,
                 });
             }
         });

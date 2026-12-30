@@ -221,6 +221,9 @@ pub struct UploadError {
     /// What is wrong with the file itself (`reason: fileRefused`): the core's
     /// `FileRefusalReason`, with [`Self::limit`].
     pub refusal: Option<String>,
+    /// The daemon's answer, where it has the server's words or why it refused
+    /// (`args.detail`, `args.failure`).
+    pub said: Option<Box<RpcError>>,
 }
 
 /// [`UploadError::reason`] where the model the file is for is no longer there.
@@ -236,6 +239,7 @@ impl UploadError {
             reason: None,
             limit: None,
             refusal: None,
+            said: None,
         }
     }
 
@@ -273,6 +277,10 @@ impl UploadError {
                 }),
             limit: e.args.get("limit").and_then(|l| l.parse().ok()),
             refusal,
+            said: ["detail", "failure"]
+                .iter()
+                .any(|arg| e.args.contains_key(*arg))
+                .then(|| Box::new(e.clone())),
         }
     }
 
@@ -598,6 +606,8 @@ pub struct Attachment {
     /// Refused as its message was sent or queued, and not judged for its box yet
     /// ([`ComposerStore::judge_refused`]).
     refused_away: Option<UploadError>,
+    /// [`UploadError::said`] of the try that failed last.
+    said: Option<Box<RpcError>>,
     /// The Direct (or Apple) model that does not read it: tried again for
     /// another of those ([`ComposerStore::check_refused_again`]).
     refused_by: Option<String>,
@@ -670,6 +680,7 @@ impl Attachment {
             added_for: None,
             over_limit: false,
             refused_away: None,
+            said: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -806,6 +817,11 @@ impl Attachment {
     pub fn refusal(&self) -> Option<Refusal> {
         self.refused.clone().filter(|_| self.failed())
     }
+
+    /// The daemon's answer it failed with, where that says why.
+    pub fn said(&self) -> Option<&RpcError> {
+        self.said.as_deref().filter(|_| self.failed())
+    }
 }
 
 /// Where the next message's files go. Open WebUI (`/upload`) must never
@@ -881,11 +897,12 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
 pub enum ComposerEvent {
     /// A file could not be added or uploaded (`id`: its chip, if it has
     /// one; `https_only`: for the server's address, as
-    /// [`Retry::HttpsOnly`]).
+    /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).
     AttachmentFailed {
         id: Option<u64>,
         name: String,
         https_only: Option<HttpsOnly>,
+        said: Option<Box<RpcError>>,
     },
     /// A file attached for another model (or held for another destination)
     /// stays out of the next message, which goes elsewhere now: Try Again
@@ -3724,6 +3741,7 @@ impl ComposerStore {
                 id: None,
                 name: file.name.clone(),
                 https_only: None,
+                said: None,
             });
             return;
         }
@@ -3805,6 +3823,7 @@ impl ComposerStore {
             added_for,
             over_limit: false,
             refused_away: None,
+            said: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -3821,7 +3840,7 @@ impl ComposerStore {
     }
 
     fn fail(&mut self, id: u64, error: String, retry: bool, cx: &mut Context<Self>) {
-        self.fail_for(id, error, retry, None, cx);
+        self.fail_for(id, error, retry, None, None, cx);
     }
 
     fn fail_for(
@@ -3830,6 +3849,7 @@ impl ComposerStore {
         error: String,
         retry: bool,
         https_only: Option<HttpsOnly>,
+        said: Option<Box<RpcError>>,
         cx: &mut Context<Self>,
     ) {
         if let Some(a) = self.get(id) {
@@ -3839,10 +3859,12 @@ impl ComposerStore {
                 a.bytes = None;
             }
             a.state = UploadState::Failed { error, retry };
+            a.said = said.clone();
             cx.emit(ComposerEvent::AttachmentFailed {
                 id: Some(id),
                 name,
                 https_only,
+                said,
             });
         }
         cx.notify();
@@ -3856,6 +3878,7 @@ impl ComposerStore {
         // Tried anew, it is judged by what comes of that.
         if let Some(a) = self.get(id) {
             a.refused_away = None;
+            a.said = None;
         }
         // A parked file is another chat's: held until its draft is back.
         let shown = self.attachments.iter().any(|a| a.local_id == id);
@@ -4305,7 +4328,7 @@ impl ComposerStore {
                     Retry::HttpsOnly(whose) => Some(whose),
                     _ => None,
                 };
-                self.fail_for(id, e.message, bytes.is_some(), https_only, cx)
+                self.fail_for(id, e.message, bytes.is_some(), https_only, e.said, cx)
             }
         }
     }
@@ -9293,6 +9316,7 @@ mod tests {
                 reason: None,
                 limit: None,
                 refusal: None,
+                said: None,
             }),
             uploaded("f1"),
             Err(UploadError::manual("the server may have it")),
@@ -10059,6 +10083,7 @@ mod tests {
                     reason: None,
                     limit: None,
                     refusal: None,
+                    said: None,
                 })
             })
         });
@@ -10149,6 +10174,7 @@ mod tests {
                     reason: None,
                     limit: None,
                     refusal: None,
+                    said: None,
                 })
             })
         });

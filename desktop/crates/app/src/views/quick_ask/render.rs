@@ -174,8 +174,15 @@ impl Render for QuickAskView {
                             .id("quick-ask-notice")
                             .role(Role::Status)
                             .aria_label(SharedString::from(n.clone()))
+                            // One line is all there is room for.
+                            .when(n.contains('\n'), |d| {
+                                d.tooltip(conduit_components::views::focus::tooltip_builder(
+                                    n.clone().into(),
+                                    None,
+                                ))
+                            })
                             .truncate()
-                            .child(SharedString::from(n))
+                            .child(SharedString::from(n.replace('\n', " ")))
                     })),
             )
             .child(crate::views::chat::inline_web::frame_end())

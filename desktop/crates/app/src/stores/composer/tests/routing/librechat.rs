@@ -86,6 +86,73 @@ fn an_at_librechat_models_file_goes_there_for_it_or_nowhere(cx: &mut TestAppCont
     });
 }
 
+/// A file the server won't ever take is sent once, and the notice has the
+/// server's reason; one tried until the tries are used up has what it said last.
+#[gpui_kit::test]
+fn a_refused_file_says_what_the_server_said(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", LIBRECHAT])];
+    for (retries, name, detail) in [
+        (0, "LibreChat", "Unsupported file type: text/plain"),
+        (3, "LibreChat", "Error processing file"),
+        (0, "Harbour", "File type txt is not allowed"),
+    ] {
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, LISTS);
+        let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sent = tries.clone();
+        let refusing: Uploader = Arc::new(move |_| {
+            let before = sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let retry = if before < retries {
+                "retryable"
+            } else {
+                "exhausted"
+            };
+            let mut e = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+            for (key, value) in [("retry", retry), ("name", name), ("detail", detail)] {
+                e.args.insert(key.into(), value.into());
+            }
+            Box::pin(async move { Err(UploadError::from_rpc(&e)) })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(refusing)).with_converter(None));
+        let seen = events(&store, cx);
+        open_chat(&store, "c-owui", cx);
+        if name == "LibreChat" {
+            store.update(cx, |s, cx| {
+                s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+            });
+        }
+        cx.run_until_parked();
+        let tides = a_file("tides.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        for _ in 0..10 {
+            cx.executor().advance_clock(Duration::from_secs(60));
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            tries.load(std::sync::atomic::Ordering::SeqCst),
+            retries + 1,
+            "{detail}"
+        );
+        let l = crate::l10n::L10n::new("en");
+        let said: Vec<_> = (seen.lock().unwrap().iter())
+            .filter_map(|e| crate::views::chat::composer::composer_notice(&l, e))
+            .collect();
+        let failed = l.desktop_attachment_failed("tides.txt");
+        let says = l.answer_error_server_says(name, detail);
+        assert_eq!(said, [format!("{failed}\n{says}")]);
+        // The notice goes after a while; the chip keeps the reason.
+        store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert!(a.can_retry());
+            assert_eq!(a.said().and_then(|e| e.args.get("detail")).unwrap(), detail);
+        });
+    }
+}
+
 /// A file sent to LibreChat, with the message moved to a Direct model, is
 /// left out of it (its record is LibreChat's, not the provider's); Try
 /// Again holds it on this computer for the Direct model.
