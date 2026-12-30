@@ -16569,6 +16569,10 @@ pub struct DraftSave {
     /// Empty: the draft has no words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// What was picked in `text` (`@`, `$`), with which it is written; null: nothing.
+    /// One counts only while its name stands at its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<ComposerMentionDto>>,
     /// All that the message holds beside its words, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
@@ -16591,6 +16595,10 @@ pub struct DraftSave {
 pub struct Draft {
     #[serde(default)]
     pub text: String,
+    /// What was picked in `text`, where its name stands; null: nothing. The host's
+    /// own composer keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<ComposerMentionDto>>,
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
@@ -16610,6 +16618,7 @@ impl Default for Draft {
     fn default() -> Self {
         Self {
             text: Default::default(),
+            mentions: None,
             stored: default_draft_stored(),
             items: None,
             model: None,
@@ -35408,12 +35417,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x28cdc6d37f34, // dto Draft
+    0x5e460c7da8a3, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
     0xbf6f48210bbf, // dto DraftModelDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0x41160ffc543a, // dto DraftSave
+    0x7fbe4e0256d0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument

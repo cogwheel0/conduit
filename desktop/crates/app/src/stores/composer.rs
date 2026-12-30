@@ -53,6 +53,7 @@ mod approval;
 mod aside;
 mod compare_with;
 mod comparison;
+mod draft_words;
 mod kind;
 mod lasting;
 mod model_lines;
@@ -65,6 +66,7 @@ mod pins;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
+pub use draft_words::DraftWords;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
@@ -384,7 +386,7 @@ pub struct Along {
     pub recordings: Option<u64>,
     /// A temporary chat's stored draft: its words, back in the box, are stored
     /// no more.
-    pub draft: Option<(DraftKey, String)>,
+    pub draft: Option<(DraftKey, DraftWords)>,
     /// The draft it goes out from, and the number of that send
     /// ([`ComposerStore::draft_settled`]); those of each, where several became one.
     pub sending: Vec<(DraftKey, u64)>,
@@ -973,7 +975,7 @@ pub enum ComposerEvent {
     /// Another chat's draft is now the composer's: what it showed goes.
     DraftSwitched,
     /// The draft for [`DraftKey`] was read: the composer shows it.
-    DraftLoaded { key: DraftKey, text: String },
+    DraftLoaded { key: DraftKey, words: DraftWords },
     /// The draft read ended, however it ended (read, failed, another chat
     /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
     /// when it was read.
@@ -1195,7 +1197,9 @@ pub struct ComposerStore {
     new_chat_folder: Option<String>,
     /// The folder the new chat is made in, whichever draft it has.
     filed_in: Option<String>,
-    draft_saved: String,
+    draft_saved: DraftWords,
+    /// What is picked in the words of the box ([`Self::box_words`]).
+    box_mentions: Vec<ComposerMentionDto>,
     /// The newest [`Self::draft_round`] given out.
     rounds: u64,
     /// How many fresh requests came in ([`Self::await_content`]).
@@ -1367,7 +1371,8 @@ impl ComposerStore {
             draft: None,
             new_chat_folder: None,
             filed_in: None,
-            draft_saved: String::new(),
+            draft_saved: DraftWords::default(),
+            box_mentions: vec![],
             rounds: 0,
             fresh_requests: 0,
             owed: owed::Owed::default(),
@@ -4872,11 +4877,14 @@ impl ComposerStore {
             self.save_now(&old, "", cx);
         }
         // What a refused message puts back is only what is stored.
-        let stored = if self.temporary { "" } else { text };
+        let stored = match self.temporary {
+            true => DraftWords::default(),
+            false => self.box_words(text),
+        };
         if !stored.is_empty() {
-            self.save_now(&key, stored, cx);
+            self.save_now(&key, stored.clone(), cx);
         }
-        self.draft_saved = stored.to_string();
+        self.draft_saved = stored;
         self.draft_unknown = false;
         self.lasting.begun(&key);
         self.draft = Some(key);
@@ -5038,7 +5046,8 @@ impl ComposerStore {
         if same {
             return;
         }
-        self.left_while_saved(text);
+        let words = self.box_words(text);
+        self.left_while_saved(&words);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         self.leave_message(cx);
@@ -5047,18 +5056,19 @@ impl ComposerStore {
         if let Some(old) = self.draft.take()
             && self.draft_reading.is_none()
             && self.may_store(text)
-            && text != self.draft_saved
+            && words != self.draft_saved
         {
             if !self.draft_unknown {
-                self.save_now(&old, text, cx);
+                self.save_now(&old, words, cx);
             } else if !outside {
-                self.save_below(old, text, cx);
+                self.save_below(old, words, cx);
             }
         }
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
-        self.draft_saved = String::new();
+        self.draft_saved = DraftWords::default();
+        self.box_mentions.clear();
         self.draft_unknown = false;
         if let Some(key) = &key {
             self.owed.is_back(key);
@@ -5119,10 +5129,10 @@ impl ComposerStore {
                         return;
                     }
                     match (s.draft.clone(), draft) {
-                        (Some(key), Ok(text)) if s.holds(ticket) => {
+                        (Some(key), Ok(words)) if s.holds(ticket) => {
                             s.draft_unknown = false;
-                            s.draft_saved = text.clone();
-                            cx.emit(ComposerEvent::DraftLoaded { key, text });
+                            s.draft_saved = words.clone();
+                            cx.emit(ComposerEvent::DraftLoaded { key, words });
                         }
                         // Never settled on absence: not an empty draft.
                         (_, Err(e)) => {
@@ -5142,8 +5152,19 @@ impl ComposerStore {
         ));
     }
 
-    /// The text changed: kept 400 ms after it last did.
-    pub fn draft_changed(&mut self, text: &str, cx: &mut Context<Self>) {
+    /// `text`, all that is in the box, with what is picked in it.
+    fn box_words(&self, text: &str) -> DraftWords {
+        DraftWords::new(text, &self.box_mentions)
+    }
+
+    /// The text changed, `mentions` picked in it: kept 400 ms after it last did.
+    pub fn draft_changed(
+        &mut self,
+        text: &str,
+        mentions: Vec<ComposerMentionDto>,
+        cx: &mut Context<Self>,
+    ) {
+        self.box_mentions = mentions;
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5158,11 +5179,11 @@ impl ComposerStore {
             self._draft = None;
             return;
         }
-        if text == self.draft_saved {
+        let words = self.box_words(text);
+        if words == self.draft_saved {
             self._draft = None;
             return;
         }
-        let text = text.to_string();
         // Not known, nothing is written over the stored draft.
         if self.draft_unknown {
             self._draft = None;
@@ -5176,9 +5197,9 @@ impl ComposerStore {
                 let _ = this.update(cx, |s, cx| {
                     let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
                     // It can have become a temporary chat's meanwhile.
-                    if kept && s.may_store(&text) {
-                        s.save_now(&key, &text, cx);
-                        s.draft_saved = text;
+                    if kept && s.may_store(&words) {
+                        s.save_now(&key, words.clone(), cx);
+                        s.draft_saved = words;
                     }
                 });
             }),
@@ -5492,7 +5513,8 @@ impl ComposerStore {
         self.drop_aside(cx);
         self.new_chat_folder = None;
         self.filed_in = None;
-        self.draft_saved = String::new();
+        self.draft_saved = DraftWords::default();
+        self.box_mentions.clear();
         self.draft_unknown = false;
         self._draft = None;
         self._draft_read = None;
@@ -9187,6 +9209,7 @@ mod tests {
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
+            mentions: None,
             items: None,
             model: None,
         });
@@ -9215,14 +9238,14 @@ mod tests {
                 ComposerEvent::DraftReadEnded,
                 ComposerEvent::DraftLoaded {
                     key: key(Some("a")),
-                    text: "kept".into()
+                    words: "kept".into()
                 },
             ]
         );
         // Typed: kept 400 ms after the last change, once.
         store.update(cx, |s, cx| {
-            s.draft_changed("ne", cx);
-            s.draft_changed("new", cx);
+            s.draft_changed("ne", vec![], cx);
+            s.draft_changed("new", vec![], cx);
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
@@ -9231,7 +9254,7 @@ mod tests {
         // Another chat: what was typed since is kept for the chat it was
         // typed in, at once.
         store.update(cx, |s, cx| {
-            s.draft_changed("newer", cx);
+            s.draft_changed("newer", vec![], cx);
             s.switch_draft(Some(key(None)), "newer", cx);
         });
         let saves = daemon.calls::<methods::DraftsSave>();
@@ -9249,7 +9272,7 @@ mod tests {
         let before = daemon.calls::<methods::DraftsGet>().len();
         store.update(cx, |s, cx| {
             s.switch_draft(None, "", cx);
-            s.draft_changed("private", cx);
+            s.draft_changed("private", vec![], cx);
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();

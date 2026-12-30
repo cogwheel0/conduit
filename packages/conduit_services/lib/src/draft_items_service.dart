@@ -23,6 +23,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'composer_wire.dart';
+import 'draft_mentions.dart';
 
 /// A save under way, for [account]: the [names] of the copies that it is about
 /// to store, and of those [free] for it though no draft names them.
@@ -222,10 +223,11 @@ final class DraftItemsService {
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
-      for (final payload in before)
+      for (final payload in DraftMentions.without(before))
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
-    final all = [...after, ...beside];
+    // What was picked in its words is theirs, whatever is beside them.
+    final all = [...after, ...beside, ...before.where(DraftMentions.isOne)];
     atWrite();
     if (!await store.saveItems(draft.scope, draft.chatId, all)) return null;
     final names = {

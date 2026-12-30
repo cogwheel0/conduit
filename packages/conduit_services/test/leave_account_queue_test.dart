@@ -689,6 +689,41 @@ void main() {
       check(asked()).deepEquals(['Is the kettle on?']);
     });
 
+    test('what was picked in them, and in what was there, is with them', () async {
+      ComposerMentionDto skill(int start) => ComposerMentionDto(
+        start: start,
+        end: start + 5,
+        id: 'brewing',
+        label: 'Brew',
+        kind: MentionKind.skill,
+      );
+      const box = r'Half a $Brew';
+      turns.queueAdd(
+        QueueAdd(chatId: chatId, text: r'With $Brew', mentions: [skill(5)]),
+      );
+      await waiting.during(() async {
+        await waiting.keep();
+        await drafts.save(
+          DraftSave(chatId: chatId, text: box, mentions: [skill(7)]),
+        );
+        // The windows know of the box alone.
+        final shown = await drafts.get(chat);
+        check(shown.mentions).isNotNull().deepEquals([skill(7)]);
+      });
+      final stays = await drafts.get(chat);
+      check(stays.text).equals(box);
+      check(stays.mentions).isNotNull().deepEquals([skill(7)]);
+
+      await leave(force: true);
+      await inCharge(bo);
+      final draft = await back();
+      const all = '$box\n\nAnd the lid?\n\nThen pour.\n\nWith \$Brew';
+      check(draft.text).equals(all);
+      check(draft.mentions)
+          .isNotNull()
+          .deepEquals([skill(7), skill(all.length - 5)]);
+    });
+
     test('with no answer running, nobody is asked, and they are kept '
         'too', () async {
       await turns.stopAnswersAnAccountChangeEnds();

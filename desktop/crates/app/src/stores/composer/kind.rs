@@ -106,7 +106,7 @@ impl ComposerStore {
     /// the saved chat's, whatever is shown once it is made. Left before that,
     /// the words as they were then ([`Self::left_while_saved`]).
     pub(crate) fn saving(&mut self, chat: &str, words: &str) {
-        self.owed.saving = Some((chat.to_string(), words.to_string()));
+        self.owed.saving = Some((chat.to_string(), self.box_words(words)));
     }
 
     /// Whether `chat`'s Save Chat is on its way from here.
@@ -121,7 +121,7 @@ impl ComposerStore {
     }
 
     /// The chat shown is left with `words` in its box.
-    pub(super) fn left_while_saved(&mut self, words: &str) {
+    pub(super) fn left_while_saved(&mut self, words: &DraftWords) {
         // A box still waiting for its draft says nothing.
         if self.draft_reading.is_some() {
             return;
@@ -130,7 +130,7 @@ impl ComposerStore {
         if let Some((chat, kept)) = &mut self.owed.saving
             && shown.as_deref() == Some(chat)
         {
-            *kept = words.to_string();
+            *kept = words.clone();
         }
     }
 
@@ -150,7 +150,7 @@ impl ComposerStore {
         let reading = self.draft_reading.is_some();
         let words = match kept {
             Some((_, kept)) if reading => kept,
-            _ => words.to_string(),
+            _ => self.box_words(words),
         };
         self.temporary = false;
         self.draft_unknown = false;
@@ -159,7 +159,7 @@ impl ComposerStore {
         self.followed_chat = None;
         self._draft = None;
         if !words.is_empty() {
-            self.save_now(&key(to), &words, cx);
+            self.save_now(&key(to), words.clone(), cx);
         }
         self.draft_saved = words;
         self.rekey_chat(from, to, cx);
@@ -181,7 +181,7 @@ impl ComposerStore {
         };
         self.lasting.begun(&key);
         if !words.is_empty() {
-            self.save_now(&key, &words, cx);
+            self.save_now(&key, words, cx);
         }
         // What was left in its box is stored too.
         cx.notify();

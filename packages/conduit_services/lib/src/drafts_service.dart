@@ -9,6 +9,8 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
+    show ComposerDraftStore;
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
@@ -41,6 +43,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
+import 'draft_mentions.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
@@ -124,8 +127,12 @@ final class DraftsService {
     }
     return _inDraft(context, (kept) async {
       final stored = await store.readAll(context.scope, context.chatId);
+      if (stored.items.any(DraftMentions.isOne)) _withPicks.add(_place(context));
+      final mentions =
+          kept?.mentions ?? DraftMentions.of(stored.items, stored.text);
       return Draft(
         text: kept?.text ?? stored.text,
+        mentions: _items == null || mentions.isEmpty ? null : mentions,
         items: _items == null
             ? null
             : DraftItemsService.told(kept?.items ?? stored.items),
@@ -135,6 +142,44 @@ final class DraftsService {
         },
       );
     }, tells: true);
+  }
+
+  /// The drafts that something picked is stored with.
+  final _withPicks = <(ComposerDraftStore?, String, String)>{};
+
+  static (ComposerDraftStore?, String, String) _place(
+    ComposerDraftContext draft,
+  ) => (draft.store, draft.scope, draft.chatId);
+
+  /// [text] is the draft's from now on, with [mentions] in it: one write.
+  Future<void> _saveWords(
+    ComposerDraftContext draft,
+    MessagesInDraft? kept,
+    String text,
+    List<ComposerMentionDto> mentions,
+  ) async {
+    final ComposerDraftContext(:scope, :chatId) = draft;
+    final store = draft.store!;
+    final all = kept?.behind(text) ?? text;
+    final picked = _items == null
+        ? null
+        : DraftMentions.encode(
+            all,
+            kept?.mentionsBehind(text, mentions) ?? mentions,
+          );
+    final place = _place(draft);
+    if (picked == null && !_withPicks.contains(place)) {
+      await store.save(scope, chatId, all);
+    } else {
+      final beside = DraftMentions.without(
+        await store.readItems(scope, chatId),
+      );
+      await store.putWithWords(scope, chatId, [...beside, ?picked], (_) => all);
+      picked == null ? _withPicks.remove(place) : _withPicks.add(place);
+    }
+    kept
+      ?..text = text
+      ..mentions = DraftMentions.standing(text, mentions);
   }
 
   /// What was given back to the windows' chats of a sign-in, until one has said that
@@ -251,7 +296,7 @@ final class DraftsService {
   }) => _waiting?.inDraft(draft, work, tells: tells) ?? work(null);
 
   Future<Draft> save(DraftSave request) async {
-    final DraftSave(:text, :items, :account, :model) = request;
+    final DraftSave(:text, :mentions, :items, :account, :model) = request;
     if (account != null) {
       // The place found from here on is this account's ([_checkAccount]).
       if (_account().id == null) await _serverKnown();
@@ -283,9 +328,7 @@ final class DraftsService {
           );
         }
         if (text != null) {
-          final stored = kept?.behind(text) ?? text;
-          await store.save(context.scope, context.chatId, stored);
-          kept?.text = text;
+          await _saveWords(context, kept, text, mentions ?? const []);
         }
         if (items == null || _items == null) return true;
         final stored = await _items.save(

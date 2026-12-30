@@ -827,7 +827,7 @@ fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
     let disk = Disk::default();
     let (daemon, store, _slow) = disk.run(chat("a"), cx);
     add(&store, "a.txt", cx);
-    store.update(cx, |s, cx| s.draft_changed("Half a th", cx));
+    store.update(cx, |s, cx| s.draft_changed("Half a th", vec![], cx));
     let saves = |daemon: &FakeDaemon| {
         let saves = daemon.calls::<methods::DraftsSave>();
         saves.iter().filter(|c| c["chatId"] == "a").count()

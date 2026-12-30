@@ -11,9 +11,11 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart' show ComposerMentionDto;
 import 'package:riverpod/riverpod.dart';
 
 import 'direct_files_service.dart';
+import 'draft_mentions.dart';
 
 /// What waits behind the answers of the windows' chats as their account is
 /// left: it goes into the chats' stored drafts, where it is again with the
@@ -125,14 +127,16 @@ final class WaitingMessages {
             ))
               attachment.id,
         };
+        final text = await store.read(scope, chatId) ?? '';
         final now = MessagesInDraft._(
           chat: chat,
           store: store,
           scope: scope,
           chatId: chatId,
           account: account,
-          text: await store.read(scope, chatId) ?? '',
-          items: items,
+          text: text,
+          mentions: DraftMentions.of(items, text),
+          items: DraftMentions.without(items),
           texts: [for (final message in queue.drafts) message.text],
           beside: [
             for (final file in files)
@@ -231,9 +235,12 @@ final class WaitingMessages {
     try {
       return await work();
     } finally {
+      final items = await kept._store.readItems(kept._scope, kept._chatId);
+      final text = await kept._store.read(kept._scope, kept._chatId) ?? '';
       kept
-        ..items = await kept._store.readItems(kept._scope, kept._chatId)
-        ..text = await kept._store.read(kept._scope, kept._chatId) ?? '';
+        ..items = DraftMentions.without(items)
+        ..text = text
+        ..mentions = DraftMentions.of(items, text);
       await kept._putIn();
     }
   });
@@ -274,7 +281,7 @@ final class WaitingMessages {
 }
 
 /// A stored draft with messages behind it, and what the windows know of it: its
-/// [text] and [items].
+/// [text], the [mentions] in that, and [items].
 final class MessagesInDraft {
   MessagesInDraft._({
     required ProviderContainer chat,
@@ -283,6 +290,7 @@ final class MessagesInDraft {
     required String chatId,
     required PrimaryAccountRef account,
     required this.text,
+    required this.mentions,
     required this.items,
     required List<String> texts,
     required this.beside,
@@ -302,6 +310,7 @@ final class MessagesInDraft {
   final List<String> _texts;
 
   String text;
+  List<ComposerMentionDto> mentions;
   List<String> items;
 
   /// What the messages hold beside their words.
@@ -310,19 +319,34 @@ final class MessagesInDraft {
   /// [text] with the messages behind it.
   String behind(String text) => draftWithMessages(text, _texts, plain: true);
 
-  Future<void> _putIn() => _put([...items, ...beside], (_) => behind(text));
+  /// What was picked in [text], which has [mentions], and in the messages behind it.
+  List<ComposerMentionDto> mentionsBehind(
+    String text,
+    List<ComposerMentionDto> mentions,
+  ) => [...mentions, ...DraftMentions.behind(text, _texts)];
+
+  Future<void> _putIn() {
+    final all = behind(text);
+    return _put([
+      ...items,
+      ...beside,
+      ?DraftMentions.encode(all, mentionsBehind(text, mentions)),
+    ], (_) => all);
+  }
 
   /// The stored draft is without the messages again. What came behind them
   /// since stays: a message that could not go out is put back into its draft.
   Future<void> _takeOut() async {
-    final stored = [...await _store.readItems(_scope, _chatId)];
+    final stored = DraftMentions.without(
+      await _store.readItems(_scope, _chatId),
+    );
     final from = items.length;
     var there = stored.length >= from + beside.length;
     for (final (at, item) in beside.indexed) {
       there = there && stored[from + at] == item;
     }
     if (there) stored.removeRange(from, from + beside.length);
-    await _put(stored, (row) {
+    await _put([...stored, ?DraftMentions.encode(text, mentions)], (row) {
       final all = behind(text);
       if (!row.startsWith(all)) return row;
       final rest = '$text${row.substring(all.length)}';
