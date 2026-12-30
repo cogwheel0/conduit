@@ -16,6 +16,7 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
     show tailscaleControllerProvider;
 import 'package:conduit_core/models/connection_attempt.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
@@ -1300,6 +1301,8 @@ class HermesSettingsPages extends SettingsPageModule {
               PreferredBackend.unset,
               from: PreferredBackend.hermes,
             );
+      } else {
+        await endDemoForHermes(_ref.container, joins: true);
       }
       _rootNotice = null;
     } catch (error) {
@@ -1832,6 +1835,12 @@ class HermesSettingsPages extends SettingsPageModule {
       await _ref
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
+      // It answered the test, so a sign-in it needs is there.
+      await endDemoForHermes(
+        _ref.container,
+        joins: true,
+        hasSession: (_) => true,
+      );
       return true;
     } catch (error) {
       DebugLogger.warning(
@@ -2363,6 +2372,11 @@ class HermesSettingsPages extends SettingsPageModule {
       return _applyEditor(l10n, key, editor, withPages: false);
     }
     _ref.invalidate(hermesDesktopModelsProvider);
+    await endDemoForHermes(
+      _ref.container,
+      joins: true,
+      hasSession: (_) => true,
+    );
     await _loadProfiles(key, editor);
     await _test(l10n, key, editor);
     await _applyEditor(l10n, key, editor, withPages: false);

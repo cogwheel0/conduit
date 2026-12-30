@@ -300,11 +300,47 @@ void main() {
   });
 
   group('resolveRouteRedirect', () {
-    test('reviewer mode pins the app to chat', () {
-      final read = _reader(reviewerMode: true);
-
-      check(resolveRouteRedirect(Routes.profile, read)).equals(Routes.chat);
-      check(resolveRouteRedirect(Routes.chat, read)).isNull();
+    test('the demo has its chat, Settings, and the pages that lead out of it '
+        'by an account or a connection', () {
+      // Whatever is there beside it: an account signed in, or none.
+      for (final read in [
+        _reader(reviewerMode: true),
+        _reader(
+          reviewerMode: true,
+          activeServer: const AsyncData(null),
+          auth: AuthNavigationState.needsLogin,
+        ),
+      ]) {
+        for (final location in [
+          Routes.chat,
+          Routes.profile,
+          Routes.accounts,
+          '/profile/page/accounts',
+          Routes.appearanceSettings,
+          Routes.serverConnection,
+          Routes.addServer,
+          Routes.authentication,
+          Routes.proxyAuth,
+          Routes.ssoAuth,
+          Routes.libreChatSignIn,
+          Routes.directConnections,
+          Routes.hermesSettings,
+        ]) {
+          check(because: location, resolveRouteRedirect(location, read))
+              .isNull();
+        }
+        for (final location in [
+          Routes.splash,
+          Routes.backendChooser,
+          Routes.connectionIssue,
+          Routes.workspace,
+          Routes.hermesSessions,
+          Routes.hermesJobs,
+        ]) {
+          check(because: location, resolveRouteRedirect(location, read))
+              .equals(Routes.chat);
+        }
+      }
     });
 
     test('an authenticated session leaves auth pages for chat', () {

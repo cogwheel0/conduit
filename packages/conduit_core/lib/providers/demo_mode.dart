@@ -3,9 +3,13 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show reviewerModeProvider;
+    show demoIsOn, reviewerModeProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PreferredBackend;
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show OpenWebUiAccountChangeResult, accountAdditionOriginProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart'
     show primaryAccountSwitcherProvider;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
@@ -37,7 +41,8 @@ Future<void> endDemo(
   PreferredBackend? usable,
   String? added,
 }) async {
-  _added[container] = null;
+  // It ended for this one already.
+  if (_added[container] != added) _added[container] = null;
   if (!container.read(reviewerModeProvider)) return;
   if (usable != null) {
     await container.read(primaryAccountSwitcherProvider).chooseBackend(usable);
@@ -55,14 +60,68 @@ Future<void> backToDemoWithout(ProviderContainer container, String id) async {
   await switchDemo(container, on: true);
 }
 
+/// Runs [change], by which an account comes to have the chats, outside the demo,
+/// which reaches no server. The demo is back where the change was refused, or none
+/// [took] them. [added], as for [endDemo].
+Future<T> endingDemo<T>(
+  ProviderContainer container,
+  Future<T> Function() change, {
+  required bool Function(T result) took,
+  String? added,
+}) async {
+  if (!demoIsOn(container.read)) return change();
+  await endDemo(container, added: added);
+  var over = false;
+  try {
+    final result = await change();
+    over = took(result);
+    return result;
+  } finally {
+    if (!over) {
+      _added[container] = null;
+      await switchDemo(container, on: true);
+    }
+  }
+}
+
+/// The account added from the demo that has not signed in yet.
+String? addedFromDemo(ProviderContainer container) => _added[container];
+
+/// Gives up the account added from the demo: it is removed, and the demo is back.
+/// False where it stays, or there is none.
+Future<bool> giveUpForDemo(ProviderContainer container) async {
+  final added = _added[container];
+  if (added == null) return false;
+  final accounts = container.read(primaryAccountSwitcherProvider);
+  // Back to the account that was there before the demo, if there was one.
+  final left = container.read(accountAdditionOriginProvider) != null
+      ? await accounts.abandonPendingSignIn()
+      : await accounts.signOutOfOpenWebUi(added, force: true) !=
+            OpenWebUiAccountChangeResult.blockedByActiveReply;
+  if (left) await backToDemoWithout(container, added);
+  return left;
+}
+
+/// A connection that needs no account can be used now. The demo ends for it, and an
+/// account that was there before the demo keeps the chats: the connection joins it.
+Future<void> endDemoForConnection(
+  ProviderContainer container,
+  PreferredBackend usable,
+) => endDemo(
+  container,
+  usable: container.read(primaryAccountProvider).id == null ? usable : null,
+);
+
 /// An account signed in.
 void noWayBackToDemo(ProviderContainer container) => _added[container] = null;
 
 /// Ends the demo for a Hermes connection in use that can answer: not before its
-/// sign-in. [hasSession] says whether one with a dashboard has had it.
+/// sign-in. [hasSession] says whether one with a dashboard has had it. It has the
+/// chats then or, where it [joins], as [endDemoForConnection] says.
 Future<void> endDemoForHermes(
   ProviderContainer container, {
   bool Function(String baseUrl)? hasSession,
+  bool joins = false,
 }) async {
   final config = container.read(hermesConfigProvider);
   if (!config.isUsable || config.awaitsSignIn) return;
@@ -71,5 +130,7 @@ Future<void> endDemoForHermes(
       !(hasSession?.call(config.baseUrl) ?? false)) {
     return;
   }
-  await endDemo(container, usable: PreferredBackend.hermes);
+  await (joins
+      ? endDemoForConnection(container, PreferredBackend.hermes)
+      : endDemo(container, usable: PreferredBackend.hermes));
 }

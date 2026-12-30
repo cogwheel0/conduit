@@ -109,6 +109,17 @@ bool isDirectOnlyAppLocation(String location) =>
 bool isLibreChatAppLocation(String location) =>
     _isAccountlessBackendLocation(location);
 
+/// Destinations of the demo, which has chats and nothing else: Settings, and what
+/// leads out of it, by an account or a connection. Its entrance is among them.
+bool _isOpenInDemo(String location) =>
+    location == Routes.libreChatSignIn ||
+    isAuthLocation(location) && location != Routes.connectionIssue ||
+    _isAccountlessBackendLocation(location) &&
+        location != Routes.hermesSessions &&
+        location != Routes.hermesJobs &&
+        location != Routes.hermesHiddenSessions &&
+        !isHermesRoomLocation(location);
+
 String incompleteHermesDestination({
   required bool secretsLoading,
   bool activeServerLoading = false,
@@ -132,9 +143,7 @@ String? resolveRouteRedirect(
 }) {
   final reviewerMode = read(reviewerModeProvider);
   if (reviewerMode) {
-    // Stay on whatever route if already in chat; otherwise go to chat.
-    if (location == Routes.chat) return null;
-    return Routes.chat;
+    return _isOpenInDemo(location) ? null : Routes.chat;
   }
 
   // A change of the primary account that the last run left unfinished is
