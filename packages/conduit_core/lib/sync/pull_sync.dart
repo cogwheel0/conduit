@@ -1026,7 +1026,7 @@ class PullSync {
     final reader = _readerAccountId?.call();
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
-      if (resp == null) return null;
+      if (resp == null || _db.isClosing) return null;
       if ((storeIf != null && !storeIf(resp)) ||
           isUnlistedChatResponse(resp) ||
           _readerAccountId != null &&
@@ -1052,6 +1052,7 @@ class PullSync {
             resp,
             listLastReadAt: null,
             refreshWhenClean: true,
+            untilLeft: true,
           );
           if (merged.staleRead && read < _readsWhenStale) {
             return (readAgain: true, conversation: null);
@@ -1198,6 +1199,7 @@ class PullSync {
     int? readStateSince,
     bool? hasPendingCreateHashes,
     bool refreshWhenClean = false,
+    bool untilLeft = false,
   }) async {
     final fetchedGeneration = _generationsAtFetch[resp];
     if (fetchedGeneration != null && fetchedGeneration != _locks.generation) {
@@ -1295,6 +1297,7 @@ class PullSync {
     final turnsAtFetch = _localTurnVersionsAtFetch[resp];
     final titlesAtFetch = _titleClocksAtFetch[resp];
     final answers = savedMessages(resp);
+    if (untilLeft && _db.isClosing) throw const StaleServerReadException();
     final (write, settled) = await _db.transaction(() async {
       final write = await _db.chatsDao.mergeServerChat(
         server: rows,

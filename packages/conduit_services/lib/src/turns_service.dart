@@ -6560,9 +6560,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   Future<void> _pull(String chatId) => _synced(() async {
+    final database = _container.read(appDatabaseProvider);
     try {
       await _container.read(syncEngineProvider.notifier).pullChatNow(chatId);
     } on Object catch (error) {
+      // Its account was left meanwhile, and reads the chat again once it is back.
+      if (database?.isClosing ?? false) return;
       DebugLogger.error(
         'post-turn-pull-failed',
         scope: 'daemon/turns',
