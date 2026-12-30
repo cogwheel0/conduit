@@ -538,6 +538,30 @@ void main() {
       }
     });
 
+    test('ends open code in a section at the next one', () {
+      for (final before in [
+        '<details>\n<summary>Plan</summary>\n```sh\nls\n</details>',
+        '```sh\nls',
+      ]) {
+        final blocks = segmentAssistantMessage(
+          renderSemanticMessageBlocks([
+            SemanticTextBlock.openWebUI(
+              '<details type="reasoning" done="true">\n'
+              '<summary>Thought</summary>\n$before\n'
+              '<details type="tool_calls" name="log" result="wind >5\nwind 3">\n'
+              '<summary>Log</summary>\n</details>\n</details>\nDone.',
+            ),
+          ]),
+        );
+        check([for (final block in blocks) block.runtimeType])
+            .deepEquals([ReasoningMessageBlock, TextMessageBlock]);
+        final call = segmentAssistantMessage(
+          (blocks.first as ReasoningMessageBlock).body,
+        ).whereType<ToolCallsMessageBlock>().single.calls.single;
+        check(call.result).equals('wind >5\nwind 3');
+      }
+    });
+
     test('keeps all of an output with line separators', () {
       const output = 'tide\u2028[a]: b\u2029~~~ wind';
       for (final before in ['Hi.', 'Use ```\ncode\n``` so.']) {

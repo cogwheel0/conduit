@@ -707,7 +707,7 @@ String _withWholeOpeners(String value) {
 }
 
 /// The lines of [lines] that belong to a section passing through, but for the code
-/// in it, whose fences are read on their own: what is said there is an example.
+/// in it, as the one who draws it reads that: what is said there is an example.
 Set<int> _linesOfSections(List<String> lines) {
   final sections = _readFences(lines, withBlocks: true).sections;
   final passed = <int>{};
@@ -715,12 +715,14 @@ Set<int> _linesOfSections(List<String> lines) {
     final last = sections[first];
     if (last == null) continue;
     passed.addAll([first, last]);
-    final body = _readFences(
-      lines.sublist(first + 1, last),
-      withBlocks: false,
-    ).lines;
-    for (final (index, line) in body.indexed) {
-      if (!_isCode(line)) passed.add(first + 1 + index);
+    final section = lines.sublist(first, last + 1).join('\n');
+    final drawn = readFences(section).lines;
+    // An example that isn't whole has tags that end the wrong code.
+    final asWords = readFences(section, sections: const <int, int>{}).lines;
+    for (var index = 0; index < drawn.length; index++) {
+      if (!_isCode(drawn[index]) || !_isCode(asWords[index])) {
+        passed.add(first + index);
+      }
     }
     first = last;
   }
