@@ -135,6 +135,9 @@ final class SignOutDevice {
   /// The shared WebView's cookie store; one per device, across processes.
   final webView = FakeWebView();
 
+  /// While set, the sign-in through the system's browser.
+  BrowserSignInService? browserSignIn;
+
   /// While set, a browser sign-in's renewal fails so.
   BrowserSignInFailure? browserRenewalFails;
 
@@ -327,7 +330,9 @@ final class SignOutDevice {
         ),
         hostSignedOutProvider.overrideWithValue(hostToldSignedOut.add),
         browserSignInServiceProvider.overrideWith(
-          (ref) => _Renewals(ref.watch(browserAuthPortProvider), this),
+          (ref) =>
+              browserSignIn ??
+              _Renewals(ref.watch(browserAuthPortProvider), this),
         ),
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         databaseManagerProvider.overrideWithValue(_Databases()),

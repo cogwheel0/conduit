@@ -104,8 +104,9 @@ extension _SignOut on AuthStateManager {
   }
 
   /// A wipe that ends while a newer sign-in is under way: only what it wiped
-  /// goes from memory. That sign-in goes on through the client it has, and
-  /// shows its own end; the marker stays for it to take off.
+  /// goes from memory. That sign-in goes on through the client it has, and the
+  /// marker stays for it to take off. One in the system's browser shows neither
+  /// its start nor its end, so the sign-out stops loading for it.
   void _endWipeUnderSignIn() {
     _lastTransactionalSessionRevision = null;
     _cacheManager.clearAuthCache();
@@ -113,7 +114,15 @@ extension _SignOut on AuthStateManager {
       status: AuthStatus.unauthenticated,
       isLoading: false,
     );
-    _update((current) => current.copyWith(clearToken: true, clearUser: true));
+    final showsItsEnd = _replacingAttempt == _authAttemptRevision;
+    _update(
+      (current) => current.copyWith(
+        status: showsItsEnd ? null : AuthStatus.unauthenticated,
+        isLoading: showsItsEnd ? null : false,
+        clearToken: true,
+        clearUser: true,
+      ),
+    );
     _tellSignOutHold();
   }
 

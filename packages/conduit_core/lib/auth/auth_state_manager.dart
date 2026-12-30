@@ -5100,6 +5100,7 @@ class AuthStateManager extends _$AuthStateManager {
     // Kept before anything goes: a sign-in that overtakes this takes the
     // marker off while the store may still be being cleared.
     final webStoreMarked = _clearWebStoreBeforeNextSignIn(everything: true);
+    webViewDataClear.ignore();
 
     var durableAuthDataCleared = false;
     var suppressionMarkerPersisted = false;
@@ -5348,7 +5349,13 @@ class AuthStateManager extends _$AuthStateManager {
       // trivially clean; only a real surface can fail to purge.
       var webViewDataCleared = !cookieJar.isSupported;
       try {
-        final clearResult = await webViewDataClear;
+        // Marked, it is the next sign-in page's to clear, and may take long.
+        final clearResult =
+            await webStoreMarked ||
+            await webViewDataClear.timeout(
+              OptimizedStorageService.signOutWebViewPurgeLimit,
+              onTimeout: () => false,
+            );
         webViewDataCleared = !cookieJar.isSupported || clearResult;
         if (!webViewDataCleared) {
           terminalFailure ??= StateError(

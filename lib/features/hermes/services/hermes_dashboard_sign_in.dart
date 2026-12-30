@@ -24,6 +24,9 @@ enum HermesDashboardSignInOutcome {
 
   /// As [notCovered], since the saved servers could not be read.
   serversUnread,
+
+  /// Not opened: what an earlier sign-in left could not be cleared.
+  notCleared,
 }
 
 final hermesDashboardSignInProvider = Provider<HermesDashboardSignIn>(
@@ -70,6 +73,9 @@ class HermesDashboardSignIn {
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {
+    if (!await WebViewCookieHelper.clearOwedToEverybody()) {
+      return HermesDashboardSignInOutcome.notCleared;
+    }
     final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
     var covered = true;
     var unread = false;
@@ -114,7 +120,6 @@ class HermesDashboardSignIn {
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
-    final cleared = await WebViewCookieHelper.clearOwedToEverybody();
     final generation = HermesDashboardCookieStore.begin(origin);
     Set<String> baseline;
     try {
@@ -136,7 +141,7 @@ class HermesDashboardSignIn {
     );
     final l10n = currentAppLocalizations();
     final signedIn = await bridge.presentWebSignIn(
-      mayLoad: () async => cleared && await mayLoad(),
+      mayLoad: mayLoad,
       title: l10n.hermesDashboardSignInTitle,
       cancelLabel: l10n.cancel,
       reloadLabel: l10n.retry,
@@ -145,9 +150,7 @@ class HermesDashboardSignIn {
           tailscalePageScripts(root).map((script) => script.source).join('\n'),
       checkScript: kHermesDashboardSignInCheckScript,
       checkUrl: hermesDashboardAuthCheckUrl(root).toString(),
-      loadFailedMessage: cleared
-          ? l10n.hermesDashboardSignInLoadFailed
-          : l10n.earlierSignInNotCleared,
+      loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;

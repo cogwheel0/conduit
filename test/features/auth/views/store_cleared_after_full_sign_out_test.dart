@@ -24,6 +24,7 @@ import 'support/web_sign_in_rig.dart';
 /// sign-out: the device keeps that it is to be, and each page that uses the
 /// store clears it before it shows, also once the app was closed meanwhile.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final presentWebSignIn = BasicMessageChannel<Object?>(
     'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentWebSignIn',
     NativeSheetHostApi.pigeonChannelCodec,
@@ -41,6 +42,22 @@ void main() {
       mode: HermesBackendMode.desktopGateway,
     ),
   );
+
+  /// Settings is open over the app, and [shown] answers a sign-in it shows.
+  void overSettings(Future<Object?> Function(Object? request) shown) {
+    final bridge = NativeSheetBridge.instance
+      ..debugIsIOSOverride = true
+      ..debugSettingsSheetOpen = true;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          ..setMockDecodedMessageHandler<Object?>(presentWebSignIn, shown);
+    addTearDown(() {
+      bridge
+        ..debugIsIOSOverride = null
+        ..debugSettingsSheetOpen = false;
+      messenger.setMockDecodedMessageHandler<Object?>(presentWebSignIn, null);
+    });
+  }
 
   Future<void> shows(WidgetTester tester) async {
     for (var i = 0; i < 10; i++) {
@@ -101,25 +118,12 @@ void main() {
         ? 'clears the store first after signing out of all accounts'
         : 'clears nothing after signing out of one account';
 
-    testWidgets("Hermes' sign-in over Settings $what", (tester) async {
+    test("Hermes' sign-in over Settings $what", () async {
       final rig = WebSignInRig(server);
       InAppWebViewPlatform.instance = rig.webViews;
       await signOut(all: all, closed: true);
-      final bridge = NativeSheetBridge.instance
-        ..debugIsIOSOverride = true
-        ..debugSettingsSheetOpen = true;
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      addTearDown(() {
-        bridge
-          ..debugIsIOSOverride = null
-          ..debugSettingsSheetOpen = false;
-        messenger.setMockDecodedMessageHandler<Object?>(presentWebSignIn, null);
-      });
       final clearsWhenShown = <int>[];
-      messenger.setMockDecodedMessageHandler<Object?>(presentWebSignIn, (
-        _,
-      ) async {
+      overSettings((_) async {
         clearsWhenShown.add(rig.storeClears);
         return <Object?>[false];
       });
@@ -129,7 +133,7 @@ void main() {
       expect(clearsWhenShown, [all ? 1 : 0]);
     });
 
-    testWidgets("Hermes' hidden page $what", (tester) async {
+    test("Hermes' hidden page $what", () async {
       final rig = WebSignInRig(server);
       InAppWebViewPlatform.instance = rig.webViews;
       await signOut(all: all, closed: true);
@@ -138,14 +142,14 @@ void main() {
         root: Uri.parse('https://hermes.example/'),
         accessHeaders: const {},
       );
-      await tester.pump();
+      await pumpEventQueue();
       expect(rig.storeClears, all ? 1 : 0);
       await bridge.close();
     });
   }
 
-  testWidgets("Hermes' hidden page asks once the store is cleared, though it "
-      "couldn't be the first time", (tester) async {
+  test("Hermes' hidden page asks once the store is cleared, though it "
+      "couldn't be the first time", () async {
     final rig = WebSignInRig(server)..storeStays = true;
     InAppWebViewPlatform.instance = rig.webViews;
     await signOut(all: true, closed: true);
@@ -163,6 +167,46 @@ void main() {
     expect(await ask(), 200);
     expect(rig.storeClears, 2);
     await bridge.close();
+  });
+
+  test("Hermes' sign-in over Settings says that the store can't be cleared, "
+      'and opens nothing', () async {
+    final rig = WebSignInRig(server)..storeStays = true;
+    InAppWebViewPlatform.instance = rig.webViews;
+    await signOut(all: true, closed: true);
+    var shown = false;
+    overSettings((_) async {
+      shown = true;
+      return <Object?>[false];
+    });
+
+    expect(
+      await const HermesDashboardSignIn().signIn(hermes.config),
+      HermesDashboardSignInOutcome.notCleared,
+    );
+    expect(shown, isFalse);
+  });
+
+  testWidgets("Hermes' page waits for a clearing under way that nothing "
+      'notes', (tester) async {
+    final rig = WebSignInRig(server);
+    InAppWebViewPlatform.instance = rig.webViews;
+    final held = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    rig.storeHeld = held.future;
+    final clearing = const FlutterCookieJar().clearAll();
+    expect(rig.markOnDisk, isNull);
+
+    await tester.pumpWidget(rig.app(hermes));
+    await shows(tester);
+    expect(rig.webViewsBuilt, 0);
+
+    held.complete();
+    await shows(tester);
+    expect(await clearing, isTrue);
+    expect(rig.webViewsBuilt, 1);
   });
 
   testWidgets("Hermes' page clears nothing after signing out of one account", (

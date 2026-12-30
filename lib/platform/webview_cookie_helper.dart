@@ -253,15 +253,16 @@ class WebViewCookieHelper {
     return false;
   }
 
-  /// Before a Hermes page uses the store: clears it when a full clear is owed,
-  /// as after signing out of all accounts. What signing out of one account
+  /// Before a Hermes page uses the store: clears it when a full clear is owed or
+  /// under way, as after signing out of all accounts. What signing out of one account
   /// leaves to the next sign-in page is none of Hermes'. False when it could
   /// not be cleared.
   static Future<bool> clearOwedToEverybody({
     @visibleForTesting Future<bool> Function()? clearAllDataForTesting,
   }) async {
     if (clearAllDataForTesting == null && !isWebViewSupported) return true;
-    bool owed() => SignInStoreMark.owed == SignInStoreDebt.full;
+    bool owed() =>
+        _fullClearRequired || SignInStoreMark.owed == SignInStoreDebt.full;
     await SignInStoreMark.read();
     if (!owed()) return true;
     final cleared = await ensurePendingLogoutDataCleared(

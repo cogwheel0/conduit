@@ -89,7 +89,8 @@ final class SignOutCoordinator {
   Future<SignOutRequestResult>? _activeSignOut;
   bool? _activeKeepServerDetails;
 
-  /// The one under way has cleared the device.
+  /// The one under way has cleared the device: what is there now came since,
+  /// and only another sign-out takes it away.
   var _activeHasCleared = false;
 
   /// The session in use as the one under way was asked for.
@@ -98,7 +99,7 @@ final class SignOutCoordinator {
   Future<SignOutRequestResult> signOut({required bool keepServerDetails}) {
     final active = _activeSignOut;
     if (active != null) {
-      if (_signedInSince) {
+      if (_activeHasCleared || _signedInSince) {
         return active
             .then<void>((_) {}, onError: (Object _, StackTrace _) {})
             .then((_) => signOut(keepServerDetails: keepServerDetails));
@@ -130,15 +131,11 @@ final class SignOutCoordinator {
   }
 
   /// Whether somebody signed in since the sign-out under way was asked for: it
-  /// gives way to that sign-in, or has cleared the device before it.
+  /// gives way to that sign-in.
   bool get _signedInSince {
     final auth = _ref.read(authStateManagerProvider).value;
-    if (auth?.isAuthenticated ?? false) {
-      return _activeHasCleared ||
-          !sameOpenWebUiSession(auth!.token, _sessionLeft);
-    }
-    return _activeHasCleared &&
-        _ref.read(activeLibreChatAccountProvider) != null;
+    return (auth?.isAuthenticated ?? false) &&
+        !sameOpenWebUiSession(auth!.token, _sessionLeft);
   }
 
   Future<void> _signOut({required bool keepServerDetails}) async {
