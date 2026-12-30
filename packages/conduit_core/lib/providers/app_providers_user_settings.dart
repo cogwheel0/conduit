@@ -140,6 +140,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     return settings.copyWith(memoryEnabled: api.serverMemoryDefault);
   }
 
+  /// The settings as the server last said they are, without a change it has not
+  /// answered: for a host whose windows show those themselves.
+  ServerUserSettings? get said =>
+      _settingsOwner == _ownerNow() ? _changes.said : null;
+
   void _show() {
     if (_changes.shown case final shown?) state = AsyncData(shown);
   }

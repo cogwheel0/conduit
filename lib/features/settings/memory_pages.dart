@@ -85,7 +85,7 @@ class MemoryPages {
     } else if (pageId == _addPageId) {
       _open[pageId] = _unsaved.adds.firstOrNull;
     } else if (_memoryIdOf(pageId) case final memoryId?) {
-      _open[pageId] = _unsaved.edits[memoryId];
+      _open[pageId] = _editsOf(memoryId);
     }
   }
 
@@ -95,6 +95,10 @@ class MemoryPages {
     final shown = _open.remove(pageId);
     if (shown != null) _unsaved.letGo(shown);
   }
+
+  /// The refused words of [memoryId], which may have got another id since.
+  UnsavedMemory? _editsOf(String memoryId) =>
+      _unsaved.edits[_memories.currentId(memoryId)];
 
   static String? _memoryIdOf(String pageId) =>
       pageId.startsWith('memory-edit:')
@@ -136,7 +140,7 @@ class MemoryPages {
         unawaited(_clearAll());
       case _ when id.startsWith(nativeMemorySaveRetryPrefix):
         final memoryId = _decoded(id, nativeMemorySaveRetryPrefix);
-        final words = _unsaved.edits[memoryId];
+        final words = _editsOf(memoryId);
         if (words != null) unawaited(_save(memoryId, words.content));
       case _ when id.startsWith('memory-save:'):
         if (value is String) {
@@ -206,7 +210,8 @@ class MemoryPages {
     if (listOwner == null) {
       return _drawEdit(memoryId, _accountChanged, content: content);
     }
-    final hadRefused = _unsaved.edits.remove(memoryId) != null;
+    final hadRefused =
+        _unsaved.edits.remove(_memories.currentId(memoryId)) != null;
     final save = _saves[memoryId] = ++_saved;
     if (_open.containsKey(pageId)) _open[pageId] = null;
     final asked = owner();
@@ -227,8 +232,9 @@ class MemoryPages {
       return;
     }
     // Saved once more meanwhile: that one says how it ended.
-    if (_saves[memoryId] != save) return;
-    _unsaved.edits[memoryId] = words;
+    final id = _memories.currentId(memoryId);
+    if (_saves[memoryId] != save || (_saves[id] ?? 0) > save) return;
+    _unsaved.edits[id] = words;
     if (_open.containsKey(pageId)) {
       _open[pageId] = words;
       await _drawEdit(memoryId, _refusedText, content: content, retry: true);
@@ -282,7 +288,7 @@ class MemoryPages {
     );
     if (refused == null || asked != owner()) return;
     // Text whose save failed stays on the page, with its Retry.
-    final words = _unsaved.edits[memoryId]?.content;
+    final words = _editsOf(memoryId)?.content;
     if (_open.containsKey(_editPageId(memoryId))) {
       await _drawEdit(
         memoryId,

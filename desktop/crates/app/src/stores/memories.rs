@@ -57,8 +57,8 @@ pub struct MemoriesStore {
     changes: Vec<Change>,
     /// `confirmed` with `changes` over it: what is shown.
     list: Option<MemoryList>,
-    /// The changes of the list still to be sent: one goes out at a time, as a memory
-    /// that is still being added has no id to change it by.
+    /// The changes still to be sent. One goes out at a time: each answer is the whole
+    /// list, and a memory that is still being added has no id to change it by.
     waiting: VecDeque<u64>,
     sending: bool,
     /// The daemon's ids of memories added here, by the ones they were shown under.
@@ -152,11 +152,7 @@ impl MemoriesStore {
     }
 
     pub fn set_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
-        let number = self.ask(What::Switch(on), cx);
-        let call = self
-            .rpc
-            .call::<methods::MemoriesSetEnabled>(&MemoryToggle { enabled: on });
-        self.send(number, call.boxed(), cx);
+        self.queue(What::Switch(on), cx);
     }
 
     /// Adds `edit` (no id), or saves it over the memory it names.
@@ -217,7 +213,10 @@ impl MemoriesStore {
                 }
             };
             let call = match &what {
-                What::Switch(_) => continue,
+                What::Switch(on) => self
+                    .rpc
+                    .call::<methods::MemoriesSetEnabled>(&MemoryToggle { enabled: *on })
+                    .boxed(),
                 What::Add { edit, .. } => self.rpc.call::<methods::MemoriesAdd>(edit).boxed(),
                 What::Clear => self.rpc.call::<methods::MemoriesClear>(&NoParams).boxed(),
                 What::Update(edit) => match id(edit.id.as_deref().unwrap_or_default()) {
@@ -270,13 +269,7 @@ impl MemoriesStore {
         result: Result<MemoryList, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        let switch = self
-            .changes
-            .iter()
-            .any(|c| c.number == number && matches!(c.what, What::Switch(_)));
-        if !switch {
-            self.sending = false;
-        }
+        self.sending = false;
         match result {
             Ok(list) => {
                 self.name(number, &list);
@@ -321,8 +314,12 @@ impl MemoriesStore {
         let Some(at) = self.changes.iter().position(|c| c.number == number) else {
             return;
         };
-        self.failed = true;
-        match self.changes.remove(at).what {
+        let what = self.changes.remove(at).what;
+        // A switch pressed again since ends as that press does.
+        let pressed_again = matches!(what, What::Switch(_))
+            && (self.changes.iter()).any(|c| matches!(c.what, What::Switch(_)));
+        self.failed |= !pressed_again;
+        match what {
             What::Add { edit, .. } => self.refused.push_back(edit),
             What::Update(mut edit) => {
                 // Of a memory that is there no more, they are a new one's.

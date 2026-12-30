@@ -32,7 +32,7 @@ class UnsavedMemories {
   /// Of memories to be added; the Add page has the first.
   final adds = <UnsavedMemory>[];
 
-  /// Of memories that were edited, by their id then.
+  /// Of memories that were edited, by the server's id.
   final edits = <String, UnsavedMemory>{};
 
   void letGo(UnsavedMemory words) {
@@ -261,12 +261,11 @@ NativeSheetDetailConfig buildNativeMemoryList(
 }
 
 /// The pages under the list of memories: Add memory, and one of each. They hold the
-/// words of [unsaved] ones; [currentId] is the id a memory has by now.
+/// words of [unsaved] ones.
 List<NativeSheetDetailConfig> buildNativeMemoryPages(
   AppLocalizations l10n,
   List<ServerMemory> memories,
   UnsavedMemories unsaved, {
-  required String Function(String id) currentId,
   required bool advanced,
 }) {
   final refused = unsaved.adds.firstOrNull;
@@ -284,10 +283,7 @@ List<NativeSheetDetailConfig> buildNativeMemoryPages(
       l10n,
       memories,
       advanced: advanced,
-      unsaved: {
-        for (final MapEntry(:key, :value) in unsaved.edits.entries)
-          currentId(key): value,
-      },
+      unsaved: unsaved.edits,
     ),
   ];
 }

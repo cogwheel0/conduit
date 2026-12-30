@@ -1991,7 +1991,6 @@ class NativeSheetHydrationService {
           l10n,
           memories,
           _ref.read(unsavedMemoriesProvider),
-          currentId: notifier.currentId,
           advanced: advanced,
         ),
       );

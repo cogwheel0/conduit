@@ -119,7 +119,7 @@ fn the_switch_is_as_pressed_last(cx: &mut TestAppContext) {
     let store = store(&daemon, cx);
     daemon.on::<methods::MemoriesDelete>(|_| Ok(listed(&TWO[1..])));
     daemon.on::<methods::MemoriesSetEnabled>(|p| {
-        let mut list = listed(&TWO);
+        let mut list = listed(&TWO[1..]);
         list["enabled"] = p["enabled"].clone();
         Ok(list)
     });
@@ -132,15 +132,38 @@ fn the_switch_is_as_pressed_last(cx: &mut TestAppContext) {
     assert!(!enabled(&store, cx));
     store.update(cx, |s, cx| s.set_enabled(true, cx));
     assert!(enabled(&store, cx));
-    switching.release_one();
-    cx.run_until_parked();
-    assert!(enabled(&store, cx), "the first answer moved it");
-    assert_eq!(shown(&store, cx), ["Sea"]);
-    switching.release();
     deleting.release();
     cx.run_until_parked();
-    assert!(enabled(&store, cx));
-    assert_eq!(shown(&store, cx), ["Sea"]);
+    // The one asked for last answers first, where there are two.
+    for _ in 0..2 {
+        switching.release_newest();
+        cx.run_until_parked();
+        assert!(enabled(&store, cx));
+        assert_eq!(shown(&store, cx), ["Sea"]);
+    }
+}
+
+/// Refused, the switch goes back and says so, unless it was pressed again since.
+#[gpui_kit::test]
+fn a_refused_switch_counts_only_as_the_last_press(cx: &mut TestAppContext) {
+    for refused_last in [false, true] {
+        let daemon = FakeDaemon::new();
+        let store = store(&daemon, cx);
+        // Pressed off and on again; one of them is refused.
+        daemon.on::<methods::MemoriesSetEnabled>(move |p| {
+            let on = p["enabled"] == true;
+            let mut list = listed(&TWO);
+            list["enabled"] = p["enabled"].clone();
+            (on != refused_last).then_some(list).ok_or_else(refusal)
+        });
+        store.update(cx, |s, cx| {
+            s.set_enabled(false, cx);
+            s.set_enabled(true, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(enabled(&store, cx), !refused_last);
+        store.read_with(cx, |s, _| assert_eq!(s.failed, refused_last));
+    }
 }
 
 /// A memory that is still being added can be changed: that goes out under the id it

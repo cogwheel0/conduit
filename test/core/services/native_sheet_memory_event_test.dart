@@ -186,6 +186,9 @@ final class _MemoriesApi extends ApiService {
   /// How many writes the server refuses before it takes one.
   int failingWrites = 0;
 
+  /// Whether it refuses the edits, and takes the rest.
+  bool refusesEdits = false;
+
   /// Holds each write back until completed, when set.
   Completer<void>? writeGate;
   final adds = <_Write>[];
@@ -217,7 +220,15 @@ final class _MemoriesApi extends ApiService {
   }) async {
     await _refuseIfFailing();
     adds.add((content: content, type: type, path: path));
-    return _memory(type: type, path: path);
+    return ServerMemory(
+      id: 'm2',
+      userId: 'user-1',
+      content: content,
+      updatedAtEpoch: 20,
+      createdAtEpoch: 20,
+      type: type,
+      path: path,
+    );
   }
 
   @override
@@ -229,6 +240,7 @@ final class _MemoriesApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     await _refuseIfFailing();
+    if (refusesEdits) throw StateError('server unavailable');
     updates.add((content: content, type: type, path: path));
     return _memory(type: type, path: path);
   }
@@ -497,6 +509,11 @@ void main() {
           has,
           reason: 'flip $refused refused',
         );
+        // One that a later flip replaced is no failure.
+        expect(
+          find.text(AppLocalizationsEn().errorMessage),
+          refused == 2 ? findsOneWidget : findsNothing,
+        );
         await tester.pumpAndSettle(const Duration(seconds: 10));
       }
     });
@@ -732,6 +749,43 @@ void main() {
       await native.control('memory-save-retry:m1', null);
       expect(native.api.updates.single.content, 'Prefers metric units always');
       expect(native.api.adds, isEmpty);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
+    testWidgets('lets go of the words edited in a memory that was still being '
+        'added, as of any other', (tester) async {
+      final native = await _pumpApp(tester);
+      Object? words() => native
+          .items('memory-edit:m2')
+          .singleWhere((row) => row.id == 'memory-save:m2')
+          .value;
+      Future<void> toTheList() => native.detailAppeared('memory-manage');
+      native.api
+        ..refusesEdits = true
+        ..writeGate = Completer<void>();
+      await toTheList();
+      await native.control('memory-add-content', 'Lives by the sea');
+      final page = native
+          .items('memory-manage')
+          .firstWhere((row) => row.title == 'Lives by the sea')
+          .id;
+      await native.detailAppeared(page);
+      await native.control(
+        page.replaceFirst('memory-edit:', 'memory-save:'),
+        'Lives by the sea now',
+      );
+      await toTheList();
+      native.api.writeGate!.complete();
+      await tester.pumpAndSettle();
+      await toTheList();
+      expect(words(), 'Lives by the sea now');
+
+      await native.detailAppeared('memory-edit:m2');
+      NativeSheetBridge.instance.onDetailLeft(
+        PlatformNativeSheetDetailAppearedEvent(detailId: 'memory-edit:m2'),
+      );
+      await toTheList();
+      expect(words(), 'Lives by the sea');
       await tester.pumpAndSettle(const Duration(seconds: 10));
     });
 

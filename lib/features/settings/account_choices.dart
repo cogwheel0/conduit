@@ -72,9 +72,10 @@ class AccountChoices {
     final taken = _taken((settings) => settings.setMemoryEnabled(enabled));
     if (number == _lastMemory) await _drawMemory();
     final refused = !await taken;
-    if (asked != owner()) return;
+    // Pressed again meanwhile: that press says how it ended.
+    if (asked != owner() || number != _lastMemory) return;
     if (refused) sayFailed();
-    if (number == _lastMemory) await _drawMemory();
+    await _drawMemory();
   }
 
   Future<void> _drawMemory() => ref()
