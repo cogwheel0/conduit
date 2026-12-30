@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -435,7 +436,7 @@ class _FrameBudgetedStartupQueue {
     _tasks.add(
       _QueuedStartupTask(
         label: label,
-        readyAt: DateTime.now().add(delay),
+        readyAt: clock.now().add(delay),
         run: run,
       ),
     );
@@ -453,12 +454,11 @@ class _FrameBudgetedStartupQueue {
     if (_disposed || _running || _frameScheduled || _tasks.isEmpty) {
       return;
     }
-
-    final now = DateTime.now();
-    final nextReadyAt = _tasks.first.readyAt;
-    if (nextReadyAt.isAfter(now)) {
+    // The timer's clock, which a test's fake time moves.
+    final wait = _tasks.first.readyAt.difference(clock.now());
+    if (wait > Duration.zero) {
       _waitTimer?.cancel();
-      _waitTimer = Timer(nextReadyAt.difference(now), () => _pump(onError));
+      _waitTimer = Timer(wait, () => _pump(onError));
       return;
     }
 
@@ -470,7 +470,7 @@ class _FrameBudgetedStartupQueue {
       }
 
       final readyIndex = _tasks.indexWhere(
-        (task) => !task.readyAt.isAfter(DateTime.now()),
+        (task) => !task.readyAt.isAfter(clock.now()),
       );
       if (readyIndex == -1) {
         _pump(onError);
