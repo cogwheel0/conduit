@@ -11,6 +11,18 @@ Future<void> moveOpenWebUiConversation(
   final sync = _readProvider(ref, syncEngineProvider.notifier);
   String? missing;
   var stored = folderId;
+  final here = await _changeOpenWebUiChatHere(
+    ref,
+    conversationId,
+    write: (db, rawId) async {
+      stored = await db.chatsDao.moveWithOutbox(rawId, folderId);
+    },
+    show: (chat) => chat.copyWith(
+      folderId: stored,
+      archived: chat.archived && stored == null,
+    ),
+  );
+  if (here != null) return;
   await _changeOpenWebUiChat<void>(
     ref,
     conversationId,
@@ -24,15 +36,6 @@ Future<void> moveOpenWebUiConversation(
         folderId: Value(stored),
       );
       if (rows == 0) missing = rawId;
-    },
-    unsent: (db, rawId) async {
-      stored = db.foldersDao.folderToStore(folderId);
-      db.chatsDao.noteFolderSetHere(rawId, stored);
-      await db.chatsDao.updateEnvelopeWithOutbox(
-        rawId,
-        folderId: Value(stored),
-        enqueue: true,
-      );
     },
     show: (chat, _) => chat.copyWith(folderId: stored),
     afterwards: () => _fetchMissingChat(sync, missing),
@@ -54,6 +57,19 @@ Future<void> _fetchMissingChat(SyncEngine sync, String? chatId) async {
       stackTrace: stackTrace,
     );
   }
+}
+
+/// [send], and the chat fetched after it when it is not on this device.
+Future<String> _archiveThere(dynamic ref, Future<String> Function() send) {
+  final sync = _readProvider(ref, syncEngineProvider.notifier);
+  return OpenWebUiAccountHold.during(ref, (account) async {
+    final id = await send();
+    if (account.isCurrent &&
+        await account.database?.chatsDao.getChat(id) == null) {
+      await _fetchMissingChat(sync, id);
+    }
+    return id;
+  });
 }
 
 /// Refuses the id of a chat kept on this device: its raw id may name another

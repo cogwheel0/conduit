@@ -1,0 +1,93 @@
+part of 'channels_service.dart';
+
+/// Messages the windows send. The window that sends one shows it itself until
+/// it is answered, so nobody is told of the server's copy before that: the
+/// socket can bring it first, and it would stand there twice.
+extension _Sending on ChannelsService {
+  Future<ChannelMessageDto> _send(
+    String channelId, {
+    required String content,
+    required String? parentId,
+    required String? replyToId,
+    required List<Map<String, dynamic>> files,
+  }) async {
+    final session = _session();
+    // Sent again after it failed, it is looked for on the server first.
+    final unsent = _sends.unsent(
+      channelId,
+      content: content,
+      parentId: parentId,
+      replyToId: replyToId,
+      files: files,
+    );
+    final sending = unsent != null
+        ? (id: unsent, sent: _sends.again(unsent))
+        : _sends.send(
+            channelId,
+            content: content,
+            parentId: parentId,
+            replyTo: replyToId == null
+                ? null
+                : _held(channelId, replyToId) ??
+                      ChannelMessage(id: replyToId, channelId: channelId),
+            files: files,
+          );
+    _answering[sending.id] = null;
+    try {
+      final message = await sending.sent;
+      _sameAccount(session);
+      return _message(_shown(message)!);
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      _sameAccount(session);
+      final told = tailscaleRefusalRpcError(error);
+      throw RpcError(
+        code: told?.code ?? failedOrNotReachedCode(error),
+        // Found on the server later, it is told as gone under this id.
+        args: {...?told?.args, 'sendId': sending.id},
+        debugMessage: 'not posted: ${error.runtimeType}',
+      );
+    } finally {
+      // After the answer, which goes first over the same connection.
+      Timer.run(() => _answered(channelId, parentId, sending.id));
+    }
+  }
+
+  /// Whether [message], new to a list, is one its window waits for.
+  bool _waitsForAnswer(ChannelMessage message) {
+    final id = _sends.sentAs(message.id);
+    if (id == null || !_answering.containsKey(id)) return false;
+    _answering[id] = message;
+    return true;
+  }
+
+  void _answered(String channelId, String? parentId, String id) {
+    final message = _answering.remove(id);
+    if (_disposed || message == null) return;
+    final now = _held(channelId, message.id);
+    // Deleted meanwhile, or another account's by now.
+    if (now == null) return;
+    _events?.emit(
+      ConduitEventSpecs.channelsMessage,
+      ChannelMessagesChanged(
+        channelId: channelId,
+        parentId: parentId,
+        upserts: [_message(_shown(now)!)],
+      ),
+      scope: ChannelsService.scopeFor(channelId),
+    );
+  }
+
+  /// [send] was told as failed, and the server has it after all: its window lets
+  /// go of its own.
+  void _foundLate(ChannelSend send) => _events?.emit(
+    ConduitEventSpecs.channelsMessage,
+    ChannelMessagesChanged(
+      channelId: send.channelId,
+      parentId: send.parentId,
+      removed: [send.id],
+    ),
+    scope: ChannelsService.scopeFor(send.channelId),
+  );
+}

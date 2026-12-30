@@ -105,6 +105,36 @@ void main() {
   }
 
   test(
+    'an invitation answered with no, which leaves the agenda, can be answered '
+    'again',
+    () async {
+      final c = container();
+      await c.read(activeServerProvider.future);
+      final service = CalendarService(c);
+      addTearDown(service.dispose);
+      api.invited = true;
+      final key = (await service.agenda(const CalendarAgendaQuery()))
+          .days
+          .expand((day) => day.items)
+          .first
+          .key;
+      for (final answer in ['declined', 'accepted']) {
+        final event = await service.respond(
+          CalendarRsvpEdit(key: key, answer: answer),
+        );
+        expect(event.item.answer, answer);
+      }
+      expect(api.answers, [CalendarRsvp.declined, CalendarRsvp.accepted]);
+      await expectLater(
+        service.respond(
+          const CalendarRsvpEdit(key: 'another', answer: 'accepted'),
+        ),
+        throwsA(isA<RpcError>()),
+      );
+    },
+  );
+
+  test(
     "a saved event's editor saves later edits to it, not as another event",
     () async {
       final c = container();
@@ -136,6 +166,21 @@ final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
 
   var created = 0;
+
+  /// Whether the agenda has an event of somebody else's, until it is declined.
+  bool invited = false;
+  final answers = <CalendarRsvp>[];
+
+  @override
+  Future<CalendarRsvp> rsvpCalendarEvent(
+    String eventId,
+    CalendarRsvp status, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    answers.add(status);
+    invited = status != CalendarRsvp.declined;
+    return status;
+  }
   final updated = <String>[];
 
   static final _garden = CalendarModel.tryFromJson(const {
@@ -182,7 +227,36 @@ final class _Api extends ApiService {
     required String endIso,
     Iterable<String>? calendarIds,
     required ApiAuthSnapshot authSnapshot,
-  }) async => const <CalendarAgendaItem>[];
+  }) async => [
+    if (invited)
+      CalendarEventModel.tryFromJson({
+        'id': 'e2',
+        'calendar_id': 'theirs',
+        'user_id': 'user-2',
+        'title': 'Seed swap',
+        'start_at':
+            DateTime.now()
+                .add(const Duration(hours: 2))
+                .microsecondsSinceEpoch *
+            1000,
+        'end_at': null,
+        'all_day': false,
+        'rrule': null,
+        'instance_id': null,
+        'attendees': [
+          {
+            'id': 'x',
+            'event_id': 'e2',
+            'user_id': 'user-1',
+            'status': 'pending',
+            'created_at': 1,
+            'updated_at': 1,
+          },
+        ],
+        'created_at': 1,
+        'updated_at': 1,
+      })!,
+  ];
 
   @override
   Future<CalendarEventModel> createCalendarEvent(

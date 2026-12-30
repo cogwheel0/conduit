@@ -23,12 +23,21 @@ extension _ThreadRoots on ChannelsService {
     _sameAccount(session);
     if (root == null) return null;
     _roots['$channelId/$parentId'] = root;
-    return _message(root);
+    return _message(_rootsTold['$channelId/$parentId'] = _shown(root)!);
   }
 
   /// The message [id] when the channel's own list holds it.
-  ChannelMessage? _onPage(String channelId, String id) =>
-      _snapshots[channelId]?.firstWhereOrNull((message) => message.id == id);
+  ChannelMessage? _onPage(String channelId, String id) {
+    final page = channelMessagesProvider(channelId);
+    // After a change of account it can still be the other one's.
+    return _container.read(page.exists) &&
+            _container.read(page.notifier).holdsOwnMessages
+        ? _container
+              .read(page)
+              .value
+              ?.firstWhereOrNull((message) => message.id == id)
+        : null;
+  }
 
   /// Applies [change] to the message the thread [id] hangs off, when that
   /// thread was read, and tells the windows; null when it is gone.
@@ -43,13 +52,21 @@ extension _ThreadRoots on ChannelsService {
     final next = change(root);
     if (next == root) return;
     next == null ? _roots.remove(key) : _roots[key] = next;
+    _tellRoot(channelId, id, next);
+  }
+
+  void _tellRoot(String channelId, String id, ChannelMessage? root) {
+    final shown = _shown(root);
+    final key = '$channelId/$id';
+    if (shown != null && _rootsTold[key] == shown) return;
+    shown == null ? _rootsTold.remove(key) : _rootsTold[key] = shown;
     _events?.emit(
       ConduitEventSpecs.channelsMessage,
       ChannelMessagesChanged(
         channelId: channelId,
         parentId: id,
-        upserts: [if (next != null) _message(next)],
-        removed: [if (next == null) id],
+        upserts: [if (shown != null) _message(shown)],
+        removed: [if (shown == null) id],
       ),
       scope: ChannelsService.scopeFor(channelId),
     );

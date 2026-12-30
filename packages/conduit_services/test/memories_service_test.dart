@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -41,7 +43,7 @@ void main() {
     _MemoryOn.failure = null;
   });
 
-  MemoriesService service() {
+  MemoriesService service({bool ownSettings = false}) {
     final container = ProviderContainer(
       retry: daemonProviderRetry,
       overrides: [
@@ -50,7 +52,8 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(true),
         authTokenProvider3.overrideWithValue('token'),
         activeServerProvider.overrideWith((ref) async => _server),
-        personalizationSettingsProvider.overrideWith(_MemoryOn.new),
+        if (!ownSettings)
+          personalizationSettingsProvider.overrideWith(_MemoryOn.new),
       ],
     );
     addTearDown(container.dispose);
@@ -92,6 +95,21 @@ void main() {
       expect(list.enabled, isTrue);
     },
   );
+
+  test('a list read while the switch is on its way says what the server has', () async {
+    final memories = service(ownSettings: true);
+    expect((await memories.list()).enabled, isTrue);
+    for (final taken in [false, true]) {
+      final answer = api.switchAnswer = Completer<void>();
+      final pressed = memories.setEnabled(const MemoryToggle(enabled: false));
+      final ended = taken ? pressed : expectLater(pressed, throwsStateError);
+      await pumpEventQueue();
+      expect((await memories.list()).enabled, isTrue);
+      taken ? answer.complete() : answer.completeError(StateError('refused'));
+      await ended;
+      expect((await memories.list()).enabled, !taken);
+    }
+  });
 
   test('a change goes out while the list cannot be read, is told as written, '
       'and is not taken for all there is', () async {
@@ -192,9 +210,17 @@ final class _Api extends ApiService {
       written.add('clear');
 
   @override
+  Future<ServerUserSettings> getServerUserSettingsModel() async =>
+      const ServerUserSettings(memoryEnabled: true, memorySetting: true);
+
+  /// Holds the switch's answer, or refuses it, when set.
+  Completer<void>? switchAnswer;
+
+  @override
   Future<ServerUserSettings?> updateUserMemoryEnabled(bool enabled) async {
+    await switchAnswer?.future;
     written.add('switch');
-    return ServerUserSettings(memoryEnabled: enabled);
+    return ServerUserSettings(memoryEnabled: enabled, memorySetting: enabled);
   }
 
   ServerMemory _memory(String id, String content, {required String written}) {

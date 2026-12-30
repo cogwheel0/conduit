@@ -203,11 +203,20 @@ extension _PushPlace on PushSync {
         await _storeServerPlace(
           chatId,
           folderId: Value(serverFolderId),
+          // Taken out of the archive for the move alone, it is back in it.
+          archived: edit.archive ? null : resp['archived'] == true,
           opSeq: opSeq,
         );
         if (!folderGone) tellMoveRefused?.call(chat.title);
       }
 
+      if (movedFolder &&
+          !(await _db.outboxDao.pendingChatEdits(
+            chatId,
+            exceptSeq: opSeq,
+          )).folder) {
+        _db.chatsDao.noteFolderSetHere(chatId, chat.folderId);
+      }
       // A move into a folder brings the chat out of the archive.
       if (moved case {'archived': final bool archived}
           when !edit.archive && opSeq != null) {
@@ -224,7 +233,10 @@ extension _PushPlace on PushSync {
       // reconciler reads it where the pin wanted is on. A move never pins a
       // chat, so a pin found where none is wanted was made elsewhere.
       final serverPinned = resp['pinned'] == true;
-      final serverArchived = resp['archived'] == true;
+      // What the server has now is what its last answer said: a move into a
+      // folder takes a chat out of the archive.
+      final now = moved is Map<String, dynamic> ? moved as Map : resp;
+      final serverArchived = now['archived'] == true;
       final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
       final needsPinCheck =
           (movedFolder && desiredPin) ||
@@ -287,7 +299,9 @@ extension _PushPlace on PushSync {
       // above write too, and one may land before a later request fails, so
       // a copy or list read between them and the update is older than the
       // chat as pushed.
-      _db.chatsDao.notePushLanded(chatId);
+      _db.chatsDao
+        ..notePushLanded(chatId)
+        ..noteEnvelopeChanged(chatId, pinned: edit.pin, archived: edit.archive);
     }
     return refused;
   }

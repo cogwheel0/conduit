@@ -517,8 +517,8 @@ Future<void> _runLibreChatTurn(
       ?.database;
   final startConversationId = owner.conversationId;
   if (startConversationId != null) registry._bind(run, startConversationId);
-  final held = _ChatGenerationHold(runRef);
-  run._releaseGeneration = held.release;
+  final held = ChatGenerationHold(runRef);
+  run._generation = held;
   final projector = StructuredOutputStreamingProjector();
   var content = assistant.content;
   var materialized = !following;

@@ -11,8 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
-import '../../navigation/widgets/chats_drawer.dart'
-    show openSidebarConversation;
+import '../../navigation/utils/open_listed_chat.dart';
 
 /// Opens a sub-agent report's own chat on the chat page, as a chat from the
 /// list opens: a read that fails (offline) is said and offered again, and

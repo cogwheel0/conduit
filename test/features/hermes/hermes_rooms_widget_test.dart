@@ -719,8 +719,9 @@ void main() {
                 matching: find.text('Retry'),
               );
         slow = Completer();
+        final there = tester.getCenter(retry);
         for (var tap = 0; tap < 2; tap++) {
-          await tester.tap(retry);
+          await tester.tapAt(there);
           await settle();
         }
         expect(reads, unorderedEquals(read));

@@ -10,6 +10,10 @@
 /// pigeon API into every library that touched streaming, which is what kept
 /// the send path out of the sidecar.
 abstract interface class BackgroundExecutionPort {
+  /// The one id for all answers written on this device. Any other is one stream of
+  /// an Open WebUI server.
+  static const String answersHere = 'answers-here';
+
   /// Asks to keep running while [streamIds] are in flight.
   ///
   /// Best-effort by contract: the caller must not await this before

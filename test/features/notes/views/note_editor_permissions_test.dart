@@ -6,6 +6,7 @@ import 'package:conduit/features/notes/utils/note_file_download.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
 import 'package:conduit/features/notes/widgets/audio_player_dialog.dart';
 import 'package:conduit/features/notes/widgets/note_file_attachment.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/notes/utils/note_file_cards.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';

@@ -497,6 +497,7 @@ class ChatTimelineViewport extends StatefulWidget {
     this.liveFooter,
     this.trailingContent,
     this.hideUntilSettled = false,
+    this.turnEnded = false,
     this.rowRebuildKeys = const <Object?>[],
     this.estimateRowExtent,
     this.onRowExtentMeasured,
@@ -547,6 +548,10 @@ class ChatTimelineViewport extends StatefulWidget {
   final bool followLatest;
   final bool pinAutomatic;
   final bool hideUntilSettled;
+
+  /// The turn on screen ended: a move to the latest that began before keeps the
+  /// end it had, whatever comes under it.
+  final bool turnEnded;
   final VoidCallback onPointerDown;
   final VoidCallback onUserDragStart;
   final VoidCallback onUserDragEnd;
@@ -1879,7 +1884,17 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     binding.scheduleFrame();
   }
 
+  /// The latest offset, live until the turn on screen ends.
+  double Function(ScrollMetrics) _latestOfTurn() {
+    final endedBefore = widget.turnEnded;
+    double? latest;
+    return (position) => latest != null && !endedBefore && widget.turnEnded
+        ? latest!
+        : latest = _contentLatestOffset(position);
+  }
+
   Future<void> _animateToLatest({required Duration duration}) async {
+    final latest = _latestOfTurn();
     var position = _dimensionedPosition;
     if (position == null) return;
     final velocity = _springVelocity();
@@ -1905,7 +1920,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       }
       await _springTo(
         () => switch (_dimensionedPosition) {
-          final position? => _contentLatestOffset(position),
+          final position? => latest(position),
           null => null,
         },
         duration: duration,
@@ -2087,9 +2102,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       bool handedOff() =>
           pinnedPrompt &&
           widget.pinnedUserMessageId == null &&
-          widget.followLatest;
+          (widget.followLatest || widget.turnEnded);
+      final latest = _latestOfTurn();
       double? destination(ScrollMetrics position) => handedOff()
-          ? _contentLatestOffset(position)
+          ? latest(position)
           : _targetOffsetForMessageTop(messageId);
       var lastTarget = target;
       final arrived = await _springTo(

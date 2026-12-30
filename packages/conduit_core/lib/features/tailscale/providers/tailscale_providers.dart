@@ -146,9 +146,14 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
           state.status.state == TailscaleConnectionState.error,
       answers: ref.watch(tailscaleProxyAnswersProvider),
       restart: _startAnew,
+      rebind: runtime.rebind,
     );
     final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
-      if (phase == AppLifecyclePhase.resumed) lookAtNode();
+      if (phase == AppLifecyclePhase.resumed) {
+        lookAtNode();
+      } else if (phase.isBackground) {
+        watch.leftFront();
+      }
     });
     ref.onDispose(() {
       phases.cancel();
@@ -679,6 +684,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
             state.copyWith(config: state.config.copyWith(hasSavedNode: true)),
           );
         }
+      case TailscaleReboundEvent(:final reason, :final done, :final took):
+        DebugLogger.log(
+          done ? 'node-rebound' : 'node-not-rebound',
+          scope: 'tailscale/controller',
+          data: {'reason': reason, 'ms': took.inMilliseconds},
+        );
       // Sign-out reports the keys gone once storage has removed them.
       case TailscaleStateClearEvent():
         storage.clearStateStore().ignore();

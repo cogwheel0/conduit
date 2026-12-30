@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use conduit_protocol::{ModelList, ModelSummary, methods};
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
-use super::ComposerStore;
+use super::{ComposerEvent, ComposerStore};
 
 /// The pins on their way, by model.
 pub(super) type Pins = HashMap<String, Pin>;
@@ -72,6 +72,10 @@ impl ComposerStore {
                 // Another account's or daemon session's: listed anew since.
                 if s.scope != scope || s.session != session {
                     return;
+                }
+                let newest = s.pins.get(&id).is_some_and(|pin| pin.newest == Some(seq));
+                if newest && result.is_err() {
+                    cx.emit(ComposerEvent::PinNotSaved);
                 }
                 s.pin_answered(&id, seq, pinned, result.is_ok());
                 cx.notify();
@@ -195,6 +199,15 @@ mod tests {
             }));
             daemon.on::<methods::ModelsSetPinned>(|_| Err(refused()));
             let store = store(&daemon, Arc::default(), cx);
+            let told = std::rc::Rc::new(std::cell::Cell::new(0));
+            let count = told.clone();
+            let _told = cx.update(|cx| {
+                cx.subscribe(&store, move |_, event, _| {
+                    if matches!(event, ComposerEvent::PinNotSaved) {
+                        count.set(count.get() + 1);
+                    }
+                })
+            });
             store.update(cx, |s, cx| s.refresh_models(cx));
             cx.run_until_parked();
             store.update(cx, |s, cx| s.picker_opened(cx));
@@ -212,6 +225,7 @@ mod tests {
             answer.release();
             cx.run_until_parked();
             store.read_with(cx, |s, _| assert!(!is_pinned(s, "b"), "{read_between}"));
+            assert_eq!(told.get(), 1);
         }
     }
 

@@ -7,6 +7,8 @@
 //! page reopens), on `calendar.changed`, and after a reconnect, and drops it
 //! when the account changes.
 
+use std::collections::HashMap;
+
 use conduit_protocol::{
     CalendarAgenda, CalendarAgendaQuery, CalendarRef, CalendarVisibility, CalendarWallTime, Event,
     RpcError, events, methods,
@@ -37,6 +39,16 @@ pub struct CalendarStore {
     /// Bumped per agenda request: only the newest one lands.
     request: u64,
     fetch: Option<Task<()>>,
+    /// The answers to invitations on their way, by event: whichever sheet they were
+    /// pressed in, and also once it is closed.
+    rsvps: HashMap<String, Rsvp>,
+    rsvps_sent: u64,
+}
+
+struct Rsvp {
+    number: u64,
+    /// The one pressed last.
+    answer: String,
 }
 
 impl CalendarStore {
@@ -44,6 +56,31 @@ impl CalendarStore {
         Self {
             rpc: Some(rpc),
             ..Self::default()
+        }
+    }
+
+    /// The account answers `key` with `answer`. The number of a turn to send it in, or
+    /// None where one is under way, which sends it after its own.
+    pub fn answers(&mut self, key: &str, answer: &str) -> Option<u64> {
+        if let Some(rsvp) = self.rsvps.get_mut(key) {
+            rsvp.answer = answer.into();
+            return None;
+        }
+        self.rsvps_sent += 1;
+        let (number, answer) = (self.rsvps_sent, answer.into());
+        self.rsvps.insert(key.into(), Rsvp { number, answer });
+        Some(number)
+    }
+
+    /// The answer to `key` pressed last, while it is on its way.
+    pub fn answering(&self, key: &str) -> Option<&str> {
+        self.rsvps.get(key).map(|rsvp| rsvp.answer.as_str())
+    }
+
+    /// Turn `number` for `key` is over.
+    pub fn answered(&mut self, key: &str, number: u64) {
+        if self.rsvps.get(key).is_some_and(|r| r.number == number) {
+            self.rsvps.remove(key);
         }
     }
 
@@ -246,6 +283,7 @@ impl CalendarStore {
         self.paging = false;
         self.busy = false;
         self.fetch = None;
+        self.rsvps.clear();
         cx.notify();
         // A pane still showing reads the new account's agenda.
         if self.wanted {

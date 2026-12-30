@@ -174,6 +174,44 @@ Future<ProviderContainer> _pumpCard(
 }
 
 void main() {
+  testWidgets('the card of an answer that can\'t be asked for again offers no '
+      'Retry', (tester) async {
+    final message = hermesFailedMessage(
+      ChatMessage(
+        id: 'failed-reply',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime(2026),
+      ),
+      const ChatMessageError(content: 'Synthetic provider error'),
+      surface: const HermesErrorSurface(
+        layer: HermesErrorLayer.provider,
+        code: 'overloaded',
+      ),
+    );
+    for (final allowed in [true, false]) {
+      await tester.pumpWidget(
+        _app(
+          _overrides(null),
+          AssistantMessageWidget(
+            message: message,
+            animateOnMount: false,
+            onRegenerate: () {},
+            allowsRegenerate: allowed,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(HermesErrorCard),
+          matching: find.text(_l10n.retry),
+        ),
+        allowed ? findsOneWidget : findsNothing,
+      );
+    }
+  });
+
   testWidgets('a blocking failure says what broke and offers its action', (
     tester,
   ) async {
