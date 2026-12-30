@@ -80,7 +80,8 @@ class DetailsBlockSyntax extends md.BlockSyntax {
     final openingMatch = openingDetailsTags(rawBlock).firstOrNull;
     final closingIndex = rawBlock.toLowerCase().lastIndexOf('</details>');
 
-    if (openingMatch == null || closingIndex == -1) {
+    // The only end can stand in a value of the opening tag.
+    if (openingMatch == null || closingIndex < openingMatch.end) {
       return md.Element('p', [md.Text(rawBlock)]);
     }
 
