@@ -54,6 +54,7 @@ mod aside;
 mod compare_with;
 mod comparison;
 mod draft_words;
+mod folder_pair;
 mod kind;
 mod lasting;
 mod left_behind;
@@ -416,8 +417,11 @@ pub struct OneShot {
     /// The message's `@`/`$` mentions, so its text comes back with them
     /// ([`OneShot::with_mentions`]).
     pub mentions: Vec<ComposerMentionDto>,
-    /// Compare Models' other models.
+    /// Compare Models' other models, but for a folder's own second
+    /// ([`folder_pair`]).
     pub compare_with: Vec<ModelSummary>,
+    /// The person changed the folder's comparison: it is not shown again.
+    folder_changed: bool,
     /// Kept if it is refused.
     pub along: Along,
     /// It came from outside ([`ComposerStore::from_outside`]).
@@ -544,6 +548,7 @@ impl OneShot {
             } else {
                 later.compare_with
             },
+            folder_changed: first.folder_changed || later.folder_changed,
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
@@ -951,6 +956,9 @@ pub enum ComposerEvent {
     ComparisonOff { answers: String },
     /// An MCP item's text was given up: the field holds too much for it.
     ContentTooLarge,
+    /// A folder saved models to compare that can't all be used: its new chat
+    /// starts with fewer of them.
+    FolderModelsLeftOut,
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },
@@ -1192,6 +1200,13 @@ pub struct ComposerStore {
     /// How many compositions had settings of their own.
     new_chats: u64,
     new_chat_model: new_chat_model::NewChatModel,
+    /// The two models the folder compares in its new chats.
+    folder_pair: Option<folder_pair::FolderPair>,
+    /// As [`OneShot::folder_changed`], for the message in the box.
+    folder_changed: bool,
+    /// The new chats that wait with words and without their folder's second
+    /// model, which the person took away: a folder's own, or New Chat (none).
+    without_second: std::collections::HashSet<Option<String>>,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -1381,6 +1396,9 @@ impl ComposerStore {
             new_chat: new_chat::NewChatSettings::new(0),
             new_chats: 0,
             new_chat_model: Default::default(),
+            folder_pair: None,
+            folder_changed: false,
+            without_second: Default::default(),
             model_options: None,
             model_options_for: None,
             model_options_read: None,
@@ -2105,6 +2123,7 @@ impl ComposerStore {
         }
         self.lay_pins_over(&mut list);
         self.models = Some(list);
+        self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
         self.keep_picker_list();
@@ -2136,6 +2155,7 @@ impl ComposerStore {
         // It wins over a folder's default, also one still being looked up.
         let before = (self.chat_id().is_none()).then(|| self.picked_by_hand(id));
         let picked = id.to_string();
+        self.drop_folder_pair();
         // A coding agent answers alone: a comparison prepared before goes.
         if self
             .models
@@ -4826,6 +4846,7 @@ impl ComposerStore {
         self.new_chat_folder = None;
         self.filed_in = None;
         self.new_chat_model = Default::default();
+        self.drop_folder_pair();
         self.ask_mention_route(cx);
         cx.notify();
     }
@@ -4833,6 +4854,7 @@ impl ComposerStore {
     /// Clears what applies to one message: the `@` model, `#` context,
     /// attachments.
     pub fn clear_message(&mut self, cx: &mut Context<Self>) {
+        self.folder_pair_used();
         self.mention = None;
         self.compare_with.clear();
         self.knowledge.clear();
@@ -5079,6 +5101,7 @@ impl ComposerStore {
         }
         let words = self.box_words(text);
         self.left_while_saved(&words);
+        self.leave_folder_pair(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         self.leave_message(cx);
@@ -5117,9 +5140,11 @@ impl ComposerStore {
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
         self.new_chat_model = Default::default();
+        self.drop_folder_pair();
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
+        self.return_to_folder_pair();
         if opened || elsewhere {
             self.no_settings();
         }
@@ -5317,7 +5342,8 @@ impl ComposerStore {
             context: self.context.clone(),
             mention: self.mention.clone(),
             mentions: vec![],
-            compare_with: self.compare_with.clone(),
+            compare_with: self.chosen_beside(),
+            folder_changed: self.folder_changed(),
             along: Along::default(),
             from_outside: self.from_outside(),
         }
@@ -5374,6 +5400,7 @@ impl ComposerStore {
         if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;
         }
+        self.keep_folder_choice(used.folder_changed);
         self.release_held(cx);
         cx.notify();
         true
@@ -5562,6 +5589,8 @@ impl ComposerStore {
         self.end_draft_read(cx);
         self.no_settings();
         self.new_chat_model = Default::default();
+        self.without_second.clear();
+        self.drop_folder_pair();
         self.refresh_models(cx);
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);

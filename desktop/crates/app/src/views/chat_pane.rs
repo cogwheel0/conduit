@@ -7795,6 +7795,7 @@ mod tests {
         mod earlier_messages;
         mod files;
         mod first_message;
+        mod folder_models;
         mod settings;
         mod shared_replies;
         mod stop_after_send;
