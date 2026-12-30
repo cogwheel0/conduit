@@ -790,6 +790,43 @@ mod tests {
         }
     }
 
+    /// A line deep in a long block of code is brought into view, once.
+    #[gpui_kit::test]
+    fn a_match_in_code_is_scrolled_to(cx: &mut TestAppContext) {
+        const LINES: usize = 80;
+        let code: Vec<String> = (0..LINES)
+            .map(|n| {
+                if n == 50 {
+                    "let mooring = 2;".into()
+                } else {
+                    format!("let quay_{n} = 1;")
+                }
+            })
+            .collect();
+        let plain = "Plain words about harbours.\n\n".repeat(20);
+        let text = format!("{plain}```rust\n{}\n```\n\n{plain}", code.join("\n"));
+        let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+        transcript.update(cx, |t, cx| t.set_find(Some("mooring".into()), cx));
+        frames(cx);
+        let status = transcript.read_with(cx, |t, _| t.find_status());
+        assert_eq!(status, Some((Some(1), 1)));
+        let block = cx.debug_bounds("code-card-text").expect("the code");
+        let line = block.size.height / LINES as f32;
+        let top = block.top() + line * 50.;
+        assert!(
+            top >= px(-1.) && top + line <= px(401.),
+            "the line at {top}"
+        );
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        transcript.update(cx, |_, cx| cx.notify());
+        frames(cx);
+        assert_eq!(list.logical_scroll_top().offset_in_item, px(0.));
+    }
+
     /// The title of a note's card is found, before its words, also without any.
     #[gpui_kit::test]
     fn the_title_of_a_card_is_found(cx: &mut TestAppContext) {

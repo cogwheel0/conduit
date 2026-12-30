@@ -2,6 +2,7 @@
 
 pub mod approval;
 pub mod blocks;
+pub mod code_marks;
 pub mod composer;
 pub mod focus;
 pub mod kit;
