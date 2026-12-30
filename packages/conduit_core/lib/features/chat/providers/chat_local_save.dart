@@ -1,19 +1,53 @@
 part of 'chat_providers.dart';
 
 /// Writes the demo's answer [id] word by word, as a server's comes, until it is
-/// stopped or its chat is left.
+/// stopped. Its chat is in the list from the start; left, it keeps what stood there.
 Future<void> _writeDemoAnswer(dynamic ref, String text, String id) async {
   final notifier = ref.read(chatMessagesProvider.notifier);
+  final chat = ref.read(activeConversationProvider) as Conversation;
+  final asked = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final said = StringBuffer();
+  void keep() => _keepDemoChat(ref, chat, [
+    for (final message in asked)
+      message.id == id
+          ? message.copyWith(content: '$said', isStreaming: false)
+          : message,
+  ]);
+  keep();
   for (final word in text.split(' ')) {
     await Future<void>.delayed(const Duration(milliseconds: 40));
+    if (ref.read(activeConversationProvider)?.id != chat.id) return keep();
     final last =
         (ref.read(chatMessagesProvider) as List<ChatMessage>).lastOrNull;
     if (last?.id != id) return;
     if (!last!.isStreaming) break;
     notifier.appendToLastMessage('$word ');
+    said.write('$word ');
   }
   notifier.finishStreaming();
   await _saveConversationLocally(ref);
+}
+
+/// [chat] with [messages], in the demo's list, which is all that keeps it: nothing
+/// stores its read either. Not a temporary one, and not once the demo is over.
+Conversation _keepDemoChat(
+  dynamic ref,
+  Conversation chat,
+  List<ChatMessage> messages,
+) {
+  final now = DateTime.now();
+  final kept = chat.copyWith(
+    title: chat.title == kNewChatTitle
+        ? _generateConversationTitle(messages)
+        : chat.title,
+    messages: messages,
+    updatedAt: now,
+    lastReadAt: now,
+  );
+  if (!isTemporaryChat(chat.id) && demoIsOn((it) => ref.read(it))) {
+    ref.read(conversationsProvider.notifier).upsertConversation(kept);
+  }
+  return kept;
 }
 
 // Fallback: Save current conversation to local storage
@@ -84,15 +118,9 @@ Future<void> _saveConversationLocally(dynamic ref) async {
       return;
     }
     if (ref.read(reviewerModeProvider)) {
-      // Read again, the demo's list would be without it. Nothing keeps a read there.
-      final kept = updatedConversation.copyWith(
-        title: updatedConversation.title == kNewChatTitle
-            ? _generateConversationTitle(messages)
-            : updatedConversation.title,
-        lastReadAt: updatedConversation.updatedAt,
-      );
+      // Read again, the demo's list would be without it.
+      final kept = _keepDemoChat(ref, updatedConversation, messages);
       ref.read(activeConversationProvider.notifier).set(kept);
-      ref.read(conversationsProvider.notifier).upsertConversation(kept);
       return;
     }
     ref.read(activeConversationProvider.notifier).set(updatedConversation);

@@ -195,7 +195,9 @@ class ConversationSelectionController
     final scopedId = conversationScopedId(summary);
     final generation = state.generation + 1;
     final storage = chatStorageKindOf(summary);
-    final usesOpenWebUiStorage = chat.conversationUsesOpenWebUiStorage(summary);
+    // The demo's chats are no account's, and here.
+    final usesOpenWebUiStorage =
+        chat.conversationUsesOpenWebUiStorage(summary) && !demoIsOn(ref.read);
     state = ConversationSelectionState(
       generation: generation,
       pendingConversationId: scopedId,

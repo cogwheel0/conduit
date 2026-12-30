@@ -52,6 +52,11 @@ void main() {
         check(over.isCompleted).isFalse();
         if (into != null) check(sent.chatId).equals(into);
 
+        // A window that opens it now has it.
+        check(await chats.get(sent.chatId)).isNotNull();
+        check((await chats.list()).chats.map((chat) => chat.id))
+            .contains(sent.chatId);
+
         await turns.stop(sent.chatId);
         await over.future;
         final chat = (await chats.get(sent.chatId))!;

@@ -6,7 +6,9 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -14,6 +16,14 @@ import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+final class _Demo extends ReviewerMode {
+  @override
+  bool build() => true;
+
+  @override
+  Future<void> setEnabled(bool enabled) async => state = enabled;
+}
 
 /// Any request at all fails the test.
 final class _NoNetwork extends HttpOverrides {
@@ -25,6 +35,13 @@ final class _NoNetwork extends HttpOverrides {
     throw StateError('the demo opened a connection');
   }
 }
+
+/// The app's own `conversationSelectionProvider`, but for what its page shows.
+final _selection =
+    NotifierProvider<
+      ConversationSelectionController,
+      ConversationSelectionState
+    >(ConversationSelectionController.new);
 
 /// The demo answers by itself: it has no account, no server and no database.
 void main() {
@@ -38,7 +55,7 @@ void main() {
           final device = AppDatabase(NativeDatabase.memory());
           container = ProviderContainer(
             overrides: [
-              reviewerModeProvider.overrideWithValue(true),
+              reviewerModeProvider.overrideWith(_Demo.new),
               directLocalDatabaseProvider.overrideWithValue(device),
               appDatabaseProvider.overrideWithValue(null),
               apiServiceProvider.overrideWithValue(null),
@@ -125,13 +142,16 @@ void main() {
 
     final model = container.read(selectedModelProvider);
     final kinds = composerAttachmentKinds(container.read, model);
-    check([
-      kinds.file,
-      kinds.serverFile,
-      kinds.image,
-      kinds.web,
-      kinds.mcpContent,
-    ]).not((it) => it.contains(true));
+    final before = composerAttachmentKindsBeforeModel(container.read, open());
+    for (final kinds in [kinds, before]) {
+      check([
+        kinds.file,
+        kinds.serverFile,
+        kinds.image,
+        kinds.web,
+        kinds.mcpContent,
+      ]).not((it) => it.contains(true));
+    }
     final menu = chatMenuAvailability(container, open()!);
     check([
       menu.share,
@@ -181,6 +201,112 @@ void main() {
     done(clock);
     check(messages().single.content).equals(welcome.messages.single.content);
     check(open()!.id).equals(welcome.id);
+  });
+
+  /// Opens [chat] as the phone's drawer does.
+  void pick(Conversation chat, FakeAsync clock) {
+    ConversationSelectionResult? result;
+    container.read(_selection.notifier).select(chat).then((it) => result = it);
+    done(clock);
+    check(result!.error).isNull();
+    check(open()!.id).equals(chat.id);
+  }
+
+  Conversation row(String id) => listed().singleWhere((chat) => chat.id == id);
+
+  /// New Chat, as the phone's page begins one.
+  void newChat() {
+    container.read(chatMessagesProvider.notifier).clearMessages();
+    container.read(activeConversationProvider.notifier).clear();
+  }
+
+  inDemo('a chat of it opens from the list again, and goes on', (clock) {
+    durableSend(container, 'Hello there', null).ignore();
+    done(clock);
+    final id = open()!.id;
+    pick(row('demo-conv-1'), clock);
+    pick(row(id), clock);
+    answered(1);
+    durableSend(container, 'Show me code', null).ignore();
+    done(clock);
+    answered(2);
+  });
+
+  for (final followUp in [false, true]) {
+    inDemo('New Chat while ${followUp ? 'a later' : 'the first'} answer is '
+        'written leaves the chat in the list with what stood there', (clock) {
+      if (followUp) {
+        durableSend(container, 'Hello there', null).ignore();
+        done(clock);
+      }
+      durableSend(container, 'Show me code', null).ignore();
+      clock.elapse(Duration.zero);
+      final id = open()!.id;
+      // In the list from the start.
+      check(row(id).messages.last.role).equals('assistant');
+      check(row(id).messages.last.isStreaming).isFalse();
+
+      clock.elapse(const Duration(milliseconds: 200));
+      newChat();
+      done(clock);
+      check(messages()).isEmpty();
+      check(open()).isNull();
+
+      final left = row(id);
+      check(left.messages.map((m) => m.role)).deepEquals([
+        for (var i = 0; i < (followUp ? 2 : 1); i++) ...['user', 'assistant'],
+      ]);
+      final words = left.messages.last.content;
+      check(words.trim().split(' ')).length.isGreaterThan(2);
+      check(isConversationUnread(left)).isFalse();
+      pick(left, clock);
+      check(messages().last.content).equals(words);
+      check(messages().last.isStreaming).isFalse();
+    });
+  }
+
+  inDemo('the demo left while it answers leaves nothing in the next list', (
+    clock,
+  ) {
+    durableSend(container, 'Show me code', null).ignore();
+    clock.elapse(const Duration(milliseconds: 200));
+    container.read(reviewerModeProvider.notifier).setEnabled(false).ignore();
+    newChat();
+    done(clock);
+    check(listed()).isEmpty();
+  });
+
+  inDemo('a temporary chat is not in the list', (clock) {
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
+    final before = listed().length;
+    durableSend(container, 'Hello there', null).ignore();
+    done(clock);
+    answered(1);
+    check(listed()).length.equals(before);
+  });
+
+  inDemo('a message deleted leaves the others, also as the chat is opened '
+      'again', (clock) {
+    durableSend(container, 'Hello there', null).ignore();
+    done(clock);
+    durableSend(container, 'Show me code', null).ignore();
+    done(clock);
+    final id = open()!.id;
+    final [question, answer, ...] = messages();
+    deleteChatMessageGroup(container, [messages().last.id]).ignore();
+    done(clock);
+    pick(row('demo-conv-1'), clock);
+    pick(row(id), clock);
+    check(messages().map((m) => m.id))
+        .containsEqualInOrder([question.id, answer.id]);
+    check(messages()).length.equals(3);
+  });
+
+  inDemo('a read of it goes through', (clock) {
+    bool? read;
+    markConversationRead(container, 'demo-conv-1').then((it) => read = it);
+    done(clock);
+    check(read).equals(true);
   });
 
   // What lets the demo's chats stay is the demo, not that nobody is signed in.

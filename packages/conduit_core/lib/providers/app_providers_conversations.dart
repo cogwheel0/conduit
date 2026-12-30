@@ -539,7 +539,8 @@ class Conversations extends _$Conversations {
     }
     final summary = current[index].copyWith(
       updatedAt: active.updatedAt,
-      messages: const [],
+      // The demo has them nowhere else.
+      messages: demoIsOn(ref.read) ? active.messages : const [],
     );
     _replaceState([...current]..[index] = summary);
     _writeEnvelope(summary, before: current[index]);
@@ -663,7 +664,7 @@ class Conversations extends _$Conversations {
         : _conversationIndexForSelection(current, id);
     final listed = index >= 0 ? current![index] : null;
     final db = _readDatabase(listed, identity);
-    final temporary = isTemporaryChat(rawId);
+    final temporary = isTemporaryChat(rawId) || demoIsOn(ref.read);
     if (db == null && !temporary) {
       return Future<void>.error(StateError('no database holds chat $rawId'));
     }
