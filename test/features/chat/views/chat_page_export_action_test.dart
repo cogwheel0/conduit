@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/utility_components.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/features/chat/widgets/chat_export_sheet.dart';
@@ -316,6 +317,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -449,6 +451,31 @@ void main() {
     expect(file.text, contains('text of u1'));
     expect(file.text, contains('text of a2'));
     expect(file.text, isNot(contains('text of a1')));
+  });
+
+  testWidgets('the sheet closes for a tapped notification, but not while it '
+      'reads an export, which is still handed over', (tester) async {
+    await mountPage(tester, active: _chat());
+    final transcript = find.byKey(const Key('chat-export-transcript'));
+    Future<void> open() async {
+      await openOverflow(tester);
+      await tester.tap(find.text(_en.chatExportAction));
+      await tester.pumpAndSettle();
+      expect(transcript, findsOneWidget);
+    }
+
+    await open();
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(transcript, findsNothing);
+
+    await open();
+    await tester.tap(transcript);
+    await tester.pump();
+    expect(NavigationService.closeOverChat(), isFalse);
+    expect(await handedOver(tester), isNotNull);
+    await tester.pumpAndSettle();
+    expect(transcript, findsNothing);
   });
 
   testWidgets('the sheet scrolls where it does not fit: large text on a small '

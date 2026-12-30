@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/theme/theme_extensions.dart';
 import '../../shared/utils/external_link_launcher.dart';
+import '../../shared/widgets/closes_for_chat.dart';
 import '../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/support/support_links.dart';
@@ -43,6 +44,7 @@ Future<void> showReleaseNotesSheet({
 }) async {
   await ThemedSheets.showAdaptive<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     builder: (sheetContext) {
       void closeSheet() {
         Navigator.of(sheetContext).maybePop();

@@ -51,11 +51,15 @@ class HermesBackgroundWorkSheet extends ConsumerStatefulWidget {
 }
 
 class _HermesBackgroundWorkSheetState
-    extends ConsumerState<HermesBackgroundWorkSheet> {
+    extends ConsumerState<HermesBackgroundWorkSheet>
+    with HoldsOpen {
   /// The subagent shown in full, when one is.
   String? _selected;
   final Set<String> _killing = {};
   _Notice? _notice;
+
+  @override
+  bool get holdsOpen => _killing.isNotEmpty;
 
   /// Moves the elapsed times on while the sheet is open.
   Timer? _clock;
@@ -431,7 +435,8 @@ class _SubagentDetail extends ConsumerStatefulWidget {
   ConsumerState<_SubagentDetail> createState() => _SubagentDetailState();
 }
 
-class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
+class _SubagentDetailState extends ConsumerState<_SubagentDetail>
+    with HoldsOpen {
   final _steer = TextEditingController();
 
   /// What the list said of it last, kept once it finishes.
@@ -444,10 +449,10 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
     super.initState();
     _known = widget.listed;
     _steer.addListener(_changed);
-    NavigationService.unsavedHolders.add(_holdsText);
   }
 
-  bool _holdsText() => _steer.text.trim().isNotEmpty;
+  @override
+  bool get holdsOpen => _busy || _steer.text.trim().isNotEmpty;
 
   @override
   void didUpdateWidget(_SubagentDetail old) {
@@ -457,7 +462,6 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
 
   @override
   void dispose() {
-    NavigationService.unsavedHolders.remove(_holdsText);
     _steer.dispose();
     super.dispose();
   }

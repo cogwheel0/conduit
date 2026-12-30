@@ -7,6 +7,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_pr
 import 'package:conduit/features/direct_connections/views/direct_mcp_content_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -161,6 +162,44 @@ void main() {
       expect(find.textContaining('Exact local text.'), findsOneWidget);
     },
   );
+
+  testWidgets('closes for a tapped notification, unless words were typed for '
+      'a prompt or it was made with them', (tester) async {
+    final container = await _container(
+      inventoryLoader: (server) async => _inventory(server),
+      promptLoader: (server, prompt, arguments, signal) async =>
+          DirectMcpPromptPreview(
+            messages: [
+              DirectMcpPromptMessage(
+                role: 'user',
+                text: 'Explain ${arguments['topic']}',
+              ),
+            ],
+          ),
+      resourceLoader: (server, resource, signal) async =>
+          const DirectMcpResourcePreview(text: ''),
+    );
+    addTearDown(container.dispose);
+    await _pumpHost(tester, container);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
+    await tester.pumpAndSettle();
+    final topic = find.byKey(const Key('direct-mcp-argument-topic'));
+    await tester.enterText(topic, 'tides');
+    expect(NavigationService.closeOverChat(), isFalse);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Explain tides'), findsOneWidget);
+    expect(NavigationService.closeOverChat(), isFalse);
+
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(DirectMcpContentSheet), findsNothing);
+  });
 
   testWidgets('cancels a pending preview without inserting', (tester) async {
     final aborted = Completer<void>();
@@ -325,6 +364,7 @@ Future<void> _pumpHost(WidgetTester tester, ProviderContainer container) =>
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const _ContentHost(),

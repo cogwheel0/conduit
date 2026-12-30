@@ -6053,6 +6053,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     ThemedSheets.showCustom<bool>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       enableDrag: true,
       useSafeArea: true,

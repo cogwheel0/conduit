@@ -290,7 +290,8 @@ class _RemovedDraft {
   final Timer expiry;
 }
 
-class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
+class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
+    with HoldsOpen {
   /// How long a removed draft can be put back from the sheet.
   static const _undoWindow = Duration(seconds: 5);
 
@@ -307,14 +308,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
   /// as long as that address is in use.
   bool _needsHttps = false;
 
-  @override
-  void initState() {
-    super.initState();
-    NavigationService.unsavedHolders.add(_holdsEdit);
-  }
-
   /// Whether words for a message that is still in the queue are being edited.
-  bool _holdsEdit() => switch (_editingId) {
+  @override
+  bool get holdsOpen => switch (_editingId) {
     final id? =>
       _editController.text.trim().isNotEmpty &&
           ref.read(activeChatDraftQueueProvider)?.draftById(id) != null,
@@ -323,7 +319,6 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
 
   @override
   void dispose() {
-    NavigationService.unsavedHolders.remove(_holdsEdit);
     for (final removed in _removed) {
       removed.expiry.cancel();
     }

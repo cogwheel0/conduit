@@ -16,6 +16,7 @@ import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/not_reached_message.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
@@ -134,6 +135,7 @@ Future<void> showChatShareSheet({
   }
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     useSafeArea: true,
     isScrollControlled: true,
     builder: (_) => ChatShareSheet(conversation: conversation),
@@ -160,9 +162,10 @@ String? _nothingToShare(
   }
   final capabilities = read(libreChatCapabilitiesProvider);
   if (capabilities.isLoading) return null;
-  return capabilities.hasError
-      ? l10n.unableToConnectServer
-      : l10n.libraryAccessAccountCantShare;
+  // Rights that came too late for the sheet can allow it after all.
+  return capabilities.asData?.value.sharedLinks == false
+      ? l10n.libraryAccessAccountCantShare
+      : l10n.unableToConnectServer;
 }
 
 Future<void> _showNativeChatShareSheet({
@@ -438,7 +441,8 @@ class ChatShareSheet extends ConsumerStatefulWidget {
   ConsumerState<ChatShareSheet> createState() => _ChatShareSheetState();
 }
 
-class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
+class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
+    with HoldsOpen {
   late final String _conversationSelectionId;
 
   /// The app's container, which outlives the sheet: a request still out when
@@ -461,9 +465,19 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   bool _isDeleting = false;
   bool _isLookingUp = false;
 
+  /// The link is being made, updated or deleted.
+  bool _changesLink = false;
+
+  /// Where to say how that ended once the sheet has gone.
+  late final BuildContext _app;
+
+  @override
+  bool get holdsOpen => _changesLink;
+
   @override
   void initState() {
     super.initState();
+    _app = Navigator.of(context, rootNavigator: true).context;
     _conversationSelectionId = conversationScopedId(widget.conversation);
     _container = ProviderScope.containerOf(context, listen: false);
     _shareId = widget.conversation.shareId;
@@ -515,16 +529,28 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     });
   }
 
+  Future<R> _changing<R>(Future<R> Function() change) async {
+    _changesLink = true;
+    try {
+      return await change();
+    } finally {
+      _changesLink = false;
+    }
+  }
+
   Future<String> _ensureShareUrl() async {
     // An existing share is snapshotted again each time the user copies the
     // link, so the URL points at the latest persisted conversation state.
-    final link = await chat.shareConversationLink(
-      _container,
-      _conversationSelectionId,
-      // Use the sheet's snapshot even if another lookup changed the stored row.
-      unconfirmedShareId: isLibreChatConversation(widget.conversation)
-          ? _shareId ?? ''
-          : _unconfirmedShareId,
+    final link = await _changing(
+      () => chat.shareConversationLink(
+        _container,
+        _conversationSelectionId,
+        // Use the sheet's snapshot even if another lookup changed the stored
+        // row.
+        unconfirmedShareId: isLibreChatConversation(widget.conversation)
+            ? _shareId ?? ''
+            : _unconfirmedShareId,
+      ),
     );
     _unconfirmedShareId = null;
     if (mounted) {
@@ -576,9 +602,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isDeleting = true);
     try {
-      await chat.deleteConversationShareLink(
-        _container,
-        _conversationSelectionId,
+      await _changing(
+        () => chat.deleteConversationShareLink(
+          _container,
+          _conversationSelectionId,
+        ),
       );
       _unconfirmedShareId = null;
       if (mounted) {
@@ -602,8 +630,9 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     String message, {
     AdaptiveSnackBarType type = AdaptiveSnackBarType.info,
   }) {
-    if (!mounted) return;
-    AdaptiveSnackBar.show(context, message: message, type: type);
+    final where = mounted ? context : _app;
+    if (!where.mounted) return;
+    AdaptiveSnackBar.show(where, message: message, type: type);
   }
 
   @override
