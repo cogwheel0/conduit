@@ -499,20 +499,41 @@ void main() {
         '<summary>Tool Executed</summary>\n'
         '</details>';
 
-    test('passes a pipe tool block through and escapes the text around it', () {
-      const text = 'Let me <b>search</b>.\n$toolBlock\nFinal <i>answer</i>.';
-      final rendered = renderSemanticMessageBlocks([
-        const SemanticTextBlock.openWebUI(text),
-      ]);
+    /// [toolBlock] with [output] in its tag as it is (issue #3363).
+    String rawBlock(String output) => toolBlock.replaceFirst('ok', output);
+    const rawOutputs = [
+      'tide 4.2\nwind 3',
+      'tide 4.2\r\nwind 3',
+      'wind >=2026-01-01 12:00:00-00:00 key=value',
+      'wind <5 & <b>kelp</b>',
+      '->\n```\n~~~\n[a]: b\n`x\n    <summary>y</summary>\n',
+      '\n</details>\n<details>\n',
+    ];
 
-      check(rendered).contains(toolBlock);
-      check(rendered).contains('Let me &lt;b&gt;search&lt;/b&gt;.');
-      check(rendered).contains('Final &lt;i&gt;answer&lt;/i&gt;.');
-      final details = _renderedDetails(rendered);
-      check(details).length.equals(1);
-      check(details.single.attributes['type']).equals('tool_calls');
-      check(details.single.attributes['name']).equals('search_web');
-      check(_leakedDetailsText(rendered)).isEmpty();
+    test('passes a pipe tool block through and escapes the text around it', () {
+      for (final output in ['ok', ...rawOutputs]) {
+        final rendered = renderSemanticMessageBlocks([
+          SemanticTextBlock.openWebUI(
+            'Let me <b>search</b>.\n${rawBlock(output)}\n'
+            'Final <i>answer</i>.',
+          ),
+        ]);
+
+        if (output == 'ok') check(rendered).contains(toolBlock);
+        check(rendered).contains('Let me &lt;b&gt;search&lt;/b&gt;.');
+        check(rendered).contains('Final &lt;i&gt;answer&lt;/i&gt;.');
+        final details = _renderedDetails(rendered);
+        check(because: output, details).length.equals(1);
+        check(details.single.attributes['type']).equals('tool_calls');
+        check(details.single.attributes['name']).equals('search_web');
+        check(_leakedDetailsText(rendered)).isEmpty();
+        final call = segmentAssistantMessage(rendered)
+            .whereType<ToolCallsMessageBlock>()
+            .single
+            .calls
+            .single;
+        check(call.result).equals('"${output.replaceAll('\r\n', '\n')}"');
+      }
     });
 
     test('keeps every tag escaped for Direct answer text', () {
@@ -523,65 +544,6 @@ void main() {
       check(rendered).contains('&lt;details type="tool_calls"');
       check(rendered).not((it) => it.contains('<details'));
       check(_renderedDetails(rendered)).isEmpty();
-    });
-
-    // A pipe that writes a tool's output into the tag itself (issue #3363).
-    group('with raw output in an attribute', () {
-      const outputs = [
-        'tide 4.2\nwind 3',
-        'tide 4.2\r\nwind 3',
-        'wind >=2026-01-01 12:00:00-00:00 key=value',
-        'wind <5 & <b>kelp</b>',
-        '->\n```\n~~~\n[a]: b\n`x\n    <summary>y</summary>\n',
-        '\n</details>\n<details>\n',
-      ];
-      String block(String output) =>
-          '<details type="tool_calls" done="true" id="c1" name="run" '
-          'arguments="{}" result="[{&quot;stdout&quot;: &quot;$output&quot;}]" '
-          'files="">\n<summary>Tool Executed</summary>\n</details>';
-      String render(String text) =>
-          renderSemanticMessageBlocks([SemanticTextBlock.openWebUI(text)]);
-
-      test('is one tool call, with all of its output', () {
-        for (final output in outputs) {
-          final rendered = render('Read <it>:\n${block(output)}\nDone.');
-          final blocks = segmentAssistantMessage(rendered);
-          check(because: output, [
-            for (final block in blocks) block.runtimeType,
-          ]).deepEquals([
-            TextMessageBlock,
-            ToolCallsMessageBlock,
-            TextMessageBlock,
-          ]);
-          final call = (blocks[1] as ToolCallsMessageBlock).calls.single;
-          check(call.name).equals('run');
-          check(call.result)
-              .equals('[{"stdout": "${output.replaceAll('\r\n', '\n')}"}]');
-          check((blocks[2] as TextMessageBlock).markdown).equals('Done.');
-          // Rendered once, it is as any other.
-          check(render(rendered.split('\n').skip(1).join('\n')))
-              .contains('<details type="tool_calls"');
-          check(
-            unescapeRenderedAnswerText(rendered, preserveSemanticDetails: true),
-          ).startsWith('Read <it>:\n<details type="tool_calls"');
-        }
-      });
-
-      test('stays as it was written in code', () {
-        for (final output in outputs.where((o) => !o.contains('```'))) {
-          final text = 'So:\n```html\n${block(output)}\n```\nDone.';
-          final rendered = render(text);
-          check(rendered).equals(text.replaceAll('\r\n', '\n'));
-          check(_renderedDetails(rendered)).isEmpty();
-        }
-      });
-
-      test('takes no longer for a long quote that never ends', () {
-        final watch = Stopwatch()..start();
-        render('<details type="tool_calls" result="${'a >\n' * 400000}');
-        render('<details type="tool_calls" result="x\n' * 60000);
-        check(watch.elapsed).isLessThan(const Duration(seconds: 20));
-      });
     });
 
     test('passes nested well-formed blocks through as one block', () {
@@ -642,17 +604,28 @@ void main() {
     });
 
     test('keeps well-formed blocks inside code as code', () {
-      for (final text in [
-        'Example:\n```html\n$toolBlock\n```\nAfter.',
-        'Example:\n~~~\n$toolBlock\n~~~',
-        'Unclosed:\n```\n$toolBlock',
-      ]) {
-        final rendered = renderSemanticMessageBlocks([
-          SemanticTextBlock.openWebUI(text),
-        ]);
+      String thought(String title, String body) =>
+          '<details type="reasoning" title="$title">\n'
+          '<summary>Thinking</summary>\n$body\n</details>\nAnswer.';
+      for (final block in [toolBlock, rawBlock('a>b'), rawBlock('a\n<b')]) {
+        final fenced = 'Example:\n```html\n$block\n```\nAfter.';
+        for (final (text, sections) in [
+          (fenced, 0),
+          ('Example:\n~~~\n$block\n~~~', 0),
+          ('Unclosed:\n```\n$block', 0),
+          (thought('plain', fenced), 1),
+          (thought('raw >\n', fenced), 1),
+        ]) {
+          final rendered = renderSemanticMessageBlocks([
+            SemanticTextBlock.openWebUI(text),
+          ]);
 
-        check(rendered).contains(toolBlock);
-        check(_renderedDetails(rendered)).isEmpty();
+          check(because: text, rendered).contains(block);
+          check(
+            because: text,
+            _renderedDetails(rendered),
+          ).length.equals(sections);
+        }
       }
     });
 

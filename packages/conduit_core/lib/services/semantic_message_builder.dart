@@ -668,7 +668,7 @@ String _transformInlineMarkdownSegment(
 
 /// [value] with the opening tags of its sections on one line each
 /// ([spreadSemanticOpeners]), where that makes a section that passes through:
-/// any other, as in code, stays as it was written.
+/// any other, as in code, also in that of a section, stays as it was written.
 String _withWholeOpeners(String value) {
   var openers = spreadSemanticOpeners(value);
   // Without the ones left as they are, the text around the others reads
@@ -690,22 +690,36 @@ String _withWholeOpeners(String value) {
     text.write(value.substring(from));
     final whole = text.toString();
     final lines = whole.split('\n').map(_withoutCarriageReturn).toList();
-    final depths = List<int>.filled(lines.length + 1, 0);
-    _readFences(lines, withBlocks: true).sections.forEach((first, last) {
-      depths[first] += 1;
-      depths[last + 1] -= 1;
-    });
-    for (var index = 1; index < depths.length; index++) {
-      depths[index] += depths[index - 1];
-    }
+    final passed = _linesOfSections(lines);
     final kept = [
       for (final (index, opener) in openers.indexed)
-        if (depths[openerLines[index]] > 0) opener,
+        if (passed.contains(openerLines[index])) opener,
     ];
     if (kept.length == openers.length) return whole;
     openers = kept;
   }
   return value;
+}
+
+/// The lines of [lines] that belong to a section passing through, but for the code
+/// in it, whose fences are read on their own: what is said there is an example.
+Set<int> _linesOfSections(List<String> lines) {
+  final sections = _readFences(lines, withBlocks: true).sections;
+  final passed = <int>{};
+  for (var first = 0; first < lines.length; first++) {
+    final last = sections[first];
+    if (last == null) continue;
+    passed.addAll([first, last]);
+    final body = _readFences(
+      lines.sublist(first + 1, last),
+      withBlocks: false,
+    ).lines;
+    for (final (index, line) in body.indexed) {
+      if (!_isCode(line)) passed.add(first + 1 + index);
+    }
+    first = last;
+  }
+  return passed;
 }
 
 final _renderedAnswerUnescape = HtmlUnescape();
