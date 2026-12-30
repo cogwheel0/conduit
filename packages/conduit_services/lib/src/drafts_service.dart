@@ -107,10 +107,13 @@ final class DraftsService {
 
   Future<Draft> get(DraftRef ref) async {
     final context = await contextFor(ref.chatId, ref.folderId);
+    final account = _items?.ofAccount;
     final store = context.store;
     if (store == null) {
       return switch (ref.chatId) {
-        final chatId? => _returnedTo(chatId),
+        final chatId? => _returnedTo(chatId).copyWith(
+          keptIn: await DraftItemsService.idOf(account),
+        ),
         null => const Draft(stored: false),
       };
     }
@@ -137,6 +140,7 @@ final class DraftsService {
           final model? when ref.chatId == null => _told(model),
           _ => null,
         },
+        keptIn: await DraftItemsService.idOf(account),
       );
     }, tells: true);
   }

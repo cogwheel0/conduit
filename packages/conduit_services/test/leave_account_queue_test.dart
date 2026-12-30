@@ -348,6 +348,30 @@ void main() {
     owui.changePassword('ada@example.com', 'pw-ada');
   }
 
+  test('a draft says which stored ones it is of', () async {
+    Future<void> signsIn(String user) async {
+      await sessionEnds();
+      await auth.loginWithPassword(
+        PasswordLogin(username: '$user@example.com', password: 'pw-$user'),
+      );
+      await inCharge(ada);
+    }
+
+    await drafts.save(DraftSave(text: 'High tide?', account: ada));
+    final before = await drafts.get(const DraftRef());
+    check(before.text).equals('High tide?');
+    check(before.keptIn).isNotNull().isNotEmpty();
+
+    await signsIn('ada');
+    final again = await drafts.get(const DraftRef());
+    check((again.text, again.keptIn)).equals(('High tide?', before.keptIn));
+
+    await signsIn('bo');
+    final other = await drafts.get(const DraftRef());
+    check(other.text).equals('');
+    check(other.keptIn).isNotNull().not((it) => it.equals(before.keptIn!));
+  });
+
   test("in the app's own chat, it waits there again once the same person has "
       'signed in after the session ended', () async {
     final app = runtime.container;

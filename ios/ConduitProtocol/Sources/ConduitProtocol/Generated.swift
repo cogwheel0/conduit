@@ -39398,19 +39398,26 @@ public struct Draft: Codable, Equatable, Sendable {
   /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
   /// then.
   public var model: DraftModelDto?
+  /// Stands for the account's stored drafts, in the reply to `drafts.get`: the same
+  /// word for as long as they are there, and another once they were deleted. Null
+  /// where it can't be told, and from a host whose own composer keeps the drafts.
+  /// It means nothing else.
+  public var keptIn: String?
 
   public init(
     text: String = "",
     mentions: [ComposerMentionDto]? = nil,
     stored: Bool = true,
     items: [DraftItemDto]? = nil,
-    model: DraftModelDto? = nil
+    model: DraftModelDto? = nil,
+    keptIn: String? = nil
   ) {
     self.text = text
     self.mentions = mentions
     self.stored = stored
     self.items = items
     self.model = model
+    self.keptIn = keptIn
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39419,6 +39426,7 @@ public struct Draft: Codable, Equatable, Sendable {
     case stored
     case items
     case model
+    case keptIn
   }
 
   public init(from decoder: Decoder) throws {
@@ -39428,6 +39436,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
     self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
+    self.keptIn = try container.decodeIfPresent(String.self, forKey: .keptIn)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39437,6 +39446,7 @@ public struct Draft: Codable, Equatable, Sendable {
     try container.encode(self.stored, forKey: .stored)
     try container.encodeIfPresent(self.items, forKey: .items)
     try container.encodeIfPresent(self.model, forKey: .model)
+    try container.encodeIfPresent(self.keptIn, forKey: .keptIn)
   }
 }
 
@@ -61822,7 +61832,7 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x5e460c7da8a3, // dto Draft
+  0x63e19ec85571, // dto Draft
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
   0xbf6f48210bbf, // dto DraftModelDto

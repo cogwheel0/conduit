@@ -733,6 +733,7 @@ fn words_of_a_temporary_chat_opened_again_are_said_to_be_lost(cx: &mut TestAppCo
         held.release();
         vcx.run_until_parked();
         daemon.returns::<methods::DraftsSave>(conduit_protocol::Draft {
+            kept_in: None,
             stored: false,
             ..Default::default()
         });

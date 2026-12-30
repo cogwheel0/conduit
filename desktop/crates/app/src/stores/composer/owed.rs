@@ -987,6 +987,7 @@ impl ComposerStore {
             let read = call.await;
             // From where nothing is stored come words the core gave back.
             let returned = matches!(&read, Ok(draft) if !draft.stored);
+            let kept_in = read.as_ref().ok().and_then(|draft| draft.kept_in.clone());
             let (mut stored, items) = match read {
                 Ok(draft) => {
                     let picked = draft.mentions.unwrap_or_default();
@@ -1029,7 +1030,7 @@ impl ComposerStore {
                     s.save_now(&key, words.clone(), cx);
                 }
                 if let Ok(words) = &mut stored {
-                    s.with_left_behind(&key, words, cx);
+                    s.with_left_behind(&key, words, kept_in, cx);
                 }
                 if let Some((chat, words)) = &s.owed.saving
                     && key.chat_id.as_deref() == Some(chat)
@@ -1324,6 +1325,7 @@ mod tests {
                 Ok(serde_json::json!({"text": p["text"], "stored": false}))
             });
             daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+                kept_in: None,
                 text: String::new(),
                 stored: false,
                 mentions: None,
@@ -1349,6 +1351,7 @@ mod tests {
                 error: None,
             };
             daemon.once::<methods::DraftsGet>(Ok(conduit_protocol::Draft {
+                kept_in: None,
                 text: "And storks?".into(),
                 stored: false,
                 mentions: None,
@@ -1385,6 +1388,7 @@ mod tests {
 
     fn gives_back(text: &str, daemon: &FakeDaemon) -> Given {
         let draft = conduit_protocol::Draft {
+            kept_in: None,
             text: text.into(),
             stored: false,
             mentions: None,
