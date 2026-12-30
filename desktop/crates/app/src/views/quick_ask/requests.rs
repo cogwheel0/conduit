@@ -12,7 +12,7 @@ use gpui_kit::{App, Context, Div, Entity, Stateful, Subscription, Window, canvas
 use super::QuickAskView;
 use crate::actions::{AllowRequest, DenyRequest, FocusComposer};
 use crate::stores::Stores;
-use crate::stores::session::Backend;
+use crate::stores::session::{Backend, SessionStore};
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::prompt::PromptCard;
 
@@ -52,10 +52,11 @@ pub(super) fn follow_session(
     window: &mut Window,
     cx: &mut Context<QuickAskView>,
 ) -> Subscription {
-    let mut demo = false;
+    let in_demo = |session: &SessionStore, cx: &App| session.backend(cx) == Some(Backend::Demo);
+    let mut demo = in_demo(stores.session.read(cx), cx);
     cx.observe_in(&stores.session, window, move |this, session, window, cx| {
         let was = demo;
-        demo = session.read(cx).backend(cx) == Some(Backend::Demo);
+        demo = in_demo(session.read(cx), cx);
         if was && !demo {
             this.forget(window, cx);
         }

@@ -256,11 +256,18 @@ fn the_demos_exchange_goes_with_the_demo(cx: &mut TestAppContext) {
         vcx.run_until_parked();
     };
     demo(true, vcx);
-    view.update_in(vcx, |v, window, cx| {
-        v.open_chat("demo-conv-1".into(), window, cx);
-    });
-    demo(true, vcx);
-    view.read_with(vcx, |v, cx| assert!(v.chat_id(cx).is_some()));
+    // Quick Ask is made as it is first used: that can be in the demo.
+    let settings = view.read_with(vcx, |v, _| v.settings.clone());
+    let made_in_it = vcx
+        .update(|window, cx| cx.new(|cx| QuickAskView::new(stores.clone(), settings, window, cx)));
+    for view in [&view, &made_in_it] {
+        view.update_in(vcx, |v, window, cx| {
+            v.open_chat("demo-conv-1".into(), window, cx);
+        });
+        view.read_with(vcx, |v, cx| assert!(v.chat_id(cx).is_some()));
+    }
     demo(false, vcx);
-    view.read_with(vcx, |v, cx| assert_eq!(v.chat_id(cx), None));
+    for (view, name) in [(&view, "made before"), (&made_in_it, "made in it")] {
+        view.read_with(vcx, |v, cx| assert_eq!(v.chat_id(cx), None, "{name}"));
+    }
 }
