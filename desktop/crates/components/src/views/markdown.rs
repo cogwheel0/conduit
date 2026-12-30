@@ -183,29 +183,51 @@ fn parse_math(latex: &str) -> Option<Vec<ratex_parser::ParseNode>> {
     if !latex.contains(PROVIDE) {
         return ratex_parser::parse(latex).ok();
     }
-    let mut parser = ratex_parser::Parser::new(latex);
+    let mut parser = ratex_parser::Parser::new(without_math_delimiters(latex));
     let provide = MacroDefinition::Function(PROVIDE_COMMAND);
     parser.gullet.set_macro(PROVIDE.into(), provide);
     parser.parse().ok()
 }
 
+/// `latex` without `$` or `$$` around it, which `ratex_parser::parse` takes off
+/// and the parser itself doesn't.
+fn without_math_delimiters(latex: &str) -> &str {
+    let latex = latex.trim();
+    ["$$", "$"]
+        .iter()
+        .find_map(|d| latex.strip_prefix(d)?.strip_suffix(d))
+        .map_or(latex, str::trim)
+}
+
 const PROVIDE: &str = r"\providecommand";
 
-/// A `\newcommand` that leaves a name that is taken alone, as in TeX and KaTeX:
-/// RaTeX's own gives it the new meaning.
+/// RaTeX's own: it defines the name, taken or not.
+static DEFINE: std::sync::LazyLock<Option<FnMacroHandler>> =
+    std::sync::LazyLock::new(
+        || match ratex_parser::Parser::new("").gullet.get_macro(PROVIDE) {
+            Some(MacroDefinition::Function(define)) => Some(*define),
+            _ => None,
+        },
+    );
+
+/// [`DEFINE`], but for a name that is taken, which it leaves alone, as in TeX
+/// and KaTeX.
 const PROVIDE_COMMAND: FnMacroHandler = |gullet| {
     // A macro's tokens are in the order of a stack, the first one last.
     let Some(name) = gullet.consume_arg(None)?.tokens.pop() else {
         return Err(ratex_parser::ParseError::msg("a name was expected"));
     };
     if !gullet.is_defined(&name.text) {
-        let mut define = name.clone();
-        define.text = r"\newcommand".into();
-        return Ok(vec![name, define]);
+        let Some(define) = *DEFINE else {
+            return Err(ratex_parser::ParseError::msg("nothing defines it"));
+        };
+        gullet.push_token(name);
+        return define(gullet);
     }
     gullet.consume_spaces();
     while gullet.future().text == "[" {
-        while !matches!(gullet.pop_token().text.as_str(), "]" | "EOF") {}
+        gullet.pop_token();
+        gullet.consume_arg(Some(&["]"]))?;
         gullet.consume_spaces();
     }
     gullet.consume_arg(None)?;
@@ -1311,12 +1333,25 @@ mod tests {
                 at("name")
             );
         }
+        // What only this engine's own handling can get wrong: `\newcommand` made
+        // another name for it, and a formula in its delimiters.
+        for (formula, same) in [
+            (
+                r"\let\newcommand\providecommand\providecommand{\foo}{r}\foo",
+                "r",
+            ),
+            (r"$\providecommand{\R}{r}\R$", r"\R"),
+            (r"$$ \providecommand{\R}{r}\R $$", r"\R"),
+        ] {
+            assert_eq!(pixels(formula, ink), pixels(same, ink), "{formula}");
+        }
         // Cut off while it is still being written.
         for latex in [
             PROVIDE,
             r"\providecommand{\R}[",
             r"\providecommand{\R}[1",
             r"\providecommand{\R}{",
+            r"\frac{\providecommand{\R}[}{2}",
         ] {
             assert!(parse_math(latex).is_none(), "{latex}");
         }
