@@ -111,7 +111,10 @@ impl Owed {
         let typed = typing.and_then(|typing| typing.words);
         let (below, typed) = if unread { (typed, None) } else { (None, typed) };
         // All that is in the box takes the place of what was owed for it.
-        let whole: HashMap<_, _> = owed.chain(typed).collect();
+        let whole = owed
+            .chain(typed)
+            .map(|(key, words)| (self.now(&key), words));
+        let whole: HashMap<_, _> = whole.collect();
         let mut left = HashMap::<_, Vec<_>>::new();
         for (key, words) in whole {
             let over = self.stored.get(&key).cloned();
@@ -120,7 +123,9 @@ impl Owed {
         let kept = (self.below.iter()).map(|(key, words)| (key.clone(), words.clone()));
         for (key, words) in kept.chain(below) {
             let over = None;
-            left.entry(key).or_default().push(Left { words, over });
+            left.entry(self.now(&key))
+                .or_default()
+                .push(Left { words, over });
         }
         left
     }

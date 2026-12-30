@@ -5230,6 +5230,7 @@ impl ComposerStore {
                     if let Some(typing) = &mut s._draft {
                         typing.words = None;
                     }
+                    let key = s.owed.now(&key);
                     let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
                     // It can have become a temporary chat's meanwhile.
                     if kept && s.may_store(&words) {

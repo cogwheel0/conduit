@@ -120,6 +120,8 @@ pub enum AccountsEvent {
     Blocked(AccountChange),
     /// This account was signed out of: what it had here is deleted.
     SignedOut(String),
+    /// Every account was, with [`AccountsStore::list`] what is left.
+    SignedOutOfAll,
 }
 
 /// A display name for an account: its user's name, else its email, else the
@@ -619,6 +621,13 @@ impl AccountsStore {
         }
     }
 
+    /// Every account was signed out of. `left` is known before that is told: whoever keeps
+    /// something for the one in charge has let go of it by then.
+    pub fn signed_out_of_all(&mut self, left: AccountList, cx: &mut Context<Self>) {
+        self.set_list(left, cx);
+        cx.emit(AccountsEvent::SignedOutOfAll);
+    }
+
     /// Starts `change`. Resolves with the daemon's answer (also reported as
     /// an [`AccountsEvent`] and in [`Self::notice`]).
     pub fn change(
@@ -788,8 +797,13 @@ impl AccountsStore {
                         cx.emit(AccountsEvent::Blocked(change));
                     }
                     Some(notice) => {
-                        if let AccountChange::Remove { account_id } = change {
-                            cx.emit(AccountsEvent::SignedOut(account_id));
+                        if let AccountChange::Remove { account_id: id } = change {
+                            let left = &result.accounts;
+                            let there = left.accounts.iter().any(|a| a.id == id)
+                                || left.libre_chat_accounts.iter().any(|a| a.id == id);
+                            if !there {
+                                cx.emit(AccountsEvent::SignedOut(id));
+                            }
                         }
                         self.tell(generation, notice, cx)
                     }

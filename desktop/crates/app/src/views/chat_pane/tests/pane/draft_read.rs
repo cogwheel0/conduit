@@ -738,12 +738,32 @@ fn refused_words_stay_with_an_account_that_has_no_session(cx: &mut TestAppContex
     assert_eq!(text_of(&pane, vcx), "Peas first quickly");
 }
 
-/// Nothing is kept of an account that was signed out of, in charge or not.
+/// The ways to delete what an account has on this computer.
+#[derive(Clone, Copy, Debug)]
+enum Deletes {
+    SignOut,
+    /// The daemon says that the accounts changed before it answers, and the list read
+    /// for that comes last.
+    SignOutListedLate,
+    SignOutOfAll,
+    ClearLocalData,
+}
+
+/// Nothing is kept of an account whose drafts are deleted, in charge or not, whichever
+/// way that is done.
 #[gpui_kit::test]
-fn refused_words_go_with_a_sign_out(cx: &mut TestAppContext) {
+fn refused_words_go_with_the_drafts(cx: &mut TestAppContext) {
     use crate::stores::accounts::AccountChange;
     use crate::stores::accounts::tests::{account, list};
-    for in_charge in [true, false] {
+    use crate::views::settings::{SettingsView, Tab};
+    let ways = [
+        Deletes::SignOut,
+        Deletes::SignOutListedLate,
+        Deletes::SignOutOfAll,
+        Deletes::ClearLocalData,
+    ];
+    let mut back = vec![];
+    for (way, in_charge) in ways.into_iter().flat_map(|way| [(way, true), (way, false)]) {
         let (daemon, stores, pane, vcx) = bench(cx);
         let accounts = two_accounts(&daemon);
         types_in_new_chat(&accounts, &stores, &pane, vcx);
@@ -753,24 +773,112 @@ fn refused_words_go_with_a_sign_out(cx: &mut TestAppContext) {
             accounts.lock().unwrap().settling = false;
             has_the_chats("b", &accounts, &stores, vcx);
         }
-        daemon.returns::<methods::AccountsRemove>(conduit_protocol::AccountChangeResult {
+        let done = |left| conduit_protocol::AccountChangeResult {
             outcome: conduit_protocol::AccountChangeOutcome::Done,
-            accounts: list(vec![account("b", "Blake", true, true)]),
+            accounts: list(left),
             leaving: None,
-        });
-        let sign_out = AccountChange::Remove {
-            account_id: "a".into(),
         };
-        drop((stores.accounts).update(vcx, |a, cx| a.change(sign_out, false, cx)));
+        match way {
+            Deletes::SignOut | Deletes::SignOutListedLate => {
+                let left = vec![account("b", "Blake", true, true)];
+                daemon.returns::<methods::AccountsList>(list(left.clone()));
+                daemon.returns::<methods::AccountsRemove>(done(left));
+                let late = matches!(way, Deletes::SignOutListedLate);
+                let answer = late.then(|| daemon.hold::<methods::AccountsRemove>());
+                let listed = late.then(|| daemon.hold::<methods::AccountsList>());
+                let change = AccountChange::Remove {
+                    account_id: "a".into(),
+                };
+                drop((stores.accounts).update(vcx, |a, cx| a.change(change, false, cx)));
+                vcx.run_until_parked();
+                assert_eq!(daemon.calls::<methods::AccountsRemove>().len(), 1);
+                if late {
+                    stores.accounts.update(vcx, |a, cx| a.refresh(cx));
+                    vcx.run_until_parked();
+                }
+                if let Some(answer) = answer {
+                    answer.release();
+                }
+                vcx.run_until_parked();
+                if let Some(listed) = listed {
+                    listed.release();
+                }
+                vcx.run_until_parked();
+            }
+            Deletes::SignOutOfAll => {
+                daemon.returns::<methods::ProfileSignOutAll>(done(vec![]));
+                vcx.update(|window, cx| {
+                    cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+                    let file = crate::temp_dir_kept_for_test().join("prefs.json");
+                    let settings = cx.new(|_| {
+                        crate::stores::settings::SettingsStore::load(file, false, vec!["en".into()])
+                    });
+                    let stores = stores.clone();
+                    cx.new(|cx| SettingsView::new(settings, stores, Tab::Profile, window, cx))
+                        .update(cx, |view, cx| view.sign_out_all(window, cx));
+                });
+                vcx.run_until_parked();
+                assert_eq!(daemon.calls::<methods::ProfileSignOutAll>().len(), 1);
+            }
+            Deletes::ClearLocalData => {
+                stores.connection.update(vcx, |_, cx| {
+                    cx.emit(ConnectionEvent::LocalDataReset {
+                        moved_to: "aside".into(),
+                    })
+                });
+                vcx.run_until_parked();
+            }
+        }
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
         vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::AccountsRemove>().len(), 1);
         {
             let mut there = accounts.lock().unwrap();
             there.settling = false;
             there.drafts.remove("a");
         }
+        let again = vec![account("a", "Avery", true, true)];
+        daemon.returns::<methods::AccountsList>(list(again));
         has_the_chats("a", &accounts, &stores, vcx);
         wait_past_saves(vcx);
-        assert_eq!(text_of(&pane, vcx), "", "in charge: {in_charge}");
+        assert_eq!(
+            stores.accounts.read_with(vcx, |a, _| a.in_charge_id()),
+            Some("a".into())
+        );
+        let words = text_of(&pane, vcx);
+        if !words.is_empty() {
+            back.push((way, in_charge, words));
+        }
     }
+    assert!(back.is_empty(), "way, in charge, words: {back:?}");
+}
+
+/// An answer that says nothing of a sign-out, and names the account still, ends nothing.
+#[gpui_kit::test]
+fn refused_words_stay_with_an_account_that_is_still_there(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    vcx.simulate_input(" quickly");
+    has_the_chats("b", &accounts, &stores, vcx);
+    let both = vec![
+        account("a", "Avery", false, true),
+        account("b", "Blake", true, true),
+    ];
+    daemon.returns::<methods::AccountsRemove>(conduit_protocol::AccountChangeResult {
+        outcome: conduit_protocol::AccountChangeOutcome::Unknown,
+        accounts: list(both),
+        leaving: None,
+    });
+    let sign_out = AccountChange::Remove {
+        account_id: "a".into(),
+    };
+    drop((stores.accounts).update(vcx, |a, cx| a.change(sign_out, false, cx)));
+    vcx.run_until_parked();
+    has_the_chats("a", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Peas first quickly");
 }

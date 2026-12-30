@@ -518,9 +518,11 @@ impl ChatPane {
                 }
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
-                if let AccountsEvent::SignedOut(account) = event {
-                    this.composer_store.update(cx, |c, _| c.signed_out(account));
-                }
+                this.composer_store.update(cx, |c, _| match event {
+                    AccountsEvent::SignedOut(account) => c.signed_out(account),
+                    AccountsEvent::SignedOutOfAll => c.signed_out_of_all(),
+                    AccountsEvent::Notice(_) | AccountsEvent::Blocked(_) => {}
+                });
             }),
             // The Chat menu says Start or Stop Dictation.
             cx.observe(&dictation, {
@@ -2257,7 +2259,9 @@ impl ChatPane {
                 self.composer_store.update(cx, |c, cx| c.look_for_model(cx));
                 self.read_failed_chat_again(cx);
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } => {
+                (self.composer_store).update(cx, |c, _| c.signed_out_of_all());
+            }
         }
     }
 
