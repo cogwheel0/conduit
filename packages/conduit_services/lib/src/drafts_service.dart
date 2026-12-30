@@ -110,6 +110,10 @@ final class DraftsService {
     final account = _items?.ofAccount;
     final store = context.store;
     if (store == null) {
+      if (ref.chatId case final chatId?
+          when _windowsPickModels && !_isElsewhere(chatId)) {
+        _checkStorage(_account());
+      }
       return switch (ref.chatId) {
         final chatId? => _returnedTo(chatId).copyWith(
           keptIn: await DraftItemsService.idOf(account),
@@ -407,13 +411,7 @@ final class DraftsService {
   /// that the account has is waited for: a process just started would say that
   /// nothing is stored.
   Future<ComposerDraftContext> _ofChat(String chatId) {
-    if (chatId.startsWith('direct-local:') ||
-        hermesSessionOf(chatId) != null ||
-        isSharedLinkChatId(chatId) ||
-        ownerOfReplied(_container, chatId) != null ||
-        _temporary.contains(chatId)) {
-      return _context(chatId, null);
-    }
+    if (_isElsewhere(chatId)) return _context(chatId, null);
     return _inTime((inTime) async {
       final asked = _account();
       await _signInSettled(inTime);
@@ -424,6 +422,29 @@ final class DraftsService {
       if (draft.store == null && _storageToCome()) throw _notOpenYet;
       return draft;
     });
+  }
+
+  /// Whether [chatId]'s draft, if it has one, is not the account's.
+  bool _isElsewhere(String chatId) =>
+      chatId.startsWith('direct-local:') ||
+      hermesSessionOf(chatId) != null ||
+      isSharedLinkChatId(chatId) ||
+      ownerOfReplied(_container, chatId) != null ||
+      _temporary.contains(chatId);
+
+  /// [account] has its drafts in its own storage only: this device's are nobody's.
+  /// Without a session it isn't open, and nobody can say what is in it.
+  void _checkStorage(_Account account) {
+    if (account.id == null ||
+        DraftItemsService.storageOfAccount(_container) != null ||
+        // The demo has none, whatever account is there.
+        _container.read(reviewerModeProvider)) {
+      return;
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.sessionExpired,
+      debugMessage: 'the account has no storage without a session',
+    );
   }
 
   static final _notOpenYet = TimeoutException(
@@ -458,6 +479,7 @@ final class DraftsService {
       account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
       if (draft.store == null && _storageToCome()) throw _notOpenYet;
+      _checkStorage(account);
       return (draft: draft, account: account);
     });
   }

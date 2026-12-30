@@ -464,7 +464,7 @@ impl ComposerStore {
     }
 
     pub(super) fn store_items(&mut self, cx: &mut Context<Self>) {
-        if self.lasting.copies.is_none() {
+        if self.lasting.copies.is_none() || self.is_unsure_of_drafts() {
             return;
         }
         self.copy_files(cx);
@@ -871,9 +871,11 @@ impl ComposerStore {
         true
     }
 
-    /// The daemon is back: what it refused, or did not say, is asked again.
+    /// The daemon is back, or the account's session: what was refused, or not said, is
+    /// asked again.
     pub(super) fn ask_copies_again(&mut self, cx: &mut Context<Self>) {
         self.lasting.refused.clear();
+        (self.lasting.of).retain(|_, copy| !matches!(copy, FileCopy::None));
         for id in self.lasting.unread.keys().copied().collect::<Vec<_>>() {
             self.read_copy_again(id, cx);
         }

@@ -1,3 +1,5 @@
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseOpenDeferred, DatabaseOpenReady;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
@@ -6,6 +8,8 @@ import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show FileUploadState;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseManagerProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show waitingMessagesOf;
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -15,6 +19,7 @@ import 'package:conduit_protocol/conduit_protocol.dart' show ComposerMentionDto;
 import 'package:riverpod/riverpod.dart';
 
 import 'direct_files_service.dart';
+import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 
 /// What waits behind the answers of the windows' chats as their account is
@@ -104,9 +109,16 @@ final class WaitingMessages {
     ChatDraftQueue queue,
     List<FileUploadState> files,
   ) async {
-    final draft = await _draftOf(queue.chatId);
-    final store = draft.store;
+    final place = await _draftOf(queue.chatId);
+    final store = place.store ?? _storeWithoutSession(queue);
     if (store == null) return false;
+    final draft = (
+      owner: place.owner,
+      scope: place.scope,
+      chatId: place.chatId,
+      store: store,
+      temporary: place.temporary,
+    );
     final account = _container.read(primaryAccountProvider);
     // Held here for its message alone, a file goes with that.
     final copies = {
@@ -171,6 +183,23 @@ final class WaitingMessages {
       // Its chat was deleted: there is no draft for it.
     }
     return false;
+  }
+
+  /// The drafts of the LibreChat account that is left, [queue]'s, once its session
+  /// ended: its storage is still there, and its own, as its id is of one person.
+  ComposerDraftStore? _storeWithoutSession(ChatDraftQueue queue) {
+    final account = queue.account;
+    if (queue.kind != ChatDraftQueueChat.libreChat || account is! String) {
+      return null;
+    }
+    final manager = _container.read(libreChatDatabaseManagerProvider);
+    return switch (manager.openForServerIdIfReady(account)) {
+      DatabaseOpenReady(:final database) => DraftItemsService.draftsIn(
+        _container,
+        database,
+      ),
+      DatabaseOpenDeferred() => null,
+    };
   }
 
   Future<String?> _copied(FileUploadState file) async {
