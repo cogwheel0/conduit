@@ -546,11 +546,14 @@ struct Accounts {
     drafts: std::collections::HashMap<String, String>,
     in_charge: String,
     settling: bool,
+    /// Which stored drafts account a has now.
+    kept_in: Option<String>,
 }
 
 fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
     let accounts = Arc::new(Mutex::new(Accounts {
         in_charge: "a".into(),
+        kept_in: Some("first".into()),
         ..Accounts::default()
     }));
     let not_yet = || {
@@ -576,7 +579,12 @@ fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
             return not_yet();
         }
         let text = there.drafts.get(&there.in_charge).cloned();
-        Ok(serde_json::json!({"text": text.unwrap_or_default(), "stored": true}))
+        let kept_in = match there.in_charge.as_str() {
+            "a" => there.kept_in.clone(),
+            _ => Some("of b".into()),
+        };
+        let text = text.unwrap_or_default();
+        Ok(serde_json::json!({"text": text, "stored": true, "keptIn": kept_in}))
     });
     accounts
 }
@@ -738,6 +746,72 @@ fn refused_words_stay_with_an_account_that_has_no_session(cx: &mut TestAppContex
     assert_eq!(text_of(&pane, vcx), "Peas first quickly");
 }
 
+/// What is kept goes into the drafts it was typed for, and waits while it can't be told
+/// which these are; the words of drafts that were deleted go. The list of accounts says
+/// nothing of it, early or late.
+#[gpui_kit::test]
+fn refused_words_go_only_into_the_same_ones_drafts(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let typed = "Peas first quickly";
+    for (read_first, kept_in, shown) in [
+        (true, vec![Some("first")], typed),
+        (true, vec![Some("second")], ""),
+        (true, vec![Some("second"), Some("first")], ""),
+        (true, vec![None, Some("first")], typed),
+        (true, vec![None, Some("second")], ""),
+        (false, vec![Some("first")], ""),
+        (false, vec![Some("second")], ""),
+    ] {
+        for named in ["Avery", "Casey"] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let accounts = two_accounts(&daemon);
+            if read_first {
+                types_in_new_chat(&accounts, &stores, &pane, vcx);
+                vcx.simulate_input(" quickly");
+            } else {
+                pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+                vcx.simulate_input(typed);
+            }
+            has_the_chats("b", &accounts, &stores, vcx);
+            // The session of a ends, and there is another.
+            stores.accounts.update(vcx, |a, cx| {
+                let ended = account("a", "Avery", false, false);
+                a.adopt(list(vec![ended, account("b", "Blake", true, true)]), cx)
+            });
+            vcx.run_until_parked();
+            for now in &kept_in {
+                {
+                    let mut there = accounts.lock().unwrap();
+                    there.drafts.remove("a");
+                    there.kept_in = now.map(str::to_string);
+                    there.in_charge = "a".into();
+                }
+                stores.accounts.update(vcx, |a, cx| {
+                    let signed_in = account("a", named, true, true);
+                    a.adopt(
+                        list(vec![signed_in, account("b", "Blake", false, true)]),
+                        cx,
+                    )
+                });
+                vcx.run_until_parked();
+                wait_past_saves(vcx);
+                if now.is_none() {
+                    assert_eq!(text_of(&pane, vcx), "", "put in where it can't be told");
+                    has_the_chats("b", &accounts, &stores, vcx);
+                }
+                if *now == Some("second") {
+                    assert_eq!(text_of(&pane, vcx), "", "{named}, read first: {read_first}");
+                    has_the_chats("b", &accounts, &stores, vcx);
+                    has_the_chats("a", &accounts, &stores, vcx);
+                }
+            }
+            wait_past_saves(vcx);
+            let said = format!("{kept_in:?}, listed as {named}, read first: {read_first}");
+            assert_eq!(text_of(&pane, vcx), shown, "{said}");
+        }
+    }
+}
+
 /// The ways to delete what an account has on this computer.
 #[derive(Clone, Copy, Debug)]
 enum Deletes {
@@ -755,7 +829,6 @@ enum Deletes {
 fn refused_words_go_with_the_drafts(cx: &mut TestAppContext) {
     use crate::stores::accounts::AccountChange;
     use crate::stores::accounts::tests::{account, list};
-    use crate::views::settings::{SettingsView, Tab};
     let ways = [
         Deletes::SignOut,
         Deletes::SignOutListedLate,
@@ -807,17 +880,7 @@ fn refused_words_go_with_the_drafts(cx: &mut TestAppContext) {
             }
             Deletes::SignOutOfAll => {
                 daemon.returns::<methods::ProfileSignOutAll>(done(vec![]));
-                vcx.update(|window, cx| {
-                    cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
-                    let file = crate::temp_dir_kept_for_test().join("prefs.json");
-                    let settings = cx.new(|_| {
-                        crate::stores::settings::SettingsStore::load(file, false, vec!["en".into()])
-                    });
-                    let stores = stores.clone();
-                    cx.new(|cx| SettingsView::new(settings, stores, Tab::Profile, window, cx))
-                        .update(cx, |view, cx| view.sign_out_all(window, cx));
-                });
-                vcx.run_until_parked();
+                signs_out_of_all(&stores, vcx);
                 assert_eq!(daemon.calls::<methods::ProfileSignOutAll>().len(), 1);
             }
             Deletes::ClearLocalData => {
@@ -854,31 +917,62 @@ fn refused_words_go_with_the_drafts(cx: &mut TestAppContext) {
     assert!(back.is_empty(), "way, in charge, words: {back:?}");
 }
 
-/// An answer that says nothing of a sign-out, and names the account still, ends nothing.
+/// An answer that names the account still ends nothing: one that says nothing of a
+/// sign-out, or a sign-out of all that is refused, also when it is forced.
 #[gpui_kit::test]
 fn refused_words_stay_with_an_account_that_is_still_there(cx: &mut TestAppContext) {
     use crate::stores::accounts::AccountChange;
     use crate::stores::accounts::tests::{account, list};
-    let (daemon, stores, pane, vcx) = bench(cx);
-    let accounts = two_accounts(&daemon);
-    types_in_new_chat(&accounts, &stores, &pane, vcx);
-    vcx.simulate_input(" quickly");
-    has_the_chats("b", &accounts, &stores, vcx);
-    let both = vec![
-        account("a", "Avery", false, true),
-        account("b", "Blake", true, true),
-    ];
-    daemon.returns::<methods::AccountsRemove>(conduit_protocol::AccountChangeResult {
-        outcome: conduit_protocol::AccountChangeOutcome::Unknown,
-        accounts: list(both),
-        leaving: None,
+    use conduit_protocol::AccountChangeOutcome;
+    for of_all in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        vcx.simulate_input(" quickly");
+        has_the_chats("b", &accounts, &stores, vcx);
+        let both = vec![
+            account("a", "Avery", false, true),
+            account("b", "Blake", true, true),
+        ];
+        let answer = |outcome| conduit_protocol::AccountChangeResult {
+            outcome,
+            accounts: list(both),
+            leaving: None,
+        };
+        if of_all {
+            let refused = answer(AccountChangeOutcome::BlockedByActiveReply);
+            daemon.returns::<methods::ProfileSignOutAll>(refused);
+            signs_out_of_all(&stores, vcx);
+            assert_eq!(daemon.calls::<methods::ProfileSignOutAll>().len(), 2);
+        } else {
+            daemon.returns::<methods::AccountsRemove>(answer(AccountChangeOutcome::Unknown));
+            let sign_out = AccountChange::Remove {
+                account_id: "a".into(),
+            };
+            drop((stores.accounts).update(vcx, |a, cx| a.change(sign_out, false, cx)));
+            vcx.run_until_parked();
+        }
+        has_the_chats("a", &accounts, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(
+            text_of(&pane, vcx),
+            "Peas first quickly",
+            "of all: {of_all}"
+        );
+    }
+}
+
+/// Settings' Sign Out of All Accounts, and yes to all it asks.
+fn signs_out_of_all(stores: &Stores, vcx: &mut VisualTestContext) {
+    use crate::views::settings::{SettingsView, Tab};
+    vcx.update(|window, cx| {
+        cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+        let file = crate::temp_dir_kept_for_test().join("prefs.json");
+        let settings = cx
+            .new(|_| crate::stores::settings::SettingsStore::load(file, false, vec!["en".into()]));
+        let stores = stores.clone();
+        cx.new(|cx| SettingsView::new(settings, stores, Tab::Profile, window, cx))
+            .update(cx, |view, cx| view.sign_out_all(window, cx));
     });
-    let sign_out = AccountChange::Remove {
-        account_id: "a".into(),
-    };
-    drop((stores.accounts).update(vcx, |a, cx| a.change(sign_out, false, cx)));
     vcx.run_until_parked();
-    has_the_chats("a", &accounts, &stores, vcx);
-    wait_past_saves(vcx);
-    assert_eq!(text_of(&pane, vcx), "Peas first quickly");
 }

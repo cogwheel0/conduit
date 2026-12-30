@@ -79,6 +79,12 @@ abstract class Draft with _$Draft {
     /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
     /// then.
     DraftModelDto? model,
+
+    /// Stands for the account's stored drafts, in the reply to `drafts.get`: the same
+    /// word for as long as they are there, and another once they were deleted. Null
+    /// where it can't be told, and from a host whose own composer keeps the drafts.
+    /// It means nothing else.
+    String? keptIn,
   }) = _Draft;
 
   factory Draft.fromJson(Map<String, dynamic> json) => _$DraftFromJson(json);

@@ -10,8 +10,9 @@
 //!   can begin with the other. What came behind stays behind them.
 //! * If it begins with neither, or was never read, they go below it. In doubt both are
 //!   kept: twice is better than lost.
-//! * Only what deletes the drafts ends what is kept: a sign-out, or the local data
-//!   cleared.
+//! * Only what deletes the drafts ends what is kept: a sign-out, the local data
+//!   cleared, or that the account's stored drafts are others now. Which they are comes with
+//!   each one that is read (`Draft.kept_in`), so nothing goes in before that is known.
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,10 +38,21 @@ impl Left {
     }
 }
 
+/// What is kept of one account.
+#[derive(Default)]
+struct Kept {
+    /// Which stored drafts it was typed for. None where none was read by then, and
+    /// empty once that can't be found out any more.
+    kept_in: Option<String>,
+    drafts: HashMap<DraftKey, Vec<Left>>,
+}
+
 #[derive(Default)]
 pub(super) struct LeftBehind {
     /// By the account they are for.
-    words: HashMap<String, HashMap<DraftKey, Vec<Left>>>,
+    words: HashMap<String, Kept>,
+    /// Which stored drafts the account in charge has, as far as one was read.
+    kept_in: Option<String>,
     /// The accounts whose drafts were deleted: nothing is kept for one until it has the
     /// chats anew, whenever the box lets go of it.
     signed_out: HashSet<String>,
@@ -50,14 +62,36 @@ impl ComposerStore {
     /// The account is left: what the daemon has not confirmed stays for it.
     pub(super) fn leave_behind(&mut self) {
         let words = self.owed.unconfirmed(self._draft.take());
-        if let Some(account) = self.accounts.in_charge.clone()
-            && !self.left_behind.signed_out.contains(&account)
-            && !words.is_empty()
-        {
-            let left = self.left_behind.words.entry(account).or_default();
-            for (key, words) in words {
-                left.entry(key).or_default().extend(words);
-            }
+        let kept_in = self.left_behind.kept_in.take();
+        let Some(account) = self.accounts.in_charge.clone() else {
+            return;
+        };
+        if self.left_behind.signed_out.contains(&account) {
+            return;
+        }
+        let kept = self.left_behind.words.entry(account).or_default();
+        if kept_in.is_some() && kept.kept_in.is_some() && kept_in != kept.kept_in {
+            *kept = Kept::default();
+        }
+        kept.kept_in = kept_in.or(kept.kept_in.take());
+        // What the chats' ids are now is known only until the account is let go of. What
+        // was kept under an old one is older.
+        let mut before: Vec<_> = std::mem::take(&mut kept.drafts).into_iter().collect();
+        before.sort_by_key(|(key, _)| self.owed.now(key) == *key);
+        for (key, words) in before.into_iter().chain(words) {
+            let key = self.owed.now(&key);
+            kept.drafts.entry(key).or_default().extend(words);
+        }
+    }
+
+    /// Account `id` has no session now. Which stored drafts it had, if none was read, can't
+    /// be told any more once it has one again.
+    pub fn session_ended(&mut self, id: &str) {
+        if let Some(kept) = self.left_behind.words.get_mut(id) {
+            kept.kept_in.get_or_insert_default();
+        }
+        if self.accounts.in_charge.as_deref() == Some(id) {
+            self.left_behind.kept_in.get_or_insert_default();
         }
     }
 
@@ -68,11 +102,12 @@ impl ComposerStore {
         self.left_behind.signed_out.insert(account.to_string());
     }
 
-    /// Every account was, or the local data of all of them is gone.
-    pub fn signed_out_of_all(&mut self) {
-        self.left_behind.words.clear();
+    /// Every account was but those `left`, or the local data of all of them is gone.
+    pub fn signed_out_of_all(&mut self, left: &[String]) {
+        (self.left_behind.words).retain(|account, _| left.contains(account));
         let shown = self.accounts.in_charge.clone();
-        self.left_behind.signed_out.extend(shown);
+        let gone = shown.filter(|account| !left.contains(account));
+        self.left_behind.signed_out.extend(gone);
     }
 
     /// The account in charge has its chats again: what was left of it goes into its
@@ -83,7 +118,7 @@ impl ComposerStore {
         };
         self.left_behind.signed_out.remove(account);
         let left = self.left_behind.words.get(account);
-        let keys: Vec<DraftKey> = (left.into_iter().flat_map(HashMap::keys))
+        let keys: Vec<DraftKey> = (left.into_iter().flat_map(|kept| kept.drafts.keys()))
             .filter(|key| self.draft.as_ref() != Some(*key))
             .cloned()
             .collect();
@@ -92,17 +127,34 @@ impl ComposerStore {
         }
     }
 
-    /// `key`'s draft was read as `words`: what was left of it goes in.
+    /// `key`'s draft was read as `words`, one of those `kept_in`: what was left of it goes
+    /// in.
     pub(super) fn with_left_behind(
         &mut self,
         key: &DraftKey,
         words: &mut DraftWords,
+        kept_in: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let account = self.accounts.in_charge.as_ref();
-        let Some(kept) = account.and_then(|account| self.left_behind.words.get_mut(account)) else {
+        if kept_in.is_some() {
+            self.left_behind.kept_in.clone_from(&kept_in);
+        }
+        let Some(account) = &self.accounts.in_charge else {
             return;
         };
+        let Some(kept) = self.left_behind.words.get_mut(account) else {
+            return;
+        };
+        match (&kept.kept_in, &kept_in) {
+            // It waits.
+            (Some(_), None) => return,
+            (Some(typed_for), Some(now)) if typed_for != now => {
+                self.left_behind.words.remove(account);
+                return;
+            }
+            _ => {}
+        }
+        let kept = &mut kept.drafts;
         // The chat can have another id since: what was kept under an old one is older.
         let its = kept.extract_if(|at, _| self.owed.now(at) == *key);
         let mut its: Vec<_> = its.collect();
@@ -286,7 +338,7 @@ mod tests {
     /// back: what was kept under either id is all there, the oldest first.
     #[gpui_kit::test]
     fn words_left_behind_are_found_under_the_id_of_now(cx: &mut TestAppContext) {
-        for left_again in [false, true] {
+        for (left_again, leaves) in [(false, false), (true, false), (false, true), (true, true)] {
             let (daemon, store, kept) = on_a_draft(cx);
             let both = (&store, &kept);
             opens("a", Some("c1"), "One", both, cx);
@@ -297,16 +349,23 @@ mod tests {
             store.update(cx, |s, cx| s.rekey_chat("c1", "c9", cx));
             if left_again {
                 store.update(cx, |s, _| {
-                    let left = s.left_behind.words.get_mut("a").expect("the account's");
+                    let kept = s.left_behind.words.get_mut("a").expect("the account's");
                     let three = Left {
                         words: "Three".into(),
                         over: None,
                     };
-                    left.insert(draft(Some("c9")).unwrap(), vec![three]);
+                    kept.drafts.insert(draft(Some("c9")).unwrap(), vec![three]);
                 });
+            }
+            // The account is left once more before the read is over.
+            if leaves {
+                opens("b", None, "", both, cx);
             }
             reading.release();
             cx.run_until_parked();
+            if leaves {
+                opens("a", Some("c9"), "One", both, cx);
+            }
             let whole = if left_again {
                 "One two\n\nThree"
             } else {

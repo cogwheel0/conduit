@@ -513,11 +513,16 @@ impl ChatPane {
                     this.composer_store
                         .update(cx, |c, cx| c.take_up_left_behind(cx));
                 }
+                let all = this.stores.accounts.read(cx).accounts();
+                let ended = all.iter().filter(|a| !a.has_session);
+                let ended: Vec<_> = ended.map(|a| a.id.clone()).collect();
+                this.composer_store
+                    .update(cx, |c, _| ended.iter().for_each(|id| c.session_ended(id)));
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
                 this.composer_store.update(cx, |c, _| match event {
                     AccountsEvent::SignedOut(account) => c.signed_out(account),
-                    AccountsEvent::SignedOutOfAll => c.signed_out_of_all(),
+                    AccountsEvent::SignedOutOfAll { left } => c.signed_out_of_all(left),
                     AccountsEvent::Notice(_) | AccountsEvent::Blocked(_) => {}
                 });
             }),
@@ -2257,7 +2262,7 @@ impl ChatPane {
                 self.read_failed_chat_again(cx);
             }
             ConnectionEvent::LocalDataReset { .. } => {
-                (self.composer_store).update(cx, |c, _| c.signed_out_of_all());
+                (self.composer_store).update(cx, |c, _| c.signed_out_of_all(&[]));
             }
         }
     }
