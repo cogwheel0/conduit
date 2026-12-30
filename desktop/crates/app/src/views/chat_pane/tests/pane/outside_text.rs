@@ -399,6 +399,46 @@ fn changed_words_from_outside_are_stored_before_the_draft(cx: &mut TestAppContex
     }
 }
 
+/// The draft could not be read as the text came in over what was typed: it is
+/// asked for again, and what the user wrote is stored with it then.
+#[gpui_kit::test]
+fn changed_words_from_outside_are_stored_once_a_draft_that_failed_is_read(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = keep_drafts(&daemon);
+    kept.lock().unwrap().insert(String::new(), "Beans".into());
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let away = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (fails, from) = (away.clone(), kept.clone());
+    daemon.on::<methods::DraftsGet>(move |_| {
+        if fails.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(conduit_daemon::protocol::error("rpc.timeout", "not yet"));
+        }
+        Ok(serde_json::json!({"text": from.lock().unwrap()[""]}))
+    });
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(DRAFT);
+    share(SHARED, true, &pane, vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(" and mine");
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(20));
+    vcx.run_until_parked();
+    assert_eq!(text_of(&pane, vcx), format!("{SHARED} and mine"));
+    assert_eq!(kept.lock().unwrap()[""], "Beans", "written over unread");
+
+    away.store(false, std::sync::atomic::Ordering::SeqCst);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(20));
+    wait_past_saves(vcx);
+    let all = format!("{SHARED} and mine\n\nBeans\n\n{DRAFT}");
+    assert_eq!(kept.lock().unwrap()[""], all);
+    empty_by_hand(&pane, vcx);
+    assert_eq!(text_of(&pane, vcx), format!("Beans\n\n{DRAFT}"));
+}
+
 /// New Chat leaves an untouched text from outside for the draft. One that was
 /// changed stays.
 #[gpui_kit::test]

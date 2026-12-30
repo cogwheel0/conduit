@@ -725,6 +725,31 @@ fn words_typed_over_an_unread_draft_come_back_with_the_account(cx: &mut TestAppC
     assert_eq!(text_of(&pane, vcx), "Beans\n\nPeas first");
 }
 
+/// So is a text from outside that came in over them and was changed.
+#[gpui_kit::test]
+fn a_text_from_outside_over_an_unread_draft_comes_back_with_the_account(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    accounts.lock().unwrap().settling = true;
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("Peas first");
+    super::outside_text::share("Shared note", true, &pane, vcx);
+    assert_eq!(text_of(&pane, vcx), "Shared note");
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(" and mine");
+    wait_past_saves(vcx);
+    assert!(accounts.lock().unwrap().drafts.is_empty());
+    accounts.lock().unwrap().settling = false;
+    has_the_chats("b", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+    (accounts.lock().unwrap().drafts).insert("a".into(), "Beans".into());
+    has_the_chats("a", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    let all = "Beans\n\nShared note and mine\n\nPeas first";
+    assert_eq!(text_of(&pane, vcx), all);
+}
+
 /// An account whose session can't be read for a moment, or that a list doesn't name for
 /// one, was not signed out of: its words stay.
 #[gpui_kit::test]
