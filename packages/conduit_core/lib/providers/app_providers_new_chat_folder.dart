@@ -8,7 +8,7 @@ class NewChatFolderChoice extends Notifier<String?> {
 
   @override
   String? build() {
-    ref.watch(settledActiveAccountIdProvider);
+    ref.watch(activePersonProvider);
     ref.onDispose(() {
       unawaited(_ids?.cancel());
       _ids = null;

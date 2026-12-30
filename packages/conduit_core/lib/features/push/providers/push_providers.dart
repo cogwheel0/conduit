@@ -302,6 +302,7 @@ final pushTargetsProvider = FutureProvider<List<PushTarget>>((ref) async {
           entry.serverName,
         ),
         hasSession: entry.hasSession,
+        userId: entry.account.userId,
       ),
     if (hermesEnabled)
       for (final connection in connections) hermesPushTargetOf(connection),

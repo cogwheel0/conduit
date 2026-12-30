@@ -687,6 +687,12 @@ pub fn badge_for(setup: crate::views::account_menu::MenuSetup, account: &Account
     }
 }
 
+/// The account the account button stands for while a switch opens it.
+fn opening_account(stores: &Stores, cx: &App) -> Option<Account> {
+    let id = stores.accounts.read(cx).opening()?;
+    (crate::views::accounts::device_accounts(stores, cx).into_iter()).find(|a| a.id.as_ref() == id)
+}
+
 /// The account the sidebar's account button stands for.
 pub fn footer_account(stores: &Stores, cx: &App) -> Account {
     let l10n = cx.l10n().clone();
@@ -6672,10 +6678,19 @@ impl Render for SidebarView {
         let search_focused =
             gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
         let this = cx.entity().downgrade();
-        let frame = SidebarFrame::new(body, sync, account)
+        let opening = opening_account(&self.stores, cx);
+        let badge = match opening {
+            Some(_) => AccountBadge::Working,
+            None => account_badge(&self.stores, cx),
+        };
+        let role = match opening {
+            Some(_) => Some(l.desktop_signing_in()),
+            None => footer_role(&self.stores, cx),
+        };
+        let frame = SidebarFrame::new(body, sync, opening.unwrap_or(account))
             .width(crate::views::main_window::SidebarWidth::of(cx))
-            .account_role(footer_role(&self.stores, cx).map(SharedString::from))
-            .badge(account_badge(&self.stores, cx))
+            .account_role(role.map(SharedString::from))
+            .badge(badge)
             .head_focus(self.head_focus.clone())
             .switcher(switcher)
             .search(search, self.search_shown(cx), search_focused)

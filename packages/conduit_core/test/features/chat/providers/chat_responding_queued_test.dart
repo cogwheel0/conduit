@@ -329,6 +329,37 @@ void main() {
     check(seen).isEmpty();
   });
 
+  test(
+    'a question the server holds leaves the answer it waits for its Stop',
+    () async {
+      ChatMessage held(String id) =>
+          _question(id)
+              .copyWith(metadata: {kMessageHeldByServerMetadataKey: true});
+      final running = _answer('a1');
+      final ended = running.copyWith(isStreaming: false);
+      open('c1');
+      for (final (messages, expected) in [
+        ([running, held('q2')], written),
+        ([running, held('q2'), held('q3')], written),
+        ([ended, held('q2')], waiting),
+        // Not held, it has been answered or sent on: that answer counts then.
+        ([running, _question('q2')], waiting),
+      ]) {
+        show(messages);
+        await pumpEventQueue();
+        check(shown()).equals(expected);
+        check(
+          storedReplyFacts(
+            messages,
+            userId: 'me',
+            ownerId: 'me',
+            states: const {},
+          ),
+        ).equals((answering: expected.responding, stop: expected.stop));
+      }
+    },
+  );
+
   test('another person\'s running answer is not this account\'s to stop, with '
       'one of its own waiting beside it', () async {
     open('c1');

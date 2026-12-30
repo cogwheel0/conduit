@@ -129,6 +129,8 @@ class _SelfOpeningPageState extends State<_SelfOpeningPage> {
       placeholderHeight: _known.height,
       loadActionLabel: l10n?.openPreview ?? 'Open preview',
       icon: Icons.visibility_outlined,
+      // The question about its message covers the chat, as a page would.
+      stays: () => PageMessageAsker.maybeOf(context)?.isAsking ?? false,
       builder: _page,
     );
     // The page keeps its place in the tree, or it would start over.
@@ -155,6 +157,7 @@ class _SelfOpeningPageState extends State<_SelfOpeningPage> {
     final rule = widget.serverRule;
     if (rule == null) return widget.asked(open: true);
     if (_holds == null) return _EmbedLoadingCard(height: _known.height);
+    final asks = PageMessageAsker.maybeOf(context) != null;
     return WebContentFrame.drawn(
       document: wrapSandboxedHtmlDocument(
         widget.source,
@@ -164,7 +167,9 @@ class _SelfOpeningPageState extends State<_SelfOpeningPage> {
         dark: _dark ??= Theme.of(context).brightness == Brightness.dark,
         network: WebEmbedNetwork.blocked,
         tellsStoppedLoads: true,
+        asksToSend: asks ? PageMessageAsker.script : null,
       ),
+      asks: asks,
       showChrome: true,
       initialHeight: _known.height,
       onHeight: (context, height, by) {

@@ -22,7 +22,7 @@ TextEditingController sidebarSearchFieldController(Ref ref) {
   // The container's: this provider's own listener pauses while nothing on
   // screen watches it.
   final account = ref.container.listen(
-    primaryAccountProvider,
+    personInChargeProvider,
     (_, _) => controller.clear(),
   );
   ref.onDispose(account.close);

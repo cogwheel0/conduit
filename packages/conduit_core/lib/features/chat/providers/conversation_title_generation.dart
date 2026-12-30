@@ -159,7 +159,7 @@ Future<GeneratedConversationTitle> generateConversationTitle(
     }
     if (title == titleAsked) {
       // Asked for by the person, as a saved one is.
-      await chatLocks.runExclusive(
+      await chatLocks.runInBackground(
         rawConversationId,
         () async => database?.outboxDao.nameCompletions(rawConversationId),
       );
@@ -177,7 +177,7 @@ Future<GeneratedConversationTitle> generateConversationTitle(
       // In the chat's own lock too: a full save of the chat sends the title it
       // read, so one under way finishes before this one is written, and one
       // after it reads the new title from the database.
-      () => chatLocks.runExclusive(rawConversationId, () async {
+      () => chatLocks.runInBackground(rawConversationId, () async {
         // Compared as the server stores it, as it was when the title was asked
         // for: a rename made meanwhile is kept.
         final stored = await send(

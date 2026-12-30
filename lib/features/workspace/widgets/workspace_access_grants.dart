@@ -25,6 +25,7 @@ import 'package:conduit/shared/services/brand_service.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/utils/ui_utils.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/conduit_loading.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
@@ -1272,6 +1273,7 @@ class WorkspacePrincipalPicker extends StatefulWidget {
   }) {
     return ThemedSheets.showCustom<WorkspacePrincipalPreview>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (_) => WorkspacePrincipalPicker(
         directory: directory,
         allowUsers: allowUsers,
@@ -1292,6 +1294,7 @@ class WorkspacePrincipalPicker extends StatefulWidget {
   }) {
     return ThemedSheets.showCustom<List<WorkspacePrincipalPreview>>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (_) => WorkspacePrincipalPicker(
         directory: directory,
         allowUsers: allowUsers,
@@ -1308,7 +1311,8 @@ class WorkspacePrincipalPicker extends StatefulWidget {
       _WorkspacePrincipalPickerState();
 }
 
-class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker> {
+class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
+    with HoldsOpen {
   static const _searchDebounce = Duration(milliseconds: 300);
 
   final _controller = TextEditingController();
@@ -1322,6 +1326,9 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker> {
 
   /// What is checked, by `type:id`, in the order it was checked.
   final _selected = WorkspacePrincipalSelection();
+
+  @override
+  bool get holdsOpen => _selected.values.isNotEmpty;
 
   @override
   void initState() {

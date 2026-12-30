@@ -13,6 +13,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../theme/theme_extensions.dart';
 import '../adaptive_dropdown_field.dart';
+import '../closes_for_chat.dart';
 import '../platform_ui/platform_ui.dart';
 import '../../utils/external_link_launcher.dart';
 
@@ -285,6 +286,7 @@ class CitationBadgeGroup extends ConsumerWidget {
     return Material(
       type: MaterialType.transparency,
       child: PopupMenuButton<int>(
+        routeSettings: const ClosesForChat(),
         itemBuilder: (context) => [
           for (final index in validIndices)
             PopupMenuItem<int>(

@@ -2762,8 +2762,18 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Ensure bases are loaded in the centralized cache
     final cacheNotifier = ref.read(knowledgeCacheProvider.notifier);
-    await cacheNotifier.ensureBases();
+    final basesRead = await cacheNotifier.ensureBases();
     if (!mounted) return;
+    if (ref.read(knowledgeCacheProvider).bases.isEmpty) {
+      final l10n = AppLocalizations.of(context)!;
+      _showComposerNotice(
+        basesRead ? l10n.noItemsToDisplay : l10n.errorMessage,
+        type: basesRead
+            ? AdaptiveSnackBarType.info
+            : AdaptiveSnackBarType.warning,
+      );
+      return;
+    }
 
     // Track selected base ID outside the builder so it persists across rebuilds
     String? selectedBaseId = initialBaseId;
@@ -2784,9 +2794,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         final l10n = AppLocalizations.of(context)!;
         final cacheState = ref.read(knowledgeCacheProvider);
         final bases = cacheState.bases;
-        if (bases.isEmpty) {
-          return;
-        }
         final selectedBase = await NativeSheetBridge.instance
             .presentOptionsSelector(
               title: l10n.knowledgeBase,
@@ -6046,6 +6053,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     ThemedSheets.showCustom<bool>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       enableDrag: true,
       useSafeArea: true,

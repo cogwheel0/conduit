@@ -253,7 +253,7 @@ enum QueuePhase { idle, stopping, admitting }
 ///
 /// Every draft waiting when the answer finishes goes out as one message
 /// (the texts joined by a blank line, the files in order), as Open WebUI's
-/// own queue does. Queued drafts live in the daemon's memory only.
+/// own queue does.
 @freezed
 abstract class QueueState with _$QueueState {
   const factory QueueState({
@@ -310,9 +310,14 @@ abstract class QueueState with _$QueueState {
     /// What a Hermes Desktop Gateway takes while it works.
     @Default(QueueHermes.none) QueueHermes hermes,
 
+    /// What is queued here is in the chat's message box again if Conduit ends
+    /// before it was sent. False in a chat that keeps no drafts, such as a
+    /// temporary one: it is lost then.
+    @Default(false) bool kept,
+
     /// Only on `queue.add`'s reply: the first message queued in the queue
     /// controller's life (the app's on a phone, each chat's on a daemon).
-    /// Queued messages are not kept across a restart, which is said once.
+    /// Only where they are not [kept], which is said once.
     @Default(false) bool firstInSession,
   }) = _QueueState;
 
@@ -333,6 +338,12 @@ abstract class QueueAdd with _$QueueAdd {
     /// server's files.
     @Default(<String>[]) List<String> fileIds,
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
+
+    /// The windows' message box queues what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, is empty once the message is stored,
+    /// as with `turns.send`'s `fromDraft`. Nothing where it isn't stored
+    /// ([QueueState.kept]).
+    @Default(false) bool fromDraft,
 
     /// Queue in the app's open chat (`chats.open`), as `turns.send`'s
     /// `openChat`: [chatId] is that chat's. Refused (`rpc.unsupported`) by a

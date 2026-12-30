@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/chat/services/chat_backup_files.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -128,6 +129,7 @@ Future<void> showChatExportSheet(
 
   final outcome = await ThemedSheets.showCustom<Object>(
     context: context,
+    routeSettings: const ClosesForChat(),
     useSafeArea: true,
     isScrollControlled: true,
     builder: (_) => _ChatExportSheet(offer: offer, prepare: prepare),
@@ -188,9 +190,13 @@ class _ChatExportSheet extends StatefulWidget {
   State<_ChatExportSheet> createState() => _ChatExportSheetState();
 }
 
-class _ChatExportSheetState extends State<_ChatExportSheet> {
+class _ChatExportSheetState extends State<_ChatExportSheet> with HoldsOpen {
   /// The export being read, while it is.
   ChatExportKind? _preparing;
+
+  /// Gone, it would drop the export.
+  @override
+  bool get holdsOpen => _preparing != null;
 
   /// Whether the transcript has the model's thinking, as it always had.
   bool _thinking = true;

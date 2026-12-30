@@ -83,18 +83,28 @@ final rawUserSettingsProvider = FutureProvider<Map<String, dynamic>>((
   }
 });
 
+/// Whose settings: an account keeps its server's id when another person has it.
+typedef _SettingsOwner = ({String? server, int holder});
+
 @Riverpod(keepAlive: true)
 class PersonalizationSettings extends _$PersonalizationSettings {
   int _pinnedModelsWriteGeneration = 0;
-  String? _settingsServerId;
+  _SettingsOwner? _settingsOwner;
   ServerUserSettings? _settingsSnapshot;
   // Server is mirrored into local notification prefs once per server (on first
   // load / server switch). Re-applying on every settings reload could clobber a
   // just-made local toggle whose write-through hasn't reached the server yet.
-  String? _notificationPrefsAppliedServerId;
+  _SettingsOwner? _notificationPrefsAppliedFor;
+
+  /// A read or a write that was asked for by another than this lands nowhere.
+  _SettingsOwner _ownerNow() => (
+    server: ref.read(apiServiceProvider)?.serverConfig.id,
+    holder: ref.read(activeAccountHolderProvider),
+  );
 
   @override
   FutureOr<ServerUserSettings> build() {
+    ref.watch(activeAccountHolderProvider);
     ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     if (!apiAlive) {
@@ -117,9 +127,9 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       changes = null;
       if (api == null) return;
       void follow() {
-        final serverId = api.serverConfig.id;
+        final now = _ownerNow();
         if (state case AsyncData(:final value)
-            when serverId == _settingsServerId && _isCurrentServer(serverId)) {
+            when now == _settingsOwner && now.server == api.serverConfig.id) {
           final followed = _withMemoryDefault(value);
           if (followed.memoryEnabled == value.memoryEnabled) return;
           _settingsSnapshot = followed;
@@ -141,13 +151,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     return settings.copyWith(memoryEnabled: api.serverMemoryDefault);
   }
 
-  /// Shows the settings a write returned, for [serverId] still in use.
+  /// Shows the settings a write returned, for [owner] still in charge.
   ServerUserSettings _commitWrite(
-    String? serverId,
+    _SettingsOwner owner,
     ServerUserSettings written,
   ) {
     final shown = _withMemoryDefault(written);
-    _settingsServerId = serverId;
+    _settingsOwner = owner;
     _settingsSnapshot = shown;
     state = AsyncData(shown);
     ref.invalidate(rawUserSettingsProvider);
@@ -166,19 +176,20 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       throw StateError('No API service available');
     }
 
-    final serverId = api.serverConfig.id;
+    final owner = _ownerNow();
     // Saved but not read back: the rest stays as shown until a read.
     final updated =
         await api.updateUserSystemPrompt(systemPrompt) ??
-        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
+        (_currentSettingsOf(owner) ?? const ServerUserSettings()).copyWith(
+          systemPrompt: normalizeServerSettingText(systemPrompt),
+        );
     if (!ref.mounted) {
       return updated;
     }
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
+    if (!_isCurrent(owner)) {
+      return _currentSettingsOrDefault();
     }
-    return _commitWrite(serverId, updated);
+    return _commitWrite(owner, updated);
   }
 
   Future<ServerUserSettings> setMemoryEnabled(bool enabled) async {
@@ -187,19 +198,21 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       throw StateError('No API service available');
     }
 
-    final serverId = api.serverConfig.id;
+    final owner = _ownerNow();
     // Saved but not read back: the rest stays as shown until a read.
     final updated =
         await api.updateUserMemoryEnabled(enabled) ??
-        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(memoryEnabled: enabled, memorySetting: enabled);
+        (_currentSettingsOf(owner) ?? const ServerUserSettings()).copyWith(
+          memoryEnabled: enabled,
+          memorySetting: enabled,
+        );
     if (!ref.mounted) {
       return updated;
     }
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
+    if (!_isCurrent(owner)) {
+      return _currentSettingsOrDefault();
     }
-    return _commitWrite(serverId, updated);
+    return _commitWrite(owner, updated);
   }
 
   Future<ServerUserSettings> setReasoningEffort(String? effort) async {
@@ -208,29 +221,29 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       throw StateError('No API service available');
     }
 
-    final serverId = api.serverConfig.id;
+    final owner = _ownerNow();
     // Saved but not read back: the rest stays as shown until a read.
     final updated =
         await api.updateUserReasoningEffort(effort) ??
-        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(reasoningEffort: normalizeServerSettingText(effort));
+        (_currentSettingsOf(owner) ?? const ServerUserSettings()).copyWith(
+          reasoningEffort: normalizeServerSettingText(effort),
+        );
     if (!ref.mounted) return updated;
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
+    if (!_isCurrent(owner)) {
+      return _currentSettingsOrDefault();
     }
-    return _commitWrite(serverId, updated);
+    return _commitWrite(owner, updated);
   }
 
   Future<ServerUserSettings> setPinnedModels(List<String> modelIds) async {
     final sanitized = SettingsService.sanitizePinnedModels(modelIds);
     final api = ref.read(apiServiceProvider);
-    final serverId = api?.serverConfig.id;
-    final current =
-        _currentSettingsForServer(serverId) ?? const ServerUserSettings();
+    final owner = _ownerNow();
+    final current = _currentSettingsOf(owner) ?? const ServerUserSettings();
     final optimistic = current.copyWith(pinnedModelIds: sanitized);
     final writeGeneration = ++_pinnedModelsWriteGeneration;
 
-    _settingsServerId = serverId;
+    _settingsOwner = owner;
     _settingsSnapshot = optimistic;
     state = AsyncData(optimistic);
     await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
@@ -244,24 +257,24 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       // have changed while the write was out.
       final updated =
           await api.updateUserPinnedModels(sanitized) ??
-          (_currentSettingsForServer(serverId) ?? optimistic).copyWith(
+          (_currentSettingsOf(owner) ?? optimistic).copyWith(
             pinnedModelIds: sanitized,
           );
       if (!ref.mounted) {
         return updated;
       }
-      if (!_isCurrentServer(serverId)) {
-        return _currentSettingsForActiveServerOrDefault();
+      if (!_isCurrent(owner)) {
+        return _currentSettingsOrDefault();
       }
       if (writeGeneration != _pinnedModelsWriteGeneration) {
         return state.asData?.value ?? updated;
       }
 
-      _cachePinnedModelsLocally(updated.pinnedModelIds, accountId: serverId);
-      return _commitWrite(serverId, updated);
+      _cachePinnedModelsLocally(updated.pinnedModelIds, owner: owner);
+      return _commitWrite(owner, updated);
     } catch (error, stackTrace) {
-      if (!_isCurrentServer(serverId)) {
-        return _currentSettingsForActiveServerOrDefault();
+      if (!_isCurrent(owner)) {
+        return _currentSettingsOrDefault();
       }
       if (writeGeneration != _pinnedModelsWriteGeneration) {
         return state.asData?.value ?? optimistic;
@@ -283,9 +296,9 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final api = ref.read(apiServiceProvider);
-    final currentSettings = _currentSettingsForServer(api?.serverConfig.id);
+    final currentSettings = _currentSettingsOf(_ownerNow());
     if (api != null && currentSettings == null) {
-      return Future.value(_currentSettingsForActiveServerOrDefault());
+      return Future.value(_currentSettingsOrDefault());
     }
 
     final currentPinned = currentSettings?.pinnedModelIds;
@@ -301,39 +314,47 @@ class PersonalizationSettings extends _$PersonalizationSettings {
   Future<ServerUserSettings> _loadSettings() async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
-      _settingsServerId = null;
+      _settingsOwner = _ownerNow();
       final localSettings = _localPinnedModelSettings();
       _settingsSnapshot = localSettings;
       return localSettings;
     }
-    final serverId = api.serverConfig.id;
+    final owner = _ownerNow();
     final readGeneration = _pinnedModelsWriteGeneration;
+    final notificationChoices = ref
+        .read(appSettingsProvider.notifier)
+        .notificationChoices;
     final loaded = await api.getServerUserSettingsModel();
     if (!ref.mounted) {
       return loaded;
     }
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
+    if (!_isCurrent(owner)) {
+      return _currentSettingsOrDefault();
     }
     final settings = _withMemoryDefault(loaded);
     // Server is authoritative for the Open WebUI-aligned notification prefs;
     // mirror them into local settings for cross-device parity (no-ops nulls).
     // Only once per server so a fresh local toggle isn't overwritten by a
     // settings reload that raced the write-through.
-    if (_notificationPrefsAppliedServerId != serverId) {
+    if (_notificationPrefsAppliedFor != owner) {
       // Lock the flag only after a successful mirror so a failed apply retries
       // on a later reload instead of staying out of sync for the session.
       unawaited(
         ref
             .read(appSettingsProvider.notifier)
             .applyServerNotificationPrefs(
-              accountId: serverId,
+              accountId: api.serverConfig.id,
               enabled: settings.notificationEnabled,
               sound: settings.notificationSound,
               soundAlways: settings.notificationSoundAlways,
+              readAt: notificationChoices,
             )
             .then(
-              (_) => _notificationPrefsAppliedServerId = serverId,
+              (_) {
+                if (ref.mounted && _isCurrent(owner)) {
+                  _notificationPrefsAppliedFor = owner;
+                }
+              },
               onError: (Object e, StackTrace st) {
                 DebugLogger.error(
                   'failed to mirror server notification prefs',
@@ -346,23 +367,23 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       );
     }
     if (readGeneration != _pinnedModelsWriteGeneration) {
-      final merged = _settingsWithCurrentPinnedModels(settings, serverId);
-      _settingsServerId = serverId;
+      final merged = _settingsWithCurrentPinnedModels(settings, owner);
+      _settingsOwner = owner;
       _settingsSnapshot = merged;
       return merged;
     }
 
-    _settingsServerId = serverId;
+    _settingsOwner = owner;
     _settingsSnapshot = settings;
-    _cachePinnedModelsLocally(settings.pinnedModelIds, accountId: serverId);
+    _cachePinnedModelsLocally(settings.pinnedModelIds, owner: owner);
     return settings;
   }
 
   ServerUserSettings _settingsWithCurrentPinnedModels(
     ServerUserSettings settings,
-    String? serverId,
+    _SettingsOwner owner,
   ) {
-    final currentPinned = _currentSettingsForServer(serverId)?.pinnedModelIds;
+    final currentPinned = _currentSettingsOf(owner)?.pinnedModelIds;
     return settings.copyWith(
       pinnedModelIds: SettingsService.sanitizePinnedModels(
         currentPinned ?? const <String>[],
@@ -370,31 +391,22 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     );
   }
 
-  ServerUserSettings? _currentSettingsForServer(String? serverId) {
-    if (serverId != _settingsServerId) {
+  ServerUserSettings? _currentSettingsOf(_SettingsOwner owner) {
+    if (owner != _settingsOwner) {
       return null;
     }
     final current = state.asData?.value;
     return current ?? _settingsSnapshot;
   }
 
-  bool _isCurrentServer(String? serverId) {
-    return serverId == _currentApiServerId();
-  }
+  bool _isCurrent(_SettingsOwner owner) => owner == _ownerNow();
 
-  String? _currentApiServerId() {
-    return ref.read(apiServiceProvider)?.serverConfig.id;
-  }
-
-  ServerUserSettings _currentSettingsForActiveServerOrDefault() {
-    return _currentSettingsForServer(_currentApiServerId()) ??
-        const ServerUserSettings();
-  }
+  ServerUserSettings _currentSettingsOrDefault() =>
+      _currentSettingsOf(_ownerNow()) ?? const ServerUserSettings();
 
   bool get canTogglePinnedModels {
     final api = ref.read(apiServiceProvider);
-    return api == null ||
-        _currentSettingsForServer(api.serverConfig.id) != null;
+    return api == null || _currentSettingsOf(_ownerNow()) != null;
   }
 
   ServerUserSettings _localPinnedModelSettings() {
@@ -403,11 +415,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     );
   }
 
-  /// Keeps [modelIds], the pins [accountId]'s server answered with, as that
+  /// Keeps [modelIds], the pins [owner]'s server answered with, as that
   /// account's local copy.
   void _cachePinnedModelsLocally(
     List<String> modelIds, {
-    required String? accountId,
+    required _SettingsOwner owner,
   }) {
     final local = ref.read(appSettingsProvider).pinnedModels;
     if (const ListEquality<Object?>().equals(local, modelIds)) {
@@ -424,7 +436,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
         final landsUnder =
             currentPreferenceAccountId() ??
             ref.read(activeServerProvider).asData?.value?.id;
-        if (landsUnder != accountId) return;
+        if (landsUnder != owner.server || !_isCurrent(owner)) return;
         await ref.read(appSettingsProvider.notifier).setPinnedModels(modelIds);
       }).catchError((Object error, StackTrace stackTrace) {
         // The local copy is a cache: a write refused while signing out
@@ -765,9 +777,13 @@ class UserMemories extends _$UserMemories
 
 @Riverpod(keepAlive: true)
 class AccountProfile extends _$AccountProfile {
-  /// The server the profile held was read from. A copy kept through a
-  /// reload or a failed read may be another server's.
-  String? _serverId;
+  /// The server the profile held was read from, and for which of the people
+  /// who had the account. A copy kept through a reload or a failed read may be
+  /// another's.
+  (String, int)? _readFor;
+
+  (String, int) _now(String serverId) =>
+      (serverId, ref.read(activeAccountHolderProvider));
 
   @override
   Future<AccountMetadata?> build() async {
@@ -779,17 +795,17 @@ class AccountProfile extends _$AccountProfile {
     // A build another server's replaced meanwhile: its result is dropped,
     // and it says nothing about the profile held.
     if (identical(ref.read(apiServiceProvider), api)) {
-      _serverId = api.serverConfig.id;
+      _readFor = _now(api.serverConfig.id);
     }
     return profile;
   }
 
   /// The profile held, the copy kept from before a refresh included, when
-  /// it was read from server [serverId]: null when it is another server's,
-  /// as after a switch whose read failed.
+  /// it was read from server [serverId] for who has the account now: null when
+  /// it is another's, as after a switch whose read failed.
   AccountMetadata? profileOn(String serverId) {
-    final server = _serverId;
-    if (server != null && server != serverId) return null;
+    final read = _readFor;
+    if (read != null && read != _now(serverId)) return null;
     return state.value;
   }
 
@@ -806,7 +822,7 @@ class AccountProfile extends _$AccountProfile {
     if (!ref.mounted || !identical(ref.read(apiServiceProvider), api)) return;
     // A newer refresh began meanwhile: its answer is the one kept.
     if (refresh != _refreshes) return;
-    if (next.hasValue && api != null) _serverId = api.serverConfig.id;
+    if (next.hasValue && api != null) _readFor = _now(api.serverConfig.id);
     state = next;
   }
 
@@ -899,7 +915,7 @@ class AccountProfile extends _$AccountProfile {
       return updated;
     }
 
-    _serverId = api.serverConfig.id;
+    _readFor = _now(api.serverConfig.id);
     // A refresh still on its way read the profile before this save: its
     // answer is older than what was just saved, and is dropped.
     _refreshes++;

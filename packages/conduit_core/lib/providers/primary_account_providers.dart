@@ -121,6 +121,16 @@ final primaryAccountProvider = Provider<PrimaryAccountRef>((ref) {
   });
 });
 
+/// Whose the Chats tab is, by [Object.==]: another value with another account,
+/// and with another person in the same one ([activeAccountHolderProvider]). For
+/// what was typed or is shown for whoever was in charge.
+final personInChargeProvider = Provider<Object>(
+  (ref) => (
+    ref.watch(primaryAccountProvider),
+    ref.watch(activeAccountHolderProvider),
+  ),
+);
+
 /// Where routing should take the primary account: signed in, signing in, or
 /// still loading. With Open WebUI in charge this is
 /// [authNavigationStateProvider] unchanged.

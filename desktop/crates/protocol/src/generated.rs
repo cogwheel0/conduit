@@ -9480,6 +9480,12 @@ pub struct EmbedDocumentQuery {
     /// Apple model's, Hermes's or LibreChat's.
     #[serde(default = "default_embed_document_query_under_server_rule")]
     pub under_server_rule: bool,
+    /// Whether an HTML page may ask to send a message, for a window that puts
+    /// it to the person by the core's rule (`page_messages.json`): it posts
+    /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+    /// frame. Never for a web page's address.
+    #[serde(default)]
+    pub asks_to_send: bool,
 }
 
 fn default_embed_document_query_under_server_rule() -> bool {
@@ -16835,7 +16841,7 @@ pub enum QueuePhase {
 ///
 /// Every draft waiting when the answer finishes goes out as one message
 /// (the texts joined by a blank line, the files in order), as Open WebUI's
-/// own queue does. Queued drafts live in the daemon's memory only.
+/// own queue does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueState {
@@ -16893,9 +16899,14 @@ pub struct QueueState {
     /// What a Hermes Desktop Gateway takes while it works.
     #[serde(default = "default_queue_state_hermes")]
     pub hermes: QueueHermes,
+    /// What is queued here is in the chat's message box again if Conduit ends
+    /// before it was sent. False in a chat that keeps no drafts, such as a
+    /// temporary one: it is lost then.
+    #[serde(default)]
+    pub kept: bool,
     /// Only on `queue.add`'s reply: the first message queued in the queue
     /// controller's life (the app's on a phone, each chat's on a daemon).
-    /// Queued messages are not kept across a restart, which is said once.
+    /// Only where they are not `kept`, which is said once.
     #[serde(default)]
     pub first_in_session: bool,
 }
@@ -16923,6 +16934,12 @@ pub struct QueueAdd {
     pub file_ids: Vec<String>,
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
+    /// The windows' message box queues what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, is empty once the message is stored,
+    /// as with `turns.send`'s `fromDraft`. Nothing where it isn't stored
+    /// (`QueueState.kept`).
+    #[serde(default)]
+    pub from_draft: bool,
     /// Queue in the app's open chat (`chats.open`), as `turns.send`'s
     /// `openChat`: `chatId` is that chat's. Refused (`rpc.unsupported`) by a
     /// host with no such chat; refused (`conflict`) once another is open.
@@ -35434,7 +35451,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument
-    0xd8d08bed1850, // dto EmbedDocumentQuery
+    0x151022e4a218, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription
@@ -35765,13 +35782,13 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3fb51688ad35, // dto PromptInput
     0x94003f793ca7, // dto PromptList
     0x312ab9825e18, // dto PromptSummary
-    0xaf77b08fbd93, // dto QueueAdd
+    0x5bb31e1ae6ed, // dto QueueAdd
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
     0x36287ce2d0ab, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
-    0x7b6026350f3f, // dto QueueState
+    0xe7cae736d466, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
     0xd59c8cb38b73, // dto QueuedCompletionDto
     0x282c9b4a8ff8, // dto QueuedDraftDto

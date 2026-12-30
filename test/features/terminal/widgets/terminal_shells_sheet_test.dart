@@ -9,6 +9,7 @@ import 'package:conduit/features/terminal/widgets/terminal_shells_sheet.dart';
 import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show systemTerminalLiveFeaturesProvider;
@@ -54,6 +55,7 @@ void main() {
           }),
         ],
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: ValueListenableBuilder<bool>(
@@ -222,6 +224,52 @@ void main() {
     expect(find.byType(TerminalEndShellButton), findsNothing);
   });
 
+  testWidgets('the list stays for a tapped notification until every shell '
+      'being ended is', (tester) async {
+    final (service, l10n, _, _) = await open(
+      tester,
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'box',
+        systemServerId: 'box',
+        baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+      ),
+    );
+    await tester.tap(find.bySemanticsLabel(l10n.terminalShells).first);
+    await tester.pumpAndSettle();
+    Future<void> end(String id) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('terminal-shell-$id')),
+          matching: find.byType(TerminalEndShellButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.terminalEndShell).last);
+      await tester.pumpAndSettle();
+    }
+
+    for (final id in ['s-1', 's-2']) {
+      service.ending[id] = Completer<void>();
+      await end(id);
+    }
+    service.ending['s-1']!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('vim'), findsNothing);
+    expect(NavigationService.closeOverChat(), isFalse);
+    // Asked again, it is not ended twice.
+    await end('s-2');
+    expect(service.ended, ['s-1', 's-2']);
+
+    service.ending['s-2']!.completeError(StateError('not ended'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(l10n.terminalEndShellFailed), findsOneWidget);
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(TerminalShellsSheet), findsNothing);
+  });
+
   testWidgets('shells of other chats stand apart with their chat, open here '
       'unless that was deleted, and end', (tester) async {
     final (service, l10n, joined, _) = await open(
@@ -375,6 +423,9 @@ final class _Service extends Mock implements TerminalService {
   /// Holds the next list, as it is then, until completed.
   Completer<void>? nextList;
 
+  /// Holds the end of a shell until completed.
+  final ending = <String, Completer<void>>{};
+
   @override
   Future<void> endShell(
     TerminalServerInfo server,
@@ -383,6 +434,7 @@ final class _Service extends Mock implements TerminalService {
     bool elsewhere = false,
   }) async {
     ended.add(elsewhere ? 'elsewhere: $id' : id);
+    await ending[id]?.future;
     this.elsewhere = [...this.elsewhere.where((shell) => shell.id != id)];
     _running = [..._running.where((shell) => shell.id != id)];
   }

@@ -386,7 +386,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // account, or a chat still opening) while it was made: it is then only
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
-    final startedFor = ref.read(primaryAccountProvider);
+    final startedFor = ref.read(personInChargeProvider);
     // The chats reported as answering, and the open chat while its answer
     // is still arriving here: one streamed over HTTP may never be reported.
     bool answering() {
@@ -428,7 +428,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       }
       if (!context.mounted) return;
       if (!chat.chatCopyMayOpen(
-        sameAccount: ref.read(primaryAccountProvider) == startedFor,
+        sameAccount: ref.read(personInChargeProvider) == startedFor,
         startedSelection: startedSelection,
         currentSelection: ref.read(conversationSelectionProvider).generation,
       )) {

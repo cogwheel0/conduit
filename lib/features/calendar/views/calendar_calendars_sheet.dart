@@ -10,6 +10,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/themed_sheets.dart';
@@ -29,6 +30,7 @@ Future<void> showCalendarsSheet(
 }) {
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     builder: (_) => CalendarsSheet(owner: owner),
   );
 }
@@ -44,6 +46,7 @@ Future<String?> showCalendarPickerSheet(
 }) {
   return ThemedSheets.showCustom<String>(
     context: context,
+    routeSettings: const ClosesForChat(),
     builder: (_) =>
         CalendarsSheet(owner: owner, picking: true, selectedId: selectedId),
   );
@@ -75,7 +78,8 @@ class CalendarsSheet extends ConsumerStatefulWidget {
   ConsumerState<CalendarsSheet> createState() => _CalendarsSheetState();
 }
 
-class _CalendarsSheetState extends ConsumerState<CalendarsSheet> {
+class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
+    with HoldsOpen {
   final _name = TextEditingController();
   String _color = _calendarColors.first.hex;
   bool _busy = false;
@@ -90,6 +94,9 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet> {
   Set<String>? _filter;
 
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
+
+  @override
+  bool get holdsOpen => _busy || _name.text.trim().isNotEmpty;
 
   @override
   void dispose() {

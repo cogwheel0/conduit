@@ -10,6 +10,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/adaptive_dropdown_field.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
@@ -53,6 +54,7 @@ Future<void> showTerminalSidebarControlsSheet(BuildContext context) async {
 
   await ThemedSheets.showSurface<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     constraints: BoxConstraints(maxHeight: maxSheetHeight),
     padding: EdgeInsets.zero,

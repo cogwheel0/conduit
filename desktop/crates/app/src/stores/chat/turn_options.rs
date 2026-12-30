@@ -64,6 +64,7 @@ pub fn empty_queue(chat_id: String) -> QueueState {
         answering: false,
         stop: false,
         hermes: conduit_protocol::QueueHermes::None,
+        kept: false,
         first_in_session: false,
     }
 }
@@ -124,6 +125,7 @@ impl TurnOptions {
             mentions: self.mentions,
             file_ids: self.file_ids,
             context,
+            from_draft: self.from_draft,
             open_chat: false,
             shown_tray: None,
         }

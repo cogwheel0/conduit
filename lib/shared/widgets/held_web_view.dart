@@ -170,6 +170,23 @@ UserScript heldNetworkScript() => UserScript(
   allowedOriginRules: const {'*'},
 );
 
+/// Keeps WebKit on an iPhone from zooming into a field with small type as it is
+/// tapped: the page stays zoomed after that, with nothing to say how to go back.
+/// A pinch zooms as before, with
+/// [InAppWebViewSettings.ignoresViewportScaleLimits]. Android zooms into no field,
+/// and would lose the pinch.
+List<UserScript> fieldZoomScripts() => [
+  if (defaultTargetPlatform == TargetPlatform.iOS)
+    UserScript(
+      source:
+          "document.querySelectorAll('meta[name=viewport]').forEach("
+          "(view) => { view.content += ', maximum-scale=1'; });",
+      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+      forMainFrameOnly: true,
+      allowedOriginRules: const {'*'},
+    ),
+];
+
 /// A JavaScript expression for a function that hands the app one message as
 /// text, through the plugin's handler [handlerName] with [token]. What is sent
 /// before the plugin is ready waits for it.

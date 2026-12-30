@@ -42,6 +42,7 @@ final class SentMessages {
   /// [boxHasIt] says that the message box holds on to it until it is taken; with
   /// [takes] the stored draft is emptied, in the same write. [model] is the one it
   /// goes to, whatever the draft is for; undecided where that isn't known.
+  /// [picked] is what was picked in a plain [text] ([StoredPicks]).
   SentMessage? keep(
     ComposerDraftContext from,
     String text, {
@@ -50,6 +51,7 @@ final class SentMessages {
     bool withItems = true,
     bool boxHasIt = false,
     bool takes = false,
+    String? picked,
   }) {
     final store = from.store;
     if (store == null || from.temporary) return null;
@@ -63,6 +65,7 @@ final class SentMessages {
       withItems: withItems,
       boxHasIt: boxHasIt,
       takes: takes,
+      picked: picked,
     );
     _kept.add(message);
     return message;
@@ -151,6 +154,7 @@ final class SentMessage {
     required bool withItems,
     required this.boxHasIt,
     required bool takes,
+    required String? picked,
   }) : _rows = [_Row(store, words)],
        waited = false {
     final row = _rows.single;
@@ -162,6 +166,7 @@ final class SentMessage {
         words,
         withItems: withItems,
         takes: takes,
+        picked: picked,
         model: model,
       ),
     );
@@ -201,8 +206,20 @@ final class SentMessage {
 
   String? get messageId => _edits ?? _rows.first.words.messageId;
 
+  /// Whether its queue is gone while it was on its way: nobody else has it then.
+  bool _queueClosed = false;
+
   /// Its queue lets go of it: from now on it is as any other that is sent.
-  void outOfQueue() => _inQueue = false;
+  void outOfQueue() => _inQueue = _queueClosed = false;
+
+  /// Its queue is gone with its chat. Unless it is safe yet, it is in the draft
+  /// again when that is read next.
+  void queueClosed() {
+    if (!_inQueue) return;
+    _inQueue = false;
+    _queueClosed = true;
+    if (_over) _letBack();
+  }
 
   /// Whether it is an edit that went out.
   bool get isEdit => _edits != null;
@@ -275,6 +292,7 @@ final class SentMessage {
   /// It was refused, and who sent it has its words, also where it is [notSent].
   void refused() {
     if (_messages._closing) return;
+    if (_queueClosed) return notSent();
     _end();
     if (!_inQueue) _drop().ignore();
   }
@@ -298,8 +316,13 @@ final class SentMessage {
   /// is read next.
   void notSent() {
     if (!_end() || _inQueue) return;
+    _letBack();
+  }
+
+  void _letBack() {
     for (final row in _rows) {
-      row.store!.notSent(row.id);
+      // What is still to be written is, first.
+      row.then((store) async => store.notSent(row.id)).ignore();
     }
   }
 

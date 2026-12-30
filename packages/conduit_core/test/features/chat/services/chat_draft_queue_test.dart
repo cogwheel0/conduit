@@ -581,6 +581,13 @@ void main() {
             url: 'https://example.test/page',
           );
 
+      // A page's words go alone, and leave it as it is.
+      final alone = s.queue.enqueue('June', alone: true)!;
+      check(alone.attachmentIds).isEmpty();
+      check(alone.contextAttachments).isEmpty();
+      check(s.tray).length.equals(2);
+      s.queue.removeDraft(alone.id);
+
       final draft = s.queue.enqueue('  first  ');
 
       check(draft).isNotNull();

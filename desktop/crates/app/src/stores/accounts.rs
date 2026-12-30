@@ -23,9 +23,11 @@ use conduit_protocol::{
     ServerDraft, methods,
 };
 use futures::channel::oneshot;
-use futures::future::{BoxFuture, join_all, select};
+use futures::future::BoxFuture;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+mod again;
+mod opening;
 use super::composer::UploadTo;
 use super::rpc::Rpc;
 
@@ -280,6 +282,8 @@ pub struct AccountsStore {
     /// Held while a sign-out's question is on its way or up ([`Self::ask_once`]).
     question: Weak<()>,
     before_change: Vec<BeforeChange>,
+    again: again::Again,
+    opening: Option<opening::Opening>,
 }
 
 /// What is to be stored for the account that a change may leave.
@@ -340,6 +344,8 @@ impl AccountsStore {
             settling: vec![],
             question: Weak::new(),
             before_change: vec![],
+            again: Default::default(),
+            opening: None,
         }
     }
 
@@ -506,6 +512,7 @@ impl AccountsStore {
     /// ([`Self::on_daemon`]).
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.again.connected += 1;
         self.list = None;
         self.busy = None;
         self.blocked = None;
@@ -523,6 +530,9 @@ impl AccountsStore {
     fn read_after_change(&mut self) {
         self.change_unread = false;
         self.settling.clear();
+        if self.list.is_some() {
+            self.again.listed();
+        }
     }
 
     /// Ends, one way or the other, once the change in flight is over and the
@@ -701,7 +711,6 @@ impl AccountsStore {
                 ..RpcError::new(ErrorCode::InvalidParams)
             }));
         }
-        let (rpc, first) = (self.rpc.clone(), self.before_change.clone());
         // Names in the notice come from the list as it was: by the time the
         // reply arrives, accounts.changed may have refetched it already.
         let before = self.list.clone();
@@ -709,24 +718,28 @@ impl AccountsStore {
         self.blocked = None;
         self.blocked_over = None;
         self.generation += 1;
-        let generation = self.generation;
+        let asked = self.asks(&change, cx);
+        let mut sent = again::Sent {
+            rpc: self.rpc.clone(),
+            first: self.before_change.clone(),
+            change,
+            force,
+            asked_over,
+            from: self.scope_key(),
+            generation: self.generation,
+            asked,
+        };
         cx.notify();
         // Whoever asked may be gone by the time it goes out: it is done all the same.
         let (done, answer) = oneshot::channel();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let saves = cx.update(|cx| {
-                first
-                    .iter()
-                    .flat_map(|stores| stores(cx))
-                    .collect::<Vec<_>>()
-            });
-            if !saves.is_empty() {
-                let limit = cx.background_executor().timer(STORED_FIRST);
-                select(join_all(saves), Box::pin(limit)).await;
-            }
-            let result = Self::call(&rpc, &change, force, asked_over).await;
+            let Some(result) = sent.answer(&this, cx).await else {
+                let _ = this.update(cx, |s, cx| s.dropped(&sent, cx));
+                return;
+            };
             this.update(cx, |s, cx| {
-                s.finish(change, before.as_ref(), generation, &result, cx)
+                s.opening.take_if(|o| o.is(sent.asked));
+                s.finish(sent.change, before.as_ref(), sent.generation, &result, cx)
             })
             .ok();
             let _ = done.send(result);
@@ -783,10 +796,7 @@ impl AccountsStore {
         result: &Result<AccountChangeResult, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        if self.busy.as_ref() == Some(&change) {
-            self.busy = None;
-            self.change_unread = true;
-        }
+        self.not_busy(&change);
         match result {
             Ok(result) => {
                 let notice = describe(&change, before.or(self.list.as_ref()), result);
@@ -823,6 +833,13 @@ impl AccountsStore {
         // after it (a session restored on a switch) shows too.
         self.refresh(cx);
         cx.notify();
+    }
+
+    fn not_busy(&mut self, change: &AccountChange) {
+        if self.busy.as_ref() == Some(change) {
+            self.busy = None;
+            self.change_unread = true;
+        }
     }
 
     /// Repeats the blocked change with `force`, stopping the reply.

@@ -36,7 +36,7 @@ import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show accountChangeStopRepliesProvider;
+    show accountChangeReplyGuardProvider, accountChangeStopRepliesProvider;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -596,6 +596,7 @@ void main() {
     // Another chat is opened; the reply runs on.
     container.read(activeConversationProvider.notifier).set(null);
     await _until(() => visible().isEmpty);
+    check(container.read(accountChangeReplyGuardProvider)()).isTrue();
 
     container.read(accountChangeStopRepliesProvider)();
     await _until(() => chat.aborts.isNotEmpty);

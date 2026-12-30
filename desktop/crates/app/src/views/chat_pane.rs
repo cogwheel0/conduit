@@ -197,9 +197,9 @@ pub struct ChatPane {
     /// Edits of turns in Hermes chats' queues, by chat: one shown with its
     /// chat, kept while the pane shows another.
     hermes_queue_edits: std::collections::HashMap<String, HermesQueueEditing>,
-    /// The first queued message of the session says the queue lives only
-    /// while Conduit is open (once).
-    queue_noted: bool,
+    /// What was said of queued messages in this session, once each: that their
+    /// chat has them again if Conduit closes first, or that it has not.
+    queue_noted: std::collections::HashSet<bool>,
     /// The messages on their way into a queue ([`Self::queue_all`]).
     queueing: Vec<unsent::Queueing>,
     /// The number of the last one of them.
@@ -788,7 +788,7 @@ impl ChatPane {
             title_change: None,
             queue_edit: None,
             hermes_queue_edits: Default::default(),
-            queue_noted: false,
+            queue_noted: Default::default(),
             queueing: vec![],
             queued: 0,
             requests: (0, 0),

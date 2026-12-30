@@ -402,6 +402,45 @@ Stream<LibreChatTurnUpdate> _startLibreChatTurn(
   }
 }
 
+/// [LibreChatTurnClient] of [run]: never another account's, whoever signed in.
+FutureOr<LibreChatStreamClient?> _libreChatClientOf(
+  Ref ref,
+  LibreChatRun run,
+  LibreChatStreamClient last, {
+  required bool expired,
+}) {
+  final container = ref.container;
+  bool left() {
+    final registry = container.read(libreChatRegistryProvider).value;
+    return registry != null && registry.activeId != run.accountId;
+  }
+
+  LibreChatStreamClient? client() {
+    final now = container.read(libreChatStreamClientProvider);
+    return expired && identical(now, last) ? null : now;
+  }
+
+  if (left()) return null;
+  if (client() case final now?) return now;
+  final next = Completer<LibreChatStreamClient?>();
+  void look() {
+    if (next.isCompleted) return;
+    final gone = left();
+    final now = gone ? null : client();
+    if (gone || now != null) next.complete(now);
+  }
+
+  final watches = [
+    container.listen(libreChatRegistryProvider, (_, _) => look()),
+    container.listen(libreChatStreamClientProvider, (_, _) => look()),
+  ];
+  return Future.any([next.future, run.done.then((_) => null)]).whenComplete(() {
+    for (final watch in watches) {
+      watch.close();
+    }
+  });
+}
+
 /// Runs one LibreChat turn into the chat: a new turn from [request], or,
 /// without one, the generation already running in the owner's chat.
 ///
@@ -458,8 +497,16 @@ Future<void> _runLibreChatTurn(
     cancelToken: run._requests,
     lifecycle: runRef.read(appLifecycleProvider),
     network: runRef.read(connectivityPortProvider),
+    client: (last, {required expired}) =>
+        _libreChatClientOf(runRef, run, last, expired: expired),
   );
   run._endWait = runner.endWait;
+  // Not `ref.listen`: that pauses with a page.
+  final clients = runRef.container.listen(
+    libreChatStreamClientProvider,
+    (_, _) => runner.endWait(),
+  );
+  unawaited(run.done.then((_) => clients.close()));
   registry._add(run);
   owner.draftMessageId ??= () => run.userMessageId;
   // The account the turn runs for: a chat the server names is listed in its
@@ -912,8 +959,8 @@ Future<void> _runLibreChatTurn(
       settle(error: chatMessageErrorFor(error, source));
     },
     onDone: () {
-      // A runner ends with Finished or Failed; anything else ended it early.
-      if (!settled) settle();
+      // A runner ends with Finished or Failed, or as its account was left.
+      if (!settled) settle(announce: false);
     },
     cancelOnError: true,
   );

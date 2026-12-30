@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
-    show draftWithMessages;
 import 'package:collection/collection.dart' show mergeSort;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
@@ -36,25 +34,6 @@ abstract final class DraftMentions {
       'kind': _kind,
       _kind: [for (final mention in there) mention.toJson()],
     });
-  }
-
-  /// Those of [messages], as they would go out, where these stand behind [text]
-  /// ([draftWithMessages]).
-  static List<ComposerMentionDto> behind(
-    String text,
-    Iterable<String> messages,
-  ) {
-    final all = draftWithMessages('', messages);
-    if (all.isEmpty) return const [];
-    final from = text.trim().isEmpty ? 0 : text.length + 2;
-    return [
-      for (final mention in (jsonDecode(all) as Map)['mentions'] as List? ?? [])
-        if (_mention(mention) case final mention?)
-          mention.copyWith(
-            start: mention.start + from,
-            end: mention.end + from,
-          ),
-    ];
   }
 
   /// Those of [mentions] whose name stands at its place in [text], in that order;

@@ -50,6 +50,29 @@ void main() {
     expect(find.text('Entire Knowledge Base'), findsNothing);
   });
 
+  for (final (read, words) in [
+    (true, 'No items to display'),
+    (false, 'Something went wrong. Please try again.'),
+  ]) {
+    testWidgets(
+      'without a base to browse, says ${read ? 'that there is none' : 'that they could not be read'}',
+      (tester) async {
+        await _pumpComposer(tester, cache: () => _NoBases(read: read));
+        await tester.enterText(find.byType(TextField), '#');
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        await tester.tap(find.text('Browse Knowledge Base'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.text(words), findsOneWidget);
+        expect(find.byType(VerticalDivider), findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
+  }
+
   testWidgets('a # search that failed says so, until typing on asks again', (
     tester,
   ) async {
@@ -128,6 +151,7 @@ final class _Permissions extends Notifier<Map<String, dynamic>> {
 Future<ProviderContainer> _pumpComposer(
   WidgetTester tester, {
   ApiService? api,
+  KnowledgeCacheNotifier Function() cache = _OneEmptyBase.new,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -139,7 +163,7 @@ Future<ProviderContainer> _pumpComposer(
         isChatStreamingProvider.overrideWithValue(false),
         webSearchAvailableProvider.overrideWithValue(false),
         imageGenerationAvailableProvider.overrideWithValue(false),
-        knowledgeCacheProvider.overrideWith(_OneEmptyBase.new),
+        knowledgeCacheProvider.overrideWith(cache),
         userPermissionsProvider.overrideWith(
           (ref) async => ref.watch(_permissions),
         ),
@@ -169,10 +193,23 @@ final class _OneEmptyBase extends KnowledgeCacheNotifier {
   );
 
   @override
-  Future<void> ensureBases() async {}
+  Future<bool> ensureBases() async => true;
 
   @override
   Future<void> fetchFilesForBase(String baseId) async {}
+}
+
+/// No base: the server has none, or could not be [read].
+final class _NoBases extends KnowledgeCacheNotifier {
+  _NoBases({required this.read});
+
+  final bool read;
+
+  @override
+  KnowledgeCacheState build() => const KnowledgeCacheState();
+
+  @override
+  Future<bool> ensureBases() async => read;
 }
 
 /// Finds no base for `#` but [found]: with none, the composer offers to browse

@@ -47,7 +47,6 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/interaction_activity.dart';
 
-import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
@@ -114,7 +113,6 @@ import '../../navigation/utils/chat_list_back.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
-import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/utils/user_display_name.dart'
     show deriveGreetingName;
 
@@ -167,6 +165,8 @@ import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
 
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueProvider;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -695,7 +695,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   List<Object?> _rowRebuildKeysMemo = const <Object?>[];
   String? _cachedGreetingName;
   // Whose name [_cachedGreetingName] is: it never greets another account.
-  PrimaryAccountRef? _greetingAccount;
+  Object? _greetingAccount;
   bool _greetingReady = false;
   ProviderSubscription<ScreenRequest?>? _screenRequestSub;
   ProviderSubscription<bool>? _conversationLoadingSub;
@@ -1697,10 +1697,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Sends [text], a tapped follow-up or a visualization's words, alone:
-  /// what the user attached stays for their own next message. Whether the
-  /// chat took it: true as soon as its question is in the chat, since a
-  /// Hermes or Direct send returns only when its turn ends.
+  /// what the user attached stays for their own next message. While an answer
+  /// runs it waits in the queue, as a typed one does. Whether the chat took it:
+  /// true as soon as it waits or its question is in the chat, since a Hermes or
+  /// Direct send returns only when its turn ends.
   Future<bool> _handleFollowUpSend(String text) {
+    final queue = ref.read(chatDraftQueueProvider.notifier);
+    if (queue.enqueue(text, alone: true) != null) {
+      sayQueuedDraftsLifetime(context, queue);
+      return Future.value(true);
+    }
+
     final taken = Completer<bool>();
     void settle(bool value) {
       if (!taken.isCompleted) taken.complete(value);
@@ -2396,75 +2403,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
-    if (Platform.isIOS) {
-      unawaited(() async {
-        try {
-          final container = ProviderScope.containerOf(context, listen: false);
-          forgetFailure(container, userFilesProvider);
-          final files = await readFirstAnswer(container, userFilesProvider);
-          if (!mounted || files.isEmpty) {
-            return;
-          }
-          // From the top view controller: over the native chat page too.
-          final selectedId = await NativeSheetBridge.instance
-              .presentOptionsSelector(
-                title: AppLocalizations.of(context)!.files,
-                options: [
-                  for (final file in files)
-                    NativeSheetOptionConfig(
-                      id: file.id,
-                      label: file.displayName,
-                      subtitle: file.filename,
-                      sfSymbol: 'doc',
-                    ),
-                ],
-                rethrowErrors: true,
-              );
-          if (selectedId == null || !mounted) {
-            return;
-          }
-          for (final file in files) {
-            if (file.id == selectedId) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-              break;
-            }
-          }
-          return;
-        } catch (_) {
-          if (!mounted) {
-            return;
-          }
-        }
+    unawaited(
+      showServerFilePicker(
+        context,
         // This page's sheet would be drawn under the native chat page.
-        if (_nativePage?.composerNotice(
-              AppLocalizations.of(context)!.failedToLoadFiles,
-            ) ??
-            false) {
-          return;
-        }
-        if (!mounted) return;
-        ThemedSheets.showCustom<void>(
-          context: context,
-          routeSettings: const ClosesForChat(),
-          isScrollControlled: true,
-          builder: (_) => ServerFilePickerSheet(
-            onSelected: (file) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-            },
-          ),
-        );
-      }());
-      return;
-    }
-
-    ThemedSheets.showCustom<void>(
-      context: context,
-      routeSettings: const ClosesForChat(),
-      isScrollControlled: true,
-      builder: (_) => ServerFilePickerSheet(
-        onSelected: (file) {
-          ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-        },
+        sayInstead: (message) => _nativePage?.composerNotice(message) ?? false,
+        onSelected: (file) =>
+            ref.read(attachedFilesProvider.notifier).addRemoteFile(file),
       ),
     );
   }
@@ -4604,7 +4549,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget _buildEmptyState(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
     // Whoever owns the Chats tab: an Open WebUI or a LibreChat user.
-    final account = ref.watch(primaryAccountProvider);
+    final account = ref.watch(personInChargeProvider);
     if (account != _greetingAccount) {
       _greetingAccount = account;
       _cachedGreetingName = null;

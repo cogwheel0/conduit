@@ -1,0 +1,50 @@
+{
+  "about": "\\providecommand in a formula: it defines a name that is free, and leaves one that is taken alone, whoever defined that. Each `formula` draws the same as `same`. Phones and the Mac draw formulas with different engines, and each mends its engine's own \\providecommand.",
+  "cases": [
+    {
+      "name": "a letter the app or the engine knows",
+      "formula": "\\providecommand{\\R}{r}\\R",
+      "same": "\\R"
+    },
+    {
+      "name": "a symbol, without braces",
+      "formula": "\\providecommand\\alpha{r}\\alpha",
+      "same": "\\alpha"
+    },
+    {
+      "name": "a command with arguments",
+      "formula": "\\providecommand{\\frac}[2][z]{#1#2}\\frac{a}{b}",
+      "same": "\\frac{a}{b}"
+    },
+    {
+      "name": "a delimiter",
+      "formula": "\\providecommand{\\langle}{r}\\langle",
+      "same": "\\langle"
+    },
+    {
+      "name": "one the formula defined",
+      "formula": "\\newcommand{\\foo}{y}\\providecommand{\\foo}{r}\\foo",
+      "same": "y"
+    },
+    {
+      "name": "one the formula provided",
+      "formula": "\\providecommand{\\foo}{y}\\providecommand{\\foo}{r}\\foo",
+      "same": "y"
+    },
+    {
+      "name": "a name that is free",
+      "formula": "\\providecommand{\\foo}{r}\\foo",
+      "same": "r"
+    },
+    {
+      "name": "a free name with an argument",
+      "formula": "\\providecommand{\\foo}[1]{#1z}\\foo{b}",
+      "same": "bz"
+    },
+    {
+      "name": "a free name with an argument of its own",
+      "formula": "\\providecommand{\\foo}[2][z]{#1#2}\\foo{b}\\foo[a]{b}",
+      "same": "zbab"
+    }
+  ]
+}

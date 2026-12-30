@@ -7417,6 +7417,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": false,
   "stop": false,
   "hermes": "none",
+  "kept": false,
   "firstInSession": false
 }''',
 
@@ -7443,6 +7444,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": false,
   "stop": false,
   "hermes": "none",
+  "kept": false,
   "firstInSession": false
 }''',
 
@@ -7475,6 +7477,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": false,
   "stop": false,
   "hermes": "none",
+  "kept": false,
   "firstInSession": false
 }''',
 
@@ -7487,6 +7490,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "file-2"
   ],
   "context": [],
+  "fromDraft": false,
   "openChat": false
 }''',
 
@@ -7517,6 +7521,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "answering": false,
     "stop": false,
     "hermes": "none",
+    "kept": false,
     "firstInSession": false
   }
 }''',
@@ -7564,6 +7569,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": true,
   "stop": true,
   "hermes": "steer",
+  "kept": false,
   "firstInSession": true
 }''',
 
@@ -7574,6 +7580,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "mentions": [],
   "fileIds": [],
   "context": [],
+  "fromDraft": false,
   "openChat": true,
   "shownTray": [
     "file:/tmp/kiln-log.txt",
@@ -10258,7 +10265,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "argsText": ""
   },
   "reportsHeight": true,
-  "underServerRule": false
+  "underServerRule": false,
+  "asksToSend": true
 }''',
 
   'embedDocument': r'''

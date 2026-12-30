@@ -736,9 +736,9 @@ fn r3_rows(cx: &App) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(account_badge(&AccountBadge::Initials("AT".into()), 26., &t))
-                .child(account_badge(&AccountBadge::Plate("H".into()), 26., &t))
-                .child(account_badge(&AccountBadge::App, 26., &t))
+                .child(account_badge(&AccountBadge::Initials("AT".into()), 26., cx))
+                .child(account_badge(&AccountBadge::Plate("H".into()), 26., cx))
+                .child(account_badge(&AccountBadge::App, 26., cx))
                 .child(BackendSwitcher::new(
                     "g-switcher",
                     "History",

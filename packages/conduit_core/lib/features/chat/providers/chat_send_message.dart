@@ -823,6 +823,7 @@ Future<void> _sendMessageInternal(
         bindOwner: (resolvedOwner) {
           // Its rows are committed by now, or its chat holds them in memory.
           sendHandle.accepted = true;
+          resolvedOwner.onAnswerStored = sendHandle._noteAnswerStored;
           final nextKey = _directRunKeyForOwner(
             resolvedOwner.scopedConversationId,
             assistantMessageId,

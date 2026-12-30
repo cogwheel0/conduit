@@ -109,7 +109,7 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
     // account's permissions arrive or change.
     ref.watch(workspaceCapabilitiesProvider);
     // The words go with the account they were typed in.
-    ref.listen(primaryAccountProvider, (_, _) {
+    ref.listen(personInChargeProvider, (_, _) {
       _debounce?.cancel();
       _searchController.clear();
       setState(() => _query = '');

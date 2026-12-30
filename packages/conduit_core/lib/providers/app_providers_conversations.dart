@@ -534,7 +534,7 @@ class Conversations extends _$Conversations {
     if (current == null || index == null || index < 0) {
       // Not listed yet: the stored row still moves up, and nothing else of
       // this copy is written.
-      _writeEnvelope(active, activityOnly: true);
+      _writeEnvelope(active, activityOnly: true, inBackground: true);
       return;
     }
     final summary = current[index].copyWith(
@@ -543,7 +543,7 @@ class Conversations extends _$Conversations {
       messages: demoIsOn(ref.read) ? active.messages : const [],
     );
     _replaceState([...current]..[index] = summary);
-    _writeEnvelope(summary, before: current[index]);
+    _writeEnvelope(summary, before: current[index], inBackground: true);
   }
 
   void updateConversation(
@@ -1088,10 +1088,12 @@ class Conversations extends _$Conversations {
     state = AsyncData<List<Conversation>>(rows);
   }
 
+  /// [inBackground] when nobody asked for it ([ChatLocks.runInBackground]).
   void _writeEnvelope(
     Conversation conversation, {
     Conversation? before,
     bool activityOnly = false,
+    bool inBackground = false,
   }) {
     // A LibreChat chat's rows are written by its own sync and mutations, in
     // its account's database; never here, and never to Open WebUI's.
@@ -1112,9 +1114,11 @@ class Conversations extends _$Conversations {
     final folderConversationRefresh = ref.read(
       _folderConversationRefreshTickProvider.notifier,
     );
+    final write = inBackground
+        ? locks.runInBackground<void>
+        : locks.runExclusive<void>;
     unawaited(
-      locks
-          .runExclusive(conversation.id, () async {
+      write(conversation.id, () async {
             if (before == null) {
               if (activityOnly ||
                   directLocal ||

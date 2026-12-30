@@ -11,6 +11,7 @@
     "answering": false,
     "stop": false,
     "hermes": "none",
+    "kept": false,
     "firstInSession": false
   }
 }

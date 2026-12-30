@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../models/backend_config.dart' show unreadableEmbedRule;
+import 'page_message.dart' show kPageMessageMaxChars;
 import 'page_scripts.dart';
 
 // ---------------------------------------------------------------------------
@@ -156,6 +157,10 @@ String webEmbedBaseUrl(String source) =>
 /// told another height, also one that fills the view, and
 /// `{"type":"part","top":N}`, how far down in it a part stands that a tapped
 /// link led to.
+///
+/// [asksToSend] is one for a function that takes the text an inline page asks to
+/// send as the person's next message, for the rule in `page_message.dart`
+/// ([webEmbedAskScript]). A web page by its address has no such way.
 String? webEmbedPage(
   String source, {
   String argsText = '',
@@ -164,6 +169,7 @@ String? webEmbedPage(
   bool? dark,
   String serverRule = '',
   String? toHost,
+  String? asksToSend,
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
@@ -175,6 +181,7 @@ String? webEmbedPage(
       serverRule: serverRule,
       fillAvailableHeight: fillAvailableHeight,
       toHost: toHost,
+      asksToSend: asksToSend,
     );
   }
   final uri = resolveRemoteWebEmbedUri(source);
@@ -642,6 +649,23 @@ String webEmbedGroundScript(bool? dark) =>
       })();
 ''';
 
+/// In the page around an inline one: hands [take], a function, the text the page
+/// asks to send, as Open WebUI's web client takes it from an embed
+/// (`input:prompt:submit`). Only the page's own frame is heard, not one in it.
+///
+/// Left out are `input:prompt`, which would write over the person's draft, and
+/// `action:submit`, which would send it.
+String webEmbedAskScript(String take) =>
+    """
+      window.addEventListener('message', (event) => {
+        const {type, text} = event.data ?? {};
+        if (type !== 'input:prompt:submit' || typeof text !== 'string' ||
+          text.length > $kPageMessageMaxChars ||
+          event.source !== document.getElementById('embed-frame')?.contentWindow) return;
+        ($take)(text);
+      });
+""";
+
 /// The page [source] of a frame (`srcdoc`), under the policy [rule] too, if there
 /// is one.
 ///
@@ -695,6 +719,7 @@ String wrapSandboxedHtmlDocument(
   String serverRule = '',
   bool tellsStoppedLoads = false,
   String? toHost,
+  String? asksToSend,
 }) {
   // Without scripts a page can still send itself elsewhere.
   if (serverRule == unreadableEmbedRule) network = WebEmbedNetwork.blocked;
@@ -722,7 +747,10 @@ String wrapSandboxedHtmlDocument(
         pageScriptPolicy(),
       ],
     ],
-    script: onAppGround ? webEmbedGroundScript(dark) : '',
+    script: [
+      if (onAppGround) webEmbedGroundScript(dark),
+      if (asksToSend != null) webEmbedAskScript(asksToSend),
+    ].join('\n'),
     fillAvailableHeight: fillAvailableHeight,
     toHost: toHost,
   );

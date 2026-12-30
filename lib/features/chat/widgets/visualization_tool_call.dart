@@ -704,7 +704,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       sent = await ref
           .read(pageMessagesProvider)
           .request(
-            page: widget.heightKey ?? _own,
+            page: (widget.heightKey ?? _own, _call.html),
             text: request.text,
             chat: () => mounted && generation == _generation
                 ? container.read(activeConversationProvider)?.id
@@ -887,6 +887,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         ),
         initialUserScripts: UnmodifiableListView([
           heldNetworkScript(),
+          ...fieldZoomScripts(),
           PageTouches.script,
         ]),
         initialSettings: directMcpAppWebViewSettings(origin)

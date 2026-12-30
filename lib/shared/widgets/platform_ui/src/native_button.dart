@@ -1,4 +1,5 @@
 import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:cupertino_native_better/utils/reusable_platform_view.dart';
 import 'package:flutter/rendering.dart' show RenderUiKitView;
 import 'package:flutter/widgets.dart';
 
@@ -36,6 +37,41 @@ extension HostedNativeSegmentedControl on CNSegmentedControl {
   );
 }
 
+extension HostedNativeMenuButton on CNPopupMenuButton {
+  /// This button, also showing what changes in it or its menu while iOS
+  /// still makes it: see [NativeViewHost].
+  Widget get hosted => NativeViewHost(
+    look: (
+      buttonLabel,
+      semanticLabel,
+      (buttonIcon?.name, buttonIcon?.size, buttonIcon?.color),
+      _rows(items).join('\u0000'),
+    ),
+    child: this,
+  );
+
+  static Iterable<Object?> _rows(List<CNPopupMenuEntry> entries) sync* {
+    for (final entry in entries) {
+      switch (entry) {
+        case CNPopupMenuItem():
+          yield (
+            entry.label,
+            entry.subtitle,
+            entry.icon?.name,
+            entry.enabled,
+            entry.checked,
+            entry.isDestructive,
+          );
+        case CNPopupMenuSubmenu():
+          yield (entry.label, entry.style, entry.items.length);
+          yield* _rows(entry.items);
+        default:
+          yield null;
+      }
+    }
+  }
+}
+
 /// Makes the native view in [child] anew when [look] changes before iOS has
 /// made it.
 ///
@@ -68,7 +104,10 @@ class _NativeViewHostState extends State<NativeViewHost> {
     var asked = false;
     var made = false;
     void visit(Element element) {
-      asked = asked || element.widget is UiKitView;
+      asked =
+          asked ||
+          element.widget is UiKitView ||
+          element.widget is ReusableDarwinPlatformView;
       made = made || element.renderObject is RenderUiKitView;
       if (!made) element.visitChildren(visit);
     }

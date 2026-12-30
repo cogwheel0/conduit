@@ -1,4 +1,6 @@
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show ConduitMarkdownPreprocessor;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1510,7 +1512,10 @@ class BlockRenderer {
       return const SizedBox.shrink();
     }
 
-    final document = compilePreparedMarkdownSync(preparedBody);
+    // Its entities are decoded, those in the tags of the sections in it, too.
+    final document = compilePreparedMarkdownSync(
+      ConduitMarkdownPreprocessor.withWholeOpeners(preparedBody),
+    );
     if (document.isEmpty) {
       return const SizedBox.shrink();
     }

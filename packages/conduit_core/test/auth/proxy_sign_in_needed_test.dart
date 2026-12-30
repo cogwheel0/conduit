@@ -124,6 +124,9 @@ void main() {
       .where((r) => r == 'GET /api/v1/auths/')
       .length;
 
+  int healthChecks() =>
+      server.openWebUiAndProxyRequests.where((r) => r == 'GET /health').length;
+
   for (final MapEntry(key: what, value: answer) in proxyAnswers.entries) {
     // A 404 is no answer about a sign-in: the address can be wrong.
     final asks = answer.status != 404;
@@ -240,6 +243,218 @@ void main() {
       });
     });
 
+    /// Authelia's answer to a request that wants no page.
+    const refusal = (
+      status: 401,
+      type: 'text/html; charset=utf-8',
+      location: 'https://login.example/?rd=https%3A%2F%2Fa.example%2F',
+      body: '<a href="https://login.example/">401 Unauthorized</a>',
+    );
+
+    for (final (what, answer) in [
+      ('a page and an address', refusal),
+      ('plain text', proxyAnswers['a 401 in plain text']!),
+      ('a 403 page', proxyAnswers['a page that refuses']!),
+    ]) {
+      test('is said when it refuses with $what what the server answers '
+          'anybody, and gone once the server answers', () {
+        onFakeTime(() async {
+          final process = await behind(
+            account.copyWith(customHeaders: const {}),
+          );
+          server
+            ..proxy = answer
+            ..openWebUiAndProxyRequests.clear();
+          // Asked as after a message that was refused: the first to be turned
+          // away, and reported as the session's.
+          await quietly(
+            process.container.read(apiServiceProvider)!.getCurrentUser(),
+          );
+          for (var i = 0; i < 5; i++) {
+            await ask(process);
+          }
+          await later();
+          check(needed(process)).equals('a');
+          check(process.current.status).equals(AuthStatus.authenticated);
+          check(healthChecks()).equals(1);
+          check(server.healthHeaders.single.keys.map((k) => k.toLowerCase()))
+              .not((it) => it.contains('authorization'));
+
+          server.proxy = null;
+          await ask(process);
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      });
+    }
+
+    for (final (what, forPages, forHealth, named) in [
+      // Which names no way back.
+      (
+        'leads only a browser to its sign-in',
+        sentTo('https://idp.example/login'),
+        null,
+        true,
+      ),
+      ('leads anybody without a session there', null, signIn, true),
+      (
+        'refuses one address of a server that moved',
+        null,
+        sentTo('https://moved.example/health'),
+        false,
+      ),
+    ]) {
+      test('one that $what is ${named ? '' : 'not '}said', () {
+        onFakeTime(() async {
+          final process = await behind(
+            account.copyWith(customHeaders: const {}),
+          );
+          server
+            ..proxy = refusal
+            ..forPages = forPages
+            ..forHealth = forHealth;
+          await quietly(
+            process.container.read(apiServiceProvider)!.getCurrentUser(),
+          );
+          await later();
+          check(needed(process)).equals(named ? 'a' : null);
+          check(process.current.status)
+              .equals(named ? AuthStatus.authenticated : AuthStatus.error);
+        });
+      });
+    }
+
+    for (final (what, during, after) in [
+      ('is said, with no connection issue before', refusal, 'a'),
+      ('is over once the server itself answers', null, null),
+    ]) {
+      test('a session refused soon after another question $what', () {
+        onFakeTime(() async {
+          final process = await behind(
+            account.copyWith(customHeaders: const {}),
+          );
+          final states = <AuthStatus>[];
+          process.container.listen(
+            authStateManagerProvider,
+            (_, now) => states.add(now.requireValue.status),
+          );
+          // Its server restarts as the first is asked.
+          server
+            ..proxy = refusal
+            ..forHealth = (status: 503, type: null, location: null, body: '');
+          await ask(process);
+
+          server.forHealth = null;
+          await quietly(
+            process.container.read(apiServiceProvider)!.getCurrentUser(),
+          );
+          await Future<void>.delayed(const Duration(seconds: 1));
+          // Not asked yet.
+          check(needed(process)).isNull();
+          server.proxy = during;
+          await ask(process);
+          await later();
+          check(needed(process)).equals(after);
+          check(states).not((it) => it.contains(AuthStatus.error));
+        });
+      });
+    }
+
+    for (final (what, putOff, out) in [
+      ('while it is asked about', false, true),
+      ('while that is put off', true, false),
+      ('while what was put off is asked', true, true),
+    ]) {
+      test('a refusal says nothing over a sign-in with the same key that ends '
+          '$what', () {
+        onFakeTime(() async {
+          final process = await behind(
+            account.copyWith(customHeaders: const {}),
+          );
+          final token = process.current.token!;
+          server
+            ..proxy = refusal
+            ..forHealth = (status: 503, type: null, location: null, body: '');
+          if (putOff) await ask(process);
+          final hold = Completer<void>();
+          var held = false;
+          server.proxied = (path) {
+            if (path == '/health') {
+              server.held = hold;
+              held = true;
+            }
+            return true;
+          };
+          await quietly(
+            process.container.read(apiServiceProvider)!.getCurrentUser(),
+          );
+          await (putOff && out
+              ? later()
+              : Future<void>.delayed(const Duration(seconds: 1)));
+          check(held).equals(out);
+          check(process.current.status).equals(AuthStatus.authenticated);
+
+          server
+            ..proxy = null
+            ..proxied = null
+            ..held = null;
+          check(await process.auth.loginWithApiKey(token)).isTrue();
+          final states = <AuthStatus>[];
+          process.container.listen(
+            authStateManagerProvider,
+            (_, now) => states.add(now.requireValue.status),
+          );
+          hold.complete();
+          await later();
+          check(states).not((it) => it.contains(AuthStatus.error));
+          check(process.current.status).equals(AuthStatus.authenticated);
+          check(needed(process)).isNull();
+        });
+      });
+    }
+
+    for (final (what, health) in [
+      ('the server itself answers anybody', 200),
+      ('the server restarts', 503),
+    ]) {
+      test('a refusal while $what is a connection issue, as before', () {
+        onFakeTime(() async {
+          final process = await behind(
+            account.copyWith(customHeaders: const {}),
+          );
+          server
+            ..openWebUiAndProxyRequests.clear()
+            ..openWebUi.healthStatus = health
+            ..proxied = ((path) => path != '/health')
+            ..proxy = refusal;
+          await ask(process);
+          check(process.current.status).equals(AuthStatus.authenticated);
+          await later();
+          await quietly(
+            process.container.read(apiServiceProvider)!.getCurrentUser(),
+          );
+          await later();
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.error);
+          check(healthChecks()).isLessOrEqual(2);
+        });
+      });
+    }
+
+    test('the server\'s own refusal of a session asks nothing more', () {
+      onFakeTime(() async {
+        final process = await behind(account.copyWith(customHeaders: const {}));
+        server.openWebUiAndProxyRequests.clear();
+        server.openWebUi.refuseTokens = true;
+        await quietly(
+          process.container.read(apiServiceProvider)!.getCurrentUser(),
+        );
+        await later();
+        check(needed(process)).isNull();
+        check(healthChecks()).equals(0);
+      });
+    });
+
     for (final (what, location) in [
       ('a way back that can\'t be read', 'https://idp.example/login?rd=%FF'),
       ('two addresses at once', 'https://idp.example/,https://idp.example/b'),
@@ -274,6 +489,12 @@ void main() {
         0,
       ),
       (
+        'a refusal at such an address',
+        account.copyWith(url: 'http://a.example'),
+        refusal,
+        0,
+      ),
+      (
         'a certificate that is not checked',
         account.copyWith(allowSelfSignedCertificates: true),
         signIn,
@@ -301,6 +522,7 @@ void main() {
           }
           check(needed(process)).isNull();
           check(sessionChecks()).equals(questions);
+          check(healthChecks()).equals(0);
         });
       });
     }
@@ -703,6 +925,7 @@ void main() {
         process.container.read(apiServiceProvider)!.onAnswered!(
           byProxy: true,
           sentElsewhere: false,
+          refused: false,
         );
         other();
         await Future<void>.delayed(const Duration(seconds: 1));
@@ -920,7 +1143,7 @@ void main() {
     ('that does, for an account without a proxy cookie', true, null),
   ]) {
     test('asked who is signed in while in use, on a host $host: the connection '
-        'issue ${inPlace && server_ != null ? 'does not show' : 'shows'}', () {
+        'issue ${inPlace ? 'does not show' : 'shows'}', () {
       onFakeTime(() async {
         final process = await signedIn(
           first: server_ ?? account.copyWith(customHeaders: const {}),
@@ -933,12 +1156,9 @@ void main() {
             .then<void>((_) {}, onError: (_) {});
         await Future<void>.delayed(const Duration(minutes: 1));
         check(process.current.hasValidToken).isTrue();
-        check(process.current.status).equals(
-          inPlace && server_ != null
-              ? AuthStatus.authenticated
-              : AuthStatus.error,
-        );
-        check(needed(process)).equals(inPlace && server_ != null ? 'a' : null);
+        check(process.current.status)
+            .equals(inPlace ? AuthStatus.authenticated : AuthStatus.error);
+        check(needed(process)).equals(inPlace ? 'a' : null);
       });
     });
   }

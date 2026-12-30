@@ -7,6 +7,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_page_route.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
@@ -198,6 +199,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
       }
       await Navigator.of(context, rootNavigator: true).push(
         buildPlatformPageRoute<void>(
+          settings: const ClosesForChat(),
           fullscreenDialog: true,
           builder: (_) => TerminalFullscreenPage(
             terminal: _coordinator.screen.terminal,

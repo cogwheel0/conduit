@@ -49,7 +49,10 @@ Future<Model?> selectCachedModel(
 @Riverpod(keepAlive: true)
 class ActiveChatIds extends _$ActiveChatIds {
   @override
-  Set<String> build() => const <String>{};
+  Set<String> build() {
+    ref.onDispose(_startedAgain.close);
+    return const <String>{};
+  }
 
   // Monotonic activation tokens so a delayed, conditional clear can detect that
   // a chat was (re)activated after the clear was scheduled and skip itself.
@@ -69,6 +72,20 @@ class ActiveChatIds extends _$ActiveChatIds {
     if (state.contains(chatId) && !isTemporaryChat(chatId)) {
       _endedHere.add(chatId);
     }
+  }
+
+  final _startedAgain = StreamController<String>.broadcast(sync: true);
+
+  /// Each chat an event says starts an answer while it already counts as
+  /// answering, which changes nothing to listen to: the task of the answer
+  /// before may still make a title.
+  Stream<String> get startedAgain => _startedAgain.stream;
+
+  /// The server's event that [chatId] starts an answer.
+  void started(String chatId) {
+    final again = state.contains(chatId);
+    setActive(chatId);
+    if (again && !_startedAgain.isClosed) _startedAgain.add(chatId);
   }
 
   /// Mark a chat as active (background task running).
@@ -570,7 +587,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     }
     final notifier = ref.read(activeChatIdsProvider.notifier);
     if (active) {
-      notifier.setActive(chatId);
+      notifier.started(chatId);
     } else {
       notifier.setInactive(chatId);
     }

@@ -10,9 +10,9 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         isMarkedCode,
         markedCode,
         matchWellFormedSemanticDetailsBlocks,
-        spreadSemanticOpeners,
         readFences,
-        verbatimInline;
+        verbatimInline,
+        withWholeSemanticOpeners;
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
@@ -672,42 +672,17 @@ String _transformInlineMarkdownSegment(
 }
 
 /// [value] with the opening tags of its sections on one line each
-/// ([spreadSemanticOpeners]), where that makes a section that passes through:
+/// ([withWholeSemanticOpeners]), where that makes a section that passes through:
 /// any other, as in code, also in that of a section, stays as it was written.
-String _withWholeOpeners(String value) {
-  var openers = spreadSemanticOpeners(value);
-  // Without the ones left as they are, the text around the others reads
-  // differently: they are looked at again, but not without end.
-  for (var round = 0; round < 3 && openers.isNotEmpty; round++) {
-    final text = StringBuffer();
-    final openerLines = <int>[];
-    var from = 0;
-    var line = 0;
-    for (final (:start, :end, :tag) in openers) {
-      final before = value.substring(from, start);
-      text
-        ..write(before)
-        ..write(tag);
-      line += '\n'.allMatches(before).length;
-      openerLines.add(line);
-      from = end;
-    }
-    text.write(value.substring(from));
-    final whole = text.toString();
-    final lines = whole.split('\n').map(_withoutCarriageReturn).toList();
-    final passed = _linesOfSections(lines);
-    final kept = [
-      for (final (index, opener) in openers.indexed)
-        if (passed.contains(openerLines[index])) opener,
-    ];
-    if (kept.length == openers.length) return whole;
-    openers = kept;
-  }
-  return value;
-}
+String _withWholeOpeners(String value) => withWholeSemanticOpeners(
+  value,
+  (whole) =>
+      _linesOfSections(whole.split('\n').map(_withoutCarriageReturn).toList())
+          .contains,
+);
 
 /// The lines of [lines] that belong to a section passing through, but for the code
-/// in it, whose fences are read on their own: what is said there is an example.
+/// in it, as the one who draws it reads that: what is said there is an example.
 Set<int> _linesOfSections(List<String> lines) {
   final sections = _readFences(lines, withBlocks: true).sections;
   final passed = <int>{};
@@ -715,12 +690,14 @@ Set<int> _linesOfSections(List<String> lines) {
     final last = sections[first];
     if (last == null) continue;
     passed.addAll([first, last]);
-    final body = _readFences(
-      lines.sublist(first + 1, last),
-      withBlocks: false,
-    ).lines;
-    for (final (index, line) in body.indexed) {
-      if (!_isCode(line)) passed.add(first + 1 + index);
+    final section = lines.sublist(first, last + 1).join('\n');
+    final drawn = readFences(section).lines;
+    // An example that isn't whole has tags that end the wrong code.
+    final asWords = readFences(section, sections: const <int, int>{}).lines;
+    for (var index = 0; index < drawn.length; index++) {
+      if (!_isCode(drawn[index]) || !_isCode(asWords[index])) {
+        passed.add(first + index);
+      }
     }
     first = last;
   }

@@ -271,9 +271,11 @@ class ThemedDialogs {
     required BuildContext context,
     required WidgetBuilder builder,
     bool barrierDismissible = true,
+    RouteSettings? routeSettings,
   }) {
     return showDialog<T>(
       context: context,
+      routeSettings: routeSettings,
       anchorPoint: popupAnchorOf(context),
       barrierDismissible: barrierDismissible,
       builder: builder,

@@ -166,11 +166,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
     );
   });
 
-  // Switching Open WebUI accounts goes tokenless only for the moment it takes
-  // to restore the next account's session, so the cleanup above sees the new
-  // session arrive and stands down. The account itself changing is the
-  // boundary: everything the departing account owned goes now.
-  ref.listen<String?>(settledActiveAccountIdProvider, (previous, next) {
+  // The cleanup above gives way to a session that is back soon, as on a switch:
+  // with another account, or somebody else in it, all that was owned goes.
+  void left(Object? previous, Object? next) {
     if (previous == null || previous == next) return;
     clearKnowledgeCaches();
     final attachmentOwnership = ref
@@ -190,7 +188,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
           }),
     );
     _resetUserScopedProviders(ref);
-  });
+  }
+  ref.listen<Object?>(settledActiveAccountIdProvider, left);
+  ref.listen<Object?>(activeAccountHolderProvider, left);
 });
 
 Future<void> _cleanupUserScopedProvidersAfterSignOut(

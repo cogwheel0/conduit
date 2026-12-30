@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/calendar/views/calendar_page.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
@@ -16,7 +17,6 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
-import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -563,6 +563,7 @@ Future<CalendarSession> pumpCalendar(
   // of one shell that is already mounted before Settings is opened over it, and
   // the calendar and scheduled-task pages are top-level routes outside it.
   final router = GoRouter(
+    navigatorKey: NavigationService.navigatorKey,
     initialLocation: shellLocation,
     routes: [
       ShellRoute(

@@ -451,11 +451,18 @@ class ConversationSelectionController
   }) async {
     // Switching away and back while the read is outstanding still retires
     // this selection. Comparing the account only at completion misses it.
-    final primary = ref.read(primaryAccountProvider);
+    final primary = ref.read(personInChargeProvider);
     final departed = Completer<void>();
-    final subscription = ref.listen(primaryAccountProvider, (_, next) {
-      if (next != primary && !departed.isCompleted) departed.complete();
-    });
+    // Each by itself: one made of both would not hear of a way there and back.
+    final subscriptions = [
+      for (final owner in <ProviderListenable<Object>>[
+        primaryAccountProvider,
+        activeAccountHolderProvider,
+      ])
+        ref.listen(owner, (previous, next) {
+          if (previous != next && !departed.isCompleted) departed.complete();
+        }),
+    ];
     final Conversation? full;
     try {
       ref.invalidate(loadConversationProvider(scopedId));
@@ -467,7 +474,9 @@ class ConversationSelectionController
       _logCanceled(scopedId, generation, reason: 'owner-changed');
       return const ConversationSelectionResult.canceled();
     } finally {
-      subscription.close();
+      for (final subscription in subscriptions) {
+        subscription.close();
+      }
     }
     if (!_ownsGeneration(generation)) {
       _logCanceled(scopedId, generation, reason: 'superseded');
@@ -475,7 +484,7 @@ class ConversationSelectionController
     }
     if (full == null ||
         departed.isCompleted ||
-        ref.read(primaryAccountProvider) != primary) {
+        ref.read(personInChargeProvider) != primary) {
       _logCanceled(scopedId, generation, reason: 'owner-changed');
       return const ConversationSelectionResult.canceled();
     }

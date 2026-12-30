@@ -169,6 +169,28 @@ void main() {
       check(api.basesCallCount).equals(1);
     });
 
+    test('ensureBases tells none from a list that could not be read', () async {
+      final api = _AwayApi();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith(
+            (ref) => ref.watch(_activeKnowledgeApiProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(knowledgeCacheProvider.notifier);
+
+      // No account, so nothing to read.
+      check(await notifier.ensureBases()).isTrue();
+      container.read(_activeKnowledgeApiProvider.notifier).set(api);
+      check(await notifier.ensureBases()).isFalse();
+      check(container.read(knowledgeCacheProvider).isLoading).isFalse();
+      api.away = false;
+      check(await notifier.ensureBases()).isTrue();
+      check(container.read(knowledgeCacheProvider).bases).isEmpty();
+    });
+
     test('concurrent ensureBases calls share one network request', () async {
       final gate = Completer<void>();
       final api = _FakeApiService(basesGate: gate.future);
@@ -403,6 +425,14 @@ void main() {
       });
     }
   });
+}
+
+class _AwayApi extends _FakeApiService {
+  bool away = true;
+
+  @override
+  Future<List<KnowledgeBase>> getKnowledgeBases() async =>
+      away ? throw StateError('away') : const [];
 }
 
 class _FakeApiService extends ApiService {

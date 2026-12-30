@@ -824,6 +824,8 @@ pub enum AccountBadge {
     /// Hermes alone, its connection's name holding no letter (an
     /// address): Hermes's glyph on the plate.
     Glyph,
+    /// Another account is being opened.
+    Working,
 }
 
 /// The sidebar's frame around a body (SPEC "Sidebar"): the top row (the
@@ -1009,10 +1011,10 @@ pub fn search_pill(
 }
 
 /// The account button's face (SPEC "Monogram", 26).
-pub fn account_badge(badge: &AccountBadge, size: f32, t: &ConduitTheme) -> Div {
-    match badge {
-        AccountBadge::Initials(i) => monogram(i, size, t),
-        AccountBadge::Plate(letter) => div()
+pub fn account_badge(badge: &AccountBadge, size: f32, cx: &App) -> Div {
+    let t = cx.conduit();
+    let plate = || {
+        div()
             .flex_none()
             .size(px(size))
             .rounded_full()
@@ -1024,6 +1026,10 @@ pub fn account_badge(badge: &AccountBadge, size: f32, t: &ConduitTheme) -> Div {
             .flex()
             .items_center()
             .justify_center()
+    };
+    match badge {
+        AccountBadge::Initials(i) => monogram(i, size, t),
+        AccountBadge::Plate(letter) => plate()
             .text_size(px(size * 0.4))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.roles.sidebar_text)
@@ -1035,19 +1041,13 @@ pub fn account_badge(badge: &AccountBadge, size: f32, t: &ConduitTheme) -> Div {
             .items_center()
             .justify_center()
             .child(crate::assets::brand_mark(size * 0.8, t.roles.sidebar_text)),
-        AccountBadge::Glyph => div()
-            .flex_none()
-            .size(px(size))
-            .rounded_full()
-            .bg(if t.dark {
-                with_alpha(t.roles.text, 0.12)
-            } else {
-                with_alpha(gpui_kit::black(), 0.12)
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(icon(IconName::Bot, size * 0.5, t.roles.sidebar_text)),
+        AccountBadge::Glyph => plate().child(icon(IconName::Bot, size * 0.5, t.roles.sidebar_text)),
+        AccountBadge::Working => plate().child(crate::views::primitives::spinner(
+            "account-opening",
+            size * 0.55,
+            t.roles.sidebar_text,
+            cx,
+        )),
     }
 }
 
@@ -1081,7 +1081,7 @@ impl RenderOnce for SidebarFrame {
             .rounded_full()
             .cursor_pointer()
             .tip(role.clone(), None)
-            .child(account_badge(&self.badge, monogram_size, &t))
+            .child(account_badge(&self.badge, monogram_size, cx))
             .child(
                 div()
                     .id("account-switcher-wash")

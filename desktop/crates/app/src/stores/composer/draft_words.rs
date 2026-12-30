@@ -86,6 +86,23 @@ impl DraftWords {
             }
         }
     }
+
+    /// What stands under `these`, if anything does ([`Self::above`]).
+    pub(super) fn under(&self, these: &str) -> Option<Self> {
+        let text = self.text.strip_prefix(these)?.trim_start();
+        let head = &self.text[..self.text.len() - text.len()];
+        let by = head.encode_utf16().count() as i64;
+        let its = self.mentions.iter().filter(|m| m.start >= by);
+        let mentions = its.cloned().map(|mut m| {
+            m.start -= by;
+            m.end -= by;
+            m
+        });
+        (!text.is_empty()).then(|| Self {
+            text: text.to_string(),
+            mentions: mentions.collect(),
+        })
+    }
 }
 
 fn stands(text: &[u16], mention: &ComposerMentionDto) -> bool {
@@ -183,5 +200,11 @@ mod tests {
         let below = DraftWords::from("🌊").above(named());
         assert_eq!(below.mentions(), [skill(4, 10)]);
         assert_eq!(DraftWords::from(" ").above(named()), named());
+        for these in ["🌊", "$Tides", ""] {
+            let both = DraftWords::new(these, &[skill(0, 6)]).above(named());
+            assert_eq!(both.under(these), Some(named()), "{these:?}");
+        }
+        assert_eq!(named().under("$Tides"), None);
+        assert_eq!(named().under("Rope"), None);
     }
 }

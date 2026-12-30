@@ -99,6 +99,9 @@ class AppDatabase extends _$AppDatabase {
     return write;
   }
 
+  /// Whether its account is being left, or was: nothing more is stored here.
+  bool get isClosing => _draftCloseFuture != null;
+
   @override
   Future<void> close() {
     final pending = _pendingComposerWrites;

@@ -727,7 +727,7 @@ class PullSync {
           changed.putIfAbsent(item.id, () => item);
           foldedArchivedCount++;
         } else {
-          await _locks.runExclusive(item.id, () async {
+          await _locks.runInBackground(item.id, () async {
             if (_locks.generation != cycleGeneration) {
               throw const StaleServerReadException();
             }
@@ -1026,7 +1026,7 @@ class PullSync {
     final reader = _readerAccountId?.call();
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
-      if (resp == null) return null;
+      if (resp == null || _db.isClosing) return null;
       if ((storeIf != null && !storeIf(resp)) ||
           isUnlistedChatResponse(resp) ||
           _readerAccountId != null &&
@@ -1045,13 +1045,14 @@ class PullSync {
       final id = resp['id'] is String ? resp['id'] as String : chatId;
       final ({bool readAgain, Conversation? conversation}) pulled;
       try {
-        pulled = await _locks.runExclusive(id, () async {
+        pulled = await _locks.runInBackground(id, () async {
           // Asked for by name, so what the server says now wins over a same-
           // second copy stored a moment ago (see `refreshWhenClean`).
           final merged = await _upsertServerChatUnlocked(
             resp,
             listLastReadAt: null,
             refreshWhenClean: true,
+            untilLeft: true,
           );
           if (merged.staleRead && read < _readsWhenStale) {
             return (readAgain: true, conversation: null);
@@ -1175,7 +1176,7 @@ class PullSync {
         when await _db.keepsOut(_locks, resp, reader: reader)) {
       return (mustPush: false, staleRead: false, deletedHere: true);
     }
-    return _locks.runExclusive(id, () {
+    return _locks.runInBackground(id, () {
       return _upsertServerChatUnlocked(
         resp,
         listLastReadAt: listLastReadAt,
@@ -1198,6 +1199,7 @@ class PullSync {
     int? readStateSince,
     bool? hasPendingCreateHashes,
     bool refreshWhenClean = false,
+    bool untilLeft = false,
   }) async {
     final fetchedGeneration = _generationsAtFetch[resp];
     if (fetchedGeneration != null && fetchedGeneration != _locks.generation) {
@@ -1295,6 +1297,7 @@ class PullSync {
     final turnsAtFetch = _localTurnVersionsAtFetch[resp];
     final titlesAtFetch = _titleClocksAtFetch[resp];
     final answers = savedMessages(resp);
+    if (untilLeft && _db.isClosing) throw const StaleServerReadException();
     final (write, settled) = await _db.transaction(() async {
       final write = await _db.chatsDao.mergeServerChat(
         server: rows,

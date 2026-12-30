@@ -51,7 +51,7 @@ void main() {
         MethodChannel('${arguments['viewType']}_${button.id}'),
         (change) async {
           switch (change.method) {
-            case 'setEnabled' || 'setStyle':
+            case 'setEnabled' || 'setStyle' || 'setItems':
               button.look.addAll(change.arguments as Map);
             case 'setButtonTitle':
               button.look['buttonTitle'] = (change.arguments as Map)['title'];
@@ -217,6 +217,51 @@ void main() {
       await pump(tester, segments(['Password', 'Token', 'SSO'], 1));
       await settle(tester);
       expect(shown(tester, 'selectedIndex'), 1);
+      expect(made, hasLength(count));
+    },
+    variant: variant,
+    skip: !Platform.isMacOS,
+  );
+
+  testWidgets(
+    'a menu row that becomes available while the platform still makes the '
+    'button can be chosen',
+    (tester) async {
+      Widget menu({required bool ready}) =>
+          AdaptivePopupMenuButton.icon<String>(
+            icon: 'ellipsis',
+            semanticLabel: 'More',
+            items: [
+              AdaptivePopupMenuSection<String>(
+                items: [
+                  AdaptivePopupMenuItem<String>(
+                    label: 'Regenerate',
+                    icon: 'arrow.clockwise',
+                    value: 'regenerate',
+                    enabled: ready,
+                  ),
+                ],
+              ),
+            ],
+            onSelected: (_, _) {},
+          );
+      Object? available() =>
+          (((shown(tester, 'submenus')! as List).single as Map)['enabled']
+                  as List)
+              .single;
+
+      await pump(tester, menu(ready: false));
+      await pump(tester, menu(ready: false));
+      expect(made, hasLength(1));
+      await pump(tester, menu(ready: true));
+      held!.complete();
+      await settle(tester);
+      expect(available(), isTrue);
+
+      final count = made.length;
+      await pump(tester, menu(ready: false));
+      await settle(tester);
+      expect(available(), isFalse);
       expect(made, hasLength(count));
     },
     variant: variant,

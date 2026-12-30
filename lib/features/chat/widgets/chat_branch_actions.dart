@@ -219,7 +219,7 @@ Future<void> forkChatFromMessage(
     // the user has moved on (another chat, another account, or a chat still
     // opening) meanwhile: the copy is then only listed.
     final startedIn = conversationScopedId(conversation);
-    final startedFor = container.read(primaryAccountProvider);
+    final startedFor = container.read(personInChargeProvider);
     final startedSelection = container
         .read(conversationSelectionProvider)
         .generation;
@@ -231,7 +231,7 @@ Future<void> forkChatFromMessage(
       );
       final active = container.read(activeConversationProvider);
       if (!chatCopyMayOpen(
-        sameAccount: container.read(primaryAccountProvider) == startedFor,
+        sameAccount: container.read(personInChargeProvider) == startedFor,
         startedSelection: startedSelection,
         currentSelection: container
             .read(conversationSelectionProvider)

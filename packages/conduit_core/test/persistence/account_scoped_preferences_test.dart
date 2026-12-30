@@ -668,13 +668,18 @@ void main() {
       sound: true,
       soundAlways: true,
     );
-    // The server's sound setting is saved; the user turns sound off.
+    // The server's sound setting is saved, and the last one is about to be;
+    // the user turns both off.
     await paused.future;
     await settings.setNotificationSound(false);
+    await settings.setNotificationSoundAlways(false);
     resume.complete();
     await apply;
 
-    check(container.read(appSettingsProvider).notificationSound).isFalse();
+    check(container.read(appSettingsProvider))
+      ..has((s) => s.notificationSound, 'sound').isFalse()
+      ..has((s) => s.notificationSoundAlways, 'always').isFalse();
+    check(PreferencesStore.getBool(lastKey)).equals(false);
   });
 
   test('server notification prefs overtaken by their account\'s removal '

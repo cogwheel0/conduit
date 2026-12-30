@@ -1,3 +1,7 @@
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/features/calendar/views/calendar_event_sheet.dart';
+import 'package:conduit/features/calendar/views/calendar_event_editor.dart';
+import 'package:conduit/features/calendar/views/calendar_calendars_sheet.dart';
 import 'dart:async';
 
 import 'package:conduit/shared/widgets/own_first_text.dart';
@@ -51,6 +55,48 @@ String repeatValue(WidgetTester tester) => tester
 const _discardTitle = 'Discard changes?';
 
 void main() {
+  testWidgets('the calendar\'s sheets close for a tapped notification, but not '
+      'with something typed in them', (tester) async {
+    final session = await pumpCalendar(tester);
+    final owner = session.container
+        .read(calendarAgendaProvider.notifier)
+        .captureOwner()!;
+    for (final (open, field) in [
+      (
+        () => showCalendarsSheet(NavigationService.context!, owner: owner),
+        'calendar-new-name',
+      ),
+      (
+        () => showCalendarEventEditor(NavigationService.context!, owner: owner),
+        'calendar-editor-title',
+      ),
+    ]) {
+      open().ignore();
+      await tester.pumpAndSettle();
+      final form = find.byKey(const Key('calendar-new-calendar'));
+      if (form.evaluate().isNotEmpty) {
+        await tester.tap(form);
+        await tester.pumpAndSettle();
+      }
+      await typeInto(tester, field, 'Harbour');
+      expect(NavigationService.closeOverChat(), isFalse, reason: field);
+      await tester.pumpAndSettle();
+      expect(find.text('Harbour'), findsOneWidget);
+      await typeInto(tester, field, '');
+      expect(NavigationService.closeOverChat(), isTrue, reason: field);
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key(field)), findsNothing);
+    }
+
+    await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+    await tester.pumpAndSettle();
+    final event = find.byType(CalendarEventSheet);
+    expect(event, findsOneWidget);
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(event, findsNothing);
+  });
+
   group('creating', () {
     testWidgets('sends the title with the next hour in the device zone and '
         'shows the new event', (tester) async {

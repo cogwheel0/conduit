@@ -176,6 +176,7 @@ class ThemedSheets {
     required BuildContext context,
     required WidgetBuilder builder,
     bool Function()? canPresent,
+    RouteSettings? routeSettings,
   }) {
     FocusManager.instance.primaryFocus?.unfocus();
     final theme = context.conduitTheme;
@@ -205,6 +206,7 @@ class ThemedSheets {
         canPresent: canPresent,
         present: (coverage) => showModalBottomSheet<T>(
           context: context,
+          routeSettings: routeSettings,
           anchorPoint: popupAnchorOf(context),
           useRootNavigator: true,
           isScrollControlled: true,
@@ -243,6 +245,7 @@ class ThemedSheets {
         final Route<T> route;
         if (platform == TargetPlatform.iOS) {
           route = StupidSimpleGlassSheetRoute<T>(
+            settings: routeSettings,
             child: child,
             backgroundColor: backgroundColor,
             blurBehindBarrier: false,
@@ -255,6 +258,7 @@ class ThemedSheets {
             child: Material(type: MaterialType.transparency, child: child),
           );
           route = StupidSimpleSheetRoute<T>(
+            settings: routeSettings,
             child: child,
             barrierColor: Colors.black54,
             barrierLabel: barrierLabel,

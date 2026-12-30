@@ -7,7 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show primaryAccountProvider;
+    show personInChargeProvider;
 
 import '../../../shared/services/navigation_service.dart';
 
@@ -65,7 +65,7 @@ NotificationRouter notificationRouter(Ref ref) {
     bannerSeen: () => !ref.read(flutterPageCoveredProvider)(),
     bannerWaits: () => NativeSheetBridge.instance.covering.value,
     inUse: () => (
-      ref.read(primaryAccountProvider),
+      ref.read(personInChargeProvider),
       ref.read(hermesActiveConnectionIdProvider),
     ),
     localNotifications: ref.read(localNotificationServiceProvider),

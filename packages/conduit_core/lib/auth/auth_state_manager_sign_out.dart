@@ -65,12 +65,13 @@ extension _SignOut on AuthStateManager {
   /// Has the next account sign-in page clear the web views' store, where a
   /// proxy's or a provider's session would let whoever comes next in as the
   /// account signed out of. Not cleared now: Hermes' dashboard sign-in is
-  /// there too. Returns whether the device keeps that.
-  Future<bool> _clearWebStoreBeforeNextSignIn() async {
+  /// there too, and goes with [everything]. Returns whether the device keeps
+  /// that.
+  Future<bool> _clearWebStoreBeforeNextSignIn({bool everything = false}) async {
     try {
       return await _ref
           .read(cookieJarProvider)
-          .clearBeforeNextSignIn()
+          .clearBeforeNextSignIn(everything: everything)
           .timeout(_webStoreMarkLimit);
     } catch (error) {
       _logAuthenticationFailure('web-store-mark-failed', error);
@@ -84,6 +85,45 @@ extension _SignOut on AuthStateManager {
   Future<void> _leaveWebStoreToNextSignIn() async {
     if (await _clearWebStoreBeforeNextSignIn()) return;
     _ref.read(cookieJarProvider).clearAll().ignore();
+  }
+
+  /// Clears the web views' store for the unfinished sign-out of [whose], and
+  /// returns whether its marker may go: at once when the device keeps that the
+  /// store is to be cleared, else once it is. No sign-in that waits here uses
+  /// that store; the pages that do clear it themselves first.
+  Future<bool> _clearWebStoreBehind(
+    UnfinishedSignOuts whose,
+    bool Function() mine,
+  ) async {
+    final kept = await _clearWebStoreBeforeNextSignIn(everything: whose.all);
+    if (!mine()) return false;
+    final cleared = _ref.read(cookieJarProvider).completePendingClear();
+    if (!kept) return cleared;
+    cleared.ignore();
+    return true;
+  }
+
+  /// A wipe that ends while a newer sign-in is under way: only what it wiped
+  /// goes from memory. That sign-in goes on through the client it has, and the
+  /// marker stays for it to take off. One in the system's browser shows neither
+  /// its start nor its end, so the sign-out stops loading for it.
+  void _endWipeUnderSignIn() {
+    _lastTransactionalSessionRevision = null;
+    _cacheManager.clearAuthCache();
+    _lastSettledState = const AuthState(
+      status: AuthStatus.unauthenticated,
+      isLoading: false,
+    );
+    final showsItsEnd = _replacingAttempt == _authAttemptRevision;
+    _update(
+      (current) => current.copyWith(
+        status: showsItsEnd ? null : AuthStatus.unauthenticated,
+        isLoading: showsItsEnd ? null : false,
+        clearToken: true,
+        clearUser: true,
+      ),
+    );
+    _tellSignOutHold();
   }
 
   /// Clears what sign-outs of single accounts left unfinished here, and says

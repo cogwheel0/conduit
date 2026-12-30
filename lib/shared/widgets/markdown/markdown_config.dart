@@ -135,6 +135,8 @@ class ConduitMarkdown {
 
     return ThemedSheets.showRoundedPage<void>(
       context: context,
+      // An HTML page can be in use.
+      routeSettings: _isDrawing(language) ? const ClosesForChat() : null,
       builder: (sheetContext) {
         final markdownStyle = ConduitMarkdownStyle.fromTheme(sheetContext);
         final page = SizedBox.expand(
@@ -182,12 +184,14 @@ class ConduitMarkdown {
     String language,
   ) {
     final l10n = AppLocalizations.of(context);
-    final normalized = language.trim().toLowerCase();
-    if (normalized == 'svg' || normalized == 'xml') {
+    if (_isDrawing(language)) {
       return l10n?.svgPreviewTitle ?? 'SVG Preview';
     }
     return l10n?.htmlPreviewTitle ?? 'HTML Preview';
   }
+
+  static bool _isDrawing(String language) =>
+      const {'svg', 'xml'}.contains(language.trim().toLowerCase());
 
   /// Builds an image widget from a [uri].
   ///
@@ -750,14 +754,13 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
     final markdownStyle = ConduitMarkdownStyle.fromTheme(context);
     final highlightLanguage = codeHighlightLanguage(widget.language);
 
-    // The card is a neutral tint of the label colour so it sits in the
-    // monochrome page; syntax colours stay muted inside it.
+    final theme = context.conduitTheme;
     final highlightTheme = CodeSyntaxTheme.highlightTheme(
-      isDark: isDark,
+      theme,
       boldText: markdownStyle.boldText,
     );
     final ink = markdownStyle.textPrimary;
-    final codeBackground = ink.withValues(alpha: isDark ? 0.09 : 0.04);
+    final codeBackground = CodeSyntaxTheme.cardTint(theme);
     final borderColor = ink.withValues(alpha: isDark ? 0.10 : 0.07);
     final code = widget.code;
     final softWrap = _softWrap(context);
