@@ -167,6 +167,8 @@ import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
 
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueProvider;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -1697,10 +1699,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Sends [text], a tapped follow-up or a visualization's words, alone:
-  /// what the user attached stays for their own next message. Whether the
-  /// chat took it: true as soon as its question is in the chat, since a
-  /// Hermes or Direct send returns only when its turn ends.
+  /// what the user attached stays for their own next message. While an answer
+  /// runs it waits in the queue, as a typed one does. Whether the chat took it:
+  /// true as soon as it waits or its question is in the chat, since a Hermes or
+  /// Direct send returns only when its turn ends.
   Future<bool> _handleFollowUpSend(String text) {
+    final queue = ref.read(chatDraftQueueProvider.notifier);
+    if (queue.enqueue(text, alone: true) != null) {
+      sayQueuedDraftsLifetime(context, queue);
+      return Future.value(true);
+    }
+
     final taken = Completer<bool>();
     void settle(bool value) {
       if (!taken.isCompleted) taken.complete(value);
