@@ -291,6 +291,12 @@ void main() {
           debugIsWebViewSupportedOverride = true;
           addTearDown(() => debugIsWebViewSupportedOverride = null);
           await const FlutterCookieJar().clearBeforeNextSignIn();
+        case _Event.signedOutOfAll:
+          debugIsWebViewSupportedOverride = true;
+          addTearDown(() => debugIsWebViewSupportedOverride = null);
+          await const FlutterCookieJar().clearBeforeNextSignIn(
+            everything: true,
+          );
         case _Event.writesFail:
           // Where the file would go is a file itself.
           SignInStoreMark.debugDirectory = Directory(
@@ -406,6 +412,19 @@ void main() {
             1,
           ),
           ('an account signed out of', [_Event.signedOut], 'window', 1),
+          ('all accounts signed out of', [_Event.signedOutOfAll], 'full', 1),
+          (
+            'all accounts signed out of, then a page that starts with a wipe',
+            [_Event.signedOutOfAll, _Event.wiped],
+            'full',
+            1,
+          ),
+          (
+            'all accounts signed out of, then a purge',
+            [_Event.signedOutOfAll, _Event.purged],
+            null,
+            0,
+          ),
           (
             'an account signed out of, then a page that starts with a wipe',
             [_Event.signedOut, _Event.wiped],
@@ -581,6 +600,7 @@ enum _Event {
   purgeFailed,
   signOutPurgeFailed,
   signedOut,
+  signedOutOfAll,
   writesFail,
   writesWork,
   earlierRecord,

@@ -258,6 +258,11 @@ final class _FakeWebViews extends InAppWebViewPlatform {
       _Controller();
 
   @override
+  PlatformHeadlessInAppWebView createPlatformHeadlessInAppWebView(
+    PlatformHeadlessInAppWebViewCreationParams params,
+  ) => _HiddenPage(params);
+
+  @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
@@ -266,6 +271,41 @@ final class _FakeWebViews extends InAppWebViewPlatform {
     rig.markWhenBuilt.add(rig.markOnDisk);
     return _WebView(params);
   }
+}
+
+/// A hidden page that loads at once and whose every request is answered `{}`.
+final class _HiddenPage extends PlatformHeadlessInAppWebView {
+  _HiddenPage(super.params) : super.implementation();
+
+  @override
+  Future<void> run() async {
+    final url = params.initialUrlRequest?.url;
+    final controller = params.controllerFromPlatform!(_HiddenController(url));
+    params.onWebViewCreated?.call(controller);
+    params.onLoadStop?.call(controller, url);
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+final class _HiddenController extends PlatformInAppWebViewController {
+  _HiddenController(this.url)
+    : super.implementation(
+        const PlatformInAppWebViewControllerCreationParams(id: null),
+      );
+
+  final WebUri? url;
+
+  @override
+  Future<WebUri?> getUrl() async => url;
+
+  @override
+  Future<CallAsyncJavaScriptResult?> callAsyncJavaScript({
+    required String functionBody,
+    Map<String, dynamic> arguments = const <String, dynamic>{},
+    ContentWorld? contentWorld,
+  }) async => CallAsyncJavaScriptResult(value: {'status': 200, 'body': '{}'});
 }
 
 final class _Cookies extends PlatformCookieManager {
@@ -307,6 +347,13 @@ final class _Cookies extends PlatformCookieManager {
       ..windowCookiesFor.add(url.host);
     return true;
   }
+
+  @override
+  Future<List<Cookie>> getCookies({
+    required WebUri url,
+    PlatformInAppWebViewController? iosBelow11WebViewController,
+    PlatformInAppWebViewController? webViewController,
+  }) async => const [];
 
   @override
   Future<List<Cookie>> getAllCookies() async {

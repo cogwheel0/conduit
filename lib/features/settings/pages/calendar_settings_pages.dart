@@ -19,7 +19,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../shared/services/navigation_service.dart';
-import '../../../shared/utils/ui_utils.dart';
 import '../../calendar/calendar_text.dart';
 import '../../calendar/views/calendar_format.dart' show calendarErrorText;
 import '../../navigation/providers/conversation_selection_provider.dart';
@@ -528,14 +527,13 @@ class CalendarSettingsPages extends SettingsPageModule {
       case ConversationSelectionDisposition.canceled:
         break;
       case ConversationSelectionDisposition.failed:
-        final context = NavigationService.context;
-        if (context != null && context.mounted) {
-          UiUtils.showMessage(
-            context,
+        unawaited(
+          _surface.say(
+            l10n,
             l10n.scheduledTaskOpenResultFailed,
             isError: true,
-          );
-        }
+          ),
+        );
     }
   }
 

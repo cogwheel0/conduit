@@ -16,6 +16,12 @@ final class TailscaleDirectConnections {
     ];
   }
 
+  void endAll() {
+    for (final connection in where((_) => true)) {
+      connection.end();
+    }
+  }
+
   /// Makes one to [uri] with [connect], as an [HttpClient.connectionFactory]
   /// does.
   Future<ConnectionTask<Socket>> open(

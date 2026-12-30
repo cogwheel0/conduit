@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
+import 'painted_when.dart';
 
 /// Carries the text of a message just sent from the composer into its bubble
 /// in the transcript.
@@ -78,6 +79,12 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
       ..addStatusListener(_onStatus);
   }
 
+  bool _copyPainted = false;
+
+  /// Whether the last frame shows the copy.
+  @visibleForTesting
+  bool get showsCopy => _portal.isShowing && _copyPainted;
+
   /// Whether a flight is waiting for its bubble or flying.
   @visibleForTesting
   bool get isActive => _flight != null;
@@ -114,6 +121,10 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
       fromTransform: box.getTransformTo(null),
     );
     _flight = flight;
+    // The copy stands in the words' place from the next frame on, whatever
+    // becomes of the field meanwhile.
+    source._setHidden(flight.sentText);
+    _portal.show();
     final waiting = _targets[messageId];
     if (waiting != null && waiting.isNotEmpty) {
       _land(flight, waiting.last);
@@ -143,11 +154,9 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     (_targets[id] ??= []).add(target);
     final flight = _flight;
     if (flight == null || !_goesTo(flight, id)) return;
-    final current = flight.target;
-    if (current == null) return _land(flight, target);
-    // A renamed message's new bubble is built before its old one goes.
-    if (current.widget.messageId == id) return;
-    current._setHidden(false);
+    if (flight.target == null) return _land(flight, target);
+    // The bubble built anew, also under a new id: before its first paint, and
+    // before the old one goes, which is only after this frame's.
     flight.target = target;
     target._setHidden(true);
   }
@@ -167,7 +176,6 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     final next = list?.lastOrNull;
     if (next == null) return _end();
     flight.target = next;
-    next._setHidden(true);
   }
 
   /// Hides the bubble's text before its first paint, so it never shows
@@ -185,7 +193,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     final targetBox = _laidOut(flight.target?._box);
     final scopeBox = _laidOut(context.findRenderObject() as RenderBox?);
     final to = targetBox == null ? null : _TextSnapshot.capture(targetBox);
-    if (targetBox != null && _obscured(targetBox) && flight.framesLeft > 0) {
+    if (targetBox != null && !isPainted(targetBox) && flight.framesLeft > 0) {
       to?.dispose();
       flight.framesLeft--;
       SchedulerBinding.instance
@@ -196,7 +204,7 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     if (targetBox == null ||
         scopeBox == null ||
         to == null ||
-        _obscured(targetBox) ||
+        !isPainted(targetBox) ||
         targetBox.size.height >
             scopeBox.size.height * ChatSendFlightScope.maxHeightFraction) {
       to?.dispose();
@@ -205,20 +213,9 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     flight
       ..to = to
       ..started = true;
-    flight.source._setHidden(flight.sentText);
-    _portal.show();
     _progress
       ..value = 0
       ..animateWith(SpringSimulation(_spring, 0, 1, 0));
-  }
-
-  /// Whether something above [box] paints it fully transparent, as the
-  /// transcript is while it settles.
-  static bool _obscured(RenderBox box) {
-    for (var node = box.parent; node != null; node = node.parent) {
-      if (node is RenderOpacity && node.opacity == 0) return true;
-    }
-    return false;
   }
 
   void _onStatus(AnimationStatus status) {
@@ -234,7 +231,13 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     if (flight == null) return;
     _flight = null;
     _progress.stop();
-    flight.target?._setHidden(false);
+    for (final target in [
+      for (final MapEntry(:key, :value) in _targets.entries)
+        if (_goesTo(flight, key)) ...value,
+      ?flight.target,
+    ]) {
+      target._setHidden(false);
+    }
     if (arrived) {
       flight.source._hold();
     } else {
@@ -245,6 +248,12 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     });
     // The copy may still paint in this frame; its painters go after it.
     SchedulerBinding.instance.addPostFrameCallback((_) => flight.dispose());
+  }
+
+  /// New words are in the field where the old ones still stand: these go.
+  void _typedOver(_ChatSendFlightSourceState source) {
+    final flight = _flight;
+    if (flight != null && !flight.started && flight.source == source) _end();
   }
 
   void _attachSource(_ChatSendFlightSourceState source) => _source = source;
@@ -336,6 +345,9 @@ class _Flight {
   final Matrix4 fromTransform;
   _ChatSendFlightTargetState? target;
   _TextSnapshot? to;
+
+  /// Where the bubble's text was as the copy was last painted.
+  ({Matrix4 transform, double viewportTop})? goal;
   bool started = false;
   int framesLeft = ChatSendFlightScopeState._framesToWait;
 
@@ -482,7 +494,11 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   }
 
   // Any change once the text arrived gives the field back for good.
-  void _onChanged() => _holding ? _setHidden(null) : _syncHidden();
+  void _onChanged() {
+    _holding ? _setHidden(null) : _syncHidden();
+    final text = widget.controller.text;
+    if (text.isNotEmpty && text != _hiddenWhile) _scope?._typedOver(this);
+  }
 
   void _syncHidden() {
     final text = _hiddenWhile;
@@ -604,9 +620,16 @@ class _RenderHideable extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  /// What the last paint did, which is what the screen shows.
+  bool _painted = false;
+
+  @override
+  bool paintsChild(RenderObject child) => _painted;
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (!_hidden) super.paint(context, offset);
+    _painted = !_hidden;
+    if (_painted) super.paint(context, offset);
   }
 }
 
@@ -665,16 +688,38 @@ class _RenderFlightCopy extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    scope._copyPainted = _paintCopy(context, offset);
+  }
+
+  bool _paintCopy(PaintingContext context, Offset offset) {
     final flight = scope._flight;
-    final to = flight?.to;
-    final targetBox = _laidOut(flight?.target?._box);
-    final scopeBox = _laidOut(scope.context.findRenderObject() as RenderBox?);
-    if (flight == null || to == null || targetBox == null || scopeBox == null) {
-      return;
+    if (flight == null) return false;
+    final to = flight.to;
+    if (to == null) {
+      final toLocal = Matrix4.tryInvert(getTransformTo(null));
+      if (toLocal == null) return false;
+      final canvas = context.canvas
+        ..save()
+        ..translate(offset.dx, offset.dy)
+        ..transform(toLocal.storage);
+      _paintSnapshot(canvas, flight.from, flight.fromTransform, Offset.zero, 1);
+      canvas.restore();
+      return true;
     }
+    final targetBox = _laidOut(flight.target?._box);
+    final scopeBox = _laidOut(scope.context.findRenderObject() as RenderBox?);
+    if (scopeBox == null) return false;
     final t = scope._progress.value;
     // Followed live: the bubble moves as its turn is pinned to the top.
-    final toTransform = targetBox.getTransformTo(null);
+    final goal = targetBox == null
+        ? flight.goal
+        : (
+            transform: targetBox.getTransformTo(null),
+            viewportTop: _viewportTop(targetBox),
+          );
+    if (goal == null) return false;
+    flight.goal = goal;
+    final toTransform = goal.transform;
     final fromAnchor = MatrixUtils.transformPoint(
       flight.fromTransform,
       _anchor(flight.from.bounds),
@@ -687,14 +732,14 @@ class _RenderFlightCopy extends RenderBox {
     final fade = ((t - 0.15) / 0.6).clamp(0.0, 1.0);
 
     final toLocal = Matrix4.tryInvert(getTransformTo(null));
-    if (toLocal == null) return;
+    if (toLocal == null) return false;
     var clip = MatrixUtils.transformRect(
       scopeBox.getTransformTo(null),
       Offset.zero & scopeBox.size,
     );
     clip = Rect.fromLTRB(
       clip.left,
-      math.max(clip.top + scope.widget.clipTop, _viewportTop(targetBox)),
+      math.max(clip.top + scope.widget.clipTop, goal.viewportTop),
       clip.right,
       clip.bottom,
     );
@@ -713,6 +758,7 @@ class _RenderFlightCopy extends RenderBox {
     );
     _paintSnapshot(canvas, to, toTransform, at - toAnchor, fade);
     canvas.restore();
+    return true;
   }
 
   static double _viewportTop(RenderBox box) {

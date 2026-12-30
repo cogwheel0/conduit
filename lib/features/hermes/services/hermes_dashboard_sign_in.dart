@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
 import '../../../platform/tailscale_webview_proxy.dart';
+import '../../../platform/webview_cookie_helper.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../views/hermes_dashboard_auth_page.dart';
 import 'hermes_dashboard_cookie_store.dart';
@@ -23,6 +24,9 @@ enum HermesDashboardSignInOutcome {
 
   /// As [notCovered], since the saved servers could not be read.
   serversUnread,
+
+  /// Not opened: what an earlier sign-in left could not be cleared.
+  notCleared,
 }
 
 final hermesDashboardSignInProvider = Provider<HermesDashboardSignIn>(
@@ -69,6 +73,9 @@ class HermesDashboardSignIn {
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {
+    if (!await WebViewCookieHelper.clearOwedToEverybody()) {
+      return HermesDashboardSignInOutcome.notCleared;
+    }
     final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
     var covered = true;
     var unread = false;

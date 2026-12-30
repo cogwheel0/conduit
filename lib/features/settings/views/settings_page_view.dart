@@ -635,7 +635,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     }
 
     if (item.id == 'sign-out') {
-      final keepServerDetails = await showSignOutOptionsDialog(context);
+      final keepServerDetails = await showSignOutOptionsDialog(
+        context,
+        asksOfReply: false,
+      );
       if (keepServerDetails == null || !mounted) return;
       _send(item.id, keepServerDetails);
       return;

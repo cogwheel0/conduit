@@ -813,7 +813,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "user": {
     "name": "Ada Lovelace",
-    "email": "ada@example.com"
+    "email": "ada@example.com",
+    "greetingName": "Ada"
   },
   "isActive": true,
   "hasSession": true,

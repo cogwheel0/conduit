@@ -1,11 +1,15 @@
 part of 'chat_providers.dart';
 
+/// Stores [assistant] and has its chat uploaded: waited for, unless the answer
+/// [goesOn].
 Future<void> _persistCompletedDirectAssistant(
   dynamic ref, {
   required _DirectConversationOwner owner,
   required ChatMessage assistant,
   required bool Function() isCurrentGeneration,
   bool retainedRetry = false,
+  void Function()? onStored,
+  bool goesOn = false,
 }) async {
   // Do not consult the raw-id-only active remap here: it may belong to Hermes
   // or another colliding backend. Stored owners repair inside their database;
@@ -20,6 +24,7 @@ Future<void> _persistCompletedDirectAssistant(
   final locks = ref.read(chatLocksProvider) as ChatLocks;
   var persisted = false;
   final resolvedChatId = await persistWithResolvedDirectConversationOwner(
+    turnWrite: true,
     locks: locks,
     recordedChatId: owner.conversationId,
     resolveCurrentId: (recordedId) async {
@@ -96,25 +101,33 @@ Future<void> _persistCompletedDirectAssistant(
   _requireDirectOwnerAuthSession(ref, owner);
   if (!persisted || !isCurrentGeneration()) return;
   owner.conversationId = resolvedChatId;
-  if (location.storage == ChatStorageKind.openWebUi) {
-    try {
-      _requireDirectOwnerAuthSession(ref, owner);
-      await owner.openWebUiSyncEngine?.drainNowForDatabase(location.database);
-      _requireDirectOwnerAuthSession(ref, owner);
-    } on _DirectOpenWebUiAuthSessionChanged {
-      rethrow;
-    } catch (error, stackTrace) {
-      // The durable row and outbox operation already committed. A later sync
-      // trigger can retry; surfacing this as a completion failure would let an
-      // outer recovery path overwrite the authoritative accumulator snapshot.
-      DebugLogger.error(
-        'completion-sync-drain-failed',
-        scope: 'direct-connections/chat',
-        error: error,
-        stackTrace: stackTrace,
-        data: {'conversationId': owner.conversationId},
-      );
-    }
+  onStored?.call();
+  if (!goesOn) owner.onAnswerStored?.call();
+  if (location.storage != ChatStorageKind.openWebUi) return;
+  _requireDirectOwnerAuthSession(ref, owner);
+  final upload = _uploadDirectChat(owner, location.database);
+  if (goesOn) return unawaited(upload);
+  await upload;
+  _requireDirectOwnerAuthSession(ref, owner);
+}
+
+Future<void> _uploadDirectChat(
+  _DirectConversationOwner owner,
+  AppDatabase database,
+) async {
+  try {
+    await owner.openWebUiSyncEngine?.drainNowForDatabase(database);
+  } catch (error, stackTrace) {
+    // The durable row and outbox operation already committed. A later sync
+    // trigger can retry; surfacing this as a completion failure would let an
+    // outer recovery path overwrite the authoritative accumulator snapshot.
+    DebugLogger.error(
+      'completion-sync-drain-failed',
+      scope: 'direct-connections/chat',
+      error: error,
+      stackTrace: stackTrace,
+      data: {'conversationId': owner.conversationId},
+    );
   }
 }
 

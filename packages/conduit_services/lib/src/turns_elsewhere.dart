@@ -1,0 +1,93 @@
+part of 'turns_service.dart';
+
+/// Answers another of the account's devices asked for, in the chats the
+/// windows show: each is told as a turn, as those begun here are. Over an
+/// app's own container the app's page follows them ([TurnsService._followAppTurn]).
+///
+/// They are not ours: nothing but Stop stops them, neither leaving the account
+/// nor the end of this service.
+extension _AnswersElsewhere on TurnsService {
+  /// The chats a window shows that the server says are answering, and no turn
+  /// here runs in.
+  void _followElsewhere() {
+    if (_followsAppChat || _disposed) return;
+    for (final chatId in _container.read(activeChatIdsProvider)) {
+      if (_events.watches(chatId) && !isRunning(chatId)) {
+        unawaited(_followIn(chatId));
+      }
+    }
+  }
+
+  /// One starts in [chatId], which counted as answering already.
+  void _startedElsewhere(String chatId) {
+    if (_disposed || !_events.watches(chatId)) return;
+    if (_lookingElsewhere.contains(chatId) ||
+        (_sessionOf(chatId)?.turn?.runsElsewhere ?? false)) {
+      _startedMeanwhile.add(chatId);
+    } else if (!isRunning(chatId)) {
+      unawaited(_followIn(chatId));
+    }
+  }
+
+  void _endedElsewhere(_ChatSession session, _Turn turn) {
+    session.followsElsewhere = false;
+    if (_startedMeanwhile.remove(turn.chatId)) {
+      unawaited(_followIn(turn.chatId));
+    }
+  }
+
+  /// Follows an answer of this account's that the server's copy of [chatId] ends
+  /// with and has as not done, where no turn runs here: whatever says that one
+  /// may be there leads here.
+  Future<void> _followIn(String chatId) async {
+    if (!_lookingElsewhere.add(chatId)) return;
+    try {
+      do {
+        _startedMeanwhile.remove(chatId);
+        await _lookIn(chatId);
+      } while (!_disposed &&
+          !isRunning(chatId) &&
+          _startedMeanwhile.contains(chatId));
+    } on Object catch (error, stackTrace) {
+      // Another account is in charge, or the chat can't be read now: its end
+      // brings the answer, as `chats.changed` does.
+      DebugLogger.error(
+        'answer-elsewhere-not-followed',
+        scope: 'daemon/turns',
+        error: error,
+        stackTrace: stackTrace,
+        data: <String, Object?>{'chatId': chatId},
+      );
+    } finally {
+      _lookingElsewhere.remove(chatId);
+    }
+  }
+
+  Future<void> _lookIn(String chatId) async {
+    // The server also lists what it does after an answer, as making a title:
+    // only its copy says whether one is being written.
+    final chat = await _container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    if (chat == null ||
+        !answersUnfinished(chat, _container.read(currentUserProvider2)?.id) ||
+        isRunning(chatId)) {
+      return;
+    }
+    _container.invalidate(loadConversationProvider(chatId));
+    final session = await _sessionFor(chatId, follow: false);
+    try {
+      if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+      session.followsElsewhere = true;
+      await followAnswerIn(
+        session.scope.container.read(chatMessagesProvider.notifier),
+        chat,
+      );
+      if (session.scope.isDisposed) return;
+      _project(session);
+      if (!TurnsService._busy(session)) session.followsElsewhere = false;
+    } finally {
+      _release(session);
+    }
+  }
+}

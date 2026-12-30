@@ -5,6 +5,7 @@
 use super::*;
 
 mod context;
+mod folder_pair;
 mod librechat;
 mod limits;
 mod no_model;

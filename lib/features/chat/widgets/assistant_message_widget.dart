@@ -76,6 +76,7 @@ import '../../hermes/widgets/hermes_diff_card.dart';
 import '../../hermes/widgets/hermes_error_card.dart';
 import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/page_message_asker.dart';
 import '../../../shared/widgets/web_content_embed.dart';
 import '../../../shared/widgets/web_embed_scope.dart';
 
@@ -1957,19 +1958,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   bool _viewingVersion(ChatMessage message) =>
       _activeVersionIndex >= 0 && _activeVersionIndex < message.versions.length;
 
-  /// The card for a failed Hermes turn Hermes classified, or null for any
-  /// other error (shown as the banner).
+  /// The card for a failed Hermes turn that Hermes classified.
   Widget? _buildHermesErrorCard() {
     final message = widget.message;
     if (message is! ChatMessage || _activeVersionIndex >= 0) return null;
     final surface = hermesErrorSurfaceOf(message);
     if (surface == null) return null;
+    final retries = !widget.readOnly && widget.allowsRegenerate;
     return HermesErrorCard(
       surface: surface,
       errorText: message.error?.failure?.known == null
           ? message.error?.content
           : assistantErrorText(AppLocalizations.of(context)!, message.error!),
-      onRetry: widget.readOnly ? null : widget.onRegenerate,
+      onRetry: retries ? widget.onRegenerate : null,
       onContinue: widget.readOnly ? null : () => _handleFollowUpTap('continue'),
     );
   }
@@ -2036,6 +2037,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     await launchExternalLink(url, scope: scope);
   }
 
+  Future<bool> Function(String text)? get _sendPageMessage =>
+      !widget.readOnly && !_uiTreatsAsStreaming && _responseCompleted
+      ? widget.onVisualizationMessage
+      : null;
+
   Widget _buildEnhancedMarkdownContent(
     String content, {
     int piece = 0,
@@ -2066,12 +2072,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
       );
-      // A visualization in the answer may send when a follow-up may.
-      final canSend =
-          !widget.readOnly && !bodyTreatsAsStreaming && _responseCompleted;
       return VisualizationMessageScope(
         output: output,
-        send: canSend ? widget.onVisualizationMessage : null,
+        send: _sendPageMessage,
         child: markdown,
       );
     }
@@ -2212,8 +2215,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           if (source == null || source.isEmpty) {
             return null;
           }
-          return KeyedSubtree(
+          return PageMessageAsker(
             key: ValueKey('message-embed-$index-$source'),
+            page: ('${_markdownStateScopeId()}|embed:$index', source),
+            sender: () => mounted ? _sendPageMessage : null,
             child: RepaintBoundary(
               child: WebContentEmbed(
                 source: source,

@@ -94,6 +94,7 @@ import 'package:conduit_core/database/daos/sent_words.dart'
     show EditPlace;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
 import 'package:conduit_core/database/daos/stored_chat_params.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
@@ -394,6 +395,7 @@ import 'package:conduit_core/features/notifications/services/hermes_push_watches
         hermesPushWatchesProvider;
 import 'package:conduit_core/utils/steady_stopwatch.dart';
 
+part 'chat_account_runs.dart';
 part 'chat_action_availability.dart';
 part 'chat_answer_landing.dart';
 part 'chat_answerer_notes.dart';

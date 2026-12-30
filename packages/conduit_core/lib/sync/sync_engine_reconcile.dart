@@ -55,7 +55,38 @@ extension _Reconcile on SyncEngine {
   void _tellRefused(Ref ref, ChatRefusal refusal, String title) {
     // An open folder's page reads no change of the database.
     ref.read(conversationsProvider.notifier).refreshFolderConversations();
+    _showOpenChatAsStored(ref).ignore();
     ref.read(hostChatChangeRefusedProvider)(refusal, title);
+  }
+
+  /// The list follows the database, the open chat doesn't: what was put back
+  /// shows there too.
+  Future<void> _showOpenChatAsStored(Ref ref) async {
+    Conversation? open() => ref.read(activeConversationProvider);
+    final asked = open();
+    final db = ref.read(appDatabaseProvider);
+    if (asked == null ||
+        db == null ||
+        chatStorageKindOf(asked) != ChatStorageKind.openWebUi) {
+      return;
+    }
+    final chat = await db.chatsDao.getChat(asked.id);
+    if (chat == null || !ref.mounted) return;
+    final shown = open();
+    if (!isSameStoredConversation(asked, shown) ||
+        !identical(ref.read(appDatabaseProvider), db)) {
+      return;
+    }
+    ref
+        .read(activeConversationProvider.notifier)
+        .set(
+          shown!.copyWith(
+            title: chat.title,
+            pinned: chat.pinned,
+            archived: chat.archived,
+            folderId: chat.folderId,
+          ),
+        );
   }
 
   Future<void> _letGoneNotesGo(Ref ref) async {

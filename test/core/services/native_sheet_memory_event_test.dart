@@ -72,6 +72,37 @@ class _MemoryOn extends PersonalizationSettings {
   /// What every read throws, while set.
   static Object? down;
 
+  /// What every change of them throws, while set.
+  static Object? refusal;
+  static final changes = <Object?>[];
+
+  /// Which of [changes] throws, by its place, when only one does.
+  static int? refusedAt;
+
+  /// Holds each change until completed, when set.
+  static Completer<void>? changeGate;
+
+  Future<ServerUserSettings> _change(
+    Object? to,
+    ServerUserSettings Function(ServerUserSettings) apply,
+  ) async {
+    final place = changes.length;
+    changes.add(to);
+    await changeGate?.future;
+    if (refusal case final error?) throw error;
+    if (place == refusedAt) throw StateError('server unavailable');
+    state = AsyncData(apply(state.requireValue));
+    return state.requireValue;
+  }
+
+  @override
+  Future<ServerUserSettings> setMemoryEnabled(bool enabled) =>
+      _change(enabled, (s) => s.copyWith(memoryEnabled: enabled));
+
+  @override
+  Future<ServerUserSettings> setSystemPrompt(String? prompt) =>
+      _change(prompt, (s) => s.copyWith(systemPrompt: prompt));
+
   /// How often it was read.
   static int reads = 0;
 
@@ -114,6 +145,12 @@ class _IdleRoutes extends OpenWebUiRouteResolver {
 
 final _applyDetailPatchChannel = BasicMessageChannel<Object?>(
   'dev.flutter.pigeon.conduit.NativeSheetHostApi.applyDetailPatch',
+  NativeSheetHostApi.pigeonChannelCodec,
+);
+
+/// An alert over the sheet.
+final _presentAlertChannel = BasicMessageChannel<Object?>(
+  'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert',
   NativeSheetHostApi.pigeonChannelCodec,
 );
 
@@ -341,6 +378,10 @@ void main() {
   tearDown(() {
     _MemoryOn.gate = null;
     _MemoryOn.failure = null;
+    _MemoryOn.refusal = null;
+    _MemoryOn.changeGate = null;
+    _MemoryOn.refusedAt = null;
+    _MemoryOn.changes.clear();
     PreferencesStore.debugReset();
     NativeSheetBridge.instance.debugIsIOSOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -379,6 +420,202 @@ void main() {
   });
 
   group('a write the server refuses', () {
+    testWidgets('puts the Memory switch back and says so', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('personalization-memory');
+      bool shown() => native
+              .items('personalization-memory')
+              .singleWhere((row) => row.id == 'memory-enabled')
+              .value! as bool;
+      expect(shown(), isTrue);
+      final drawn = native.patches.length;
+
+      _MemoryOn.refusal = StateError('server unavailable');
+      await native.control('memory-enabled', false);
+      expect(native.patches.length, greaterThan(drawn));
+      expect(shown(), isTrue);
+      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
+
+      // Drawn again for that, the page follows the next one.
+      _MemoryOn.refusal = null;
+      await native.control('memory-enabled', false);
+      expect(shown(), isFalse);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
+    testWidgets('leaves the Memory switch as the account has it, whichever of '
+        'three quick flips was refused', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('personalization-memory');
+      for (final refused in [0, 1, 2]) {
+        _MemoryOn.changes.clear();
+        _MemoryOn.refusedAt = refused;
+        final gate = _MemoryOn.changeGate = Completer<void>();
+        final before = native.container
+            .read(personalizationSettingsProvider)
+            .requireValue
+            .memoryEnabled;
+        for (final to in [!before, before, !before]) {
+          await native.control('memory-enabled', to);
+        }
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(_MemoryOn.changes, [!before, before, !before]);
+        final has = native.container
+            .read(personalizationSettingsProvider)
+            .requireValue
+            .memoryEnabled;
+        expect(has, refused == 2 ? before : !before);
+        expect(
+          native
+              .items('personalization-memory')
+              .singleWhere((row) => row.id == 'memory-enabled')
+              .value,
+          has,
+          reason: 'flip $refused refused',
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      }
+    });
+
+    testWidgets('of the same system prompt sent twice, an older answer says '
+        'nothing of the newer one', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('system-prompt');
+      _MemoryOn.refusedAt = 1;
+      final gate = _MemoryOn.changeGate = Completer<void>();
+      for (final text in ['In rhyme.', 'In prose.', 'In rhyme.']) {
+        await native.control('system-prompt', text);
+      }
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(_MemoryOn.changes, ['In rhyme.', 'In prose.', 'In rhyme.']);
+      expect(
+        native.items('system-prompt').map((row) => (row.id, row.value)),
+        [('system-prompt', 'In rhyme.')],
+      );
+      await native.control(nativeSystemPromptRetryId, null);
+      expect(_MemoryOn.changes, hasLength(3));
+    });
+
+    testWidgets('says so over the open sheet, which the app itself lies '
+        'under', (tester) async {
+      final native = await _pumpApp(tester);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final asked = <String>[];
+      messenger.setMockDecodedMessageHandler<Object?>(_presentAlertChannel, (
+        message,
+      ) async {
+        final alert =
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetAlertRequest;
+        asked.add(alert.title);
+        return <Object?>[alert.actions.single.id];
+      });
+      NativeSheetBridge.instance.debugSettingsSheetOpen = true;
+      addTearDown(() {
+        NativeSheetBridge.instance.debugSettingsSheetOpen = false;
+        messenger.setMockDecodedMessageHandler<Object?>(
+          _presentAlertChannel,
+          null,
+        );
+      });
+      await native.detailAppeared('personalization-memory');
+
+      _MemoryOn.refusal = StateError('server unavailable');
+      await native.control('memory-enabled', false);
+
+      expect(asked, [AppLocalizationsEn().errorMessage]);
+      expect(find.text(AppLocalizationsEn().errorMessage), findsNothing);
+    });
+
+    testWidgets('keeps the system prompt on its page, and Retry sends it '
+        'again', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('system-prompt');
+      _MemoryOn.refusal = StateError('server unavailable');
+      await native.control('system-prompt', 'Answer in rhyme.');
+
+      final rows = native.items('system-prompt');
+      expect(rows.first.title, AppLocalizationsEn().errorMessage);
+      expect(
+        rows.singleWhere((row) => row.id == 'system-prompt').value,
+        'Answer in rhyme.',
+      );
+
+      _MemoryOn.refusal = null;
+      await native.control(nativeSystemPromptRetryId, null);
+      expect(_MemoryOn.changes, ['Answer in rhyme.', 'Answer in rhyme.']);
+      expect(
+        native.items('system-prompt').map((row) => (row.id, row.value)),
+        [('system-prompt', 'Answer in rhyme.')],
+      );
+    });
+
+    testWidgets('leaves the words typed on in the system prompt while it was '
+        'sent', (tester) async {
+      final native = await _pumpApp(tester);
+      await native.detailAppeared('system-prompt');
+      _MemoryOn.refusal = StateError('server unavailable');
+      _MemoryOn.changeGate = Completer<void>();
+      Object? drawn() => native
+          .items('system-prompt')
+          .singleWhere((row) => row.id == 'system-prompt')
+          .value;
+
+      // Both kinds of Settings keep what was typed in a field that is drawn
+      // again with the text it had.
+      await native.control('system-prompt', 'Answer in rhyme.');
+      expect(drawn(), 'Answer in rhyme.');
+      final before = native.patches.length;
+      _MemoryOn.changeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(native.patches.length, greaterThan(before));
+      expect(
+        native.items('system-prompt').first.title,
+        AppLocalizationsEn().errorMessage,
+      );
+      expect(drawn(), 'Answer in rhyme.');
+    });
+
+    testWidgets('has the system prompt again when its page was left before '
+        'the answer', (tester) async {
+      final native = await _pumpApp(tester);
+      Future<void> leave() async {
+        NativeSheetBridge.instance.onDetailLeft(
+          PlatformNativeSheetDetailAppearedEvent(detailId: 'system-prompt'),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      List<(String, Object?)> rows() => [
+        for (final row in native.items('system-prompt')) (row.id, row.value),
+      ];
+      await native.detailAppeared('system-prompt');
+      _MemoryOn.refusal = StateError('server unavailable');
+      _MemoryOn.changeGate = Completer<void>();
+      await native.control('system-prompt', 'Answer in rhyme.');
+      await leave();
+      _MemoryOn.changeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
+
+      await native.detailAppeared('system-prompt');
+      expect(rows(), contains(('system-prompt', 'Answer in rhyme.')));
+      expect(rows().map((row) => row.$1), contains(nativeSystemPromptRetryId));
+
+      // Left now, the page has asked whether the words may go.
+      await leave();
+      await native.detailAppeared('system-prompt');
+      expect(rows(), [('system-prompt', '')]);
+      await native.control(nativeSystemPromptRetryId, null);
+      expect(_MemoryOn.changes, ['Answer in rhyme.']);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
     testWidgets('keeps Add Memory open with the text, and Retry sends it '
         'again', (tester) async {
       final native = await _pumpApp(tester);

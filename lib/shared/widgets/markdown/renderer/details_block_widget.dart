@@ -11,6 +11,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import '../../assistant_detail_header.dart';
 import '../../closes_for_chat.dart';
 import '../../themed_sheets.dart';
+import '../../page_message_asker.dart';
 import '../../web_content_embed.dart';
 import '../../web_embed_scope.dart';
 import '../../../theme/theme_extensions.dart';
@@ -765,16 +766,25 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
             if (index > 0) const SizedBox(height: Spacing.sm),
             KeyedSubtree(
               key: ValueKey('tool-call-embed-$index'),
-              child: WebContentEmbed(
-                source: data.embedSources[index],
-                argsText: data.argumentsText,
-                previewTitle: l10n.toolCallEmbeddedOutput,
-                previewDescription: l10n.toolCallEmbeddedOutputDescription,
-                opensItself: true,
-                onResize: ChatTimelineViewport.preserveMcpAppScrollPosition,
-                placeId: widget.mcpAppCacheId == null
-                    ? null
-                    : '${widget.mcpAppCacheId}|embed:$index',
+              child: PageMessageAsker(
+                page: (
+                  '${widget.mcpAppCacheId ?? identityHashCode(this)}|embed:$index',
+                  data.argumentsText,
+                  data.embedSources[index],
+                ),
+                sender: () =>
+                    mounted ? VisualizationMessageScope.of(context) : null,
+                child: WebContentEmbed(
+                  source: data.embedSources[index],
+                  argsText: data.argumentsText,
+                  previewTitle: l10n.toolCallEmbeddedOutput,
+                  previewDescription: l10n.toolCallEmbeddedOutputDescription,
+                  opensItself: true,
+                  onResize: ChatTimelineViewport.preserveMcpAppScrollPosition,
+                  placeId: widget.mcpAppCacheId == null
+                      ? null
+                      : '${widget.mcpAppCacheId}|embed:$index',
+                ),
               ),
             ),
           ],

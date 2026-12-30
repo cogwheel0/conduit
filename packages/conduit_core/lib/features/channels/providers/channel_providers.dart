@@ -688,24 +688,14 @@ class ChannelMessages extends _$ChannelMessages
     state = AsyncValue.data(next);
   }
 
-  /// Applies an edit [response] to the message it names, as the list holds it
-  /// now. A socket event can change its reactions or thread counts while the
-  /// request is in flight, and those must not be rolled back.
-  void applyEditResponse(ChannelMessage response) =>
-      _applyResponse(response, (current) => current.withEditResponse(response));
-
-  /// Applies a pin or unpin [response] the same way as [applyEditResponse].
-  void applyPinResponse(ChannelMessage response) =>
-      _applyResponse(response, (current) => current.withPinResponse(response));
-
-  void _applyResponse(
-    ChannelMessage response,
-    ChannelMessage Function(ChannelMessage current) apply,
+  /// Applies [change] to message [id] as the list holds it now: a socket event
+  /// can have changed it while the request for the change was under way.
+  void changeMessage(
+    String id,
+    ChannelMessage Function(ChannelMessage message) change,
   ) {
-    final current = state.value ?? [];
-    final index = current.indexWhere((message) => message.id == response.id);
-    if (index < 0) return;
-    updateMessage(apply(current[index]));
+    final message = state.value?.where((m) => m.id == id).firstOrNull;
+    if (message != null) updateMessage(change(message));
   }
 
   /// Removes a message from the list.
@@ -969,6 +959,15 @@ class ThreadMessages extends _$ThreadMessages
     final next = List<ChannelMessage>.of(current);
     next[index] = updated;
     state = AsyncValue.data(next);
+  }
+
+  /// Applies [change] to reply [id], as [ChannelMessages.changeMessage] does.
+  void changeMessage(
+    String id,
+    ChannelMessage Function(ChannelMessage message) change,
+  ) {
+    final message = state.value?.where((m) => m.id == id).firstOrNull;
+    if (message != null) updateMessage(change(message));
   }
 
   /// Removes a reply from the thread, and marks a fetch that may still hold

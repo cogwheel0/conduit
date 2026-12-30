@@ -27,7 +27,8 @@ impl ComposerStore {
     }
 
     /// Compare Models: the models the next message goes to, the one it goes
-    /// to first, each once; none unless at least two answer. Never beside a
+    /// to first, each once but for a folder's own pair
+    /// ([`Self::answers_twice`]); none unless at least two answer. Never beside a
     /// coding agent, which answers alone, nor where only one model may answer.
     pub(super) fn compare_models(&self) -> Vec<String> {
         let Some(first) = self.next_model() else {
@@ -41,7 +42,7 @@ impl ComposerStore {
         }
         let mut ids = vec![first.id.clone()];
         for m in &self.compare_with {
-            if !ids.contains(&m.id) {
+            if !ids.contains(&m.id) || self.answers_twice() {
                 ids.push(m.id.clone());
             }
         }
