@@ -105,6 +105,39 @@ void main() {
     },
   );
 
+  testWidgets('a tool call in a thinking sheet has all of its output', (
+    tester,
+  ) async {
+    const stored =
+        '<details type="reasoning" done="true">\n'
+        '<summary>Thought</summary>\n'
+        'I read it.\n'
+        '<details type="tool_calls" done="true" id="a5" name="read_log" '
+        'result="wind &gt;5&#10;wind 3">\n'
+        '<summary>Tool Executed</summary>\n'
+        '</details>\n'
+        '</details>';
+    await tester.pumpWidget(
+      _harness(
+        ConduitMarkdownWidget(
+          compiledDocument: compilePreparedMarkdownSync(
+            prepareMarkdownContent(stored, streaming: false),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Thought'));
+    await tester.pumpAndSettle();
+
+    final call = tester
+        .widgetList<MarkdownDetailsBlock>(find.byType(MarkdownDetailsBlock))
+        .map((section) => section.detailsData)
+        .singleWhere((data) => data.type == 'tool_calls');
+    check(call.toolCallData!.resultText).equals('wind >5\nwind 3');
+    check(call.bodyMarkdown).isEmpty();
+  });
+
   testWidgets(
     'large settled reasoning sheet defers SelectionArea until chunked inflation completes',
     (tester) async {
