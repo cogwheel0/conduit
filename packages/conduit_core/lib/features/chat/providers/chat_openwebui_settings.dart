@@ -85,27 +85,25 @@ final openWebUiChatSettingsAccessProvider =
         return OpenWebUiChatSettingsAccess.denied;
       }
       if (user.role == 'admin') return OpenWebUiChatSettingsAccess.all;
+      Map<String, dynamic>? permissions;
       try {
-        final permissions = await ref.watch(userPermissionsProvider.future);
-        if (!ref.mounted ||
-            !identical(api, ref.read(apiServiceProvider)) ||
-            !identical(epoch, ref.read(openWebUiAuthSessionEpochProvider)) ||
-            user.id != ref.read(currentUserProvider2)?.id) {
-          return OpenWebUiChatSettingsAccess.denied;
-        }
-        return OpenWebUiChatSettingsAccess.fromPermissions(
-          role: user.role,
-          permissions: permissions,
-        );
+        permissions = await ref.watch(userPermissionsProvider.future);
       } catch (_) {
-        final known = ref.mounted ? ref.read(accountPermissionsProvider) : null;
-        return known == null
-            ? OpenWebUiChatSettingsAccess.denied
-            : OpenWebUiChatSettingsAccess.fromPermissions(
-                role: user.role,
-                permissions: known,
-              );
+        // The last word counts, if there is one.
       }
+      if (!ref.mounted ||
+          !identical(api, ref.read(apiServiceProvider)) ||
+          !identical(epoch, ref.read(openWebUiAuthSessionEpochProvider)) ||
+          user.id != ref.read(currentUserProvider2)?.id) {
+        return OpenWebUiChatSettingsAccess.denied;
+      }
+      permissions ??= ref.read(accountPermissionsProvider);
+      return permissions == null
+          ? OpenWebUiChatSettingsAccess.denied
+          : OpenWebUiChatSettingsAccess.fromPermissions(
+              role: user.role,
+              permissions: permissions,
+            );
     });
 
 /// What the chat overflow offers for per-chat settings.

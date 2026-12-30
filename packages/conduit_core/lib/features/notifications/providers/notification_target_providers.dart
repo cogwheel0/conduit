@@ -280,7 +280,10 @@ class NotificationTargets extends _$NotificationTargets {
       await ref.read(userPermissionsRereadsProvider).mayHaveChanged();
       if (!_isCurrent(owner)) throw NotificationTargetsOwnerChangedException();
       if (!_may(owner, notificationTargetsPermitted)) {
-        throw accountPermissionsUnread(ref.read) ??
+        throw accountPermissionsUnread(
+              ref.read,
+              switchedOn: (config) => config.enableUserWebhooks,
+            ) ??
             const NotificationTargetsUnavailableException();
       }
     }

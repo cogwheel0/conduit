@@ -29,10 +29,11 @@ final workspaceCapabilitiesProvider = FutureProvider<WorkspaceCapabilities>((
     return WorkspaceCapabilities.none;
   }
 
-  // At once, so that what was offered stays while the server is asked. Built
-  // again with each read, and so whenever the last word changes.
-  ref.watch(userPermissionsProvider.future);
+  // At once, so that what was offered stays while the server is asked. Not
+  // watched while it is waited for: it changes with what is waited for, which
+  // would cut this short.
   if (ref.read(accountPermissionsProvider) case final known?) {
+    ref.watch(accountPermissionsProvider);
     return WorkspaceCapabilities.fromPermissions(known);
   }
   return _readCapabilities(ref, session);

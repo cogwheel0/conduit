@@ -848,6 +848,36 @@ void main() {
       expect(rows(c), everyElement(isFalse));
     });
 
+    test('gives way to the first answer after the start', () async {
+      adapter.bodies[a] = const {
+        ..._allGranted,
+        'workspace': {'prompts': true},
+      };
+      final before = container();
+      await before.read(userPermissionsProvider.future);
+      before.dispose();
+      adapter.bodies[a] = const {
+        'features': {'memories': false},
+      };
+      final gate = adapter.gates[a] = Completer<void>();
+      config = _Config();
+      final c = container();
+      await c.read(backendConfigProvider.future);
+      await c.read(activeServerProvider.future);
+      for (final shown in [
+        workspaceCapabilitiesProvider,
+        memoriesPermittedProvider,
+      ]) {
+        c.listen(shown, (_, _) {});
+      }
+      expect(rows(c), everyElement(isTrue));
+      expect(c.read(memoriesPermittedProvider).value, isTrue);
+      gate.complete();
+      await pumpEventQueue();
+      expect(rows(c), everyElement(isFalse));
+      expect(c.read(memoriesPermittedProvider).value, isFalse);
+    });
+
     test('is nobody else\'s, and goes with the account', () async {
       final c = await startedAgain(_allGranted);
       expect(c.read(accountPermissionsProvider), _allGranted);

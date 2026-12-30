@@ -703,7 +703,11 @@ final class AutomationsService {
     // Where it can't be read what the account may do, the read of the data says
     // so: that is no refusal.
     return _container.read(automationsAvailableProvider) ||
-        accountPermissionsUnread(_container.read) != null;
+        accountPermissionsUnread(
+              _container.read,
+              switchedOn: (config) => config.enableAutomations,
+            ) !=
+            null;
   }
 
   /// The editor open under [token] after a wait that began with [editor]:

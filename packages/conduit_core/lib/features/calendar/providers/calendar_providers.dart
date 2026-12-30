@@ -548,7 +548,10 @@ class CalendarAgenda extends _$CalendarAgenda {
       await ref.read(userPermissionsRereadsProvider).mayHaveChanged();
       if (!_isCurrent(owner)) throw CalendarOwnerChangedException();
       if (!_may(owner, calendarPermitted)) {
-        throw accountPermissionsUnread(ref.read) ??
+        throw accountPermissionsUnread(
+              ref.read,
+              switchedOn: (config) => config.enableCalendar,
+            ) ??
             const CalendarUnavailableException();
       }
     }

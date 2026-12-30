@@ -447,7 +447,10 @@ class Automations extends _$Automations {
       await ref.read(userPermissionsRereadsProvider).mayHaveChanged();
       if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
       if (!_may(owner, automationsPermitted)) {
-        throw accountPermissionsUnread(ref.read) ??
+        throw accountPermissionsUnread(
+              ref.read,
+              switchedOn: (config) => config.enableAutomations,
+            ) ??
             const AutomationsUnavailableException();
       }
     }

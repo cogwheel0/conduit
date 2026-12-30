@@ -84,6 +84,12 @@ void main() {
         },
         false,
       ),
+      'server flag off, permissions not read': (
+        (s) => s
+          ..config = _config(enabled: false)
+          ..permissionsError = StateError('offline'),
+        false,
+      ),
       'permissions not read': (
         (s) => s.permissionsError = StateError('offline'),
         null,
@@ -99,7 +105,7 @@ void main() {
         );
         final owner = calendar.captureOwner()!;
         // Not known is told as the failure it is, not as a refusal.
-        final refusal = session.permissionsError == null
+        final refusal = access != null || session.permissionsError == null
             ? isA<CalendarUnavailableException>()
             : same(session.permissionsError);
 

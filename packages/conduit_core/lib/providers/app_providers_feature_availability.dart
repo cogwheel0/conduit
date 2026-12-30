@@ -269,11 +269,16 @@ final memoriesPermittedProvider = FutureProvider<bool>((ref) {
     permissions: permissions,
     featureKey: 'memories',
   );
-  // Built again with each read, and so whenever the last word changes.
-  final reading = ref.watch(userPermissionsProvider.future);
-  if (ref.read(accountPermissionsProvider) case final known?) return may(known);
+  // Not watched while it is waited for: it changes with what is waited for,
+  // which would cut this short.
+  if (ref.read(accountPermissionsProvider) case final known?) {
+    ref.watch(accountPermissionsProvider);
+    return may(known);
+  }
   // userPermissions logs its failure.
-  return reading.then(may, onError: (Object _) => true);
+  return ref
+      .watch(userPermissionsProvider.future)
+      .then(may, onError: (Object _) => true);
 });
 
 /// Resolves the memories permission for the account [ownership] was captured
@@ -441,14 +446,28 @@ Future<void> accountPermissionsRead(FeatureAvailabilityReader read) async {
 bool accountPermissionsSaid(FeatureAvailabilityReader read) =>
     read(_saidPermissionsProvider) != null;
 
-/// Why it isn't known at all what the account may do; null once it is. For who
-/// would refuse something: this is no refusal.
-Object? accountPermissionsUnread(FeatureAvailabilityReader read) {
-  if (read(currentUserProvider2)?.role != 'admin' &&
-      read(accountPermissionsProvider) == null) {
-    return read(userPermissionsProvider).error;
+/// Why it isn't known whether the account may use something the server has only
+/// where [switchedOn] says so; null once it is known. For who would refuse it:
+/// this is no refusal.
+Object? accountPermissionsUnread(
+  FeatureAvailabilityReader read, {
+  required bool? Function(BackendConfig config) switchedOn,
+}) {
+  final config = read(backendConfigProvider);
+  if (config.value case final said?) {
+    if (switchedOn(said) != true) return null;
+  } else {
+    return config.error;
   }
-  return read(backendConfigProvider).error;
+  if (read(currentUserProvider2)?.role == 'admin' ||
+      read(accountPermissionsProvider) != null) {
+    return null;
+  }
+  final permissions = read(userPermissionsProvider);
+  return permissions.error ??
+      (permissions.isLoading
+          ? TimeoutException('The permissions are still being read')
+          : null);
 }
 
 class AccountPermissions extends Notifier<Map<String, dynamic>?> {
@@ -490,10 +509,14 @@ void _keepPermissions(_PermissionsAsker asker, Map<String, dynamic> answer) {
   final (api, _, userId) = asker;
   if (api == null || userId == null || !PreferencesStore.isReady) return;
   final key = _keptPermissionsKey(api.serverConfig.id);
+  if (isClearedAccountPreferenceKey(key)) return;
   final now = jsonEncode({'user': userId, 'permissions': answer});
   if (PreferencesStore.getString(key) == now) return;
   unawaited(
-    PreferencesStore.put(key, now).onError((error, _) {
+    PreferencesStore.put(
+      key,
+      now,
+    ).then((_) => removeClearedAccountPreferences([key])).onError((error, _) {
       DebugLogger.warning(
         'permissions-not-kept',
         scope: 'permissions',

@@ -338,7 +338,11 @@ final class CalendarService {
     // Where it can't be read what the account may do, the read of the data says
     // so: that is no refusal.
     return _container.read(cal.calendarAvailableProvider) ||
-        accountPermissionsUnread(_container.read) != null;
+        accountPermissionsUnread(
+              _container.read,
+              switchedOn: (config) => config.enableCalendar,
+            ) !=
+            null;
   }
 
   _EditorSession _session(String token) =>
