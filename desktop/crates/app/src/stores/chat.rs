@@ -77,6 +77,7 @@ mod answer_group;
 mod earlier;
 mod message_actions;
 mod names;
+mod not_read;
 pub mod queue_calls;
 mod queue_read;
 mod queued_state;
@@ -86,7 +87,7 @@ pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
-pub use stale::Stale;
+pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -925,7 +926,7 @@ pub struct ChatStore {
     pub detail: names::Held,
     pub loading: bool,
     pub missing: bool,
-    /// Why the chat couldn't be read, while the page has nothing of it to show.
+    /// Why the last read of the chat failed ([`Self::not_loaded`]).
     pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
     pub pending: Option<PendingMessage>,
@@ -1615,17 +1616,10 @@ impl ChatStore {
             },
             Err(e) => {
                 log::warn!("chats.get: {e}");
-                // A Hermes chat whose history may have changed on the
-                // gateway, which could not be read: what it showed before is
-                // not shown as current.
-                if e.args.get("reason").map(String::as_str) == Some("staleNotRead")
-                    && let Some(detail) = self.detail.get_mut()
-                {
-                    detail.messages.clear();
+                if e.args.get("reason").map(String::as_str) == Some("staleNotRead") {
+                    self.forget_stale();
                 }
-                if self.detail.as_ref().is_none_or(|d| d.messages.is_empty()) {
-                    self.load_failed = Some(e.clone());
-                }
+                self.load_failed = Some(e.clone());
                 cx.emit(ChatStoreEvent::Failed {
                     action: ChatAction::Load,
                     error: e.to_string(),
@@ -1682,7 +1676,7 @@ impl ChatStore {
                 || (!live.heard && stored_queued(messages, &live.message_id)))
             && stored_has_answer(messages, &live.message_id, stale)
         {
-            if live.behind < BEHIND_TRIES && stored_behind(messages, &live.message_id, &live.text) {
+            if live.behind < BEHIND_TRIES && stored_behind(messages, live) {
                 behind = true;
             } else {
                 self.live = None;
@@ -4457,16 +4451,6 @@ pub fn stored_queued(messages: &[ChatMessageDto], message_id: &str) -> bool {
         .any(|m| m.id == message_id && m.queued.is_some())
 }
 
-/// Whether the stored `message_id` is a strict beginning of the answer
-/// `live` (the copy the server saved mid-stream, not the finished one).
-pub fn stored_behind(messages: &[ChatMessageDto], message_id: &str, live: &str) -> bool {
-    let live = live.trim_end();
-    messages.iter().any(|m| {
-        let stored = m.content.trim_end();
-        m.id == message_id && stored.len() < live.len() && live.starts_with(stored)
-    })
-}
-
 /// The merged response the stored copy has on answer `id` (a message or
 /// one of its versions).
 pub fn stored_merged(messages: &[ChatMessageDto], id: &str) -> Option<String> {
@@ -6881,6 +6865,7 @@ mod tests {
 
     mod answer_group;
     mod answer_links;
+    mod behind;
     mod comparison_ends;
     mod model_names;
     mod queue_calls;

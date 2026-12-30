@@ -4,25 +4,31 @@ part of 'chat_providers.dart';
 /// does, what of its own unfinished answer it keeps, and when the copy ends
 /// the stream.
 extension _ChatMessagesAdoption on ChatMessagesNotifier {
-  /// What stays of [conversation] as the client, the socket or the session is
-  /// replaced. The store brings back a chat the server has; one without a
-  /// server's id is not followed there, and a temporary one, or one opened
-  /// from its link, is kept nowhere else, so its messages stay for as long as
-  /// the client sends to the same account, on whatever address, with the same
-  /// user signed in. The user alone is not enough: a server restored from
-  /// another's backup has its ids. The replaced client's answers have ended.
-  List<ChatMessage> _messagesOutsideTheStore(Conversation? conversation) {
+  /// What stays on screen as the client, the socket or the session is
+  /// replaced: the messages, for as long as the client sends to the same
+  /// account, on whatever address, with the same user signed in. The store
+  /// brings a chat the server has up to date; one without a server's id is
+  /// kept nowhere else. The user alone is not enough: a server restored from
+  /// another's backup has its ids.
+  ///
+  /// An answer the server writes goes on without this client: it stays running
+  /// until its task is found or known to be over ([_detectActiveOnOpen]). One
+  /// that nothing can find again has ended with the client.
+  List<ChatMessage> _messagesOfSameAccount() {
     final before = _activeOpenWebUiOwner;
-    final now = _readOpenWebUiOwner(_ref, before);
+    final now = readOpenWebUiOwner(_ref, before);
     _activeOpenWebUiOwner = now;
     if (now.user == null || now != before) return const [];
     // The open chat is still the one it was: a change to its settings is
     // none to its messages.
     _openWebUiContextChangedSinceConversation = false;
-    if (!isChatIdOnlyHere(conversation?.id)) return const [];
     return [
       for (final message in _messages)
-        message.isStreaming ? message.copyWith(isStreaming: false) : message,
+        message.isStreaming &&
+                (isChatIdOnlyHere(_ref.read(activeConversationProvider)?.id) ||
+                    !chatReplyGoesToOpenWebUi(message))
+            ? message.copyWith(isStreaming: false)
+            : message,
     ];
   }
 
@@ -653,6 +659,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     _clearStreamingContent();
 
     final tailBefore = _messages.lastOrNull?.id;
+    shownIds.reread(_messages, serverMessages);
     // Preserve while `_boundRemoteMessageId` is still set. Dropping transport
     // first cleared that binding (and the resume task monitor), so a stale
     // empty echo under the foreign server id could replace the local streaming
@@ -1032,25 +1039,13 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     )) {
       return true;
     }
-    // Compare answer bodies with rendered semantic <details> wrappers
-    // stripped. Local and server renders of the same turn carry different
-    // details attributes (e.g. the locally measured reasoning duration vs the
-    // server's own, or none at all), which would otherwise defeat both the
-    // length and the prefix checks and let a mid-write server body replace a
-    // complete local answer on every reasoning turn.
-    final localContent = comparableAssistantBody(localMessage.content);
-    final serverContent = comparableAssistantBody(serverMessage.content);
-    if (localContent.isEmpty) {
-      return localMessage.content.trim().isNotEmpty &&
-          serverMessage.content.trim().isEmpty;
-    }
-    if (serverContent.isEmpty) {
-      return true;
-    }
-    if (localContent.length <= serverContent.length) {
-      return false;
-    }
-    return _sameAssistantResponsePrefix(localContent, serverContent);
+    // An answer of blocks alone has no words to compare.
+    return serverBodyTruncatesLocal(
+          localMessage.content,
+          serverMessage.content,
+        ) ||
+        (localMessage.content.trim().isNotEmpty &&
+            serverMessage.content.trim().isEmpty);
   }
 
   bool _hasLocalStreamingProvenance(ChatMessage message) {
@@ -1064,11 +1059,6 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
 
   bool _sameAssistantResponseText(String left, String right) {
     return left == right || left.trim() == right.trim();
-  }
-
-  bool _sameAssistantResponsePrefix(String longer, String shorter) {
-    return longer.startsWith(shorter) ||
-        longer.trimLeft().startsWith(shorter.trimLeft());
   }
 
   /// Checks if streaming cleanup is needed when adopting server messages.

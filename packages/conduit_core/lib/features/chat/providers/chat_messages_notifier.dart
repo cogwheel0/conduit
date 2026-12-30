@@ -112,7 +112,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Object? _activeOpenWebUiApi;
   SocketService? _activeOpenWebUiSocket;
   Object? _activeOpenWebUiAuthSessionEpoch;
-  _OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
+  OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
   bool _activeOpenWebUiContextCoherent = false;
   bool _openWebUiContextChangedSinceConversation = false;
   int _openWebUiContextRebindGeneration = 0;
@@ -223,7 +223,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
 
         if (conversationUsesOpenWebUiStorage(next) &&
-            !openWebUiAccountStorageIsCertified(ref)) {
+            !mayShowOpenWebUiChat(ref)) {
           _cancelMessageStream();
           _stopRemoteTaskMonitor();
           _stopNonTailToolTaskMonitor();
@@ -392,7 +392,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final activeConversation = ref.read(activeConversationProvider);
     _captureActiveOpenWebUiContext();
     if (conversationUsesOpenWebUiStorage(activeConversation) &&
-        !openWebUiAccountStorageIsCertified(ref)) {
+        !mayShowOpenWebUiChat(ref)) {
       _clearStaleOpenWebUiActiveConversation(activeConversation);
       return const <ChatMessage>[];
     }
@@ -460,7 +460,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   void _clearStaleOpenWebUiActiveConversation(Conversation? expected) {
     if (expected == null) return;
     Future.microtask(() {
-      if (_disposed || openWebUiAccountStorageIsCertified(ref)) return;
+      if (_disposed || mayShowOpenWebUiChat(ref)) return;
       final current = ref.read(activeConversationProvider);
       if (identical(current, expected) ||
           isSameStoredConversation(current, expected)) {
@@ -477,7 +477,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _activeOpenWebUiApi,
     );
     _activeOpenWebUiAuthSessionEpoch = _readOpenWebUiAuthSessionEpoch(ref);
-    _activeOpenWebUiOwner = _readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
+    _activeOpenWebUiOwner = readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
     _activeOpenWebUiContextCoherent = _openWebUiContextTupleIsCoherent(
       ref,
       database: _activeOpenWebUiDatabase,
@@ -528,7 +528,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _stopNonTailToolTaskMonitor();
     _teardownPassiveConversationSync();
     _cancelDbMessagesWatch();
-    state = _messagesOutsideTheStore(active);
+    state = _messagesOfSameAccount();
     _finishStreamingProfile(reason: 'openwebui_context_changed');
     final generation = ++_openWebUiContextRebindGeneration;
     Future.microtask(() {
@@ -2178,7 +2178,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void _touchStreamingActivity() {
-    _lastStreamingActivity = DateTime.now();
+    _lastStreamingActivity = clock.now();
     if (_isReopenedStreamingTail &&
         _shouldProtectLocalStreamingState &&
         _awaitingFirstReopenedSocketActivity) {
@@ -2243,7 +2243,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (lastMessage.role != 'assistant' || !lastMessage.isStreaming) return;
 
     // Check if streaming has been inactive for too long
-    final now = DateTime.now();
+    final now = clock.now();
     if (_lastStreamingActivity != null) {
       final inactiveTime = now.difference(_lastStreamingActivity!);
       // If inactive for more than 3 minutes, consider recovery
@@ -3127,6 +3127,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   void setMessages(List<ChatMessage> messages) {
     final kept = {for (final message in messages) message.id};
+    shownIds.reread(state, messages);
     state = _restoreLiveTransportRunState(
       messages,
       ref.read(activeConversationProvider),
@@ -3195,20 +3196,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     state = next;
   }
 
-  /// Ids [renameMessage] replaced, old to new.
-  final Map<String, String> _renamedMessageIds = <String, String>{};
+  /// The ids the shown messages had and have ([ShownMessageIds]).
+  final ShownMessageIds shownIds = ShownMessageIds();
 
   /// The id message [id] goes by now: the server's, once it renamed one
   /// minted here, so a page holding the first id can still find it.
-  String currentMessageId(String id) {
-    var current = id;
-    for (var hops = 0; hops < 4; hops++) {
-      final next = _renamedMessageIds[current];
-      if (next == null) break;
-      current = next;
-    }
-    return current;
-  }
+  String currentMessageId(String id) => shownIds.current(id);
 
   /// Gives message [fromId] the id [toId] its server assigned, and points
   /// every parent and child reference at it. Does nothing when [fromId] is
@@ -3219,7 +3212,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         state.any((message) => message.id == toId)) {
       return;
     }
-    _renamedMessageIds[fromId] = toId;
+    shownIds.renamed(fromId, toId);
     String swap(String id) => id == fromId ? toId : id;
     state = [
       for (final message in state)
@@ -4250,14 +4243,17 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
   }
 
-  /// D-07 pause checkpoint: when the app backgrounds mid-stream, flush the
-  /// streaming buffer into state and echo the in-flight turn so a process
-  /// kill cannot lose it. No-op unless a stream is active; silently no-ops
-  /// when the chats row is absent.
-  Future<void> persistPauseCheckpoint() async {
-    if (!_hasStreamingAssistant) {
-      return;
-    }
+  /// D-07 pause checkpoint: what running answers have by now is stored as the app
+  /// backgrounds, so a process kill cannot lose it. A Direct one's run does it, shown
+  /// or not. Of the others the one shown is flushed into state and echoed; silently
+  /// not when its chats row is absent.
+  Future<void> persistPauseCheckpoint() => Future.wait([
+    ref.read(directRunRegistryProvider).storeRunning(),
+    _echoShownAnswer(),
+  ]);
+
+  Future<void> _echoShownAnswer() async {
+    if (!_hasStreamingAssistant) return;
     final activeId = ref.read(activeConversationProvider)?.id;
     if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
       return;
@@ -4268,11 +4264,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
     syncStreamingBuffer();
     final messages = state;
-    if (messages.isEmpty) {
-      return;
-    }
-    final assistant = messages.last;
-    if (assistant.role != 'assistant') {
+    final assistant = messages.lastOrNull;
+    if (assistant?.role != 'assistant' ||
+        assistant!.metadata?['transport'] == kDirectTransport) {
       return;
     }
     final trailingUser = _trailingUserMessage(messages);

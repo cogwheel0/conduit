@@ -1723,7 +1723,7 @@
   "desktopTrayOpen": "Conduit öffnen",
   "desktopTrayQuickAsk": "Schnellfrage",
   "desktopCloseToMenuBar": "In die Menüleiste schließen",
-  "desktopCloseToMenuBarDescription": "Wenn du das Fenster schließt, läuft Conduit in der Menüleiste weiter, sodass Schnellfrage und Benachrichtigungen weiter funktionieren.",
+  "desktopCloseToMenuBarDescription": "Wenn du das Fenster schließt, läuft Conduit in der Menüleiste weiter, sodass Schnellfrage und Benachrichtigungen weiter funktionieren. Solange dies eingeschaltet ist, hat Conduit kein Symbol im Dock und keine Menüs oben auf dem Bildschirm.",
   "desktopLaunchAtLoginHint": "Conduit öffnet sich bei der Anmeldung. Mit „In die Menüleiste schließen“ startet es in der Menüleiste.",
   "desktopLoginItemNeedsApproval": "Erlaube Conduit unter Systemeinstellungen › Allgemein › Anmeldeobjekte.",
   "desktopLoginItemNotFound": "macOS findet diese Kopie von Conduit nicht. Verschiebe sie in „Programme“ und versuche es erneut.",

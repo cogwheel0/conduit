@@ -13,18 +13,21 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::Says as _;
 use conduit_components::views::kit::{Button, Segment, Segmented, grouped_section, setting_row};
 use conduit_protocol::{
-    AppSettingsPatch, CalendarEventDetail, CalendarItemRef, CalendarRsvpEdit, RpcError, methods,
+    AppSettingsPatch, CalendarEventDetail, CalendarItemRef, CalendarRsvpEdit, NoticeLevel,
+    RpcError, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, FontWeight, Role, SharedString, Subscription, WeakEntity,
-    Window, div, px, relative,
+    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription,
+    WeakEntity, Window, div, px, relative,
 };
 
 use super::{color_dot, confirm_delete, format};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::accounts::InSession;
 use crate::stores::navigation::AreaItem;
+use crate::stores::toasts::ToastStore;
 use crate::views::sheet::{self, SheetBody};
 
 /// The sheet's width.
@@ -43,8 +46,6 @@ pub struct EventSheet {
     pub detail: Option<CalendarEventDetail>,
     /// Reading the event failed.
     pub load_error: Option<RpcError>,
-    /// An answer is on its way.
-    pub responding: bool,
     /// The last change was refused: what to say.
     pub failure: Option<String>,
     /// The event and its answer are the opening account's: the sheet closes
@@ -60,7 +61,6 @@ impl EventSheet {
             key,
             detail: None,
             load_error: None,
-            responding: false,
             failure: None,
             _account: account,
         };
@@ -78,7 +78,13 @@ impl EventSheet {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 match result {
-                    Ok(detail) => s.detail = Some(detail),
+                    Ok(mut detail) => {
+                        let calendar = s.stores.calendar.read(cx);
+                        if let Some(answer) = calendar.answering(&s.key) {
+                            detail.item.answer = Some(answer.into());
+                        }
+                        s.detail = Some(detail);
+                    }
                     Err(e) => {
                         log::warn!("calendar.event: {e}");
                         s.load_error = Some(e);
@@ -90,47 +96,97 @@ impl EventSheet {
         .detach();
     }
 
-    /// Sends the account's answer (`accepted`, `tentative`, `declined`).
+    /// An answer is on its way, from this sheet or an earlier one of the event.
+    pub fn responding(&self, cx: &App) -> bool {
+        let calendar = self.stores.calendar.read(cx);
+        calendar.answering(&self.key).is_some()
+    }
+
+    /// Sends the account's answer (`accepted`, `tentative`, `declined`): shown at
+    /// once. The last one pressed while another is out follows it, also once the
+    /// sheet is closed.
     pub fn respond(&mut self, answer: &str, cx: &mut Context<Self>) {
-        if self.responding {
-            return;
-        }
         let Some(detail) = self.detail.as_mut() else {
             return;
         };
-        let previous = detail.item.answer.clone();
-        detail.item.answer = Some(answer.to_string());
-        self.responding = true;
+        let mut confirmed = detail.item.answer.replace(answer.to_string());
         self.failure = None;
         cx.notify();
+        let calendar = self.stores.calendar.clone();
+        let Some(turn) = calendar.update(cx, |c, _| c.answers(&self.key, answer)) else {
+            return;
+        };
         let rpc = self.stores.connection.read(cx).rpc();
-        let call = rpc.call::<methods::CalendarRespond>(&CalendarRsvpEdit {
-            key: self.key.clone(),
-            answer: answer.to_string(),
-        });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                s.responding = false;
-                match result {
+        let session = InSession::now(&self.stores.accounts, cx);
+        let toasts = self.stores.toasts.clone();
+        let (key, mut answer) = (self.key.clone(), answer.to_string());
+        cx.spawn(async move |_, cx: &mut AsyncApp| {
+            loop {
+                let call = rpc.call::<methods::CalendarRespond>(&CalendarRsvpEdit {
+                    key: key.clone(),
+                    answer: answer.clone(),
+                });
+                let refused = match call.await {
                     Ok(detail) => {
-                        if let Some(shown) = s.detail.as_mut() {
-                            shown.item.answer = detail.item.answer;
-                        }
+                        confirmed = detail.item.answer;
+                        None
                     }
                     Err(e) => {
                         log::warn!("calendar.respond: {e}");
-                        let l = cx.l10n().clone();
-                        if let Some(shown) = s.detail.as_mut() {
-                            shown.item.answer = previous;
-                        }
-                        s.failure = Some(format::failure_text(&e, l.calendar_rsvp_failed(), &l));
+                        Some(e)
                     }
+                };
+                // The next account's calendar isn't this one's.
+                let last = cx.update(|cx| {
+                    let last = calendar.read(cx).answering(&key).map(str::to_string);
+                    last.filter(|_| session.lasts(cx))
+                });
+                let again = last.as_ref().is_some_and(|last| {
+                    *last != answer && (refused.is_some() || Some(last) != confirmed.as_ref())
+                });
+                if let (true, Some(last)) = (again, &last) {
+                    answer.clone_from(last);
+                    continue;
                 }
-                cx.notify();
-            });
+                cx.update(|cx| {
+                    calendar.update(cx, |c, _| c.answered(&key, turn));
+                    let Some(last) = last else {
+                        return;
+                    };
+                    let refused = refused.filter(|_| last == answer);
+                    Self::answered(&key, confirmed, refused, &toasts, cx);
+                });
+                return;
+            }
         })
         .detach();
+    }
+
+    /// The server has `answer` for `key` now, and `refused` the last one pressed: told
+    /// in the event's sheet, or over the window where none is open.
+    fn answered(
+        key: &str,
+        answer: Option<String>,
+        refused: Option<RpcError>,
+        toasts: &Entity<ToastStore>,
+        cx: &mut App,
+    ) {
+        let failure = refused.map(|e| {
+            let l = cx.l10n().clone();
+            format::failure_text(&e, l.calendar_rsvp_failed(), &l)
+        });
+        let sheet = sheet::current::<Self>(cx).filter(|sheet| sheet.read(cx).key == key);
+        if let Some(sheet) = sheet {
+            sheet.update(cx, |s, cx| {
+                if let Some(shown) = s.detail.as_mut() {
+                    shown.item.answer = answer;
+                }
+                s.failure = failure;
+                cx.notify();
+            });
+        } else if let Some(text) = failure {
+            toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+        }
     }
 
     pub fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -612,5 +668,152 @@ impl Render for EventSheet {
             .gap(px(16.))
             .children(body)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::views::sheet::bench::{bench, switch_account};
+
+    fn event(answer: &str) -> Value {
+        let day = json!({"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0});
+        json!({"item": {
+            "key": "k1", "kind": "event", "id": "k1", "calendarId": "c",
+            "title": "Harvest fair", "recurring": false, "allDay": false,
+            "cancelled": false, "start": day, "time": {"kind": "allDay"},
+            "invited": true, "answer": answer, "editable": false,
+        }})
+    }
+
+    /// Each answer shows at once, and the last one pressed is what the server ends
+    /// with, also when the sheet closes in between. Refused, it is as before and
+    /// said: in the sheet, or once that is closed over the window.
+    #[gpui_kit::test]
+    fn the_last_answer_pressed_counts(cx: &mut gpui_kit::TestAppContext) {
+        // (the presses, how many the server refuses, what was sent, how it ends)
+        let table: [(&[&str], usize, &[&str], &str); 5] = [
+            (&["accepted"], 0, &["accepted"], "accepted"),
+            (&["accepted"], 1, &["accepted"], "tentative"),
+            (
+                &["accepted", "tentative", "declined"],
+                0,
+                &["accepted", "declined"],
+                "declined",
+            ),
+            (
+                &["accepted", "declined"],
+                1,
+                &["accepted", "declined"],
+                "declined",
+            ),
+            (
+                &["accepted", "declined", "accepted"],
+                0,
+                &["accepted"],
+                "accepted",
+            ),
+        ];
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::CalendarRespond>(|p| Ok(event(p["answer"].as_str().unwrap())));
+        daemon.on::<methods::CalendarEvent>(|_| Ok(event("tentative")));
+        let open = |vcx: &mut gpui_kit::VisualTestContext| {
+            let s = stores.clone();
+            vcx.update(|window, cx| super::open(s, "k1".into(), window, cx));
+            vcx.run_until_parked();
+            vcx.update(|_, cx| sheet::current::<EventSheet>(cx))
+                .unwrap()
+        };
+        let sent = || {
+            let calls = daemon.calls::<methods::CalendarRespond>();
+            let answers = calls
+                .iter()
+                .map(|c| c["answer"].as_str().unwrap().to_string());
+            answers.collect::<Vec<_>>()
+        };
+        let toasts = |cx: &App| stores.toasts.read(cx).toasts.len();
+        for closed in [false, true] {
+            for (presses, refused, asked, end) in &table {
+                let before = sent().len();
+                let said = vcx.update(|_, cx| {
+                    stores.toasts.update(cx, |t, _| t.toasts.clear());
+                    toasts(cx)
+                });
+                for _ in 0..*refused {
+                    let e = RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+                    daemon.once::<methods::CalendarRespond>(Err(e));
+                }
+                let held = daemon.hold::<methods::CalendarRespond>();
+                let view = open(vcx);
+                let shown = |s: &EventSheet| s.detail.as_ref().unwrap().item.answer.clone();
+                view.update(vcx, |s, cx| {
+                    for answer in *presses {
+                        s.respond(answer, cx);
+                        assert_eq!(shown(s).as_deref(), Some(*answer));
+                    }
+                });
+                let gone = view.downgrade();
+                if closed {
+                    drop(view);
+                    vcx.update(|_, cx| sheet::dismiss(cx));
+                    vcx.run_until_parked();
+                    assert!(gone.upgrade().is_none());
+                }
+                held.release();
+                vcx.run_until_parked();
+                assert_eq!(sent()[before..], **asked, "{presses:?}");
+                let failed = *end == "tentative";
+                vcx.update(|_, cx| {
+                    assert_eq!(toasts(cx) - said, usize::from(closed && failed));
+                });
+                if let Some(view) = gone.upgrade() {
+                    view.read_with(vcx, |s, cx| {
+                        assert_eq!(shown(s).as_deref(), Some(*end), "{presses:?}");
+                        assert_eq!(s.failure.is_some(), failed);
+                        assert!(!s.responding(cx));
+                    });
+                    vcx.update(|_, cx| sheet::dismiss(cx));
+                    vcx.run_until_parked();
+                }
+            }
+        }
+        // Closed with an answer waiting, and answered otherwise in a new sheet: that one
+        // counts, and is not overtaken.
+        let before = sent().len();
+        let held = daemon.hold::<methods::CalendarRespond>();
+        let first = open(vcx);
+        first.update(vcx, |s, cx| {
+            s.respond("accepted", cx);
+            s.respond("tentative", cx);
+        });
+        drop(first);
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        let again = open(vcx);
+        again.update(vcx, |s, cx| {
+            let answer = |s: &EventSheet| s.detail.as_ref().unwrap().item.answer.clone();
+            assert_eq!(answer(s).as_deref(), Some("tentative"));
+            s.respond("declined", cx);
+        });
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(sent()[before..], ["accepted", "declined"]);
+        drop(again);
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        vcx.run_until_parked();
+        // Another account by the time the first is answered: nothing more goes out.
+        let before = sent().len();
+        let held = daemon.hold::<methods::CalendarRespond>();
+        let view = open(vcx);
+        view.update(vcx, |s, cx| {
+            s.respond("accepted", cx);
+            s.respond("declined", cx);
+        });
+        drop(view);
+        switch_account(&stores, vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(sent()[before..], ["accepted"]);
     }
 }

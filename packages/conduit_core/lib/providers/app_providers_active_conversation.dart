@@ -302,6 +302,34 @@ Future<Conversation> loadConversationOnce(
   String conversationId,
 ) => readFirstAnswer(container, loadConversationProvider(conversationId));
 
+/// Tells who waits for a chat that it is not on this device, and is read from
+/// its server now.
+final conversationReadsProvider = Provider<ConversationReads>(
+  (ref) => ConversationReads(),
+);
+
+final class ConversationReads {
+  final _waiting = <String, void Function()>{};
+
+  /// Calls [tell] as [conversationId] turns to its server, until the function
+  /// returned is called.
+  void Function() whenFromServer(String conversationId, void Function() tell) {
+    _waiting[conversationId] = tell;
+    return () {
+      if (identical(_waiting[conversationId], tell)) {
+        _waiting.remove(conversationId);
+      }
+    };
+  }
+
+  void _fromServer(String conversationId) => _waiting[conversationId]?.call();
+}
+
+/// This device keeps no such chat, and no server is asked for it: it is gone.
+final class ChatNotKeptException extends StateError {
+  ChatNotKeptException(super.message);
+}
+
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;
@@ -487,10 +515,10 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   }
 
   if (preferredStorage == ChatStorageKind.directLocal) {
-    throw StateError('On-device conversation is unavailable');
+    throw ChatNotKeptException('On-device conversation is unavailable');
   }
   if (hermesSessionChat) {
-    throw StateError('A Hermes chat is not stored on a server');
+    throw ChatNotKeptException('A Hermes chat is not stored on a server');
   }
   // A LibreChat chat is never fetched from Open WebUI, whatever its id: one
   // not stored yet, or without its messages, comes from its own server. So
@@ -515,6 +543,7 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     if (started != null) {
       return withChatStorageProvenance(started, ChatStorageKind.libreChat);
     }
+    ref.read(conversationReadsProvider)._fromServer(conversationId);
     final pulled = await ref
         .read(libreChatPrimarySyncProvider)
         .pullChatNow(rawConversationId);
@@ -535,6 +564,11 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
 
   if (openWebUiOwnership == null ||
       !openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
+    // The demo's chats are stored nowhere: the list has them whole.
+    if (demoIsOn(ref.read)) {
+      final chats = await ref.read(conversationsProvider.future);
+      return chats.firstWhere((chat) => chat.id == rawConversationId);
+    }
     throw OpenWebUiConversationOwnershipException(
       OpenWebUiConversationOwnershipFailureReason.unavailable,
     );
@@ -546,6 +580,7 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     throw Exception('No API service available');
   }
 
+  ref.read(conversationReadsProvider)._fromServer(conversationId);
   DebugLogger.log(
     'load-start',
     scope: 'conversation',

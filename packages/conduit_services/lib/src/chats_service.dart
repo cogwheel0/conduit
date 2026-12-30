@@ -337,6 +337,7 @@ final class ChatsService {
     MessageBlocks? blocks,
     BlockParser? blockParser,
     QueuedCompletionsService? queued,
+    this.listsFoldersBeingMade = false,
   }) : _events = events,
        _hermes = hermes,
        _queued = queued,
@@ -502,6 +503,13 @@ final class ChatsService {
   /// batch would have every window list two hundred conversations a dozen
   /// times in a row.
   void _announceListChanges() {
+    // Folders are shown changed while the server is asked, so at once.
+    for (final changed in [
+      foldersShownOtherwiseProvider,
+      foldersBeingMadeProvider,
+    ]) {
+      _container.listen<Object?>(changed, (_, _) => _folderChanged());
+    }
     Timer? pending;
     _container.listen<AsyncValue<List<Conversation>>>(conversationsProvider, (
       previous,
@@ -555,6 +563,10 @@ final class ChatsService {
   }
 
   final ProviderContainer _container;
+
+  /// Whether a folder that the server is asked to make is listed already, with an
+  /// id of [kFolderBeingMadePrefix] and nothing to do with it.
+  final bool listsFoldersBeingMade;
 
   /// Where a background refresh announces that it landed. Optional so a test
   /// that only reads the list does not have to build one.
@@ -671,7 +683,13 @@ final class ChatsService {
   /// the sidebar a flat list, not a broken one.
   Future<List<FolderSummary>> _folders() async {
     try {
-      final folders = await readSettled(_container, foldersProvider.future);
+      final listed = await readSettled(_container, foldersProvider.future);
+      final folders = listsFoldersBeingMade
+          ? foldersWithThoseBeingMade(
+              listed,
+              _container.read(foldersBeingMadeProvider),
+            )
+          : listed;
       // Open or closed as the phone's sidebar shows it now, where one is.
       final shown = _container.read(expandedFoldersProvider);
       return <FolderSummary>[
@@ -1101,8 +1119,6 @@ final class ChatsService {
       );
       if (!account.isCurrent) return null;
       if (_notRead(error) case final notRead?) throw notRead;
-      // Any other transcript that will not load is worth showing the envelope
-      // for rather than pretending the conversation does not exist.
     }
     final conversation = full ?? summary;
     if (conversation == null) return null;
@@ -1174,7 +1190,8 @@ final class ChatsService {
   }
 
   /// Why a chat whose load failed with [error] could not be read; null where
-  /// its server has no such chat, or that can't be told.
+  /// it is gone. A window that is told of an empty chat shows it so, over what it
+  /// had of it.
   static RpcError? _notRead(Object error) {
     final code = switch (error) {
       DioException() => switch (mutations.sharedChatRefusal(error)) {
@@ -1186,7 +1203,8 @@ final class ChatsService {
       LibreChatSessionExpiredException() => ConduitErrorCodes.sessionExpired,
       LibreChatApiException(statusCode: 404) => null,
       LibreChatApiException() => failedOrNotReachedCode(error),
-      _ => null,
+      LibreChatChatUnavailableException() || ChatNotKeptException() => null,
+      _ => ConduitErrorCodes.internal,
     };
     return code == null
         ? null

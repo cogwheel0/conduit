@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit/features/chat/widgets/chat_opening_page.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -9,9 +10,10 @@ import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart'
     show openWebUiServerInCharge;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatLink, OwnChatLink, parseChatLink;
+    show ChatLink, OwnChatLink, SharedChatLink, parseChatLink;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:flutter/widgets.dart';
@@ -42,7 +44,19 @@ Future<bool> openLinkedChat(
   required String scope,
   VoidCallback? onOpened,
 }) async {
-  final opening = await _open(context, (chats) => chats.selectLink(link));
+  final container = ProviderScope.containerOf(context, listen: false);
+  final opening = switch (link) {
+    OwnChatLink(:final chatId) => await _openOnItsPage(
+      container,
+      ChatOpeningKind.openWebUi,
+      chatId,
+      (chats, page) => chats.selectLink(link, page: page),
+    ),
+    SharedChatLink() => await _open(
+      container,
+      (chats) => chats.selectLink(link),
+    ),
+  };
   if (opening == SharedLinkOpening.opened) onOpened?.call();
   if (opening == SharedLinkOpening.noAccount) return false;
   // The row the link was tapped in can be gone by now.
@@ -76,7 +90,14 @@ Future<bool> openLinkedChat(
 /// account in charge, or one kept on this device.
 Future<void> openChatById(BuildContext context, String chatId) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final opening = await _open(context, (chats) => chats.selectById(chatId));
+  final opening = await _openOnItsPage(
+    container,
+    container.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+        ? ChatOpeningKind.libreChat
+        : ChatOpeningKind.openWebUi,
+    chatId,
+    (chats, page) => chats.selectById(chatId, page: page),
+  );
   final page = context.mounted ? context : NavigationService.context;
   if (page == null || !page.mounted) return;
   final server =
@@ -92,12 +113,59 @@ Future<void> openChatById(BuildContext context, String chatId) async {
   );
 }
 
+/// [_open] for a chat of the user's own, on its page once it has to be waited
+/// for: a reason said there is not said again.
+Future<SharedLinkOpening> _openOnItsPage(
+  ProviderContainer container,
+  ChatOpeningKind kind,
+  String chatId,
+  Future<SharedLinkOpening> Function(
+    ConversationSelectionController chats,
+    ChatOpenAttempt page,
+  )
+  select,
+) async {
+  var opening = SharedLinkOpening.canceled;
+  final opened = await openChatOnItsPage(
+    container,
+    ChatOpening(
+      kind: kind,
+      id: chatId,
+      title: listedChatTitle(container, chatId),
+    ),
+    attempt: (page) async {
+      opening = await _open(container, (chats) => select(chats, page));
+      switch (opening) {
+        case SharedLinkOpening.opened:
+          return ChatOpenTry.opened;
+        case SharedLinkOpening.canceled:
+          return page.overtaken();
+        case SharedLinkOpening.noAccount || SharedLinkOpening.otherAccount:
+          return ChatOpenTry.overtaken;
+        case SharedLinkOpening.unavailable ||
+            SharedLinkOpening.signedOut ||
+            SharedLinkOpening.offline ||
+            SharedLinkOpening.failed:
+          page.failed(opening, again: opening != SharedLinkOpening.unavailable);
+          return ChatOpenTry.failed;
+      }
+    },
+  );
+  return switch (opening) {
+    SharedLinkOpening.noAccount || SharedLinkOpening.otherAccount => opening,
+    _ => switch (opened) {
+      ChatOpenTry.opened => SharedLinkOpening.opened,
+      ChatOpenTry.overtaken => SharedLinkOpening.canceled,
+      ChatOpenTry.failed => opening,
+    },
+  };
+}
+
 /// What came of [select], with the chat page shown once it opened a chat.
 Future<SharedLinkOpening> _open(
-  BuildContext context,
+  ProviderContainer container,
   Future<SharedLinkOpening> Function(ConversationSelectionController) select,
 ) async {
-  final container = ProviderScope.containerOf(context, listen: false);
   final selection = container.read(conversationSelectionProvider.notifier);
   final stopWatching = NavigationService.watchLeaving(selection.cancelShared);
   final SharedLinkOpening opening;

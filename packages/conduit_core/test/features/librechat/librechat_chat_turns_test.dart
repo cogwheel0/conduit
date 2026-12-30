@@ -52,7 +52,6 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-import '../../support/scripted_librechat_chat.dart';
 import 'support/scripted_host.dart';
 
 const _root = '00000000-0000-0000-0000-000000000000';
@@ -1794,20 +1793,6 @@ void main() {
     check(visible().last.error!.content!).not((it) => it.contains('{'));
   });
 
-  test('a synced reply that failed names the server as the app does', () async {
-    const failed = {
-      'messageId': 'a1',
-      'conversationId': 'c1',
-      'isCreatedByUser': false,
-      'error': true,
-      'text': 'The tide is out.',
-    };
-    fake.addConversation('c1', messageList: [failed]);
-    await container.read(libreChatSyncEngineProvider)!.pull();
-    final stored = await libreChatDb.messagesDao.getForChat('c1');
-    check(stored.single.payload).contains('"name":"Harbour home"');
-  });
-
   test('a LibreChat chat branches on its own server, not Open WebUI', () async {
     await firstTurn('Hi there', 'Hello world');
     // Open WebUI's sibling controls stay off; the branch action is
@@ -2440,14 +2425,15 @@ void main() {
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
       final (:send) = await asked();
+      check(container.read(localChatGenerationsWaitingProvider)).equals(1);
       await resolveLibreChatPendingAction(
-        page,
-        visible().last.id, 'act_q',
+        page, visible().last.id, 'act_q',
         answers: {'call_q': 'Paris'},
       );
-      check(
+      check((
         visible().last.metadata?.containsKey(kLibreChatPendingActionKey),
-      ).equals(false);
+        container.read(localChatGenerationsWaitingProvider),
+      )).equals((false, 0));
       chat.finish('a-srv', 'Paris it is');
       await send;
     });

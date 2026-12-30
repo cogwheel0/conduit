@@ -229,7 +229,7 @@ impl ChannelTimeline {
         self.seen = store.revision();
         let rows = match &self.source {
             Source::Channel => channel_rows(
-                store.list.messages(),
+                &store.shown(None),
                 &store.app_replies,
                 store.list.has_older,
                 store.loaded,
@@ -239,7 +239,7 @@ impl ChannelTimeline {
             Source::Thread(parent) => match &store.thread {
                 Some(thread) if &thread.parent_id == parent => thread_rows(
                     store.message(parent),
-                    thread.list.messages(),
+                    &store.shown(Some(parent)),
                     &store.app_replies,
                     thread.list.has_older,
                     thread.failed.is_some(),
@@ -251,12 +251,8 @@ impl ChannelTimeline {
         let version = |row: &TimelineRow| -> u64 {
             match row {
                 TimelineRow::Message { id, .. } => match &self.source {
-                    Source::Channel => store.list.version(id),
-                    Source::Thread(_) => store
-                        .thread
-                        .as_ref()
-                        .map(|t| t.list.version(id))
-                        .unwrap_or(0),
+                    Source::Channel => store.version_of(id, None),
+                    Source::Thread(parent) => store.version_of(id, Some(parent)),
                 },
                 TimelineRow::Parent(id) => store.parent_version(id),
                 TimelineRow::AppReply {
@@ -552,6 +548,8 @@ impl ChannelTimeline {
         let edit_draft = store.edit_draft.clone().filter(|_| editing);
         let pending_app = store.pending_actions.iter().any(|m| m == id);
         let in_thread = matches!(self.source, Source::Thread(_));
+        // The server doesn't have it: whether it wasn't sent.
+        let sending = store.sending(id).map(|s| s.failed);
         let _ = store;
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
@@ -564,8 +562,8 @@ impl ChannelTimeline {
         let key = format!("{}-{}", if parent { "p" } else { "m" }, message.id);
         let row_id = ElementId::Name(key.clone().into());
         // A row Tab has reached shows its actions as hovering does.
-        let focused = conduit_components::views::focus::control_focus_handle(&row_id, window, cx)
-            .contains_focused(window, cx);
+        let row_focus = conduit_components::views::focus::control_focus_handle(&row_id, window, cx);
+        let focused = row_focus.contains_focused(window, cx);
         let hovered = self.hovered.as_deref() == Some(key.as_str()) || focused;
 
         // ── Gutter: the avatar, or the time on hover in a run ──
@@ -790,8 +788,17 @@ impl ChannelTimeline {
             column = column.child(self.reactions(&message, can_post, &l, &t));
         }
 
+        let column = match sending {
+            Some(failed) => {
+                let (content, pane) = (column.into_any_element(), self.pane.clone());
+                let content = super::unsent::content(content, id, failed, pane, &l, &t);
+                div().flex_1().min_w_0().child(content)
+            }
+            None => column,
+        };
+
         // ── Hover actions ──
-        let actions = (hovered && !editing).then(|| {
+        let actions = (hovered && !editing && sending.is_none()).then(|| {
             self.hover_actions(&message, parent, in_thread, can_post, moderator, &l, &t, cx)
         });
 
@@ -812,10 +819,14 @@ impl ChannelTimeline {
                 window,
                 cx,
             )
-            // Return (or Space) on a row Tab has reached opens its menu.
+            // Return (or Space) on a row Tab has reached opens its menu. The keys of
+            // what is in it, as its edit field, are not the row's.
             .on_key_down(move |e: &gpui_kit::KeyDownEvent, window, cx| {
                 let key = e.keystroke.key.as_str();
-                if e.keystroke.modifiers.modified() || !matches!(key, "enter" | "space") {
+                if !row_focus.is_focused(window)
+                    || e.keystroke.modifiers.modified()
+                    || !matches!(key, "enter" | "space")
+                {
                     return;
                 }
                 // Under the row's first line, as a right-click there would.

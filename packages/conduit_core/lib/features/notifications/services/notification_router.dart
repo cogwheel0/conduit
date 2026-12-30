@@ -163,8 +163,8 @@ class NotificationRouter {
   final NotificationClaim _claim;
 
   /// The notification's own switch: its Open WebUI account's, or the
-  /// device-level one for Hermes and Direct. Without it, the active
-  /// settings' switch stands for every scope.
+  /// device-level one for Hermes, Direct and LibreChat. Without it, the
+  /// active settings' switch stands for every scope.
   final ScopeNotificationsEnabled? _scopeNotificationsEnabled;
   final PushCovers _pushCovers;
   final DateTime Function() _now;

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/push/widgets/push_target_actions.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/settings/pages/hermes_page_ids.dart';
@@ -901,6 +902,33 @@ void main() {
         .contains(_l10n.pushPrivacyRelayTitle);
     check(rows.last.title).equals(_l10n.pushPrivacyReadMore);
     check(rows.last.url).isNotNull();
+  });
+
+  test('push that is on but not shown names the switch that is off: the '
+      "account's, or for Hermes this device's", () {
+    for (final (target, status, explains) in [
+      (
+        pushOwuiTarget,
+        _l10n.pushStatusNotificationsOff,
+        _l10n.pushExplainNotificationsOff,
+      ),
+      (
+        pushHermesApiTarget,
+        _l10n.pushStatusOtherChatsOff,
+        _l10n.pushExplainOtherChatsOff,
+      ),
+    ]) {
+      final off = PushTargetState(
+        target: target,
+        status: PushStatus.on,
+        notificationsOff: true,
+      );
+      check(pushStatusText(_l10n, off)).equals(status);
+      check(pushStatusExplanation(_l10n, off)).equals(explains);
+      final on = off.copyWith(notificationsOff: false);
+      check(pushStatusText(_l10n, on)).equals(_l10n.pushStatusOn);
+      check(pushStatusExplanation(_l10n, on)).equals(_l10n.pushExplainOn);
+    }
   });
 
   test('Notifications opens the privacy page inside Settings', () {

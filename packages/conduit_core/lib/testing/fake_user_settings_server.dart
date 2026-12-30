@@ -31,6 +31,9 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
   final Completer<void> releasePost = Completer<void>();
   bool stripToolServers = false;
 
+  /// How many POSTs to come are refused with a 403, from the next on.
+  int refusePosts = 0;
+
   /// The GET right after each POST fails with a 500, as a read after a
   /// saved write can.
   bool failGetsAfterPost = false;
@@ -84,6 +87,15 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
       if (options.method == 'GET' && failGetsAfterPost && _posted) {
         _posted = false;
         return ResponseBody.fromString('', 500);
+      }
+      if (options.method == 'POST' && refusePosts > 0) {
+        refusePosts--;
+        if (_gatePost) {
+          _gatePost = false;
+          postEntered.complete();
+          await releasePost.future;
+        }
+        return ResponseBody.fromString('{"detail":"refused"}', 403);
       }
       if (options.method == 'POST') {
         _posted = true;

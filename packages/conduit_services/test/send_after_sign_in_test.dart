@@ -38,7 +38,9 @@ void main() {
   // Chats of another store: nothing there waits for this one.
   final elsewhere = <String, Future<Object?> Function(TurnsService, ChatsService)>{
     'a chat kept on this device': (_, chats) => chats.get('direct-local:kiln'),
-    'a chat of LibreChat, which has the chats': (_, chats) => chats.get(chatId),
+    // Its own store isn't open either: the answer is that it can't be read.
+    'a chat of LibreChat, which has the chats': (_, chats) =>
+        chats.get(chatId).then<Object?>((chat) => chat).onError<RpcError>((_, _) => null),
   };
   for (final MapEntry(key: name, value: action) in {
     ...actions,

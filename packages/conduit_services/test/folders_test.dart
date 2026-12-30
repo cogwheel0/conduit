@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -28,6 +29,8 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -53,6 +56,9 @@ final class _FolderApi extends ApiService {
   void Function()? onCreate;
   void Function()? onDelete;
 
+  /// While set, a create or a rename is answered as this one ends.
+  Completer<void>? hold;
+
   @override
   Future<Map<String, dynamic>> createFolder({
     ApiAuthSnapshot? authSnapshot,
@@ -63,6 +69,7 @@ final class _FolderApi extends ApiService {
   }) async {
     calls.add('create $name in ${parentId ?? 'top'}');
     onCreate?.call();
+    await hold?.future;
     return <String, dynamic>{
       'id': 'made-${calls.length}',
       'name': name,
@@ -81,6 +88,7 @@ final class _FolderApi extends ApiService {
     calls.add(
       name == null ? 'icon of $id to ${meta?['icon']}' : 'rename $id to $name',
     );
+    await hold?.future;
     return null;
   }
 
@@ -196,22 +204,99 @@ void main() {
     List<Folder> folders = const <Folder>[],
     List<Conversation> conversations = const <Conversation>[],
     bool available = true,
+    AppDatabase? database,
+    EventBus? events,
+    bool listsFoldersBeingMade = false,
   }) {
     api = _FolderApi();
     sync = _Sync();
     container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
-        appDatabaseProvider.overrideWithValue(null),
+        appDatabaseProvider.overrideWithValue(database),
         syncEngineProvider.overrideWith(_Engine.new),
         primarySyncProvider.overrideWithValue(sync),
         foldersProvider.overrideWith(() => _Folders(folders)),
         conversationsProvider.overrideWith(() => _Conversations(conversations)),
+        for (final chat in conversations)
+          loadConversationProvider(chat.id).overrideWith((ref) => chat),
         foldersAvailableProvider.overrideWithValue(available),
         currentUserProvider2.overrideWithValue(null),
       ],
     );
-    chats = ChatsService(container);
+    chats = ChatsService(
+      container,
+      events: events,
+      listsFoldersBeingMade: listsFoldersBeingMade,
+    );
+  }
+
+  for (final forMac in [true, false]) {
+    test('while the server is asked, the windows are told and list the folders '
+        'with the change${forMac ? '' : ', but none being made for a phone'}; '
+        'refused, they are told again', () {
+      // On fake time, and none of it passes after the start: what is told then
+      // is told at once, and not by the list's own delayed word.
+      fakeAsync((async) {
+        final database = AppDatabase(NativeDatabase.memory());
+        addTearDown(database.close);
+        final told = <String>[];
+        final events = EventBus()
+          ..attach('window', (envelope) => told.add(envelope.event));
+        start(
+          folders: const [Folder(id: 'work', name: 'Work')],
+          database: database,
+          events: events,
+          listsFoldersBeingMade: forMac,
+        );
+        List<(String, bool, bool)>? listed() {
+          List<(String, bool, bool)>? folders;
+          unawaited(
+            chats.list().then(
+              (list) => folders = [
+                for (final folder in list.folders)
+                  (
+                    folder.name,
+                    folder.id.startsWith('local:'),
+                    folder.canWrite,
+                  ),
+              ],
+            ),
+          );
+          async.elapse(Duration.zero);
+          return folders;
+        }
+
+        expect(listed(), [('Work', false, true)]);
+        async.elapse(const Duration(minutes: 1));
+        told.clear();
+
+        final hold = api.hold = Completer<void>();
+        final refused = <Object>[];
+        void ask(Future<Object?> change) {
+          unawaited(change.then((_) {}, onError: refused.add));
+          async.elapse(Duration.zero);
+        }
+
+        ask(chats.renameFolder(const RenameFolder(id: 'work', name: 'Field')));
+        expect(told, contains(ConduitEvents.chatsChanged));
+        expect(listed(), [('Field', false, true)]);
+        told.clear();
+        ask(chats.createFolder(const CreateFolder(name: 'Shed')));
+        if (forMac) expect(told, contains(ConduitEvents.chatsChanged));
+        expect(listed(), [
+          ('Field', false, true),
+          if (forMac) ('Shed', true, false),
+        ]);
+
+        told.clear();
+        hold.completeError(StateError('refused'));
+        async.elapse(Duration.zero);
+        expect(refused, hasLength(2));
+        expect(told, contains(ConduitEvents.chatsChanged));
+        expect(listed(), [('Work', false, true)]);
+      });
+    });
   }
 
   tearDown(() => container.dispose());
@@ -510,10 +595,7 @@ void main() {
     Completer<void>? accessAsked;
 
     /// [client] in place of the recorded routes.
-    FolderSettingsService settings(
-      List<Folder> folders, {
-      ApiService? client,
-    }) {
+    FolderSettingsService settings(List<Folder> folders, {ApiService? client}) {
       api = _FolderApi();
       epoch = Object();
       listed = Completer<void>();
@@ -597,22 +679,26 @@ void main() {
       expect(api.calls, isEmpty);
     });
 
-    test("a folder's settings read for one account are not the next one's",
-        () async {
-      final gate = accessGate = Completer<void>();
-      final asked = accessAsked = Completer<void>();
-      addTearDown(() => accessGate = accessAsked = null);
-      final folders = settings(const <Folder>[Folder(id: 'work', name: 'Work')]);
-      await container.read(activeServerProvider.future);
-      listed.complete();
-      final reading = folders.get('work');
-      // Another account signs in while the settings are put together.
-      await asked.future;
-      epoch = Object();
-      container.invalidate(openWebUiAuthSessionEpochProvider);
-      gate.complete();
-      await expectLater(reading, refused(ConduitErrorCodes.conflict));
-    });
+    test(
+      "a folder's settings read for one account are not the next one's",
+      () async {
+        final gate = accessGate = Completer<void>();
+        final asked = accessAsked = Completer<void>();
+        addTearDown(() => accessGate = accessAsked = null);
+        final folders = settings(const <Folder>[
+          Folder(id: 'work', name: 'Work'),
+        ]);
+        await container.read(activeServerProvider.future);
+        listed.complete();
+        final reading = folders.get('work');
+        // Another account signs in while the settings are put together.
+        await asked.future;
+        epoch = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        gate.complete();
+        await expectLater(reading, refused(ConduitErrorCodes.conflict));
+      },
+    );
 
     test('a server that is not there is told as not reached', () async {
       final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -631,7 +717,8 @@ void main() {
       await container.read(activeServerProvider.future);
       listed.complete();
       for (final asked in <Future<Object?> Function()>[
-        () => folders.update(const FolderUpdate(id: 'work', name: 'Field work')),
+        () =>
+            folders.update(const FolderUpdate(id: 'work', name: 'Field work')),
         () => folders.update(const FolderUpdate(id: 'work', icon: 'briefcase')),
         () => folders.overview('work'),
       ]) {
@@ -678,7 +765,9 @@ void main() {
     // A rename still on its way when the icon changes: the name read
     // before it is not sent back over it.
     test('an icon-only change sends no name', () async {
-      final folders = settings(const <Folder>[Folder(id: 'work', name: 'Work')]);
+      final folders = settings(const <Folder>[
+        Folder(id: 'work', name: 'Work'),
+      ]);
       await container.read(activeServerProvider.future);
       listed.complete();
       try {

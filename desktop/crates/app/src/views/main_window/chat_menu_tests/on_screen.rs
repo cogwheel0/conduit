@@ -107,3 +107,33 @@ fn a_chats_commands_are_on_only_while_the_chat_is_on_screen(cx: &mut TestAppCont
     redraw(vcx);
     assert!(appkit_enables(vcx, &VoiceCall), "End Voice Call over Notes");
 }
+
+/// The demo's chats are stored nowhere: neither their row's menu nor the Chat menu
+/// offers to change one.
+#[gpui_kit::test]
+fn the_demos_chats_offer_no_change(cx: &mut TestAppContext) {
+    let daemon = chats();
+    let (stores, main, vcx) = bench(&daemon, cx);
+    stores.navigation.update(vcx, |n, cx| n.open("chat-c", cx));
+    let changes: [(&str, Box<dyn Action>); 3] = [
+        ("Rename…", Box::new(RenameChat)),
+        ("Pin", Box::new(TogglePinChat)),
+        ("Archive", Box::new(ArchiveChat)),
+    ];
+    for demo in [false, true] {
+        stores.session.update(vcx, |s, cx| {
+            let auth = serde_json::json!({"phase": "unauthenticated", "isReviewerMode": demo});
+            s.auth = Some(serde_json::from_value(auth).unwrap());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        for (name, action) in &changes {
+            assert_eq!(available(vcx, action.as_ref()), !demo, "{name}");
+        }
+        let row = main.read_with(vcx, |m, cx| {
+            let chat = stores.chat_list.read(cx).find("chat-c").cloned().unwrap();
+            m.sidebar.read(cx).menu_items(&chat, cx).len()
+        });
+        assert_eq!(row == 0, demo, "{row}");
+    }
+}

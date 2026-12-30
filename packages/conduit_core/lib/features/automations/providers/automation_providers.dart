@@ -66,6 +66,20 @@ enum AutomationStatusFilter {
   final String? query;
 }
 
+/// A press of a task's switch.
+final class _SwitchPress {
+  _SwitchPress(this.active, this.owner);
+
+  final bool active;
+  final AutomationsOwner owner;
+
+  /// How it ends, for whoever pressed.
+  final end = Completer<Automation>();
+
+  /// Done once the next press may go out.
+  final over = Completer<void>();
+}
+
 /// The loaded pages of the account's tasks, newest first.
 @immutable
 final class AutomationsData {
@@ -99,8 +113,9 @@ final class AutomationsData {
 
   bool get hasMore => !exhausted && items.length < total;
 
-  AutomationsData copyWith({bool? stale}) => AutomationsData(
-    items: items,
+  AutomationsData copyWith({List<Automation>? items, bool? stale}) =>
+      AutomationsData(
+    items: items ?? this.items,
     total: total,
     query: query,
     status: status,
@@ -180,6 +195,12 @@ Duration? _doNotRetryAutomationsLoad(int retryCount, Object error) => null;
 @Riverpod(keepAlive: true, retry: _doNotRetryAutomationsLoad)
 class Automations extends _$Automations {
   int _loadGeneration = 0;
+
+  /// The list as the server last gave it; [state] has [_asked] over it.
+  AutomationsData? _said;
+
+  /// The switches not answered yet, by their task: the last press of each.
+  final _asked = <String, _SwitchPress>{};
   String _query = '';
   AutomationStatusFilter _status = AutomationStatusFilter.all;
 
@@ -198,7 +219,42 @@ class Automations extends _$Automations {
 
     final data = await _load(owner, pages: 1);
     if (!_isCurrent(owner)) return const AutomationsData();
-    return data;
+    _said = data;
+    return _shown(data);
+  }
+
+  /// [data] with the switches as they were last pressed.
+  AutomationsData _shown(AutomationsData data) => data.copyWith(
+    items: List.unmodifiable([
+      for (final task in data.items)
+        switch (_asked[task.id]) {
+          final press?
+              when press.active != task.isActive && _isCurrent(press.owner) =>
+            task.withActive(press.active),
+          _ => task,
+        },
+    ]),
+  );
+
+  void _show(AutomationsData data) {
+    _said = data;
+    state = AsyncData(_shown(data));
+  }
+
+  /// Shows a switch pressed or answered. [answer] is the task as the server has it.
+  void _showSwitch(AutomationsOwner owner, [Automation? answer]) {
+    if (_said case final said? when _isCurrent(owner) && state is AsyncData) {
+      _show(
+        answer == null
+            ? said
+            : said.copyWith(
+                items: List.unmodifiable([
+                  for (final task in said.items)
+                    task.id == answer.id ? answer : task,
+                ]),
+              ),
+      );
+    }
   }
 
   /// The account that is signed in now, for a surface to hold until it acts.
@@ -234,7 +290,7 @@ class Automations extends _$Automations {
 
   /// Loads the next page for [owner] and appends what is new.
   Future<void> loadMore({required AutomationsOwner owner}) async {
-    final shown = state.asData?.value;
+    final shown = state is AsyncData ? _said : null;
     if (shown == null || !shown.hasMore || !_isCurrent(owner)) return;
     final generation = ++_loadGeneration;
     try {
@@ -252,7 +308,7 @@ class Automations extends _$Automations {
         for (final item in page.items)
           if (!known.contains(item.id)) item,
       ];
-      state = AsyncData(
+      _show(
         AutomationsData(
           items: List<Automation>.unmodifiable([...shown.items, ...added]),
           total: page.total,
@@ -265,7 +321,7 @@ class Automations extends _$Automations {
     } catch (_) {
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
       // The pages already loaded stay; the user's own refresh is the retry.
-      state = AsyncData(shown.copyWith(stale: true));
+      _show(shown.copyWith(stale: true));
     }
   }
 
@@ -311,7 +367,9 @@ class Automations extends _$Automations {
     return updated;
   }
 
-  /// Makes the task active or paused, as the user asked.
+  /// Makes the task active or paused, as the user asked. The list shows it at once,
+  /// and as the server has it once that refuses. Pressed again meanwhile, the last
+  /// press counts: this ends as that one does.
   ///
   /// The server's route flips whatever it holds, so the state is read first: a
   /// task another client already put in the wanted state is left alone,
@@ -321,24 +379,61 @@ class Automations extends _$Automations {
     String id,
     bool active, {
     required AutomationsOwner owner,
-  }) async {
+  }) {
+    if (!_isCurrent(owner)) {
+      return Future.error(AutomationsOwnerChangedException());
+    }
+    final before = _asked[id];
+    final press = _asked[id] = _SwitchPress(active, owner);
+    _showSwitch(owner);
+    // Not sent or refused, and pressed once more: it ends as the last one does.
+    Future<Automation>? later() {
+      final last = _asked[id];
+      if (last == null || identical(last, press) || !_isCurrent(owner)) {
+        return null;
+      }
+      if (!press.over.isCompleted) press.over.complete();
+      return last.end.future;
+    }
+
+    press.end.complete(() async {
+      try {
+        await before?.over.future;
+        if (later() case final end?) return await end;
+        final task = await _setActive(id, active, owner);
+        if (identical(_asked[id], press)) _asked.remove(id);
+        _showSwitch(owner, task);
+        // Not waited for: a press after this one could be answered before it.
+        _reload(owner).ignore();
+        return task;
+      } catch (_) {
+        if (later() case final end?) return await end;
+        if (identical(_asked[id], press)) {
+          _asked.remove(id);
+          _showSwitch(owner);
+        }
+        rethrow;
+      } finally {
+        if (!press.over.isCompleted) press.over.complete();
+      }
+    }());
+    return press.end.future;
+  }
+
+  Future<Automation> _setActive(
+    String id,
+    bool active,
+    AutomationsOwner owner,
+  ) async {
     final operation = await _admit(owner);
     final current = await operation._api.getAutomation(
       id,
       authSnapshot: operation._auth,
     );
-    if (current.isActive == active) {
-      await _reload(owner);
-      return current;
-    }
+    if (current.isActive == active) return current;
     // Reading took time, and the account can have changed during it.
     if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
-    final toggled = await operation._api.toggleAutomation(
-      id,
-      authSnapshot: operation._auth,
-    );
-    await _reload(owner);
-    return toggled;
+    return operation._api.toggleAutomation(id, authSnapshot: operation._auth);
   }
 
   /// Asks the server to run the task now. Call this only from an explicit
@@ -438,23 +533,44 @@ class Automations extends _$Automations {
   Future<AutomationsOwner> _admit(AutomationsOwner owner) async {
     if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
 
-    // Read through the shared providers rather than fetching again. A failed
-    // read is a denial: scheduled tasks default to off, not on.
-    final permissions = await _settled(userPermissionsProvider);
-    final config = await _settled(backendConfigProvider);
+    // Read through the shared providers rather than fetching again. Without an
+    // answer the last one counts.
+    await _settled(userPermissionsProvider);
+    await _settled(backendConfigProvider);
     if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
-    if (permissions == null ||
-        config == null ||
-        !automationsPermitted(
-          config: config.value,
-          serverId: owner._ownership.serverId,
-          user: ref.read(currentUserProvider2),
-          permissions: permissions.value,
-        )) {
-      throw const AutomationsUnavailableException();
+    if (!_may(owner, automationsPermitted)) {
+      await ref.read(userPermissionsRereadsProvider).mayHaveChanged();
+      if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
+      if (!_may(owner, automationsPermitted)) {
+        throw accountPermissionsUnread(
+              ref.read,
+              switchedOn: (config) => config.enableAutomations,
+            ) ??
+            const AutomationsUnavailableException();
+      }
     }
     return owner;
   }
+
+  /// [permitted] by what is known now. Not by the provider that watches the
+  /// same: this one is built again when that changes.
+  bool _may(
+    AutomationsOwner owner,
+    bool Function({
+      required BackendConfig? config,
+      required String serverId,
+      required User? user,
+      required Map<String, dynamic> permissions,
+    })
+    permitted,
+  ) => permitted(
+    config: settledServerAnswer<BackendConfig?>(
+      ref.read(backendConfigProvider),
+    ),
+    serverId: owner._ownership.serverId,
+    user: ref.read(currentUserProvider2),
+    permissions: ref.read(accountPermissionsProvider) ?? const {},
+  );
 
   /// The first settled value of [provider], or null when it failed or this
   /// notifier rebuilt first.
@@ -531,17 +647,20 @@ class Automations extends _$Automations {
   /// keeps the list that was showing, marked stale.
   Future<void> _reload(AutomationsOwner owner, {bool restart = false}) async {
     final generation = ++_loadGeneration;
-    final shown = state.asData?.value;
+    final shown = state is AsyncData ? _said : null;
     final pages = restart || shown == null ? 1 : shown.page;
     try {
       final data = await _load(owner, pages: pages);
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
-      state = AsyncData(data);
+      _show(data);
     } catch (error, stackTrace) {
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
-      state = shown == null || restart
-          ? AsyncError<AutomationsData>(error, stackTrace)
-          : AsyncData(shown.copyWith(stale: true));
+      if (shown == null || restart) {
+        state = AsyncError<AutomationsData>(error, stackTrace);
+      } else {
+        // As it is by now: a switch can have been answered since.
+        _show((_said ?? shown).copyWith(stale: true));
+      }
     }
   }
 }
