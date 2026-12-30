@@ -2392,11 +2392,25 @@ impl SettingsView {
     /// says.
     fn sign_out_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
+        use conduit_components::views::primitives::{CardRow, group_card};
+        if self.stores.session.read(cx).backend(cx) == Some(crate::stores::session::Backend::Demo) {
+            let stores = self.stores.clone();
+            let row = CardRow::new("sign-out-demo", l10n.desktop_sign_out())
+                .icon(IconName::LogOut)
+                .destructive()
+                .last(true)
+                .on_click(Rc::new(move |_, _, cx| {
+                    crate::views::accounts::leave_demo(&stores, cx)
+                }))
+                .into_any_element();
+            let card = group_card(vec![row], cx).into_any_element();
+            let section = settings_section(SharedString::default(), None, vec![card], cx);
+            return Some(section.into_any_element());
+        }
         let (several, in_charge) = sign_outs(self.stores.accounts.read(cx));
         if !several && in_charge.is_none() {
             return None;
         }
-        use conduit_components::views::primitives::{CardRow, group_card};
         // Red rows at the end of their card, each asking with its native
         // sheet (INSPIRATION.md: destructive actions as plain red rows).
         let mut rows = vec![];

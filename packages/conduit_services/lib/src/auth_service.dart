@@ -87,6 +87,10 @@ final class AuthService {
         if (previous != next) _announce();
       },
     );
+    _demoWatch = _container.listen<bool>(
+      reviewerModeProvider,
+      (_, _) => _announce(),
+    );
     _proxyWatch = _container.listen<String?>(
       proxySignInNeededProvider,
       (_, _) => _announce(),
@@ -97,6 +101,7 @@ final class AuthService {
   final EventBus? _events;
   ProviderSubscription<_Announced>? _watch;
   ProviderSubscription<String?>? _proxyWatch;
+  ProviderSubscription<bool>? _demoWatch;
   Timer? _announcing;
 
   /// `auth.changed`, once for a burst of changes.
@@ -110,6 +115,7 @@ final class AuthService {
 
   void dispose() {
     _watch?.close();
+    _demoWatch?.close();
     _watch = null;
     _proxyWatch?.close();
     _proxyWatch = null;

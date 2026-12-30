@@ -47,7 +47,7 @@ use search::{connections_of, merged_search};
 use super::Stores;
 use super::connection::ConnectionEvent;
 use super::rpc::Rpc;
-use super::session::Route;
+use super::session::{Backend, Route};
 use super::toasts::Retry;
 use crate::views::sidebar_model::{
     SidebarSections, build_sidebar, more_archived, with_folder_contents,
@@ -1703,6 +1703,8 @@ fn pinned_in_picker_order(list: conduit_protocol::ModelList) -> Vec<ModelSummary
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scope {
     pub account: Option<String>,
+    /// The demo's chats are no account's: they go with it.
+    pub demo: bool,
     pub main: bool,
 }
 
@@ -1785,7 +1787,7 @@ pub fn scope_change(last: Option<&Scope>, next: &Scope) -> ScopeChange {
             refresh: next.main,
         };
     };
-    let reset = last.account != next.account;
+    let reset = (&last.account, last.demo) != (&next.account, next.demo);
     ScopeChange {
         reset,
         refresh: next.main && (reset || !last.main),
@@ -1850,6 +1852,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             }
             let next = Scope {
                 account: known.flatten(),
+                demo: s.session.read(cx).backend(cx) == Some(Backend::Demo),
                 main: main(&s, cx),
             };
             let change = scope_change(last.borrow().as_ref(), &next);
@@ -3316,6 +3319,7 @@ mod tests {
         let scope = |account: Option<&str>, main| Scope {
             account: account.map(Into::into),
             main,
+            ..Default::default()
         };
         // First look: fetch when the main frame shows.
         assert_eq!(

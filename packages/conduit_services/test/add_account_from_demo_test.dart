@@ -1,13 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatHttpAdapterProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show reviewerModeProvider;
+    show conversationsProvider, reviewerModeProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -163,5 +164,27 @@ void main() {
       ),
     );
     await chatsWith(PreferredBackend.hermes);
+  });
+
+  test('signed out of, it is the first page again, with none of its chats, and '
+      'the windows are told', () async {
+    final events = EventBus();
+    final auth = AuthService(container, events: events);
+    addTearDown(auth.dispose);
+    final told = Completer<void>();
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.authChanged && !told.isCompleted) {
+          told.complete();
+        }
+      }),
+    );
+    check(await runtime.needsOnboarding()).isFalse();
+    check(await container.read(conversationsProvider.future)).isNotEmpty();
+    final after = await auth.setReviewerMode(enabled: false);
+    check(after.isReviewerMode).isFalse();
+    check(await runtime.needsOnboarding()).isTrue();
+    check(await container.read(conversationsProvider.future)).isEmpty();
+    await told.future;
   });
 }
