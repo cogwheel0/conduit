@@ -86,6 +86,7 @@ part 'hermes_desktop_session_titles.dart';
 part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
 part 'hermes_desktop_turn_runtime.dart';
+part 'hermes_desktop_unheard_ends.dart';
 part 'hermes_desktop_working_directories.dart';
 
 typedef HermesDesktopCredentialsWriter = Future<void> Function(
@@ -818,6 +819,7 @@ final class HermesDesktopApiService
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
   final _transcriptChanges = StreamController<String>.broadcast();
+  final _unheardEnds = <String>{};
 
   /// The agent's task list per chat (stored id), and which chat's changed.
   final Map<String, HermesTodoState> _todoStates = {};

@@ -608,6 +608,40 @@ void main() {
       ..has((it) => it.error, 'error').isNull();
   });
 
+  for (final reopened in [true, false]) {
+    test('an answer with a hole whose end was not heard is shown until Hermes '
+        'has all of it, and not beside that, '
+        '${reopened ? 'opened again' : 'read again'}', () async {
+      void readRows(List<Map<String, dynamic>> rows) => reopened
+          ? openAgain(rows)
+          : container
+                .read(chatMessagesProvider.notifier)
+                .setMessages(
+                  keepShownHermesMessageIds(
+                    read(rows),
+                    container.read(chatMessagesProvider),
+                  ),
+                );
+      await ask([...live, _receipt(10)]);
+      await ask([
+        _toolStarts,
+        _toolEnds,
+        const HermesTokenDelta('Yes, ten.'),
+        const HermesRunError('Gone.', code: AnswerErrorCode.hermesUnsure),
+      ]);
+      check(container.read(chatMessagesProvider).last.error).isNotNull();
+
+      readRows([..._rows(10), ..._rows(14, without: 1)]);
+      final there = container.read(chatMessagesProvider).last;
+      check(there.content).equals('Yes, ten.');
+      check(there.error).isNotNull();
+
+      readRows([..._rows(10), ..._rows(14)]);
+      check(shown()).deepEquals([...asStored, ...asStored]);
+      check(container.read(chatMessagesProvider).last.error).isNull();
+    });
+  }
+
   test('an answer on screen gets back what it cost, and is kept until it is '
       'stored', () async {
     await ask([

@@ -78,7 +78,7 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
         rows,
         turn.answer,
         // One that says less may have failed here alone.
-        failure: repeated.length == rows.length,
+        failure: repeated.length == rows.length && !_endUnheard(turn, rows),
       );
       if (shownAt != null) shown[shownAt] = const [];
       for (final (place, index) in held.indexed) {
@@ -128,12 +128,15 @@ int? _shownAt(List<ChatMessage> messages, HermesKeptTurn turn) {
   HermesKeptTurn turn,
 ) {
   const none = (held: <int>[], whole: false);
-  ({List<int> held, bool whole}) as(List<int> held) => (
-    held: held,
-    whole:
-        turn.finished &&
-        _holdAll([for (final index in held) messages[index]], turn.answer),
-  );
+  ({List<int> held, bool whole}) as(List<int> held) {
+    final rows = [for (final index in held) messages[index]];
+    return (
+      held: held,
+      whole:
+          turn.finished &&
+          (_endUnheard(turn, rows) || _holdAll(rows, turn.answer)),
+    );
+  }
 
   if (turn.rows.isNotEmpty) {
     final named = [
@@ -210,6 +213,18 @@ List<int> _answerAround(
                       isRestoredHermesDesktopRunningPlaceholder(messages[i])))
         i,
   ];
+}
+
+/// Whether [turn] broke off here without its end being heard, and [rows], its
+/// own, have that end: words, and no tool that more would follow. They are the
+/// answer then, whatever came of it here: it can have holes.
+bool _endUnheard(HermesKeptTurn turn, List<ChatMessage> rows) {
+  final last = rows.lastOrNull;
+  return (turn.answer.error?.turnMayHaveRun ?? false) &&
+      last != null &&
+      last.content.trim().isNotEmpty &&
+      !last.statusHistory.any(_isTool) &&
+      rows.every((row) => (hermesChatMessageRowId(row) ?? 0) > turn.after);
 }
 
 /// Whether [rows] hold the words of [answer] and its tools, in its order. They

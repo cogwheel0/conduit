@@ -293,6 +293,53 @@ void main() {
     }
   });
 
+  // Such an answer can have holes: words that came while no socket was there.
+  test('an answer whose end was not heard gives way to the stored one, whatever '
+      'its words, once that has its end', () {
+    const said = '| Day | | --- |\n| 1 | Old town walk |';
+    final whole = _message(
+      'assistant',
+      '| Day | Morning |\n| --- | --- |\n| 1 | Old town walk |',
+      row: 5,
+    );
+    final step = _message(
+      'assistant',
+      'I look it up.',
+      row: 5,
+      tools: [_tool('look_up')],
+    );
+    for (final (what, after, row, gives) in [
+      ('the whole answer', 3, whole, true),
+      ('a step, which more follows', 3, step, false),
+      ('an earlier answer to the same', 5, whole, false),
+    ]) {
+      for (final code in [
+        AnswerErrorCode.hermesUnsure,
+        AnswerErrorCode.cutOff,
+      ]) {
+        final kept = HermesKeptTurn(
+          answer: _message('assistant', said).copyWith(
+            error: ChatMessageError(failure: AnswerFailure(code)),
+          ),
+          finished: true,
+          question: asked,
+          after: after,
+        );
+        final joined = joinHermesKeptTurns(
+          [_message('user', asked.content, row: 4), row],
+          [kept],
+        );
+        final alone = gives && code == AnswerErrorCode.hermesUnsure;
+        check(because: '$what, $code', joined.found[kept]?.whole)
+            .equals(alone ? true : null);
+        if (!alone) continue;
+        check(joined.messages).length.equals(2);
+        check(joined.messages.last.content).equals(whole.content);
+        check(joined.messages.last.error).isNull();
+      }
+    }
+  });
+
   // As with an older page of a long turn, put before what is on screen.
   test('an answer already shown is there once beside stored rows of its turn, '
       'with or without the last one', () {

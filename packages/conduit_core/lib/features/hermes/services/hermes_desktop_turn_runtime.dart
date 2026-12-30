@@ -607,7 +607,16 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // after a wait, rather than left open.
           final again = droppedAgain && !terminal;
           if (again && !await reach.again(until: cancelToken?.whenCancel)) {
-            // Too long out of reach: the turn goes on without us.
+            // Too long out of reach: the turn goes on without us. Its chat is
+            // read again once Hermes is back, and shows no turn until then.
+            _unheardEnds.add(storedId);
+            if (hasAuthoritativeState()) {
+              _applyAuthoritativeRunning(
+                false,
+                storedId: binding.storedId,
+                runtimeId: binding.runtimeId,
+              );
+            }
             finish(
               error: HermesRunError(
                 '${unreached ?? 'Hermes could not be reached.'}',
