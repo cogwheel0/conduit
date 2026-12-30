@@ -49,6 +49,8 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show connectionFailureKind;
 
 /// A single Hermes session row, styled to match the chat conversation tiles —
 /// single-line title, selected highlight, and an in-progress spinner while a
@@ -603,6 +605,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
         scope: 'hermes/sessions',
         data: {
           'errorType': error.runtimeType.toString(),
+          'kind': ?connectionFailureKind(error),
           if (error is HermesDesktopRpcException) 'rpcCode': error.code,
           if (error is DioException) 'httpStatus': error.response?.statusCode,
         },
