@@ -70,8 +70,11 @@ final class ChatOpenAttempt {
   Object? _failure;
   bool _again = true;
 
-  /// Whether the chat may still open: nothing else was chosen since.
-  bool get stillWanted => _openings._isUnderWay(_opening);
+  /// Whether this opening is still the wanted one: nothing else was chosen
+  /// since, whoever asked for it still wants it, and it is in charge whom it
+  /// was asked for. Whatever a try does that can be seen (its page, a switch, a
+  /// sign-in, a word, the chat) asks this right before.
+  bool get stillWanted => _openings._isWanted(_opening);
 
   /// Completes once the chat no longer may.
   Future<void> get over => _openings._over.future;
@@ -91,15 +94,19 @@ final class ChatOpenAttempt {
     try {
       entered = await enter();
     } finally {
-      if (_openings._entering == _opening) _openings._entering = null;
+      if (_openings._entering == _opening) {
+        _openings
+          .._entering = null
+          .._person = _openings._personNow();
+      }
     }
     if (entered && stillWanted) _openings._bringBack();
     return entered && stillWanted;
   }
 
-  /// What a try overtaken by something is: over, if that was another choice.
-  /// Its own account or connection can do it, too, as its client is made anew:
-  /// a page that waits goes on then as after a failed try.
+  /// What a try overtaken by something is: over, once it is not wanted any
+  /// more. Its own account or connection can do it, too, as its client is made
+  /// anew: a page that waits goes on then as after a failed try.
   ChatOpenTry overtaken() => stillWanted && _openings._isShown
       ? ChatOpenTry.failed
       : ChatOpenTry.overtaken;
@@ -127,7 +134,19 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
   int _opening = 0;
 
   /// What [_opening] opens, its page shown or not yet.
-  ({ChatOpening chat, void Function() onShown, void Function()? cancel})? _now;
+  ({
+    ChatOpening chat,
+    PrimaryAccountRef? account,
+    void Function() onShown,
+    void Function()? cancel,
+  })?
+  _now;
+
+  /// Whether whoever asked for it last still wants it.
+  bool Function()? _wanted;
+
+  /// Whom it was asked for; null when there was no account yet.
+  Object? _person;
   Future<ChatOpenTry>? _outcome;
   ChatOpeningServer? Function()? _server;
 
@@ -187,6 +206,21 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
 
   bool _isUnderWay(int opening) => ref.mounted && _opening == opening;
 
+  bool _isWanted(int opening) =>
+      _isUnderWay(opening) &&
+      (_wanted?.call() ?? true) &&
+      (entersAccount || _isInCharge());
+
+  /// A Hermes chat is its connection's, whoever has the Chats tab.
+  bool _isInCharge() {
+    if (_now?.chat.kind == ChatOpeningKind.hermes) return true;
+    return _person == null || _person == _personNow();
+  }
+
+  Object? _personNow() => ref.read(primaryAccountProvider).id == null
+      ? null
+      : ref.read(personInChargeProvider);
+
   /// Something came that makes another try worth it.
   void _wake() {
     _told++;
@@ -207,28 +241,49 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
   /// [ChatOpenTry.failed], for the caller to tell: nothing was waited for, or
   /// the chat is on screen already, which gets no page.
   ///
-  /// The chat that is being opened already goes on, and is tried again if it
-  /// had failed.
+  /// [wanted] says whether the caller still wants it, asked with everything
+  /// else at each step ([ChatOpenAttempt.stillWanted]). [account] is whose the
+  /// chat is, by default the account in charge.
+  ///
+  /// The chat of that account that is being opened already goes on, for the
+  /// newest who asked, and is tried again if it had failed.
   Future<ChatOpenTry> open(
     ChatOpening chat, {
     required Future<ChatOpenTry> Function(ChatOpenAttempt attempt) attempt,
     required void Function() onShown,
     void Function()? cancel,
     ChatOpeningServer? Function()? server,
+    bool Function()? wanted,
+    PrimaryAccountRef? account,
     bool atOnce = false,
   }) {
     // What it listens to is only heard while somebody watches it, and the page
     // is not there yet.
     final held = ref.container.listen(chatOpeningProvider, (_, _) {});
+    if (chat.kind != ChatOpeningKind.hermes) {
+      account ??= ref.read(primaryAccountProvider);
+    }
     final now = _now;
-    if (now != null && now.chat.kind == chat.kind && now.chat.id == chat.id) {
+    if (now != null &&
+        now.chat.kind == chat.kind &&
+        now.chat.id == chat.id &&
+        now.account == account) {
       held.close();
+      _now = (
+        chat: now.chat,
+        account: account,
+        onShown: onShown,
+        cancel: cancel,
+      );
+      _wanted = wanted;
       if (state != null) onShown();
-      readAgain();
+      if (state?.failure != null) _letGo();
       return _outcome!;
     }
     _end();
-    _now = (chat: chat, onShown: onShown, cancel: cancel);
+    _now = (chat: chat, account: account, onShown: onShown, cancel: cancel);
+    _wanted = wanted;
+    _person = _personNow();
     _server = server;
     if (atOnce) _show();
     return _outcome = _run(chat, attempt).whenComplete(held.close);
@@ -263,10 +318,10 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
         outcome = ChatOpenTry.failed;
       }
       if (outcome != ChatOpenTry.failed) {
-        if (trying.stillWanted) _end();
+        if (_isUnderWay(opening)) _end();
         return outcome;
       }
-      if (!trying.stillWanted) return ChatOpenTry.overtaken;
+      if (!trying.stillWanted) return _overtaken(opening);
       if (state == null) {
         _end();
         return ChatOpenTry.failed;
@@ -286,10 +341,15 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
       }
       final again = _again = Completer<void>();
       await again.future;
-      if (!trying.stillWanted) return ChatOpenTry.overtaken;
+      if (!trying.stillWanted) return _overtaken(opening);
       _again = null;
       state = chat;
     }
+  }
+
+  ChatOpenTry _overtaken(int opening) {
+    if (_isUnderWay(opening)) _end();
+    return ChatOpenTry.overtaken;
   }
 
   void _show() {
@@ -333,9 +393,11 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
   /// The person has signed in again: nothing else says so.
   void signedIn() => _wake();
 
-  /// Retry.
+  /// Retry: the person wants it, whatever was asked for since.
   void readAgain() {
-    if (state?.failure != null) _letGo();
+    if (state?.failure == null) return;
+    _wanted = null;
+    _letGo();
   }
 
   /// Back, or another page: what still comes in opens nothing. Returns whether
@@ -360,6 +422,8 @@ final class ChatOpenings extends Notifier<ChatOpening?> {
     _over.complete();
     _over = Completer<void>();
     _now = null;
+    _wanted = null;
+    _person = null;
     _outcome = null;
     _server = null;
     _letGo();

@@ -7,6 +7,7 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -130,4 +131,58 @@ void main() {
       check(page()).isNull();
     });
   }
+
+  test('Retry opens it though something else was asked for since', () async {
+    var newest = true;
+    var reads = 0;
+    final opened = container
+        .read(chatOpeningProvider.notifier)
+        .open(
+          const ChatOpening(
+            kind: ChatOpeningKind.hermes,
+            id: 's-1',
+            title: 'Ferry times',
+          ),
+          atOnce: true,
+          onShown: () {},
+          wanted: () => newest,
+          attempt: (attempt) async => ++reads == 1
+              ? ChatOpenTry.failed
+              : attempt.stillWanted
+              ? ChatOpenTry.opened
+              : ChatOpenTry.overtaken,
+        );
+    await pumpEventQueue();
+    check(page()).isNotNull().has((it) => it.failure, 'failure').isNotNull();
+
+    newest = false;
+    container.read(chatOpeningProvider.notifier).readAgain();
+    check(await opened).equals(ChatOpenTry.opened);
+  });
+
+  test('a chat of the same id in another account is another chat', () async {
+    final asked = <String>[];
+    Future<ChatOpenTry> of(String account) => container
+        .read(chatOpeningProvider.notifier)
+        .open(
+          const ChatOpening(
+            kind: ChatOpeningKind.openWebUi,
+            id: 'c-1',
+            title: 'Ferry times',
+          ),
+          account: PrimaryAccountRef(PrimaryAccountKind.openWebUi, account),
+          onShown: () {},
+          attempt: (attempt) async {
+            asked.add(account);
+            await attempt.over;
+            return ChatOpenTry.overtaken;
+          },
+        );
+    final home = of('home');
+    unawaited(of('home'));
+    check(asked).deepEquals(['home']);
+    unawaited(of('work'));
+    check(asked).deepEquals(['home', 'work']);
+    check(await home).equals(ChatOpenTry.overtaken);
+  });
 }

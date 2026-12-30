@@ -138,9 +138,9 @@ Future<SharedLinkOpening> _openOnItsPage(
       switch (opening) {
         case SharedLinkOpening.opened:
           return ChatOpenTry.opened;
-        case SharedLinkOpening.canceled ||
-            SharedLinkOpening.noAccount ||
-            SharedLinkOpening.otherAccount:
+        case SharedLinkOpening.canceled:
+          return page.overtaken();
+        case SharedLinkOpening.noAccount || SharedLinkOpening.otherAccount:
           return ChatOpenTry.overtaken;
         case SharedLinkOpening.unavailable ||
             SharedLinkOpening.signedOut ||

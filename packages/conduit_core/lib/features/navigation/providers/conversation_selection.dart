@@ -208,6 +208,10 @@ class ConversationSelectionController
     Conversation summary, {
     ChatOpenAttempt? page,
   }) async {
+    // Another choice can have come since its page was asked for.
+    if (!(page?.stillWanted ?? true)) {
+      return const ConversationSelectionResult.canceled();
+    }
     if (page == null) ref.read(chatOpeningProvider.notifier).givesWay();
     final previousCancellation = _superseded;
     if (previousCancellation != null && !previousCancellation.isCompleted) {
@@ -534,6 +538,10 @@ class ConversationSelectionController
       _logCanceled(scopedId, generation, reason: 'owner-changed');
       return const ConversationSelectionResult.canceled();
     }
+    if (!(page?.stillWanted ?? true)) {
+      _logCanceled(scopedId, generation, reason: 'not-wanted');
+      return const ConversationSelectionResult.canceled();
+    }
     _commit(summary, full, scopedId: scopedId);
     _logCommitted(scopedId, generation, attempt: 1);
     return const ConversationSelectionResult.committed();
@@ -667,6 +675,10 @@ class ConversationSelectionController
           continue;
         }
 
+        if (!(page?.stillWanted ?? true)) {
+          _logCanceled(scopedId, generation, reason: 'not-wanted');
+          return const ConversationSelectionResult.canceled();
+        }
         _commit(summary, full, scopedId: scopedId);
         _logCommitted(scopedId, generation, attempt: attempt);
         return const ConversationSelectionResult.committed();

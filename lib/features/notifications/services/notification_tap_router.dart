@@ -27,6 +27,8 @@ import '../../navigation/providers/sidebar_providers.dart';
 import '../../profile/widgets/account_actions.dart' as accounts;
 
 import 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef;
 
 export 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
 
@@ -130,7 +132,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   Future<void> openServerChat(
     ChatOpening chat, {
     required Future<String?> Function(ChatOpenAttempt page) ready,
-    required bool Function() stillLatest,
+    required bool Function() wanted,
+    PrimaryAccountRef? account,
   }) async {
     var shown = false;
     final opened = await openChatOnItsPage(
@@ -151,10 +154,13 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         final id = await ready(page);
         return id == null
             ? ChatOpenTry.overtaken
-            : _select(chat.kind, id, chat.title, page, stillLatest);
+            : _select(chat.kind, id, chat.title, page);
       },
+      wanted: wanted,
+      account: account,
     );
-    if (shown || !_ref.mounted) return;
+    // What another tap opened while the chat loaded stays in front.
+    if (shown || !_ref.mounted || !wanted()) return;
     switch (opened) {
       case ChatOpenTry.opened:
         await _showChat();
@@ -174,7 +180,6 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     String chatId,
     String title,
     ChatOpenAttempt page,
-    bool Function() stillLatest,
   ) async {
     final active = _ref.read(activeConversationProvider);
     if (active?.id == chatId &&
@@ -198,19 +203,15 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     if (!_ref.mounted) return ChatOpenTry.overtaken;
     if (result == ChatOpenTry.failed && isTemporaryChat(chatId)) {
       // The server may have given the chat its own id since it was looked up.
-      final choice = chatChoice();
       final (id: now, :gone) = await openableChatId(_ref, chatId);
-      if (!_ref.mounted || chatChoice() != choice || !stillLatest()) {
-        return ChatOpenTry.overtaken;
-      }
+      if (!_ref.mounted || !page.stillWanted) return ChatOpenTry.overtaken;
       if (gone != null) {
         showChatGone(gone);
         return ChatOpenTry.overtaken;
       }
       if (now != null && now != chatId) result = await select(now);
     }
-    // What another tap opened while the chat loaded stays in front.
-    return stillLatest() ? result : ChatOpenTry.overtaken;
+    return result;
   }
 
   Conversation _summary(

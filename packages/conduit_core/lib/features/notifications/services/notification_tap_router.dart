@@ -19,6 +19,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart'
+    show currentPreferenceAccountId;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -146,8 +148,8 @@ abstract interface class NotificationTapNavigator {
   });
 
   /// What the user has chosen to see: it changes when another chat or New
-  /// Chat is chosen, and not when the open chat takes its server's id. A chat
-  /// looked up for a while does not open over it.
+  /// Chat is chosen, and not when the open chat takes its server's id. What
+  /// waits for something half written does not open over it.
   Object? chatChoice();
 
   /// Says the notification's account or connection is no longer here.
@@ -162,12 +164,13 @@ abstract interface class NotificationTapNavigator {
   /// Opens [chat], of an Open WebUI or a LibreChat account, on its page
   /// ([ChatOpenings.open]). [ready] puts its account in use and answers with
   /// the id the chat goes by now, or with null having said why it does not
-  /// open. [stillLatest] says whether no other notification was tapped since:
-  /// one that opened a channel changes no [chatChoice].
+  /// open. [wanted] says whether no other notification was tapped since: one
+  /// that opened a channel changes no [chatChoice]. [account] is the chat's.
   Future<void> openServerChat(
     ChatOpening chat, {
     required Future<String?> Function(ChatOpenAttempt page) ready,
-    required bool Function() stillLatest,
+    required bool Function() wanted,
+    PrimaryAccountRef? account,
   });
 
   /// Opens channel [channelId] of the active Open WebUI account, at the
@@ -296,8 +299,19 @@ class NotificationTapRouter {
       if (chatKind != null) {
         await _navigator.openServerChat(
           ChatOpening(kind: chatKind, id: sourceId, title: title),
-          ready: (page) => _chatReady(target.scope, sourceId, request, page),
-          stillLatest: () => request.isNewest,
+          account: switch (target.scope) {
+            OpenWebUiNotificationScope(:final accountId) => PrimaryAccountRef(
+              PrimaryAccountKind.openWebUi,
+              accountId,
+            ),
+            LibreChatNotificationScope(:final accountId) => PrimaryAccountRef(
+              PrimaryAccountKind.libreChat,
+              accountId,
+            ),
+            _ => null,
+          },
+          ready: (page) => _chatReady(target.scope, sourceId, page),
+          wanted: () => request.isNewest,
         );
         return;
       }
@@ -394,22 +408,12 @@ class NotificationTapRouter {
   Future<String?> _chatReady(
     NotificationScope? scope,
     String chatId,
-    FrontRequest request,
     ChatOpenAttempt page,
   ) async {
     if (!await page.entering(() => _enter(scope, page: page))) return null;
-    // Another notification may have been tapped while the account settled.
-    if (!_ref.mounted || !request.isNewest) return null;
     if (scope is LibreChatNotificationScope) return chatId;
-    final choice = _navigator.chatChoice();
     final chat = await _openableChat(chatId, page);
-    // Another chat was chosen, or another notification tapped, since.
-    if (!_ref.mounted ||
-        !page.stillWanted ||
-        !request.isNewest ||
-        _navigator.chatChoice() != choice) {
-      return null;
-    }
+    if (!_wanted(page)) return null;
     if (scope case OpenWebUiNotificationScope(:final accountId)
         when !_accountInUse(accountId)) {
       return null;
@@ -441,6 +445,19 @@ class NotificationTapRouter {
     return openableChatId(_ref, chatId);
   }
 
+  /// Whether what a tap asked for may still act; asked right before it does.
+  /// What opens no chat has no [page], and goes on.
+  bool _wanted(ChatOpenAttempt? page) =>
+      _ref.mounted && (page?.stillWanted ?? true);
+
+  /// [stillFrom] of a switch made for [page].
+  bool Function()? _switches(
+    ChatOpenAttempt? page,
+    bool Function()? stillFrom,
+  ) => page == null
+      ? stillFrom
+      : () => _wanted(page) && (stillFrom?.call() ?? true);
+
   PrimaryAccountRef _inCharge() => _ref.read(primaryAccountProvider);
 
   bool _accountInUse(String accountId) =>
@@ -464,9 +481,14 @@ class NotificationTapRouter {
     required DateTime deadline,
     ChatOpenAttempt? page,
   }) {
-    if (!_ref.mounted || !(page?.stillWanted ?? true)) return false;
+    if (!_wanted(page)) return false;
     final now = _inCharge();
     if (now.id != null && now != from && now != to) return false;
+    // The one [from] picked again looks as if the switch had yet to settle.
+    if (to.kind == PrimaryAccountKind.openWebUi) {
+      final picked = currentPreferenceAccountId();
+      if (picked != null && picked != to.id) return false;
+    }
     if (clock.now().isAfter(deadline)) throw const _AccountNotReady();
     page?.waits();
     return true;
@@ -497,7 +519,7 @@ class NotificationTapRouter {
           return switcher.switchOpenWebUi(
             accountId,
             force: force,
-            stillFrom: stillFrom,
+            stillFrom: _switches(page, stillFrom),
           );
         },
         blocked: OpenWebUiAccountChangeResult.blockedByActiveReply,
@@ -505,7 +527,7 @@ class NotificationTapRouter {
         confirmStopReply: _navigator.confirmSwitchStopsReply,
       );
     } on AccountNotSaved {
-      _navigator.showTargetUnavailable();
+      if (_wanted(page)) _navigator.showTargetUnavailable();
       return false;
     } on AccountChangeSuperseded {
       return false;
@@ -516,7 +538,7 @@ class NotificationTapRouter {
         error: error,
         stackTrace: stackTrace,
       );
-      _navigator.showError();
+      if (_wanted(page)) _navigator.showError();
       return false;
     }
     switch (result) {
@@ -546,7 +568,7 @@ class NotificationTapRouter {
           return _navigator.useOpenWebUiForChats(
             accountId,
             force: force,
-            stillFrom: stillFrom,
+            stillFrom: _switches(page, stillFrom),
           );
         },
         blocked: PrimarySwitchResult.blockedByActiveReply,
@@ -562,12 +584,12 @@ class NotificationTapRouter {
         error: error,
         stackTrace: stackTrace,
       );
-      _navigator.showError();
+      if (_wanted(page)) _navigator.showError();
       return false;
     }
     switch (result) {
       case PrimarySwitchResult.unknownAccount:
-        _navigator.showTargetUnavailable();
+        if (_wanted(page)) _navigator.showTargetUnavailable();
         return false;
       case null || PrimarySwitchResult.blockedByActiveReply:
         return false;
@@ -587,7 +609,9 @@ class NotificationTapRouter {
           case true:
             return true;
           case false:
-            if (_accountInUse(accountId)) _navigator.openSignIn();
+            if (_accountInUse(accountId) && _wanted(page)) {
+              _navigator.openSignIn();
+            }
             return false;
           case null:
             return false;
@@ -600,7 +624,8 @@ class NotificationTapRouter {
   /// reports the same as a signed-out account, and opens nothing.
   Future<void> _openSignInFor(String accountId, ChatOpenAttempt? page) async {
     if (await _awaitSettledAccount(accountId, page) &&
-        await _awaitSignedIn(accountId, page) == false) {
+        await _awaitSignedIn(accountId, page) == false &&
+        _wanted(page)) {
       _navigator.openSignIn();
     }
   }
@@ -627,7 +652,7 @@ class NotificationTapRouter {
         case NotificationAdmission.wait:
           break;
       }
-      if (!(page?.stillWanted ?? true)) return null;
+      if (!_wanted(page)) return null;
       if (clock.now().isAfter(deadline)) throw const _AccountNotReady();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -674,7 +699,7 @@ class NotificationTapRouter {
           return _navigator.useLibreChatForChats(
             accountId,
             force: force,
-            stillFrom: stillFrom,
+            stillFrom: _switches(page, stillFrom),
           );
         },
         blocked: PrimarySwitchResult.blockedByActiveReply,
@@ -690,12 +715,12 @@ class NotificationTapRouter {
         error: error,
         stackTrace: stackTrace,
       );
-      _navigator.showError();
+      if (_wanted(page)) _navigator.showError();
       return false;
     }
     switch (result) {
       case PrimarySwitchResult.unknownAccount:
-        _navigator.showTargetUnavailable();
+        if (_wanted(page)) _navigator.showTargetUnavailable();
         return false;
       case null || PrimarySwitchResult.blockedByActiveReply:
         return false;
@@ -722,7 +747,7 @@ class NotificationTapRouter {
         value: LibreChatNeedsSignIn(),
         isLoading: false,
       )) {
-        _navigator.showOwnSignIn();
+        if (_wanted(page)) _navigator.showOwnSignIn();
         return false;
       }
       if (!_mayStillSettle(

@@ -13,7 +13,7 @@ import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show personInChargeProvider;
+    show PrimaryAccountRef;
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -27,40 +27,48 @@ import '../../navigation/providers/conversation_selection_provider.dart';
 import '../services/tailscale_held_answer.dart';
 
 /// Opens [chat] with [ChatOpenings.open]. Its page, once shown, is on the chat
-/// page, which comes to the front for it before [onShown]; another page opened
-/// over that calls the opening off. A chat opened without its page is the
-/// caller's to bring to the front.
+/// page, which comes to the front for it before [onShown]. Leaving where it was
+/// asked for calls the opening off, and so does another page opened over its
+/// own. A chat opened without its page is the caller's to bring to the front.
 Future<ChatOpenTry> openChatOnItsPage(
   ProviderContainer container,
   ChatOpening chat, {
   required Future<ChatOpenTry> Function(ChatOpenAttempt attempt) attempt,
   void Function()? onShown,
+  bool Function()? wanted,
+  PrimaryAccountRef? account,
   bool atOnce = false,
 }) {
   final openings = container.read(chatOpeningProvider.notifier);
   GoRouterDelegate? delegate;
-  var there = false;
+  var from = NavigationService.topMatchedLocation;
   void look() {
     final at = NavigationService.topMatchedLocation;
     // An account being switched to shows the loading page for a moment.
     if (at == Routes.splash && openings.entersAccount) return;
-    if (there && at != Routes.chat) openings.leave();
-    there = at == Routes.chat;
+    // The app starts on the loading page, and goes on from there by itself.
+    final leaves = from != null && from != Routes.splash && at != Routes.chat;
+    if (leaves && at != from) openings.leave();
+    from = at;
   }
 
+  void watch() =>
+      delegate ??= NavigationService.router.routerDelegate..addListener(look);
+  if (from != null) watch();
   return openings
       .open(
         chat,
         attempt: attempt,
         atOnce: atOnce,
+        wanted: wanted,
+        account: account,
         server: () => _serverOf(container, chat.kind),
         cancel: () =>
             container.read(conversationSelectionProvider.notifier).cancel(),
         onShown: () {
           FocusManager.instance.primaryFocus?.unfocus();
-          final router = NavigationService.router;
-          delegate ??= router.routerDelegate..addListener(look);
-          router.go(Routes.chat);
+          watch();
+          NavigationService.router.go(Routes.chat);
           onShown?.call();
           look();
         },
@@ -75,7 +83,6 @@ Future<ChatOpenTry> selectForItsPage(
   ChatOpenAttempt attempt, {
   void Function(Object error)? onFailed,
 }) async {
-  final person = container.read(personInChargeProvider);
   final result = await container
       .read(conversationSelectionProvider.notifier)
       .select(summary, page: attempt);
@@ -83,9 +90,7 @@ Future<ChatOpenTry> selectForItsPage(
     case ConversationSelectionDisposition.committed:
       return ChatOpenTry.opened;
     case ConversationSelectionDisposition.canceled:
-      return container.read(personInChargeProvider) == person
-          ? attempt.overtaken()
-          : ChatOpenTry.overtaken;
+      return attempt.overtaken();
     case ConversationSelectionDisposition.failed:
       final error = result.error!;
       onFailed?.call(error);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit/features/chat/services/shared_link_opener.dart';
 import 'package:conduit/features/chat/widgets/chat_opening_page.dart';
 import 'package:conduit/features/hermes/widgets/hermes_chat_opening_page.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
@@ -42,7 +43,8 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,7 +54,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
 
 import '../../../support/attached_router.dart';
-import '../../notifications/support/chat_stubs.dart' show storedChatRows;
+import '../../notifications/support/chat_stubs.dart'
+    show ReadHook, storedChatRows;
 
 /// The server of the chat, whichever kind it is: its answer can be held back,
 /// or be a failure.
@@ -182,22 +185,38 @@ final class _NoIsolation extends OpenWebUiAccountStorageIsolation {
 }
 
 void main() {
-  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  late bool warned;
+  setUpAll(() {
+    warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
 
   late _Server server;
   late ProviderContainer container;
   late AppDatabase stored;
+  late ReadHook reads;
+
+  /// Another session of whoever is in charge.
+  late void Function() signsInAgain;
   late BuildContext list;
   late WidgetRef listRef;
 
   Future<void> app(WidgetTester tester, ChatOpeningKind kind) async {
     server = _Server();
-    stored = AppDatabase(NativeDatabase.memory());
+    reads = ReadHook();
+    stored = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     // A query begun on the test's clock never ends once that stands still.
     addTearDown(() => unawaited(stored.close()));
     final device = AppDatabase(NativeDatabase.memory());
     addTearDown(() => unawaited(device.close()));
     final epochs = <String?, Object>{};
+    signsInAgain = () {
+      epochs.clear();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+    };
     final libreChat = kind == ChatOpeningKind.libreChat;
     ServerConfig config(String id) =>
         ServerConfig(id: id, name: id, url: 'https://$id.example');
@@ -577,14 +596,10 @@ void main() {
               paged = paged || now != null;
             });
             tap(kind);
-            var drawn = 0;
-            while (find.text('the list').evaluate().isNotEmpty && drawn < 20) {
-              await tester.pump();
-              drawn++;
-            }
-            expect(paged, !withMessages);
             // The one after the tap.
-            expect(drawn, 1);
+            await tester.pump();
+            expect(find.text('the list'), findsNothing);
+            expect(paged, !withMessages);
             expect(open(), withMessages ? 'c-1' : null);
             expect(page, withMessages ? findsNothing : findsOneWidget);
             server.holds!.complete();
@@ -593,6 +608,66 @@ void main() {
           },
         );
       }
+    });
+  }
+
+  for (final kind in [ChatOpeningKind.openWebUi, ChatOpeningKind.libreChat]) {
+    for (final link in [false, true]) {
+      final how = link ? 'a link to a chat' : 'a chat of the list';
+      void ask() => link ? unawaited(openChatById(list, 'c-1')) : tap(kind);
+
+      testWidgets('${kind.name}: $how, left for another page while this device '
+          'is searched for it, does not come over that', (tester) async {
+        await app(tester, kind);
+        reads.onRead = () {
+          reads.onRead = null;
+          NavigationService.router.go('/channel/general');
+        };
+        ask();
+        await frames(tester);
+        expect(find.text('channel'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 31));
+        expect(find.text('channel'), findsOneWidget);
+        expect(open(), isNull);
+      });
+
+      testWidgets('${kind.name}: $how gives way to a Hermes chat tapped right '
+          'after', (tester) async {
+        await app(tester, kind);
+        final answers = server.holds = Completer<void>();
+        ask();
+        tap(ChatOpeningKind.hermes, 's-1');
+        await frames(tester);
+        expect(page, findsOneWidget);
+        answers.complete();
+        await frames(tester);
+        expect(open(), opened(ChatOpeningKind.hermes, 's-1'));
+        expect(page, findsNothing);
+      });
+    }
+  }
+
+  for (final link in [false, true]) {
+    testWidgets('a new session of the same person ends the reading: '
+        '${link ? 'a link\'s' : 'the list\'s'} page says so with Retry, which '
+        'opens it', (tester) async {
+      await app(tester, ChatOpeningKind.openWebUi);
+      server.holds = Completer<void>();
+      link
+          ? unawaited(openChatById(list, 'c-1'))
+          : tap(ChatOpeningKind.openWebUi);
+      await frames(tester);
+      expect(page, findsOneWidget);
+
+      signsInAgain();
+      await frames(tester);
+      expect(page, findsNothing);
+      expect(tryAgain, findsOneWidget);
+      server.holds = null;
+      await tester.tap(tryAgain);
+      await frames(tester);
+      expect(open(), 'c-1');
+      expect(tryAgain, findsNothing);
     });
   }
 

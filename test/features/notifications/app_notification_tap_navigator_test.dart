@@ -26,8 +26,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show chatDatabaseRepositoryProvider;
-import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show BasicMessageChannel;
@@ -39,21 +38,6 @@ import 'package:material_ui/material_ui.dart' as app;
 import 'support/chat_stubs.dart';
 
 import '../../support/attached_router.dart';
-
-/// Calls [onRead] as the database is read.
-final class _ReadHook extends QueryInterceptor {
-  void Function()? onRead;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    onRead?.call();
-    return executor.runSelect(statement, args);
-  }
-}
 
 /// Records the chat a tap asked to open and answers with [result].
 final class _RecordingSelection extends ConversationSelection {
@@ -105,11 +89,11 @@ extension on AppNotificationTapNavigator {
   Future<void> openChat(
     String id, {
     ChatOpeningKind kind = ChatOpeningKind.openWebUi,
-    bool Function()? stillLatest,
+    bool Function()? wanted,
   }) => openServerChat(
     ChatOpening(kind: kind, id: id, title: 'Plan'),
     ready: (_) async => id,
-    stillLatest: stillLatest ?? () => true,
+    wanted: wanted ?? () => true,
   );
 }
 
@@ -216,7 +200,7 @@ void main() {
 
     test('a chat that took its server id meanwhile is looked up again, '
         'once', () async {
-      final reads = _ReadHook();
+      final reads = ReadHook();
       final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       addTearDown(db.close);
       await db.chatsDao.upsertServerChat(rows: storedChatRows('kiln-log'));
@@ -239,7 +223,7 @@ void main() {
             .read(_navigatorProvider)
             .openChat(
               'local:kiln',
-              stillLatest: () => since != 'another tap',
+              wanted: () => since != 'another tap',
             );
         reads.onRead = null;
 
@@ -258,7 +242,7 @@ void main() {
         attachRouter();
         await container
             .read(_navigatorProvider)
-            .openChat('c1', stillLatest: () => latest);
+            .openChat('c1', wanted: () => latest);
         check(NavigationService.currentRoute)
             .equals(latest ? '/chat' : '/channel/general');
       }
