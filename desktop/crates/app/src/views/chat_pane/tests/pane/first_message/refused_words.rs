@@ -565,3 +565,98 @@ fn refused_words_that_are_sent_from_their_box_leave_where_they_were(cx: &mut Tes
     assert_eq!(stored("").as_deref(), Some(""));
     assert_eq!(stored("c1").unwrap_or_default(), "");
 }
+
+/// Save as Note, in New Chat or a chat, for words stored as they were typed or not,
+/// with another chat open by its answer. A note that failed leaves them in the draft
+/// they were written in, and there alone; one that was saved, in none.
+#[gpui_kit::test]
+fn the_words_of_a_note_are_lost_only_to_the_note(cx: &mut TestAppContext) {
+    for (home, stored_before, saved) in [
+        ("", true, false),
+        ("", false, false),
+        ("c1", true, false),
+        ("c1", false, false),
+        ("", true, true),
+        ("c1", true, true),
+    ] {
+        let row = format!("{home:?} {stored_before} {saved}");
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        let drafts = keeps_drafts(&daemon);
+        held.release();
+        vcx.run_until_parked();
+        let open = |chat: &str, vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| match chat {
+                "" => n.new_chat(false, cx),
+                chat => n.open(chat, cx),
+            });
+            seconds(3, vcx);
+        };
+        open(home, vcx);
+        type_text("And egrets?", &pane, vcx);
+        if stored_before {
+            seconds(3, vcx);
+        }
+        let stored = |chat: &str| drafts.lock().unwrap().get(chat).cloned();
+        assert_eq!(stored(home).is_some_and(|t| !t.is_empty()), stored_before);
+        daemon.on::<methods::NotesSave>(move |_| match saved {
+            true => Ok(serde_json::json!({
+                "summary": {"id": "n1", "title": "Egrets", "updatedAtMs": 1}
+            })),
+            false => Err(conduit_daemon::protocol::error("internal", "refused")),
+        });
+        let saving = daemon.hold::<methods::NotesSave>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.save_as_note("And egrets?".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1, "{row}");
+        assert_eq!(typed(&pane, vcx), "", "{row}");
+        open("c9", vcx);
+        saving.release();
+        vcx.run_until_parked();
+        assert_eq!(notices(&stores, vcx), 0, "{row}");
+        seconds(8, vcx);
+        assert_eq!(typed(&pane, vcx), "", "{row}");
+        let left = if saved { "" } else { "And egrets?" };
+        assert_eq!(stored(home).unwrap_or_default(), left, "{row}");
+        assert_eq!(stored("c9").unwrap_or_default(), "", "{row}");
+        open(home, vcx);
+        assert_eq!(typed(&pane, vcx), left, "{row}");
+    }
+}
+
+/// Another account is in charge by the time a note is refused: its words are in no
+/// box, and their draft is the last account's still.
+#[gpui_kit::test]
+fn the_words_of_a_last_accounts_note_are_nobody_elses(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    let drafts = keeps_drafts(&daemon);
+    held.release();
+    vcx.run_until_parked();
+    type_text("And egrets?", &pane, vcx);
+    seconds(3, vcx);
+    daemon
+        .on::<methods::NotesSave>(|_| Err(conduit_daemon::protocol::error("internal", "refused")));
+    let saving = daemon.hold::<methods::NotesSave>();
+    pane.update_in(vcx, |p, window, cx| {
+        p.save_as_note("And egrets?".into(), window, cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+    switch_account(&stores, vcx);
+    let before = daemon.calls::<methods::DraftsSave>().len();
+    saving.release();
+    vcx.run_until_parked();
+    assert_eq!(notices(&stores, vcx), 1);
+    let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+    assert_eq!(said, 1, "told twice");
+    seconds(8, vcx);
+    assert_eq!(typed(&pane, vcx), "");
+    let saves = daemon.calls::<methods::DraftsSave>();
+    let later = &saves[before..];
+    assert!(
+        !later.iter().any(|s| s.to_string().contains("egrets")),
+        "{later:?}"
+    );
+    assert_eq!(drafts.lock().unwrap()["c1"], "And egrets?");
+}

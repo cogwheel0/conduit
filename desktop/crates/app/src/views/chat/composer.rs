@@ -3162,15 +3162,6 @@ impl ChatComposer {
         menu.show(at, window, cx);
     }
 
-    /// Clears the field after its text was kept as a note.
-    pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.take_text(window, cx);
-        let along = self.along.clone();
-        self.composer
-            .update(cx, |c, cx| c.draft_settled(&along, true, cx));
-        cx.notify();
-    }
-
     // ── Panels ──────────────────────────────────────────────────────────
 
     fn open_server_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -6875,7 +6866,7 @@ mod tests {
                 ]
             ))
         );
-        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.update(|window, cx| view.update(cx, |c, cx| c.take_text(window, cx)));
         cx.simulate_input("Read @sr");
         settle(cx);
         assert_eq!(
@@ -6892,7 +6883,7 @@ mod tests {
         );
         cx.simulate_keystrokes("enter");
         assert_eq!(value(&view, cx), "Read @file:src/tides.py ");
-        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.update(|window, cx| view.update(cx, |c, cx| c.take_text(window, cx)));
         cx.simulate_input("/queue li");
         settle(cx);
         assert_eq!(
@@ -6907,7 +6898,7 @@ mod tests {
         );
         // Words with nothing to complete: no menu shows, and the keys go to
         // the field.
-        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.update(|window, cx| view.update(cx, |c, cx| c.take_text(window, cx)));
         cx.simulate_input("/queue tidy the shed");
         settle(cx);
         for key in ["up", "down", "tab"] {

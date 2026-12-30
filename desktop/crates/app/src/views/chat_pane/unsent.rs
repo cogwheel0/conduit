@@ -266,6 +266,25 @@ impl ChatPane {
             .is_some_and(|chat| router.resolve(chat.store.read(cx).chat_id()) == chat_id)
     }
 
+    /// The home of what is in the message box now.
+    pub(super) fn home_here(&self, cx: &App) -> Home {
+        match &self.chat {
+            Some(chat) => {
+                let store = chat.store.read(cx);
+                Home {
+                    chat_id: Some(store.chat_id().to_string()),
+                    folder: None,
+                    temporary: store.temporary,
+                }
+            }
+            None => Home {
+                chat_id: None,
+                folder: (self.stores.navigation.read(cx).new_chat_folder()).map(str::to_string),
+                temporary: self.composer_store.read(cx).is_temporary(),
+            },
+        }
+    }
+
     /// `text`, with what it `used`, was not sent. It goes back into the message
     /// box where its home is shown, before what was typed since, and else into
     /// the home's draft. What has no home left is said to be lost.

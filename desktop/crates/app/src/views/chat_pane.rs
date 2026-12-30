@@ -2997,11 +2997,18 @@ impl ChatPane {
             .rpc()
             .call::<methods::NotesSave>(&note);
         let used = self.composer_store.read(cx).text_only();
-        self.composer.update(cx, |c, cx| c.clear_text(window, cx));
+        let home = self.home_here(cx);
+        let account = self.account.clone();
+        let (taken, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
+        // Given back as taken: the mentions' places are in that text.
+        let text = if taken.is_empty() { text } else { taken };
         let held = self.composer.update(cx, |c, _| c.take_along());
-        let used = used.with_along(held);
+        let used = used.with_mentions(mentions).with_along(held);
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 match result {
@@ -3014,8 +3021,10 @@ impl ChatPane {
                     }
                     Err(e) => {
                         log::warn!("notes.save: {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
+                        if this.account != account {
+                            return this.not_sent(vec![used], cx);
+                        }
+                        this.goes_home(home, &text, used, window, cx);
                         this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
                     }
                 }
