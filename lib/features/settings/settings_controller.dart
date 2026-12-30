@@ -45,6 +45,7 @@ import '../profile/widgets/stt_language_picker.dart'
     show showDeviceSttLanguagePickerSheet;
 import '../push/widgets/push_target_actions.dart'
     show setPushEnabledFromNativeSheet;
+import 'account_choices.dart';
 import 'settings_page_module.dart';
 import 'pages/push_page_ids.dart' show pushTargetSignInActionId;
 import 'pages/server_address_settings_pages.dart'
@@ -90,6 +91,12 @@ class SettingsController {
   /// visit doesn't report on the next.
   int _passwordVisit = 0;
   Future<void> _nativeSheetControlQueue = Future<void>.value();
+
+  late final _accountChoices = AccountChoices(
+    ref: () => ref,
+    owner: _controlOwner,
+    sayFailed: () => _showMessage((l10n) => l10n.errorMessage),
+  );
 
   /// Hands over the app root's ref. Settings events that arrive before it
   /// are dropped, as there is no app to act in yet.
@@ -142,6 +149,7 @@ class SettingsController {
   void _forgetPages() {
     _nativeSheetDraftValues.clear();
     _passwordVisit++;
+    _accountChoices.forget();
     _clearNewMemoryDraft();
     _startMemorySession();
     ref.read(settingsPagesProvider.notifier).clear();
@@ -152,6 +160,7 @@ class SettingsController {
   /// [modules] it read while it was up, as no provider may be read then.
   void pageClosed(String detailId, {List<SettingsPageModule>? modules}) {
     if (detailId == 'password') _startPasswordVisit();
+    if (detailId == systemPromptPageId) _accountChoices.promptClosed();
     final List<SettingsPageModule> owners;
     if (modules != null) {
       owners = modules;
@@ -189,6 +198,7 @@ class SettingsController {
         }
         _nativeSheetDraftValues.clear();
         _passwordVisit++;
+        _accountChoices.promptClosed();
         _clearNewMemoryDraft();
         _startMemorySession();
         // The sheet forgets every page it was handed as it closes; so does
@@ -210,6 +220,12 @@ class SettingsController {
         // last one, is dropped rather than sent to the new one.
         final owner = _controlOwner();
         final draft = _newMemoryDraftVisit;
+        if (event case NativeSheetControlChanged(
+          id: systemPromptPageId,
+          value: final String prompt,
+        )) {
+          _accountChoices.promptSent(prompt);
+        }
         final sequence = ++_controlsQueued;
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
@@ -228,6 +244,9 @@ class SettingsController {
       case NativeSheetDetailAppeared(:final detailId):
         // A password typed on an earlier visit is not combined with this one.
         if (detailId == 'password') _startPasswordVisit();
+        if (detailId == systemPromptPageId && _accountChoices.promptOpened()) {
+          return;
+        }
         // Back on the memory list, an Add Memory page left without Done is
         // gone: the next one starts empty, as it is drawn. The memory pages
         // are drawn again from the list too, without what they said.
@@ -584,17 +603,11 @@ class SettingsController {
             (memories, owner) => memories.clearAll(owner: owner),
           );
         case 'memory-enabled':
-          if (value is bool) {
-            await ref
-                .read(personalizationSettingsProvider.notifier)
-                .setMemoryEnabled(value);
-          }
-        case 'system-prompt':
-          if (value is String) {
-            await ref
-                .read(personalizationSettingsProvider.notifier)
-                .setSystemPrompt(value);
-          }
+          if (value is bool) await _accountChoices.setMemory(value);
+        case systemPromptPageId:
+          if (value is String) await _accountChoices.setPrompt(value);
+        case nativeSystemPromptRetryId:
+          await _accountChoices.retryPrompt();
         case 'stt-engine':
           if (value == SttPreference.serverOnly.name) {
             await ref

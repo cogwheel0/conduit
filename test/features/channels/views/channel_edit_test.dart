@@ -64,6 +64,9 @@ final class _Server implements HttpClientAdapter {
   void Function()? onFailure;
   late void Function() endSession;
 
+  /// A post of the user's own in the channel, when it has one.
+  Map<String, dynamic>? post;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -83,6 +86,10 @@ final class _Server implements HttpClientAdapter {
         ...options.data as Map<String, dynamic>,
         'name': 'rock-pools-2',
       }..removeWhere((key, _) => key == 'is_manager' || key == 'write_access');
+    } else if (options.path.endsWith('/m1/update')) {
+      answer = {...?post, ...options.data as Map<String, dynamic>};
+    } else if (options.path.endsWith('/c1/messages')) {
+      answer = [?post];
     } else if (options.path.endsWith('/channels/c1')) {
       answer = _stored;
     } else if (options.path.endsWith('/channels/')) {
@@ -144,9 +151,10 @@ final _muteOn = <String, Future<void> Function(WidgetTester)>{
 
 Future<(_Server, ProviderContainer)> _open(
   WidgetTester tester,
-  Widget home,
-) async {
-  final server = _Server();
+  Widget home, {
+  Map<String, dynamic>? post,
+}) async {
+  final server = _Server()..post = post;
   final api = ApiService(
     serverConfig: const ServerConfig(
       id: 'test-server',
@@ -250,7 +258,110 @@ Future<void> _answered(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+const _post = <String, dynamic>{
+  'id': 'm1',
+  'channel_id': 'c1',
+  'user_id': 'ash',
+  'user': {'id': 'ash', 'name': 'Ash'},
+  'content': 'Low tide at six',
+  'created_at': 1780000000000000000,
+  'updated_at': 1780000000000000000,
+  'reactions': [
+    {
+      'name': '+1',
+      'users': [
+        {'id': 'wren', 'name': 'Wren'},
+      ],
+      'count': 1,
+    },
+  ],
+};
+
+Future<void> _onPost(WidgetTester tester, String action) async => unawaited(
+  tester
+      .widgetList<ConduitContextMenu>(find.byType(ConduitContextMenu))
+      .expand((menu) => menu.actions)
+      .singleWhere((entry) => entry.label == action)
+      .onSelected(),
+);
+
+Future<void> _confirm(WidgetTester tester, String item) async {
+  await tester.tap(find.byIcon(Icons.more_vert).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(item).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Confirm').last);
+}
+
 void main() {
+  testWidgets('a refused edit of a message says so and keeps the words in its '
+      'field', (tester) async {
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    server.failing = '/m1/update';
+    await _onPost(tester, 'Edit');
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextField, 'Low tide at six');
+    await tester.enterText(field, 'Low tide at seven');
+    final edited = find.widgetWithText(TextField, 'Low tide at seven');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _answered(tester);
+    expect(find.text(_failure), findsOneWidget);
+    expect(edited, findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+
+    server.failing = null;
+    await tester.tap(edited);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _answered(tester);
+    expect(edited, findsNothing);
+    expect(find.textContaining('Low tide at seven'), findsOneWidget);
+  });
+
+  for (final leaves in [false, true]) {
+    for (final (what, path, act)
+        in <(String, String, Future<void> Function(WidgetTester))>[
+          (
+            'reaction',
+            '/reactions/add',
+            (tester) => tester.tap(find.textContaining('👍')),
+          ),
+          ('pin', '/m1/pin', (tester) => _onPost(tester, 'Pin')),
+          ('delete', '/m1/delete', (tester) => _onPost(tester, 'Delete')),
+          (
+            'leave',
+            '/c1/members/active',
+            (tester) => _confirm(tester, 'Leave Channel'),
+          ),
+          (
+            'delete of the channel',
+            '/c1/delete',
+            (tester) => _confirm(tester, 'Delete Channel'),
+          ),
+        ]) {
+      testWidgets(
+        'a refused $what '
+        '${leaves ? 'says nothing over another page' : 'says so'}',
+        (tester) async {
+          const page = ChannelPage(channelId: 'c1');
+          final (server, _) = await _open(tester, page, post: _post);
+          var asked = 0;
+          server
+            ..failing = path
+            ..onFailure = () {
+              asked++;
+              if (leaves) NavigationService.router.go(Routes.notes);
+            };
+          await act(tester);
+          await _answered(tester);
+          check(asked).equals(1);
+          expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+          await tester.pumpAndSettle(const Duration(seconds: 10));
+        },
+      );
+    }
+  }
+
   for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {
     testWidgets('a rename on the channel $name keeps the rest of the channel, '
         "and shows the server's answer", (tester) async {
