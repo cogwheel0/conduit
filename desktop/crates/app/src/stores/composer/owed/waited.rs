@@ -2,34 +2,45 @@
 
 use super::*;
 
-/// The draft shown as it was asked for: what it was last `saved` as. The stored
-/// one has what waited since then, and the answer says it for the box. So it counts
-/// until the draft is read anew, which has it all. Once words were stored over what
-/// waited, only the answer has that, and it counts whatever is read.
+/// The draft shown as it was asked for: what it was last `saved` as.
 pub(super) struct AskedDraft {
     key: DraftKey,
     saved: DraftWords,
-    written_over: bool,
 }
 
 impl Owed {
-    fn waits_for(&self, key: &DraftKey) -> bool {
-        (self.waited.as_ref()).is_some_and(|asked| self.now(&asked.key) == self.now(key))
+    /// Whether other words are shown for `key`'s draft than the stored ones: what came
+    /// back into those isn't seen then, and is kept.
+    pub(super) fn shows_other_words(&self, key: &DraftKey) -> bool {
+        let saving = (self.saving.as_ref())
+            .is_some_and(|(chat, _)| key.chat_id.as_deref() == Some(chat.as_str()));
+        saving || self.drafts.contains_key(key)
     }
 
-    /// `key`'s draft is stored as something else.
-    pub(super) fn writes_over_waited(&mut self, key: &DraftKey) {
-        if self.waits_for(key)
-            && let Some(asked) = &mut self.waited
-        {
-            asked.written_over = true;
+    pub(super) fn moves_what_came_back(&mut self, old: impl Fn(&DraftKey) -> bool) {
+        let moved: Vec<_> = self.came_back.extract_if(|key, _| old(key)).collect();
+        for (key, ids) in moved {
+            let key = self.now(&key);
+            self.came_back.entry(key).or_default().extend(ids);
         }
     }
 
-    /// `key`'s draft is read anew.
+    /// The daemon has heard that `ids` are in `key`'s draft.
+    pub(super) fn knows_what_came_back(&mut self, key: &DraftKey, ids: &[String]) {
+        let key = self.now(key);
+        if let Some(there) = self.came_back.get_mut(&key) {
+            there.retain(|id| !ids.contains(id));
+            if there.is_empty() {
+                self.came_back.remove(&key);
+            }
+        }
+    }
+
+    /// `key`'s draft is read anew: that has all that the read still out has.
     pub(super) fn reads_waited(&mut self, key: &DraftKey) {
-        if self.waits_for(key) {
-            self.waited.take_if(|asked| !asked.written_over);
+        let key = self.now(key);
+        if (self.waited.as_ref()).is_some_and(|asked| self.now(&asked.key) == key) {
+            self.waited = None;
         }
     }
 }
@@ -67,6 +78,52 @@ impl ComposerStore {
         ));
     }
 
+    /// What the messages `ids` brought is in `key`'s draft here. The daemon keeps them
+    /// until it knows.
+    pub(super) fn has_come_back(
+        &mut self,
+        key: &DraftKey,
+        ids: Option<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ids) = ids.filter(|ids| !ids.is_empty()) {
+            self.owed.came_back.insert(key.clone(), ids);
+            self.name_what_came_back(key, cx);
+        }
+    }
+
+    fn name_what_came_back(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+        let Some(ids) = self.owed.came_back.get(key).cloned() else {
+            return;
+        };
+        let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
+            chat_id: key.chat_id.clone(),
+            folder_id: key.folder_id.clone(),
+            text: None,
+            mentions: None,
+            items: None,
+            model: None,
+            account: self.accounts.in_charge.clone(),
+            returned: Some(ids.clone()),
+        });
+        let key = key.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Err(e) = call.await {
+                return log::warn!("drafts.save: {e}");
+            }
+            let _ = this.update(cx, |s, _| s.owed.knows_what_came_back(&key, &ids));
+        })
+        .detach();
+    }
+
+    /// Those that the last daemon was not known to have heard of.
+    pub(super) fn name_all_that_came_back(&mut self, cx: &mut Context<Self>) {
+        let keys: Vec<_> = self.owed.came_back.keys().cloned().collect();
+        for key in keys {
+            self.name_what_came_back(&key, cx);
+        }
+    }
+
     fn ask_what_waited(&mut self, cx: &mut Context<Self>) -> Waited {
         let Some(key) = self.draft.clone().filter(|_| !self.from_outside()) else {
             return Waited::Nothing;
@@ -87,7 +144,6 @@ impl ComposerStore {
         self.owed.waited = Some(AskedDraft {
             key,
             saved: self.draft_saved.clone(),
-            written_over: false,
         });
         Waited::Asked(cx.background_spawn(call))
     }
@@ -103,25 +159,26 @@ impl ComposerStore {
             return;
         }
         let key = self.owed.now(&asked.key);
-        let shown = self.draft.as_ref() == Some(&key);
-        // Left as it was: its next read has it all.
-        if !shown && !asked.written_over {
+        // Left meanwhile: nobody says that the box has them, so they are kept, and
+        // in what is read there next.
+        if self.draft.as_ref() != Some(&key) {
             return;
         }
+        let stored = DraftWords::new(draft.text, draft.mentions.as_deref().unwrap_or_default());
+        let words = stored.under(&asked.saved);
+        // Not behind the words of this box: another window has read them.
+        if words.is_none() && *stored != *asked.saved {
+            return;
+        }
+        self.has_come_back(&key, draft.returned, cx);
         self.items_read(&key, draft.items, cx);
         self.put_unsent_back(cx);
-        // Not behind the words of this box: another window has read them.
-        let stored = DraftWords::new(draft.text, draft.mentions.as_deref().unwrap_or_default());
-        let Some(words) = stored.under(&asked.saved) else {
+        let Some(words) = words else {
             return;
         };
-        if shown {
-            if !asked.written_over && self.draft_saved == asked.saved {
-                self.draft_saved = stored;
-            }
-            cx.emit(ComposerEvent::DraftLoaded { key, words });
-        } else {
-            self.save_below(key, words, cx);
+        if self.draft_saved == asked.saved {
+            self.draft_saved = stored;
         }
+        cx.emit(ComposerEvent::DraftLoaded { key, words });
     }
 }

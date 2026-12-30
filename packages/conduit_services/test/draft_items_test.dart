@@ -403,6 +403,7 @@ void main() {
       final draft = await services.drafts.get(const DraftRef());
       check(draft.text).equals('Ask \$Tides now\n\nUnsent $at');
       check(draft.mentions ?? []).deepEquals(mentions);
+      await services.drafts.save(DraftSave(returned: draft.returned));
     }
   });
 

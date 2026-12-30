@@ -521,6 +521,7 @@ impl ComposerStore {
             items: Some(items.clone()),
             model: None,
             account: self.accounts.in_charge.clone(),
+            returned: None,
         });
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -634,6 +635,7 @@ impl ComposerStore {
                 items: Some(items),
                 model: None,
                 account: account.clone(),
+                returned: None,
             });
             async move {
                 match saved.await?.stored {

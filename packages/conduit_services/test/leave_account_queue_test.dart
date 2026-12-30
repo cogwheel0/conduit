@@ -989,9 +989,14 @@ void main() {
         final draft = await drafts.get(chat);
         check(draft.text).equals(all);
         check(draft.items).isNotNull().length.equals(2);
-        // It knows them now, and says what stays.
+        // The window has them now, and says what stays.
         await drafts.save(
-          const DraftSave(chatId: chatId, text: 'And the lid?', items: []),
+          DraftSave(
+            chatId: chatId,
+            text: 'And the lid?',
+            items: const [],
+            returned: draft.returned,
+          ),
         );
         final less = await drafts.get(chat);
         check(less.text).equals('And the lid?');
