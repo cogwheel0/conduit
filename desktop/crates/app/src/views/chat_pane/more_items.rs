@@ -161,7 +161,7 @@ impl ChatPane {
             .cloned();
         let summary = listed.as_ref().unwrap_or(&detail.summary);
         inputs.chat = true;
-        inputs.temporary = store.temporary || detail.temporary;
+        inputs.temporary = store.is_temporary();
         inputs.hermes = detail.hermes.is_some();
         inputs.read_only = store.read_only()
             || summary.read_only
