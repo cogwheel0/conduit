@@ -3610,10 +3610,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Rebuild the list shell only when streaming starts or ends so pin-to-top
     // cleanup runs on completion without rebuilding on every streamed chunk.
     final isStreaming = watchRef.watch(isChatStreamingProvider);
-    if (isStreaming) _followedTurnEnded = false;
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
     final messages = watchRef.read(chatMessagesProvider);
+    if (_hasActiveStreamingAssistant(messages)) _followedTurnEnded = false;
     _releasePinWhosePromptLeft(messages);
     final pinnedAssistantId = _pinnedStreamingMessageId;
     final pinnedAssistantPhase = pinnedAssistantId == null
@@ -3958,7 +3958,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     return NotificationListener<AnswerWholeNotification>(
       onNotification: (_) {
-        if (!_followedTurnEnded && !ref.read(isChatStreamingProvider)) {
+        // By the answer's own end, as its row: the stream can close later.
+        if (!_followedTurnEnded &&
+            !_hasActiveStreamingAssistant(ref.read(chatMessagesProvider))) {
           setState(() => _followedTurnEnded = true);
         }
         return true;

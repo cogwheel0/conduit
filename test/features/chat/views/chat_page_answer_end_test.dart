@@ -292,7 +292,11 @@ void main() {
   }
 
   // The way down ends at the buttons, whenever the suggestions come.
-  for (final when in ['before the end', 'on the way down']) {
+  for (final when in [
+    'before the end',
+    'on the way down',
+    'with the end, the stream still open',
+  ]) {
     testWidgets('suggestions $when do not take the page along', (tester) async {
       final ends = <Map<String, double>>[];
       for (final suggested in [false, true]) {
@@ -317,6 +321,19 @@ void main() {
           } else {
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 48));
+          }
+          if (when.endsWith('open')) {
+            // Open WebUI says "done" first, and closes the stream later.
+            chat.updateMessageById(
+              chat.state.last.id,
+              (message) => message.copyWith(
+                metadata: {...?message.metadata, 'responseDone': true},
+              ),
+            );
+            suggest();
+            for (var frame = 0; frame < 20; frame++) {
+              await tester.pump(const Duration(milliseconds: 16));
+            }
           }
           chat.finishStreaming();
           await tester.pump(const Duration(milliseconds: 16));
