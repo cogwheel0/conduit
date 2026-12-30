@@ -81,7 +81,7 @@ pub async fn follow(
 
 /// Shows `started`'s page in a window named `title` until it ends; the
 /// window is gone by then.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn show(
     started: ToolSignInStarted,
     title: String,
@@ -91,17 +91,17 @@ pub fn show(
     if super::origin_of(&started.approval_url).is_none() {
         return Task::ready(PageEnd::Failed("not an http(s) sign-in page".into()));
     }
-    super::macos::web_sign_in_window::run_tool(started, title, stop, cx)
+    super::web_window::web_sign_in_window::run_tool(started, title, stop, cx)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn show(
     _: ToolSignInStarted,
     _: String,
     _: oneshot::Receiver<()>,
     _: &mut App,
 ) -> Task<PageEnd> {
-    Task::ready(PageEnd::Failed("needs macOS for now".into()))
+    Task::ready(PageEnd::Failed("needs macOS or Linux for now".into()))
 }
 
 #[cfg(test)]

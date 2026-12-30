@@ -429,7 +429,7 @@ pub fn run_web_sign_in(
     cx.spawn(async move |_: &mut AsyncApp| finish(window, &end).await)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn open_window(
     started: WebSignInStarted,
     server_url: String,
@@ -439,10 +439,10 @@ fn open_window(
     attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    super::macos::web_sign_in_window::run(started, server_url, title, rpc, end, attempt, cx)
+    super::web_window::web_sign_in_window::run(started, server_url, title, rpc, end, attempt, cx)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn open_window(
     _: WebSignInStarted,
     _: String,
@@ -452,7 +452,9 @@ fn open_window(
     _: Attempt,
     _: &mut App,
 ) -> Task<WebSignInOutcome> {
-    Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))
+    Task::ready(WebSignInOutcome::Failed(
+        "needs macOS or Linux for now".into(),
+    ))
 }
 
 #[cfg(test)]

@@ -149,14 +149,16 @@ pub fn run(
     attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        super::macos::proxy_sign_in_window::run(account, title, rpc, attempt, cx)
+        super::web_window::proxy_sign_in_window::run(account, title, rpc, attempt, cx)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (account, title, rpc, attempt, cx);
-        Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))
+        Task::ready(WebSignInOutcome::Failed(
+            "needs macOS or Linux for now".into(),
+        ))
     }
 }
 

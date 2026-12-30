@@ -1,6 +1,10 @@
 //! Whether a sign-in window reloads its first page when its Tailscale web
 //! view rule changes.
 
+// Only the Mac tracks a Tailscale rule on a sign-in window; elsewhere the
+// shared window code only keeps its page state.
+#![cfg_attr(target_os = "linux", allow(dead_code))]
+
 use conduit_protocol::TailscaleWebViewProxyDto;
 
 /// Where a sign-in window's first page is. Only a committed navigation

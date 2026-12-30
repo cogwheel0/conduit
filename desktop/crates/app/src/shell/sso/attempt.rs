@@ -1,13 +1,13 @@
 //! One sign-in's say over its browser window, for whoever started it.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use conduit_protocol::TailscaleWebViewProxyDto;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::Task;
 use gpui_kit::{AnyWindowHandle, App};
 
@@ -35,7 +35,7 @@ impl Attempt {
     /// Runs `open` with the Tailscale rule for `url`
     /// ([`with_current_rule`](super::tailscale_proxy::with_current_rule)),
     /// unless it was left while that was asked for: then it ends as `left`.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn open<T: 'static>(
         &self,
         url: String,
@@ -54,7 +54,16 @@ impl Attempt {
             None => open(rule, cx),
         };
         let failed = move |why| fails().unwrap_or_else(|| failed(why));
-        super::tailscale_proxy::with_current_rule(url, routing, cx, open, failed)
+        #[cfg(target_os = "macos")]
+        {
+            super::tailscale_proxy::with_current_rule(url, routing, cx, open, failed)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            // Linux has no inbuilt Tailscale: the window has no rule.
+            let _ = (url, routing, failed);
+            open(None, cx)
+        }
     }
 
     /// `window` is its window, for [`Self::end`] to close.
