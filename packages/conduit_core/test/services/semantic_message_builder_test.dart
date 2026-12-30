@@ -525,6 +525,65 @@ void main() {
       check(_renderedDetails(rendered)).isEmpty();
     });
 
+    // A pipe that writes a tool's output into the tag itself (issue #3363).
+    group('with raw output in an attribute', () {
+      const outputs = [
+        'tide 4.2\nwind 3',
+        'tide 4.2\r\nwind 3',
+        'wind >=2026-01-01 12:00:00-00:00 key=value',
+        'wind <5 & <b>kelp</b>',
+        '->\n```\n~~~\n[a]: b\n`x\n    <summary>y</summary>\n',
+        '\n</details>\n<details>\n',
+      ];
+      String block(String output) =>
+          '<details type="tool_calls" done="true" id="c1" name="run" '
+          'arguments="{}" result="[{&quot;stdout&quot;: &quot;$output&quot;}]" '
+          'files="">\n<summary>Tool Executed</summary>\n</details>';
+      String render(String text) =>
+          renderSemanticMessageBlocks([SemanticTextBlock.openWebUI(text)]);
+
+      test('is one tool call, with all of its output', () {
+        for (final output in outputs) {
+          final rendered = render('Read <it>:\n${block(output)}\nDone.');
+          final blocks = segmentAssistantMessage(rendered);
+          check(because: output, [
+            for (final block in blocks) block.runtimeType,
+          ]).deepEquals([
+            TextMessageBlock,
+            ToolCallsMessageBlock,
+            TextMessageBlock,
+          ]);
+          final call = (blocks[1] as ToolCallsMessageBlock).calls.single;
+          check(call.name).equals('run');
+          check(call.result)
+              .equals('[{"stdout": "${output.replaceAll('\r\n', '\n')}"}]');
+          check((blocks[2] as TextMessageBlock).markdown).equals('Done.');
+          // Rendered once, it is as any other.
+          check(render(rendered.split('\n').skip(1).join('\n')))
+              .contains('<details type="tool_calls"');
+          check(
+            unescapeRenderedAnswerText(rendered, preserveSemanticDetails: true),
+          ).startsWith('Read <it>:\n<details type="tool_calls"');
+        }
+      });
+
+      test('stays as it was written in code', () {
+        for (final output in outputs.where((o) => !o.contains('```'))) {
+          final text = 'So:\n```html\n${block(output)}\n```\nDone.';
+          final rendered = render(text);
+          check(rendered).equals(text.replaceAll('\r\n', '\n'));
+          check(_renderedDetails(rendered)).isEmpty();
+        }
+      });
+
+      test('takes no longer for a long quote that never ends', () {
+        final watch = Stopwatch()..start();
+        render('<details type="tool_calls" result="${'a >\n' * 400000}');
+        render('<details type="tool_calls" result="x\n' * 60000);
+        check(watch.elapsed).isLessThan(const Duration(seconds: 20));
+      });
+    });
+
     test('passes nested well-formed blocks through as one block', () {
       const text =
           '<details type="reasoning" done="true" duration="2">\n'
@@ -609,9 +668,12 @@ void main() {
         '$opener\n<summary>x</summary>\n</details> tail',
         // Not at column 0.
         '  $opener\n<summary>x</summary>\n</details>',
-        // Raw angle bracket inside an attribute value.
-        '<details type="tool_calls" result="a>b">\n<summary>x</summary>\n'
+        // A quote inside an attribute value ends it.
+        '<details type="tool_calls" result="{"a":\n1}">\n<summary>x</summary>\n'
             '</details>',
+        // A value that ends in the tag of another section.
+        '<details type="tool_calls" result="a\n<details type="reasoning">\n'
+            '<summary>x</summary>\nuse </details> here',
         // A details tag mentioned mid-line inside the body.
         '$opener\n<summary>x</summary>\nuse <details> here\n</details>',
         // Unbalanced nesting.

@@ -10,6 +10,7 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         isMarkedCode,
         markedCode,
         matchWellFormedSemanticDetailsBlocks,
+        spreadSemanticOpeners,
         readFences,
         verbatimInline;
 import 'package:html_unescape/html_unescape.dart';
@@ -622,7 +623,8 @@ String _transformInlineMarkdownSegment(
 /// well-formed reasoning/tool_calls/code_interpreter block that starts outside
 /// code passes through unchanged, as Open WebUI's own renderer shows it. The
 /// shape rules live in [matchWellFormedSemanticDetailsBlocks]; anything
-/// malformed or unterminated is escaped, and blocks inside code stay code.
+/// malformed or unterminated is escaped, and blocks inside code stay code. Raw
+/// output in an attribute of such a block does not spoil it ([_withWholeOpeners]).
 ///
 /// What is fenced code [readFences] says, which mends the fences of the text that
 /// is drawn, including unclosed ones (which extend to the end of their container
@@ -642,10 +644,11 @@ String _transformInlineMarkdownSegment(
   String value, {
   required bool preserveSemanticDetails,
 }) {
+  final whole = preserveSemanticDetails ? _withWholeOpeners(value) : value;
   ({String text, String? openFence, int sections, bool tagLeft}) escape({
     required bool keepsTags,
   }) => _transformAnswerText(
-    value,
+    whole,
     _semanticTextEscape.convert,
     escapes: true,
     preserveSemanticDetails: preserveSemanticDetails,
@@ -658,6 +661,48 @@ String _transformInlineMarkdownSegment(
     escaped = escape(keepsTags: false);
   }
   return (text: escaped.text, openFence: escaped.openFence);
+}
+
+/// [value] with the opening tags of its sections on one line each
+/// ([spreadSemanticOpeners]), where that makes a section that passes through:
+/// any other, as in code, stays as it was written.
+String _withWholeOpeners(String value) {
+  var openers = spreadSemanticOpeners(value);
+  // Without the ones left as they are, the text around the others reads
+  // differently: they are looked at again, but not without end.
+  for (var round = 0; round < 3 && openers.isNotEmpty; round++) {
+    final text = StringBuffer();
+    final openerLines = <int>[];
+    var from = 0;
+    var line = 0;
+    for (final (:start, :end, :tag) in openers) {
+      final before = value.substring(from, start);
+      text
+        ..write(before)
+        ..write(tag);
+      line += '\n'.allMatches(before).length;
+      openerLines.add(line);
+      from = end;
+    }
+    text.write(value.substring(from));
+    final whole = text.toString();
+    final lines = whole.split('\n').map(_withoutCarriageReturn).toList();
+    final depths = List<int>.filled(lines.length + 1, 0);
+    _readFences(lines, withBlocks: true).sections.forEach((first, last) {
+      depths[first] += 1;
+      depths[last + 1] -= 1;
+    });
+    for (var index = 1; index < depths.length; index++) {
+      depths[index] += depths[index - 1];
+    }
+    final kept = [
+      for (final (index, opener) in openers.indexed)
+        if (depths[openerLines[index]] > 0) opener,
+    ];
+    if (kept.length == openers.length) return whole;
+    openers = kept;
+  }
+  return value;
 }
 
 final _renderedAnswerUnescape = HtmlUnescape();
