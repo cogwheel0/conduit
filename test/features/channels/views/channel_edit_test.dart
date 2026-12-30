@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/channel_list_tab.dart';
+import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -334,6 +335,10 @@ void main() {
     await tester.enterText(field, 'Low tide at seven');
     final edited = find.widgetWithText(TextField, 'Low tide at seven');
     await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    // Shown while the server is asked.
+    expect(edited, findsNothing);
+    expect(find.textContaining('Low tide at seven'), findsOneWidget);
     await _answered(tester);
     expect(find.text(_failure), findsOneWidget);
     expect(edited, findsOneWidget);
@@ -349,7 +354,7 @@ void main() {
 
   for (final another in [false, true]) {
     testWidgets('an edit saved while '
-        "${another ? 'another message is being edited' : 'words are typed on'} "
+        "${another ? 'another message' : 'it'} is edited again "
         'leaves the editor and its words', (tester) async {
       const page = ChannelPage(channelId: 'c1');
       final (server, _) = await _open(tester, page, post: _post);
@@ -363,10 +368,14 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
 
-      if (another) {
-        await _onMessage(tester, 'High tide at noon', 'Edit');
-        await tester.pumpAndSettle();
-      }
+      // The field went with the save: it is opened again.
+      expect(find.widgetWithText(TextField, 'Low tide at seven'), findsNothing);
+      await _onMessage(
+        tester,
+        another ? 'High tide at noon' : 'Low tide at seven',
+        'Edit',
+      );
+      await tester.pumpAndSettle();
       final words = another ? 'High tide at one' : 'Low tide at seven sharp';
       await tester.enterText(
         find.widgetWithText(
@@ -381,6 +390,51 @@ void main() {
       expect(find.widgetWithText(TextField, words), findsOneWidget);
     });
   }
+
+  testWidgets("a thread beside its channel shows its first message's changes, "
+      'and goes with it', (tester) async {
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    await _onMessage(tester, 'Low tide', 'Thread');
+    await tester.pumpAndSettle();
+    Finder inThread(String words) => find.descendant(
+      of: find.byType(ThreadPanel),
+      matching: find.textContaining(words, findRichText: true),
+    );
+    expect(inThread('Low tide at six'), findsOneWidget);
+
+    Future<void> edit() async {
+      await _onPost(tester, 'Edit');
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Low tide at six'),
+        'Low tide at seven',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(inThread('Low tide at seven'), findsOneWidget);
+      await _answered(tester);
+    }
+
+    server.failing = '/m1/update';
+    await edit();
+    expect(inThread('Low tide at six'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+
+    server.failing = null;
+    await edit();
+    expect(inThread('Low tide at seven'), findsOneWidget);
+
+    server.failing = '/m1/delete';
+    await _onPost(tester, 'Delete');
+    await _answered(tester);
+    expect(inThread('Low tide at seven'), findsOneWidget);
+    server.failing = null;
+    await _onPost(tester, 'Delete');
+    await tester.pumpAndSettle();
+    expect(find.byType(ThreadPanel), findsNothing);
+  });
 
   for (final leaves in [false, true]) {
     for (final (what, path, act)
@@ -403,26 +457,36 @@ void main() {
             (tester) => _confirm(tester, 'Delete Channel'),
           ),
         ]) {
-      testWidgets(
-        'a refused $what '
-        '${leaves ? 'says nothing over another page' : 'says so'}',
-        (tester) async {
-          const page = ChannelPage(channelId: 'c1');
-          final (server, _) = await _open(tester, page, post: _post);
-          var asked = 0;
-          server
-            ..failing = path
-            ..onFailure = () {
-              asked++;
-              if (leaves) NavigationService.router.go(Routes.notes);
-            };
-          await act(tester);
-          await _answered(tester);
-          check(asked).equals(1);
-          expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
-          await tester.pumpAndSettle(const Duration(seconds: 10));
-        },
-      );
+      testWidgets('a refused $what '
+          '${leaves ? 'says nothing over another page' : 'says so'}', (
+        tester,
+      ) async {
+        const page = ChannelPage(channelId: 'c1');
+        final (server, _) = await _open(tester, page, post: _post);
+        var asked = 0;
+        server
+          ..failing = path
+          ..onFailure = () {
+            asked++;
+            if (leaves) NavigationService.router.go(Routes.notes);
+          };
+        final changed = switch (what) {
+          'reaction' => () => find.text('👍 2').evaluate().isNotEmpty,
+          'pin' =>
+            () => find.byIcon(Icons.push_pin_outlined).evaluate().isNotEmpty,
+          'delete' => () => find.textContaining('Low tide').evaluate().isEmpty,
+          _ => null,
+        };
+        expect(changed?.call() ?? false, isFalse);
+        await act(tester);
+        await tester.pump();
+        expect(changed?.call() ?? true, isTrue);
+        await _answered(tester);
+        if (!leaves) expect(changed?.call() ?? false, isFalse);
+        check(asked).equals(1);
+        expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      });
     }
   }
 

@@ -545,3 +545,50 @@ fn a_post_refused_after_the_channel_was_left_gives_its_words_back(cx: &mut TestA
     let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
     assert_eq!(written(&pane, vcx), "Kelp on the slipway");
 }
+
+/// What wasn't sent goes back to its own box as the channel goes, behind what is
+/// written there by then: at once or, still on its way, as it fails.
+#[gpui_kit::test]
+fn a_message_that_was_not_sent_goes_back_behind_the_words_there(cx: &mut TestAppContext) {
+    use crate::stores::channel::sending::tests::written as message;
+
+    let (daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let away = || conduit_daemon::protocol::error("net.connectionFailed", "away");
+    for late in [false, true] {
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "", vcx);
+        daemon.on::<conduit_protocol::methods::ChannelsPost>(move |_| Err(away()));
+        let held = late.then(|| daemon.hold::<conduit_protocol::methods::ChannelsPost>());
+        pane.update_in(vcx, |p, window, cx| {
+            p.store
+                .update(cx, |s, cx| s.reply_to(Some("m1".into()), cx));
+            let mut written = message("Low tide at six", None);
+            written.used = p.composer_store.read(cx).one_shot();
+            let answer = p
+                .store
+                .update(cx, |s, cx| s.post(written, "Robin".into(), cx));
+            p.follow_post(answer, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(answers(&pane, vcx), None);
+        write(&pane, "Bring boots", vcx);
+
+        let other = show(&stores, &area, Some("c2"), vcx).unwrap();
+        if let Some(held) = held {
+            held.release();
+            vcx.run_until_parked();
+        }
+        assert_eq!(written(&other, vcx), "");
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        assert_eq!(
+            written(&pane, vcx),
+            "Bring boots\n\nLow tide at six",
+            "late: {late}"
+        );
+        assert_eq!(answers(&pane, vcx).as_deref(), Some("m1"));
+        pane.update_in(vcx, |p, _, cx| {
+            p.store.update(cx, |s, cx| s.reply_to(None, cx))
+        });
+    }
+}

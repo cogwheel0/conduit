@@ -1395,7 +1395,7 @@ void main() {
         ),
       ).equals(('Wading birds', null, true, true));
       final chat = '/api/v1/chats/$chatId';
-      check(app.web.asked)..contains(chat)..contains('$chat/folder');
+      check(app.web.asked.where((path) => path.startsWith(chat))).isEmpty();
       check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
     });
 

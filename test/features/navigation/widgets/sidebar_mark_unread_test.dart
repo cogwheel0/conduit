@@ -4,6 +4,7 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -58,7 +59,10 @@ final class _Selection extends ConversationSelection {
   final opened = <Conversation>[];
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     opened.add(summary);
     return const ConversationSelectionResult.committed();
   }

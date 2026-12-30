@@ -672,11 +672,12 @@ void main() {
     ).throws<FileRefusalException>(
       (it) => it
           .has((e) => e.refusal.reason, 'reason')
-          .equals(FileRefusalReason.fileUnreadable),
+          .equals(FileRefusalReason.notRegenerated),
     );
     check(device.provider.requests).isEmpty();
-    check(device.container.read(chatMessagesProvider).last.versions.single.content)
-        .equals('High tide at six.');
+    final answer = device.container.read(chatMessagesProvider).last;
+    check(answer.content).equals('High tide at six.');
+    check(answer.versions).isEmpty();
 
     await device.openPulled(saved.id);
     await device.ask('And tomorrow?');

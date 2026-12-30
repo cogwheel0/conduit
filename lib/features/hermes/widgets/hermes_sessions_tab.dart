@@ -223,6 +223,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           child: HermesListLoadError(
             key: const ValueKey<String>('hermes-bots-error'),
             error: botsAsync.error,
+            reading: botsAsync.isLoading,
             message: AppLocalizations.of(context)!.hermesBotsLoadError,
             onRetry: () =>
                 readFailedHermesRosterAgain(ProviderScope.containerOf(context)),
@@ -397,6 +398,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-archived-sessions-error'),
               error: archivedAsync.error,
+              reading: archivedAsync.isLoading,
               message: l10n.hermesArchivedLoadError,
               onRetry: () => readFailedHermesListsAgain(
                 ProviderScope.containerOf(context),
@@ -422,6 +424,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           child: HermesListLoadError(
             key: const ValueKey<String>('hermes-sessions-error'),
             error: sessionsAsync.error,
+            reading: sessionsAsync.isLoading,
             message: l10n.hermesConversationsLoadError,
             onRetry: readAgain,
           ),
@@ -429,8 +432,11 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         ...rows(kept),
       ];
     }
+    if (sessionsAsync.hasError && sessionsAsync.isLoading) {
+      return _loadingSlivers;
+    }
     return sessionsAsync.when(
-      data: rows,
+      data: (_) => rows(kept),
       loading: () => _loadingSlivers,
       error: (error, _) => [
         SliverToBoxAdapter(

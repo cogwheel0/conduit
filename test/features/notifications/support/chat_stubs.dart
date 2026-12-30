@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -41,3 +42,18 @@ ChatRows storedChatRows(String id) => ChatRows(
   historyHadMessages: true,
   historyHadCurrentId: true,
 );
+
+/// Calls [onRead] as the database is read.
+final class ReadHook extends QueryInterceptor {
+  void Function()? onRead;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    onRead?.call();
+    return executor.runSelect(statement, args);
+  }
+}

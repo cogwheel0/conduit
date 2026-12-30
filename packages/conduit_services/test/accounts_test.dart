@@ -200,6 +200,7 @@ void main() {
     expect(active(list).hasSession, isTrue);
     expect(active(list).user?.name, 'Ada');
     expect(active(list).user?.email, 'ada@example.com');
+    expect(active(list).user?.greetingName, 'Ada');
     expect(announced, isNotEmpty);
   });
 
@@ -255,6 +256,11 @@ void main() {
     );
     expect(list.accounts.every((a) => a.hasSession), isTrue);
     expect(active(list).user?.name, 'Bob');
+    // Also of one that is not active, by what was kept of it.
+    expect(
+      {for (final a in list.accounts) a.id: a.user?.greetingName},
+      {adaAccount: 'Ada', bobAccount: 'Bob'},
+    );
   });
 
   /// Keeps settings and a note in the message box for the account about to be

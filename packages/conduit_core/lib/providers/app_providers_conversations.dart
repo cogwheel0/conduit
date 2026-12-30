@@ -1368,16 +1368,22 @@ final folderConversationSummariesProvider =
         // The server lists this user's own chats there too. Only one it does
         // not have yet, or not there, is missing.
         for (final entry in entries)
-          if (!isShared ||
-              isTemporaryChat(entry.id) ||
-              moving.containsKey(entry.id))
+          // Nor does the server list an archived one in its folder.
+          if (!entry.archived &&
+              (!isShared ||
+                  isTemporaryChat(entry.id) ||
+                  moving.containsKey(entry.id)))
             withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
           ),
       ];
       if (remote.isEmpty) return local;
-      final localIds = {for (final c in local) c.id};
+      final localIds = {
+        for (final c in local) c.id,
+        for (final entry in entries)
+          if (entry.archived) entry.id,
+      };
       return [
         ...local,
         for (final c in remote)

@@ -278,7 +278,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       isActive: true,
       hasStoredSession: true,
     ),
-    user: AccountUser(name: 'Ada Lovelace', email: 'ada@example.com'),
+    user: AccountUser(
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      greetingName: 'Ada',
+    ),
     isActive: true,
     hasSession: true,
     lastUsedMs: 1758412800000,
@@ -2837,6 +2841,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
+  'draftReturned': const Draft(
+    text: 'And the ebb?',
+    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
+  ),
+  'draftSaveReturned': const DraftSave(
+    chatId: 'chat-7c1f0b2a',
+    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
+  ),
   'draftModel': const Draft(
     text: 'Half a thought',
     model: DraftModelDto(

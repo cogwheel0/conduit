@@ -201,7 +201,12 @@ final class DraftsService {
         // Not now: they are left out, and wait for the next read.
       }
     }
-    final stored = await store.readAll(context.scope, context.chatId);
+    final (unsent: stored, :returned) = _windowsPickModels
+        ? await store.show(context.scope, context.chatId)
+        : (
+            unsent: await store.readAll(context.scope, context.chatId),
+            returned: const <String>[],
+          );
     final mentions = DraftMentions.of(stored.items, stored.text);
     return Draft(
       text: stored.text,
@@ -212,6 +217,7 @@ final class DraftsService {
         _ => null,
       },
       keptIn: await DraftItemsService.idOf(account),
+      returned: returned.isEmpty ? null : returned,
     );
   }
 
@@ -220,9 +226,15 @@ final class DraftsService {
     ComposerDraftContext draft,
     String text,
     List<ComposerMentionDto> mentions,
+    List<String> returned,
   ) async {
     if (_items case final items?) {
-      await items.saveWords(draft, text, DraftMentions.encode(text, mentions));
+      await items.saveWords(
+        draft,
+        text,
+        DraftMentions.encode(text, mentions),
+        returned: returned,
+      );
     } else {
       await draft.store!.save(draft.scope, draft.chatId, text);
     }
@@ -336,7 +348,8 @@ final class DraftsService {
   }
 
   Future<Draft> save(DraftSave request) async {
-    final DraftSave(:text, :mentions, :items, :account, :model) = request;
+    final DraftSave(:text, :mentions, :items, :account, :model, :returned) =
+        request;
     if (account != null) {
       // The place found from here on is this account's ([_checkAccount]).
       if (_account().id == null) await _serverKnown();
@@ -359,6 +372,12 @@ final class DraftsService {
       return Draft(text: text ?? '', stored: false);
     }
     try {
+      // In line before what the draft held is looked at. The words don't stand in
+      // that line: their write names the messages itself.
+      final has = returned == null
+          ? null
+          : store.hasReturned(context.scope, context.chatId, returned);
+      has?.ignore();
       Future<bool> save([SeenInDraft? seen]) async {
         sameAccount();
         // First: the words never stand there without the model they are for.
@@ -370,7 +389,12 @@ final class DraftsService {
           );
         }
         if (text != null) {
-          await _saveWords(context, text, mentions ?? const []);
+          await _saveWords(
+            context,
+            text,
+            mentions ?? const [],
+            returned ?? const [],
+          );
         }
         if (items == null || _items == null) return true;
         final stored = await _items.save(
@@ -386,6 +410,7 @@ final class DraftsService {
           await (items == null || _items == null
               ? save()
               : _items.beforeSave(context, items, save));
+      await has;
       if (!stored) return Draft(text: text ?? '', stored: false);
     } on StateError catch (error) {
       DebugLogger.warning(

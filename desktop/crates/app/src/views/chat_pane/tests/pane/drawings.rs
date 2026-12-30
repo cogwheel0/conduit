@@ -142,10 +142,38 @@ fn a_drawing_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
     may(false, vcx);
     assert_eq!(ask(3, "Show July", vcx), (Some(json!(false)), 1));
     may(true, vcx);
+    let listing = daemon.hold::<methods::ModelsList>();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reconnected(cx))
+    });
+    vcx.run_until_parked();
+    let list_out = ask(3, "Show July", vcx);
+    assert_eq!(list_out, (Some(json!(false)), 1), "asked with its list out");
+    listing.release();
+    vcx.run_until_parked();
 
     answer(false, vcx);
     assert_eq!(ask(4, "Show July", vcx), (Some(json!(false)), 2));
     answer(true, vcx);
     assert_eq!(ask(5, "Show July", vcx), (Some(json!(false)), 2));
     assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+
+    // Another version of the answer can have another drawing in the same place.
+    for (html, asked) in [
+        ("<button>Next June</button>", 3),
+        ("<button>June</button>", 3),
+    ] {
+        view.update(vcx, |v, cx| {
+            v.set(&drawing("accepted", html), true, true, cx)
+        });
+        let page = FakePage::open(&view, vcx);
+        page.start(vcx);
+        page.say(json!({"type": "initialized"}), vcx);
+        page.say(
+            json!({"type": "send-message", "requestId": "6", "text": "Show July"}),
+            vcx,
+        );
+        vcx.read(|cx| assert_eq!(cx.global::<AutoAnswered>().0.len(), asked, "{html}"));
+    }
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
 }

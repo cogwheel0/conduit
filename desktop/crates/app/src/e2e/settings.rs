@@ -398,7 +398,7 @@ async fn personalization(dir: &Path, cx: &mut AsyncApp) -> bool {
             v.read(cx)
                 .personalization
                 .as_ref()
-                .is_some_and(|p| p.read(cx).memories.is_some())
+                .is_some_and(|p| p.read(cx).stores.memories.read(cx).list().is_some())
         })
     })
     .await;
@@ -420,10 +420,11 @@ async fn personalization(dir: &Path, cx: &mut AsyncApp) -> bool {
     let memory_id = move |cx: &mut App| -> Option<String> {
         let (_, v) = settings_view(cx)?;
         let p = v.read(cx).personalization.clone()?;
-        let list = p.read(cx).memories.clone()?;
+        let list = p.read(cx).stores.memories.read(cx).list()?;
+        // Under the server's id, not the one it is shown with meanwhile.
         list.items
             .iter()
-            .find(|m| m.content == memory_text)
+            .find(|m| m.content == memory_text && !m.id.starts_with("local:"))
             .map(|m| m.id.clone())
     };
     let added = wait_until(cx, Duration::from_secs(20), |cx| memory_id(cx).is_some()).await;
@@ -441,8 +442,14 @@ async fn personalization(dir: &Path, cx: &mut AsyncApp) -> bool {
     let deleted = wait_until(cx, Duration::from_secs(20), move |cx| {
         settings_view(cx)
             .and_then(|(_, v)| v.read(cx).personalization.clone())
-            .and_then(|p| p.read(cx).memories.clone())
-            .is_some_and(|l| !l.items.iter().any(|m| Some(&m.id) == gone.as_ref()))
+            .is_some_and(|p| {
+                let memories = p.read(cx).stores.memories.read(cx);
+                // It goes from the list before the server has answered.
+                memories.is_settled()
+                    && memories
+                        .list()
+                        .is_some_and(|l| !l.items.iter().any(|m| Some(&m.id) == gone.as_ref()))
+            })
     })
     .await;
     pass &= ok(

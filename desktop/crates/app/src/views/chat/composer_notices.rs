@@ -31,6 +31,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::FilesNotAllowed => "refused-message",
         ComposerEvent::HeldFilesNotCompared | ComposerEvent::ComparisonOff { .. } => "not-compared",
         ComposerEvent::ContentTooLarge => "content-too-large",
+        ComposerEvent::FolderModelsLeftOut => "folder-models",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
@@ -39,6 +40,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::OwnModelGone
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
+        ComposerEvent::PinNotSaved => "pin",
         ComposerEvent::ApprovalModeNotChanged { .. } | ComposerEvent::ApprovalModeChangeBegun => {
             "approval-mode"
         }
@@ -99,6 +101,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
         ComposerEvent::ComparisonOff { answers } => l10n.desktop_comparison_off(answers),
         ComposerEvent::ContentTooLarge => l10n.direct_mcp_content_composer_too_large(),
+        ComposerEvent::FolderModelsLeftOut => l10n.folder_project_comparison_fallback_notice(),
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
@@ -139,6 +142,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
         ComposerEvent::OwnModelGone => l10n.chat_backend_model_unavailable(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::PinNotSaved => l10n.failed_to_update_pin(),
         ComposerEvent::ApprovalModeNotChanged { kept: Some(mode) } => {
             l10n.desktop_hermes_approval_mode_kept(&approval_mode_label(mode, l10n))
         }

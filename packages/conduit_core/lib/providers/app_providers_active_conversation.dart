@@ -302,6 +302,29 @@ Future<Conversation> loadConversationOnce(
   String conversationId,
 ) => readFirstAnswer(container, loadConversationProvider(conversationId));
 
+/// Tells who waits for a chat that it is not on this device, and is read from
+/// its server now.
+final conversationReadsProvider = Provider<ConversationReads>(
+  (ref) => ConversationReads(),
+);
+
+final class ConversationReads {
+  final _waiting = <String, void Function()>{};
+
+  /// Calls [tell] as [conversationId] turns to its server, until the function
+  /// returned is called.
+  void Function() whenFromServer(String conversationId, void Function() tell) {
+    _waiting[conversationId] = tell;
+    return () {
+      if (identical(_waiting[conversationId], tell)) {
+        _waiting.remove(conversationId);
+      }
+    };
+  }
+
+  void _fromServer(String conversationId) => _waiting[conversationId]?.call();
+}
+
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;
@@ -508,6 +531,7 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     if (started != null) {
       return withChatStorageProvenance(started, ChatStorageKind.libreChat);
     }
+    ref.read(conversationReadsProvider)._fromServer(conversationId);
     final pulled = await ref
         .read(libreChatPrimarySyncProvider)
         .pullChatNow(rawConversationId);
@@ -542,6 +566,7 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     throw Exception('No API service available');
   }
 
+  ref.read(conversationReadsProvider)._fromServer(conversationId);
   DebugLogger.log(
     'load-start',
     scope: 'conversation',

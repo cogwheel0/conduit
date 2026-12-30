@@ -2663,7 +2663,7 @@ Tail keeps growing
       debugResetCompiledMarkdownCache();
       final compiler = _PrepareCountingMarkdownCompileService();
       addTearDown(compiler.dispose);
-      final baseContent = List<String>.filled(80, 'Stable sentence.').join(' ');
+      final baseContent = List<String>.filled(1300, 'Stable sentence.').join(' ');
       final hiddenTrailingToolCall = [
         baseContent,
         '<details type="tool_calls" done="true" name="run_command">',
@@ -2712,7 +2712,7 @@ Tail keeps growing
     debugResetCompiledMarkdownCache();
     final compiler = _PrepareCountingMarkdownCompileService();
     addTearDown(compiler.dispose);
-    final content = List<String>.filled(80, 'Settled sentence.').join(' ');
+    final content = List<String>.filled(1300, 'Settled sentence.').join(' ');
 
     Widget buildHarness(bool streaming) {
       return ProviderScope(
@@ -3534,7 +3534,7 @@ Tail keeps growing
   );
 
   testWidgets(
-    'streaming markdown resolves the final document when streaming ends',
+    'streaming markdown is whole when streaming ends, whatever is being compiled',
     (tester) async {
       final compiler = _DelayedMarkdownCompileService();
       addTearDown(compiler.dispose);
@@ -3552,7 +3552,7 @@ Tail keeps growing
             home: Scaffold(
               body: SingleChildScrollView(
                 child: StreamingMarkdownWidget(
-                  content: 'Final response',
+                  content: isStreaming ? 'Final' : 'Final response',
                   isStreaming: isStreaming,
                 ),
               ),
@@ -3562,20 +3562,9 @@ Tail keeps growing
       }
 
       await tester.pumpWidget(buildDelayedHarness(true));
-      await tester.pump();
-
-      expect(find.text('Final response', findRichText: true), findsNothing);
-      expect(skeletonFinder, findsNothing);
+      expect(find.text('Final', findRichText: true), findsOneWidget);
 
       await tester.pumpWidget(buildDelayedHarness(false));
-      await tester.pump();
-
-      expect(skeletonFinder, findsOneWidget);
-      expect(find.text('Final response', findRichText: true), findsNothing);
-
-      compiler.release();
-      await tester.pump();
-      await tester.pump();
 
       expect(skeletonFinder, findsNothing);
       expect(find.text('Final response', findRichText: true), findsOneWidget);
@@ -3585,10 +3574,10 @@ Tail keeps growing
   testWidgets(
     'keeps the last streaming render visible while the final long document compiles',
     (tester) async {
-      final streamingContent = List<String>.generate(
-        40,
-        (index) => 'Line $index',
-      ).join('\n');
+      final streamingContent = [
+        for (var index = 0; index < 40; index++) 'Line $index',
+        'More words. ' * 2000,
+      ].join('\n');
       final finalContent = '$streamingContent\n\nFinal settling line';
       final compiler = _SelectiveDelayedMarkdownCompileService(
         delayedPreparedContent: prepareMarkdownContent(

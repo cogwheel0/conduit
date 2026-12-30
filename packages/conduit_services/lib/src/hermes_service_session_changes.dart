@@ -22,6 +22,32 @@ extension HermesServiceSessionChanges on HermesService {
     return _serverGeneration;
   }
 
+  Future<HermesSessions> rename(HermesRename request) => HermesService._guard(
+    () => _changingRow(request.id, () => _rename(request)),
+  );
+
+  Future<HermesSessions> _rename(HermesRename request) async {
+    final generation = _serverGeneration;
+    final title = hermesSessionRename(request.title);
+    if (title == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a session needs a title',
+      );
+    }
+    final deletes = _deletes;
+    await _sessions().rename(request.id, title);
+    _stillServer(generation);
+    // A session opened past the list keeps its row here.
+    if (_known[request.id] case final known?
+        when !_deletedSince(request.id, deletes)) {
+      _known[request.id] = known.copyWith(title: title);
+      _rowChanged(request.id);
+    }
+    _announce();
+    return _sessionsAfterChange(generation);
+  }
+
   /// The sessions hidden from every list, newest first: Hidden Chats.
   Future<HermesSessions> hidden() => HermesService._guard(() async {
     if (_container.read(hermesApiServiceProvider) == null) {

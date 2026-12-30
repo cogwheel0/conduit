@@ -93,6 +93,9 @@ type conduitNode struct {
 	closed      bool
 	lastAuthURL string
 	lastErrMsg  string
+	// rebinding says that rebind is at it; rebinds lets close wait for it.
+	rebinding bool
+	rebinds   sync.WaitGroup
 }
 
 func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitNode, error) {
@@ -137,12 +140,26 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 	// Set once the server has started; nothing is told the proxy's port
 	// before.
 	var tailnet *tailnetDialer
-	proxy, err := newLocalTailscaleProxy(srv.Dial, func(ctx context.Context, network, addr string) (net.Conn, error) {
+	var node *conduitNode
+	unanswered := &unansweredDials{
+		limit: unansweredLimit,
+		pause: unansweredPause,
+		tell:  func() bool { return node.rebind("timeout") },
+	}
+	// A name can be looked up over the tailnet: no answer in time is none that
+	// it is elsewhere.
+	elsewhere := func(addr string) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, err := tailnet.routes(ctx, addr)
+		return errors.Is(err, errNoTailnetRoute)
+	}
+	proxy, err := newLocalTailscaleProxy(unanswered.watch(srv.Dial, elsewhere), unanswered.watch(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if tailnet == nil {
 			return nil, errNodeNotRunning
 		}
 		return tailnet.dial(ctx, network, addr)
-	})
+	}, nil))
 	if err != nil {
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
@@ -187,7 +204,8 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 	}
 
 	tailnet = newTailnetDialer(srv)
-	return runConduitNode(srv, memStore, proxy, tailnet, lc, emit, tempDir), nil
+	node = runConduitNode(srv, memStore, proxy, tailnet, lc, emit, tempDir)
+	return node, nil
 }
 
 // runConduitNode emits the starting status and starts watching the IPN bus.
@@ -576,6 +594,7 @@ func (n *conduitNode) close() {
 		// Cancelling ends the watcher's bus read, status call, or retry wait.
 		n.cancel()
 		<-n.watchDone
+		n.rebinds.Wait()
 		_ = n.proxy.Close()
 		_ = n.server.Close()
 		if n.tempDir != "" {

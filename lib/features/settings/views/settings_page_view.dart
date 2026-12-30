@@ -688,7 +688,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     if (url != null) {
       final opened = await launchExternalLink(url, scope: 'settings/link');
       if (!opened && mounted) {
-        UiUtils.showMessage(context, l10n.errorMessage);
+        UiUtils.showMessage(context, l10n.errorMessage, isError: true);
       }
       return;
     }

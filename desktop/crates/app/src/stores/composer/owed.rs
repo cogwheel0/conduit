@@ -67,6 +67,9 @@ pub(super) struct Owed {
     leaving: Vec<(WayHome, u64)>,
     /// The draft whose read after a new daemon is still out ([`waited`]).
     waited: Option<waited::AskedDraft>,
+    /// The messages that came back into a draft (`Draft.returned`), until the daemon
+    /// knows that this one has them: each save of the draft names them.
+    came_back: HashMap<DraftKey, Vec<String>>,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -79,7 +82,7 @@ pub(super) fn waits() -> impl Iterator<Item = Duration> {
     waits.map(Duration::from_secs)
 }
 
-fn joined(stored: impl Into<DraftWords>, typed: impl Into<DraftWords>) -> DraftWords {
+pub(super) fn joined(stored: impl Into<DraftWords>, typed: impl Into<DraftWords>) -> DraftWords {
     stored.into().above(typed.into())
 }
 
@@ -103,6 +106,7 @@ impl Owed {
         self.saving = None;
         self.leaving.clear();
         self.waited = None;
+        self.came_back.clear();
     }
 
     /// No words are owed, and nothing waits that was not sent.
@@ -147,6 +151,7 @@ impl Owed {
             let key = self.now(&key);
             self.drafts.insert(key, owed);
         }
+        self.moves_what_came_back(old);
         let stored = self.stored.extract_if(|key, _| old(key));
         for (key, words) in stored.collect::<Vec<_>>() {
             self.stored.insert(self.now(&key), words);
@@ -290,7 +295,6 @@ impl ComposerStore {
         if self.owed.is_gone(key) {
             return;
         }
-        self.owed.writes_over_waited(key);
         self.owed.sending.remove(key);
         if words.is_empty() {
             self.owed.emptied.insert(key.clone());
@@ -304,6 +308,8 @@ impl ComposerStore {
             return;
         }
         let (home, saved, scope) = (key.clone(), words.to_string(), self.scope);
+        // They are in these words, or were taken out of them.
+        let returned = self.owed.came_back.get(key).cloned().unwrap_or_default();
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -312,6 +318,7 @@ impl ComposerStore {
             items: None,
             model: None,
             account: self.accounts.in_charge.clone(),
+            returned: Some(returned.clone()).filter(|ids| !ids.is_empty()),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -322,6 +329,7 @@ impl ComposerStore {
                 // runs: another person's chat. Not a temporary one, which leaves
                 // nothing behind.
                 Ok(draft) => {
+                    s.owed.knows_what_came_back(&home, &returned);
                     (s.owed.drafts).retain(|key, (last, words)| {
                         let id = key.chat_id.as_deref();
                         let on_server = id.is_some_and(|id| !id.starts_with("local:"));
@@ -533,6 +541,7 @@ impl ComposerStore {
                 items: None,
                 model: None,
                 account: self.accounts.in_charge.clone(),
+                returned: self.owed.came_back.get(key).cloned(),
             });
             async move { call.await.map(|_| ()) }.boxed()
         })
@@ -579,6 +588,7 @@ impl ComposerStore {
         for key in keys {
             self.save_again(&key, cx);
         }
+        self.name_all_that_came_back(cx);
     }
 
     /// The draft shown could not be read: it is asked for until it is, and then
@@ -936,6 +946,7 @@ impl ComposerStore {
             items: Some(all.1.clone()),
             model: None,
             account: self.accounts.in_charge.clone(),
+            returned: None,
         });
         self.owed.returned.insert(key.clone(), all.clone());
         let key = key.clone();
@@ -973,12 +984,13 @@ impl ComposerStore {
             // From where nothing is stored come words the core gave back.
             let returned = matches!(&read, Ok(draft) if !draft.stored);
             let kept_in = read.as_ref().ok().and_then(|draft| draft.kept_in.clone());
-            let (mut stored, items) = match read {
+            let (mut stored, items, back_again) = match read {
                 Ok(draft) => {
                     let picked = draft.mentions.unwrap_or_default();
-                    (Ok(DraftWords::new(draft.text, &picked)), draft.items)
+                    let words = DraftWords::new(draft.text, &picked);
+                    (Ok(words), draft.items, draft.returned)
                 }
-                Err(e) => (Err(e), None),
+                Err(e) => (Err(e), None, None),
             };
             let _ = this.update(cx, |s, cx| {
                 // Another account's by now.
@@ -1001,6 +1013,9 @@ impl ComposerStore {
                 let nothing_back = back.is_empty();
                 if stored.is_ok() {
                     s.owed.stored.insert(key.clone(), back.to_string());
+                }
+                if !s.owed.shows_other_words(&key) {
+                    s.has_come_back(&key, back_again, cx);
                 }
                 if let Some((_, owed)) = s.owed.drafts.get(&key) {
                     stored = Ok(match returned {
@@ -1311,12 +1326,10 @@ mod tests {
                 Ok(serde_json::json!({"text": p["text"], "stored": false}))
             });
             daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
-                kept_in: None,
                 text: String::new(),
                 stored: false,
-                mentions: None,
                 items: None,
-                model: None,
+                ..Default::default()
             });
             let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
             let open = |id: &str, words: &str, cx: &mut TestAppContext| {
@@ -1337,15 +1350,13 @@ mod tests {
                 error: None,
             };
             daemon.once::<methods::DraftsGet>(Ok(conduit_protocol::Draft {
-                kept_in: None,
                 text: "And storks?".into(),
                 stored: false,
-                mentions: None,
                 items: Some(vec![conduit_protocol::DraftItemDto {
                     file: Some(tides),
                     context: None,
                 }]),
-                model: None,
+                ..Default::default()
             }));
             let files = |cx: &mut TestAppContext| {
                 store.read_with(cx, |s, _| {
@@ -1374,10 +1385,8 @@ mod tests {
 
     fn gives_back(text: &str, daemon: &FakeDaemon) -> Given {
         let draft = conduit_protocol::Draft {
-            kept_in: None,
             text: text.into(),
             stored: false,
-            mentions: None,
             items: Some(vec![conduit_protocol::DraftItemDto {
                 file: Some(conduit_protocol::DraftFileDto {
                     name: "Tides.pdf".into(),
@@ -1391,7 +1400,7 @@ mod tests {
                 }),
                 context: None,
             }]),
-            model: None,
+            ..Default::default()
         };
         let given: Given = Arc::new(std::sync::Mutex::new((false, Some(draft))));
         let has = given.clone();

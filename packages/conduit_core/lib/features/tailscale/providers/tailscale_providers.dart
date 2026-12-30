@@ -146,9 +146,14 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
           state.status.state == TailscaleConnectionState.error,
       answers: ref.watch(tailscaleProxyAnswersProvider),
       restart: _startAnew,
+      rebind: runtime.rebind,
     );
     final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
-      if (phase == AppLifecyclePhase.resumed) watch.cameToFront();
+      if (phase == AppLifecyclePhase.resumed) {
+        lookAtNode();
+      } else if (phase.isBackground) {
+        watch.leftFront();
+      }
     });
     ref.onDispose(() {
       phases.cancel();
@@ -479,6 +484,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     if (!_disposed && state.config.enabled) await _startNode(state.config);
   });
 
+  /// The app is in use again, or the computer woke: looks whether the node's
+  /// proxy is still there, whatever became of the tries before.
+  void lookAtNode() => _watch.cameToFront();
+
   /// Requests a fresh status & peer snapshot from the native `tsnet` node.
   Future<TailscaleStatus> refreshStatus() async {
     await bootstrap();
@@ -675,6 +684,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
             state.copyWith(config: state.config.copyWith(hasSavedNode: true)),
           );
         }
+      case TailscaleReboundEvent(:final reason, :final done, :final took):
+        DebugLogger.log(
+          done ? 'node-rebound' : 'node-not-rebound',
+          scope: 'tailscale/controller',
+          data: {'reason': reason, 'ms': took.inMilliseconds},
+        );
       // Sign-out reports the keys gone once storage has removed them.
       case TailscaleStateClearEvent():
         storage.clearStateStore().ignore();

@@ -218,6 +218,81 @@ void main() {
     );
   });
 
+  const pdf = '${kDirectOpenRouterPdfAttachmentPrefix}tides';
+  Map<String, dynamic> reading(List<String> ids) => {
+    kOpenRouterFileAnnotationsMetadataKey: {
+      'annotations': [
+        {
+          'type': 'file',
+          'file': {'hash': 'tides', 'name': 'tides.pdf', 'content': <Object>[]},
+        },
+      ],
+      'attachmentIds': ids,
+      'profileBinding': 'x' * 43,
+      'signature': 'x' * 43,
+    },
+  };
+  for (final (what, source, id, metadata) in [
+    ('PDF nobody read', 'direct_openrouter_pdf', pdf, <String, dynamic>{}),
+    (
+      'PDF its answer\'s reading leaves out',
+      'direct_openrouter_pdf',
+      pdf,
+      reading(['charts']),
+    ),
+    (
+      'PDF whose reading isn\'t from here',
+      'direct_openrouter_pdf',
+      pdf,
+      reading([pdf]),
+    ),
+    (
+      'text that isn\'t from here',
+      'direct_local',
+      '${kDirectLocalDocumentAttachmentPrefix}tides',
+      <String, dynamic>{},
+    ),
+  ]) {
+    test('a question with a $what is not answered again, and its answer '
+        'stays', () async {
+      final container = _container(const []);
+      final now = DateTime.utc(2026);
+      final asked = [
+        ChatMessage(
+          id: 'question',
+          role: 'user',
+          content: 'Read this',
+          timestamp: now,
+          files: [
+            {'type': 'file', 'source': source, 'url': id, 'name': 'tides'},
+          ],
+        ),
+        ChatMessage(
+          id: 'answer',
+          role: 'assistant',
+          content: 'Half an answer',
+          timestamp: now,
+          metadata: {
+            'parentId': 'question',
+            'transport': 'direct',
+            ...metadata,
+          },
+        ),
+      ];
+      final chat = container.read(activeConversationProvider)!;
+      container
+          .read(activeConversationProvider.notifier)
+          .set(chat.copyWith(messages: asked));
+      await expectLater(
+        regenerateHistoricalMessageById(container, 'answer'),
+        _refused(const FileRefusal(FileRefusalReason.notRegenerated)),
+      );
+      final answer = container.read(chatMessagesProvider).last;
+      expect(answer.content, 'Half an answer');
+      expect(answer.versions, isEmpty);
+    });
+  }
+
   test('a document on a server was attached for another model', () {
     final files = [_uploaded(File('/tides.txt'), 'server-file')];
     return expectLater(

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/chat_opening_page.dart';
 import 'package:conduit/features/navigation/providers/chat_back_provider.dart';
 import 'package:conduit/features/navigation/utils/chat_list_back.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
@@ -10,6 +13,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -192,7 +196,7 @@ void main() {
             maxFraction: 1.0,
             edgeFraction: 1.0,
             drawer: const Text('Chat list'),
-            child: const ChatPage(),
+            child: const ChatOpeningOver(child: ChatPage()),
           ),
         ),
       ),
@@ -232,6 +236,43 @@ void main() {
     await rig.back();
     expect(rig.listOpen, isTrue);
     expect(rig.exits, ['exit']);
+  });
+
+  testWidgets('back on the page of a chat being opened leaves only that '
+      'page', (tester) async {
+    final rig = await mount(tester);
+    await rig.switchTo(_chat('older'));
+    final reading = Completer<ChatOpenTry>();
+    unawaited(
+      rig.container
+          .read(chatOpeningProvider.notifier)
+          .open(
+            const ChatOpening(
+              kind: ChatOpeningKind.openWebUi,
+              id: 'ferry',
+              title: 'Ferry times',
+            ),
+            atOnce: true,
+            onShown: () {},
+            attempt: (_) => reading.future,
+          ),
+    );
+    await tester.pump();
+    expect(find.text('Ferry times'), findsOneWidget);
+    // The page below is there, but not drawn.
+    expect(find.byType(ChatPage), findsNothing);
+    expect(find.byType(ChatPage, skipOffstage: false), findsOneWidget);
+
+    await rig.back();
+    expect(find.text('Ferry times'), findsNothing);
+    expect(find.byType(ChatPage), findsOneWidget);
+    expect(rig.listOpen, isFalse);
+    expect(rig.exits, isEmpty);
+
+    // The next one is the chat's.
+    await rig.back();
+    expect(rig.listOpen, isTrue);
+    reading.complete(ChatOpenTry.overtaken);
   });
 
   testWidgets('a list closed by hand opens again on the next back', (

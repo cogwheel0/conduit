@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/models/channel_message.dart';
@@ -226,6 +228,34 @@ void main() {
     });
   });
 
+  test('Retry finds a post of files whose answer was lost, though the list says '
+      'only that a message has data', () async {
+    final wire = _Wire();
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 's',
+        name: 'S',
+        url: 'https://example.com',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'token',
+    )..dio.httpClientAdapter = wire;
+    addTearDown(api.dispose);
+    final posts = ChannelPosts(api, userId: () => 'me', loaded: (_, _) => []);
+    Future<ChannelMessage> post() => posts.post(
+      'c1',
+      content: '',
+      files: [
+        {'id': 'f2'},
+      ],
+      tempId: 'sending-1',
+    );
+    await expectLater(post(), throwsA(isA<DioException>()));
+    wire.reachable = true;
+    expect((await post()).id, 'm2');
+    expect(wire.asked.where((path) => path == '/post'), hasLength(1));
+  });
+
   test('a stored post of files is known by its files', () async {
     server.onPost = (_) {
       server
@@ -242,6 +272,60 @@ void main() {
     );
     expect(sent.id, 'm2');
   });
+}
+
+/// Open WebUI's channel routes, on the wire: a list says of a message only that
+/// it has data.
+final class _Wire implements HttpClientAdapter {
+  final asked = <String>[];
+  var posted = false;
+  var reachable = true;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.path.split('/c1/messages').last;
+    asked.add(path);
+    if (path == '/post') {
+      posted = true;
+      reachable = false;
+    }
+    if (!reachable) throw _failed(type: DioExceptionType.connectionError);
+    Map<String, Object?> row(String id, int at) => {
+      'id': id,
+      'user_id': 'me',
+      'content': '',
+      'created_at': at,
+      'data': true,
+    };
+    return ResponseBody.fromString(
+      jsonEncode(switch (path) {
+        '/m3/data' => {
+          'files': [
+            {'id': 'f3'},
+          ],
+        },
+        '/m2/data' => {
+          'files': [
+            {'id': 'f2'},
+          ],
+        },
+        _ => [
+          if (posted) ...[row('m3', 3), row('m2', 2)],
+        ],
+      }),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 DioException _failed({

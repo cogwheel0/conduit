@@ -4,7 +4,8 @@ part of 'settings_service.dart';
 /// set here, and taken from its server.
 mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
   /// Counts the choices made here of the switches the account shares, and
-  /// keeps the last one of each.
+  /// keeps the last one of each, by the key it is stored under: a choice made
+  /// in one account says nothing of another's.
   int _notificationChoices = 0;
   final Map<String, int> _notificationChoiceOf = {};
 
@@ -13,12 +14,25 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
   int get notificationChoices => _notificationChoices;
 
   void _notificationChosen(String key) =>
-      _notificationChoiceOf[key] = ++_notificationChoices;
+      _notificationChoiceOf[scopedPreferenceWriteKey(key)] =
+          ++_notificationChoices;
 
   Future<void> setNotificationsEnabled(bool value) async {
     _notificationChosen(SettingsService._notificationsEnabledKey);
     state = state.copyWith(notificationsEnabled: value);
     await SettingsService.setNotificationsEnabled(value);
+  }
+
+  /// The switch of what belongs to this device and no account
+  /// ([deviceNotificationsEnabled]).
+  Future<void> setDeviceNotificationsEnabled(bool value) async {
+    final written = PreferencesStore.put(
+      SettingsService._notificationsEnabledKey,
+      value,
+    );
+    // None of the settings changed, but who goes by them goes by this as well.
+    ref.notifyListeners();
+    await written;
   }
 
   Future<void> setNotificationSound(bool value) async {
@@ -53,9 +67,12 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
     int? readAt,
   }) async {
     final since = readAt ?? _notificationChoices;
-    bool chosenSince(String key) => (_notificationChoiceOf[key] ?? 0) > since;
-    bool? unlessChosen(String key, bool? value) =>
-        chosenSince(key) ? null : value;
+    String key(String baseKey) =>
+        accountScopedPreferenceKey(baseKey, accountId);
+    bool chosenSince(String baseKey) =>
+        (_notificationChoiceOf[key(baseKey)] ?? 0) > since;
+    bool? unlessChosen(String baseKey, bool? value) =>
+        chosenSince(baseKey) ? null : value;
     enabled = unlessChosen(SettingsService._notificationsEnabledKey, enabled);
     sound = unlessChosen(SettingsService._notificationSoundKey, sound);
     soundAlways = unlessChosen(
@@ -73,8 +90,6 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
     }
 
     show();
-    String key(String baseKey) =>
-        accountScopedPreferenceKey(baseKey, accountId);
     final written = {
       SettingsService._notificationsEnabledKey: ?enabled,
       SettingsService._notificationSoundKey: ?sound,

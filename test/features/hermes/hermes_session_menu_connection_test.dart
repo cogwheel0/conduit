@@ -54,7 +54,7 @@ class _Sessions extends HermesSessionsController {
   Future<void> rename(String id, String title) async => calls.add('rename');
 
   @override
-  Future<bool> delete(String id) async {
+  Future<bool> delete(String id, {void Function()? onAsked}) async {
     calls.add('delete');
     return true;
   }

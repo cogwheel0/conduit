@@ -18,6 +18,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_sync_provide
     show LibreChatAccountChangedException, LibreChatChatUnavailableException;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException, LibreChatSessionExpiredException;
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
@@ -25,6 +26,12 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 final conversationSelectionTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 10),
+);
+
+/// How long a chat that is read from its server is waited for while its page
+/// is shown ([ChatOpenings]): as long as a request may take.
+final conversationFetchTimeoutProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 30),
 );
 
 @immutable
@@ -102,6 +109,9 @@ class ConversationSelectionController
   /// Links asked about so far: only the last one opens.
   int _sharedAsked = 0;
 
+  /// The last generation whose chat was opened.
+  int? _committed;
+
   /// The generation a linked chat is being opened under.
   int? _sharedGeneration;
 
@@ -125,6 +135,13 @@ class ConversationSelectionController
 
   /// Supersedes the pending selection without opening another conversation.
   void cancel() {
+    ref.read(chatOpeningProvider.notifier).givesWay();
+    cancelForAccount();
+  }
+
+  /// [cancel] as the account changes: nothing else was chosen, and the change
+  /// may be a step of opening a chat ([ChatOpenAttempt.entering]).
+  void cancelForAccount() {
     final cancellation = _superseded;
     _superseded = null;
     state = ConversationSelectionState(generation: state.generation + 1);
@@ -184,7 +201,18 @@ class ConversationSelectionController
     );
   }
 
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  /// For a chat with a [page], that is told once the chat has to be waited for:
+  /// it is not on this device, or its account's store is not open yet. Its
+  /// server may take as long as a request may then. Any other page gives way.
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
+    // Another choice can have come since its page was asked for.
+    if (!(page?.stillWanted ?? true)) {
+      return const ConversationSelectionResult.canceled();
+    }
+    if (page == null) ref.read(chatOpeningProvider.notifier).givesWay();
     final previousCancellation = _superseded;
     if (previousCancellation != null && !previousCancellation.isCompleted) {
       previousCancellation.complete();
@@ -205,6 +233,13 @@ class ConversationSelectionController
     );
     ref.read(chat.isLoadingConversationProvider.notifier).set(true);
 
+    // Another chat can take the page's place without being selected here.
+    page?.over.then((_) {
+      if (_ownsGeneration(generation) && _committed != generation) {
+        cancelForAccount();
+      }
+    });
+
     DebugLogger.log(
       'selection-start',
       scope: 'navigation/conversation-selection',
@@ -222,12 +257,14 @@ class ConversationSelectionController
               scopedId: scopedId,
               generation: generation,
               canceled: cancellation.future,
+              page: page,
             )
           : await _selectLocal(
               summary,
               scopedId: scopedId,
               generation: generation,
               canceled: cancellation.future,
+              page: page,
             );
       return result;
     } catch (error, stackTrace) {
@@ -259,7 +296,10 @@ class ConversationSelectionController
   ///
   /// Nothing is asked of a server the account in charge is not on; what kept
   /// it from opening is the answer.
-  Future<SharedLinkOpening> selectLink(chat.ChatLink link) async {
+  Future<SharedLinkOpening> selectLink(
+    chat.ChatLink link, {
+    ChatOpenAttempt? page,
+  }) async {
     final asked = ++_sharedAsked;
     final before = state.generation;
     final account = await chat.chatLinkAccount(ref, link);
@@ -278,6 +318,7 @@ class ConversationSelectionController
       chat.OwnChatLink(:final chatId) => _openOwn(
         chatId,
         ChatStorageKind.openWebUi,
+        page,
       ),
     };
   }
@@ -286,7 +327,10 @@ class ConversationSelectionController
   /// (`conduit://chat/{id}`): a chat of the account in charge as [selectLink]
   /// opens one, else one kept on this device alone. Never
   /// [SharedLinkOpening.noAccount] or [SharedLinkOpening.otherAccount].
-  Future<SharedLinkOpening> selectById(String chatId) async {
+  Future<SharedLinkOpening> selectById(
+    String chatId, {
+    ChatOpenAttempt? page,
+  }) async {
     final asked = ++_sharedAsked;
     final before = state.generation;
     final storage = await _storageOf(chatId);
@@ -295,7 +339,7 @@ class ConversationSelectionController
     }
     return storage == null
         ? SharedLinkOpening.unavailable
-        : _openOwn(chatId, storage);
+        : _openOwn(chatId, storage, page);
   }
 
   /// Where the chat under [chatId] is read from, or null when it is not on
@@ -379,7 +423,7 @@ class ConversationSelectionController
       }
     } on DioException catch (error) {
       if (!_ownsIntent(generation, owner)) return SharedLinkOpening.canceled;
-      return _whyNot(error);
+      return whyNot(error);
     } catch (error, stackTrace) {
       if (!_ownsIntent(generation, owner)) return SharedLinkOpening.canceled;
       DebugLogger.error(
@@ -398,10 +442,14 @@ class ConversationSelectionController
       if (identical(_superseded, cancellation)) _superseded = null;
     }
     // The share goes on in a chat the account may write in: that chat.
-    return _openOwn(own!, ChatStorageKind.openWebUi);
+    return _openOwn(own!, ChatStorageKind.openWebUi, null);
   }
 
-  Future<SharedLinkOpening> _openOwn(String id, ChatStorageKind storage) async {
+  Future<SharedLinkOpening> _openOwn(
+    String id,
+    ChatStorageKind storage,
+    ChatOpenAttempt? page,
+  ) async {
     final summary = withChatStorageProvenance(
       Conversation(
         id: id,
@@ -419,17 +467,19 @@ class ConversationSelectionController
       cancel();
       return SharedLinkOpening.opened;
     }
-    final selecting = select(summary);
+    final selecting = select(summary, page: page);
     _sharedGeneration = state.generation;
     final result = await selecting;
     return switch (result.disposition) {
       ConversationSelectionDisposition.committed => SharedLinkOpening.opened,
       ConversationSelectionDisposition.canceled => SharedLinkOpening.canceled,
-      ConversationSelectionDisposition.failed => _whyNot(result.error),
+      ConversationSelectionDisposition.failed => whyNot(result.error),
     };
   }
 
-  SharedLinkOpening _whyNot(Object? error) => switch (error) {
+  /// Why a chat did not open, for its [error].
+  static SharedLinkOpening whyNot(Object? error) => switch (error) {
+    TimeoutException() => SharedLinkOpening.offline,
     DioException() => switch (chat.sharedChatRefusal(error)) {
       chat.SharedChatRefusal.unavailable => SharedLinkOpening.unavailable,
       chat.SharedChatRefusal.signedOut => SharedLinkOpening.signedOut,
@@ -448,6 +498,7 @@ class ConversationSelectionController
     required String scopedId,
     required int generation,
     required Future<void> canceled,
+    ChatOpenAttempt? page,
   }) async {
     // Switching away and back while the read is outstanding still retires
     // this selection. Comparing the account only at completion misses it.
@@ -469,6 +520,7 @@ class ConversationSelectionController
       full = await _loadUntilCanceled(
         scopedId,
         Future.any([canceled, departed.future]),
+        page: page,
       );
     } on LibreChatAccountChangedException {
       _logCanceled(scopedId, generation, reason: 'owner-changed');
@@ -488,6 +540,10 @@ class ConversationSelectionController
       _logCanceled(scopedId, generation, reason: 'owner-changed');
       return const ConversationSelectionResult.canceled();
     }
+    if (!(page?.stillWanted ?? true)) {
+      _logCanceled(scopedId, generation, reason: 'not-wanted');
+      return const ConversationSelectionResult.canceled();
+    }
     _commit(summary, full, scopedId: scopedId);
     _logCommitted(scopedId, generation, attempt: 1);
     return const ConversationSelectionResult.committed();
@@ -498,6 +554,7 @@ class ConversationSelectionController
     required String scopedId,
     required int generation,
     required Future<void> canceled,
+    ChatOpenAttempt? page,
   }) async {
     final owner = captureOpenWebUiConversationSelectionOwner(ref);
     if (owner == null) {
@@ -509,6 +566,11 @@ class ConversationSelectionController
     try {
       final timeout = ref.read(conversationSelectionTimeoutProvider);
       final deadline = DateTime.now().add(timeout);
+      final readable = captureOpenWebUiConversationRead(ref);
+      if (readable == null ||
+          !openWebUiConversationReadIsCertifiedForPublication(ref, readable)) {
+        page?.waits();
+      }
       await _awaitInitialIsolation(
         owner,
         generation,
@@ -555,6 +617,7 @@ class ConversationSelectionController
             operationCanceled,
             deadline: deadline,
             timeout: timeout,
+            page: page,
           );
           if (loaded == null) {
             _logCanceled(
@@ -614,6 +677,10 @@ class ConversationSelectionController
           continue;
         }
 
+        if (!(page?.stillWanted ?? true)) {
+          _logCanceled(scopedId, generation, reason: 'not-wanted');
+          return const ConversationSelectionResult.canceled();
+        }
         _commit(summary, full, scopedId: scopedId);
         _logCommitted(scopedId, generation, attempt: attempt);
         return const ConversationSelectionResult.committed();
@@ -746,31 +813,42 @@ class ConversationSelectionController
     Future<void> canceled, {
     DateTime? deadline,
     Duration? timeout,
+    ChatOpenAttempt? page,
   }) async {
     Timer? timer;
-    final futures = <Future<Conversation?>>[
-      loadConversationOnce(
-        ref.container,
-        scopedId,
-      ).then<Conversation?>((conversation) => conversation),
-      canceled.then<Conversation?>((_) => null),
-    ];
-
-    if (deadline != null) {
-      final timedOut = Completer<Conversation?>();
-      final remaining = deadline.difference(DateTime.now());
-      timer = Timer(remaining > Duration.zero ? remaining : Duration.zero, () {
+    final timedOut = Completer<Conversation?>();
+    void giveUpAfter(Duration wait, Duration? limit) {
+      timer?.cancel();
+      timer = Timer(wait > Duration.zero ? wait : Duration.zero, () {
         timedOut.completeError(
-          TimeoutException('Timed out loading conversation', timeout),
+          TimeoutException('Timed out loading conversation', limit),
         );
       });
-      futures.add(timedOut.future);
     }
 
+    if (deadline != null) {
+      giveUpAfter(deadline.difference(DateTime.now()), timeout);
+    }
+    final reads = ref.read(conversationReadsProvider);
+    final unwatch = page == null
+        ? null
+        : reads.whenFromServer(scopedId, () {
+            page.waits();
+            final limit = ref.read(conversationFetchTimeoutProvider);
+            giveUpAfter(limit, limit);
+          });
     try {
-      return await Future.any(futures);
+      return await Future.any(<Future<Conversation?>>[
+        loadConversationOnce(
+          ref.container,
+          scopedId,
+        ).then<Conversation?>((conversation) => conversation),
+        canceled.then<Conversation?>((_) => null),
+        timedOut.future,
+      ]);
     } finally {
       timer?.cancel();
+      unwatch?.call();
     }
   }
 
@@ -793,6 +871,7 @@ class ConversationSelectionController
     Conversation full, {
     required String scopedId,
   }) {
+    _committed = state.generation;
     ref.read(draftBoxesProvider).opening(full);
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
     final outgoing = ref.read(activeConversationProvider);

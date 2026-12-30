@@ -664,7 +664,7 @@ Future<void> _dispatchDirectRunFromChat(
   ChatSendPlaceholderHandle? sendHandle,
   void Function()? onRunStarting,
 }) async {
-  final releaseGeneration = holdLocalChatGeneration(ref);
+  final generation = owner.generation = ChatGenerationHold(ref);
   final answering = holdAnsweringChat(ref, owner.mutationOwnerScope);
   owner.answering = answering;
   try {
@@ -770,7 +770,7 @@ Future<void> _dispatchDirectRunFromChat(
   } finally {
     if (identical(owner.answering, answering)) owner.answering = null;
     answering.release();
-    releaseGeneration();
+    generation.release();
   }
 }
 
@@ -1265,6 +1265,16 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   }
   onRunStarting?.call();
   final accumulator = DirectStreamingAccumulator();
+  Future<void> storeSoFar() => _persistCompletedDirectAssistant(
+    ref,
+    owner: owner,
+    assistant: assistantSeed,
+    soFar: () => _directAnswerSoFar(ref, owner, assistantSeed, accumulator),
+    isCurrentGeneration: () => registry.isBeingWritten(reservation),
+  );
+  reservation.storeSoFar = () async {
+    if (accumulator.hasUsableOutput) await storeSoFar();
+  };
   var generatedImageBytes = 0;
   var sawTerminalEvent = false;
   Object? terminalFailure;
@@ -1439,6 +1449,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectMcpApprovalRequested():
             if (waitingPrompts.add(event.request.id)) {
+              owner.generation?.waits = true;
               unawaited(
                 _announceDirectPromptOpened(ref, owner, event.request.id),
               );
@@ -1452,6 +1463,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
             break;
           case DirectMcpApprovalResolved():
             if (waitingPrompts.remove(event.request.id)) {
+              owner.generation?.waits = waitingPrompts.isNotEmpty;
               announceWaitingPrompt(
                 ref,
                 WaitingPromptSettled(event.request.id),
@@ -1663,65 +1675,15 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           uiProjectionToken = null;
         }
         if ((projectedEvent is DirectMcpApprovalRequested ||
-                projectedEvent is DirectMcpApprovalResolved) &&
-            accumulator.mcpApproval != null) {
-          final approvalBase = _isDirectConversationOwnerActive(ref, owner)
-              ? (ref.read(chatMessagesProvider) as List<ChatMessage>)
-                    .where((message) => message.id == assistantMessageId)
-                    .firstOrNull
-              : null;
-          final base = approvalBase ?? assistantSeed;
-          final approvalSnapshot = base.copyWith(
-            content: accumulator.render(done: false),
-            output: accumulator.toolOutput,
-            usage: accumulator.usage,
-            sources: accumulator.sources,
-            metadata: <String, dynamic>{
-              ...?base.metadata,
-              kDirectMcpApprovalMetadataKey: accumulator.mcpApproval,
-            },
-            isStreaming: true,
-          );
-          pace.pause();
-          try {
-            await _persistCompletedDirectAssistant(
-              ref,
-              owner: owner,
-              assistant: approvalSnapshot,
-              goesOn: true,
-              isCurrentGeneration: () => registry.isLatest(reservation),
-            );
-          } finally {
-            pace.resume();
-          }
-        }
-        if (projectedEvent is DirectGeneratedImage) {
-          final assetBase = _isDirectConversationOwnerActive(ref, owner)
-              ? (ref.read(chatMessagesProvider) as List<ChatMessage>)
-                    .where((message) => message.id == assistantMessageId)
-                    .firstOrNull
-              : null;
-          final assetSnapshot = (assetBase ?? assistantSeed).copyWith(
-            content: accumulator.render(done: false),
-            files: mergeDirectGeneratedImageFiles(
-              (assetBase ?? assistantSeed).files,
-              accumulator.generatedImageFiles,
-            ),
-            usage: accumulator.usage,
-            isStreaming: true,
-          );
+                    projectedEvent is DirectMcpApprovalResolved) &&
+                accumulator.mcpApproval != null ||
+            projectedEvent is DirectGeneratedImage) {
           // Local durability is independent of provider processing time. A
           // slow database write must not consume the stream's duration budget
           // and discard already-buffered acknowledgement events.
           pace.pause();
           try {
-            await _persistCompletedDirectAssistant(
-              ref,
-              owner: owner,
-              assistant: assetSnapshot,
-              goesOn: true,
-              isCurrentGeneration: () => registry.isLatest(reservation),
-            );
+            await storeSoFar();
           } finally {
             pace.resume();
           }

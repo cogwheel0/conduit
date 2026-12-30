@@ -813,7 +813,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "user": {
     "name": "Ada Lovelace",
-    "email": "ada@example.com"
+    "email": "ada@example.com",
+    "greetingName": "Ada"
   },
   "isActive": true,
   "hasSession": true,
@@ -7346,6 +7347,23 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "text": "",
   "stored": false
+}''',
+
+  'draftReturned': r'''
+{
+  "text": "And the ebb?",
+  "stored": true,
+  "returned": [
+    "5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11"
+  ]
+}''',
+
+  'draftSaveReturned': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "returned": [
+    "5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11"
+  ]
 }''',
 
   'draftModel': r'''
