@@ -18,32 +18,36 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
+  /// One starts in [chatId], which counted as answering already.
+  void _startedElsewhere(String chatId) {
+    if (_disposed || !_events.watches(chatId)) return;
+    if (_lookingElsewhere.contains(chatId) ||
+        (_sessionOf(chatId)?.turn?.runsElsewhere ?? false)) {
+      _startedMeanwhile.add(chatId);
+    } else if (!isRunning(chatId)) {
+      unawaited(_followIn(chatId));
+    }
+  }
+
+  void _endedElsewhere(_ChatSession session, _Turn turn) {
+    session.followsElsewhere = false;
+    if (_startedMeanwhile.remove(turn.chatId)) {
+      unawaited(_followIn(turn.chatId));
+    }
+  }
+
+  /// Follows an answer of this account's that the server's copy of [chatId] ends
+  /// with and has as not done, where no turn runs here: whatever says that one
+  /// may be there leads here.
   Future<void> _followIn(String chatId) async {
     if (!_lookingElsewhere.add(chatId)) return;
     try {
-      // The server also lists what it does after an answer, as making a title:
-      // only its copy says whether one is being written.
-      final chat = await _container
-          .read(syncEngineProvider.notifier)
-          .pullChatNow(chatId);
-      if (chat == null || !answersUnfinished(chat) || isRunning(chatId)) return;
-      final here = _sessionOf(chatId);
-      final session = await _sessionFor(chatId, follow: false);
-      try {
-        if (!TurnsService._busy(session) && _events.watches(chatId)) {
-          session.followsElsewhere = true;
-          // One that opens just now opens on the answer, and follows it.
-          if (identical(session, here)) {
-            await followAnswerIn(
-              session.scope.container.read(chatMessagesProvider.notifier),
-              chat,
-            );
-          }
-          _project(session);
-        }
-      } finally {
-        _release(session);
-      }
+      do {
+        _startedMeanwhile.remove(chatId);
+        await _lookIn(chatId);
+      } while (!_disposed &&
+          !isRunning(chatId) &&
+          _startedMeanwhile.contains(chatId));
     } on Object catch (error, stackTrace) {
       // Another account is in charge, or the chat can't be read now: its end
       // brings the answer, as `chats.changed` does.
@@ -56,6 +60,34 @@ extension _AnswersElsewhere on TurnsService {
       );
     } finally {
       _lookingElsewhere.remove(chatId);
+    }
+  }
+
+  Future<void> _lookIn(String chatId) async {
+    // The server also lists what it does after an answer, as making a title:
+    // only its copy says whether one is being written.
+    final chat = await _container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    if (chat == null ||
+        !answersUnfinished(chat, _container.read(currentUserProvider2)?.id) ||
+        isRunning(chatId)) {
+      return;
+    }
+    _container.invalidate(loadConversationProvider(chatId));
+    final session = await _sessionFor(chatId, follow: false);
+    try {
+      if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+      session.followsElsewhere = true;
+      await followAnswerIn(
+        session.scope.container.read(chatMessagesProvider.notifier),
+        chat,
+      );
+      if (session.scope.isDisposed) return;
+      _project(session);
+      if (!TurnsService._busy(session)) session.followsElsewhere = false;
+    } finally {
+      _release(session);
     }
   }
 }

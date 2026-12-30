@@ -174,6 +174,9 @@ final class FakeOwuiChats {
   /// Whether the list of a chat's tasks can't be read.
   bool taskListsFail = false;
 
+  /// While set, the list of a chat's tasks is answered once it completes.
+  Completer<void>? holdTaskLists;
+
   /// Their answers, which a stop finishes with the words written by then, as
   /// Open WebUI saves a cancelled one before it answers the stop. It says
   /// before that, too, when the chat has no other task.
@@ -1229,6 +1232,7 @@ final class FakeOwuiChats {
     if (path.startsWith('/api/tasks/chat/')) {
       await request.drain<void>();
       if (taskListsFail) return json(<String, dynamic>{}, 502);
+      await holdTaskLists?.future;
       final chat = path.substring('/api/tasks/chat/'.length);
       return json(<String, dynamic>{
         'task_ids': <String>[

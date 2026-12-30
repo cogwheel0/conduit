@@ -345,6 +345,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ),
       ],
     ];
+    if (!_followsAppChat) {
+      _startsElsewhere = _container
+          .read(activeChatIdsProvider.notifier)
+          .startedAgain
+          .listen(_startedElsewhere);
+    }
     _remaps = _container
         .read(syncEngineProvider.notifier)
         .remapEvents
@@ -365,8 +371,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   _ChatSession? _appChat;
 
   /// Chats being looked at for an answer of another device
-  /// ([_AnswersElsewhere._followIn]).
+  /// ([_AnswersElsewhere._followIn]), and those of them, or that such an answer
+  /// is told in, where one started since.
   final Set<String> _lookingElsewhere = <String>{};
+  final Set<String> _startedMeanwhile = <String>{};
+  StreamSubscription<String>? _startsElsewhere;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
   final Map<String, _RemovedDraft> _removedDrafts = <String, _RemovedDraft>{};
@@ -599,6 +608,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   bool _answersThroughAddress(_ChatSession session) {
     final turn = session.turn;
     if (turn != null && !turn.finished) {
+      // Not ours to stop ([_stopRunning]): it goes on whatever happens here.
+      if (turn.elsewhere) return false;
       return answersThroughAddress(
         running: true,
         sending: false,
@@ -3500,6 +3511,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_disposed) return;
     _disposed = true;
     await _remaps?.cancel();
+    await _startsElsewhere?.cancel();
     for (final watch in _accountWatches) {
       watch.close();
     }
@@ -4703,6 +4715,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     session.ended = ended;
+    if (turn.elsewhere) _endedElsewhere(session, turn);
     if (!identical(told, before)) _tellOwnEnd(session, turn, ended);
     final failed = ended.failed != null;
     if (hermesSessionOf(turn.chatId) case final sessionId?) {

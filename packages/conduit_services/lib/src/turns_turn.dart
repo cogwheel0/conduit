@@ -31,6 +31,7 @@ final class _Turn {
 
   /// Another device asked for it ([_AnswersElsewhere]).
   bool elsewhere = false;
+  bool get runsElsewhere => elsewhere && !finished;
 
   /// The send that started this turn; null for one followed from the
   /// queued-answer outbox. [session.pending] may already be the next send.

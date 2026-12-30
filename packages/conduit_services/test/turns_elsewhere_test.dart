@@ -8,6 +8,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -231,6 +232,194 @@ void main() {
       expect(owui.chats.stopped, isEmpty);
     });
   }
+
+  /// The answer [askedElsewhere] began, in the server's chat.
+  Map<String, dynamic> stored() =>
+      (((owui.chats.stored[chatId]!['chat'] as Map)['history']
+                  as Map)['messages']
+              as Map)[answerId()]
+          as Map<String, dynamic>;
+
+  /// Its question goes to a second model too, whose answer is not done.
+  void compared() {
+    final history =
+        (owui.chats.stored[chatId]!['chat'] as Map)['history'] as Map;
+    final messages = history['messages'] as Map<String, dynamic>;
+    final first = stored()..['modelIdx'] = 0;
+    messages['second-answer'] = <String, dynamic>{
+      ...first,
+      'id': 'second-answer',
+      'modelIdx': 1,
+      'content': 'Flour,',
+      'done': false,
+    };
+    ((messages[first['parentId']] as Map)['childrenIds'] as List).add(
+      'second-answer',
+    );
+    first.addAll({'content': 'Eggs.', 'done': true});
+  }
+
+  Future<void> started() =>
+      until(() => heard(ConduitEvents.turnStarted).isNotEmpty);
+
+  for (final (what, shape, live) in [
+    (
+      'that its device marks as streaming',
+      () => stored()['isStreaming'] = true,
+      true,
+    ),
+    // The other's words come with its end.
+    ('of which the shown one is done', compared, false),
+  ]) {
+    test('an answer $what is followed in a chat already open here', () async {
+      owui.chats.seed(chatId, userId: 'user-ada');
+      show();
+      await clock.during(
+        turns.send(
+          const SendTurn(
+            chatId: chatId,
+            model: 'kettle-model',
+            text: 'Is the kettle on?',
+          ),
+        ),
+      );
+      await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+      await clock.during(syncAtRest(runtime));
+      window.clear();
+      final ends = owui.chats.runElsewhere(chatId);
+      shape();
+      owui.chats.chatActive(chatId, active: true);
+      await started();
+      expect(turns.isRunning(chatId), isTrue);
+      if (live) {
+        owui.chats.say(chatId, answerId(), {'content': 'Eggs, milk'});
+        await until(
+          () =>
+              heard(ConduitEvents.turnDelta)
+                  .any((e) => '${e.payload['text']}'.contains('milk')),
+        );
+      }
+      await end(ends);
+      await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+      expect(heard(ConduitEvents.turnStarted), hasLength(1));
+    });
+  }
+
+  test('an answer that starts while the chat still counts as answering is '
+      'followed', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    show();
+    // Done, while its task goes on: it makes a title.
+    askedElsewhere();
+    owui.chats.say(chatId, answerId(), {'content': 'Eggs.', 'done': true});
+    await answering();
+    await clock.during(syncAtRest(runtime));
+    await pumpEventQueue();
+    window.clear();
+
+    askedElsewhere();
+    await started();
+    expect(
+      heard(ConduitEvents.turnStarted).single.payload['messageId'],
+      answerId(),
+    );
+  });
+
+  test(
+    'one that starts before the last one is over here is followed next',
+    () async {
+      owui.chats.seed(chatId, userId: 'user-ada');
+      show();
+      final first = askedElsewhere();
+      final before = answerId();
+      await started();
+      final second = askedElsewhere();
+      final next = answerId();
+      owui.chats.say(chatId, before, {'content': 'Eggs.', 'done': true});
+      first.complete();
+      await until(
+        () =>
+            heard(ConduitEvents.turnStarted)
+                .any((e) => e.payload['messageId'] == next),
+      );
+      await end(second);
+      await until(() => !turns.isRunning(chatId));
+      expect(heard(ConduitEvents.turnStarted), hasLength(2));
+    },
+  );
+
+  test("another person's answer in a shared chat is no turn here", () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    owui.chats.runElsewhere(chatId);
+    stored()['user_id'] = 'user-bea';
+    owui.chats.chatActive(chatId, active: true);
+    await answering();
+    show();
+    await clock.during(syncAtRest(runtime));
+    await clock.during(pumpEventQueue(times: 200));
+    expect(heard(ConduitEvents.turnStarted), isEmpty);
+  });
+
+  test('a window that comes while the chat is looked at has it looked at '
+      'once', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    askedElsewhere();
+    await answering();
+    events.attach('second', (_) {});
+    var looks = 0;
+    final looked = Completer<void>();
+    owui.onRequest = (request) {
+      if (request != 'GET /api/tasks/chat/$chatId') return;
+      looks++;
+      if (!looked.isCompleted) looked.complete();
+    };
+    final answers = owui.chats.holdTaskLists = Completer<void>();
+    show();
+    await clock.during(looked.future);
+    subscribeWindow(events, turns, 'second', const <String>[chatId]);
+    await clock.during(syncAtRest(runtime));
+    await clock.during(pumpEventQueue(times: 200));
+    expect(looks, 1);
+    owui.chats.holdTaskLists = null;
+    answers.complete();
+    await started();
+    expect(heard(ConduitEvents.turnStarted), hasLength(1));
+  });
+
+  test('an address change neither counts nor stops it', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    show();
+    askedElsewhere();
+    await started();
+    expect(turns.addressAnswering, isFalse);
+    expect(turns.addressAnswers, isEmpty);
+    await clock.during(turns.stopAddressAnswers());
+    expect(owui.chats.stopped, isEmpty);
+    expect(turns.isRunning(chatId), isTrue);
+  });
+
+  test('a chat opened before the answer came is opened on it', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    // Read here as it was, as a window that lists it does.
+    await clock.during(
+      runtime.container.read(syncEngineProvider.notifier).pullChatNow(chatId),
+    );
+    final kept = runtime.container.listen(
+      loadConversationProvider(chatId),
+      (_, _) {},
+    );
+    addTearDown(kept.close);
+    await clock.during(
+      readSettled(runtime.container, loadConversationProvider(chatId).future),
+    );
+    show();
+    askedElsewhere();
+    await started();
+    expect(
+      heard(ConduitEvents.turnStarted).single.payload['messageId'],
+      answerId(),
+    );
+  });
 
   test('what the server does after an answer is no turn', () async {
     owui.chats.seed(chatId, userId: 'user-ada');
