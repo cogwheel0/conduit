@@ -2103,7 +2103,7 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                                 // The page says so itself.
-                                if store_for_finish.read(cx).load_failed.is_some() {
+                                if store_for_finish.read(cx).not_loaded().is_some() {
                                     return;
                                 }
                             }
