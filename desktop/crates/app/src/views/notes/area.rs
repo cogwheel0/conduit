@@ -24,6 +24,7 @@ use super::pane::{NotePane, PaneEvent};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::composer::DraftsRead;
 use crate::stores::navigation::{AreaItem, NavigationEvent};
 
 thread_local! {
@@ -43,8 +44,6 @@ pub struct NotesArea {
     pub note: Option<Entity<NotePane>>,
     /// Notes left that are still saving.
     retiring: Vec<Entity<NotePane>>,
-    /// Whose notes they are (`ChatListStore::person`).
-    person: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -79,16 +78,15 @@ impl NotesArea {
             }),
             // Another person has the same account: nothing of the last one's is held
             // for it, nor saved there.
-            cx.observe(&stores.chat_list, |this, _, cx| {
-                let person = this.stores.chat_list.read(cx).person();
-                if std::mem::replace(&mut this.person, person) != person {
-                    this.note = None;
-                    this.retiring.clear();
-                    cx.notify();
-                }
+            // Those of other accounts are kept.
+            cx.observe_global::<DraftsRead>(|this, cx| {
+                let stays = |pane: &Entity<NotePane>| pane.read(cx).is_the_same_persons(cx);
+                let note = this.note.take().filter(stays);
+                this.retiring.retain(stays);
+                this.note = note;
+                cx.notify();
             }),
         ];
-        let person = stores.chat_list.read(cx).person();
         // Quitting saves the note shown first.
         cx.on_app_quit(|this, cx| {
             let pending: Vec<_> = this
@@ -125,7 +123,6 @@ impl NotesArea {
             list,
             note: None,
             retiring: vec![],
-            person,
             _subscriptions: subscriptions,
         };
         this.follow(window, cx);
@@ -258,13 +255,12 @@ impl NotesArea {
         );
         let ask = present_sheet(window, spec, cx);
         let stores = self.stores.clone();
-        let person = self.person;
         cx.spawn_in(window, async move |this, cx| {
             let keep = ask.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Another person has the account since: nothing of the draft is
                 // kept or shown.
-                if this.stores.chat_list.read(cx).person() != person {
+                if !pane.read(cx).is_the_same_persons(cx) {
                     return;
                 }
                 // Answered after another account became active: the draft

@@ -436,7 +436,7 @@ fn notes_go_with_the_person_who_had_the_account(cx: &mut gpui_kit::TestAppContex
             vcx.run_until_parked();
         }
         let saves = daemon.calls::<methods::NotesSave>().len();
-        vcx.update(|_, cx| crate::stores::chat_list::start_over(&stores, cx));
+        vcx.update(|_, cx| crate::stores::chat_list::another_person(&stores, cx));
         vcx.run_until_parked();
         drop(pane);
         vcx.executor()
@@ -480,7 +480,7 @@ fn a_question_about_a_note_goes_with_the_person(cx: &mut gpui_kit::TestAppContex
         vcx.run_until_parked();
         let mut asked = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
         assert_eq!(asked.len(), 1);
-        vcx.update(|_, cx| crate::stores::chat_list::start_over(&stores, cx));
+        vcx.update(|_, cx| crate::stores::chat_list::another_person(&stores, cx));
         vcx.run_until_parked();
         asked.remove(0).send(keeps).unwrap();
         vcx.run_until_parked();

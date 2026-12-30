@@ -8,8 +8,6 @@ use super::*;
 #[derive(Default)]
 pub(super) struct SameDrafts {
     unsure: bool,
-    /// The account in charge, and the daemon's word for it in this sign-in.
-    signed_in: Option<(String, String)>,
     _asks: Option<Task<()>>,
 }
 
@@ -54,15 +52,10 @@ impl ComposerStore {
     /// session ended before that, also where the list, as with a saved sign-in, never said so.
     pub fn sessions_are(&mut self, ended: &[String], word: &str, cx: &mut Context<Self>) {
         let shown = self.accounts.in_charge.clone();
-        if !word.is_empty() {
-            let now = shown.clone().map(|id| (id, word.to_string()));
-            let before = std::mem::replace(&mut self.same_drafts.signed_in, now.clone());
-            if let (Some((was, _)), Some((id, _))) = (&before, &now)
-                && was == id
-                && before != now
-            {
-                self.session_ended(id, cx);
-            }
+        if let Some(id) = shown.as_ref().filter(|_| !word.is_empty())
+            && DraftsRead::signed_in(id, word, cx)
+        {
+            self.session_ended(id, cx);
         }
         if self.is_unsure_of_drafts() && shown.is_some_and(|id| !ended.contains(&id)) {
             self.look_for_drafts(cx);

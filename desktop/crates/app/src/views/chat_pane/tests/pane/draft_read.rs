@@ -552,6 +552,9 @@ struct Accounts {
     kept_in: Option<String>,
     /// Nothing is read or stored without a session.
     no_session: bool,
+    /// What the list of accounts says: the daemon's word for who is in charge, and that
+    /// it has no session.
+    said: (String, bool),
 }
 
 fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {

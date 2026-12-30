@@ -172,7 +172,7 @@ fn name_of(list: &AccountList, id: Option<&str>) -> Option<String> {
 
 /// The account in charge of the chats: the active Open WebUI account, or
 /// the LibreChat account in use while LibreChat owns them.
-fn in_charge(list: &AccountList) -> Option<&str> {
+pub(super) fn in_charge(list: &AccountList) -> Option<&str> {
     match list.primary {
         PrimaryAccount::LibreChat => list.active_libre_chat_account_id.as_deref(),
         _ => list.active_account_id.as_deref(),

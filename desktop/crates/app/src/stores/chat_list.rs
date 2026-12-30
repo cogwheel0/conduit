@@ -224,8 +224,6 @@ pub struct ChatListStore {
     /// Bumped by [`Self::reset`] (another account): answers and Try Again
     /// from before it are dropped.
     account: u64,
-    /// Counts the people who had the account in charge ([`start_over`]).
-    person: u64,
     search_generation: u64,
     _fetch: Option<Task<()>>,
     _sync: Option<Task<()>>,
@@ -298,7 +296,6 @@ impl ChatListStore {
             revision: 0,
             generation: 0,
             account: 0,
-            person: 0,
             search_generation: 0,
             _fetch: None,
             _sync: None,
@@ -1798,6 +1795,8 @@ pub fn scope_change(last: Option<&Scope>, next: &Scope) -> ScopeChange {
     }
 }
 
+#[cfg(test)]
+pub use start_over::another_person;
 pub use start_over::{follow_person, start_over};
 
 /// Wires the list to the daemon's events and to account and route changes.
