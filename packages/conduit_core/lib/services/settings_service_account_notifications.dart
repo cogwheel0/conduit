@@ -43,8 +43,8 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
   /// not land under the account that took over.
   ///
   /// A switch flipped here since the read began ([readAt], what
-  /// [notificationChoices] was then) is newer than the server's answer, and
-  /// stays.
+  /// [notificationChoices] was then), or while the others are written, is newer
+  /// than the server's answer, and stays.
   Future<void> applyServerNotificationPrefs({
     required String accountId,
     bool? enabled,
@@ -52,10 +52,10 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
     bool? soundAlways,
     int? readAt,
   }) async {
+    final since = readAt ?? _notificationChoices;
+    bool chosenSince(String key) => (_notificationChoiceOf[key] ?? 0) > since;
     bool? unlessChosen(String key, bool? value) =>
-        readAt != null && (_notificationChoiceOf[key] ?? 0) > readAt
-        ? null
-        : value;
+        chosenSince(key) ? null : value;
     enabled = unlessChosen(SettingsService._notificationsEnabledKey, enabled);
     sound = unlessChosen(SettingsService._notificationSoundKey, sound);
     soundAlways = unlessChosen(
@@ -76,16 +76,22 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
     String key(String baseKey) =>
         accountScopedPreferenceKey(baseKey, accountId);
     final written = {
-      key(SettingsService._notificationsEnabledKey): ?enabled,
-      key(SettingsService._notificationSoundKey): ?sound,
-      key(SettingsService._notificationSoundAlwaysKey): ?soundAlways,
+      SettingsService._notificationsEnabledKey: ?enabled,
+      SettingsService._notificationSoundKey: ?sound,
+      SettingsService._notificationSoundAlwaysKey: ?soundAlways,
     };
     // Read from the server for an account that can be signed out of and
     // removed meanwhile: what lands for it then goes too.
     try {
-      await PreferencesStore.putAll(written);
+      for (final MapEntry(key: baseKey, :value) in written.entries) {
+        await PreferencesStore.putCheckedIf(
+          key(baseKey),
+          value,
+          canWrite: () => !chosenSince(baseKey),
+        );
+      }
     } finally {
-      await removeClearedAccountPreferences(written.keys);
+      await removeClearedAccountPreferences(written.keys.map(key));
     }
     // Switching away and back while these were written reloads the settings
     // from the ones written by then. Show what is stored once they all are:

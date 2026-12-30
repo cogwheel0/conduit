@@ -169,6 +169,9 @@ final class _NativeSettings {
   final WidgetTester tester;
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
 
+  /// What happens while the sheet takes the next page handed to it.
+  Future<void> Function()? whilePatched;
+
   /// Where the router went: path and the extra it carried, in order.
   final pushed = <({String path, Object? extra})>[];
 
@@ -315,6 +318,9 @@ Future<_NativeSettings> _pumpApp(
           (message! as List<Object?>).single!
               as PlatformNativeSheetApplyDetailPatchRequest,
         );
+        final meanwhile = native.whilePatched;
+        native.whilePatched = null;
+        await meanwhile?.call();
         return <Object?>[true];
       });
 
@@ -421,33 +427,47 @@ void main() {
     expect(native.items(_detail).last.subtitle, '2 destinations');
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets("the page shows this phone's switch at once, and the account's as "
-      'soon as its server has told it', (tester) async {
-    await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
-    await PreferencesStore.put(
-      accountScopedPreferenceKey(
-        PreferenceKeys.notificationsEnabled,
-        _server.id,
-      ),
-      true,
-    );
-    final server = FakeUserSettingsServer({
-      'ui': {'notificationEnabled': false},
-    })..gateFirstGet();
-    final native = await _pumpApp(tester, settings: server);
-    Object? shown() => native
-        .items(_detail)
-        .singleWhere((item) => item.id == 'notifications-enabled')
-        .value;
+  for (final early in [false, true]) {
+    testWidgets("the page shows this phone's switch at once, and the account's as "
+        'soon as its server has told it'
+        "${early ? ', also while the page is handed over' : ''}", (tester) async {
+      await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
+      await PreferencesStore.put(
+        accountScopedPreferenceKey(
+          PreferenceKeys.notificationsEnabled,
+          _server.id,
+        ),
+        true,
+      );
+      final server = FakeUserSettingsServer({
+        'ui': {'notificationEnabled': false},
+      })..gateFirstGet();
+      final native = await _pumpApp(tester, settings: server, permissions: const {});
+      Object? shown() => native
+          .items(_detail)
+          .singleWhere((item) => item.id == 'notifications-enabled')
+          .value;
 
-    await native.detailAppeared(_detail);
-    expect(server.firstGetEntered.isCompleted, isTrue);
-    expect(shown(), true);
-
-    server.releaseFirstGet.complete();
-    await tester.pumpAndSettle();
-    expect(shown(), false);
-  });
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ConduitApp)),
+      );
+      if (early) {
+        native.whilePatched = () async {
+          final read = container.read(personalizationSettingsProvider.future);
+          server.releaseFirstGet.complete();
+          await read;
+        };
+      }
+      await native.detailAppeared(_detail);
+      expect(server.firstGetEntered.isCompleted, isTrue);
+      if (!early) {
+        expect(shown(), true);
+        server.releaseFirstGet.complete();
+      }
+      await tester.pumpAndSettle();
+      expect(shown(), false);
+    });
+  }
 
   // Android switches each kind of notification off in its own settings,
   // which the page opens; iOS keeps one switch per app there.
