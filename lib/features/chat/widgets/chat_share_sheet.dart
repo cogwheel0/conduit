@@ -146,6 +146,25 @@ String _notShared(AppLocalizations l10n, Object error) =>
     ? l10n.libraryAccessAccountCantShare
     : failedOrNotReached(l10n, error, l10n.chatShareFailed);
 
+/// Why a chat without a link offers nothing: the account may not make one, or
+/// its server could not say. Null while it is being asked.
+String? _nothingToShare(
+  AppLocalizations l10n,
+  FeatureAvailabilityReader read,
+  Conversation conversation,
+) {
+  if (!isLibreChatConversation(conversation)) {
+    return openWebUiAccountMay(read, 'share')
+        ? l10n.unableToConnectServer
+        : l10n.libraryAccessAccountCantShare;
+  }
+  final capabilities = read(libreChatCapabilitiesProvider);
+  if (capabilities.isLoading) return null;
+  return capabilities.hasError
+      ? l10n.unableToConnectServer
+      : l10n.libraryAccessAccountCantShare;
+}
+
 Future<void> _showNativeChatShareSheet({
   required BuildContext context,
   required Conversation conversation,
@@ -189,6 +208,14 @@ Future<void> _showNativeChatShareSheet({
   }) {
     if (!context.mounted) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
+  }
+
+  if (!canPublish && !hasExistingShare) {
+    showMessage(
+      _nothingToShare(l10n, container.read, conversation) ??
+          l10n.unableToConnectServer,
+    );
+    return;
   }
 
   Rect? shareOriginForContext() {
@@ -595,18 +622,22 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
             ),
           )
         : ref.watch(chat.openWebUiChatActionOfferedProvider('share'));
+    final accountChanged =
+        isLibreChatConversation(widget.conversation) &&
+        chat.libreChatActionAccountChanged(
+          openedFor: _libreChatAccount,
+          active: ref.watch(activeLibreChatAccountProvider)?.id,
+        );
     final rows = chatShareSheetRows(
-      unavailable:
-          isLibreChatConversation(widget.conversation) &&
-          chat.libreChatActionAccountChanged(
-            openedFor: _libreChatAccount,
-            active: ref.watch(activeLibreChatAccountProvider)?.id,
-          ),
+      unavailable: accountChanged,
       linked: hasExistingShare,
       canPublish: canPublish,
       audienceOffered: _audience != null,
     );
     final asIs = rows.contains(ChatShareSheetRow.copyLinkAsIs);
+    final nothingToShare = rows.isEmpty && !accountChanged && !_isLookingUp
+        ? _nothingToShare(l10n, ref.watch, widget.conversation)
+        : null;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -655,7 +686,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
             Text(
               hasExistingShare
                   ? l10n.shareChatExisting
-                  : l10n.shareChatDescription,
+                  : nothingToShare ?? l10n.shareChatDescription,
               style: AppTypography.bodyMediumStyle.copyWith(
                 color: theme.textSecondary,
                 height: 1.35,
