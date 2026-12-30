@@ -683,7 +683,7 @@ class AdaptivePopupMenuButton<T> {
         shrinkWrap: shrinkWrap,
         buttonStyle: _nativeButtonStyle(buttonStyle),
       );
-      return _newPerAppearance(tint, button);
+      return _newPerAppearance(tint, button.hosted);
     }
     return _flutterMenu<T>(
       key: key,
@@ -737,7 +737,7 @@ class AdaptivePopupMenuButton<T> {
         size: size,
         buttonStyle: _nativeButtonStyle(buttonStyle),
       );
-      button = _newPerAppearance(tint, native);
+      button = _newPerAppearance(tint, native.hosted);
     } else {
       button = _flutterMenu<T>(
         key: key,
