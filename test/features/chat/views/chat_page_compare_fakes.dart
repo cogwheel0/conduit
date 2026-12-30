@@ -227,3 +227,45 @@ class _WaitingDirectAdapter implements DirectProviderAdapter {
     if (!done.isCompleted) done.complete();
   }
 }
+
+class _WaitingDesktopHermesApi extends HermesApiService
+    implements HermesDesktopTurnService {
+  _WaitingDesktopHermesApi()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example.test',
+          mode: HermesBackendMode.desktopGateway,
+        ),
+        dio: Dio(),
+      );
+
+  final events = StreamController<HermesRunEvent>();
+  final asked = Completer<void>();
+
+  @override
+  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
+    String id,
+  ) async => const [];
+
+  @override
+  Future<String> createDesktopSession({
+    String? title,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+  }) async => 'desktop-session-1';
+
+  @override
+  Future<HermesResponseStream> streamDesktopResponse(
+    HermesChatInput input, {
+    String? sessionId,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+    String? voiceContext,
+    int? truncateBeforeRowId,
+    int? truncateSeenThroughRowId,
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    return HermesResponseStream(events: events.stream);
+  }
+}

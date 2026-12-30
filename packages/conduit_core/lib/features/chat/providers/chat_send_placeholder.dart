@@ -389,6 +389,10 @@ Future<void> durableSend(
   /// The message as a host keeps it that knows its message box better, and says
   /// itself what becomes of one that fails; or as it waited in a queue.
   SentMessage? sent,
+
+  /// The message as the page shows it already ([showTurnOnItsWay]): it goes into the
+  /// chat under the same ids, and is over then.
+  TurnOnItsWay? shownAhead,
 }) => goingAhead(ref, (ahead) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () => _whileKept(
   ref,
   // The voice has answered already: it is stored as said.
@@ -406,7 +410,10 @@ Future<void> durableSend(
             )
           : null),
   own: sent?.waited ?? true,
-  onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+  onAssistantPlaceholderCreated: (handle) {
+    shownAhead?.over();
+    onAssistantPlaceholderCreated?.call(handle);
+  },
   send: (onAssistantPlaceholderCreated) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   void committed() {
@@ -486,6 +493,7 @@ Future<void> durableSend(
       enforcedLate ? _askedAsTemporary(asked) : asked,
       shown,
       agreed,
+      shownAhead,
     );
   }
 
@@ -699,8 +707,9 @@ Future<void> durableSend(
 
   // Mint both ids ONCE (R8): the placeholder, the DB row, and the completion
   // payload all share `assistantMessageId`.
-  final userMessageId = const Uuid().v4();
-  final assistantMessageId = const Uuid().v4();
+  final userMessageId = shownAhead?.userMessageId ?? const Uuid().v4();
+  final assistantMessageId =
+      shownAhead?.assistantMessageId ?? const Uuid().v4();
 
   // ---- optimistic UI (instant; NON-NEGOTIABLE 4) ----
   final sentContextAttachments =
