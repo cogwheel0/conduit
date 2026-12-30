@@ -623,6 +623,8 @@ void main() {
           text: 'Is the kettle on?',
         ),
       );
+      // The send can return first, while another drain of the outbox runs.
+      await owui.chats.taskStarted.future;
       turns
         ..queueAdd(
           const QueueAdd(chatId: chatId, text: 'And the lid?', context: [note]),
@@ -1027,10 +1029,12 @@ void main() {
       const other = 'chat-garden';
       owui.chats
         ..seed(other, userId: 'user-ada')
+        ..taskStarted = Completer<void>()
         ..holdStream = Completer<void>();
       await turns.send(
         const SendTurn(chatId: other, model: 'kettle-model', text: 'Rain?'),
       );
+      await owui.chats.taskStarted.future;
       turns.queueAdd(const QueueAdd(chatId: other, text: 'And tomorrow?'));
       final app = runtime.container;
       await until(app, appDatabaseProvider, (database) => database != null);
