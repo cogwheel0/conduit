@@ -18,9 +18,7 @@ import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/streaming_markdown_widget.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
-import '../../auth/services/proxy_sign_in_again.dart';
 
-import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/services/structured_output.dart'
     show displayedChatFiles;
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -57,13 +55,13 @@ import '../services/message_link_opener.dart';
 import '../services/shared_link_opener.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
-import 'package:conduit_core/features/chat/views/queued_card.dart';
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
 import 'answer_words.dart';
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
 import 'image_gallery_scope.dart';
+import 'queued_answer_card.dart';
 import 'spoken_sentence.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -88,7 +86,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatForkAvailability,
         comparisonColumnModelId,
         modelByIdOrSelected,
-        reasoningEffortOptedIn,
         isReasoningEffortRejection,
         isUnconfirmedLibreChatMessage,
         ComparisonAnswerStop,
@@ -131,7 +128,6 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
 import 'made_artifacts.dart';
-import 'queued_card_words.dart';
 import 'made_items.dart';
 import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
@@ -1585,7 +1581,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 ],
 
                 if (showQueuedAsEmptyState)
-                  _buildQueuedCompletionBanner(queuedCompletion)
+                  QueuedAnswerCard(
+                    info: queuedCompletion,
+                    model: () => _modelByIdOrSelected(_answerModelId),
+                    onFailed: _handleQueuedCompletionActionError,
+                  )
                 else if (suppressEmptyQueuedContent)
                   const SizedBox.shrink()
                 else
@@ -1601,7 +1601,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
                 if (showQueuedRecoveryBanner) ...[
                   const SizedBox(height: Spacing.sm),
-                  _buildQueuedCompletionBanner(queuedCompletion),
+                  QueuedAnswerCard(
+                    info: queuedCompletion,
+                    model: () => _modelByIdOrSelected(_answerModelId),
+                    onFailed: _handleQueuedCompletionActionError,
+                  ),
                 ],
 
                 if (_activeMergedResponse case final merged?
@@ -1760,169 +1764,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
 
     return AnswerButtonsRoom(taken: awaitsWords);
-  }
-
-  Widget _buildQueuedCompletionBanner(QueuedCompletionInfo info) {
-    final l10n = AppLocalizations.of(context)!;
-    final conduitTheme = context.conduitTheme;
-    final errorColor = Theme.of(context).colorScheme.error;
-    final accentColor = info.showsFailed
-        ? errorColor
-        : conduitTheme.accentTextOnTint;
-    final tint = info.showsFailed ? errorColor : conduitTheme.buttonPrimary;
-    final card = queuedCard(
-      failed: info.showsFailed,
-      parentGone: info.parentGone,
-      offline: info.isOffline,
-      settingsUnread: info.settingsUnread,
-      httpsOnly: info.httpsOnly,
-      notAllowed: info.notAllowed,
-      proxyAsks: ref.watch(proxySignInNeededProvider) != null,
-      alwaysRefused: info.showsFailed
-          ? null
-          : ref.watch(queuedAlwaysRefusalProvider),
-    );
-    final (:title, :message) = queuedCardWords(
-      card.title,
-      card.line,
-      l10n,
-      proxySignIn: proxySignInMessage(ref, l10n),
-    );
-    final icon = queuedCardIcon(card.title, failed: info.showsFailed);
-
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 560),
-      padding: const EdgeInsets.all(Spacing.md),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.08),
-        border: Border.all(color: tint.withValues(alpha: 0.22)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: accentColor),
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: conduitTheme.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (message != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        message,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: conduitTheme.textSecondary),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Spacing.sm),
-          Wrap(
-            spacing: Spacing.xs,
-            runSpacing: Spacing.xs,
-            children: [
-              ?switch (card.button) {
-                QueuedCardButton.none => null,
-                QueuedCardButton.useHttps => const UseHttpsButton(),
-                QueuedCardButton.signInToProxy =>
-                  const ProxySignInAgainButton(),
-                QueuedCardButton.retry => ConduitButton(
-                  onPressed: () => _retryQueuedCompletion(info),
-                  text: l10n.retry,
-                  icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-                  isCompact: true,
-                ),
-              },
-              if (_isQueuedReasoningEffortRejection(info))
-                ConduitButton(
-                  onPressed: () => _retryQueuedWithoutReasoningEffort(info),
-                  text: l10n.retryWithoutReasoningEffort,
-                  icon: Platform.isIOS
-                      ? CupertinoIcons.slash_circle
-                      : Icons.highlight_off,
-                  isCompact: true,
-                  isSecondary: true,
-                ),
-              ConduitButton(
-                onPressed: () => _cancelQueuedCompletion(info),
-                text: l10n.cancel,
-                icon: Platform.isIOS ? CupertinoIcons.xmark : Icons.close,
-                isCompact: true,
-                isSecondary: true,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _retryQueuedCompletion(QueuedCompletionInfo info) {
-    unawaited(() async {
-      try {
-        await ref.read(queuedCompletionActionsProvider).retry(info);
-      } catch (error, stackTrace) {
-        _handleQueuedCompletionActionError(error, stackTrace);
-      }
-    }());
-  }
-
-  /// Recovery for a completion the provider rejected for its frozen
-  /// `reasoning_effort`: clear the opt-ins for later turns and re-arm the op
-  /// with the parameter stripped from its stored settings snapshot. The
-  /// clearing is best effort here — the replay itself is fixed by the strip,
-  /// so a failed clear must not block the retry. It is still said out loud:
-  /// an unconfirmed clear can leave an opt-in effective for later sends, and
-  /// which half failed (model pick, chat override) the boolean cannot say.
-  void _retryQueuedWithoutReasoningEffort(QueuedCompletionInfo info) {
-    unawaited(() async {
-      try {
-        final cleared = await clearReasoningEffortForRetry(
-          ref,
-          _modelForQueuedRetry(),
-        );
-        if (!mounted) return;
-        if (!cleared) {
-          AdaptiveSnackBar.show(
-            context,
-            message: AppLocalizations.of(context)!
-                .reasoningEffortClearIncomplete,
-            type: AdaptiveSnackBarType.warning,
-          );
-        }
-        await ref
-            .read(queuedCompletionActionsProvider)
-            .retryWithoutReasoningEffort(info);
-      } catch (error, stackTrace) {
-        _handleQueuedCompletionActionError(error, stackTrace);
-      }
-    }());
-  }
-
-  void _cancelQueuedCompletion(QueuedCompletionInfo info) {
-    unawaited(() async {
-      try {
-        await ref.read(queuedCompletionActionsProvider).cancel(info);
-      } catch (error, stackTrace) {
-        _handleQueuedCompletionActionError(error, stackTrace);
-      }
-    }());
   }
 
   /// Stops this answer's task. The answer keeps running when the server refuses,
@@ -2780,7 +2621,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   /// The model the queued completion replays under: always the one the
   /// answer (the queued op's placeholder) carries, never whichever model is
   /// selected now — a parked turn re-drains with its stored model.
-  Model? _modelForQueuedRetry() => _modelByIdOrSelected(_answerModelId);
+
 
   /// The chat's own saved `reasoning_effort`, which a model that advertises
   /// support is sent over the picker's value.
@@ -2790,24 +2631,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         errorText: errorText,
         retryModel: retryModel,
       );
-
-  /// Retry Without Reasoning Effort on a parked queued completion, as the
-  /// core decides it for every UI ([queuedCompletionRejectsReasoningEffort]):
-  /// the replay sends the snapshot frozen at enqueue time, so the rejected
-  /// value can still be on the wire after the picker and the chat override
-  /// went back to automatic (issue #779).
-  bool _isQueuedReasoningEffortRejection(QueuedCompletionInfo info) {
-    final retryModel = _modelForQueuedRetry();
-    return queuedCompletionRejectsReasoningEffort(
-      info,
-      retryModel,
-      liveOptIn: reasoningEffortOptedIn(
-        ref,
-        chatParams: ref.read(activeConversationProvider)?.chatParams,
-        model: retryModel,
-      ),
-    );
-  }
 
   Future<void> _retryWithoutReasoningEffort() async {
     // "Automatic" clears the local pick and, for a model that was sent it,
