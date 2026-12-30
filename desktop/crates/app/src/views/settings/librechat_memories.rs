@@ -22,8 +22,8 @@ use conduit_protocol::{
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncWindowContext, Context, ElementId, Entity, SharedString, WeakEntity,
-    Window, div, px,
+    AnyElement, App, AsyncWindowContext, Context, ElementId, Entity, Role, SharedString,
+    WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -370,7 +370,12 @@ impl Render for LibreChatMemoriesView {
         }
         let mut rows = vec![];
         for (i, m) in list.memories.iter().enumerate() {
-            let mut buttons = div().flex().gap(px(6.));
+            let mut buttons = div()
+                .id(("librechat-memory", i))
+                .role(Role::Group)
+                .aria_label(format!("{}: {}", m.key, m.value))
+                .flex()
+                .gap(px(6.));
             if list.can_update {
                 let memory = m.clone();
                 buttons = buttons.child(

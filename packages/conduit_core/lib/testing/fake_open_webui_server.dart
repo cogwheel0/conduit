@@ -735,6 +735,7 @@ class FakeOpenWebUiServer {
     final record = _chats[id];
     if (record == null) return null;
     record.archived = !record.archived;
+    record.folderId = null;
     return _toChatResponse(record);
   }
 
@@ -742,7 +743,8 @@ class FakeOpenWebUiServer {
   /// sets the chat's `folder_id` (a non-null target must reference a seeded
   /// folder, mirroring the ownership check). Like the vendored
   /// `update_chat_folder_id_by_id_and_user_id` (`models/chats.py`) before
-  /// 0.14.1, the move ALSO forces `pinned = False` ([moveUnpins]). Returns
+  /// 0.14.1, the move ALSO forces `pinned = False` ([moveUnpins]). A move into
+  /// a folder brings the chat out of the archive. Returns
   /// the `ChatResponse`; null on a missing chat id.
   Map<String, dynamic>? moveChatToFolder(String id, String? folderId) {
     final record = _chats[id];
@@ -751,6 +753,7 @@ class FakeOpenWebUiServer {
       throw FakeOpenWebUiHttpException(404, 'Not found');
     }
     record.folderId = folderId;
+    if (folderId != null) record.archived = false;
     if (moveUnpins) record.pinned = false;
     record.updatedAt = _now();
     return _toChatResponse(record);

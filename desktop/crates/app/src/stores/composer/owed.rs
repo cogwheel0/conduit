@@ -79,7 +79,7 @@ pub(super) fn waits() -> impl Iterator<Item = Duration> {
     waits.map(Duration::from_secs)
 }
 
-fn joined(stored: impl Into<DraftWords>, typed: impl Into<DraftWords>) -> DraftWords {
+pub(super) fn joined(stored: impl Into<DraftWords>, typed: impl Into<DraftWords>) -> DraftWords {
     stored.into().above(typed.into())
 }
 

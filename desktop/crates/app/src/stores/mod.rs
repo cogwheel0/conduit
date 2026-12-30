@@ -62,6 +62,7 @@ pub mod layout;
 pub(crate) mod list_retry;
 pub mod location;
 pub mod media;
+pub mod memories;
 pub mod navigation;
 pub mod notifications;
 pub mod palette;
@@ -128,6 +129,7 @@ pub struct Stores {
     /// The Open WebUI account's Interface settings (transcript, composer,
     /// speech, Settings).
     pub interface: Entity<interface::InterfaceStore>,
+    pub memories: Entity<memories::MemoriesStore>,
     /// Settings › Notifications.
     pub notifications: Entity<notifications::NotificationsStore>,
     /// Read aloud: the reading, and this window's voice and player.
@@ -207,6 +209,7 @@ impl Stores {
             sections: cx.new(|_| SectionsStore::load(None)),
             app_settings: cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone())),
             interface: cx.new(|_| interface::InterfaceStore::new(rpc.clone())),
+            memories: cx.new(|_| memories::MemoriesStore::new(rpc.clone())),
             speech: cx.new(|cx| speech::SpeechStore::new(rpc.clone(), connection.clone(), cx)),
             call: cx.new(|cx| call::CallStore::new(rpc.clone(), connection, cx)),
             calendar: cx.new(|_| calendar::CalendarStore::new(rpc.clone())),
@@ -248,6 +251,7 @@ impl Stores {
         let sections = cx.new(|_| SectionsStore::load(Some(sections_file)));
         let app_settings = cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone()));
         let interface = cx.new(|_| interface::InterfaceStore::new(rpc.clone()));
+        let memories = cx.new(|_| memories::MemoriesStore::new(rpc.clone()));
         let notifications = cx.new(|_| notifications::NotificationsStore::new(rpc.clone()));
         let speech = {
             let connection = connection.clone();
@@ -289,6 +293,7 @@ impl Stores {
             sections,
             app_settings,
             interface,
+            memories,
             notifications,
             speech,
             call,
@@ -308,6 +313,7 @@ impl Stores {
         hermes_admin::wire(&stores, cx);
         app_settings::wire(&stores, cx);
         interface::wire(&stores, cx);
+        memories::wire(&stores, cx);
         notifications::wire(&stores, cx);
         speech::wire(&stores, cx);
         call::wire(&stores, cx);

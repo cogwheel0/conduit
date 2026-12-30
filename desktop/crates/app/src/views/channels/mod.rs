@@ -26,6 +26,7 @@ pub mod link;
 pub mod members;
 pub mod model;
 pub mod timeline;
+mod unsent;
 pub mod words;
 
 use std::rc::Rc;
@@ -51,6 +52,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::channel::sending::Written;
 use crate::stores::channel::{
     CHANNEL_EVENTS, ChannelStore, ChannelStoreEvent, Failure, Subscribe, scope,
 };
@@ -107,6 +109,9 @@ pub enum MessageCommand {
     Edit,
     Copy,
     Delete,
+    /// On a message that wasn't sent: once more, or not at all.
+    Retry,
+    LetGo,
 }
 
 /// A message menu's item.
@@ -188,6 +193,7 @@ impl ChannelPane {
         };
         words.update(cx, |w, cx| {
             w.refresh(&stores, cx);
+            w.put_back(window, cx);
             w.shown = Some(store.downgrade());
         });
         let reply_choices = words.read(cx).reply_choices;
@@ -300,7 +306,9 @@ impl ChannelPane {
             (w.edit, w.replying_to, w.shown) = (edit, replying_to, None);
             w.reply_choices = choices;
         });
-        self.store.update(cx, |s, cx| s.close(cx));
+        for unsent in self.store.update(cx, |s, cx| s.close(cx)) {
+            self.words.update(cx, |w, _| w.not_sent(unsent));
+        }
         self.leave_front(cx);
     }
 
@@ -398,7 +406,6 @@ impl ChannelPane {
             }
             ChannelStoreEvent::Failed(failure) => {
                 let text = match failure {
-                    Failure::Send => l.desktop_channel_send_failed(),
                     Failure::Edit => l.desktop_channel_edit_failed(),
                     Failure::Delete => l.desktop_channel_delete_failed(),
                     Failure::React => l.desktop_channel_react_failed(),
@@ -521,40 +528,19 @@ impl ChannelPane {
         } else {
             None
         };
-        let (text, mentions) = (text.clone(), mentions.clone());
-        let used = used.with_mentions(mentions.clone());
-        // A thread's post answers its thread.
-        let answers = self.store.read(cx).replying_to.clone();
-        let answers = answers.filter(|_| !thread);
-        let choices = self.store.read(cx).reply_choices;
-        let posted = self.store.update(cx, |s, cx| {
-            s.post(text.clone(), mentions, files, parent.clone(), cx)
-        });
-        self.words.update(cx, |w, _| w.posts());
-        // Both stay until it is known, though the pane may go.
-        let (words, store) = (self.words.clone(), self.store.clone());
-        let toasts = self.stores.toasts.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let failed = posted.await == Ok(false);
-            drop(store);
-            let _ = cx.update(|window, cx| {
-                words.update(cx, |w, cx| {
-                    w.posted();
-                    if failed {
-                        w.post_failed(parent, text, used, window, cx);
-                    }
-                });
-                if !failed || this.upgrade().is_some() {
-                    return;
-                }
-                if let Some(id) = answers {
-                    words.update(cx, |w, cx| w.answer_again(id, choices, cx));
-                }
-                let why = cx.l10n().desktop_channel_send_failed();
-                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
-            });
-        })
-        .detach();
+        if text.trim().is_empty() && files.is_empty() {
+            return;
+        }
+        let written = Written {
+            text: text.clone(),
+            mentions: mentions.clone(),
+            files,
+            parent_id: parent,
+            used,
+        };
+        let me = self.my_name(cx);
+        let answer = self.store.update(cx, |s, cx| s.post(written, me, cx));
+        self.follow_post(answer, window, cx);
     }
 
     /// Reply: the composer answers this message.
@@ -593,6 +579,7 @@ impl ChannelPane {
             return;
         };
         let details = store.details.clone();
+        let sending = store.sending(&message_id).map(|s| s.failed);
         let _ = store;
         let l = cx.l10n().clone();
         let can_post = details.as_ref().is_none_or(|d| d.channel.can_post);
@@ -605,6 +592,10 @@ impl ChannelPane {
             })
         };
         let mut menu = NativeMenu::new();
+        if let Some(failed) = sending {
+            unsent::menu(menu, failed, item, &l).show(position, window, cx);
+            return;
+        }
         if can_post {
             menu = menu.menu(
                 l.desktop_channel_add_reaction_menu(),
@@ -643,6 +634,8 @@ impl ChannelPane {
         let id = menu.message_id.clone();
         match &menu.command {
             MessageCommand::AddReaction => self.show_reaction_picker(id, menu.position, window, cx),
+            MessageCommand::Retry => self.send_again(&id, window, cx),
+            MessageCommand::LetGo => self.store.update(cx, |s, cx| s.drop_unsent(&id, cx)),
             MessageCommand::Reply => self.reply_to(id, window, cx),
             MessageCommand::Thread => self.open_thread(id, window, cx),
             MessageCommand::Pin(pinned) => {
@@ -1438,8 +1431,18 @@ mod tests {
         vcx.run_until_parked();
         pane.update_in(vcx, |p, window, cx| {
             p.words.update(cx, |w, cx| {
-                let text = "Seedlings by Friday".into();
-                w.post_failed(Some("m1".into()), text, used, window, cx)
+                w.not_sent(crate::stores::channel::sending::Unsent {
+                    written: Written {
+                        text: "Seedlings by Friday".into(),
+                        mentions: vec![],
+                        files: vec![],
+                        parent_id: Some("m1".into()),
+                        used,
+                    },
+                    answers: None,
+                    choices: 0,
+                });
+                w.put_back(window, cx)
             })
         });
         pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
@@ -1455,10 +1458,7 @@ mod tests {
                     .collect::<Vec<_>>(),
             )
         });
-        assert!(
-            text.contains("Seedlings by Friday") && text.contains("Newer words"),
-            "a thread's words were dropped: {text:?}"
-        );
+        assert_eq!(text, "Newer words\n\nSeedlings by Friday");
         assert_eq!(
             files,
             vec!["plan.pdf".to_string()],

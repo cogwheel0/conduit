@@ -562,6 +562,19 @@ class BackgroundStreamingService : Service() {
         println("BackgroundStreamingService: Service stopped")
     }
 
+    /**
+     * Android's own limit for the day is used up (6 hours in 24, all of the
+     * service's runs together). It ends the app with an exception unless the
+     * service stops within a few seconds.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        println("BackgroundStreamingService: Android's time limit reached, stopping service")
+        sendBroadcast(Intent(ACTION_TIME_LIMIT_APPROACHING).apply {
+            putExtra(EXTRA_REMAINING_MINUTES, 0)
+        })
+        stopStreaming()
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         println("BackgroundStreamingService: Task removed, stopping service")
         stopStreaming()

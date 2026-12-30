@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../markdown_render_gate.dart';
@@ -95,6 +97,13 @@ class _ChunkedBlockColumnState extends State<ChunkedBlockColumn> {
     // Shrinking documents clamp.
     if (widget.revealImmediately) {
       _revealed = widget.children.length;
+    } else if (_revealed == oldWidget.children.length &&
+        widget.children.length > _revealed) {
+      // An answer's last blocks come with its buttons, not a frame after.
+      _revealed = math.min(
+        widget.children.length,
+        _revealed + widget.chunkSize,
+      );
     } else if (_revealed > widget.children.length) {
       _revealed = widget.children.length;
     }

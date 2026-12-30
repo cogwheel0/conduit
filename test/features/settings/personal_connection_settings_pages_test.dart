@@ -133,7 +133,8 @@ final class _Rig {
   /// without timers, so draining the event queue is enough.
   Future<void> settle(Future<Object?> work) async {
     await work;
-    await pumpEventQueue();
+    // A switch lets go of the page before its server has answered.
+    await pumpEventQueue(times: 60);
   }
 }
 
@@ -645,6 +646,36 @@ void main() {
 
       await rig.change(_row('name'), 'Alpha renamed');
       expect(rig.row(_alpha, '$_alpha-test-result'), isNull);
+    });
+
+    test('a switch on its way for one account is not shown to the next', () async {
+      final rig = await pump();
+      await rig.open(_list);
+      bool? waits() => rig.row(_list, _alpha)?.pending;
+      rig.server.gateFirstPost();
+      final saving = rig.module.handleChange(
+        '${_row('enabled')}:off',
+        true,
+        _l10n,
+      );
+      await rig.server.postEntered.future;
+      await rig.settle(saving);
+      expect(waits(), isTrue);
+
+      rig.current = false;
+      rig.useSession(
+        PersonalConnectionsSession(
+          api: rig.api,
+          authSnapshot: rig.api.captureAuthSnapshot(),
+          accountName: 'Sam',
+          isCurrent: () => true,
+        ),
+      );
+      await rig.settle(rig.container.read(personalConnectionsProvider.future));
+      expect(waits(), isNull);
+      rig.server.releasePost.complete();
+      await rig.settle(Future<void>.value());
+      expect(waits(), isNull);
     });
 
     test('an entry the form cannot edit shows its values read-only, '

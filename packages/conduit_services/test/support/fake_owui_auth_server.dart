@@ -581,6 +581,7 @@ final class FakeOwuiAuthServer {
     }
     if (models.isNotEmpty &&
         await chats._handle(request, path, _users[email]!, version)) {
+      chats._tellStored();
       return;
     }
     // Open WebUI's `update_password`: the current password is checked, the

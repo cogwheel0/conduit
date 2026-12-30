@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "Zeptejte se na cokoli. Odpověď se zobrazí tady a uloží se k vašim konverzacím.",
   "desktopQuickAskEmptyNotSaved": "Zeptejte se na cokoli. Odpověď se zobrazí tady.",
+  "desktopQuickAskNotSentInChat": "Vaše zpráva nebyla odeslána. Najdete ji v poli pro zprávu jejího chatu.",
   "desktopOpenInConduit": "Otevřít v Conduitu",
   "desktopOpenFilesTooMany": "{count, plural, one{Další {count} soubor nebyl připojen: najednou lze otevřít nejvýše {max}.} few{Další {count} soubory nebyly připojeny: najednou lze otevřít nejvýše {max}.} many{Dalších {count} souboru nebylo připojeno: najednou lze otevřít nejvýše {max}.} other{Dalších {count} souborů nebylo připojeno: najednou lze otevřít nejvýše {max}.}}",
   "@desktopOpenFilesTooMany": {

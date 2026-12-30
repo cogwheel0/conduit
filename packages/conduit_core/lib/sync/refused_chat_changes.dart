@@ -3,6 +3,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -66,8 +67,21 @@ class RefusedChatChanges {
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     await _confirm(refused);
     final session = _session();
+    final chats = _db.chatsDao;
+    final (envelopes, titles) = (
+      chats.localEnvelopeClock,
+      chats.localTitleClock,
+    );
     final server = await _serverCopy(op.chatId!, refused);
-    await _settle(op, refused, server, session);
+    await _settle(
+      op,
+      refused,
+      server,
+      session,
+      changedSince: () =>
+          chats.envelopeChangedSince(op.chatId!, envelopes) ||
+          chats.titleWrittenSince(op.chatId!, titles),
+    );
   }
 
   /// Runs [read], which looks at the chat before the update [op] is sent, and
@@ -93,23 +107,33 @@ class RefusedChatChanges {
     }
   }
 
-  /// [server] is the chat as the server has it, null when it is gone, as
-  /// [session] was told.
+  /// [read] is the chat as the server has it, null when it is gone, as
+  /// [session] was told. It is read again when the chat was [changedSince] here:
+  /// it may tell of the chat before that.
   Future<void> _settle(
     OutboxOp op,
     SyncTerminalException refused,
-    Map<String, dynamic>? server,
-    Object? session,
-  ) async {
+    Map<String, dynamic>? read,
+    Object? session, {
+    bool Function()? changedSince,
+  }) async {
     final chatId = op.chatId!;
     await _locks.runExclusive(chatId, () async {
-      final chat = await _db.chatsDao.getChat(chatId);
-      if (session == null || !identical(_session(), session)) {
-        throw _Waits(refused);
+      void requireSession() {
+        if (session == null || !identical(_session(), session)) {
+          throw _Waits(refused);
+        }
       }
+
+      final chat = await _db.chatsDao.getChat(chatId);
+      requireSession();
       // Deleted here since, or let go with the change by the full pass, which
       // told of it.
       if (chat == null || chat.deleted) return;
+      final server = read != null && (changedSince?.call() ?? false)
+          ? await _serverCopy(chatId, refused)
+          : read;
+      requireSession();
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,
@@ -136,12 +160,31 @@ class RefusedChatChanges {
           folderId: Value(server['folder_id'] as String?),
           settledSeq: op.seq,
         );
+        if (ChatUpdateEdits.decode(op.payload).title) {
+          await _putTitleBack(op, chat.title, server['title']);
+        }
         // Undone: the update waits for the session in use now.
-        if (!identical(_session(), session)) throw _Waits(refused);
+        requireSession();
       });
       if (!identical(_session(), session)) return;
       _tell?.call(ChatRefusal.changed, chat.title);
     });
+  }
+
+  /// The title [shown] goes back to the [server]'s, unless the chat was renamed
+  /// again since.
+  Future<void> _putTitleBack(OutboxOp op, String shown, Object? server) async {
+    if (server is! String || server == shown) return;
+    final later = await _db.outboxDao.pendingChatEdits(
+      op.chatId!,
+      exceptSeq: op.seq,
+    );
+    if (later.title) return;
+    await _db.chatsDao.updateServerGeneratedTitle(
+      op.chatId!,
+      server,
+      renamedHere: true,
+    );
   }
 
   /// What tells of a move refused by a 404 and put back, to the session in use

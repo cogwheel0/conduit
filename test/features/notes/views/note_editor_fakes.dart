@@ -123,7 +123,10 @@ class _RefusedLinks extends ConversationSelection {
   final asked = <String>[];
 
   @override
-  Future<SharedLinkOpening> selectLink(ChatLink link) async {
+  Future<SharedLinkOpening> selectLink(
+    ChatLink link, {
+    ChatOpenAttempt? page,
+  }) async {
     asked.add('${link.url}');
     return SharedLinkOpening.unavailable;
   }

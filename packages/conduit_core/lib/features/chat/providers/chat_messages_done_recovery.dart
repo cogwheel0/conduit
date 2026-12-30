@@ -1,5 +1,41 @@
 part of 'chat_providers.dart';
 
+/// Whether an answer of [userId]'s that the server's copy [chat] ends with, one
+/// of its comparison's included, is not done.
+bool answersUnfinished(Conversation chat, String? userId) {
+  final tail = chat.messages.lastOrNull;
+  if (tail == null || tail.role != 'assistant') return false;
+  final others = tail.metadata?[kMessageUnfinishedAnswersMetadataKey];
+  return {
+    if (_ChatMessagesDoneRecovery._serverReportsRunning(tail)) tail.id,
+    if (others is List) ...others.whereType<String>(),
+  }.any(
+    (id) => _ChatMessagesDoneRecovery._isThisAccounts(
+      _ChatMessagesDoneRecovery._answerAuthor(tail, id, chat.userId),
+      userId,
+    ),
+  );
+}
+
+/// A page's look for an answer that runs in the chat it opened, while it is out.
+final _answerLooks = Expando<Future<void>>();
+
+/// Has [page] show [copy], the server's with an answer that is not done, and
+/// follow that answer as opening the chat on it does, unless it does already.
+Future<void> followAnswerIn(
+  ChatMessagesNotifier page,
+  Conversation copy,
+) async {
+  await _answerLooks[page];
+  if (page._disposed ||
+      page._shouldProtectLocalStreamingState ||
+      page._isResumeStreamingActive) {
+    return;
+  }
+  page._ref.read(activeConversationProvider.notifier).set(copy);
+  await page._detectActiveOnOpen(copy);
+}
+
 /// How the open chat finishes an answer whose end it did not see: one the
 /// server stopped in the middle of, or one still running when the chat was
 /// opened again.
@@ -365,7 +401,13 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// last assistant message as streaming so the typing indicator + remote-task
   /// monitor engage. The server never sends `isStreaming`, so a reopened
   /// in-flight chat would otherwise render as an empty/partial response.
-  Future<void> _detectActiveOnOpen(Conversation conversation) async {
+  Future<void> _detectActiveOnOpen(Conversation conversation) {
+    final look = _lookForActiveOnOpen(conversation);
+    _answerLooks[this] = look;
+    return look;
+  }
+
+  Future<void> _lookForActiveOnOpen(Conversation conversation) async {
     final chatId = conversation.id;
     if (_disposed || isTemporaryChat(chatId)) return;
     if (!_hasOpenWebUiTaskRecoverableTail(

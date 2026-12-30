@@ -1366,7 +1366,11 @@ void main() {
   _queued(
     'a refusal told as the server\'s is not asked about again, whatever comes '
     'of that',
-    queue: _pin,
+    queue: (db) => db.chatsDao.patchChatParamsWithOutbox(
+      _chatId,
+      set: const {'seed': 3},
+      updatedAt: 2,
+    ),
     given: (server) => server
       ..refused = 'POST /api/v1/chats/$_chatId'
       ..refusal = '{"detail":"Not yours"}'

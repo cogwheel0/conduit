@@ -545,10 +545,13 @@ void main() {
 
     await chats.move(const MoveChat(chatId: chatId, folderId: 'folder-kiln'));
 
-    expect(owui.chats.stored[chatId]?['folder_id'], 'folder-kiln');
     expect(
       runtime.container.read(activeConversationProvider)?.folderId,
       'folder-kiln',
+    );
+    // The server is told behind it.
+    await owui.chats.storedAs(
+      () => owui.chats.stored[chatId]?['folder_id'] == 'folder-kiln',
     );
   });
 
@@ -563,9 +566,12 @@ void main() {
 
     await chats.setPinned(chatId, value: true);
 
-    expect(owui.chats.stored[chatId]?['pinned'], isTrue);
     expect(runtime.container.read(activeConversationProvider)?.pinned, isTrue);
     expect((await chats.get(chatId))?.summary.pinned, isTrue);
+    // The server is told behind it.
+    await owui.chats.storedAs(
+      () => owui.chats.stored[chatId]?['pinned'] == true,
+    );
   });
 
   test('an unarchive of the open chat reaches the chat the app shows, and '
@@ -585,12 +591,15 @@ void main() {
 
     await chats.setArchived(chatId, value: false);
 
-    expect(owui.chats.stored[chatId]?['archived'], isFalse);
     expect(
       runtime.container.read(activeConversationProvider)?.archived,
       isFalse,
     );
     expect((await chats.get(chatId))?.summary.archived, isFalse);
+    // The server is told behind it.
+    await owui.chats.storedAs(
+      () => owui.chats.stored[chatId]?['archived'] == false,
+    );
   });
 
   test('an edit whose chat is read after the account changed is refused, '

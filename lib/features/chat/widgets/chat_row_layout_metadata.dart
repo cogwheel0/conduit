@@ -15,6 +15,7 @@ class ChatRowLayoutMetadata {
     required this.showActionBar,
     required this.groupMessageIds,
     required this.regenerateFrom,
+    required this.goesAgain,
     required this.timeLine,
   });
 
@@ -52,6 +53,9 @@ class ChatRowLayoutMetadata {
   /// ([TranscriptRowLayout.writtenAgainFrom]).
   final String regenerateFrom;
 
+  /// Whether the question it answers can be sent again ([answerGoesAgain]).
+  final bool goesAgain;
+
   /// The time in the line above this row ([transcriptTimeLines]), if any.
   final DateTime? timeLine;
 
@@ -71,6 +75,7 @@ class ChatRowLayoutMetadata {
           showActionBar == other.showActionBar &&
           listEquals(groupMessageIds, other.groupMessageIds) &&
           regenerateFrom == other.regenerateFrom &&
+          goesAgain == other.goesAgain &&
           timeLine == other.timeLine;
 
   @override
@@ -87,6 +92,7 @@ class ChatRowLayoutMetadata {
     showActionBar,
     Object.hashAll(groupMessageIds),
     regenerateFrom,
+    goesAgain,
     timeLine,
   );
 }

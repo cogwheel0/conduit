@@ -48,6 +48,12 @@ pub fn drawn_in(block: &MessageBlockDto) -> bool {
 }
 
 impl AssistantRow {
+    /// Whether this answer takes a message its page asks to send, once nothing
+    /// is being answered.
+    pub(in crate::views::chat) fn takes_message(&self) -> bool {
+        self.flags.can_follow_up && !self.item.streaming && !self.item.stale
+    }
+
     /// Call `j` of block `i`: what it drew, with its own line above it where
     /// that has something to say, or just the line.
     pub(in crate::views::chat) fn call(
@@ -70,10 +76,9 @@ impl AssistantRow {
             .entry(call.id.clone())
             .or_insert_with(|| cx.new(|_| VisualizationView::new(id, host, shown.clone())))
             .clone();
-        let idle = !self.item.streaming && !self.item.stale;
         let running = self.host.store.upgrade();
         let running = running.is_some_and(|store| store.read(cx).is_streaming());
-        let can_send = self.flags.can_follow_up && idle && !running;
+        let can_send = self.takes_message() && !running;
         let done = call.done || !self.item.streaming;
         view.update(cx, |v, cx| v.set(shown, done, can_send, cx));
         let line = view.read(cx).needs_tool_row();

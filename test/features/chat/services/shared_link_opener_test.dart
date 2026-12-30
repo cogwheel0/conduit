@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/chat/services/shared_link_opener.dart';
+import 'package:conduit/features/chat/widgets/chat_opening_page.dart';
 import 'package:conduit/features/chat/widgets/shared_link_notice.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -9,6 +10,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show ChatLink;
 import 'package:conduit_core/models/conversation.dart';
@@ -27,15 +29,32 @@ class _Selection extends ConversationSelection {
   final asked = <String>[];
 
   @override
-  Future<SharedLinkOpening> selectLink(ChatLink link) async {
+  Future<SharedLinkOpening> selectLink(
+    ChatLink link, {
+    ChatOpenAttempt? page,
+  }) async {
     asked.add('${link.url}');
     return openings.removeAt(0);
   }
 
   @override
-  Future<SharedLinkOpening> selectById(String chatId) async {
+  Future<SharedLinkOpening> selectById(
+    String chatId, {
+    ChatOpenAttempt? page,
+  }) async {
     asked.add(chatId);
     return openings.removeAt(0);
+  }
+}
+
+/// Has each chat waited for.
+class _Waited extends _Selection {
+  _Waited(super.openings);
+
+  @override
+  Future<SharedLinkOpening> selectLink(ChatLink link, {ChatOpenAttempt? page}) {
+    page?.waits();
+    return super.selectLink(link, page: page);
   }
 }
 
@@ -46,7 +65,10 @@ class _Slow extends _Selection {
   final answer = Completer<SharedLinkOpening>();
 
   @override
-  Future<SharedLinkOpening> selectLink(ChatLink link) => answer.future;
+  Future<SharedLinkOpening> selectLink(
+    ChatLink link, {
+    ChatOpenAttempt? page,
+  }) => answer.future;
 
   @override
   void cancelShared() {
@@ -164,6 +186,44 @@ void main() {
     });
   }
 
+  testWidgets('one\'s own chat that has to be waited for has its page, which '
+      'says why it does not open, and Retry opens it', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/notes/n-1',
+      routes: [
+        GoRoute(
+          path: '/chat',
+          builder: (_, _) =>
+              const ChatOpeningOver(child: Scaffold(body: Text('the chat'))),
+        ),
+        GoRoute(path: '/notes/:id', builder: (_, _) => const Text('a note')),
+      ],
+    );
+    addTearDown(router.dispose);
+    attachRouterForTest(router);
+    late BuildContext tapped;
+    final waited = _Waited([
+      SharedLinkOpening.offline,
+      SharedLinkOpening.opened,
+    ]);
+    await _pump(tester, waited, (context) => tapped = context, router: router);
+    await tester.pumpAndSettle();
+    final opening = openTappedChatLink(tapped, _own, scope: 'test');
+    await tester.pumpAndSettle();
+    expect(find.text('a note'), findsNothing);
+    expect(find.text('the chat'), findsNothing);
+    expect(
+      find.textContaining("This chat isn't on this device"),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(l10n.retry));
+    await tester.pumpAndSettle();
+    expect(await opening, isTrue);
+    expect(find.text('the chat'), findsOneWidget);
+    expect(waited.asked, [_own, _own]);
+  });
+
   test('the notice says who shared it, and that one\'s own is a copy', () {
     Conversation chat({String? owner, String? name}) => Conversation(
       id: 'shared:share-1',
@@ -194,6 +254,9 @@ Future<void> _pump(
     overrides: [conversationSelectionProvider.overrideWith(() => selection)],
     child: router != null
         ? MaterialApp.router(
+            theme: AppTheme.light(TweakcnThemes.conduit),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             routerConfig: router,
             builder: (context, child) {
               onContext(context);

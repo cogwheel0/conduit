@@ -1800,50 +1800,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     return false;
   }
 
-  Future<void> _runtimeQueue(String storedId, String text) async {
-    final binding = await _resume(storedId);
-    if (_canonical) {
-      // Sent again under the same submission id after a lost answer, the
-      // prompt is still queued once.
-      final submissionId = const Uuid().v4();
-      Future<void> submit(HermesSessionBinding binding) =>
-          _rpc.request<Object?>(
-            'prompt.submit',
-            params: {
-              'session_id': binding.runtimeId,
-              'text': text,
-              'queued': true,
-              'submission_id': submissionId,
-              ..._sessionScope(binding.storedId),
-            },
-          );
-      try {
-        await submit(binding);
-      } on HermesDesktopRpcException catch (error) {
-        if (!error.deliveryAmbiguous) rethrow;
-        await submit((await _resumeSnapshot(storedId, refresh: true)).binding);
-      }
-      return;
-    }
-    final baseline = await _matchingPromptMarkers(storedId, text);
-    try {
-      await _rpc.request<Object?>(
-        'prompt.submit',
-        params: {
-          'session_id': binding.runtimeId,
-          'text': text,
-          'queued': true,
-          ..._sessionScope(binding.storedId),
-        },
-      );
-    } on HermesDesktopRpcException catch (error) {
-      if (!error.deliveryAmbiguous ||
-          !await _ambiguousPromptWasAccepted(storedId, text, baseline)) {
-        rethrow;
-      }
-    }
-  }
-
   Future<bool> _ambiguousPromptWasAccepted(
     String storedId,
     String text,

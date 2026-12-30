@@ -132,6 +132,7 @@ void main() {
             terminalAgentChat: testCase['terminalAgentChat'] as bool,
             answerModel: testCase['answerModel'] as String?,
             error: null,
+            goesAgain: true,
           ),
         }).deepEquals(testCase['expected'] as Map<String, dynamic>);
       });
@@ -146,6 +147,7 @@ void main() {
             terminalAgentChat: false,
             answerModel: 'hermes-agent',
             error: answerErrorFor(code, const AnswerSource('Hermes')),
+            goesAgain: true,
           ),
         ).equals(code != AnswerErrorCode.hermesUnsure);
       }

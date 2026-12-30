@@ -47,7 +47,8 @@ final class ChatSeemsGone implements Exception {
   const ChatSeemsGone();
 }
 
-/// Open WebUI took a chat's body and refused its move, pin or archive.
+/// Open WebUI refused a chat's title, move, pin or archive, and has all else
+/// that the update held.
 final class ChatBodyTakenRefusal extends SyncTerminalException {
   ChatBodyTakenRefusal(SyncTerminalException refused)
     : super(statusCode: refused.statusCode, message: refused.message);

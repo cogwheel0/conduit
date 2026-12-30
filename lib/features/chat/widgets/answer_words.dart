@@ -1,0 +1,104 @@
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+
+import '../../../shared/widgets/markdown/answer_keeper.dart';
+import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
+
+import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+
+import 'assistant_message_widget.dart' show AssistantMessageWidget;
+import 'streaming_turn_footer.dart' show kStreamingTurnFooterRowHeight;
+
+/// The id message [id] was first shown with, which its state goes by: under a
+/// new one from the server it is the same message.
+String firstShownId(WidgetRef ref, String id) =>
+    ref.read(chatMessagesProvider.exists)
+    ? ref.read(chatMessagesProvider.notifier).shownIds.first(id)
+    : id;
+
+bool isSameAnswer(
+  WidgetRef ref,
+  AssistantMessageWidget one,
+  AssistantMessageWidget other,
+) => firstShownId(ref, one.message.id) == firstShownId(ref, other.message.id);
+
+bool answerRuns(AssistantMessageWidget row) =>
+    chatTurnPhaseForMessage(row.message, isStreaming: row.isStreaming) ==
+    ChatTurnPhase.running;
+
+/// The room of an answer's buttons until they come.
+class AnswerButtonsRoom extends StatelessWidget {
+  const AnswerButtonsRoom({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height:
+        ConduitMarkdownStyle.fromTheme(context).paragraphSpacing +
+        kStreamingTurnFooterRowHeight,
+  );
+}
+
+/// All words of an answer that ended are on screen: nothing it still gets
+/// takes the page along.
+class AnswerWholeNotification extends Notification {
+  const AnswerWholeNotification();
+}
+
+/// For an answer's row: tells the page once an ended answer is laid out whole.
+mixin TellsAnswerWhole<T extends StatefulWidget> on State<T> {
+  final AnswerKeeper answerKeeper = AnswerKeeper();
+
+  /// From the answer's end until the page no longer follows it.
+  bool holdsSuggestions = false;
+  bool _ended = false;
+
+  @override
+  void initState() {
+    super.initState();
+    answerKeeper.addListener(_nothingLeft);
+  }
+
+  @override
+  void dispose() {
+    answerKeeper.dispose();
+    super.dispose();
+  }
+
+  /// Follows the answer from [ran] to whether it still [runs]. Its stream can
+  /// be [closed] only after that.
+  void followAnswerEnd({
+    required bool ran,
+    required bool runs,
+    required bool closed,
+  }) {
+    if (runs) {
+      _ended = holdsSuggestions = false;
+      return;
+    }
+    if (!ran && !closed) return;
+    _ended = true;
+    if (ran) holdsSuggestions = true;
+    _laidOutNext();
+  }
+
+  /// The whole row, not its buttons alone: the text above them may only now
+  /// find that it takes several frames.
+  void _nothingLeft() {
+    if (!mounted) return;
+    setState(() {});
+    _laidOutNext();
+  }
+
+  /// Once the frame to come has laid out what there is now.
+  void _laidOutNext() {
+    if (!_ended) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ended || !answerKeeper.isWhole) return;
+      const AnswerWholeNotification().dispatch(context);
+      if (holdsSuggestions) setState(() => holdsSuggestions = false);
+    });
+  }
+}

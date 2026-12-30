@@ -34,7 +34,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto AccountSignOut': 0x7d9a9d62c7f2,
   'dto AccountSummary': 0xa8f35f3e8a1a,
   'dto AccountTwoStepCode': 0x2c5d16557e66,
-  'dto AccountUser': 0xcebc1e6d1cb8,
+  'dto AccountUser': 0x802f0b8de0e9,
   'dto AccountsChanged': 0xf26136dc5e2d,
   'dto AddAccount': 0x6c4b24e68c84,
   'dto AddMessagePair': 0x2aa387a5ef68,

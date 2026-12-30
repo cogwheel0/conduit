@@ -148,4 +148,23 @@ fn a_drawing_sends_only_what_the_person_agrees_to(cx: &mut TestAppContext) {
     answer(true, vcx);
     assert_eq!(ask(5, "Show July", vcx), (Some(json!(false)), 2));
     assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+
+    // Another version of the answer can have another drawing in the same place.
+    for (html, asked) in [
+        ("<button>Next June</button>", 3),
+        ("<button>June</button>", 3),
+    ] {
+        view.update(vcx, |v, cx| {
+            v.set(&drawing("accepted", html), true, true, cx)
+        });
+        let page = FakePage::open(&view, vcx);
+        page.start(vcx);
+        page.say(json!({"type": "initialized"}), vcx);
+        page.say(
+            json!({"type": "send-message", "requestId": "6", "text": "Show July"}),
+            vcx,
+        );
+        vcx.read(|cx| assert_eq!(cx.global::<AutoAnswered>().0.len(), asked, "{html}"));
+    }
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
 }

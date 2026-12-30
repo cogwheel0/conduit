@@ -14,6 +14,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/persisted_message_content.dart';
 
 import 'channel_providers.dart';
+import 'channel_sends.dart';
 
 part 'channel_socket_handler.g.dart';
 
@@ -493,12 +494,16 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       if (message == null || !_ownsSubscription(channelId, generation)) {
         return;
       }
+      final sends = ref.read(channelSendsProvider.notifier);
+      final tempId = data['temp_id'] as String?;
+      sends.named(tempId, message.id);
       _applyToOwner(
         channelId,
         message.parentId,
         (messages) => messages.prependMessage(message),
         (thread) => thread.prependMessage(message),
       );
+      sends.heard(tempId, message);
       if ((message.parentId ?? '').isNotEmpty && ref.read(channel.exists)) {
         ref.read(channel.notifier).noteReply(message);
       }

@@ -31,8 +31,9 @@ import '../features/navigation/providers/sidebar_providers.dart'
         closeSidebarSearch,
         sidebarHistoryTabProvider,
         sidebarNavigationSnapshotProvider;
+import '../features/navigation/utils/open_listed_chat.dart';
 import '../features/navigation/widgets/chats_drawer.dart'
-    show openSidebarConversation, showSidebarFolderPage;
+    show showSidebarFolderPage;
 import '../features/navigation/widgets/drawer_shell_page.dart'
     show openAppSettings;
 import '../features/navigation/widgets/sidebar_page.dart'
@@ -77,7 +78,7 @@ Future<NativeScreenOutcome> presentNativeScreen(
   whereShown: () => whereFlutterShows(context, ref),
   openChat: (chat) async {
     if (!context.mounted) return;
-    await openSidebarConversation(context, ref, chat);
+    await openSidebarConversation(context, ref, chat, page: false);
   },
   shareChat: (chat) async {
     if (!context.mounted) return;
@@ -102,7 +103,12 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
       context.mounted ? resolveHandedBackChat(ref, chatId) : null,
   openChat: (chat) async {
     if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
-    return switch (await openSidebarConversation(context, ref, chat)) {
+    return switch (await openSidebarConversation(
+      context,
+      ref,
+      chat,
+      page: false,
+    )) {
       ConversationSelectionDisposition.committed =>
         PlatformNativeDrawerHandOffOutcome.committed,
       ConversationSelectionDisposition.canceled =>

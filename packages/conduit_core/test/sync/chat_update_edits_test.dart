@@ -483,7 +483,8 @@ void main() {
       final chat = (await db.chatsDao.getChat('c1'))!;
       expect(
         [chat.title, chat.pinned, chat.archived, chat.folderId],
-        ['Moon', true, true, 'atlas'],
+        // The move that waits takes it out of the archive there.
+        ['Moon', true, false, 'atlas'],
       );
       expect(await db.chatsDao.storedChatModels('c1'), ['coral']);
       final op = (await db.outboxDao.pendingForChat('c1')).single;
@@ -497,6 +498,7 @@ void main() {
         id: 'c1',
         createdAt: 1,
         updatedAt: 8,
+        archived: true,
         blob: {
           'title': 'Eclipse',
           'params': {'seed': 9},
@@ -507,6 +509,7 @@ void main() {
       final remote = server.getChatById('c1')!;
       final blob = remote['chat'] as Map;
       expect(remote['folder_id'], 'atlas');
+      expect(remote['archived'], isFalse);
       expect(blob['models'], ['coral']);
       expect(blob['params'], {'seed': 9});
       expect(blob['title'], 'Eclipse');

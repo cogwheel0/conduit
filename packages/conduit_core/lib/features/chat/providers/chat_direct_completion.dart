@@ -1,7 +1,40 @@
 part of 'chat_providers.dart';
 
-/// Stores [assistant] and has its chat uploaded: waited for, unless the answer
-/// [goesOn].
+/// The answer [accumulator] has by now, still being written, over the one shown
+/// or, while its chat isn't, [seed].
+ChatMessage _directAnswerSoFar(
+  dynamic ref,
+  _DirectConversationOwner owner,
+  ChatMessage seed,
+  DirectStreamingAccumulator accumulator,
+) {
+  final shown = _isDirectConversationOwnerActive(ref, owner)
+      ? (ref.read(chatMessagesProvider) as List<ChatMessage>)
+            .where((message) => message.id == seed.id)
+            .firstOrNull
+      : null;
+  final base = shown ?? seed;
+  final tools = accumulator.toolOutput;
+  return base.copyWith(
+    content: accumulator.render(done: false),
+    output: tools.isEmpty ? base.output : tools,
+    files: mergeDirectGeneratedImageFiles(
+      base.files,
+      accumulator.generatedImageFiles,
+    ),
+    usage: accumulator.usage,
+    sources: accumulator.sources,
+    metadata: <String, dynamic>{
+      ...?base.metadata,
+      kDirectMcpApprovalMetadataKey: ?accumulator.mcpApproval,
+    },
+    isStreaming: true,
+  );
+}
+
+/// Stores [assistant] and has its chat uploaded: waited for, unless it is one still
+/// being written. That is what [soFar] gives under the chat's lock: words taken
+/// before the wait could go over newer ones, which another id's lock let by.
 Future<void> _persistCompletedDirectAssistant(
   dynamic ref, {
   required _DirectConversationOwner owner,
@@ -9,8 +42,9 @@ Future<void> _persistCompletedDirectAssistant(
   required bool Function() isCurrentGeneration,
   bool retainedRetry = false,
   void Function()? onStored,
-  bool goesOn = false,
+  ChatMessage Function()? soFar,
 }) async {
+  final goesOn = soFar != null;
   // Do not consult the raw-id-only active remap here: it may belong to Hermes
   // or another colliding backend. Stored owners repair inside their database;
   // unstored owners retain their backend-scoped runtime identity.
@@ -80,10 +114,11 @@ Future<void> _persistCompletedDirectAssistant(
         });
         return;
       }
+      final message = soFar?.call() ?? assistant;
       final row = _directMessageRow(
         chatId: currentId,
-        message: assistant,
-        parentId: assistant.metadata?['parentId']?.toString(),
+        message: message,
+        parentId: message.metadata?['parentId']?.toString(),
         childrenIds: const <String>[],
         orderIndex: 0,
       );
