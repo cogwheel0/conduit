@@ -34,6 +34,7 @@ final class _KeptIn extends NoNativeShareStaging {
 /// A disk that takes its time to store a draft.
 final class _SlowDrafts extends QueryInterceptor {
   Completer<void>? holds;
+  Completer<void> writes = Completer<void>();
   bool isFull = false;
 
   /// While set, a look at what all drafts hold waits for it, once it is
@@ -63,6 +64,7 @@ final class _SlowDrafts extends QueryInterceptor {
     List<Object?> args,
   ) async {
     if (statement.contains('composer_drafts')) {
+      if (!writes.isCompleted) writes.complete();
       await holds?.future;
       if (isFull) throw StateError('full');
     }
@@ -362,6 +364,32 @@ void main() {
         .deepEquals(['heron.txt']);
   });
 
+  test('a save whose words are still being stored as a message comes back '
+      'leaves its file', () async {
+    final chatId = await asks();
+    final file = await hold(chatId);
+    await turns.queueAddStored(
+      QueueAdd(chatId: chatId, text: 'Read it', fileIds: [file.id]),
+    );
+    await restart();
+    final place = await drafts.contextFor(chatId, null);
+    disk
+      ..writes = Completer<void>()
+      ..holds = Completer<void>();
+    final saving = drafts.save(
+      DraftSave(chatId: chatId, text: 'Half a thought', items: const []),
+    );
+    await disk.writes.future;
+    // A window that reads the draft is in line right behind those words.
+    final back = place.store!.readAll(place.scope, place.chatId);
+    disk.holds!.complete();
+    disk.holds = null;
+    await [saving, back].wait;
+    final draft = await drafts.get(DraftRef(chatId: chatId));
+    check(draft.text).equals('Half a thought\n\nRead it');
+    check(named(draft)).deepEquals(['heron.txt']);
+  });
+
   test('of two saves on their way at once, the draft holds what the last '
       'says', () async {
     final chatId = await asks();
@@ -384,6 +412,19 @@ void main() {
       save(const []),
     ].wait;
     check(named(await drafts.get(DraftRef(chatId: chatId)))).isEmpty();
+  });
+
+  test('of two saves at once, one with files, the words are the last '
+      'ones', () async {
+    final chatId = await asks();
+    final one = await attached('heron.txt', 'Herons at dawn.');
+    await [
+      drafts.save(DraftSave(chatId: chatId, text: 'Half', items: [one])),
+      drafts.save(DraftSave(chatId: chatId, text: 'Half a thought')),
+    ].wait;
+    final draft = await drafts.get(DraftRef(chatId: chatId));
+    check(draft.text).equals('Half a thought');
+    check(named(draft)).deepEquals(['heron.txt']);
   });
 
   test('a file that waits in two messages has one copy, which goes with the '
@@ -446,7 +487,7 @@ void main() {
     await editUntilKeptIs(false, 'And the flood?');
     disk.isFull = false;
     await editUntilKeptIs(true, 'And the moon?');
-  }, timeout: const Timeout(Duration(seconds: 10)));
+  });
 
   test('one that can\'t be stored waits all the same, and the window hears that '
       'it is not kept', () async {

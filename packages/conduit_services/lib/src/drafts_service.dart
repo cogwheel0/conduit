@@ -282,7 +282,7 @@ final class DraftsService {
       return Draft(text: text ?? '', stored: false);
     }
     try {
-      Future<bool> save() async {
+      Future<bool> save([SeenInDraft? seen]) async {
         sameAccount();
         // First: the words never stand there without the model they are for.
         if (model != null && request.chatId == null) {
@@ -296,13 +296,19 @@ final class DraftsService {
           await _saveWords(context, text, mentions ?? const []);
         }
         if (items == null || _items == null) return true;
-        return await _items.save(context, items, atWrite: sameAccount) != null;
+        final stored = await _items.save(
+          context,
+          items,
+          atWrite: sameAccount,
+          seen: seen,
+        );
+        return stored != null;
       }
 
       final stored =
           await (items == null || _items == null
               ? save()
-              : _items.beforeSave(items, save));
+              : _items.beforeSave(context, items, save));
       if (!stored) return Draft(text: text ?? '', stored: false);
     } on StateError catch (error) {
       DebugLogger.warning(

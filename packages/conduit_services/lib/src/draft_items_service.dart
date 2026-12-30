@@ -34,6 +34,33 @@ typedef _Save = ({AccountScope account, Set<String> names, Set<String> free});
 final _storeProvider = Provider.autoDispose
     .family<ComposerDraftStore, AppDatabase>(composerDraftStoreOf);
 
+/// Of a save on its way, what its draft held as it began, or was given by another
+/// save since: anything else in it came back with a message, and stays.
+final class SeenInDraft {
+  SeenInDraft._(ComposerDraftContext draft)
+    : _store = draft.store!,
+      _scope = draft.scope,
+      _chatId = draft.chatId {
+    _looked = _look()..ignore();
+  }
+
+  final ComposerDraftStore _store;
+  final String _scope;
+  final String _chatId;
+  final _items = <String>{};
+  List<String> _before = const [];
+
+  /// Asked of the storage before anything that the save writes, which need not wait
+  /// for it: that comes after.
+  late final Future<void> _looked;
+
+  Future<void> _look() async {
+    _before = await _store.itemsThere(_scope, _chatId);
+    // What was picked in its words is theirs: it stays as it is by the write.
+    _items.addAll(DraftMentions.without(_before));
+  }
+}
+
 /// What the windows' unsent messages hold beside their words, stored with
 /// their drafts, and the copies of their files. The phone's own interface does
 /// this itself (the core's `DraftItems`), so its host has none of these.
@@ -82,9 +109,7 @@ final class DraftItemsService {
 
   final _saving = <_Save>[];
 
-  /// Of each save on its way, its draft, and what that held or was given by a
-  /// save since: anything else in it came back with a message.
-  final _seen = <({String scope, String chatId, Set<String> items})>[];
+  final _seen = <SeenInDraft>[];
 
   /// The copies that a draft was given while a sweep read who names them.
   final _named = <String>{};
@@ -216,29 +241,26 @@ final class DraftItemsService {
   /// [draft] holds exactly [items] from now on. A copy that is not this account's
   /// is not named. The answer is [items] as they are stored: null for a deleted
   /// chat's, which holds nothing. Nothing is written when [atWrite] throws.
+  /// [seen]: from [beforeSave], where the save began before this.
   Future<List<String>?> save(
     ComposerDraftContext draft,
     List<DraftItemDto> items, {
     required void Function() atWrite,
+    SeenInDraft? seen,
   }) async {
     final save = _begin(items);
-    final seen = (
-      scope: draft.scope,
-      chatId: draft.chatId,
-      items: <String>{},
-    );
-    _seen.add(seen);
+    final own = seen == null ? _seeing(draft) : null;
     List<String>? stored;
     try {
       return stored = await _save(
         draft,
         items,
         save,
-        seen.items,
+        seen ?? own!,
         atWrite: atWrite,
       );
     } finally {
-      _seen.removeWhere((other) => identical(other.items, seen.items));
+      _seen.remove(own);
       _saving.removeWhere((other) => identical(other.names, save.names));
       if (stored == null) _look();
     }
@@ -262,16 +284,27 @@ final class DraftItemsService {
     return save;
   }
 
-  /// Runs [work], which waits its turn to [save] these [items].
+  SeenInDraft _seeing(ComposerDraftContext draft) {
+    final seen = SeenInDraft._(draft);
+    _seen.add(seen);
+    return seen;
+  }
+
+  /// Runs [work], which waits its turn to [save] these [items] in [draft].
   Future<T> beforeSave<T>(
+    ComposerDraftContext draft,
     List<DraftItemDto> items,
-    Future<T> Function() work,
+    Future<T> Function(SeenInDraft seen) work,
   ) async {
     final save = _begin(items);
-    void end() =>
-        _saving.removeWhere((other) => identical(other.names, save.names));
+    final seen = _seeing(draft);
+    void end() {
+      _seen.remove(seen);
+      _saving.removeWhere((other) => identical(other.names, save.names));
+    }
+
     try {
-      final result = await work();
+      final result = await work(seen);
       end();
       return result;
     } on Object {
@@ -286,15 +319,16 @@ final class DraftItemsService {
     ComposerDraftContext draft,
     List<DraftItemDto> items,
     _Save save,
-    Set<String> seen, {
+    SeenInDraft seen, {
     required void Function() atWrite,
   }) async {
     final store = draft.store!;
-    final before = await store.itemsThere(draft.scope, draft.chatId);
-    final had = {
-      for (final payload in before) ?StoredComposerItem.keptName(payload),
+    await seen._looked;
+    final before = seen._before;
+    Set<String> had() => {
+      for (final payload in seen._items) ?StoredComposerItem.keptName(payload),
     };
-    final known = {...had, ...await _namedIn(_inCharge), ...save.free};
+    final known = {...had(), ...await _namedIn(_inCharge), ...save.free};
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
@@ -302,18 +336,17 @@ final class DraftItemsService {
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
     atWrite();
-    // What was picked in its words is theirs: it stays as it is by the write.
-    seen.addAll(DraftMentions.without(before));
+    final gone = had();
     for (final other in _seen) {
-      if (other.scope == draft.scope && other.chatId == draft.chatId) {
-        other.items.addAll(after);
+      if (other._scope == draft.scope && other._chatId == draft.chatId) {
+        other._items.addAll(after);
       }
     }
     if (!await store.saveItems(
       draft.scope,
       draft.chatId,
       after,
-      seen: seen,
+      seen: seen._items,
     )) {
       return null;
     }
@@ -324,7 +357,7 @@ final class DraftItemsService {
       // Another account can be in charge by now: what this one let go of is not
       // that one's.
       if (!save.account.isSameAccount || !other.account.isSameAccount) continue;
-      other.free.addAll(had.difference(names).where(other.names.contains));
+      other.free.addAll(gone.difference(names).where(other.names.contains));
     }
     // A sweep can have read this draft before, and the one a file comes from
     // after.

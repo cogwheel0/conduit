@@ -2,7 +2,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -215,23 +214,21 @@ void main() {
     watch.close();
   }
 
-  /// What is still under way by then has had its time.
-  Future<void> quiet(AppDatabase database) async {
-    for (var round = 0; round < 40; round++) {
-      await clock.during(Future<void>.delayed(const Duration(milliseconds: 5)));
-    }
+  /// What was asked, once the person who is in now has asked something themselves in
+  /// [id]: what waited would have gone before that.
+  Future<List<String>> askedOnceTheyAsk(String? id) async {
+    owui.chats.taskStarted = Completer<void>();
     await clock.during(
-      database
-          .select(database.outboxOps)
-          .watch()
-          .firstWhere((ops) => ops.isEmpty),
+      turns.send(
+        SendTurn(chatId: id, model: 'harbor-model', text: 'And terns?'),
+      ),
     );
+    await clock.during(owui.chats.taskStarted.future);
+    return [
+      for (final completion in owui.chats.completions)
+        '${(completion['user_message'] as Map)['content']}',
+    ];
   }
-
-  bool went() => [
-    for (final completion in owui.chats.completions)
-      jsonEncode(completion['user_message'] ?? ''),
-  ].any((sent) => sent.contains('about herons'));
 
   Future<Draft> box([String? id = chatId]) =>
       clock.during(drafts.get(DraftRef(chatId: id)));
@@ -286,7 +283,7 @@ void main() {
       () async {
         final hers = account;
         account = await addAccount();
-        await quiet(await signIn('bob'));
+        await signIn('bob');
         check((await box()).text).isEmpty();
         await clock.during(accounts.switchTo(AccountRef(accountId: hers)));
         account = hers;
@@ -297,8 +294,7 @@ void main() {
         'and is not sent', () async {
       await waitsAsTheSessionEnds();
       await meanwhile();
-      final database = await signIn('ada');
-      await quiet(database);
+      await signIn('ada');
       for (var look = 0; look < 2; look++) {
         final draft = await box();
         check(draft.text).equals('$before\n\n$words');
@@ -315,14 +311,14 @@ void main() {
             .equals('up-1');
       }
       check(turns.queueGet(chatId).drafts).isEmpty();
-      check(went()).isFalse();
+      check(await askedOnceTheyAsk(chatId))
+          .deepEquals(['And egrets?', 'And terns?']);
     });
   }
 
   test('is nowhere for somebody else who signs in there', () async {
     await waitsAsTheSessionEnds();
     final database = await signIn('bob');
-    await quiet(database);
     for (final id in [chatId, null]) {
       final draft = await box(id);
       check(draft.text).isEmpty();
@@ -330,7 +326,8 @@ void main() {
       check(draft.mentions ?? const []).isEmpty();
     }
     check(turns.queueGet(chatId).drafts).isEmpty();
-    check(went()).isFalse();
+    check(await askedOnceTheyAsk(null))
+        .deepEquals(['And egrets?', 'And terns?']);
     final stored = [
       for (final table in database.allTables)
         for (final row
