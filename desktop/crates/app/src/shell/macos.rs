@@ -174,6 +174,15 @@ pub fn has_dock_icon() -> Option<bool> {
     Some(app.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Regular)
 }
 
+/// The green button pressed (E2E).
+#[cfg(feature = "harness")]
+pub fn press_zoom_button(window: &objc2_app_kit::NSWindow) {
+    if let Some(button) = window.standardWindowButton(objc2_app_kit::NSWindowButton::ZoomButton) {
+        // SAFETY: a live button, on the main thread, outside any GPUI update.
+        unsafe { button.performClick(None) };
+    }
+}
+
 /// The key `code` (`key` as typed) pressed in the window in front, with ⌘ and ⇧
 /// or without, by the way AppKit takes a press: the window first, then the
 /// app's menus (E2E).

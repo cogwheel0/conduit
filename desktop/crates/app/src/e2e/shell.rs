@@ -573,6 +573,7 @@ async fn close_to_menu_bar(first_chat: &str, cx: &mut AsyncApp) -> bool {
         in_front(false, cx).await,
     );
     pass &= shortcuts_without_menus(cx).await;
+    pass &= full_screen_without_a_dock_icon(cx).await;
     // The red close button: AppKit's performClose: (windowShouldClose:).
     focus_main(cx).await;
     let ns = cx.update(|cx| {
@@ -699,6 +700,43 @@ async fn shortcuts_without_menus(cx: &mut AsyncApp) -> bool {
         "so does ⌘M, and the window comes back",
         away && wait_until(cx, SOON, desktop::main_visible).await,
     )
+}
+
+/// ⌃⌘F's command, then the green button: the main window goes full screen, and
+/// back by the command.
+async fn full_screen_without_a_dock_icon(cx: &mut AsyncApp) -> bool {
+    let is_full = |cx: &mut App| {
+        let handle = cx.global::<AppState>().main_window;
+        handle.is_some_and(|h| h.update(cx, |_, w, _| w.is_fullscreen()).unwrap_or(false))
+    };
+    let mut pass = true;
+    for by_button in [false, true] {
+        focus_main(cx).await;
+        if by_button {
+            if let Some(window) = crate::shell::macos::key_window() {
+                crate::shell::macos::press_zoom_button(&window);
+            }
+        } else {
+            dispatch(&crate::actions::ToggleFullScreen, cx);
+        }
+        let full = wait_until(cx, Duration::from_secs(4), is_full).await;
+        // The slide to its Space and back.
+        settle(cx, 1500).await;
+        if full {
+            dispatch(&crate::actions::ToggleFullScreen, cx);
+        }
+        let back = wait_until(cx, Duration::from_secs(4), move |cx| !is_full(cx)).await;
+        settle(cx, 1500).await;
+        pass &= ok(
+            if by_button {
+                "so does the green button"
+            } else {
+                "the window goes full screen without a Dock icon, and back"
+            },
+            full && back,
+        );
+    }
+    pass
 }
 
 /// Brings the main window forward and waits until it is the key window.
