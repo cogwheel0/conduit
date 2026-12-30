@@ -5397,6 +5397,7 @@ impl ComposerStore {
             // Its answer may have gone with another `@` chosen meanwhile.
             self.ask_mention_route(cx);
         }
+        self.yield_folder_pair(!used.compare_with.is_empty() || used.folder_changed);
         if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;
         }

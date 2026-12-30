@@ -139,6 +139,24 @@ impl ComposerStore {
             .then(|| matches!(self.compare_with.as_slice(), [m] if m.id == pair.ids[1]))
     }
 
+    /// The folder's second model, put there by itself, gives way to what the person
+    /// had `chosen` for a message that comes back: other models, or none.
+    pub(super) fn yield_folder_pair(&mut self, chosen: bool) {
+        if chosen && self.only_the_folders() == Some(true) {
+            self.compare_with.clear();
+        }
+    }
+
+    /// The folder names one model twice, and it answers twice, as on the web and
+    /// the phones.
+    pub(super) fn answers_twice(&self) -> bool {
+        self.only_the_folders() == Some(true)
+            && self
+                .folder_pair
+                .as_ref()
+                .is_some_and(|pair| pair.ids[0] == pair.ids[1])
+    }
+
     /// Whether the person made something else of the folder's comparison: took
     /// its second model away, or chose others.
     pub(super) fn folder_changed(&self) -> bool {

@@ -219,3 +219,46 @@ fn a_refused_message_is_back_with_its_models(cx: &mut TestAppContext) {
         assert_eq!(sent.is_empty(), take_away);
     }
 }
+
+/// The folder's answer can come before the message does that waited there: what
+/// the person had chosen for it is back all the same.
+#[gpui_kit::test]
+fn the_persons_choice_is_back_after_the_folders_answer(cx: &mut TestAppContext) {
+    for (chosen, back) in [
+        (vec!["kestrel", "heron"], vec!["owl", "kestrel", "heron"]),
+        (vec!["heron"], vec!["owl", "heron"]),
+        (vec![], vec![]),
+    ] {
+        let (_daemon, store, _) = folder_chat_on(both(), false, cx);
+        let held = store.update(cx, |s, cx| {
+            s.remove_compare_with("kestrel", cx);
+            for id in &chosen {
+                s.toggle_compare_with(model(id, id), cx);
+            }
+            let held = s.take_draft(cx);
+            let chat = DraftKey {
+                chat_id: Some("c1".into()),
+                folder_id: None,
+            };
+            s.switch_draft(Some(chat), "", cx);
+            s.switch_draft(folder(), "", cx);
+            held
+        });
+        cx.run_until_parked();
+        assert_eq!(sent_to(&store, cx), ["owl", "kestrel"]);
+        store.update(cx, |s, cx| s.put_draft(held, cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&store, cx), back, "{chosen:?}");
+    }
+}
+
+/// One model saved twice answers twice, as on the web and the phones, until one is
+/// taken away.
+#[gpui_kit::test]
+fn a_folder_that_names_one_model_twice_has_two_answers(cx: &mut TestAppContext) {
+    let twice = json!({"folderId": "f1", "modelIds": ["owl", "owl"], "compare": true});
+    let (store, _) = folder_chat(twice, false, cx);
+    assert_eq!(sent_to(&store, cx), ["owl", "owl"]);
+    store.update(cx, |s, cx| s.remove_compare_with("owl", cx));
+    assert_eq!(sent_to(&store, cx), Vec::<String>::new());
+}
