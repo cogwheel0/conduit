@@ -15,6 +15,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart'
+    show kOpenRouterFileAnnotationsMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show markHermesFile;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -412,6 +414,47 @@ void main() {
       ({'type': 'image', 'url': _picture}, false),
     ]) {
       check(because: '$file', isFileOnNoServer(file)).equals(onNone);
+    }
+  });
+
+  test('a question goes again unless a file of it is there by its name '
+      'alone', () {
+    final read = {
+      kOpenRouterFileAnnotationsMetadataKey: {'annotations': <Object>[]},
+    };
+    for (final (source, answered, goes) in [
+      (null, null, true),
+      ('direct_local', null, true),
+      ('hermes_local', null, true),
+      ('hermes_desktop_file', null, false),
+      ('hermes_responses_file', read, false),
+      ('direct_openrouter_pdf', null, false),
+      ('direct_openrouter_pdf', read, true),
+    ]) {
+      ChatMessage message(
+        String id,
+        String role, {
+        List<Map<String, dynamic>>? files,
+        Map<String, dynamic>? metadata,
+      }) => ChatMessage(
+        id: id,
+        role: role,
+        content: 'Tides',
+        timestamp: DateTime.utc(2026),
+        files: files,
+        metadata: metadata,
+      );
+      check(
+        because: '$source, $answered',
+        answerGoesAgain([
+          message('q0', 'user', files: [{'source': 'hermes_desktop_file'}]),
+          message('a0', 'assistant'),
+          message('q1', 'user', files: [{'source': ?source, 'url': 'tides'}]),
+          message('a1', 'assistant', metadata: answered),
+          // A turn of several messages.
+          message('a2', 'assistant', metadata: answered),
+        ], 4),
+      ).equals(goes);
     }
   });
 

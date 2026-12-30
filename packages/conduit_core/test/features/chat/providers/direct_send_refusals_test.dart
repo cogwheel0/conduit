@@ -218,6 +218,44 @@ void main() {
     );
   });
 
+  test('a question whose PDF only its first send had is not answered again, and '
+      'its answer stays', () async {
+    final container = _container(const []);
+    final now = DateTime.utc(2026);
+    final asked = [
+      ChatMessage(
+        id: 'question',
+        role: 'user',
+        content: 'Read this',
+        timestamp: now,
+        files: const [
+          {
+            'type': 'file',
+            'source': 'direct_openrouter_pdf',
+            'url': '${kDirectOpenRouterPdfAttachmentPrefix}tides',
+            'name': 'tides.pdf',
+          },
+        ],
+      ),
+      ChatMessage(
+        id: 'answer',
+        role: 'assistant',
+        content: 'Half an answer',
+        timestamp: now,
+        metadata: const {'parentId': 'question', 'transport': 'direct'},
+      ),
+    ];
+    final chat = container.read(activeConversationProvider)!;
+    container
+        .read(activeConversationProvider.notifier)
+        .set(chat.copyWith(messages: asked));
+    await expectLater(
+      regenerateHistoricalMessageById(container, 'answer'),
+      _refused(const FileRefusal(FileRefusalReason.notRegenerated)),
+    );
+    expect(container.read(chatMessagesProvider).last.content, 'Half an answer');
+  });
+
   test('a document on a server was attached for another model', () {
     final files = [_uploaded(File('/tides.txt'), 'server-file')];
     return expectLater(

@@ -262,11 +262,7 @@ Future<void> _regenerateHermesMessage(
     }
   }
 
-  if (replayedFiles.any(
-    (file) =>
-        file['source'] == 'hermes_desktop_file' ||
-        file['source'] == 'hermes_responses_file',
-  )) {
+  if (!questionGoesAgain(replayedUser, answer: previousAssistant)) {
     const error = HermesAttachmentsUnsupportedException(
       FileRefusal(FileRefusalReason.notRegenerated),
     );
@@ -418,7 +414,18 @@ Future<void> _regenerateDirectMessage(
   }
   if (userIndex < 0) return;
 
+  final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
+      ? existing.last
+      : null;
   // Before the answer there is replaced: refused, it stays.
+  if (!questionGoesAgain(
+    existing[userIndex],
+    answer: visiblePreviousAssistant,
+  )) {
+    throw const DirectFileRefusedException(
+      FileRefusal(FileRefusalReason.notRegenerated),
+    );
+  }
   final imageModel = _imageModelFor(
     ref,
     route,
@@ -426,9 +433,6 @@ Future<void> _regenerateDirectMessage(
     enableImageGeneration: enableImageGeneration,
   );
 
-  final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
-      ? existing.last
-      : null;
   final previousAssistant = visiblePreviousAssistant == null
       ? null
       : _directRegenerationCompletedBase(visiblePreviousAssistant);

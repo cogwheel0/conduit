@@ -29,12 +29,15 @@ bool chatMessagesEditable({required bool terminalAgentChat}) =>
 
 /// Whether an answer by [answerModel] can be regenerated: not in a coding
 /// agent's chat, nor an answer a coding agent wrote, nor one whose [error]
-/// leaves open whether its turn did the work.
+/// leaves open whether its turn did the work, nor one to a question that can't
+/// be sent again ([answerGoesAgain]).
 bool assistantAllowsRegenerate({
   required bool terminalAgentChat,
   required String? answerModel,
   required ChatMessageError? error,
+  required bool goesAgain,
 }) =>
+    goesAgain &&
     !terminalAgentChat &&
     !isTerminalAgentModelId(answerModel) &&
     !(error?.turnMayHaveRun ?? false);

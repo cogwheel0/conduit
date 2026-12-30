@@ -28,6 +28,8 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 import 'dart:async';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show answerGoesAgain;
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -4330,6 +4332,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
             answerModel: latestMessage.model,
             error: latestMessage.error,
+            goesAgain: rowMetadata.goesAgain,
           ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(
@@ -6702,6 +6705,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
           for (final member in layout.groupIndices) messages[member].id,
         ]),
         regenerateFrom: messages[layout.writtenAgainFrom ?? index].id,
+        goesAgain: answerGoesAgain(messages, index),
         replacesArchivedAssistant: layout.replacesArchivedAssistant,
         showFollowUps: layout.showFollowUps,
         timeLine: timeLines[message.id],

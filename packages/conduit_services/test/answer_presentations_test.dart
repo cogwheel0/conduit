@@ -251,6 +251,54 @@ void main() {
     }
   });
 
+  test('an answer to a file that can\'t be sent again offers no Retry', () {
+    for (final (source, offered) in [
+      ('hermes_desktop_file', false),
+      ('hermes_local', true),
+    ]) {
+      final messages = [
+        ChatMessage(
+          id: 'q',
+          role: 'user',
+          content: 'What grew?',
+          timestamp: DateTime.utc(2026),
+          files: [
+            {'source': source, 'name': 'garden.txt'},
+          ],
+        ),
+        ChatMessage(
+          id: 'a',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.utc(2026),
+          error: const ChatMessageError(content: 'Unreachable'),
+        ),
+      ];
+      final row = AnswerPresentations(
+        messages: messages,
+        models: const [],
+        lookup: null,
+        abilities: const ChatAbilities(),
+        readOnly: false,
+        temporary: false,
+        botTitle: null,
+        mergeTarget: null,
+        chatModel: null,
+        answering: false,
+        includesLatest: true,
+      ).at(
+        1,
+        messages.last,
+        queued: false,
+        retryWithoutEffort: false,
+        mergeable: false,
+      )!;
+      check(because: source, row.canRegenerate).equals(offered);
+      check(because: source, row.footerActions.any((a) => a.id == 'retry'))
+          .equals(offered);
+    }
+  });
+
   group('the parts an answer row acts on', () {
     ChatMessage message(
       String id,
