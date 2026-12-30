@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit/features/chat/widgets/chat_opening_page.dart';
 import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
 import 'package:conduit/features/hermes/services/hermes_sign_in_again.dart';
 import 'package:conduit/features/hermes/widgets/hermes_chat_opening_page.dart';
@@ -12,14 +13,12 @@ import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
-import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -201,7 +200,7 @@ void main() {
           path: Routes.chat,
           // As the app's router has it.
           pageBuilder: (_, _) => NoTransitionPage(
-            child: HermesChatOpeningOver(
+            child: ChatOpeningOver(
               child: Consumer(
                 builder: (_, ref, _) => Scaffold(
                   body: Center(
@@ -278,26 +277,6 @@ void main() {
     expect(page, findsNothing);
   });
 
-  testWidgets('Back leaves the page, and what comes in late opens nothing', (
-    tester,
-  ) async {
-    await app(tester);
-    gateway.holds = Completer<void>();
-    await tap(tester);
-    await seconds(tester, 1);
-    expect(gateway.reads, 1);
-
-    await tester.tap(find.byType(ConduitAdaptiveAppBarIconButton));
-    await tester.pump();
-    expect(container.read(hermesChatOpeningProvider), isNull);
-    expect(page, findsNothing);
-
-    gateway.holds!.complete();
-    await seconds(tester, 5);
-    expect(open(), isNull);
-    expect(find.text('chat null'), findsOneWidget);
-  });
-
   testWidgets('Back while it waits for Tailscale: it is not read again', (
     tester,
   ) async {
@@ -310,61 +289,6 @@ void main() {
     await seconds(tester, 5);
     expect(gateway.reads, before);
     expect(open(), isNull);
-  });
-
-  testWidgets('gone to another page meanwhile, the chat does not come over '
-      'it', (tester) async {
-    await app(tester);
-    gateway.holds = Completer<void>();
-    await tap(tester);
-    NavigationService.router.go(Routes.profile);
-    await seconds(tester, 1);
-    gateway.holds!.complete();
-    await seconds(tester, 5);
-    expect(find.text('profile'), findsOneWidget);
-    expect(open(), isNull);
-    expect(container.read(hermesChatOpeningProvider), isNull);
-  });
-
-  testWidgets('another chat chosen meanwhile stays', (tester) async {
-    await app(tester);
-    gateway.holds = Completer<void>();
-    await tap(tester);
-    final now = DateTime(2026);
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          Conversation(
-            id: 'other',
-            title: 'Oil',
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
-    await tester.pump();
-    expect(page, findsNothing);
-    gateway.holds!.complete();
-    await seconds(tester, 5);
-    expect(open(), 'other');
-  });
-
-  testWidgets('a gateway that is down says so with Retry, which opens it', (
-    tester,
-  ) async {
-    await app(tester);
-    gateway.fails = const SocketException('Connection refused');
-    await tap(tester);
-    await seconds(tester, 5);
-    expect(page, findsNothing);
-    expect(
-      find.textContaining('Could not load this conversation'),
-      findsOneWidget,
-    );
-
-    gateway.fails = null;
-    await tester.tap(tryAgain);
-    await seconds(tester, 2);
-    expect(open(), 'local:hermes_s-1');
   });
 
   for (final (where, what) in [

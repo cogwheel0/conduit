@@ -25,6 +25,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/utils/model_picker_subtitles.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/model_list_tile.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
@@ -114,9 +115,21 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
     super.dispose();
   }
 
-  Future<void> _togglePinnedModel(String modelId) => ref
-      .read(personalizationSettingsProvider.notifier)
-      .togglePinnedModel(modelId);
+  /// Refused, the pins are as they were by now.
+  Future<void> _togglePinnedModel(String modelId) async {
+    try {
+      await ref
+          .read(personalizationSettingsProvider.notifier)
+          .togglePinnedModel(modelId);
+    } catch (_) {
+      if (!mounted) return;
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.errorMessage,
+        isError: true,
+      );
+    }
+  }
 
   /// Offers [state]'s options and saves the pick to the account's settings,
   /// where the web client reads it too.

@@ -20,13 +20,13 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show chatDatabaseRepositoryProvider;
-import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show BasicMessageChannel;
@@ -39,21 +39,6 @@ import 'support/chat_stubs.dart';
 
 import '../../support/attached_router.dart';
 
-/// Calls [onRead] as the database is read.
-final class _ReadHook extends QueryInterceptor {
-  void Function()? onRead;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    onRead?.call();
-    return executor.runSelect(statement, args);
-  }
-}
-
 /// Records the chat a tap asked to open and answers with [result].
 final class _RecordingSelection extends ConversationSelection {
   _RecordingSelection(this.result, this.selected);
@@ -62,7 +47,10 @@ final class _RecordingSelection extends ConversationSelection {
   final List<Conversation> selected;
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     selected.add(summary);
     return result;
   }
@@ -96,8 +84,21 @@ final _navigatorProvider = Provider<AppNotificationTapNavigator>(
   AppNotificationTapNavigator.new,
 );
 
+extension on AppNotificationTapNavigator {
+  /// Opens chat [id], whose account is in use.
+  Future<void> openChat(
+    String id, {
+    ChatOpeningKind kind = ChatOpeningKind.openWebUi,
+    bool Function()? wanted,
+  }) => openServerChat(
+    ChatOpening(kind: kind, id: id, title: 'Plan'),
+    ready: (_) async => id,
+    wanted: wanted ?? () => true,
+  );
+}
+
 void main() {
-  group('openOpenWebUiChat', () {
+  group('openServerChat', () {
     late List<Conversation> selected;
 
     ProviderContainer containerAnswering(
@@ -130,7 +131,7 @@ void main() {
         const ConversationSelectionResult.canceled(),
       );
 
-      await container.read(_navigatorProvider).openOpenWebUiChat('c1');
+      await container.read(_navigatorProvider).openChat('c1');
 
       // The flow waits for the account's storage, loads the chat (from the
       // server without a copy here) and makes it the active conversation.
@@ -164,7 +165,7 @@ void main() {
 
       await container
           .read(_navigatorProvider)
-          .openOpenWebUiChat('local:s1:harbour');
+          .openChat('local:s1:harbour');
 
       check(
         because: 'a chat still loading would take over from it',
@@ -199,7 +200,7 @@ void main() {
 
     test('a chat that took its server id meanwhile is looked up again, '
         'once', () async {
-      final reads = _ReadHook();
+      final reads = ReadHook();
       final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       addTearDown(db.close);
       await db.chatsDao.upsertServerChat(rows: storedChatRows('kiln-log'));
@@ -220,9 +221,9 @@ void main() {
         }
         await container
             .read(_navigatorProvider)
-            .openOpenWebUiChat(
+            .openChat(
               'local:kiln',
-              stillLatest: () => since != 'another tap',
+              wanted: () => since != 'another tap',
             );
         reads.onRead = null;
 
@@ -241,7 +242,7 @@ void main() {
         attachRouter();
         await container
             .read(_navigatorProvider)
-            .openOpenWebUiChat('c1', stillLatest: () => latest);
+            .openChat('c1', wanted: () => latest);
         check(NavigationService.currentRoute)
             .equals(latest ? '/chat' : '/channel/general');
       }
@@ -269,7 +270,7 @@ void main() {
         ),
       );
 
-      await container.read(_navigatorProvider).openOpenWebUiChat('c1');
+      await container.read(_navigatorProvider).openChat('c1');
 
       check(selected.single.id).equals('c1');
     });
@@ -355,7 +356,7 @@ void main() {
               'chat',
               'Chat',
               (navigator) =>
-                  navigator.openLibreChatConversation('c1', title: 'Plan'),
+                  navigator.openChat('c1', kind: ChatOpeningKind.libreChat),
             ),
             ('channel', 'Channel', (navigator) => navigator.openChannel('ch1')),
           ]) {
@@ -488,7 +489,7 @@ void main() {
             'a chat',
             committed,
             nothing,
-            (n) => n.openOpenWebUiChat('c1'),
+            (n) => n.openChat('c1'),
             Routes.chat,
             null,
           ),
@@ -504,7 +505,7 @@ void main() {
             'a LibreChat chat',
             committed,
             nothing,
-            (n) => n.openLibreChatConversation('c1', title: 'Plan'),
+            (n) => n.openChat('c1', kind: ChatOpeningKind.libreChat),
             Routes.chat,
             null,
           ),
@@ -560,7 +561,7 @@ void main() {
             'a chat that does not load',
             failed,
             nothing,
-            (n) => n.openOpenWebUiChat('c1'),
+            (n) => n.openChat('c1'),
             null,
             (l) => l.errorMessage,
           ),
@@ -612,7 +613,7 @@ void main() {
             'nothing, another chat having been chosen,',
             canceled,
             nothing,
-            (n) => n.openOpenWebUiChat('c1'),
+            (n) => n.openChat('c1'),
             null,
             null,
           ),
@@ -661,7 +662,7 @@ void main() {
 
     for (final (what, open)
         in <(String, void Function(AppNotificationTapNavigator))>[
-          ('chat', (n) => unawaited(n.openOpenWebUiChat('c1'))),
+          ('chat', (n) => unawaited(n.openChat('c1'))),
           ('task', (n) => n.openOpenWebUiScheduledTask('t1', accountId: 'a')),
           ('list of Hermes tasks', (n) => n.openHermesJobs()),
           ('sign-in', (n) => n.openSignIn()),

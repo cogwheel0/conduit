@@ -3,7 +3,6 @@ import '../../chat/services/voice_input_service.dart'
 import '../../chat/providers/composer_draft_provider.dart';
 
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +17,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import '../../../core/utils/model_icon_utils.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/measure_size.dart';
@@ -29,18 +29,18 @@ import '../../chat/widgets/modern_chat_input.dart';
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
-import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
-import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import 'channel_app_content.dart';
 import 'channel_composer.dart';
 import 'channel_message_content.dart';
 import 'channel_message_reactions.dart';
 import 'channel_read_state.dart';
+import 'channel_send_state.dart';
 
 /// Side panel (tablet) or bottom sheet (mobile) for
 /// viewing and replying to a message thread.
@@ -77,95 +77,50 @@ class ThreadPanel extends ConsumerStatefulWidget {
 
 class _ThreadPanelState extends ConsumerState<ThreadPanel> {
   double _composerHeight = 0;
-  bool _isSending = false;
 
-  /// Whether the server has the reply: until then the composer keeps it.
+  /// Whether it is on its way: the composer keeps the words otherwise.
   Future<bool> _sendReply(String text) async {
     final content = text.trim();
-    if (content.isEmpty || _isSending) return false;
-
-    final api = ref.read(apiServiceProvider);
-    final posts = ref.read(channelPostsProvider);
-    if (api == null || posts == null) return false;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final channelId = widget.channelId;
-    final parentMessageId = widget.parentMessage.id;
-
-    setState(() => _isSending = true);
-    try {
-      final posted = await posts.post(
-        channelId,
-        content: content,
-        parentId: parentMessageId,
-      );
-      if (!mounted ||
-          !isChannelRequestOwnerCurrent(
-            ref: ref,
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-          ) ||
-          widget.channelId != channelId ||
-          widget.parentMessage.id != parentMessageId) {
-        // Taken all the same: its draft goes, with nothing here to show it in.
-        return true;
-      }
-      final me = ref.read(currentUserProvider).value;
-      final replies = ref.read(
-        threadMessagesProvider(channelId, parentMessageId).notifier,
-      );
-      replies.prependMessage(
-        me == null ? posted : posted.withSenderIfMissing(me),
-      );
-      if (me == null) {
-        // The user is still loading. Do not hold the reply back for it.
-        unawaited(
-          ref.read(currentUserProvider.future).then<void>((user) {
-            if (user == null ||
-                !mounted ||
-                !isChannelRequestOwnerCurrent(
-                  ref: ref,
-                  api: api,
-                  authSessionEpoch: authSessionEpoch,
-                ) ||
-                widget.channelId != channelId ||
-                widget.parentMessage.id != parentMessageId) {
-              return;
-            }
-            try {
-              replies.fillSender(posted.id, user);
-            } on StateError {
-              // The thread was disposed while the user loaded.
-            }
-          }, onError: (_) {}),
+    if (content.isEmpty || ref.read(apiServiceProvider) == null) return false;
+    final sending = ref
+        .read(channelSendsProvider.notifier)
+        .send(
+          widget.channelId,
+          content: content,
+          parentId: widget.parentMessage.id,
         );
-      }
-      return true;
-    } catch (e, st) {
-      developer.log(
-        'Failed to send thread reply',
-        name: 'ThreadPanel',
-        error: e,
-        stackTrace: st,
-      );
-      if (mounted &&
-          isChannelRequestOwnerCurrent(
-            ref: ref,
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-          ) &&
-          widget.channelId == channelId &&
-          widget.parentMessage.id == parentMessageId) {
-        final l10n = AppLocalizations.of(context)!;
-        AdaptiveSnackBar.show(
-          context,
-          message: channelFailureText(ref, l10n, e, l10n.channelSendError),
-          type: AdaptiveSnackBarType.error,
-        );
-      }
-      return false;
-    } finally {
-      if (mounted) setState(() => _isSending = false);
-    }
+    _follow(sending.sent);
+    return true;
+  }
+
+  void _sendAgain(ChannelSend send) =>
+      _follow(ref.read(channelSendsProvider.notifier).again(send.id));
+
+  void _follow(Future<void> sent) {
+    final parentId = widget.parentMessage.id;
+    unawaited(
+      followChannelSend(
+        ref,
+        sent,
+        shown: () => mounted && widget.parentMessage.id == parentId,
+        say: (error) {
+          final l10n = AppLocalizations.of(context)!;
+          final why = channelFailureText(
+            ref,
+            l10n,
+            error,
+            l10n.channelSendError,
+          );
+          // No more than the reply says itself.
+          if (why == l10n.channelSendError) return;
+          AdaptiveSnackBar.show(
+            context,
+            message: why,
+            type: AdaptiveSnackBarType.error,
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -184,6 +139,11 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     final parentId = widget.parentMessage.id;
     final own = !refused && ref.read(thread.notifier).holdsOwnMessages;
     final changes = ref.watch(channelChangesProvider);
+    final sends = {
+      for (final send in ref.watch(channelSendsProvider))
+        if (send.channelId == widget.channelId && send.parentId == parentId)
+          send.id: send,
+    };
     final me = ref.watch(currentUserProvider2);
     final page = channelMessagesProvider(widget.channelId);
     final onPage = ref.watch(page).value;
@@ -255,9 +215,11 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                           read: threadAsync,
                           own: own,
                           refused: refused,
-                          empty: !(threadAsync.value ?? const []).any(
-                            (m) => m.id != widget.parentMessage.id,
-                          ),
+                          empty:
+                              sends.isEmpty &&
+                              !(threadAsync.value ?? const []).any(
+                                (m) => m.id != widget.parentMessage.id,
+                              ),
                           onRetry: () => ref.invalidate(thread),
                           loading: _ThreadStatus(
                             bottomPadding: repliesBottomPadding,
@@ -270,11 +232,19 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                             sliver: SliverToBoxAdapter(child: reason),
                           ),
                           data: (messages) => _ThreadReplies(
-                            messages: shownChannelMessages(
-                              messages,
-                              changes,
-                              me,
-                            ).where((m) => m.id != parentId).toList(),
+                            messages: withChannelSends(
+                              shownChannelMessages(
+                                messages,
+                                changes,
+                                me,
+                              ).where((m) => m.id != parentId).toList(),
+                              sends.values,
+                            ),
+                            sends: sends,
+                            onRetry: _sendAgain,
+                            onDrop: (send) => ref
+                                .read(channelSendsProvider.notifier)
+                                .drop(send.id),
                             api: api,
                             theme: theme,
                             currentUserId: ref
@@ -551,6 +521,9 @@ class _ThreadStatus extends StatelessWidget {
 class _ThreadReplies extends StatelessWidget {
   const _ThreadReplies({
     required this.messages,
+    required this.sends,
+    required this.onRetry,
+    required this.onDrop,
     this.api,
     required this.theme,
     required this.currentUserId,
@@ -560,6 +533,11 @@ class _ThreadReplies extends StatelessWidget {
   });
 
   final List<ChannelMessage> messages;
+
+  /// Those of [messages] the server doesn't have, by id.
+  final Map<String, ChannelSend> sends;
+  final ValueChanged<ChannelSend> onRetry;
+  final ValueChanged<ChannelSend> onDrop;
   final ApiService? api;
   final ConduitThemeExtension theme;
   final String? currentUserId;
@@ -597,6 +575,18 @@ class _ThreadReplies extends StatelessWidget {
             key is ValueKey<String> ? indexById[key.value] : null,
         itemBuilder: (context, index) {
           final message = messages[index];
+          final send = sends[message.id];
+          final content = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ChannelMessageContent(
+                content: message.content,
+                stateScopeId: 'channel-thread:${message.id}',
+              ),
+              ChannelMessageAttachments(files: message.data?['files']),
+              appReplies.cardsOf(message),
+            ],
+          );
           final row = Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: Spacing.md,
@@ -613,12 +603,14 @@ class _ThreadReplies extends StatelessWidget {
                     children: [
                       _senderName(theme, message),
                       const SizedBox(height: 2),
-                      ChannelMessageContent(
-                        content: message.content,
-                        stateScopeId: 'channel-thread:${message.id}',
-                      ),
-                      ChannelMessageAttachments(files: message.data?['files']),
-                      appReplies.cardsOf(message),
+                      if (send != null)
+                        ChannelSendState(
+                          send: send,
+                          onRetry: () => onRetry(send),
+                          child: content,
+                        )
+                      else
+                        content,
                       if (message.reactions.isNotEmpty)
                         ChannelMessageReactions(
                           reactions: message.reactions,
@@ -635,7 +627,17 @@ class _ThreadReplies extends StatelessWidget {
           final replies = appReplies.repliesTo(message, avatarSize: 24);
           return KeyedSubtree(
             key: ValueKey<String>(message.id),
-            child: replies.isEmpty
+            child: send != null
+                ? ConduitContextMenu(
+                    actions: channelSendActions(
+                      AppLocalizations.of(context)!,
+                      send,
+                      onRetry: () => onRetry(send),
+                      onDrop: () => onDrop(send),
+                    ),
+                    child: row,
+                  )
+                : replies.isEmpty
                 ? row
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

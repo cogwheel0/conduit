@@ -12,14 +12,15 @@ use std::collections::HashMap;
 
 use conduit_protocol::{
     AutomationDetail, AutomationList, AutomationQuery, AutomationRef, AutomationRunDto,
-    AutomationRunProgress, AutomationRunsQuery, AutomationToggle, Event, NoParams, RpcError,
-    events, methods,
+    AutomationRunProgress, AutomationRunsQuery, AutomationToggle, Event, NoParams, NoticeLevel,
+    RpcError, events, methods,
 };
-use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
 use super::rpc::Rpc;
+use crate::l10n::ActiveL10n as _;
 
 #[derive(Default)]
 pub struct TasksStore {
@@ -42,16 +43,32 @@ pub struct TasksStore {
     pub runs_failed: bool,
     /// Run Now per task.
     pub progress: HashMap<String, AutomationRunProgress>,
-    /// A switch, Run Now request or delete is on its way.
+    /// A delete is on its way.
     pub busy: bool,
     /// The last change was refused (shown under the task).
     pub change_error: Option<RpcError>,
+    /// The switches pressed and not answered yet, by task.
+    pressed: HashMap<String, Pressed>,
+    presses: u64,
     wanted: bool,
     generation: u64,
     request: u64,
     detail_request: u64,
     fetch: Option<Task<()>>,
 }
+
+/// The last press of a task's switch, shown over whatever is read meanwhile.
+struct Pressed {
+    number: u64,
+    active: bool,
+    /// What the daemon last said.
+    confirmed: bool,
+}
+
+/// A task that isn't the one shown could not be paused or resumed.
+pub struct SwitchRefused;
+
+impl EventEmitter<SwitchRefused> for TasksStore {}
 
 impl TasksStore {
     pub fn new(rpc: Rpc) -> Self {
@@ -161,6 +178,7 @@ impl TasksStore {
     pub fn adopt(&mut self, list: AutomationList, cx: &mut Context<Self>) {
         self.error = None;
         self.list = Some(list);
+        self.show_pressed();
         cx.notify();
     }
 
@@ -236,6 +254,7 @@ impl TasksStore {
                     Ok(detail) => {
                         s.detail = Some(detail);
                         s.detail_error = None;
+                        s.show_pressed();
                     }
                     Err(e) => {
                         log::warn!("automations.get: {e}");
@@ -313,17 +332,30 @@ impl TasksStore {
         .detach();
     }
 
-    /// Makes `id` active or paused.
+    /// Makes `id` active or paused: shown at once, and as it was if refused.
     pub fn set_active(&mut self, id: &str, active: bool, cx: &mut Context<Self>) {
         let Some(rpc) = self.rpc.clone() else {
             return;
         };
-        self.busy = true;
         self.change_error = None;
+        self.presses += 1;
+        let number = self.presses;
+        let confirmed = match self.pressed.get(id) {
+            Some(before) => before.confirmed,
+            None => self.shows_active(id).unwrap_or(!active),
+        };
+        let press = Pressed {
+            number,
+            active,
+            confirmed,
+        };
+        self.pressed.insert(id.to_string(), press);
+        self.show_pressed();
         cx.notify();
         let generation = self.generation;
+        let id = id.to_string();
         let call = rpc.call::<methods::AutomationsSetActive>(&AutomationToggle {
-            id: id.to_string(),
+            id: id.clone(),
             active,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -332,23 +364,64 @@ impl TasksStore {
                 if s.generation != generation {
                     return;
                 }
-                s.busy = false;
-                match result {
-                    Ok(detail) => {
-                        if s.selected.as_deref() == Some(detail.summary.id.as_str()) {
-                            s.detail = Some(detail);
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("automations.setActive: {e}");
-                        s.change_error = Some(e);
-                    }
-                }
+                s.switch_answered(&id, number, result, cx);
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn switch_answered(
+        &mut self,
+        id: &str,
+        number: u64,
+        result: Result<AutomationDetail, RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(press) = self.pressed.get_mut(id) else {
+            return;
+        };
+        if let Ok(detail) = &result {
+            press.confirmed = detail.summary.active;
+        }
+        // The last press has its own answer still to come.
+        if press.number != number {
+            return;
+        }
+        press.active = press.confirmed;
+        self.show_pressed();
+        self.pressed.remove(id);
+        let shown = self.selected.as_deref() == Some(id);
+        match result {
+            Ok(detail) if shown => self.detail = Some(detail),
+            Ok(_) => {}
+            Err(e) => {
+                log::warn!("automations.setActive: {e}");
+                if shown {
+                    self.change_error = Some(e);
+                } else {
+                    cx.emit(SwitchRefused);
+                }
+            }
+        }
+    }
+
+    fn shows_active(&self, id: &str) -> Option<bool> {
+        // The open task first: it was read by itself, and the list can be older.
+        let open = self.detail.iter().map(|d| &d.summary);
+        open.chain(self.list.iter().flat_map(|l| &l.items))
+            .find(|t| t.id == id)
+            .map(|t| t.active)
+    }
+
+    fn show_pressed(&mut self) {
+        let rows = self.list.iter_mut().flat_map(|l| &mut l.items);
+        for task in rows.chain(self.detail.as_mut().map(|d| &mut d.summary)) {
+            if let Some(press) = self.pressed.get(&task.id) {
+                task.active = press.active;
+            }
+        }
     }
 
     /// Run Now for `id`.
@@ -515,6 +588,12 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         })
         .detach();
     }
+    let toasts = stores.toasts.clone();
+    cx.subscribe(&stores.tasks, move |_, _: &SwitchRefused, cx| {
+        let text = cx.l10n().scheduled_task_change_failed();
+        toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+    })
+    .detach();
     let last: std::rc::Rc<std::cell::RefCell<Option<Option<String>>>> = Default::default();
     let s = stores.clone();
     cx.observe(&stores.accounts, move |accounts, cx| {
@@ -642,5 +721,120 @@ mod tests {
             assert!(s.query.is_empty() && s.status == "all");
             assert!(s.list.is_some() && !s.loading);
         });
+    }
+
+    fn answered(active: bool) -> AutomationDetail {
+        let mut answer = detail("t1");
+        answer.summary.active = active;
+        answer
+    }
+
+    /// Refused, the switch goes back to what the open task said, not to what an older
+    /// list has.
+    #[gpui_kit::test]
+    fn a_refused_switch_goes_back_to_the_open_task(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AutomationsList>(AutomationList {
+            available: true,
+            items: vec![detail("t1").summary],
+            ..Default::default()
+        });
+        daemon.returns::<methods::AutomationsGet>(answered(false));
+        daemon.returns::<methods::AutomationsRunState>(progress("t1", "idle"));
+        daemon.returns::<methods::AutomationsRuns>(AutomationRuns::default());
+        daemon.on::<methods::AutomationsSetActive>(|_| {
+            Err(RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed))
+        });
+        let store = cx.new(|_| TasksStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| {
+            s.show(cx);
+            s.select(Some("t1".into()), cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_active("t1", true, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.detail.as_ref().unwrap().summary.active);
+            assert!(s.change_error.is_some());
+        });
+    }
+
+    /// The switch moves at once, also over what is read meanwhile, and ends as the
+    /// last press was answered.
+    #[gpui_kit::test]
+    fn a_task_switch_shows_at_once_and_ends_as_answered(cx: &mut TestAppContext) {
+        let refused = || RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+        // (the presses, their answers, how it ends, whether it is told as refused)
+        type Row = (&'static [bool], Vec<Result<bool, ()>>, bool, bool);
+        let table: Vec<Row> = vec![
+            (&[false], vec![Ok(false)], false, false),
+            (&[false], vec![Err(())], true, true),
+            (&[false, true], vec![Ok(false), Ok(true)], true, false),
+            (&[false, true], vec![Ok(false), Err(())], false, true),
+            (&[false, true], vec![Err(()), Ok(true)], true, false),
+        ];
+        for selected in [true, false] {
+            for (presses, answers, end, told) in &table {
+                let daemon = FakeDaemon::new();
+                daemon.returns::<methods::AutomationsList>(AutomationList {
+                    available: true,
+                    items: vec![detail("t1").summary],
+                    ..Default::default()
+                });
+                daemon.returns::<methods::AutomationsGet>(detail("t1"));
+                daemon.returns::<methods::AutomationsRunState>(progress("t1", "idle"));
+                daemon.returns::<methods::AutomationsRuns>(AutomationRuns::default());
+                for answer in answers {
+                    let answer = answer.map(answered).map_err(|()| refused());
+                    daemon.once::<methods::AutomationsSetActive>(answer);
+                }
+                let store = cx.new(|_| TasksStore::new(daemon.rpc()));
+                let said = std::rc::Rc::new(std::cell::Cell::new(0));
+                let count = said.clone();
+                let _told = cx.update(|cx| {
+                    cx.subscribe(&store, move |_, _: &SwitchRefused, _| {
+                        count.set(count.get() + 1)
+                    })
+                });
+                store.update(cx, |s, cx| {
+                    s.show(cx);
+                    if selected {
+                        s.select(Some("t1".into()), cx);
+                    }
+                });
+                cx.run_until_parked();
+                let held = daemon.hold::<methods::AutomationsSetActive>();
+                let shown = |s: &TasksStore| {
+                    let row = s.list.as_ref().unwrap().items[0].active;
+                    assert_eq!(
+                        s.detail.as_ref().map(|d| d.summary.active),
+                        selected.then_some(row)
+                    );
+                    row
+                };
+                for active in *presses {
+                    store.update(cx, |s, cx| {
+                        s.set_active("t1", *active, cx);
+                        assert_eq!(shown(s), *active);
+                        assert!(!s.busy);
+                        s.changed(cx);
+                    });
+                    cx.run_until_parked();
+                    store.read_with(cx, |s, _| assert_eq!(shown(s), *active, "read meanwhile"));
+                }
+                for left in (0..presses.len()).rev() {
+                    held.release_one();
+                    cx.run_until_parked();
+                    if left > 0 {
+                        store.read_with(cx, |s, _| assert_eq!(shown(s), presses[1]));
+                    }
+                }
+                store.read_with(cx, |s, _| {
+                    assert_eq!(shown(s), *end, "{presses:?} {answers:?}");
+                    assert_eq!(s.change_error.is_some(), selected && *told);
+                });
+                assert_eq!(said.get(), i32::from(!selected && *told));
+            }
+        }
     }
 }

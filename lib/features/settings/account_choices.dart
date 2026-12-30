@@ -65,20 +65,22 @@ class AccountChoices {
     if (id == systemPromptPageId && value is String) _sent(number, value);
   }
 
-  /// The page's switch has moved already. Once the last change of it is
-  /// settled, it is drawn as the account has it.
+  /// The page's switch has moved already, and its words follow at once. Once the
+  /// last change of it is settled, it is drawn as the account has it.
   Future<void> setMemory(int number, bool enabled) async {
     final asked = owner();
-    final taken = await _taken(
-      (settings) => settings.setMemoryEnabled(enabled),
-    );
-    if (asked != owner()) return;
-    if (!taken) sayFailed();
-    if (number != _lastMemory) return;
-    await ref()
-        .read(nativeSheetHydrationServiceProvider)
-        .hydrateDetail(memoryPageId);
+    final taken = _taken((settings) => settings.setMemoryEnabled(enabled));
+    if (number == _lastMemory) await _drawMemory();
+    final refused = !await taken;
+    // Pressed again meanwhile: that press says how it ended.
+    if (asked != owner() || number != _lastMemory) return;
+    if (refused) sayFailed();
+    await _drawMemory();
   }
+
+  Future<void> _drawMemory() => ref()
+      .read(nativeSheetHydrationServiceProvider)
+      .hydrateDetail(memoryPageId);
 
   /// The prompt's page starts from what was sent at once: drawn again, it keeps
   /// the words typed on only where its text is still the one it was drawn with.

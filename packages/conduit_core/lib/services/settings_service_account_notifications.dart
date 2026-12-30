@@ -23,6 +23,18 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
     await SettingsService.setNotificationsEnabled(value);
   }
 
+  /// The switch of what belongs to this device and no account
+  /// ([deviceNotificationsEnabled]).
+  Future<void> setDeviceNotificationsEnabled(bool value) async {
+    final written = PreferencesStore.put(
+      SettingsService._notificationsEnabledKey,
+      value,
+    );
+    // None of the settings changed, but who goes by them goes by this as well.
+    ref.notifyListeners();
+    await written;
+  }
+
   Future<void> setNotificationSound(bool value) async {
     _notificationChosen(SettingsService._notificationSoundKey);
     state = state.copyWith(notificationSound: value);

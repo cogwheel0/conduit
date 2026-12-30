@@ -337,6 +337,7 @@ final class ChatsService {
     MessageBlocks? blocks,
     BlockParser? blockParser,
     QueuedCompletionsService? queued,
+    this.listsFoldersBeingMade = false,
   }) : _events = events,
        _hermes = hermes,
        _queued = queued,
@@ -502,6 +503,13 @@ final class ChatsService {
   /// batch would have every window list two hundred conversations a dozen
   /// times in a row.
   void _announceListChanges() {
+    // Folders are shown changed while the server is asked, so at once.
+    for (final changed in [
+      foldersShownOtherwiseProvider,
+      foldersBeingMadeProvider,
+    ]) {
+      _container.listen<Object?>(changed, (_, _) => _folderChanged());
+    }
     Timer? pending;
     _container.listen<AsyncValue<List<Conversation>>>(conversationsProvider, (
       previous,
@@ -555,6 +563,10 @@ final class ChatsService {
   }
 
   final ProviderContainer _container;
+
+  /// Whether a folder that the server is asked to make is listed already, with an
+  /// id of [kFolderBeingMadePrefix] and nothing to do with it.
+  final bool listsFoldersBeingMade;
 
   /// Where a background refresh announces that it landed. Optional so a test
   /// that only reads the list does not have to build one.
@@ -671,7 +683,13 @@ final class ChatsService {
   /// the sidebar a flat list, not a broken one.
   Future<List<FolderSummary>> _folders() async {
     try {
-      final folders = await readSettled(_container, foldersProvider.future);
+      final listed = await readSettled(_container, foldersProvider.future);
+      final folders = listsFoldersBeingMade
+          ? foldersWithThoseBeingMade(
+              listed,
+              _container.read(foldersBeingMadeProvider),
+            )
+          : listed;
       // Open or closed as the phone's sidebar shows it now, where one is.
       final shown = _container.read(expandedFoldersProvider);
       return <FolderSummary>[

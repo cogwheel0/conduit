@@ -54,6 +54,9 @@ final class _Node implements TailscaleRuntimePort {
   void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
+  void rebind() {}
+
+  @override
   void dispose() {}
 }
 

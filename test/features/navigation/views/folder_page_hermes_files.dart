@@ -344,7 +344,7 @@ void hermesFileTests() {
 
   for (final (sheet, settings) in [
     ('the model picker', false),
-    ('Project Settings', true),
+    ('Folder Settings', true),
   ]) {
     for (final refused in [false, true]) {
       testWidgets('a file ${refused ? 'refused' : 'read'} with $sheet open is '
@@ -355,7 +355,7 @@ void hermesFileTests() {
             find.byKey(const ValueKey<String>('folder-page-overflow-button')),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Project Settings'));
+          await tester.tap(find.text('Folder Settings'));
         } else {
           await tester.tap(
             find.byKey(const ValueKey<String>('folder-page-model-selector')),

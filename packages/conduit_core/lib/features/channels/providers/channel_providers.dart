@@ -13,6 +13,7 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 
+import 'channel_sends.dart';
 import 'channel_socket_handler.dart';
 
 part 'channel_providers.g.dart';
@@ -544,6 +545,7 @@ class ChannelMessages extends _$ChannelMessages
       _pagesRead += 1;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
+      ref.read(channelSendsProvider.notifier).read(channelId, null, messages);
       return messages;
     } catch (error) {
       if (_ownsRequest(api, authSessionEpoch, generation)) {
@@ -827,6 +829,9 @@ class ThreadMessages extends _$ThreadMessages
       ref
           .read(refusedChannelsProvider.notifier)
           .readEnded(channelId, null, true);
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, parentMessageId, messages);
       return messages;
     } catch (error) {
       if (_ownsRequest(api, authSessionEpoch, generation)) {

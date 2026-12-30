@@ -19,6 +19,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::UploadAccounts;
 use crate::stores::channel::ChannelStore;
+use crate::stores::channel::sending::Unsent;
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader,
 };
@@ -51,6 +52,8 @@ pub struct ChannelWords {
     pub shown: Option<WeakEntity<ChannelStore>>,
     /// Posts still out: refused, their words come back here.
     posting: usize,
+    /// Those that came back while nothing shows them ([`Self::put_back`]).
+    unsent: Vec<Unsent>,
     /// Another account is in use: no file goes out from here meanwhile, as it
     /// would go to that one's server.
     away: Arc<AtomicBool>,
@@ -111,6 +114,7 @@ impl ChannelWords {
             reply_choices: 0,
             shown: None,
             posting: 0,
+            unsent: vec![],
             away,
             gone: false,
         }
@@ -164,6 +168,7 @@ impl ChannelWords {
     /// Whether anything here would be missed.
     fn holds_any(&self, cx: &App) -> bool {
         self.posting > 0
+            || !self.unsent.is_empty()
             || self.edit.is_some()
             || self.replying_to.is_some()
             || !self.thread_drafts.is_empty()
@@ -214,16 +219,6 @@ impl ChannelWords {
         }
     }
 
-    /// The refused post answered message `id`: the next one does again, unless
-    /// a reply was chosen or taken back after `choices`.
-    pub fn answer_again(&mut self, id: String, choices: u64, cx: &mut Context<Self>) {
-        match self.shown.as_ref().and_then(|s| s.upgrade()) {
-            Some(shown) => shown.update(cx, |s, cx| s.answer_again(id, choices, cx)),
-            None if self.reply_choices == choices => self.replying_to = Some(id),
-            None => {}
-        }
-    }
-
     /// Whether a file added now would stay here.
     #[cfg(test)]
     pub fn sends_no_file(&self) -> bool {
@@ -238,49 +233,81 @@ impl ChannelWords {
         self.posting = self.posting.saturating_sub(1);
     }
 
-    /// A post that failed: its words go back where they were typed. A thread
-    /// post's go to its own thread (kept for it while another is open).
-    pub fn post_failed(
-        &mut self,
-        parent: Option<String>,
-        text: String,
-        used: OneShot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.gone {
-            return;
+    /// A message that wasn't sent, whose channel is shown no more: it goes back
+    /// where it was written as that is shown again ([`Self::put_back`]).
+    pub fn not_sent(&mut self, unsent: Unsent) {
+        if !self.gone {
+            self.unsent.push(unsent);
         }
-        let Some(parent) = parent else {
-            self.composer
-                .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-            return;
-        };
-        // Words typed for the thread since stay, and so do the failed post's:
-        // both kept, the failed post's first, with both posts' files.
-        if self.thread_parent.as_ref() == Some(&parent) {
-            let typed = self.thread_composer.read(cx).text(cx);
-            let (text, used) = if typed.trim().is_empty() {
-                (text, used)
-            } else {
-                let mentions = self.thread_composer.read(cx).mentions(cx);
-                let later = self
-                    .thread_store
-                    .read(cx)
-                    .text_only()
-                    .with_mentions(mentions);
-                self.thread_composer
-                    .update(cx, |c, cx| c.set_text("", window, cx));
-                OneShot::merge(&text, used, &typed, later)
-            };
-            self.put_thread_draft(text, used, window, cx);
-        } else {
-            let (text, used) = match self.thread_drafts.remove(&parent) {
-                Some((typed, later)) => OneShot::merge(&text, used, &typed, later),
-                None => (text, used),
-            };
-            self.thread_drafts.insert(parent, (text, used));
+    }
+
+    /// The messages that weren't sent, in their boxes: behind what stands there,
+    /// a thread's in its own. The next message answers what the last one did,
+    /// unless a reply was chosen or taken back since.
+    pub fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for unsent in std::mem::take(&mut self.unsent) {
+            let Unsent {
+                written,
+                answers,
+                choices,
+            } = unsent;
+            let (text, used) = (written.text, written.used.with_mentions(written.mentions));
+            match written.parent_id {
+                None => {
+                    match self.shown.as_ref().and_then(|s| s.upgrade()) {
+                        Some(shown) => shown.update(cx, |s, cx| {
+                            if s.reply_choices == choices {
+                                s.reply_to(answers, cx)
+                            }
+                        }),
+                        None if self.reply_choices == choices => self.replying_to = answers,
+                        None => {}
+                    }
+                    let (store, composer) = (&self.composer_store, &self.composer);
+                    put_behind(store, composer, &text, used, window, cx);
+                }
+                Some(parent) if self.thread_parent.as_ref() == Some(&parent) => {
+                    let (store, composer) = (&self.thread_store, &self.thread_composer);
+                    put_behind(store, composer, &text, used, window, cx);
+                }
+                Some(parent) => {
+                    let both = match self.thread_drafts.remove(&parent) {
+                        Some((typed, kept)) if kept.same_account(&used) => {
+                            OneShot::merge(&typed, kept, &text, used)
+                        }
+                        Some(kept) => kept,
+                        None => (text, used),
+                    };
+                    self.thread_drafts.insert(parent, both);
+                }
+            }
         }
+    }
+}
+
+/// `text` and what it would send, behind what `composer` holds.
+fn put_behind(
+    store: &Entity<ComposerStore>,
+    composer: &Entity<ChatComposer>,
+    text: &str,
+    used: OneShot,
+    window: &mut Window,
+    cx: &mut Context<ChannelWords>,
+) {
+    let typed = composer.read(cx).text(cx);
+    let mentions = composer.read(cx).mentions(cx);
+    // Its files stay in the store, which puts the others with them.
+    let there = store.read(cx).text_only().with_mentions(mentions);
+    if !there.same_account(&used) {
+        return;
+    }
+    let (text, used) = OneShot::merge(&typed, there, text, used);
+    let mentions = used.mentions.clone();
+    if store.update(cx, |c, cx| c.put_draft(used, cx)) {
+        composer.update(cx, |c, cx| {
+            c.set_text("", window, cx);
+            c.restore_with(&text, &mentions, window, cx)
+        });
     }
 }
 
