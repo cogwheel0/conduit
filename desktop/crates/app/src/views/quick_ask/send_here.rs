@@ -4,6 +4,7 @@ use super::*;
 use crate::stores::chat::TurnOptions;
 use crate::stores::composer::OneShot;
 use crate::views::chat_pane::earlier::ask_to_run_again;
+use conduit_daemon::RpcError;
 
 impl QuickAskView {
     pub fn stores(&self) -> &crate::stores::Stores {
@@ -64,6 +65,64 @@ impl QuickAskView {
         }
     }
 
+    /// `text` was refused with `e`: it is in the box again with what it `used`,
+    /// after New Chat too, and the notice says why.
+    pub(super) fn not_sent(
+        &mut self,
+        text: &str,
+        used: OneShot,
+        e: &RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let used = self.composer_store.read(cx).for_this_box(used);
+        // A file the daemon refused says so on its own chip.
+        let marked = (self.composer).update(cx, |c, cx| c.send_failed(text, used, e, window, cx));
+        if !marked {
+            let models = self.composer_store.read(cx).models.clone();
+            let said = send_failure_text(&e.args, models.as_ref(), cx.l10n());
+            let reason = e.args.get("reason").map(String::as_str);
+            self.notice = Some(or_by_code(said, Some(&e.code), reason, cx.l10n()));
+        }
+        cx.notify();
+    }
+
+    /// `text` was refused with `e` after New Chat: it goes into the message box of
+    /// `chat`, where it was sent, and the notice says so. False where it can't: that
+    /// chat is stored nowhere, another account is in charge, or there is no main
+    /// window, which has that box.
+    fn goes_to_its_chat(
+        &mut self,
+        chat: &Entity<ChatStore>,
+        text: &str,
+        used: &OneShot,
+        e: &RpcError,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let store = chat.read(cx);
+        if store.is_temporary() || !self.composer_store.read(cx).takes_back(used) {
+            return false;
+        }
+        let id = store.chat_id().to_string();
+        let main = cx
+            .try_global::<crate::AppState>()
+            .and_then(|app| app.main_window.zip(app.main_view.clone()));
+        let Some((window, main)) = main else {
+            return false;
+        };
+        self.composer.update(cx, |c, cx| c.message_kept(used, cx));
+        let (text, used, e) = (text.to_string(), used.clone(), e.clone());
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                let pane = main.read(cx).chat_pane.clone();
+                pane.update(cx, |p, cx| p.take_unsent(&id, &text, used, &e, window, cx));
+            });
+        });
+        self.notice = Some(cx.l10n().desktop_quick_ask_not_sent_in_chat());
+        cx.notify();
+        true
+    }
+
     /// Sends `pending` in the panel's chat. Refused, what it `used` goes back
     /// to the composer, as in the main window. Gives whether the chat took it.
     pub(super) fn send_here(
@@ -88,11 +147,18 @@ impl QuickAskView {
         chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
         let composer = self.composer.downgrade();
         let models = self.composer_store.downgrade();
+        let (generation, its_chat) = (self.generation, chat.store.clone());
         cx.spawn_in(window, async move |this, cx| {
             let sent = send_asking(&asker, store, turn, pending, task, cx).await;
-            if let (Err(e), Some(used)) = (&sent, &used) {
-                // Not after New Chat or another account (give_back). One
-                // notice: on the file's chip, else the send's own.
+            let moved_on = this.read_with(cx, |v, _| v.generation != generation);
+            if let (Err(e), Some(used), Ok(true)) = (&sent, &used, &moved_on) {
+                let _ = this.update_in(cx, |v, window, cx| {
+                    if !v.goes_to_its_chat(&its_chat, &text, used, e, cx) {
+                        v.not_sent(&text, used.clone(), e, window, cx)
+                    }
+                });
+            } else if let (Err(e), Some(used)) = (&sent, &used) {
+                // One notice: on the file's chip, else the send's own.
                 let marked = composer
                     .update_in(cx, |c, window, cx| {
                         c.send_failed(&text, used.clone(), e, window, cx)

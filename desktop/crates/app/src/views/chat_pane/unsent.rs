@@ -382,6 +382,26 @@ impl ChatPane {
         true
     }
 
+    /// `text`, sent to `chat_id` from Quick Ask with what it `used` there, was refused
+    /// with `e` after that had gone on to a new chat: [`Self::refused_goes_home`].
+    pub fn take_unsent(
+        &mut self,
+        chat_id: &str,
+        text: &str,
+        used: OneShot,
+        e: &RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let used = self.composer_store.update(cx, |c, _| c.take_over(used));
+        let home = Home {
+            chat_id: Some(self.stores.router.read(cx).resolve(chat_id)),
+            folder: None,
+            temporary: false,
+        };
+        self.refused_goes_home(home, text, used, e, window, cx);
+    }
+
     /// Unsent messages with no place to go back to, by what they `used`.
     pub(super) fn not_sent(&mut self, used: Vec<OneShot>, cx: &mut Context<Self>) {
         if used.is_empty() {
