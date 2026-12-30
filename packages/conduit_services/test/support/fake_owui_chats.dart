@@ -171,6 +171,9 @@ final class FakeOwuiChats {
 
   /// The running tasks, by id, and the chat each answers in.
   final Map<String, String> _running = <String, String>{};
+  /// Whether the list of a chat's tasks can't be read.
+  bool taskListsFail = false;
+
   /// Their answers, which a stop finishes with the words written by then, as
   /// Open WebUI saves a cancelled one before it answers the stop. It says
   /// before that, too, when the chat has no other task.
@@ -1225,6 +1228,7 @@ final class FakeOwuiChats {
     }
     if (path.startsWith('/api/tasks/chat/')) {
       await request.drain<void>();
+      if (taskListsFail) return json(<String, dynamic>{}, 502);
       final chat = path.substring('/api/tasks/chat/'.length);
       return json(<String, dynamic>{
         'task_ids': <String>[

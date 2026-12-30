@@ -195,7 +195,10 @@ final chatSessionRegistryProvider = Provider<ChatSessionRegistry>(
 /// * the LibreChat run registry, through whose `ref` a reply is shown.
 List<Override> chatSessionScopeOverrides() => <Override>[
   ...chatSessionScopedAppOverrides(),
-  chatMessagesProvider.overrideWith(ChatMessagesNotifier.new),
+  // A turn's own: what another device asks for there is the page's to follow.
+  chatMessagesProvider.overrideWith(
+    () => ChatMessagesNotifier(followsOthers: false),
+  ),
   isLoadingConversationProvider.overrideWith(IsLoadingConversation.new),
   streamingContentProvider.overrideWith(StreamingContent.new),
   isChatStreamingProvider.overrideWith(_isChatStreaming),

@@ -538,7 +538,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         // deltas to an assistant branch that the server snapshot could not
         // identify. The owner-fenced monitor can retry reconciliation later.
         _engageReopenedTailMonitor(openedMessageId);
-      } else {
+      } else if (_reopenedStreamingMessageId == openedMessageId) {
         _reopenedStreamingMessageId = null;
       }
       return;
@@ -600,6 +600,69 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       _lastStreamingActivity = DateTime.now();
     }
     _engageReopenedTailMonitor(_messages.last.id);
+  }
+
+  /// Whether the answer at the end is this account's and the server's copy has
+  /// it unfinished, or did when no task ran for it, while nothing here follows
+  /// it: the server keeps an answer before it starts the task.
+  bool get _tailRunsUnfollowed {
+    final tail = _messages.lastOrNull;
+    return tail != null &&
+        tail.role == 'assistant' &&
+        !tail.isStreaming &&
+        _isThisAccountsAnswer(tail) &&
+        (_serverReportsRunning(tail) ||
+            tail.metadata?[kEndUnknownMetadataKey] == true);
+  }
+
+  /// Follows the answer at the end, asked on another device, as opening the chat
+  /// on it does.
+  void _followAnswerNotStartedHere() {
+    final active = _ref.read(activeConversationProvider);
+    if (followsOthers && active != null && _tailRunsUnfollowed) {
+      unawaited(_detectActiveOnOpen(active));
+    }
+  }
+
+  /// Whether the chat is to be read for [event]: it tells of an answer this page
+  /// has not read, or of the end of one it doesn't follow. The pieces of an
+  /// answer, many a second, ask for it until it is here: again after a pause where
+  /// the read failed or came without it, and longer each time. The start of one
+  /// that is here has it followed.
+  bool _readsChatForAnswer(String type, Map<String, dynamic> event) {
+    if (!followsOthers) return false;
+    final id = event['message_id']?.toString() ?? '';
+    final isNew =
+        id.isNotEmpty &&
+        !_messages.any(
+          (message) =>
+              message.id == id || message.versions.any((v) => v.id == id),
+        );
+    switch (type) {
+      case 'response:completion' || 'chat:completion':
+        if (!isNew) return false;
+        final asked = _askedForAnswer;
+        final times = asked?.id == id ? asked!.times : 0;
+        if (times > 0 &&
+            asked!.since.elapsed < const Duration(seconds: 3) * times) {
+          return false;
+        }
+        _askedForAnswer = (
+          id: id,
+          since: steadyStopwatch()..start(),
+          times: times + 1,
+        );
+        return true;
+      case 'chat:active':
+        final active = switch (event['data']) {
+          {'data': {'active': final bool active}} => active,
+          _ => null,
+        };
+        if (active == true && !isNew) _followAnswerNotStartedHere();
+        return active == false && (isNew || _tailRunsUnfollowed);
+      default:
+        return false;
+    }
   }
 
   /// Whether the reply at the end is another person's, in a chat shared with
