@@ -2,10 +2,21 @@
 
 use super::*;
 
+fn a_sidebar(
+    stores: &Stores,
+    cx: &mut TestAppContext,
+) -> Entity<crate::views::sidebar::SidebarView> {
+    let s = stores.clone();
+    let (view, _) = cx
+        .add_window_view(move |window, cx| crate::views::sidebar::SidebarView::new(s, window, cx));
+    view
+}
+
 /// Another person signs in to the account in charge, with the window still there or in
 /// the next one, whatever is open: that and the search go, as with another account. For
 /// the same person they stay. The account has a saved sign-in: the list says all along
-/// that it has a session, and only the word for who is in charge changes.
+/// that it has a session, and only the word for who is in charge changes. The sidebar is
+/// another one after the sign-in page, and its field has what the list is searched by.
 #[gpui_kit::test]
 fn what_is_shown_starts_over_for_another_person_only(cx: &mut TestAppContext) {
     use crate::stores::accounts::tests::{account, list};
@@ -28,6 +39,7 @@ fn what_is_shown_starts_over_for_another_person_only(cx: &mut TestAppContext) {
             .accounts
             .update(vcx, |a, cx| a.adopt(in_charge("before"), cx));
         let mut pane = Some(pane);
+        let mut fields = vec![];
         stores.navigation.update(vcx, |n, cx| match note {
             true => n.open_item(AreaItem::Note("n1".into()), cx),
             false => n.open("c1", cx),
@@ -47,6 +59,9 @@ fn what_is_shown_starts_over_for_another_person_only(cx: &mut TestAppContext) {
                     there.kept_in = Some("second".into());
                 }
             }
+            if has {
+                fields.push(a_sidebar(&stores, &mut vcx.cx));
+            }
             let word = if has { "again" } else { "before" };
             stores
                 .accounts
@@ -61,12 +76,19 @@ fn what_is_shown_starts_over_for_another_person_only(cx: &mut TestAppContext) {
                 vcx.run_until_parked();
             }
         }
+        // One made after that, beside the one from before.
+        fields.push(a_sidebar(&stores, &mut vcx.cx));
+        vcx.run_until_parked();
         let query = stores
             .chat_list
             .read_with(vcx, |c, _| c.query().to_string());
         let open = stores
             .navigation
             .read_with(vcx, |n, _| n.selection().clone());
+        for field in &fields {
+            let shown = field.read_with(vcx, |s, cx| (s.searched_words(cx), s.search_shown(cx)));
+            assert_eq!(shown, (query.clone(), same), "the field, same: {same}");
+        }
         let kept = ("lantern".to_string(), before);
         let over = (String::new(), Selection::New { temporary: false });
         assert_eq!(
