@@ -25,6 +25,7 @@ class _Harness extends StatefulWidget {
     this.disableAnimations = false,
     this.keyedById = true,
     this.painted,
+    this.rows = 0,
   });
 
   final TextEditingController controller;
@@ -33,6 +34,9 @@ class _Harness extends StatefulWidget {
 
   /// Whether a bubble is built anew when its message's id changes.
   final bool keyedById;
+
+  /// Another number builds every bubble anew.
+  final int rows;
 
   /// Whether the transcript is painted.
   final bool Function()? painted;
@@ -78,7 +82,11 @@ class _HarnessState extends State<_Harness> {
                             for (final (index, id) in widget.messages.indexed)
                               ChatSendFlightTarget(
                                 key: widget.keyedById
-                                    ? ValueKey<String>('bubble-$id')
+                                    ? widget.rows == 0
+                                          ? ValueKey<String>('bubble-$id')
+                                          : ValueKey<String>(
+                                              '${widget.rows}-$id',
+                                            )
                                     : ValueKey<int>(index),
                                 messageId: id,
                                 child: Text('text of $id', style: style),
@@ -210,6 +218,47 @@ void main() {
     await tester.pump();
     expect(_copy, findsNothing);
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
+  });
+
+  // The row is built anew when the list moves it, as the keyboard goes or a chat
+  // is named by its server.
+  testWidgets('the words are in one place in every frame, though the bubble is '
+      'built anew in mid flight', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_Harness(controller: controller, messages: ['a']));
+    await send(tester, 'b', before: ['a']);
+    var landed = false;
+    for (var frame = 1; frame <= 70; frame++) {
+      // In the bubble's old place for ten frames, then in another list row.
+      await tester.pumpWidget(
+        _Harness(
+          controller: controller,
+          messages: const ['a', 'b'],
+          rows: frame < 10
+              ? 0
+              : frame < 20
+              ? 1
+              : 2,
+        ),
+        duration: const Duration(milliseconds: 16),
+      );
+      final bubble = isPainted(tester.renderObject(find.text('text of b')));
+      expect(
+        _scopeKey.currentState!.showsCopy,
+        isNot(bubble),
+        reason: 'frame $frame, bubble: $bubble',
+      );
+      // Once in it, they stay.
+      expect(bubble || !landed, isTrue, reason: 'frame $frame');
+      landed = bubble;
+      expect(
+        tester.getSemantics(find.text('text of b')).label,
+        'text of b',
+        reason: 'frame $frame',
+      );
+    }
+    expect(landed, isTrue);
+    semantics.dispose();
   });
 
   testWidgets('words typed anew where the old ones still stand take their '
