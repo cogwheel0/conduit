@@ -57,6 +57,7 @@ import '../services/shared_link_opener.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
+import '../../../shared/widgets/markdown/answer_keeper.dart';
 import 'answer_words.dart';
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
@@ -267,7 +268,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
 }
 
 class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
-    with TickerProviderStateMixin, WidgetsBindingObserver, AwaitsAnswerWords {
+    with TickerProviderStateMixin, WidgetsBindingObserver, TellsAnswerWhole {
   final _overflowButtonKey = GlobalKey();
   final _inlineShareButtonKey = GlobalKey();
 
@@ -538,7 +539,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       ran: ran,
       runs: _uiTreatsAsStreaming,
       closed: oldWidget.isStreaming && !widget.isStreaming,
-      fits: StreamingMarkdownWidget.preparesAtOnce(_displayedContent),
     );
 
     if (oldWidget.isStreaming != widget.isStreaming ||
@@ -878,7 +878,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   /// Whether the action row may replace the streaming indicator in the footer.
   bool get _showActionRowNow {
-    if (_uiTreatsAsStreaming || !_responseCompleted || awaitsWords) {
+    if (_uiTreatsAsStreaming || !_responseCompleted) {
       return false;
     }
     if (!_hasStreamedThisMessage) {
@@ -1753,17 +1753,22 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         );
       }
       if (children.isNotEmpty) {
-        return KeyedSubtree(
-          key: const ValueKey('actions'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: children,
+        return AnswerButtons(
+          key: const ValueKey('answer-buttons'),
+          keeper: answerKeeper,
+          room: const AnswerButtonsRoom(),
+          child: KeyedSubtree(
+            key: const ValueKey('actions'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
           ),
         );
       }
     }
 
-    return AnswerButtonsRoom(taken: awaitsWords);
+    return const SizedBox.shrink(key: ValueKey('footer-empty'));
   }
 
   /// Stops this answer's task. The answer keeps running when the server refuses,
@@ -1921,8 +1926,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         askConduitComposerTargetId: chatComposerTextInsertionTargetId,
         stateScopeId: '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}',
         onTapLink: _markdownLinkTapCallback,
-        onPreparing: answerWords.preparing,
-        onPrepared: answerWords.prepared,
+        keeper: answerKeeper,
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
       );

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
+import '../../../shared/widgets/markdown/answer_keeper.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
 
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
@@ -28,20 +29,15 @@ bool answerRuns(AssistantMessageWidget row) =>
     chatTurnPhaseForMessage(row.message, isStreaming: row.isStreaming) ==
     ChatTurnPhase.running;
 
-/// An answer's place for buttons while it has none; the room is [taken] from
-/// its end until its words are whole.
+/// The room of an answer's buttons until they come.
 class AnswerButtonsRoom extends StatelessWidget {
-  const AnswerButtonsRoom({required this.taken})
-    : super(key: const ValueKey('footer-empty'));
-
-  final bool taken;
+  const AnswerButtonsRoom({super.key});
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: taken
-        ? ConduitMarkdownStyle.fromTheme(context).paragraphSpacing +
-              kStreamingTurnFooterRowHeight
-        : 0,
+    height:
+        ConduitMarkdownStyle.fromTheme(context).paragraphSpacing +
+        kStreamingTurnFooterRowHeight,
   );
 }
 
@@ -51,72 +47,58 @@ class AnswerWholeNotification extends Notification {
   const AnswerWholeNotification();
 }
 
-/// Holds an ended answer's buttons back while its last words are still being
-/// prepared off the frame, so both come in one.
-class AnswerWords {
-  final Set<Object> _preparing = {};
-
-  /// Told once the last text being prepared is laid out with the next frame.
-  VoidCallback? onWhole;
-
-  bool get isWhole => _preparing.isEmpty;
-
-  void preparing(Object text) => _preparing.add(text);
-
-  void prepared(Object text) {
-    if (_preparing.remove(text) && _preparing.isEmpty) onWhole?.call();
-  }
-}
-
-/// For an answer's row: [awaitsWords] from its end until its text is whole.
-mixin AwaitsAnswerWords<T extends StatefulWidget> on State<T> {
-  final AnswerWords answerWords = AnswerWords();
-  bool awaitsWords = false;
+/// For an answer's row: tells the page once an ended answer is laid out whole.
+mixin TellsAnswerWhole<T extends StatefulWidget> on State<T> {
+  final AnswerKeeper answerKeeper = AnswerKeeper();
 
   /// From the answer's end until the page no longer follows it.
   bool holdsSuggestions = false;
-  int _end = 0;
+  bool _ended = false;
+
+  @override
+  void initState() {
+    super.initState();
+    answerKeeper.addListener(_nothingLeft);
+  }
+
+  @override
+  void dispose() {
+    answerKeeper.dispose();
+    super.dispose();
+  }
 
   /// Follows the answer from [ran] to whether it still [runs]. Its stream can
-  /// be [closed] only after that. An answer that [fits] is prepared within the
-  /// frame it ends in.
+  /// be [closed] only after that.
   void followAnswerEnd({
     required bool ran,
     required bool runs,
     required bool closed,
-    required bool fits,
   }) {
     if (runs) {
-      _end++;
-      awaitsWords = holdsSuggestions = false;
+      _ended = holdsSuggestions = false;
       return;
     }
     if (!ran && !closed) return;
-    if (ran) {
-      awaitsWords = !fits;
-      holdsSuggestions = true;
-    }
-    final end = ++_end;
-    answerWords.onWhole = () => _whole(end);
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (answerWords.isWhole) _whole(end);
-    });
+    _ended = true;
+    if (ran) holdsSuggestions = true;
+    _laidOutNext();
   }
 
-  void _whole(int end) {
-    if (!mounted || end != _end) return;
-    final scheduler = SchedulerBinding.instance;
-    if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      scheduler.addPostFrameCallback((_) => _whole(end));
-      return;
-    }
-    if (!awaitsWords) {
+  /// The whole row, not its buttons alone: the text above them may only now
+  /// find that it takes several frames.
+  void _nothingLeft() {
+    if (!mounted) return;
+    setState(() {});
+    _laidOutNext();
+  }
+
+  /// Once the frame to come has laid out what there is now.
+  void _laidOutNext() {
+    if (!_ended) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ended || !answerKeeper.isWhole) return;
       const AnswerWholeNotification().dispatch(context);
       if (holdsSuggestions) setState(() => holdsSuggestions = false);
-      return;
-    }
-    setState(() => awaitsWords = false);
-    // Once the frame has laid the words out.
-    scheduler.addPostFrameCallback((_) => _whole(end));
+    });
   }
 }

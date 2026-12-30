@@ -5,6 +5,7 @@ library;
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/answer_keeper.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,7 @@ void main() {
     WidgetTester tester,
     String content, {
     required bool streaming,
+    AnswerKeeper? keeper,
   }) => tester.pumpWidget(
     ProviderScope(
       child: MaterialApp(
@@ -31,6 +33,7 @@ void main() {
               content: content,
               isStreaming: streaming,
               stateScopeId: 'answer',
+              keeper: keeper,
               // As in the app: long text is prepared off the frame.
               debugTreatAsWidgetTest: false,
             ),
@@ -66,4 +69,34 @@ void main() {
     check(tester.any(find.textContaining('Paragraph 22:'))).isTrue();
     await leave(tester);
   });
+
+  for (final update in [false, true]) {
+    testWidgets('a very long answer ${update ? 'that ends' : 'mounted ended'} '
+        'says that it is not whole, and when it is', (tester) async {
+      final keeper = AnswerKeeper();
+      addTearDown(keeper.dispose);
+      var told = 0;
+      keeper.addListener(() => told++);
+      final content = _answer(400);
+      if (update) {
+        await show(tester, _answer(3), streaming: true, keeper: keeper);
+      }
+      check(keeper.isWhole).isTrue();
+
+      await show(tester, content, streaming: false, keeper: keeper);
+      check(keeper.isWhole).isFalse();
+      check(tester.any(find.textContaining('Paragraph 399:'))).isFalse();
+
+      for (var i = 0; i < 200 && !keeper.isWhole; i++) {
+        await tester.runAsync(pumpEventQueue);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      check(told).isGreaterThan(0);
+      // Told for the frame to come.
+      await tester.pump();
+      check(keeper.isWhole).isTrue();
+      check(tester.any(find.textContaining('Paragraph 399:'))).isTrue();
+      await leave(tester);
+    });
+  }
 }

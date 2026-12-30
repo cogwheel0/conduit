@@ -16,6 +16,7 @@ import 'markdown_compile_service.dart';
 import 'markdown_display_part.dart';
 import 'markdown_document_controller.dart';
 import 'markdown_render_gate.dart';
+import 'answer_keeper.dart';
 import 'markdown_loading_skeleton.dart';
 
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
@@ -104,8 +105,7 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
     this.onSourceTap,
     this.askConduitComposerTargetId,
     this.stateScopeId,
-    this.onPreparing,
-    this.onPrepared,
+    this.keeper,
     this.enableStreamingTextFade = true,
     this.debugTreatAsWidgetTest,
     this.debugRenderInterval,
@@ -136,14 +136,8 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
   /// Optional scope used to preserve state for remounted markdown blocks.
   final String? stateScopeId;
 
-  /// Told, with this widget's state, when text that ended is prepared off the
-  /// frame, and once the frame to come shows it whole.
-  final void Function(Object text)? onPreparing;
-  final void Function(Object text)? onPrepared;
-
-  /// Whether [content] is whole in the frame it ends in.
-  static bool preparesAtOnce(String content) =>
-      content.length <= _StreamingMarkdownWidgetState._synchronousMountCharCap;
+  /// Told while text that ended is not all laid out.
+  final AnswerKeeper? keeper;
 
   /// Controls fading newly appended visible text while streaming.
   ///
@@ -240,6 +234,7 @@ class _StreamingMarkdownWidgetState
 
   void _handleRenderGateChanged() {
     if (!mounted) return;
+    _tellKeeper();
     // The gate flips to incomplete while a chunked descendant inflates —
     // that is mid-build, where an ancestor setState is illegal. Both edges
     // of the gate only need to take visual effect by the next frame.
@@ -277,6 +272,7 @@ class _StreamingMarkdownWidgetState
     } else if (widget.content.trim().isNotEmpty) {
       _initStreamingDeferredMount();
     }
+    _tellKeeper();
   }
 
   /// Above this size a settled mount never prepares/compiles synchronously:
@@ -400,7 +396,6 @@ class _StreamingMarkdownWidgetState
         if (scopeChanged) {
           _documentController.clearDocument();
         }
-        if (oldWidget.isStreaming) widget.onPreparing?.call(this);
         final generation = _snapshotGeneration;
         _queueSettledSnapshot(
           widget.content,
@@ -408,6 +403,7 @@ class _StreamingMarkdownWidgetState
           clearStaleDocument: scopeChanged,
         );
       }
+      _tellKeeper();
       return;
     }
 
@@ -480,9 +476,11 @@ class _StreamingMarkdownWidgetState
 
   @override
   void dispose() {
-    final onPrepared = widget.onPrepared;
-    if (onPrepared != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => onPrepared(this));
+    final keeper = widget.keeper;
+    if (keeper != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => keeper.prepared(this),
+      );
     }
     WidgetsBinding.instance.removeObserver(this);
     _renderGate
@@ -711,15 +709,21 @@ class _StreamingMarkdownWidgetState
     } else {
       setState(() {});
     }
-    _reportPrepared();
+    _tellKeeper();
   }
 
-  void _reportPrepared() {
-    if (!widget.isStreaming &&
+  void _tellKeeper() {
+    final whole =
+        widget.isStreaming ||
         !_settledPreparationPending &&
-        _compiledDocument != null &&
-        _compiledMatchesSnapshot(_snapshot)) {
-      widget.onPrepared?.call(this);
+            _renderGate.isComplete &&
+            (_snapshot.isBlank ||
+                _compiledDocument != null &&
+                    _compiledMatchesSnapshot(_snapshot));
+    if (whole) {
+      widget.keeper?.prepared(this);
+    } else {
+      widget.keeper?.preparing(this);
     }
   }
 
@@ -1145,7 +1149,7 @@ class _StreamingMarkdownWidgetState
     // Rebuild so the freshly compiled document (or a cleared document) is
     // reflected. Any stale document already on screen is superseded here.
     setState(() {});
-    _reportPrepared();
+    _tellKeeper();
     scheduleEmbeddedPreviewEligibilityRecheck();
   }
 }

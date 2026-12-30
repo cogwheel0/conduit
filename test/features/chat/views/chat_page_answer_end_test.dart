@@ -355,62 +355,86 @@ void main() {
     });
   }
 
-  // The last piece of an answer often comes with its end.
-  for (final (size, parts) in [('an', 20), ('a very long', 250)]) {
-    testWidgets('$size answer\'s last words and its buttons come in one frame, '
-        'and the page follows them', (tester) async {
-      final compiler = _HeldCompiler();
-      final (:app, :close) = await _open(tester, compiler: compiler);
-      final chat = app.read(chatMessagesProvider.notifier);
-      final buttons = find.byKey(const ValueKey('actions'));
-      try {
-        await tester.enterText(find.byType(TextField), 'markAskedx tides?');
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
-        await _settle(tester);
-        chat.appendToLastMessage(_answer(parts));
-        await _settle(tester);
-        for (var i = 0; i < 4; i++) {
-          await tester.drag(
-            find.byType(ChatTimelineViewport),
-            const Offset(0, -90000),
-          );
+  // The last piece of an answer often comes with its end, and it can take
+  // more than a frame: a long text is prepared aside, many blocks are laid out
+  // in steps.
+  final short = [for (var i = 0; i < 400; i++) 'Tide $i.'].join('\n\n');
+  final long = List.filled(
+    9,
+    'The tide comes in slowly over the flat sand. ' * 60,
+  ).join('\n\n');
+  for (final (size, rest, aside) in [
+    ('some words', 'A few more.', false),
+    ('400 short paragraphs', short, false),
+    ('over 20,000 characters', long, true),
+    (
+      'over 20,000 characters and 400 short paragraphs',
+      '$long\n\n$short',
+      true,
+    ),
+  ]) {
+    for (final atOnce in [false, true]) {
+      testWidgets('$size ${atOnce ? 'in one piece' : 'more'} with the end: the '
+          'buttons come with the last of them, and the page follows', (
+        tester,
+      ) async {
+        final compiler = _HeldCompiler();
+        final (:app, :close) = await _open(tester, compiler: compiler);
+        final chat = app.read(chatMessagesProvider.notifier);
+        final buttons = find.byKey(const ValueKey('actions'));
+        try {
+          chat.addMessages([
+            for (final role in ['user', 'assistant'])
+              ChatMessage(
+                id: role,
+                role: role,
+                content: role == 'user' ? 'markAskedx tides?' : '',
+                timestamp: DateTime.utc(2026, 7, 13),
+                isStreaming: role == 'assistant',
+              ),
+          ]);
           await _settle(tester);
-        }
-        final before = _lines(tester);
-        check(before).containsKey('mark${parts - 1}x');
+          if (!atOnce) {
+            chat.appendToLastMessage(_answer(20));
+            await _settle(tester);
+            check(_lines(tester)).containsKey('mark19x');
+          }
+          check(buttons.evaluate()).isEmpty();
 
-        compiler.hold = parts > 20;
-        chat
-          ..appendToLastMessage(
-            [for (var i = 0; i < 9; i++) '\n\nmarkLast${i}x words'].join(),
-          )
-          ..finishStreaming();
-        await tester.pump();
-        if (compiler.hold) {
-          for (var frame = 0; frame < 5; frame++) {
+          compiler.hold = aside;
+          chat
+            ..appendToLastMessage('\n\n$rest\n\nmarkLastx words.')
+            ..finishStreaming();
+          await tester.pump();
+          // A first mount is prepared at once in tests: see
+          // streaming_markdown_whole_answer_test.dart.
+          if (aside && atOnce) {
+            compiler.open();
+          } else if (aside) {
+            await tester.pump(const Duration(milliseconds: 16));
             check(buttons.evaluate()).isEmpty();
-            check(_lines(tester)).deepEquals(before);
+            compiler.open();
+          }
+          for (var frame = 0; frame < 20; frame++) {
+            if (buttons.evaluate().isNotEmpty) break;
+            check(_lines(tester)).not((it) => it.containsKey('markLastx'));
             await tester.pump(const Duration(milliseconds: 16));
           }
-          compiler.open();
-          await tester.pump();
-        }
-        final after = _lines(tester);
-        check(after).containsKey('markLast8x');
-        check(buttons.evaluate()).isNotEmpty();
+          check(buttons.evaluate()).isNotEmpty();
+          final after = _lines(tester);
+          check(after).containsKey('markLastx');
 
-        await tester.pump();
-        await tester.pump();
-        chat.setFollowUps(chat.state.last.id, const ['When is low tide?']);
-        for (var frame = 0; frame < 10; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
-          check(because: 'frame $frame', _lines(tester)).deepEquals(after);
+          chat.setFollowUps(chat.state.last.id, const ['When is low tide?']);
+          for (var frame = 0; frame < 10; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            check(because: 'frame $frame', _lines(tester)).deepEquals(after);
+          }
+        } finally {
+          await close();
         }
-      } finally {
-        await close();
-      }
-    });
+      });
+    }
   }
 }
 
