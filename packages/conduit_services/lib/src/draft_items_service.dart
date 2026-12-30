@@ -107,11 +107,21 @@ final class DraftItemsService {
   ];
 
   /// The storage of the account in charge.
-  AppDatabase? get ofAccount => _container.read(
-    _container.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-        ? libreChatDatabaseProvider
-        : appDatabaseProvider,
-  );
+  AppDatabase? get ofAccount => storageOfAccount(_container);
+
+  static AppDatabase? storageOfAccount(ProviderContainer container) =>
+      container.read(
+        container.read(primaryAccountKindProvider) ==
+                PrimaryAccountKind.libreChat
+            ? libreChatDatabaseProvider
+            : appDatabaseProvider,
+      );
+
+  /// The drafts in [database].
+  static ComposerDraftStore draftsIn(
+    ProviderContainer container,
+    AppDatabase database,
+  ) => container.read(_storeProvider(database));
 
   /// [Draft.keptIn]: an id that is stored with the drafts in [database], and goes with
   /// them. Null where it can't be read, as while that is closed.
