@@ -276,7 +276,7 @@ Future<void> deleteHermesSessionAsking(
   if (!confirmed || !context.mounted) return;
   await runHermesSessionAction(context, l10n.hermesSessionDeleteFailed, () {
     requireHermesSessionOwner(ref, owner);
-    return deleteHermesSessionLeavingIt(ref, sessionId);
+    return deleteHermesSession(ref, sessionId);
   });
 }
 
@@ -368,7 +368,10 @@ ConduitContextMenuAction? hermesSessionCommandAction(
 /// Deletes a Hermes session and leaves its chat where it is the open one
 /// ([deleteHermesSessionLeavingIt]).
 Future<void> deleteHermesSession(WidgetRef ref, String sessionId) =>
-    deleteHermesSessionLeavingIt(ref, sessionId);
+    deleteHermesSessionLeavingIt(
+      ProviderScope.containerOf(ref.context, listen: false),
+      sessionId,
+    );
 
 /// How an open asked for by id went.
 enum HermesSessionOpenOutcome {

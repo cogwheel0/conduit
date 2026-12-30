@@ -57,7 +57,12 @@ final hermesArchivedSessionsProvider =
       ref.onDispose(() => replaced = true);
       final read = _beginListRead(service, archived: true);
       final sessions = await hermesArchivedSessionsListedBy(service);
-      if (!replaced) read();
+      if (!replaced) {
+        read();
+        for (final session in sessions) {
+          _noteHermesSessionTitle(service, session.id, session.title);
+        }
+      }
       return sessions;
     }, retry: doNotRetryHermesListRead);
 

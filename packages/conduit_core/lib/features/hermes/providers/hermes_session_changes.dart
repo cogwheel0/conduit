@@ -21,6 +21,9 @@ final class _AskedChange {
   final String? chatTitle;
 
   final answered = Completer<void>();
+
+  /// The session was deleted since: whatever the answer, it brings nothing back.
+  bool gone = false;
 }
 
 /// By the gateway's client, in the order asked. A list shows them over whatever
@@ -150,12 +153,14 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
     String id,
     _Of of,
     HermesSessionSummary? Function(HermesSessionSummary row) change,
-    Future<T> Function() ask, {
+    Future<T> Function(_AskedChange mine) ask, {
     HermesSessionSummary? session,
     String? title,
   }) async {
     final service = _service;
-    if (service == null) return ask();
+    if (service == null) {
+      return ask(_AskedChange(id, of, change));
+    }
     final asked = _hermesAskedChanges[service] ??= [];
     final before = [
       for (final other in asked)
@@ -186,7 +191,7 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
           throw StateError('Another Hermes connection came into use.');
         }
       }
-      final result = await ask();
+      final result = await ask(mine);
       over();
       return result;
     } on Object {
@@ -199,6 +204,14 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
     } finally {
       mine.answered.complete();
     }
+  }
+
+  /// The gateway deleted session [id]: what else it was asked for counts no more.
+  void _forgetAsked(HermesBackendService service, String id) {
+    _hermesAskedChanges[service]?.removeWhere(
+      (other) =>
+          other.id == id && other.of != _Of.session && (other.gone = true),
+    );
   }
 
   void _showAsked({required String id, String? title}) {

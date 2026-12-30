@@ -3136,11 +3136,13 @@ class HermesSessionsController
         hidden: flags.hidden,
       ),
       session: session,
-      () => _saveFlags(session, flags, archived: archived, hidden: hidden),
+      (mine) =>
+          _saveFlags(mine, session, flags, archived: archived, hidden: hidden),
     );
   }
 
   Future<void> _saveFlags(
+    _AskedChange asked,
     HermesSessionSummary session,
     ({bool? pinned, bool? archived, bool? hidden}) flags, {
     bool? archived,
@@ -3194,6 +3196,7 @@ class HermesSessionsController
         hidden: flags.hidden,
       ),
     );
+    if (asked.gone) return;
     // Saved again: a lookup that ran before the change was marked may have
     // dropped it.
     if (record != null) {
@@ -3758,7 +3761,7 @@ class HermesSessionsController
     _Of.title,
     (row) => row.copyWith(title: title),
     title: title,
-    () => _rename(id, title),
+    (_) => _rename(id, title),
   );
 
   Future<void> _rename(String id, String title) async {
@@ -3790,7 +3793,7 @@ class HermesSessionsController
   ///
   /// [onAsked] is called as the request goes out.
   Future<bool> delete(String id, {void Function()? onAsked}) =>
-      _atOnce(id, _Of.session, (_) => null, () => _delete(id, onAsked));
+      _atOnce(id, _Of.session, (_) => null, (_) => _delete(id, onAsked));
 
   Future<bool> _delete(String id, void Function()? onAsked) async {
     final configController = ref.read(hermesConfigProvider.notifier);
@@ -3837,6 +3840,7 @@ class HermesSessionsController
     }
     onAsked?.call();
     await service.deleteSession(id);
+    _forgetAsked(service, id);
     if (connectionIdentity != null) {
       try {
         await draftDatabase!.composerDraftsDao.forgetHermesChat(

@@ -361,6 +361,62 @@ void main() {
     }
   });
 
+  for (final (name, id, change, without) in <(String, String, _Change, String)>[
+    (
+      'archive',
+      'open',
+      (l, s) => l.chats.setArchived(s, true),
+      'Newest, Oldest | Boat shed plans',
+    ),
+    (
+      'bring back',
+      'old',
+      (l, s) => l.chats.setArchived(s, false),
+      'Newest, Tide tables, Oldest | ',
+    ),
+  ]) {
+    test('a session deleted while its $name is out is in neither list, however '
+        'late and whatever the answer', () async {
+      for (final made in [true, false]) {
+        final lists = await _Lists.read();
+        final changing = _made(change(lists, lists.session(id)));
+        await lists.drawn();
+        final deleted = _made(delete(lists, lists.session(id)));
+        await lists.drawn();
+        lists.server.asked[1].complete();
+        check(await deleted).isTrue();
+        check(await lists.drawn()).equals(without);
+        await lists.readAgain();
+        check(await lists.drawn()).equals(without);
+
+        // No list is read in between: only what is kept here is shown.
+        final after = Completer<void>();
+        lists.server.held = after.future;
+        lists.server.rows[id] = {'id': id};
+        made
+            ? lists.server.asked[0].complete()
+            : lists.server.asked[0].completeError(StateError('refused'));
+        await changing;
+        check(await lists.drawn()).equals(without);
+        lists.server.rows.remove(id);
+        after.complete();
+      }
+    });
+  }
+
+  test('an archived chat whose rename is refused is called what another device '
+      'named it meanwhile', () async {
+    final lists = await _Lists.read();
+    lists.open('old');
+    final made = _made(rename(lists, lists.session('old')));
+    lists.server.rows['old']!['title'] = 'Named elsewhere';
+    await lists.readAgain();
+    check(lists.openTitle).equals('Harbour tides');
+    lists.server.asked.single.completeError(StateError('refused'));
+    await made;
+    check(lists.openTitle).equals('Named elsewhere');
+  });
+
   test('the open chat has the new title at once, and the one Hermes has once '
       'that is refused', () async {
     final lists = await _Lists.read();
