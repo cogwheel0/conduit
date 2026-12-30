@@ -345,6 +345,23 @@ void main() {
     expect(tryAgain, findsOneWidget);
   });
 
+  testWidgets('a gateway refused as if Tailscale were starting, though it is '
+      'up, is not asked again and again', (tester) async {
+    await app(tester);
+    gateway.fails = const TailscaleRouteRefused(
+      TailscaleRefusalReason.starting,
+    );
+    await tap(tester);
+    await seconds(tester, 5);
+    expect(gateway.reads, 1);
+    expect(tryAgain, findsOneWidget);
+
+    gateway.fails = null;
+    await tester.tap(tryAgain);
+    await seconds(tester, 5);
+    expect(open(), 'local:hermes_s-1');
+  });
+
   testWidgets('the chat already open is only brought to the front', (
     tester,
   ) async {

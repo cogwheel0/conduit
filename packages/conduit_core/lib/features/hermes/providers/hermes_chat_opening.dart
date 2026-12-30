@@ -51,6 +51,9 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
   bool _claims = false;
   Completer<void>? _again;
 
+  /// How often Tailscale said something new.
+  int _told = 0;
+
   @override
   HermesChatOpening? build() {
     // Another chat, a new one or another backend's, takes its place.
@@ -71,6 +74,7 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
     });
     // Tailscale no longer starting: up, or stopped for a reason to be told.
     final routes = ref.watch(tailscaleRouterProvider).changes.listen((_) {
+      _told++;
       if (state?.failure == null && _again != null && !_waitsForNode()) _wake();
     });
     final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
@@ -107,6 +111,7 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
     state = HermesChatOpening(title: title);
     while (true) {
       Object? failure;
+      final told = _told;
       _claims = true;
       final Future<HermesOpenTry> trying;
       try {
@@ -124,9 +129,11 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
       }
       if (!wanted()) return HermesOpenTry.overtaken;
       if (!_waitsForNode()) {
-        // Up since it was refused for starting.
-        if (tailscaleRefusalIn(failure)?.reason ==
-            TailscaleRefusalReason.starting) {
+        // Up since it was refused for starting. With nothing new told, trying
+        // at once would only be refused again.
+        if (_told != told &&
+            tailscaleRefusalIn(failure)?.reason ==
+                TailscaleRefusalReason.starting) {
           continue;
         }
         state = HermesChatOpening(
