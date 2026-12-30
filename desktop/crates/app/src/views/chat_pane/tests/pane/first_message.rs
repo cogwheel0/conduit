@@ -439,8 +439,7 @@ fn a_file_refused_at_send_is_back_as_failed_from_elsewhere(cx: &mut TestAppConte
 fn a_file_refused_in_an_open_chat_is_back_with_it(cx: &mut TestAppContext) {
     for shown_again in [false, true] {
         let (daemon, stores, pane, vcx) = bench(cx);
-        daemon.returns::<methods::DraftsGet>(Default::default());
-        daemon.returns::<methods::DraftsSave>(Default::default());
+        keeps_drafts(&daemon);
         let open = |chat: &str, vcx: &mut VisualTestContext| {
             stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
             vcx.run_until_parked();
@@ -461,12 +460,6 @@ fn a_file_refused_in_an_open_chat_is_back_with_it(cx: &mut TestAppContext) {
             assert!(pane.read_with(vcx, |p, cx| {
                 p.composer_store.read(cx).attachments.is_empty()
             }));
-            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
-                text: "Which heron?".into(),
-                stored: true,
-                items: None,
-                model: None,
-            });
             open("c1", vcx);
         }
         assert_eq!(typed(&pane, vcx), "Which heron?", "again: {shown_again}");

@@ -332,6 +332,14 @@ impl ComposerStore {
     /// The message with `along` was `taken`, and its draft is stored as empty;
     /// or it was not, and that is still as it was.
     pub(crate) fn draft_settled(&mut self, along: &Along, taken: bool, cx: &mut Context<Self>) {
+        if taken {
+            // What came into this draft before it was sent went along.
+            self.leave(true, cx, |way, before, owed| {
+                let home = owed.now(&way.home);
+                let mut sent = along.sending.iter();
+                sent.any(|(key, send)| *send > before && owed.now(key) == home)
+            });
+        }
         let out = self.still_out(along);
         for key in &out {
             self.owed.sending.remove(key);

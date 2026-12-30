@@ -534,3 +534,34 @@ fn a_save_without_the_refused_words_does_not_let_them_go(cx: &mut TestAppContext
         assert_eq!(stored("").as_deref(), Some(""), "{in_box}");
     }
 }
+
+/// The words are in their chat's box, could not be stored there yet, and are sent once
+/// more: taken now, they are in no draft any more.
+#[gpui_kit::test]
+fn refused_words_that_are_sent_from_their_box_leave_where_they_were(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    refuse_the_queue(&daemon);
+    let drafts = keeps_drafts(&daemon);
+    let adding = waits_for_a_chat_left(&daemon, &stores, &pane, held, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    daemon.once::<methods::DraftsSave>(Err(conduit_daemon::protocol::error("internal", "not now")));
+    adding.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "And egrets?");
+    let stored = |chat: &str| drafts.lock().unwrap().get(chat).cloned();
+    assert_eq!(stored("c1"), None, "stored at once");
+    assert_eq!(stored("").as_deref(), Some("And egrets?"));
+    daemon.returns::<methods::QueueAdd>(crate::stores::chat::empty_queue("c1".into()));
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            (c.streaming, c.queue_offer) = (true, true);
+            c.submit(window, cx)
+        })
+    });
+    seconds(3, vcx);
+    assert_eq!(queued(&daemon).len(), 2, "not sent again");
+    assert_eq!(typed(&pane, vcx), "");
+    assert_eq!(stored("").as_deref(), Some(""));
+    assert_eq!(stored("c1").unwrap_or_default(), "");
+}
