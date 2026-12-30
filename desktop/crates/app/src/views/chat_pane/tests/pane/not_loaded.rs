@@ -85,13 +85,14 @@ fn a_chat_that_cannot_be_read_is_once_tailscale_is_up(cx: &mut TestAppContext) {
         assert!(node("starting", vcx), "{chat}: still starting");
         assert!(!node("connected", vcx), "{chat}: up");
     }
+    // One that fails with Tailscale up is not read each time that is said.
+    let refused = conduit_daemon::protocol::error("net.unreachable", "refused");
+    daemon.once::<methods::ChatsGet>(Err(refused));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-c", cx));
+    vcx.run_until_parked();
     let reads = daemon.calls::<methods::ChatsGet>().len();
-    node("connected", vcx);
-    assert_eq!(
-        daemon.calls::<methods::ChatsGet>().len(),
-        reads,
-        "it was up"
-    );
+    assert!(node("connected", vcx), "chat-c: it was up");
+    assert_eq!(daemon.calls::<methods::ChatsGet>().len(), reads);
 }
 
 /// Its page is headed as the sidebar calls the chat, on either side.

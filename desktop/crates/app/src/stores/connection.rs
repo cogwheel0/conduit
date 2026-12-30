@@ -1034,7 +1034,7 @@ mod tests {
     use serde_json::json;
     use std::path::Path;
 
-    fn connected() -> ConnectionState {
+    pub(super) fn connected() -> ConnectionState {
         ConnectionState::Connected(Handshake {
             protocol_version: "1.50.0".into(),
             daemon_version: "0.1.0".into(),

@@ -30,7 +30,7 @@ impl ConnectionStore {
     pub fn woke(&mut self, cx: &mut Context<Self>) {
         log::info!("system woke (online={:?})", self.online);
         // The daemon looks after its own connections then, too.
-        if self.online == Some(true) && matches!(self.rpc, ConnectionState::Connected(_)) {
+        if self.online != Some(false) && matches!(self.rpc, ConnectionState::Connected(_)) {
             self.push_network(true, cx);
         }
         self.reachable_again(cx);
@@ -50,7 +50,7 @@ impl ConnectionStore {
     pub(super) fn push_network(&self, online: bool, cx: &mut Context<Self>) {
         log::info!("system.network online={online}");
         let call = self
-            .client
+            .rpc()
             .call::<methods::SystemNetwork>(&NetworkReport { online });
         cx.background_spawn(async move {
             if let Err(e) = call.await {
@@ -58,5 +58,42 @@ impl ConnectionStore {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use serde_json::json;
+
+    use super::super::tests::connected;
+    use super::*;
+    use crate::stores::event_tests::over_network;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// The daemon looks after its connections as the machine wakes, though the
+    /// network never went, or nothing was said of it yet; not without one.
+    #[gpui_kit::test]
+    fn waking_tells_the_daemon_unless_offline(cx: &mut TestAppContext) {
+        for (known, told) in [(Some(true), true), (None, true), (Some(false), false)] {
+            let daemon = FakeDaemon::new();
+            let (stores, _scratch) = over_network(&daemon, cx);
+            stores.connection.update(cx, |c, cx| {
+                c.rpc = connected();
+                c.online = known;
+                c.woke(cx);
+            });
+            cx.run_until_parked();
+            let expected = if told {
+                vec![json!({"online": true})]
+            } else {
+                vec![]
+            };
+            assert_eq!(
+                daemon.calls::<methods::SystemNetwork>(),
+                expected,
+                "online={known:?}"
+            );
+        }
     }
 }

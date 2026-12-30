@@ -60,39 +60,45 @@ final class _Node implements TailscaleRuntimePort {
 /// As the computer wakes, a window says that the network is there, though it
 /// never said that it had gone. Tailscale is looked after then.
 void main() {
-  test('a window that says the network is there has a node started anew whose '
-      'proxy is gone, and leaves one that is there', () async {
-    final temporary = Directory.systemTemp.createTempSync('after-wake');
-    addTearDown(() => temporary.deleteSync(recursive: true));
-    final node = _Node();
-    final gone = <int>{};
-    final runtime = await startTestCore(
-      temporary,
-      overrides: [
-        tailscaleRuntimePortProvider.overrideWithValue(node),
-        tailscaleProxyAnswersProvider.overrideWithValue(
-          (port) async => !gone.contains(port),
-        ),
-      ],
-    );
-    addTearDown(runtime.dispose);
-    await runtime.container
-        .read(tailscaleControllerProvider.notifier)
-        .connect();
-    check(node.starts).equals(1);
+  for (final offlineBefore in [false, true]) {
+    test('a window that says the network is there'
+        '${offlineBefore ? ', offline before,' : ', as it was all along,'} has '
+        'a node started anew whose proxy is gone, and leaves one that is '
+        'there', () async {
+      final temporary = Directory.systemTemp.createTempSync('after-wake');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      final node = _Node();
+      final gone = <int>{};
+      final runtime = await startTestCore(
+        temporary,
+        overrides: [
+          tailscaleRuntimePortProvider.overrideWithValue(node),
+          tailscaleProxyAnswersProvider.overrideWithValue(
+            (port) async => !gone.contains(port),
+          ),
+        ],
+      );
+      addTearDown(runtime.dispose);
+      await runtime.container
+          .read(tailscaleControllerProvider.notifier)
+          .connect();
+      check(node.starts).equals(1);
 
-    runtime
-      ..reportNetwork(online: true)
-      ..reportNetwork(online: true);
-    await pumpEventQueue();
-    check(node.starts).equals(1);
+      runtime
+        ..reportNetwork(online: true)
+        ..reportNetwork(online: true);
+      await pumpEventQueue();
+      check(node.starts).equals(1);
 
-    gone.add(41001);
-    runtime.reportNetwork(online: false);
-    await pumpEventQueue();
-    check(node.starts).equals(1);
-    runtime.reportNetwork(online: true);
-    await pumpEventQueue();
-    check(node.starts).equals(2);
-  });
+      gone.add(41001);
+      if (offlineBefore) {
+        runtime.reportNetwork(online: false);
+        await pumpEventQueue();
+        check(node.starts).equals(1);
+      }
+      runtime.reportNetwork(online: true);
+      await pumpEventQueue();
+      check(node.starts).equals(2);
+    });
+  }
 }
