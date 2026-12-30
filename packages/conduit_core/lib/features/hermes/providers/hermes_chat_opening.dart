@@ -151,10 +151,12 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
         _claims = false;
       }
       final outcome = await trying;
-      if (outcome != HermesOpenTry.failed) {
+      if (outcome == HermesOpenTry.opened) {
         if (wanted()) _end();
         return outcome;
       }
+      // One overtaken with nothing else chosen was overtaken by its own
+      // connection, as its client was made anew: it goes on like a failed one.
       if (!wanted()) return HermesOpenTry.overtaken;
       if (!_waitsForNode()) {
         // Told while it was read: that try may have begun too early. With
@@ -185,6 +187,9 @@ final class HermesChatOpenings extends Notifier<HermesChatOpening?> {
     return route is TailscaleRefusedRoute &&
         route.reason == TailscaleRefusalReason.starting;
   }
+
+  /// The person has signed in again: nothing else says so.
+  void signedIn() => _wake();
 
   /// Try Again.
   void readAgain() {

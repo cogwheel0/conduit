@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
+import 'package:conduit/features/hermes/services/hermes_sign_in_again.dart';
 import 'package:conduit/features/hermes/widgets/hermes_chat_opening_page.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -13,6 +15,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
@@ -47,9 +50,6 @@ final class _Gateway extends HermesApiService {
   /// While set, a read that reaches it fails so.
   Object? fails;
 
-  /// Whether only the next read fails so.
-  bool failsOnce = false;
-
   /// While set, its answer waits.
   Completer<void>? holds;
 
@@ -76,10 +76,7 @@ final class _Gateway extends HermesApiService {
     }
     if (_refusal case final refused?) throw refused;
     await holds?.future;
-    if (fails case final error?) {
-      if (failsOnce) fails = null;
-      throw error;
-    }
+    if (fails case final error?) throw error;
     return const [
       {'role': 'user', 'content': 'When does the ferry leave?'},
       {'role': 'assistant', 'content': 'At noon.'},
@@ -103,6 +100,12 @@ final class _Sessions extends HermesSessionsController {
     await held?.future;
     return const [HermesSessionSummary(id: 's-1', title: 'Ferry times')];
   }
+}
+
+final class _SignIn extends HermesDashboardSignIn {
+  @override
+  Future<HermesDashboardSignInOutcome> signIn(HermesConfig config) async =>
+      HermesDashboardSignInOutcome.signedIn;
 }
 
 /// The connection in use.
@@ -186,6 +189,7 @@ void main() {
               : elsewhere,
         ),
         hermesSessionsProvider.overrideWith(() => _Sessions(list)),
+        hermesDashboardSignInProvider.overrideWithValue(_SignIn()),
       ],
     );
     addTearDown(container.dispose);
@@ -414,24 +418,27 @@ void main() {
     });
   }
 
-  testWidgets('the network back while it is read: when that fails, it is read '
-      'once more, and opens', (tester) async {
+  testWidgets('its sign-in ended: signed in again, it opens by itself', (
+    tester,
+  ) async {
     await app(tester);
-    container.read(_online.notifier).set(false);
-    gateway
-      ..holds = Completer<void>()
-      ..fails = const SocketException('Network is unreachable');
+    gateway.fails = const SocketException('Connection refused');
     await tap(tester);
     await seconds(tester, 1);
-    container.read(_online.notifier).set(true);
-    await tester.pump();
-    final first = gateway.holds!;
-    gateway.holds = null;
-    // The first read still fails, the next one does not.
-    gateway.failsOnce = true;
-    first.complete();
+    expect(tryAgain, findsOneWidget);
+
+    gateway.fails = null;
+    final dashboard = HermesDesktopApiService(
+      config: const HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+      ),
+    );
+    addTearDown(dashboard.close);
+    expect(await signInToHermesAgain(container, dashboard), isTrue);
     await seconds(tester, 2);
-    expect(gateway.reads, 2);
     expect(open(), 'local:hermes_s-1');
   });
 
