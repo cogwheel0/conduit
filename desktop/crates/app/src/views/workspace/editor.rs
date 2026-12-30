@@ -708,7 +708,8 @@ mod tests {
     }
 
     /// A server that answers the check and never gives the items is asked for
-    /// each once more, not in a circle, also for two of them.
+    /// each once more, not in a circle, also for two of them, and again in
+    /// another account.
     #[gpui_kit::test]
     fn an_item_is_read_once_more_where_only_the_check_is_answered(
         cx: &mut gpui_kit::TestAppContext,
@@ -730,24 +731,30 @@ mod tests {
             };
             Err(conduit_daemon::protocol::error(code, "away"))
         });
-        pane.update_in(page, |p, window, cx| {
-            for section in [WorkspaceSection::Tools, WorkspaceSection::Prompts] {
-                p.open_now(section, Some("trail".into()), window, cx);
+        let kinds = || {
+            let calls = daemon.calls::<methods::WorkspaceGet>();
+            let mut kinds: Vec<String> = calls.iter().map(|c| c["kind"].to_string()).collect();
+            kinds.sort();
+            kinds
+        };
+        // What one account used up is open again for the next.
+        let mut each = 0;
+        for account in ["a", "b"] {
+            if account == "b" {
+                crate::views::sheet::bench::switch_account(&stores, page);
             }
-        });
-        page.run_until_parked();
-        page.executor().advance_clock(SERVER_RECHECK * 3);
-        page.run_until_parked();
-        let mut asked: Vec<String> = daemon
-            .calls::<methods::WorkspaceGet>()
-            .iter()
-            .map(|call| call["kind"].to_string())
-            .collect();
-        asked.sort();
-        assert_eq!(
-            asked,
-            ["\"prompts\"", "\"prompts\"", "\"tools\"", "\"tools\""]
-        );
+            pane.update_in(page, |p, window, cx| {
+                for section in [WorkspaceSection::Tools, WorkspaceSection::Prompts] {
+                    p.open_now(section, Some("trail".into()), window, cx);
+                }
+            });
+            page.run_until_parked();
+            page.executor().advance_clock(SERVER_RECHECK * 3);
+            page.run_until_parked();
+            each += 2;
+            let asked = [vec!["\"prompts\""; each], vec!["\"tools\""; each]].concat();
+            assert_eq!(kinds(), asked, "account {account}");
+        }
         assert!(page.debug_bounds("workspace-editor-retry").is_some());
 
         // Switched on or off meanwhile, the row says why it wasn't.

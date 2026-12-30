@@ -61,6 +61,15 @@ impl SessionStore {
         }
     }
 
+    /// Another account is in charge: nothing is known of its server, or owed.
+    pub(super) fn forget_server(&mut self) {
+        self.server = None;
+        self._status = None;
+        self._recheck = None;
+        self.owes_server_back = false;
+        self.looked_for.clear();
+    }
+
     /// The last `servers.status` answer said out of reach.
     pub(super) fn server_unreachable_now(&self) -> bool {
         self.server

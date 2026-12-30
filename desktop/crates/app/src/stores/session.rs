@@ -417,12 +417,10 @@ impl SessionStore {
         if self.facts_for != active {
             self.facts_for = active;
             self.auth = None;
-            self.server = None;
             self.system_capabilities = None;
             self.capabilities_failed = false;
-            self._status = None;
-            self._recheck = None;
             self._capabilities = None;
+            self.forget_server();
         }
     }
 
