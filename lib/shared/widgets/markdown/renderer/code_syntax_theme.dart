@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../../../theme/bold_text.dart';
+import '../../../theme/color_tokens.dart';
+import '../../../theme/theme_extensions.dart';
 
 /// Typeface and syntax colours for code in replies.
 ///
@@ -42,59 +44,64 @@ abstract final class CodeSyntaxTheme {
     );
   }
 
+  /// The card a code block is drawn on: a neutral tint of the label colour, so
+  /// that it sits in the monochrome page.
+  static Color cardTint(ConduitThemeExtension theme) =>
+      theme.textPrimary.withValues(alpha: theme.isDark ? 0.09 : 0.04);
+
   /// highlight.js class name → style. Colours only; the root text colour and
-  /// typeface come from the code style, so the map is shared by every
-  /// palette of the same brightness.
+  /// typeface come from the code style. One set of hues serves every palette of
+  /// the same brightness, each moved as far as 4.5:1 on that palette's card
+  /// takes: blocks stand on the page, in a sheet or a thread, too.
   ///
-  /// The same map comes back for the same arguments, so it can key a cache.
-  static Map<String, TextStyle> highlightTheme({
-    required bool isDark,
+  /// The same map comes back for the same colours, so it can key a cache.
+  static Map<String, TextStyle> highlightTheme(
+    ConduitThemeExtension theme, {
     required bool boldText,
-  }) => switch ((isDark, boldText)) {
-    (false, false) => _light,
-    (true, false) => _dark,
-    (false, true) => _lightBoldText,
-    (true, true) => _darkBoldText,
-  };
+  }) {
+    final card = Color.alphaBlend(cardTint(theme), theme.surfaceBackground);
+    final key = (theme.isDark, boldText, card.toARGB32());
+    final known = _themes[key];
+    if (known != null) return known;
+    // The palettes in use at once are few; a device's own can change.
+    if (_themes.length >= 16) _themes.clear();
+    final styles = _build((theme.isDark ? _dark : _light).on(card));
+    return _themes[key] = boldText ? _withBoldText(styles) : styles;
+  }
+
+  static final _themes = <(bool, bool, int), Map<String, TextStyle>>{};
 
   static const FontWeight _keywordWeight = FontWeight.w600;
 
-  static final Map<String, TextStyle> _light = _build(
-    const _SyntaxPalette(
-      keyword: Color(0xFF9B2393),
-      string: Color(0xFFC41A16),
-      number: Color(0xFF1C00CF),
-      comment: Color(0xFF66737F),
-      declaration: Color(0xFF0F68A0),
-      type: Color(0xFF0B4F79),
-      builtIn: Color(0xFF6C36A9),
-      attribute: Color(0xFF815F03),
-      meta: Color(0xFF643820),
-      variable: Color(0xFF326D74),
-      addition: Color(0xFF1A7F37),
-      deletion: Color(0xFFB42318),
-    ),
+  static const _light = _SyntaxPalette(
+    keyword: Color(0xFF9B2393),
+    string: Color(0xFFC41A16),
+    number: Color(0xFF1C00CF),
+    comment: Color(0xFF66737F),
+    declaration: Color(0xFF0F68A0),
+    type: Color(0xFF0B4F79),
+    builtIn: Color(0xFF6C36A9),
+    attribute: Color(0xFF815F03),
+    meta: Color(0xFF643820),
+    variable: Color(0xFF326D74),
+    addition: Color(0xFF1A7F37),
+    deletion: Color(0xFFB42318),
   );
 
-  static final Map<String, TextStyle> _dark = _build(
-    const _SyntaxPalette(
-      keyword: Color(0xFFFF7AB2),
-      string: Color(0xFFFF8170),
-      number: Color(0xFFD9C97C),
-      comment: Color(0xFF8A96A2),
-      declaration: Color(0xFF4EB0CC),
-      type: Color(0xFFD0A8FF),
-      builtIn: Color(0xFFB281EB),
-      attribute: Color(0xFFCC9768),
-      meta: Color(0xFFFD8F3F),
-      variable: Color(0xFF67B7A4),
-      addition: Color(0xFF6CC77A),
-      deletion: Color(0xFFFF8170),
-    ),
+  static const _dark = _SyntaxPalette(
+    keyword: Color(0xFFFF7AB2),
+    string: Color(0xFFFF8170),
+    number: Color(0xFFD9C97C),
+    comment: Color(0xFF8A96A2),
+    declaration: Color(0xFF4EB0CC),
+    type: Color(0xFFD0A8FF),
+    builtIn: Color(0xFFB281EB),
+    attribute: Color(0xFFCC9768),
+    meta: Color(0xFFFD8F3F),
+    variable: Color(0xFF67B7A4),
+    addition: Color(0xFF6CC77A),
+    deletion: Color(0xFFFF8170),
   );
-
-  static final Map<String, TextStyle> _lightBoldText = _withBoldText(_light);
-  static final Map<String, TextStyle> _darkBoldText = _withBoldText(_dark);
 
   /// Only the styles that name a weight: the others take the code's own.
   static Map<String, TextStyle> _withBoldText(Map<String, TextStyle> theme) =>
@@ -149,6 +156,25 @@ class _SyntaxPalette {
     required this.addition,
     required this.deletion,
   });
+
+  /// These, as they read on [card].
+  _SyntaxPalette on(Color card) {
+    Color read(Color color) => withMinContrast(color, card, 4.5);
+    return _SyntaxPalette(
+      keyword: read(keyword),
+      string: read(string),
+      number: read(number),
+      comment: read(comment),
+      declaration: read(declaration),
+      type: read(type),
+      builtIn: read(builtIn),
+      attribute: read(attribute),
+      meta: read(meta),
+      variable: read(variable),
+      addition: read(addition),
+      deletion: read(deletion),
+    );
+  }
 
   final Color keyword;
   final Color string;
