@@ -54,6 +54,16 @@ Future<void> removeClearedAccountPreferences(Iterable<String> keys) async {
   }
 }
 
+/// Deletes what was chosen in [accountId], which stays: somebody else has it now.
+Future<void> clearOpenWebUiAccountChoices(String accountId) async {
+  if (!PreferencesStore.isReady) return;
+  final suffix = '$_accountScopeSeparator${_encodedAccountId(accountId)}';
+  await Future.wait([
+    for (final key in PreferencesStore.keys().toList(growable: false))
+      if (key.endsWith(suffix)) PreferencesStore.putChecked(key, null),
+  ]);
+}
+
 /// The settings stored per account.
 const Set<String> accountScopedPreferenceKeys = <String>{
   PreferenceKeys.defaultModel,

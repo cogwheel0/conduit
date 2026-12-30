@@ -695,7 +695,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   List<Object?> _rowRebuildKeysMemo = const <Object?>[];
   String? _cachedGreetingName;
   // Whose name [_cachedGreetingName] is: it never greets another account.
-  PrimaryAccountRef? _greetingAccount;
+  Object? _greetingAccount;
   bool _greetingReady = false;
   ProviderSubscription<ScreenRequest?>? _screenRequestSub;
   ProviderSubscription<bool>? _conversationLoadingSub;
@@ -4604,7 +4604,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget _buildEmptyState(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
     // Whoever owns the Chats tab: an Open WebUI or a LibreChat user.
-    final account = ref.watch(primaryAccountProvider);
+    final account = ref.watch(personInChargeProvider);
     if (account != _greetingAccount) {
       _greetingAccount = account;
       _cachedGreetingName = null;

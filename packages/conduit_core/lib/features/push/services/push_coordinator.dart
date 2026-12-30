@@ -32,6 +32,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'push_coordinator.g.dart';
+part 'push_coordinator_environment.dart';
 part 'push_coordinator_hermes_watch.dart';
 part 'push_coordinator_lost_keys.dart';
 
@@ -590,6 +591,13 @@ class PushCoordinator extends _$PushCoordinator {
       if (before == null) {
         if (target is OpenWebUiPushTarget) added.add(target);
         unawaited(_reconcile(target));
+      } else if (before is OpenWebUiPushTarget &&
+          target is OpenWebUiPushTarget &&
+          target.tookOver(before)) {
+        // Nothing of the one before arrives any more; this one's setup waits
+        // for that.
+        unawaited(_release(target.scope, target: before));
+        if (target.hasSession) unawaited(_reconcile(target));
       } else if (before is OpenWebUiPushTarget &&
           target is OpenWebUiPushTarget &&
           before.hasSession != target.hasSession) {
@@ -2586,26 +2594,6 @@ final class _PendingTest {
   void complete(bool arrived) {
     if (!_completer.isCompleted) _completer.complete(arrived);
   }
-}
-
-final class _Environment {
-  const _Environment({
-    this.transport,
-    this.token,
-    this.relayInfo,
-    this.distributor,
-    this.status,
-    this.failure,
-  });
-
-  final PushTransport? transport;
-  final PushDeviceToken? token;
-  final PushRelayInfo? relayInfo;
-  final String? distributor;
-
-  /// Set when no target can get past the transport step.
-  final PushStatus? status;
-  final PushFailure? failure;
 }
 
 /// Ends one target's setup with [status].

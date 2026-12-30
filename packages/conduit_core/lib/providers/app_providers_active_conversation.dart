@@ -142,8 +142,8 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
   ActiveConversationNotifier({this.followsAccount = false});
 
   /// Whether a LibreChat chat closes once its account no longer owns the
-  /// Chats tab. The app's open chat does; a chat session's scope is ended by
-  /// its host.
+  /// Chats tab, and an Open WebUI account's once somebody else has that. The
+  /// app's open chat does; a chat session's scope is ended by its host.
   final bool followsAccount;
 
   @override
@@ -156,6 +156,16 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
       ref.listen(_libreChatAccountInChargeProvider, (previous, _) {
         final open = state;
         if (previous != null && open != null && isLibreChatConversation(open)) {
+          set(null);
+        }
+      });
+      ref.listen(activeAccountHolderProvider, (_, _) {
+        final open = state;
+        if (open != null &&
+            accountChangeEndsChat(
+              AccountChange.openWebUiSession,
+              chatOwnerOf(open),
+            )) {
           set(null);
         }
       });
