@@ -199,6 +199,34 @@ void main() {
     });
   }
 
+  test('one whose server is back after the hold has ended is held again until '
+      'its alert is out, and not once it is', () {
+    // Until when it is held again, if at all.
+    for (final (back, until) in const [(6, 13), (13, null), (20, null)]) {
+      onHeld((async) {
+        final one = answer()..waits = true;
+        async.elapse(const Duration(seconds: 1));
+        one.reached = false;
+        async.elapse(Duration(seconds: back - 1));
+        check(host.asked).deepEquals([_begin, _end]);
+        one.reached = true;
+        if (until != null) {
+          async.elapse(
+            Duration(seconds: until - back) - const Duration(milliseconds: 1),
+          );
+          check(host.asked).deepEquals([_begin, _end, _begin]);
+          async.elapse(const Duration(milliseconds: 1));
+        }
+        async.elapse(const Duration(hours: 1));
+        check(host.asked).deepEquals([
+          _begin,
+          _end,
+          if (until != null) ...[_begin, _end],
+        ]);
+      });
+    }
+  });
+
   test('a host that refused, or ended it, is asked again as the app is in '
       'front, while an answer is written', () {
     onHeld((async) {

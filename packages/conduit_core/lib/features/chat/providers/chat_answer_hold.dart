@@ -52,15 +52,14 @@ final answerHoldProvider = Provider<void>((ref) {
     });
   }
 
-  void keep() {
+  void callOff() {
     end?.cancel();
     end = null;
     due = null;
-    alertOut = null;
   }
 
   void letGo() {
-    keep();
+    callOff();
     if (!held) return;
     held = false;
     tell(host.end);
@@ -68,16 +67,22 @@ final answerHoldProvider = Provider<void>((ref) {
 
   void look(_Generations now) {
     if (now.reachable > now.waiting) {
-      keep();
+      callOff();
+      alertOut = null;
       if (held) return;
       held = true;
       tell(host.begin);
       return;
     }
-    if (!held) return;
     final waits = now.waiting > 0;
-    if (end != null && waits == forWait) return;
     final at = clock.now();
+    if (!held) {
+      // Let go of while its server was gone, and its alert is still to come.
+      if (!waits || alertOut?.isAfter(at) != true) return;
+      held = true;
+      tell(host.begin);
+    }
+    if (end != null && waits == forWait) return;
     final until = waits
         ? alertOut ??= at.add(kAnswerHoldWait)
         : at.add(kAnswerHoldTail);
