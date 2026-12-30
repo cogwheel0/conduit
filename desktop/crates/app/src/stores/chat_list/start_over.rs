@@ -1,7 +1,5 @@
 //! The same account, and another person.
 
-use std::collections::HashSet;
-
 use super::*;
 use crate::stores::composer::DraftsRead;
 
@@ -45,27 +43,23 @@ pub fn follow_person(stores: &Stores, cx: &mut App) {
     })
     .detach();
     let rpc = stores.chat_list.read(cx).rpc.clone();
-    let mut ended = HashSet::new();
+    let mut signed_in = None;
     let mut asks = None;
     cx.observe(&stores.accounts, move |accounts, cx| {
         let accounts = accounts.read(cx);
-        let without = accounts.accounts().iter().filter(|a| !a.has_session);
-        ended.extend(without.map(|a| a.id.clone()));
-        let shown = accounts.in_charge_id();
-        // Another account's by the time it is answered.
-        if asks
-            .as_ref()
-            .is_some_and(|(of, _)| Some(of) != shown.as_ref())
-        {
-            asks = None;
+        // The daemon's word is another with each sign-in, also to the same account.
+        // That it has a session doesn't tell: a saved sign-in counts as one.
+        let now = (accounts.list.as_ref()).map(|l| (accounts.in_charge_id(), l.in_charge.clone()));
+        if now == signed_in {
+            return;
         }
-        let mut has = accounts.accounts().iter().filter(|a| a.has_session);
-        if let Some(id) = has.find(|a| Some(&a.id) == shown.as_ref())
-            && ended.remove(&id.id)
-        {
-            let id = id.id.clone();
-            asks = DraftsRead::ask(id.clone(), rpc.clone(), cx).map(|asks| (id, asks));
-        }
+        let shown = now.as_ref().and_then(|(id, _)| id.clone());
+        signed_in = now;
+        let next = shown
+            .filter(|id| (accounts.accounts().iter()).any(|a| &a.id == id && a.has_session))
+            .and_then(|id| DraftsRead::ask(id, rpc.clone(), cx));
+        // It would be answered for who is there now.
+        drop(std::mem::replace(&mut asks, next));
     })
     .detach();
 }

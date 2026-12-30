@@ -29,7 +29,7 @@ impl DraftsRead {
         read.others += u64::from(before.is_some_and(|before| before != now));
     }
 
-    /// `account` has a session again: asks which drafts it has, as there may be no window
+    /// Somebody signed in to `account`: asks which drafts it has, as there may be no window
     /// that reads one. Not where none was read before: nothing is told by it then.
     pub fn ask(account: String, rpc: Rpc, cx: &App) -> Option<Task<()>> {
         cx.try_global::<Self>()?.of.get(&account)?;

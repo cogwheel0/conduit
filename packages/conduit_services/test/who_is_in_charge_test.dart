@@ -71,6 +71,7 @@ final class _Bench {
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw'),
         'bo@example.com': (id: 'user-bo', name: 'Bo', password: 'pw'),
+        'cleo@example.com': (id: 'user-cleo', name: 'Cleo', password: 'pw'),
       },
     );
     addTearDown(owui.close);
@@ -444,6 +445,35 @@ void main() {
     bench._store.unreadable = false;
     check((await bench.settled()).inCharge).equals(before.inCharge);
   });
+
+  // A window can't tell it by whether the account has a session: with a saved
+  // sign-in the list says that it has one all along, also once that is refused.
+  for (final refused in [false, true]) {
+    test('another person who signs in to an account whose session ended'
+        '${refused ? ', and whose saved sign-in was refused,' : ''} is another '
+        'in charge of it', () async {
+      final bench = await _Bench.start();
+      final id = bench.openWebUi.first;
+      await bench.pick(id);
+      await bench.settled();
+      if (refused) bench.owui.changePassword('ada@example.com', 'another');
+      bench.owui.revokeSessions();
+      await bench.container
+          .read(authStateManagerProvider.notifier)
+          .onTokenInvalidated();
+      final ended = await bench.settled();
+      check(
+        bench.container.read(openWebUiSessionKeyProvider),
+      ).which((it) => refused ? it.isNull() : it.isNotNull());
+      check(ended.accounts.singleWhere((a) => a.id == id).hasSession).isTrue();
+
+      await bench.signIn('cleo');
+      final after = await bench.settled();
+      check(after.activeAccountId).equals(id);
+      check(after.inCharge).not((it) => it.equals(ended.inCharge));
+      check(bench.heard.last).equals(after.inCharge);
+    });
+  }
 
   // Its server is slow to answer while other accounts are picked.
   for (final (name, from, leaves, next, picks) in [
