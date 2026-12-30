@@ -114,6 +114,7 @@ pub fn set_menu(cx: &mut App) {
 }
 
 /// Whether the menus have Voice Call.
+#[cfg(target_os = "macos")]
 pub(super) fn calls(cx: &App) -> bool {
     cx.try_global::<Calls>().is_none_or(|calls| !calls.off)
 }
