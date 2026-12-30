@@ -244,13 +244,31 @@ class WebViewCookieHelper {
   /// A mark the disk did not take holds for this run.
   ///
   /// [everything], all accounts signed out of: only a full clear settles
-  /// that.
+  /// that, and Hermes' pages make it as well ([clearOwedToEverybody]).
   static Future<bool> clearBeforeNextSignIn({bool everything = false}) async {
     if (!isWebViewSupported) return true;
     final debt = everything ? SignInStoreDebt.full : SignInStoreDebt.window;
     if (await SignInStoreMark.write(debt)) return true;
     _fullClearRequired = true;
     return false;
+  }
+
+  /// Before a Hermes page uses the store: clears it when a full clear is owed,
+  /// as after signing out of all accounts. What signing out of one account
+  /// leaves to the next sign-in page is none of Hermes'. False when it could
+  /// not be cleared.
+  static Future<bool> clearOwedToEverybody({
+    @visibleForTesting Future<bool> Function()? clearAllDataForTesting,
+  }) async {
+    if (clearAllDataForTesting == null && !isWebViewSupported) return true;
+    bool owed() => SignInStoreMark.owed == SignInStoreDebt.full;
+    await SignInStoreMark.read();
+    if (!owed()) return true;
+    final cleared = await ensurePendingLogoutDataCleared(
+      wanted: owed,
+      clearAllDataForTesting: clearAllDataForTesting,
+    );
+    return cleared || !owed();
   }
 
   /// A clean-up worked ([full] when it was a full clear): the store holds

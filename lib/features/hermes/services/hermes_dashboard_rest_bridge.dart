@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -21,7 +22,7 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
   }) {
     final origin = root.toString();
     final generation = HermesDashboardCookieStore.begin(origin);
-    final baseline = HermesDashboardCookieStore.snapshot(origin);
+    final baseline = _baselineOf(origin)..ignore();
     return HermesDashboardRestBridge._(
       accessHeaders,
       HermesDashboardRestSession(
@@ -39,6 +40,16 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
   }
 
   HermesDashboardRestBridge._(this._accessHeaders, this._session);
+
+  static Future<Set<String>> _baselineOf(String origin) async {
+    if (!await WebViewCookieHelper.clearOwedToEverybody()) {
+      throw HermesDashboardUnavailable(
+        'An earlier sign-in could not be cleared, so the Hermes dashboard is '
+        'unavailable.',
+      );
+    }
+    return HermesDashboardCookieStore.snapshot(origin);
+  }
 
   /// Signs [root]'s dashboard session out ([HermesDashboardSignOut]) from a
   /// hidden page of its own, closed again after.

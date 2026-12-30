@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
 import '../../../platform/tailscale_webview_proxy.dart';
+import '../../../platform/webview_cookie_helper.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../views/hermes_dashboard_auth_page.dart';
 import 'hermes_dashboard_cookie_store.dart';
@@ -113,6 +114,7 @@ class HermesDashboardSignIn {
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
+    final cleared = await WebViewCookieHelper.clearOwedToEverybody();
     final generation = HermesDashboardCookieStore.begin(origin);
     Set<String> baseline;
     try {
@@ -134,7 +136,7 @@ class HermesDashboardSignIn {
     );
     final l10n = currentAppLocalizations();
     final signedIn = await bridge.presentWebSignIn(
-      mayLoad: mayLoad,
+      mayLoad: () async => cleared && await mayLoad(),
       title: l10n.hermesDashboardSignInTitle,
       cancelLabel: l10n.cancel,
       reloadLabel: l10n.retry,
@@ -143,7 +145,9 @@ class HermesDashboardSignIn {
           tailscalePageScripts(root).map((script) => script.source).join('\n'),
       checkScript: kHermesDashboardSignInCheckScript,
       checkUrl: hermesDashboardAuthCheckUrl(root).toString(),
-      loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,
+      loadFailedMessage: cleared
+          ? l10n.hermesDashboardSignInLoadFailed
+          : l10n.earlierSignInNotCleared,
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;
