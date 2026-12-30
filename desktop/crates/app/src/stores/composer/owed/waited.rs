@@ -25,8 +25,21 @@ impl Owed {
         }
     }
 
+    /// The messages that came back into `key`'s draft, as far as the daemon is not known
+    /// to have heard of it: a save of that draft names them.
+    pub(in crate::stores::composer) fn came_back_into(
+        &self,
+        key: &DraftKey,
+    ) -> Option<Vec<String>> {
+        self.came_back.get(key).cloned()
+    }
+
     /// The daemon has heard that `ids` are in `key`'s draft.
-    pub(super) fn knows_what_came_back(&mut self, key: &DraftKey, ids: &[String]) {
+    pub(in crate::stores::composer) fn knows_what_came_back(
+        &mut self,
+        key: &DraftKey,
+        ids: &[String],
+    ) {
         let key = self.now(key);
         if let Some(there) = self.came_back.get_mut(&key) {
             there.retain(|id| !ids.contains(id));

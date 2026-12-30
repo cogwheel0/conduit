@@ -390,6 +390,26 @@ void main() {
     check(none.items).isNotNull().isEmpty();
   });
 
+  test('a save of the files that names it takes one of them out, and leaves the '
+      'words', () async {
+    final chatId = await asks();
+    final chat = DraftRef(chatId: chatId);
+    final file = await hold(chatId);
+    await turns.queueAddStored(
+      QueueAdd(chatId: chatId, text: 'Read it', fileIds: [file.id]),
+    );
+    await turns.queuedCopiesMade();
+    await restart();
+    final back = await drafts.get(chat);
+    check(named(back)).deepEquals(['heron.txt']);
+    await drafts.save(
+      DraftSave(chatId: chatId, items: const [], returned: back.returned),
+    );
+    final now = await drafts.get(chat);
+    check((now.text, now.returned)).equals(('Read it', null));
+    check(named(now)).isEmpty();
+  });
+
   test('a save that names it has it in its own words, once', () async {
     final chatId = await asks();
     final chat = DraftRef(chatId: chatId);

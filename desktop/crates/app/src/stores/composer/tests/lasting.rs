@@ -1378,6 +1378,58 @@ fn a_file_taken_out_takes_none_that_waited_along(cx: &mut TestAppContext) {
     assert_eq!(names(&store, cx), ["waited.txt"]);
 }
 
+/// The daemon has not heard that the box has what waited, and the file of it is taken
+/// out: the save of the files says it too, as the app quits as well, and the file stays
+/// out.
+#[gpui_kit::test]
+fn a_file_that_waited_and_is_taken_out_stays_out(cx: &mut TestAppContext) {
+    for quits in [false, true] {
+        let disk = Disk::default();
+        let (daemon, store, _slow) = disk.run(chat("a"), cx);
+        let keeps = Keeps::default();
+        keeps.answer(&daemon, &disk);
+        store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+        cx.run_until_parked();
+        keeps.0.lock().unwrap().1 = true;
+        let lost = RpcError::new(conduit_protocol::ErrorCode::Timeout);
+        daemon.once::<methods::DraftsSave>(Err(lost));
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(names(&store, cx), ["waited.txt"]);
+        assert!(keeps.0.lock().unwrap().1, "it has heard");
+
+        let words = format!("Half a thought\n\n{WAITED}");
+        let asked = daemon.calls::<methods::DraftsSave>().len();
+        let quit = store.update(cx, |s, cx| {
+            let waited = s.attachments[0].local_id;
+            s.remove_attachment(waited, cx);
+            quits.then(|| s.save_on_quit(&words, cx))
+        });
+        let ended = cx.background_spawn(futures::future::join_all(quit.into_iter().flatten()));
+        cx.run_until_parked();
+        cx.foreground_executor().block_test(ended);
+        let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+        let of_files = saves.iter().filter(|save| !save["items"].is_null());
+        let named: Vec<_> = of_files.map(|save| save["returned"].clone()).collect();
+        let once = serde_json::json!(["m1"]);
+        assert_eq!(named, vec![once; if quits { 2 } else { 1 }]);
+        if !quits {
+            // It has heard: the next one is not told again.
+            let asked = daemon.calls::<methods::DraftsSave>().len();
+            store.update(cx, |s, cx| s.reconnected(cx));
+            cx.run_until_parked();
+            let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+            assert!(saves.iter().all(|save| save["returned"].is_null()));
+        }
+
+        assert_eq!(keeps.shown("a"), words, "quits: {quits}");
+        store.update(cx, |s, cx| s.switch_draft(chat("b"), &words, cx));
+        cx.run_until_parked();
+        show(&store, chat("a"), cx);
+        assert_eq!(names(&store, cx), [""; 0], "quits: {quits}");
+    }
+}
+
 /// A chat gets its server's id between a new daemon and its next read: the file that
 /// waited there is in the box all the same.
 #[gpui_kit::test]
