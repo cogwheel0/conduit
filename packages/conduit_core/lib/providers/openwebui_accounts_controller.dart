@@ -37,10 +37,9 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
-        anyLibreChatReplyRunsProvider,
+        accountChatRunsProvider,
         chatMessagesProvider,
         chatSessionRegistryProvider,
-        directReplyRunsInAccountChatProvider,
         isChatStreamingProvider,
         localChatGenerationActiveProvider,
         openWebUiReplyStreamingProvider,
@@ -115,16 +114,15 @@ bool _rootChatEnds(Ref ref) => accountChangeEndsChat(
 /// closes. A chat kept on this device stays open and its reply runs on, so
 /// it is not counted (nor the on-device generation counter every chat's
 /// Direct run shares). Nor is an Open WebUI answer in a chat left meanwhile: its
-/// server writes that to its end. LibreChat's and a Direct connection's in such a
-/// chat are, as the change ends them.
+/// server writes that to its end. Any other in a chat of the account's is
+/// ([accountChatRunsProvider]), as the change ends it.
 final accountChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   return () {
     try {
       return (_rootChatEnds(ref) && ref.read(isChatStreamingProvider)) ||
           _accountChatScopes(ref)
               .any((scope) => scope.container.read(isChatStreamingProvider)) ||
-          ref.read(anyLibreChatReplyRunsProvider)() ||
-          ref.read(directReplyRunsInAccountChatProvider)();
+          ref.read(accountChatRunsProvider)();
     } catch (_) {
       return false;
     }

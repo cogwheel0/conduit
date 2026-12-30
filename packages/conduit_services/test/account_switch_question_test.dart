@@ -35,7 +35,14 @@ import 'support/fake_librechat_chat.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
 
-enum _Kind { openWebUi, libreChat, directWithAccount, directOnDevice, hermes }
+enum _Kind {
+  openWebUi,
+  libreChat,
+  directWithAccount,
+  directOnDevice,
+  hermes,
+  hermesWithAccount,
+}
 
 /// What a switch of account does to an answer that runs in the app's own chats, as
 /// on the phones, and whether it is asked about first: just where it ends one.
@@ -90,6 +97,16 @@ void main() {
     addTearDown(auth.dispose);
   });
 
+  /// Opens a chat that Ada's account has had.
+  Future<void> openKitchen() async {
+    final app = runtime.container;
+    owui.chats.seed(chatId, userId: 'user-ada');
+    await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
+    app
+        .read(activeConversationProvider.notifier)
+        .set(await readSettled(app, loadConversationProvider(chatId).future));
+  }
+
   for (final (kind, :open, :asks, :runsOn) in const [
     (_Kind.openWebUi, open: true, asks: true, runsOn: false),
     (_Kind.openWebUi, open: false, asks: false, runsOn: true),
@@ -99,6 +116,8 @@ void main() {
     (_Kind.directWithAccount, open: false, asks: true, runsOn: false),
     (_Kind.directOnDevice, open: true, asks: false, runsOn: true),
     (_Kind.directOnDevice, open: false, asks: false, runsOn: true),
+    (_Kind.hermesWithAccount, open: true, asks: true, runsOn: false),
+    (_Kind.hermesWithAccount, open: false, asks: true, runsOn: false),
     (_Kind.hermes, open: true, asks: false, runsOn: true),
     (_Kind.hermes, open: false, asks: false, runsOn: true),
   ]) {
@@ -131,15 +150,8 @@ void main() {
       switch (kind) {
         case _Kind.openWebUi:
           chosen = (id) => id == 'kettle-model';
-          owui.chats
-            ..seed(chatId, userId: 'user-ada')
-            ..holdStream = task;
-          await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
-          app
-              .read(activeConversationProvider.notifier)
-              .set(
-                await readSettled(app, loadConversationProvider(chatId).future),
-              );
+          owui.chats.holdStream = task;
+          await openKitchen();
         case _Kind.directWithAccount || _Kind.directOnDevice:
           final direct = DirectService(app);
           final saved = await direct.save(
@@ -156,13 +168,14 @@ void main() {
             'scripted-model',
           );
           chosen = (id) => id == model;
-        case _Kind.hermes:
+        case _Kind.hermes || _Kind.hermesWithAccount:
           final hermes = HermesService(app, events: EventBus());
           addTearDown(hermes.dispose);
           await hermes.saveSettings(
             HermesSettingsEdit(baseUrl: gateway.baseUrl, apiKey: gateway.key),
           );
           chosen = (id) => id.startsWith('hermes:agent:');
+          if (kind == _Kind.hermesWithAccount) await openKitchen();
         case _Kind.libreChat:
           final service = LibreChatService(
             app,
