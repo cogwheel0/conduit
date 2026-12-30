@@ -148,6 +148,10 @@ final class DirectRunRegistry {
         !reservation._outputFinalized;
   }
 
+  /// Whose the live runs ([hasLiveIntent]) are.
+  Iterable<String> get liveOwners =>
+      _latest.keys.where(hasLiveIntent).map((key) => key.ownerConversationId);
+
   /// Whether any chat's live run ([hasLiveIntent]) writes the assistant
   /// message [assistantMessageId].
   bool hasLiveIntentForMessage(String assistantMessageId) => _latest.keys.any(

@@ -130,6 +130,7 @@ class DeferredEmbeddedPreview extends StatefulWidget {
     required this.builder,
     this.requiresExplicitActivation = false,
     this.activationIdentity,
+    this.stays,
   });
 
   final double placeholderHeight;
@@ -138,6 +139,9 @@ class DeferredEmbeddedPreview extends StatefulWidget {
   final WidgetBuilder builder;
   final bool requiresExplicitActivation;
   final Object? activationIdentity;
+
+  /// Whether it is kept for now where something covers its page.
+  final bool Function()? stays;
 
   @override
   State<DeferredEmbeddedPreview> createState() =>
@@ -278,7 +282,9 @@ class _DeferredEmbeddedPreviewState extends State<DeferredEmbeddedPreview> {
     // motion never unmounts a live platform view.
     final scrollAtRest = !(_position?.isScrollingNotifier.value ?? false);
     final nextEligible =
-        nextNearViewport && _routeVisible && (scrollAtRest || _active);
+        nextNearViewport &&
+        (_routeVisible || (_active && (widget.stays?.call() ?? false))) &&
+        (scrollAtRest || _active);
     if (_nearViewport == nextNearViewport && _eligible == nextEligible) {
       return;
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:dio/dio.dart' show CancelToken, DioException, DioExceptionType;
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +28,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 
 import '../../navigation/providers/chat_back_provider.dart';
 import '../../navigation/widgets/conversation_tile.dart';
+import 'hermes_chat_opening_page.dart';
 import 'hermes_list_load_error.dart' show sayHermesNotOpened;
 
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
@@ -49,6 +52,8 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show connectionFailureKind;
 
 /// A single Hermes session row, styled to match the chat conversation tiles —
 /// single-line title, selected highlight, and an in-progress spinner while a
@@ -85,7 +90,10 @@ class HermesSessionTile extends ConsumerWidget {
           generating: isGenerating,
           markingAll: ref.watch(hermesMarkAllReadProvider),
         ),
-        onTap: () => openHermesSession(context, ref, session),
+        onTap: () {
+          closeSidebarDrawerIfOverlay(context);
+          unawaited(openHermesSessionOnItsPage(context, session));
+        },
       ),
     );
   }
@@ -414,6 +422,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
   WidgetRef ref,
   HermesSessionSummary session, {
   bool Function()? stillWanted,
+  void Function(Object error)? onFailed,
   HermesBot? bot,
   String? botAvatar,
   ({int epoch, CancelToken cancelToken})? begun,
@@ -427,6 +436,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionSaying(
     botAvatar: botAvatar,
     begun: begun,
     stillWanted: stillWanted,
+    onFailed: onFailed,
   );
   return context.mounted ? outcome : HermesSessionOpenOutcome.overtaken;
 }
@@ -512,7 +522,7 @@ void endHermesOpenUnread(
 /// ref, such as a tapped notification. Says how its own attempt went: opened
 /// only when it committed this session; overtaken when a newer open, the
 /// person going elsewhere ([stillWanted]) or a connection edit came first;
-/// failed otherwise.
+/// failed otherwise. [onFailed] tells why in place of a message.
 Future<HermesSessionOpenOutcome> openHermesSessionReading(
   BuildContext context,
   T Function<T>(ProviderListenable<T> provider) read,
@@ -522,6 +532,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
   String? botAvatar,
   List<Map<String, dynamic>>? transcript,
   bool Function()? stillWanted,
+  void Function(Object error)? onFailed,
   ({int epoch, CancelToken cancelToken})? begun,
 }) async {
   // Held rather than read again: the tile that started this can leave the
@@ -603,11 +614,14 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
         scope: 'hermes/sessions',
         data: {
           'errorType': error.runtimeType.toString(),
+          'kind': ?connectionFailureKind(error),
           if (error is HermesDesktopRpcException) 'rpcCode': error.code,
           if (error is DioException) 'httpStatus': error.response?.statusCode,
         },
       );
-      if (context.mounted) {
+      if (onFailed != null) {
+        onFailed(error);
+      } else if (context.mounted) {
         sayHermesNotOpened(
           context,
           error,

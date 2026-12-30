@@ -58,7 +58,10 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
   /// The account is about to be left, and its answers stopped for that: what
   /// waits for them does not follow.
   void leaveAccount() {
-    final active = _active?.id;
+    // Its answer runs on through the change.
+    final stays =
+        chatOwnerOf(ref.read(activeConversationProvider)) == ChatOwner.device;
+    final active = stays ? null : _active?.id;
     for (final queue in state) {
       if (queue.id == active ||
           queue.kind == ChatDraftQueueChat.openWebUi ||

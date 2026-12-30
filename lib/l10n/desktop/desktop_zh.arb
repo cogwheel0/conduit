@@ -1611,6 +1611,7 @@
   },
   "desktopQuickAskEmpty": "随便问。回答会显示在这里，并保存到你的对话中。",
   "desktopQuickAskEmptyNotSaved": "随便问。回答会显示在这里。",
+  "desktopQuickAskNotSentInChat": "您的消息未发送。它在所属聊天的输入框中。",
   "desktopOpenInConduit": "在 Conduit 中打开",
   "desktopOpenFilesTooMany": "另有 {count} 个文件未附加：一次最多可打开 {max} 个。",
   "@desktopOpenFilesTooMany": {

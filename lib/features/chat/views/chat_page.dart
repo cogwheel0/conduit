@@ -82,6 +82,7 @@ import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
@@ -5124,6 +5125,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) return;
+        // The page over this one goes first, and nothing here with it.
+        if (ref.read(hermesChatOpeningProvider.notifier).leave()) return;
 
         // First, if any input has focus, clear focus and consume back press.
         handleChatBackNavigation(

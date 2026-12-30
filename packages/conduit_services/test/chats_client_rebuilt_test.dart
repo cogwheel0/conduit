@@ -225,7 +225,6 @@ void main() {
       'move',
       (id) => chats.move(MoveChat(chatId: id, folderId: 'folder-seeds')),
     ),
-    ('pin', (id) => chats.setPinned(id, value: true)),
     ('archive', (id) => chats.setArchived(id, value: true)),
     ('generated title', (id) => chats.generateTitle(id)),
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
@@ -268,12 +267,33 @@ void main() {
           final sent = name == 'generated title' ? 'rename' : name;
           expect(rebuilt.toggles, ['$sent srv-chat']);
           // These fetch nothing after.
-          final fetched = !['pin', 'archive', 'delete', 'read tags'].contains(name);
+          final fetched = !['archive', 'delete', 'read tags'].contains(name);
           expect(told, [if (fetched) 'srv-chat']);
         },
       );
     }
   }
+
+  test('a pin asked for while a route change reads the configuration is kept '
+      'here, for the client it brings', () async {
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'srv-chat',
+      title: 'Seeds',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    loseClient();
+
+    final pinning = chats.setPinned('srv-chat', value: true);
+    await pumpEventQueue();
+    rebuild();
+    configRead.complete(null);
+    await pinning;
+
+    expect([...asked.toggles, ...rebuilt.toggles], isEmpty);
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+    expect((await db.outboxDao.pendingChatEdits('srv-chat')).pin, isTrue);
+  });
 
   test('a Mark as Unread asked for while a route change reads the '
       'configuration goes through the client it brings', () async {
@@ -606,50 +626,29 @@ void main() {
     }
   }
 
-  test('a pin the server took is not stored for another session on the same '
-      'database', () async {
+  test('a pull that began before a pin writes nothing over the chat', () async {
     await stored('srv-chat');
-    asked.whileWriting = (_) {
-      session = Object();
-      container.invalidate(openWebUiAuthSessionEpochProvider);
-    };
+    final since = db.chatsDao.localEnvelopeClock;
 
     await chats.setPinned('srv-chat', value: true);
 
-    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
-  });
-
-  test('a pull that began before a pin whose answer was lost writes nothing '
-      'over the chat', () async {
-    await stored('srv-chat');
-    final since = db.chatsDao.localEnvelopeClock;
-    asked.pinRefused = TimeoutException('no answer');
-
-    await expectLater(
-      chats.setPinned('srv-chat', value: true),
-      throwsA(isA<TimeoutException>()),
-    );
-
     expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
-    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
   });
 
-  test('a pin the server took but this device could not store is not '
-      'answered as done', () async {
+  test('a pin this device could not store is not answered as done, nor '
+      'sent', () async {
     await stored('srv-chat');
     await db.customStatement(
       'CREATE TRIGGER full BEFORE UPDATE ON chats '
       "BEGIN SELECT RAISE(ABORT, 'full'); END",
     );
-    final since = db.chatsDao.localEnvelopeClock;
 
     await expectLater(
       chats.setPinned('srv-chat', value: true),
       throwsA(isA<Exception>()),
     );
 
-    expect(asked.toggles, ['pin srv-chat']);
-    expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
+    expect(asked.toggles, isEmpty);
   });
 
   /// Every change of an Open WebUI chat made on its server, and the reads

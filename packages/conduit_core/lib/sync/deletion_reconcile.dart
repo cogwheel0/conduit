@@ -301,7 +301,7 @@ class DeletionReconcile {
         skipped++;
         continue;
       }
-      await _locks.runExclusive(id, () async {
+      await _locks.runInBackground(id, () async {
         bool gone;
         var onlySeems = false;
         try {
@@ -600,7 +600,7 @@ class DeletionReconcile {
         continue;
       }
       try {
-        final changed = await _locks.runExclusive(local.id, () async {
+        final changed = await _locks.runInBackground(local.id, () async {
           final current = await _db.chatsDao.getChat(local.id);
           if (current == null ||
               current.dirty ||

@@ -550,14 +550,14 @@ void main() {
     }
 
     // Each of them is in the chat, and out of the queue, at once.
-    for (final name in [
-      'LibreChat',
-      'a Direct connection, kept on the device',
-      "Hermes's API server",
-      'a temporary Open WebUI chat',
+    for (final (name, stays) in [
+      ('LibreChat', false),
+      ('a temporary Open WebUI chat', false),
+      ('a Direct connection, kept on the device', true),
+      ("Hermes's API server", true),
     ]) {
-      test('$name: a batch on its way to its server as the account is left does '
-          'not go there', () async {
+      test('$name: a batch on its way to its server as the account is left '
+          '${stays ? 'goes there' : 'does not go there'}', () async {
         final route = routes[name]!;
         final q = _Queue.start(
           route.chat,
@@ -570,6 +570,10 @@ void main() {
         q.queue.leaveAccount();
         q.commitOn!.complete();
         await q.settled();
+        if (stays) {
+          check(q.sent).deepEquals(['Mine']);
+          return;
+        }
         check(q.sent).isEmpty();
         check(q.active!.drafts.single.text).equals('Mine');
         check(q.active!.admissionFailed).isTrue();
