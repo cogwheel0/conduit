@@ -148,9 +148,10 @@ fn creates_cycle(node: &str, parent: &str, by_id: &HashMap<&str, &FolderSummary>
 }
 
 /// Whether `folder` only stands where the server is asked to make one: nothing can be
-/// done with it, and its id is not the one it gets.
+/// done with it, and its id is not the one it gets. One of `local:` alone is stored,
+/// and the server is still to get it.
 pub fn is_being_made(folder: &FolderSummary) -> bool {
-    folder.id.starts_with("local:")
+    folder.id.starts_with("local:making:")
 }
 
 /// Sorts `list` into sections.
