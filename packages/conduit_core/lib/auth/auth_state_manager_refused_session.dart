@@ -183,6 +183,14 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     return true;
   }
 
+  /// Answers a check of the [token] in use that the server refused. Without a
+  /// user for a moment, the account's database and the open chat would close:
+  /// one that is shown stays while what is saved signs in again.
+  Future<void> _answerRefusalOf(String token) async {
+    if (_current.user == null) return onTokenInvalidated();
+    await _renewBrowserSessionInBackground(token, rejected: true);
+  }
+
   /// The active account's saved password, or null when it signs in otherwise.
   /// Throws when it cannot be read: that is not "nothing saved".
   Future<Map<String, String>?> _savedPassword(
