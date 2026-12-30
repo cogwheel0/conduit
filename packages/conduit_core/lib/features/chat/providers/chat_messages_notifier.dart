@@ -4250,14 +4250,17 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
   }
 
-  /// D-07 pause checkpoint: when the app backgrounds mid-stream, flush the
-  /// streaming buffer into state and echo the in-flight turn so a process
-  /// kill cannot lose it. No-op unless a stream is active; silently no-ops
-  /// when the chats row is absent.
-  Future<void> persistPauseCheckpoint() async {
-    if (!_hasStreamingAssistant) {
-      return;
-    }
+  /// D-07 pause checkpoint: what running answers have by now is stored as the app
+  /// backgrounds, so a process kill cannot lose it. A Direct one's run does it, shown
+  /// or not. Of the others the one shown is flushed into state and echoed; silently
+  /// not when its chats row is absent.
+  Future<void> persistPauseCheckpoint() => Future.wait([
+    ref.read(directRunRegistryProvider).storeRunning(),
+    _echoShownAnswer(),
+  ]);
+
+  Future<void> _echoShownAnswer() async {
+    if (!_hasStreamingAssistant) return;
     final activeId = ref.read(activeConversationProvider)?.id;
     if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
       return;
@@ -4268,11 +4271,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
     syncStreamingBuffer();
     final messages = state;
-    if (messages.isEmpty) {
-      return;
-    }
-    final assistant = messages.last;
-    if (assistant.role != 'assistant') {
+    final assistant = messages.lastOrNull;
+    if (assistant?.role != 'assistant' ||
+        assistant!.metadata?['transport'] == kDirectTransport) {
       return;
     }
     final trailingUser = _trailingUserMessage(messages);
