@@ -230,7 +230,14 @@ void main() {
     check(utf8.decode(await items.bytes(context, again.kept!)))
         .equals('Herons at dawn.');
     final kept = Directory('${storage.path}/$keptFilesDirectoryName');
-    await drafts.save(DraftSave(chatId: chatId, text: '', items: const []));
+    await drafts.save(
+      DraftSave(
+        chatId: chatId,
+        text: '',
+        items: const [],
+        returned: draft.returned,
+      ),
+    );
     await items.sweep();
     check(kept.listSync()).isEmpty();
   });
@@ -342,6 +349,83 @@ void main() {
     check((await drafts.get(DraftRef(chatId: chatId))).text).equals(text);
   });
 
+  // The answer that shows it is lost, or comes once the window can't use it.
+  test('what came back is there until a save names it, whatever is stored '
+      'meanwhile', () async {
+    final chatId = await asks();
+    final chat = DraftRef(chatId: chatId);
+    final file = await hold(chatId);
+    await drafts.save(DraftSave(chatId: chatId, text: 'Half a thought'));
+    await turns.queueAddStored(
+      QueueAdd(chatId: chatId, text: 'Read it', fileIds: [file.id]),
+    );
+    await turns.queuedCopiesMade();
+    await restart();
+    const back = 'Half a thought\n\nRead it';
+    final lost = await drafts.get(chat);
+    check(lost.text).equals(back);
+    check(named(lost)).deepEquals(['heron.txt']);
+
+    await drafts.save(DraftSave(chatId: chatId, text: 'Half a thought, or'));
+    await drafts.save(DraftSave(chatId: chatId, items: const []));
+    final again = await drafts.get(chat);
+    check(again.text).equals('Half a thought, or\n\nRead it');
+    check(named(again)).deepEquals(['heron.txt']);
+    check(again.returned).isNotNull().deepEquals(lost.returned!);
+
+    await restart();
+    final last = await drafts.get(chat);
+    check(last.text).equals(again.text);
+    await drafts.save(DraftSave(chatId: chatId, returned: last.returned));
+    for (var run = 0; run < 2; run++) {
+      final now = await drafts.get(chat);
+      check((now.text, now.returned)).equals((again.text, null));
+      check(named(now)).deepEquals(['heron.txt']);
+      await restart();
+    }
+    // It is the draft's now.
+    await drafts.save(DraftSave(chatId: chatId, text: '', items: const []));
+    final none = await drafts.get(chat);
+    check(none.text).isEmpty();
+    check(none.items).isNotNull().isEmpty();
+  });
+
+  test('a save of the files that names it takes one of them out, and leaves the '
+      'words', () async {
+    final chatId = await asks();
+    final chat = DraftRef(chatId: chatId);
+    final file = await hold(chatId);
+    await turns.queueAddStored(
+      QueueAdd(chatId: chatId, text: 'Read it', fileIds: [file.id]),
+    );
+    await turns.queuedCopiesMade();
+    await restart();
+    final back = await drafts.get(chat);
+    check(named(back)).deepEquals(['heron.txt']);
+    await drafts.save(
+      DraftSave(chatId: chatId, items: const [], returned: back.returned),
+    );
+    final now = await drafts.get(chat);
+    check((now.text, now.returned)).equals(('Read it', null));
+    check(named(now)).isEmpty();
+  });
+
+  test('a save that names it has it in its own words, once', () async {
+    final chatId = await asks();
+    final chat = DraftRef(chatId: chatId);
+    await turns.queueAddStored(QueueAdd(chatId: chatId, text: 'Read it'));
+    await restart();
+    final back = await drafts.get(chat);
+    await drafts.save(
+      DraftSave(
+        chatId: chatId,
+        text: 'Read it, please',
+        returned: back.returned,
+      ),
+    );
+    check((await drafts.get(chat)).text).equals('Read it, please');
+  });
+
   test('a save that began before a message came back leaves what that '
       'brought', () async {
     final chatId = await asks();
@@ -442,7 +526,14 @@ void main() {
     await restart();
     final draft = await drafts.get(DraftRef(chatId: chatId));
     check(draft.items!).length.equals(1);
-    await drafts.save(DraftSave(chatId: chatId, text: '', items: const []));
+    await drafts.save(
+      DraftSave(
+        chatId: chatId,
+        text: '',
+        items: const [],
+        returned: draft.returned,
+      ),
+    );
     await items.sweep();
     check(kept.listSync()).isEmpty();
   });

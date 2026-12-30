@@ -86,7 +86,7 @@ pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
-pub use stale::Stale;
+pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -1679,7 +1679,7 @@ impl ChatStore {
                 || (!live.heard && stored_queued(messages, &live.message_id)))
             && stored_has_answer(messages, &live.message_id, stale)
         {
-            if live.behind < BEHIND_TRIES && stored_behind(messages, &live.message_id, &live.text) {
+            if live.behind < BEHIND_TRIES && stored_behind(messages, live) {
                 behind = true;
             } else {
                 self.live = None;
@@ -4454,16 +4454,6 @@ pub fn stored_queued(messages: &[ChatMessageDto], message_id: &str) -> bool {
         .any(|m| m.id == message_id && m.queued.is_some())
 }
 
-/// Whether the stored `message_id` is a strict beginning of the answer
-/// `live` (the copy the server saved mid-stream, not the finished one).
-pub fn stored_behind(messages: &[ChatMessageDto], message_id: &str, live: &str) -> bool {
-    let live = live.trim_end();
-    messages.iter().any(|m| {
-        let stored = m.content.trim_end();
-        m.id == message_id && stored.len() < live.len() && live.starts_with(stored)
-    })
-}
-
 /// The merged response the stored copy has on answer `id` (a message or
 /// one of its versions).
 pub fn stored_merged(messages: &[ChatMessageDto], id: &str) -> Option<String> {
@@ -6878,6 +6868,7 @@ mod tests {
 
     mod answer_group;
     mod answer_links;
+    mod behind;
     mod comparison_ends;
     mod model_names;
     mod queue_calls;

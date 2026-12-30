@@ -165,8 +165,12 @@ void main() {
       }}',
   ];
 
-  void inChannel(void Function(FakeAsync async) body) => fakeAsync((async) {
+  void inChannel(
+    void Function(FakeAsync async) body, {
+    bool readable = true,
+  }) => fakeAsync((async) {
     server = _Server()
+      ..readable = readable
       ..store('Hello', by: 'bea')
       ..store('ok');
     socket = _CapturingSocket();
@@ -356,6 +360,20 @@ void main() {
       server.posts[2].answer.complete(server.store('One'));
       async.flushMicrotasks();
       expect(shown(), ['Hello', 'ok', 'Two', 'One']);
+    });
+  });
+
+  test('one that could not go before the messages were read stands at their '
+      'end', () {
+    inChannel(readable: false, (async) {
+      send('One');
+      send('Two');
+      async.elapse(const Duration(minutes: 1));
+      expect(server.posts, isEmpty);
+      server.readable = true;
+      container.invalidate(channelMessagesProvider);
+      async.elapse(const Duration(seconds: 1));
+      expect(shown(), ['Hello', 'ok', 'One!', 'Two!']);
     });
   });
 

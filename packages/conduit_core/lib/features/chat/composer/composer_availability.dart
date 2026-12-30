@@ -108,7 +108,7 @@ ComposerAttachmentKinds composerAttachmentKindsBeforeModel(
     file: waits,
     serverFile: false,
     image: waits,
-    web: webPagesAllowedFor(read, null),
+    web: webPagesAllowedFor(read, null) && !demoIsOn(read),
     mcpContent: false,
   );
 }

@@ -7,6 +7,8 @@ use conduit_protocol::{DraftItemDto, KnowledgeSummary};
 use super::super::lasting::{Copies, NoCopy};
 use super::*;
 
+mod typed_on;
+
 type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadError>>;
 
 /// What the daemon has on the disk: the items of each chat's draft (`new` for
@@ -1203,32 +1205,87 @@ fn the_draft_is_read_after_a_new_daemon_once_it_is_stored(cx: &mut TestAppContex
     assert_eq!(daemon.calls::<methods::DraftsGet>().len(), before + 1);
 }
 
+/// A daemon that keeps a message for chat `a`, beside its draft, until a save names
+/// it ([`Draft::returned`](conduit_protocol::Draft)).
+#[derive(Clone, Default)]
+struct Keeps(Arc<Mutex<(HashMap<String, String>, bool)>>);
+
+const WAITED: &str = "And a jug?";
+
+impl Keeps {
+    /// The draft of `chat` as it is read now.
+    fn shown(&self, chat: &str) -> String {
+        let kept = self.0.lock().unwrap();
+        let text = kept.0.get(chat).cloned().unwrap_or_default();
+        match kept.1 && chat == "a" {
+            true => format!("{text}\n\n{WAITED}"),
+            false => text,
+        }
+    }
+
+    fn answer(&self, daemon: &FakeDaemon, disk: &Disk) {
+        let (there, items) = (self.clone(), disk.drafts.clone());
+        daemon.on::<methods::DraftsGet>(move |p| {
+            let kept = there.0.lock().unwrap().1 && at(p) == "a";
+            let mut items = items.lock().unwrap().get(&at(p)).cloned();
+            let items = items.get_or_insert(serde_json::json!([]));
+            if kept {
+                items
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({"file": {
+                        "name": "waited.txt", "size": 4, "fileId": "up-1",
+                        "destination": "openWebUi",
+                    }}));
+            }
+            let mut draft = serde_json::json!({"text": there.shown(&at(p)), "items": items});
+            if kept {
+                draft["returned"] = serde_json::json!(["m1"]);
+            }
+            Ok(draft)
+        });
+        let (there, items) = (self.clone(), disk.drafts.clone());
+        daemon.on::<methods::DraftsSave>(move |p| {
+            if p["returned"] == serde_json::json!(["m1"]) {
+                let shown = there.shown("a");
+                let mut kept = there.0.lock().unwrap();
+                kept.0.insert("a".into(), shown);
+                kept.1 = false;
+            }
+            if let Some(text) = p["text"].as_str() {
+                let mut kept = there.0.lock().unwrap();
+                kept.0.insert(at(p), text.to_string());
+            }
+            if !p["items"].is_null() {
+                items.lock().unwrap().insert(at(p), p["items"].clone());
+            }
+            Ok(serde_json::json!({"text": ""}))
+        });
+    }
+}
+
+/// How often what waited came into the box of chat `a`.
+fn came_in(seen: &Arc<Mutex<Vec<ComposerEvent>>>) -> usize {
+    let seen = seen.lock().unwrap();
+    let loaded = seen.iter().filter_map(|event| match event {
+        ComposerEvent::DraftLoaded { key, words } if key.chat_id.as_deref() == Some("a") => {
+            Some(words.matches(WAITED).count())
+        }
+        _ => None,
+    });
+    loaded.sum()
+}
+
 /// The read after a new daemon is late, and its chat was left meanwhile, or opened
 /// again: what waited is there once, also where other words were stored since.
 #[gpui_kit::test]
 fn what_waited_is_there_once_however_late_it_is_read(cx: &mut TestAppContext) {
-    let (own, waited) = ("Half a thought", "And a jug?");
+    let own = "Half a thought";
     for (over, again) in [(false, false), (false, true), (true, false), (true, true)] {
         let disk = Disk::default();
         let (daemon, store, _slow) = disk.run(chat("a"), cx);
-        let texts = Arc::new(Mutex::new(HashMap::<String, String>::new()));
-        daemon.on::<methods::DraftsGet>({
-            let texts = texts.clone();
-            move |p| {
-                let text = texts.lock().unwrap().get(&at(p)).cloned();
-                Ok(serde_json::json!({"text": text.unwrap_or_default(), "items": []}))
-            }
-        });
-        daemon.on::<methods::DraftsSave>({
-            let texts = texts.clone();
-            move |p| {
-                if let Some(text) = p["text"].as_str() {
-                    texts.lock().unwrap().insert(at(p), text.to_string());
-                }
-                Ok(serde_json::json!({"text": ""}))
-            }
-        });
-        let stored = || texts.lock().unwrap()["a"].clone();
+        let keeps = Keeps::default();
+        keeps.answer(&daemon, &disk);
         let seen = events(&store, cx);
         let type_words = |words: &str, cx: &mut TestAppContext| {
             store.update(cx, |s, cx| s.save_typed(words, cx));
@@ -1240,9 +1297,7 @@ fn what_waited_is_there_once_however_late_it_is_read(cx: &mut TestAppContext) {
         };
         type_words(own, cx);
 
-        // Asked, the new daemon puts them there, and its answer has them.
-        let both = format!("{own}\n\n{waited}");
-        texts.lock().unwrap().insert("a".into(), both);
+        keeps.0.lock().unwrap().1 = true;
         let read = daemon.hold_one::<methods::DraftsGet>(0);
         let asked = daemon.calls::<methods::DraftsGet>().len();
         store.update(cx, |s, cx| s.reconnected(cx));
@@ -1252,7 +1307,6 @@ fn what_waited_is_there_once_however_late_it_is_read(cx: &mut TestAppContext) {
         if over {
             words.push_str(", or more");
             type_words(&words, cx);
-            assert_eq!(stored(), words);
         }
         open("b", &words, cx);
         type_words("A kettle", cx);
@@ -1264,20 +1318,117 @@ fn what_waited_is_there_once_however_late_it_is_read(cx: &mut TestAppContext) {
         cx.executor().advance_clock(Duration::from_secs(30));
         cx.run_until_parked();
         let case = format!("stored over: {over}, opened again: {again}");
-        if again {
-            let seen = seen.lock().unwrap();
-            let loaded = seen.iter().filter_map(|event| match event {
-                ComposerEvent::DraftLoaded { key, words }
-                    if key.chat_id.as_deref() == Some("a") =>
-                {
-                    Some(words.matches(waited).count())
-                }
-                _ => None,
-            });
-            assert_eq!(loaded.sum::<usize>(), 1, "in the box, {case}");
-        } else {
-            assert_eq!(stored(), format!("{words}\n\n{waited}"), "{case}");
+        assert_eq!(came_in(&seen), usize::from(again), "in the box, {case}");
+        assert_eq!(keeps.shown("a"), format!("{words}\n\n{WAITED}"), "{case}");
+        // Kept until it is seen, and no longer.
+        assert_eq!(keeps.0.lock().unwrap().1, !again, "{case}");
+    }
+}
+
+/// The answer to the read after a new daemon is lost, and other words are stored
+/// before it is asked for again: what waited is in the box all the same.
+#[gpui_kit::test]
+fn what_waited_outlasts_a_lost_answer(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let keeps = Keeps::default();
+    keeps.answer(&daemon, &disk);
+    let seen = events(&store, cx);
+    store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+    cx.run_until_parked();
+    keeps.0.lock().unwrap().1 = true;
+    let asked = daemon.calls::<methods::DraftsGet>().len();
+    daemon.once::<methods::DraftsGet>(Err(RpcError::new(conduit_protocol::ErrorCode::Timeout)));
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), asked + 1);
+    store.update(cx, |s, cx| s.save_typed("Half a thought, or", cx));
+    cx.run_until_parked();
+    assert_eq!(came_in(&seen), 0);
+
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(came_in(&seen), 1);
+    assert_eq!(keeps.shown("a"), format!("Half a thought, or\n\n{WAITED}"));
+    assert_eq!(names(&store, cx), ["waited.txt"]);
+}
+
+/// A file is taken out of the box while the read after a new daemon is out, and the
+/// chat is left: the file that waited is there once it is opened again.
+#[gpui_kit::test]
+fn a_file_taken_out_takes_none_that_waited_along(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let keeps = Keeps::default();
+    keeps.answer(&daemon, &disk);
+    add(&store, "own.txt", cx);
+    assert_eq!(disk.files("a").len(), 1);
+    keeps.0.lock().unwrap().1 = true;
+    let read = daemon.hold_one::<methods::DraftsGet>(0);
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        let own = s.attachments[0].local_id;
+        s.remove_attachment(own, cx)
+    });
+    cx.run_until_parked();
+    assert!(disk.items("a").is_empty());
+    show(&store, chat("b"), cx);
+    read.release();
+    cx.run_until_parked();
+    show(&store, chat("a"), cx);
+    assert_eq!(names(&store, cx), ["waited.txt"]);
+}
+
+/// The daemon has not heard that the box has what waited, and the file of it is taken
+/// out: the save of the files says it too, as the app quits as well, and the file stays
+/// out.
+#[gpui_kit::test]
+fn a_file_that_waited_and_is_taken_out_stays_out(cx: &mut TestAppContext) {
+    for quits in [false, true] {
+        let disk = Disk::default();
+        let (daemon, store, _slow) = disk.run(chat("a"), cx);
+        let keeps = Keeps::default();
+        keeps.answer(&daemon, &disk);
+        store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+        cx.run_until_parked();
+        keeps.0.lock().unwrap().1 = true;
+        let lost = RpcError::new(conduit_protocol::ErrorCode::Timeout);
+        daemon.once::<methods::DraftsSave>(Err(lost));
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(names(&store, cx), ["waited.txt"]);
+        assert!(keeps.0.lock().unwrap().1, "it has heard");
+
+        let words = format!("Half a thought\n\n{WAITED}");
+        let asked = daemon.calls::<methods::DraftsSave>().len();
+        let quit = store.update(cx, |s, cx| {
+            let waited = s.attachments[0].local_id;
+            s.remove_attachment(waited, cx);
+            quits.then(|| s.save_on_quit(&words, cx))
+        });
+        let ended = cx.background_spawn(futures::future::join_all(quit.into_iter().flatten()));
+        cx.run_until_parked();
+        cx.foreground_executor().block_test(ended);
+        let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+        let of_files = saves.iter().filter(|save| !save["items"].is_null());
+        let named: Vec<_> = of_files.map(|save| save["returned"].clone()).collect();
+        let once = serde_json::json!(["m1"]);
+        assert_eq!(named, vec![once; if quits { 2 } else { 1 }]);
+        if !quits {
+            // It has heard: the next one is not told again.
+            let asked = daemon.calls::<methods::DraftsSave>().len();
+            store.update(cx, |s, cx| s.reconnected(cx));
+            cx.run_until_parked();
+            let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+            assert!(saves.iter().all(|save| save["returned"].is_null()));
         }
+
+        assert_eq!(keeps.shown("a"), words, "quits: {quits}");
+        store.update(cx, |s, cx| s.switch_draft(chat("b"), &words, cx));
+        cx.run_until_parked();
+        show(&store, chat("a"), cx);
+        assert_eq!(names(&store, cx), [""; 0], "quits: {quits}");
     }
 }
 

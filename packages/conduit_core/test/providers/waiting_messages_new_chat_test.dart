@@ -21,12 +21,12 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-import '../support/scripted_librechat_chat.dart';
 import '../support/two_kinds_device.dart';
 
 /// Holds whatever writes a chat's rows until [free].

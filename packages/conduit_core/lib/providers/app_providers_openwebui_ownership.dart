@@ -472,6 +472,12 @@ bool openWebUiConversationReadIsCurrent(
       context.apiServerId == snapshot.apiServerId;
 }
 
+/// Whether what is shown can be an Open WebUI chat: its account's storage is open, or
+/// it is the demo, which has no account.
+bool mayShowOpenWebUiChat(dynamic ref) =>
+    openWebUiAccountStorageIsCertified(ref) ||
+    demoIsOn((provider) => ref.read(provider));
+
 /// Whether account-scoped OpenWebUI storage is safe for active chat content.
 bool openWebUiAccountStorageIsCertified(dynamic ref) {
   try {

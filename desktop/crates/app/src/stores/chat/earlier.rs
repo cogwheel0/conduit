@@ -129,7 +129,7 @@ impl ChatStore {
             self.live = before.finished.filter(|l| {
                 let messages = self.messages();
                 !stored_has_answer(messages, &l.message_id, l.stale.as_ref())
-                    || stored_behind(messages, &l.message_id, &l.text)
+                    || stored_behind(messages, l)
             });
         }
         let key = self.artifact_key(answer);

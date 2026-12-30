@@ -99,6 +99,30 @@ void main() {
     expect(container.read(liveConnectionDisconnectedProvider).value, isNull);
   });
 
+  test('made anew before its stream is listened to, as by another chat opened, '
+      'it raises no error and has its value', () async {
+    final socket = _Socket()..connected = false;
+    addTearDown(socket.health.close);
+    final uncaught = <Object>[];
+    AsyncValue<bool>? value;
+    await runZonedGuarded(() async {
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiAccountAvailableProvider.overrideWithValue(true),
+          socketServiceProvider.overrideWithValue(socket),
+        ],
+      );
+      container.listen(liveConnectionDisconnectedProvider, (_, _) {});
+      container.invalidate(liveConnectionDisconnectedProvider);
+      container.read(liveConnectionDisconnectedProvider);
+      await pumpEventQueue();
+      value = container.read(liveConnectionDisconnectedProvider);
+      container.dispose();
+    }, (error, _) => uncaught.add(error));
+    expect(uncaught, isEmpty);
+    expect(value?.value, isTrue);
+  });
+
   testWidgets(
     'health changes show recovery, suppress duplicate retries, and clear on reconnect',
     (tester) async {

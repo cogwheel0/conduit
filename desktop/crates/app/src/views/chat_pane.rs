@@ -1070,6 +1070,10 @@ impl ChatPane {
             .is_some_and(|c| c.store.read(cx).abilities().branch)
     }
 
+    fn in_demo(&self, cx: &App) -> bool {
+        self.stores.session.read(cx).backend(cx) == Some(crate::stores::session::Backend::Demo)
+    }
+
     /// A temporary chat with messages is open: Save Chat applies.
     /// The header's folded controls as More's entries, in fold order, each
     /// doing what its button did (labels as the buttons read them now).
@@ -1310,9 +1314,14 @@ impl ChatPane {
         self.stores.navigation.read(cx).selection().is_chat()
     }
 
+    /// A temporary chat could be stored here: Save Chat is there for one.
+    fn saves(&self, cx: &App) -> bool {
+        !self.only_temporary(cx) && !self.in_demo(cx)
+    }
+
     pub fn can_save_temporary(&self, cx: &App) -> bool {
         self.on_screen(cx)
-            && !self.only_temporary(cx)
+            && self.saves(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
                 s.is_temporary() && !s.messages().is_empty() && !s.is_streaming()
@@ -5083,8 +5092,9 @@ impl Render for ChatPane {
                 let s = chat.store.read(cx);
                 s.is_temporary()
             }),
-            saves: !self.only_temporary(cx),
-            read_only,
+            saves: self.saves(cx),
+            // The demo stores no chat that a command could change.
+            read_only: read_only || self.in_demo(cx),
             exports: read_only && self.read_only_export(cx).is_some(),
             live_down: live_shown,
             computer: chat_id.as_ref().is_some_and(|id| {
@@ -5393,6 +5403,9 @@ impl Render for ChatPane {
                 .child(
                     div()
                         .track_focus(&self.dock_focus)
+                        // What lies behind it isn't there for the mouse, but the
+                        // wheel moves the chat here, too.
+                        .block_mouse_except_scroll()
                         .absolute()
                         .left_0()
                         .right_0()
@@ -6234,6 +6247,7 @@ mod tests {
 
     mod pane {
         mod auto_playback;
+        mod behind_the_box;
         mod chat_menu;
         mod draft_read;
         mod greeting;

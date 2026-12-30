@@ -168,6 +168,82 @@ pub fn key_window() -> Option<Retained<objc2_app_kit::NSWindow>> {
     NSApplication::sharedApplication(mtm).keyWindow()
 }
 
+/// Whether the app shows in the Dock; None off the main thread, as in a test.
+pub fn has_dock_icon() -> Option<bool> {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new()?);
+    Some(app.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Regular)
+}
+
+/// The green button pressed (E2E).
+#[cfg(feature = "harness")]
+pub fn press_zoom_button(window: &objc2_app_kit::NSWindow) {
+    if let Some(button) = window.standardWindowButton(objc2_app_kit::NSWindowButton::ZoomButton) {
+        // SAFETY: a live button, on the main thread, outside any GPUI update.
+        unsafe { button.performClick(None) };
+    }
+}
+
+/// The key `code` (`key` as typed) pressed in the window in front, with ⌘ and ⇧
+/// or without, by the way AppKit takes a press: the window first, then the
+/// app's menus (E2E).
+#[cfg(feature = "harness")]
+pub fn press_key(key: &str, code: u16, command: bool, shift: bool) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    let mut held = NSEventModifierFlags(0);
+    if command {
+        held.0 |= NSEventModifierFlags::Command.0;
+    }
+    if shift {
+        held.0 |= NSEventModifierFlags::Shift.0;
+    }
+    let (Some(mtm), Some(window)) = (MainThreadMarker::new(), key_window()) else {
+        return;
+    };
+    let key = objc2_foundation::NSString::from_str(key);
+    let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        NSEventType::KeyDown,
+        objc2_foundation::NSPoint::new(0., 0.),
+        held,
+        0.,
+        window.windowNumber(),
+        None,
+        &key,
+        &key,
+        false,
+        code,
+    );
+    if let Some(event) = event {
+        NSApplication::sharedApplication(mtm).sendEvent(&event);
+    }
+}
+
+/// Whether the menus at the top of the screen are this app's.
+pub fn owns_menu_bar() -> bool {
+    objc2_app_kit::NSRunningApplication::currentApplication().ownsMenuBar()
+}
+
+const DOCK: &str = "com.apple.dock";
+
+/// Brings the Dock forward for a moment. macOS gives the menus at the top to
+/// an app that comes forward after another one, and an app that steps back by
+/// `deactivate` comes forward again without the keyboard.
+pub fn bring_dock_forward() {
+    let dock = objc2_foundation::NSString::from_str(DOCK);
+    let running =
+        objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&dock);
+    if let Some(dock) = running.firstObject() {
+        dock.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions(0));
+    }
+}
+
+/// Whether the Dock is still in front ([`bring_dock_forward`]).
+pub fn dock_is_in_front() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .and_then(|app| app.bundleIdentifier())
+        .is_some_and(|id| id.to_string() == DOCK)
+}
+
 /// Whether the app is the active (frontmost) app.
 pub fn app_is_active() -> bool {
     MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
