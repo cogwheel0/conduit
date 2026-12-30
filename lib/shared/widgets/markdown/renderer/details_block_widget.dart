@@ -767,7 +767,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
             KeyedSubtree(
               key: ValueKey('tool-call-embed-$index'),
               child: PageMessageAsker(
-                page: '${widget.mcpAppCacheId ?? identityHashCode(this)}|embed:$index',
+                page: (
+                  '${widget.mcpAppCacheId ?? identityHashCode(this)}|embed:$index',
+                  data.argumentsText,
+                  data.embedSources[index],
+                ),
                 sender: () =>
                     mounted ? VisualizationMessageScope.of(context) : null,
                 child: WebContentEmbed(

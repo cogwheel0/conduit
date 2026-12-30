@@ -144,7 +144,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: PageMessageAsker(
-              page: 'a1|embed:0',
+              page: ('a1|embed:0', source),
               sender: () => takes ? send : null,
               child: WebContentEmbed(
                 source: source,
@@ -213,6 +213,12 @@ void main() {
     await settle(tester);
     expect(question, findsNothing);
     check(sent).deepEquals(['And low water?']);
+
+    // Another version of the answer can have another page in the same place.
+    page = await open(tester, source: '<button>And tomorrow?</button>');
+    page.asks('And tomorrow?');
+    await settle(tester);
+    expect(question, findsOneWidget);
   });
 
   testWidgets('a page that opened itself asks too, and stays meanwhile', (

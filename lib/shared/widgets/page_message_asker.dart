@@ -22,7 +22,8 @@ class PageMessageAsker extends StatefulWidget {
     required this.child,
   });
 
-  /// Names the page: the same one when it starts again.
+  /// Names the page, the same one when it starts again: where it stands and what
+  /// it holds, as another version of an answer can have another in its place.
   final Object page;
 
   /// How a message is sent now, with nothing from the message box, or null

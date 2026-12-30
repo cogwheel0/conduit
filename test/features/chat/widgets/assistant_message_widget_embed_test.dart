@@ -184,7 +184,9 @@ void main() {
         tester.widget<PageMessageAsker>(find.byType(PageMessageAsker));
     await _pumpReply(tester, _chat('c1'), sends: send);
     check(asker().sender()).equals(send);
-    check('${asker().page}').contains('assistant-embed');
+    check('${asker().page}')
+      ..contains('assistant-embed')
+      ..contains(_page);
     await _pumpReply(tester, _chat('c1'), sends: send, readOnly: true);
     check(asker().sender()).isNull();
     await _pumpReply(tester, _chat('c1'), sends: send, streaming: true);
@@ -203,6 +205,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 500));
     check(asker().sender()).equals(send);
-    check('${asker().page}').contains('embed:0');
+    check('${asker().page}')
+      ..contains('embed:0')
+      ..contains('<p>Tides</p>');
   });
 }

@@ -2217,7 +2217,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           }
           return PageMessageAsker(
             key: ValueKey('message-embed-$index-$source'),
-            page: '${_markdownStateScopeId()}|embed:$index',
+            page: ('${_markdownStateScopeId()}|embed:$index', source),
             sender: () => mounted ? _sendPageMessage : null,
             child: RepaintBoundary(
               child: WebContentEmbed(
