@@ -224,6 +224,9 @@ Future<bool> renameOpenWebUiConversation(
     ref,
     conversationId,
     write: (db, rawId) async {
+      if ((await db.chatsDao.getChat(rawId))?.title == title) {
+        db.chatsDao.noteTitleWritten(rawId, title);
+      }
       await db.chatsDao.updateEnvelopeWithOutbox(
         rawId,
         title: Value(title),
@@ -1323,7 +1326,7 @@ Future<String> archiveOpenWebUiConversation(
         ),
         show: (chat) => chat.copyWith(archived: archived),
       ) ??
-      await send();
+      await _archiveThere(ref, send);
   if (!archived ||
       openChatAskedFor(ref, session, asked: conversationId, now: sentAs) ==
           null) {

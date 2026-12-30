@@ -2241,7 +2241,7 @@ void main() {
       });
     });
 
-    test('updates the drawer listing of the chat\'s folder, also when the '
+    test('is left out of its folder\'s listing at once, also when the '
         'pull after it fails', () async {
       final container = containerWith(
         pulls: <String>[],
@@ -2261,14 +2261,12 @@ void main() {
       addTearDown(foldersSubscription.close);
       await container.read(foldersProvider.future);
       await pumpEventQueue();
-      Future<bool> archivedThere() async =>
-          (await container.read(folder.future)).single.archived;
-      expect(await archivedThere(), isFalse);
+      expect(await container.read(folder.future), hasLength(1));
 
       await archiveConversation(container, _openWebUiScoped('chat-f'), true);
       await pumpEventQueue();
 
-      expect(await archivedThere(), isTrue);
+      expect(await container.read(folder.future), isEmpty);
     });
 
     test('a failing archive of somebody else\'s chat restores the active chat and '

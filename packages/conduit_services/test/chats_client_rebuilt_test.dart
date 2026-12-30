@@ -399,6 +399,8 @@ void main() {
 
       expect(asked.toggles, isEmpty);
       expect(rebuilt.toggles, ['$name srv-chat']);
+      // It isn't on this device, so it is fetched as it is now.
+      expect(engine.pulled, ['srv-chat']);
     });
   }
 

@@ -1004,37 +1004,6 @@ void main() {
     check(told).isEmpty();
   });
 
-  for (final (why, refuse, folder) in <(String, void Function(), String)>[
-    ('is refused', () => client.moveRefused.add('old'), 'marsh'),
-    ('finds no folder', () {}, 'drained'),
-  ]) {
-    test('an archived chat whose move into a folder $why stays in the '
-        'archive', () async {
-      server.seedChat(
-        id: 'old',
-        blob: {'title': 'Old'},
-        createdAt: 1,
-        updatedAt: 2,
-        archived: true,
-      );
-      await pull.pullChat('old');
-      refuse();
-      // As a move into a folder is stored here.
-      await change(
-        id: 'old',
-        folderId: Value(folder),
-        archived: const Value(false),
-      );
-      await drainer.drain();
-
-      check(server.getChatById('old')!['archived']).equals(true);
-      check(await chat('old')).isNotNull()
-        ..has((c) => c.archived, 'archived').isTrue()
-        ..has((c) => c.folderId, 'folder').isNull();
-      check(await queued()).isEmpty();
-    });
-  }
-
   test('a move into a folder that takes none is put back and told', () async {
     await change(folderId: const Value('drained'));
 

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -50,15 +51,21 @@ Future<int> syncServerPinsAndArchives({
     return owner != null && owner != accountId;
   }
 
-  // The server has the opposite of an archive it is still to be told of.
-  final untold = await db.outboxDao.chatsWithQueuedArchive();
+  // Those the server is still to be told of may count there or not.
+  final doubt = {
+    for (final id in await db.outboxDao.chatsInArchiveDoubt())
+      if (local.containsKey(id) && !othersChat(id)) id,
+  };
   int archivedHere() => local.entries
       .where(
         (entry) =>
-            entry.value.archived != untold.contains(entry.key) &&
+            entry.value.archived &&
+            !doubt.contains(entry.key) &&
             !othersChat(entry.key),
       )
       .length;
+  bool agree(int server, int here) =>
+      server >= here && server <= here + doubt.length;
 
   int? archivedOnServer;
   try {
@@ -76,7 +83,7 @@ Future<int> syncServerPinsAndArchives({
       memo?.archivedCountsUnsettled(archivedOnServer, countedHere) ?? false;
   Set<String>? archived;
   if (archivedOnServer != null &&
-      archivedOnServer != countedHere &&
+      !agree(archivedOnServer, countedHere) &&
       !unsettled) {
     try {
       archived = await _archivedChatIds(client);
@@ -206,9 +213,9 @@ Future<int> syncServerPinsAndArchives({
       if (!await adopt(id)) settled = false;
     }
     final here = archivedHere();
-    if (settled && here != archivedOnServer) {
+    if (settled && !agree(archivedOnServer!, here)) {
       memo?.noteArchivedCountsUnsettled(
-        archivedOnServer!,
+        archivedOnServer,
         here,
         unsure: unsure,
       );

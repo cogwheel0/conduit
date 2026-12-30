@@ -170,8 +170,7 @@ extension _PushPlace on PushSync {
       final serverFolderId = resp['folder_id'] is String
           ? resp['folder_id'] as String
           : null;
-      final moves = edit.folder && chat.folderId != serverFolderId;
-      var movedFolder = moves;
+      var movedFolder = edit.folder && chat.folderId != serverFolderId;
       if (movedFolder && !edit.pin && opSeq != null && resp['pinned'] == true) {
         // The move clears the server's pin. Its op owns the pin from here,
         // so a retry after the move landed still puts it back.
@@ -204,7 +203,8 @@ extension _PushPlace on PushSync {
         await _storeServerPlace(
           chatId,
           folderId: Value(serverFolderId),
-          archived: chat.archived ? null : resp['archived'] == true,
+          // Taken out of the archive for the move alone, it is back in it.
+          archived: edit.archive ? null : resp['archived'] == true,
           opSeq: opSeq,
         );
         if (!folderGone) tellMoveRefused?.call(chat.title);
@@ -233,16 +233,15 @@ extension _PushPlace on PushSync {
       // reconciler reads it where the pin wanted is on. A move never pins a
       // chat, so a pin found where none is wanted was made elsewhere.
       final serverPinned = resp['pinned'] == true;
-      final serverArchived = resp['archived'] == true;
+      // What the server has now is what its last answer said: a move into a
+      // folder takes a chat out of the archive.
+      final now = moved is Map<String, dynamic> ? moved as Map : resp;
+      final serverArchived = now['archived'] == true;
       final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
       final needsPinCheck =
           (movedFolder && desiredPin) ||
           (edit.pin && desiredPin != serverPinned);
-      final needsArchiveCheck =
-          edit.archive &&
-          chat.archived != serverArchived &&
-          // Out of the archive only as part of a move that was not made.
-          !(moves && !movedFolder && !chat.archived);
+      final needsArchiveCheck = edit.archive && chat.archived != serverArchived;
 
       if (needsPinCheck && !needsArchiveCheck) {
         // Pin lives in a join table; confirm against /pinned (authoritative)

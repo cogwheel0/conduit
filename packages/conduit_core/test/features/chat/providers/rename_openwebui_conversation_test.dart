@@ -925,6 +925,40 @@ void main() {
       await checkRenamed();
     });
 
+    for (final (how, titles) in [
+      ('chosen', [_renamed]),
+      ('chosen again after another', [_renamed, _title]),
+      ('confirmed', [_title]),
+    ]) {
+      test('and a title $how while the server takes the model\'s stays, there '
+          'too', () async {
+        api
+          ..generatedTitle = 'Made by the model'
+          ..gate = Completer<void>();
+        final generating = generateConversationTitle(
+          own,
+          _chatId,
+          selectedModelId: 'llama3',
+        );
+        await api.asked.future;
+        for (final title in titles) {
+          await renameOpenWebUiConversation(own, _chatId, title);
+        }
+        api.gate!.complete();
+
+        expect((await generating).outcome, ConversationTitleOutcome.kept);
+        expect(await storedTitle(), titles.last);
+        expect(
+          own.read(conversationsProvider).requireValue.single.title,
+          titles.last,
+        );
+        await drainer.drain();
+        await pull.pullChat(_chatId);
+        expect(serverTitle(), titles.last);
+        expect(await storedTitle(), titles.last);
+      });
+    }
+
     test('and a later one of another device stays', () async {
       const elsewhere = 'Renamed on another device';
       await rename();

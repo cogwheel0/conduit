@@ -1165,8 +1165,8 @@ void main() {
       'rename srv-chat',
     ]);
     expect(changedHere, [true, true]);
-    // Each pin of a chat this device doesn't have fetches it, and the rename.
-    expect(engine.pulled, ['srv-chat', 'srv-chat', 'srv-chat']);
+    // Each change of a chat this device doesn't have fetches it.
+    expect(engine.pulled, [for (var i = 0; i < 5; i++) 'srv-chat']);
   });
 
   // A folder move cleared the server's pin, and the check that puts it
