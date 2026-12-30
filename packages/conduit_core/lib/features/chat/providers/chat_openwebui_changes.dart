@@ -184,6 +184,82 @@ Future<String?> deleteOpenWebUiMessagesHere(
   return id;
 });
 
+/// Changes Open WebUI chat [conversationId] here, at once, and has the outbox
+/// tell the server: now, or once it can be reached. What the server refuses
+/// goes back ([RefusedChatChanges]).
+///
+/// [write] stores the change and queues it, in one transaction and without the
+/// chat's lock, which whatever is being sent of the chat holds until the server
+/// has answered. [show] is the chat with the change, for the list and the open
+/// chat.
+///
+/// Gives the id the chat went by; null, with nothing done, for a chat that is
+/// not on this device or is somebody else's: only the server can say whether
+/// that one may be changed.
+Future<String?> _changeOpenWebUiChatHere(
+  dynamic ref,
+  String conversationId, {
+  required Future<void> Function(AppDatabase database, String rawId) write,
+  required Conversation Function(Conversation chat) show,
+}) {
+  _requireNotLibreChat(conversationId);
+  _requireNotOnDevice(conversationId);
+  return OpenWebUiAccountHold.during(ref, (account) async {
+    final database = account.database;
+    if (database == null) return null;
+    Future<String?> change(String asked) => database.transaction(() async {
+      account.require();
+      final rawId = await committedChatRemapTarget(database, asked) ?? asked;
+      final chat = await database.chatsDao.getChat(rawId);
+      if (chat == null ||
+          chat.deleted ||
+          isReadOnlySharedOwner(
+            chat.userId,
+            _readProvider(ref, currentUserProvider2)?.id,
+          )) {
+        return null;
+      }
+      await write(database, rawId);
+      return rawId;
+    });
+    final asked = ChatStorageIdentity.parse(conversationId).rawId;
+    // One being made on the server takes its new id, and what was changed, in
+    // that lock.
+    final rawId = asked.startsWith('local:')
+        ? await _inLockOfChat(
+            _readProvider(ref, chatLocksProvider),
+            database,
+            asked,
+            change,
+          )
+        : await change(asked);
+    if (rawId == null || !account.isCurrent) return rawId;
+    final conversations = _readProvider(ref, conversationsProvider.notifier);
+    final scopedId = ChatStorageIdentity(
+      rawId: rawId,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId;
+    conversations.updateConversation(scopedId, show, alreadyStored: true);
+    final active = _readProvider(ref, activeConversationProvider);
+    if (_activeConversationMatchesSelection(active, scopedId)) {
+      _readProvider(
+        ref,
+        activeConversationProvider.notifier,
+      ).set(show(active!));
+    }
+    conversations.refreshFolderConversations();
+    // One the server doesn't have yet goes along as it is made there.
+    if (!rawId.startsWith('local:')) {
+      // The account may leave, and its database close, while this runs.
+      _readProvider(
+        ref,
+        syncEngineProvider.notifier,
+      ).drainNowForDatabase(database).ignore();
+    }
+    return rawId;
+  });
+}
+
 /// Runs [action] in the lock of the Open WebUI chat [rawId], with the id the
 /// chat has once its turn comes: its creation may have reached the server
 /// while it waited. The server's id has a lock of its own, which pulls take, so

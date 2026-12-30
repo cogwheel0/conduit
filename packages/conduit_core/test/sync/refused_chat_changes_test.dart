@@ -3,12 +3,19 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show pinConversation;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -422,6 +429,26 @@ void main() {
         check(await queued()).isEmpty();
       });
     }
+
+    test('a message written while a pin is sent is sent after it', () async {
+      client.onTogglePin = () => locks.runTurnWrite('heron', () async {
+        client.onTogglePin = null;
+        await writes('And in spring?');
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.updateChat,
+          chatId: 'heron',
+        );
+      });
+      await change(pinned: const Value(true));
+      await drainer.drain();
+
+      final there = server.getChatById('heron')!;
+      check(there['pinned']).equals(true);
+      check(((there['chat'] as Map)['history'] as Map)['messages'] as Map)
+          .containsKey('heron-new');
+      check((await chat())!.dirty).isFalse();
+      check(await queued()).isEmpty();
+    });
 
     // Written while the push that holds the chat's lock is out.
     test('a pin undone while it is sent ends undone, and is never shown as '
@@ -1018,6 +1045,85 @@ void main() {
         await Future<void>.delayed(Duration.zero);
       }
     });
+  });
+
+  test('in the app a pin shows at once in the list and the open chat, and '
+      'refused it goes back in both', () async {
+    client.pinRefused.add('heron');
+    final hold = Completer<void>();
+    client.onTogglePin = () => hold.future;
+    final said = <(ChatRefusal, String)>[];
+    final direct = AppDatabase(NativeDatabase.memory());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://owui.example',
+      ),
+      workerManager: WorkerManager(),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        directLocalDatabaseProvider.overrideWithValue(direct),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(api),
+        currentUserProvider2.overrideWithValue(
+          User(
+            id: (await chat())!.userId ?? 'ash',
+            username: 'ash',
+            email: 'ash@example.test',
+            role: 'user',
+          ),
+        ),
+        socketServiceProvider.overrideWithValue(null),
+        syncApiClientProvider.overrideWithValue(client),
+        isOnlineProvider.overrideWithValue(true),
+        hostChatChangeRefusedProvider.overrideWithValue(
+          (refusal, title) => said.add((refusal, title)),
+        ),
+      ],
+    );
+    try {
+      container
+        ..listen(syncEngineProvider, (_, _) {})
+        ..listen(conversationsProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(await container.read(loadConversationProvider('heron').future));
+      (bool, bool) shown() => (
+        container
+            .read(conversationsProvider)
+            .requireValue
+            .singleWhere((chat) => chat.id == 'heron')
+            .pinned,
+        container.read(activeConversationProvider)!.pinned,
+      );
+      check(shown()).equals((false, false));
+
+      await pinConversation(container, 'heron', true);
+      check(shown()).equals((true, true));
+      check(said).isEmpty();
+
+      final back = Completer<void>();
+      void look() {
+        if (shown() == (false, false) && !back.isCompleted) back.complete();
+      }
+
+      container
+        ..listen(conversationsProvider, (_, _) => look())
+        ..listen(activeConversationProvider, (_, _) => look());
+      hold.complete();
+      await back.future;
+      check(said).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+    } finally {
+      container.dispose();
+      api.dispose();
+      await direct.close();
+      await Future<void>.delayed(Duration.zero);
+    }
   });
 
   // An account waiting for approval is refused in the same words as a person

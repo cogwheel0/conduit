@@ -331,7 +331,6 @@ void main() {
   for (final (sent, change) in <(String, Future<void> Function())>[
     ('archive', () => archiveConversation(container, 'local:new', true)),
     ('delete', () => deleteConversation(container, 'local:new')),
-    ('pin', () => pinConversation(container, 'local:new', true)),
     (
       'rename',
       () => renameOpenWebUiConversation(container, 'local:new', 'Seeds'),
@@ -373,6 +372,37 @@ void main() {
       check(asked.sent).deepEquals(['$sent srv-new']);
     });
   }
+
+  test('a chat created on the server while its pin waits for it is pinned '
+      'there', () async {
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'local:new',
+      title: 'New',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    final created = Completer<void>();
+    final creating = container
+        .read(chatLocksProvider)
+        .runExclusive('local:new', () => created.future);
+
+    final pinning = pinConversation(container, 'local:new', true);
+    await pumpEventQueue();
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    await remapper.remapChat(
+      localId: 'local:new',
+      serverId: 'srv-new',
+      serverCreatedAt: 1,
+      serverUpdatedAt: 1,
+    );
+    created.complete();
+    await creating;
+    await pinning;
+
+    check((await db.chatsDao.getChat('srv-new'))!.pinned).isTrue();
+    check((await db.outboxDao.pendingChatEdits('srv-new')).pin).isTrue();
+  });
 
   for (final (sent, change) in <(String, Future<Object?> Function())>[
     ('rename folder work', () => folders().renameFolder('work', 'Beds')),

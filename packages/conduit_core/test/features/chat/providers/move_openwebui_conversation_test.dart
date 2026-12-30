@@ -492,6 +492,8 @@ void main() {
       );
     });
 
+    // A pin waits for nothing.
+    if (label == 'pin') continue;
     test('a $label that waited for the chat while the session changed is not '
         'sent', () async {
       await store('folder-sea');

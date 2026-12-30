@@ -945,7 +945,7 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    if (post || request.method == 'DELETE') {
+    if (post || request.method == 'DELETE' || path.endsWith('/pinned')) {
       final row = await fakeOwuiEnvelopeRoute(request, path, stored);
       if (row != null) return json(row);
     }

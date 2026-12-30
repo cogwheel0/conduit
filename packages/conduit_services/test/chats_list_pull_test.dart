@@ -9,11 +9,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
-import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show
         appDatabaseProvider,
-        databaseManagerProvider,
         directLocalDatabaseProvider;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -955,8 +953,6 @@ void main() {
       await chats.setArchived('chat', value: false);
 
       check(owui.toggles).deepEquals([
-        'pin chat',
-        'pin chat',
         'archive chat',
         'archive chat',
       ]);
@@ -1177,7 +1173,7 @@ void main() {
   // back failed: the queued update still holds the pin to put back, the row
   // pinned. A later unpin the server takes is what that retry puts back;
   // one it refuses leaves the repair as it was.
-  test('a later pin choice the server takes is what a pending pin repair '
+  test('a later pin choice is what a pending pin repair '
       'puts back', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -1216,88 +1212,11 @@ void main() {
     );
     final service = ChatsService(scoped, now: () => now);
 
-    owui.pinRefused = StateError('Garden server away');
-    await expectLater(
-      service.setPinned('srv-chat', value: false),
-      throwsA(anything),
-    );
-    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
-
-    owui.pinRefused = null;
     await service.setPinned('srv-chat', value: false);
 
     expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
     final queued = await db.outboxDao.pendingForChat('srv-chat');
     expect(queued.single.payload, contains('pinEdit'));
-  });
-
-  test('a pin the server takes as another account is signed in to is '
-      'stored with the chats it was made in', () async {
-    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
-    // The account's database is opened again once it has closed.
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    addTearDown(
-      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
-    );
-    final folder = Directory.systemTemp.createTempSync('conduit_pin');
-    final databases = DatabaseManager(
-      databaseDirectory: () async => folder,
-      openDatabase: (name) =>
-          AppDatabase(NativeDatabase(File('${folder.path}/$name.sqlite'))),
-    );
-    addTearDown(() async {
-      await databases.closeAll();
-      folder.deleteSync(recursive: true);
-    });
-    final accountA = databases.openForServerId('account-a');
-    await accountA.chatsDao.upsertServerChat(
-      rows: const ChatRows(
-        chat: ChatRowData(
-          id: 'srv-chat',
-          title: 'Seed packets',
-          createdAt: 1,
-          updatedAt: 1,
-        ),
-        blobHadTitle: true,
-        blobHadHistory: false,
-      ),
-    );
-    final owui = NotingOwuiApi();
-    addTearDown(owui.dispose);
-    final scoped = ProviderContainer(
-      overrides: [
-        syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(ListedConversations.new),
-        foldersProvider.overrideWith(NoFolders.new),
-        currentUserProvider2.overrideWithValue(null),
-        primaryAccountKindProvider.overrideWithValue(
-          PrimaryAccountKind.openWebUi,
-        ),
-        appDatabaseProvider.overrideWithValue(accountA),
-        databaseManagerProvider.overrideWithValue(databases),
-        apiServiceProvider.overrideWithValue(owui),
-      ],
-    );
-    addTearDown(scoped.dispose);
-    final service = ChatsService(scoped, now: () => now);
-    final held = owui.pinHeld = Completer<void>();
-
-    final pinning = service.setPinned('srv-chat', value: true);
-    await owui.pinAsked.future;
-    databases.openForServerId('account-b');
-    // No milestone to wait for: room for a database closed under the
-    // write, were it not leased, to finish closing first.
-    await pumpEventQueue();
-    held.complete();
-    await pinning;
-
-    if (databases.openForServerIdIfReady('account-a') case DatabaseOpenDeferred(
-      :final retryAfter,
-    )) {
-      await retryAfter;
-    }
-    final reopened = databases.openForServerId('account-a');
-    expect((await reopened.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
   });
 
   test('archiving the Open WebUI chat the app shows leaves it once the '
@@ -1450,18 +1369,19 @@ void main() {
 
     final service = ChatsService(scoped, now: () => now);
 
-    // The second account takes over while the pin waits for the chat.
-    final busy = Completer<void>();
-    unawaited(
-      scoped
-          .read(chatLocksProvider)
-          .runExclusive('srv-chat', () => busy.future),
-    );
-    final waiting = service.setPinned('srv-chat', value: true);
+    // The second account takes over right behind the pin.
+    for (final account in [first, second]) {
+      await account.db.chatsDao.upsertEnvelopeStub(
+        id: 'srv-chat',
+        title: 'Seeds',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+    }
+    final pinning = service.setPinned('srv-chat', value: true);
     takeOver(second);
-    busy.complete();
     await expectLater(
-      waiting,
+      pinning,
       throwsA(
         isA<RpcError>().having(
           (e) => e.code,
@@ -1470,9 +1390,14 @@ void main() {
         ),
       ),
     );
+    Future<bool> pinned(AppDatabase db) async =>
+        (await db.chatsDao.getChat('srv-chat'))!.pinned;
+    expect(await pinned(first.db), isFalse);
+    expect(await pinned(second.db), isFalse);
     expect(first.api.toggles, isEmpty);
     expect(second.api.toggles, isEmpty);
 
+    final pinnedAt = first.db.chatsDao.localEnvelopeClock;
     // The first takes over again while the server takes the second's
     // archive.
     second.api.whileWriting = (_) => takeOver(first);
@@ -1480,6 +1405,9 @@ void main() {
 
     expect(second.api.toggles, ['archive srv-chat']);
     expect(second.db.chatsDao.envelopeChangedSince('srv-chat', 0), isTrue);
-    expect(first.db.chatsDao.envelopeChangedSince('srv-chat', 0), isFalse);
+    expect(
+      first.db.chatsDao.envelopeChangedSince('srv-chat', pinnedAt),
+      isFalse,
+    );
   });
 }

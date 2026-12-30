@@ -1003,7 +1003,7 @@ void main() {
       });
     });
 
-    test('pins an Open WebUI chat through the API with the raw id', () async {
+    test('pins an Open WebUI chat at once, and queues it for the server', () async {
       final pulls = <String>[];
       final api = _MutationApi();
       final container = containerWith(
@@ -1027,51 +1027,15 @@ void main() {
 
         await pinConversation(ref, _openWebUiScoped('chat-s'), true);
 
-        // The scoped selection is decoded before it reaches the network.
-        expect(api.pinCalls, [(id: 'chat-s', value: true)]);
+        expect(api.pinCalls, isEmpty);
+        expect(
+          (await serverDb.outboxDao.pendingChatEdits('chat-s')).pin,
+          isTrue,
+        );
         expect(listed(container).single.pinned, isTrue);
         expect(container.read(activeConversationProvider)!.pinned, isTrue);
-        expect(pulls, ['cache-refresh']);
-        // updateConversationFromRemote also persists the envelope change.
-        await waitUntil(
-          () async => (await serverDb.chatsDao.getChat('chat-s'))!.pinned,
-        );
-      });
-    });
-
-    test('a failing API pin rethrows and leaves every projection '
-        'untouched', () async {
-      final pulls = <String>[];
-      final api = _MutationApi()..failure = Exception('pin failed');
-      final container = containerWith(
-        pulls: pulls,
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-      );
-      final ref = container;
-
-      await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
-        await container.read(conversationsProvider.future);
-        container
-            .read(activeConversationProvider.notifier)
-            .set(
-              _conversation(
-                'chat-s',
-                title: 'Server',
-                storage: ChatStorageKind.openWebUi,
-              ),
-            );
-
-        await expectLater(
-          pinConversation(ref, _openWebUiScoped('chat-s'), true),
-          throwsA(isA<Exception>()),
-        );
-
-        // Pin has no optimistic write, so a failure needs no rollback.
-        expect(listed(container).single.pinned, isFalse);
-        expect(container.read(activeConversationProvider)!.pinned, isFalse);
-        expect((await serverDb.chatsDao.getChat('chat-s'))!.pinned, isFalse);
         expect(pulls, isEmpty);
+        expect((await serverDb.chatsDao.getChat('chat-s'))!.pinned, isTrue);
       });
     });
 
