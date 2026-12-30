@@ -291,6 +291,8 @@ void main() {
     });
     addTearDown(untap);
 
+    // The page would follow that answer, and nothing be sent meanwhile.
+    owui.chats.taskListsFail = true;
     final (sent, late, elsewhere) = await held(
       chatId,
       app,

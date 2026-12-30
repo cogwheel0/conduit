@@ -31,6 +31,8 @@ Duration debugRemoteTaskPollDelayForTesting({
 
 // Chat messages notifier class
 class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
+  ChatMessagesNotifier({this.followsOthers = true});
+  final bool followsOthers;
   static const _passiveRefreshDebounce = Duration(milliseconds: 350);
   static const int _remoteTaskFastPollCount = 10;
 
@@ -128,7 +130,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   // chat. Unlike a locally-started stream, this transport did not observe the
   // whole response, so server snapshots must keep reconciling it even after a
   // live socket attaches.
-  String? _reopenedStreamingMessageId;
+  String? _reopenedStreamingMessageId, _askedForAnswer;
   int _reopenedSocketCatchUpPollsRemaining = 0;
   bool _awaitingFirstReopenedSocketActivity = false;
   DateTime? _lastReopenedSnapshotAt;
@@ -1534,7 +1536,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     };
 
     if (!refreshingTypes.contains(type)) {
-      return false;
+      return _readsChatForAnswer(type, event);
     }
     // A filter can add a message or update a branch outside the local window.
     // Its event is authoritative even when this device started the turn.

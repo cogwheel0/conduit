@@ -652,6 +652,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     _streamingContentTimer = null;
     _clearStreamingContent();
 
+    final tailBefore = _messages.lastOrNull?.id;
     // Preserve while `_boundRemoteMessageId` is still set. Dropping transport
     // first cleared that binding (and the resume task monitor), so a stale
     // empty echo under the foreign server id could replace the local streaming
@@ -690,6 +691,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
         _remoteTaskMonitorMessageId != _messages.last.id) {
       _engageReopenedTailMonitor(_messages.last.id);
     }
+    if (_messages.lastOrNull?.id != tailBefore) _followAnswerNotStartedHere();
     // After adoption: the copy may be the first to show the answers.
     _recheckEarlierAnswers();
   }
