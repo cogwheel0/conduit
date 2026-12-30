@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -15,6 +18,8 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -38,23 +43,21 @@ final _noNetwork = _dio(
 );
 
 /// An API server whose stream breaks off, and whose reads go by [answers] in
-/// turn: an error, or a run or a response. The last one stays.
+/// turn: an error, or a run or a response. The last one stays. They come over
+/// the wire, so that the limits of a read hold.
 final class _Api extends HermesApiService {
-  _Api(this.answers)
+  _Api(List<Object> answers, {this.queued = false})
     : super(
         config: const HermesConfig(
           enabled: true,
           baseUrl: 'https://hermes.example',
         ),
-        dio: Dio(),
+        dio: Dio()..httpClientAdapter = _Answers(answers),
+        recoveryClock: () => clock.now().difference(DateTime.utc(2000)),
       );
 
-  final List<Object> answers;
-
-  Future<Map<String, dynamic>> _next() async {
-    final answer = answers.length > 1 ? answers.removeAt(0) : answers.single;
-    return answer is Map<String, dynamic> ? answer : throw answer;
-  }
+  /// The run is kept for after a restart of Hermes, and its stream ends.
+  final bool queued;
 
   @override
   Future<String> createRun({
@@ -74,30 +77,52 @@ final class _Api extends HermesApiService {
     int? lastEventId,
     void Function(int seq)? onSequence,
   }) async* {
+    if (queued) {
+      yield const HermesLifecycle('queued');
+      return;
+    }
     yield const HermesTokenDelta('Low tide ');
     throw _noNetwork;
   }
+}
+
+final class _Answers implements HttpClientAdapter {
+  _Answers(this.answers);
+
+  final List<Object> answers;
 
   @override
-  Future<Map<String, dynamic>> getRun(
-    String runId, {
-    CancelToken? cancelToken,
-  }) => _next();
+  void close({bool force = false}) {}
 
   @override
-  Future<Map<String, dynamic>> getResponse(
-    String responseId, {
-    CancelToken? cancelToken,
-  }) => _next();
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final answer = answers.length > 1 ? answers.removeAt(0) : answers.single;
+    if (answer case DioException(:final response?)) {
+      return ResponseBody.fromString('{}', response.statusCode!);
+    }
+    if (answer is! Map<String, dynamic>) throw answer;
+    return ResponseBody.fromString(
+      jsonEncode(answer),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 }
 
 /// The answer once its turn has ended, and whether Hermes was in reach, as told.
 Future<({ChatMessage answer, List<bool> reach})> _answer(
   _Api api, {
   required bool responses,
+  AppLifecyclePort? lifecycle,
 }) async {
   final reach = <bool>[];
-  final wait = HermesReachWait(tell: reach.add);
+  final wait = HermesReachWait(tell: reach.add, lifecycle: lifecycle);
   var answer = ChatMessage(
     id: 'a',
     role: 'assistant',
@@ -185,6 +210,29 @@ void main() {
     }
   });
 
+  /// Ordering: every wait is used up, the app comes to the front while the next
+  /// try is out, and that try fails.
+  fakeTimeTest(
+    'an app that comes back during a try gets its tries again',
+    () async {
+      final lifecycle = FakeAppLifecycle()..emit(AppLifecyclePhase.resumed);
+      final wait = HermesReachWait(
+        lifecycle: lifecycle,
+        delays: const [Duration(seconds: 1), Duration(seconds: 2)],
+      );
+      check(await wait.again()).isTrue();
+      check(await wait.again()).isTrue();
+      lifecycle
+        ..emit(AppLifecyclePhase.paused)
+        ..emit(AppLifecyclePhase.resumed);
+      await Future<void>.delayed(Duration.zero);
+
+      check(await wait.again()).isTrue();
+      check(await wait.again()).isTrue();
+      check(await wait.again()).isFalse();
+    },
+  );
+
   final whole = {
     false: <String, dynamic>{
       'id': 'run-1',
@@ -205,6 +253,20 @@ void main() {
       ],
     },
   };
+  fakeTimeTest('a run kept for after a restart is asked for on when the tries '
+      'are used up, and says that Hermes is out of reach', () async {
+    final (:answer, :reach) = await _answer(
+      _Api([
+        for (var i = 0; i < kHermesReachDelays.length + 5; i++) _noNetwork,
+        whole[false]!,
+      ], queued: true),
+      responses: false,
+    );
+    check(answer.error).isNull();
+    check(answer.content).equals('Low tide is at noon.');
+    check(reach).deepEquals([false, true]);
+  });
+
   for (final responses in [false, true]) {
     final kind = responses ? 'response' : 'run';
     fakeTimeTest('a $kind whose stream broke off is read once Hermes is in '
@@ -218,18 +280,46 @@ void main() {
       check(reach).deepEquals([false, true]);
     });
 
-    fakeTimeTest('a $kind says that its end is not known where Hermes stays out '
-        'of reach, or keeps refusing', () async {
-      for (final error in [
-        _noNetwork,
-        _dio(DioExceptionType.badResponse, status: 500),
-      ]) {
-        final (:answer, reach: _) = await _answer(
-          _Api([error]),
+    fakeTimeTest(
+      'a $kind says that its end is not known where Hermes stays out '
+      'of reach, or keeps refusing',
+      () async {
+        for (final error in [
+          _noNetwork,
+          _dio(DioExceptionType.badResponse, status: 500),
+        ]) {
+          final (:answer, reach: _) = await _answer(
+            _Api([error]),
+            responses: responses,
+          );
+          check(answer.error?.failure?.known)
+              .equals(AnswerErrorCode.hermesUnsure);
+        }
+      },
+    );
+
+    /// Ordering: a first read starts the time that the recovery has (half an
+    /// hour); the app stays without a network in the background for longer; the
+    /// read after it comes back still goes out.
+    fakeTimeTest(
+      'a $kind is read after a wait longer than its reads may take',
+      () async {
+        final lifecycle = FakeAppLifecycle()..emit(AppLifecyclePhase.paused);
+        final reading = _answer(
+          _Api([
+            for (var i = 0; i <= kHermesReachDelays.length; i++) _noNetwork,
+            whole[responses]!,
+          ]),
           responses: responses,
+          lifecycle: lifecycle,
         );
-        check(answer.error?.failure?.known).equals(AnswerErrorCode.hermesUnsure);
-      }
-    });
+        await Future<void>.delayed(const Duration(minutes: 45));
+        lifecycle.emit(AppLifecyclePhase.resumed);
+
+        final (:answer, reach: _) = await reading;
+        check(answer.error).isNull();
+        check(answer.content).equals('Low tide is at noon.');
+      },
+    );
   }
 }

@@ -178,7 +178,7 @@ HermesResponseRecoverer hermesResponseRecoverer(
       cancelToken: cancelToken,
       maxPolls: maxPolls,
       pollInterval: pollInterval,
-    );
+    ).whenComplete(() => reach?.close());
 
 Future<bool> dispatchHermesTurn({
   required HermesTurnStarter startTurn,
@@ -988,8 +988,10 @@ Future<void> dispatchHermesRun({
               maxPolls: maxQueuedPolls,
               pollInterval: queuedPollInterval,
               maxConsecutiveErrors: maxQueuedPolls,
+              reach: reach,
+              outlastsReach: true,
               onPendingControls: showPendingControls,
-            );
+            ).whenComplete(() => reach?.close());
           } catch (error) {
             if (_isHermesProtocolFailure(error)) rethrow;
             recovered = null;
@@ -1012,7 +1014,7 @@ Future<void> dispatchHermesRun({
             extendedPollInterval: extendedRecoveryPollInterval,
             reach: reach,
             onPendingControls: showPendingControls,
-          );
+          ).whenComplete(() => reach?.close());
         }
         if (recovered == null) {
           // Still saved for after the restart: the reply keeps its run, and
@@ -1341,6 +1343,7 @@ Future<({String text, String status})?> _recoverRunOutput(
   int maxExtendedPolls = 0,
   Duration extendedPollInterval = const Duration(seconds: 5),
   HermesReachWait? reach,
+  bool outlastsReach = false,
   void Function(List<HermesRunEvent> events)? onPendingControls,
 }) async {
   if (maxPolls <= 0) {
@@ -1374,9 +1377,15 @@ Future<({String text, String status})?> _recoverRunOutput(
       if (_isHermesProtocolFailure(error)) rethrow;
       if (cancelToken.isCancelled) return null;
       if (reach != null && hermesOutOfReach(error)) {
-        if (!await reach.again(until: cancelToken.whenCancel)) rethrow;
-        polls--;
-        continue;
+        if (await service.outsideRecovery(
+          cancelToken,
+          () => reach.again(until: cancelToken.whenCancel),
+        )) {
+          polls--;
+          continue;
+        }
+        // One that waits for a restart is asked for on, at its slower pace.
+        if (!outlastsReach) rethrow;
       }
       consecutiveErrors++;
       if (consecutiveErrors >= maxConsecutiveErrors) rethrow;
@@ -1740,7 +1749,12 @@ Future<({String text, String status})?> _recoverResponseOutput(
       if (_isHermesProtocolFailure(error)) rethrow;
       if (cancelToken.isCancelled) return null;
       if (reach != null && hermesOutOfReach(error)) {
-        if (!await reach.again(until: cancelToken.whenCancel)) rethrow;
+        if (!await service.outsideRecovery(
+          cancelToken,
+          () => reach.again(until: cancelToken.whenCancel),
+        )) {
+          rethrow;
+        }
         polls--;
         continue;
       }

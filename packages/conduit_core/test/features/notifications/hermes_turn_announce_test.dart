@@ -382,13 +382,13 @@ void main() {
       api,
       host: [answerHoldHostProvider.overrideWithValue(host)],
     )..listen(answerHoldProvider, (_, _) {});
+    addTearDown(container.dispose);
 
     final turn = (await _runTurn(container)).single;
     check(turn.failed).isFalse();
     check(turn.message.content).equals('Low tide is at noon.');
     await Future<void>.delayed(kAnswerHoldTail);
     check(host.asked).deepEquals(['begin', 'end', 'begin', 'end']);
-    container.dispose();
   });
 
   // Hermes titles a chat during its turn. A gateway that announces no title

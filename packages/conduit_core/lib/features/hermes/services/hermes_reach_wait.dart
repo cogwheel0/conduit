@@ -53,8 +53,9 @@ bool _notThere(int? status) => const {502, 503, 504}.contains(status);
 /// The waits of one turn between its tries to reach Hermes again.
 ///
 /// They end at once, and start afresh, as the app comes to the front: the
-/// network is often back a moment after it only. In the background they never
-/// end the turn. A phone lets an app go there without a network.
+/// network is often back a moment after it only. That is heard from the first
+/// wait until Hermes is [back], also while a try is out. In the background they
+/// never end the turn. A phone lets an app go there without a network.
 final class HermesReachWait {
   HermesReachWait({this.lifecycle, this.tell, this.delays = kHermesReachDelays});
 
@@ -66,6 +67,8 @@ final class HermesReachWait {
 
   int _tries = 0;
   bool _reached = true;
+  StreamSubscription<AppLifecyclePhase>? _front;
+  void Function()? _endWait;
 
   void _say(bool reached) {
     if (reached == _reached) return;
@@ -75,8 +78,15 @@ final class HermesReachWait {
 
   /// Hermes answered.
   void back() {
-    _tries = 0;
+    close();
     _say(true);
+  }
+
+  /// The turn is over, or its last try.
+  void close() {
+    _tries = 0;
+    unawaited(_front?.cancel());
+    _front = null;
   }
 
   /// Waits after a try that did not reach it. False once there were enough, with
@@ -85,21 +95,21 @@ final class HermesReachWait {
     _say(false);
     final away = lifecycle?.current?.isBackground ?? false;
     if (_tries >= delays.length && !away) return false;
+    _front ??= lifecycle?.changes.listen((phase) {
+      if (phase != AppLifecyclePhase.resumed) return;
+      _tries = 0;
+      _endWait?.call();
+    });
     final over = Completer<void>();
     void end() {
       if (!over.isCompleted) over.complete();
     }
 
-    final front = lifecycle?.changes.listen((phase) {
-      if (phase != AppLifecyclePhase.resumed) return;
-      _tries = 0;
-      end();
-    });
+    _endWait = end;
     final timer = _tries < delays.length ? Timer(delays[_tries++], end) : null;
     unawaited(until?.whenComplete(end));
     await over.future;
     timer?.cancel();
-    unawaited(front?.cancel());
     return true;
   }
 }

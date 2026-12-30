@@ -286,21 +286,49 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         tell: (reached) => add(HermesReach(reached: reached)),
       );
 
-  /// Whether the last prompt that [storedId] keeps is [text], and has its reply.
-  Future<bool> _hasReplyTo(String storedId, String text) async {
+  /// The id of the newest row that [storedId] keeps, 0 for none; null, not known.
+  Future<int?> _newestRowId(String storedId) async {
+    try {
+      final page = _object(
+        await _requestJson(
+          'GET',
+          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+          query: {
+            'limit': 1,
+            'offset': 0,
+            'order': 'latest',
+            'include_compacted': true,
+            ..._sessionScope(storedId),
+          },
+        ),
+      );
+      if (!hermesDesktopPageHonorsLatestOrder(page)) return null;
+      final rows = _objects(page, 'messages');
+      return rows.isEmpty ? 0 : rows.last['id'] as int?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether the last prompt that [storedId] keeps is [text], and has its whole
+  /// reply. Only a row [after] the newest one as it was sent: the same words can
+  /// have been asked earlier. Null, that one is not known, and nothing can be said.
+  Future<bool> _hasReplyTo(
+    String storedId,
+    String text, {
+    required int? after,
+  }) async {
+    if (after == null) return false;
     try {
       final rows = await getSessionMessages(storedId);
       final prompt = rows.lastIndexWhere((row) => row['role'] == 'user');
-      return prompt >= 0 &&
+      final id = prompt < 0 ? null : rows[prompt]['id'];
+      return id is int &&
+          id > after &&
           rows[prompt]['content']?.toString().trim() == text.trim() &&
-          rows
-              .skip(prompt + 1)
-              .any(
-                (row) =>
-                    row['role'] == 'assistant' &&
-                    (row['content']?.toString().trim().isNotEmpty ?? false),
-              );
-    } catch (_) {
+          hermesRowsEndInAnswer(rows.sublist(prompt + 1));
+    } catch (error) {
+      if (hermesOutOfReach(error)) rethrow;
       return false;
     }
   }

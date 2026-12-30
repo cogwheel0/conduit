@@ -63,6 +63,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         await createDesktopSession(options: options, cancelToken: cancelToken);
     var binding = await _resume(storedId);
     final freshSession = _freshSessionIds.contains(storedId);
+    // Not waited for: read too late, it only leaves the turn's end unsaid.
+    final newestRow = !_canonical || freshSession
+        ? Future.value(freshSession ? 0 : null)
+        : _newestRowId(storedId);
     final sessionState =
         _sessionTurnStates[binding.storedId] ??
         _sessionTurnStates[binding.runtimeId];
@@ -170,9 +174,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           state != HermesDesktopTurnState.unsupportedGateway;
     }
 
+    final reach = _reachWait((event) => terminal ? null : controller.add(event));
     void finish({HermesRunError? error, bool authoritativeIdle = false}) {
       if (terminal) return;
       terminal = true;
+      reach.close();
       _ownTurnEnded(submissionId, error);
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
@@ -470,9 +476,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
     _eventBuffer.activate(activeRuntimeId);
     subscription = _rpc.events.listen(handleEvent);
-    final reach = _reachWait((event) => terminal ? null : controller.add(event));
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
+      droppedAgain = false;
       final replayFrom = lastSeq;
       final epochBefore = replayEpoch;
       final replayable =
@@ -498,9 +504,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
 
       unawaited(() async {
+        Object? unreached;
         try {
           final reconciled = await _resumeSnapshot(storedId, refresh: true);
-          reach.back();
           if (terminal) return;
           final epochNow = _replayEpochOf(_rpc.readyPayload);
           if (replayable &&
@@ -561,7 +567,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // A drop while it was asked: the next pass asks again.
             if (status == null && droppedAgain) return;
             if (status == null) {
-              final whole = !sessionRunning && await _hasReplyTo(storedId, text);
+              final whole =
+                  !sessionRunning &&
+                  await _hasReplyTo(storedId, text, after: await newestRow);
               finish(error: whole ? null : kHermesAdmissionUnanswered);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
@@ -575,18 +583,17 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             }
             ended = status == 'terminal';
           }
+          reach.back();
           if (!ended) return;
           finish(authoritativeIdle: !sessionRunning);
           if (!unrecoveredGap) _emitTranscriptChange(storedId);
         } catch (error) {
           releaseHeld();
-          // Another pass follows a socket that dropped under this one, and
-          // one that did not reach the gateway, after a wait.
-          if (error is HermesDesktopRpcException && error.disconnected ||
-              !terminal && hermesOutOfReach(error) && await reach.again()) {
+          if (hermesOutOfReach(error)) {
+            unreached = error;
             droppedAgain = true;
           } else if (!terminal) {
-            // Refused, or too long out of reach: the turn goes on without us.
+            // Refused: the turn goes on without us.
             finish(
               error: HermesRunError(
                 error.toString(),
@@ -595,11 +602,22 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             );
           }
         } finally {
+          // The gateway was not reached, or the socket dropped while this pass
+          // ran (its replay or resume cut off): the turn is reconciled again
+          // after a wait, rather than left open.
+          final again = droppedAgain && !terminal;
+          if (again && !await reach.again(until: cancelToken?.whenCancel)) {
+            // Too long out of reach: the turn goes on without us.
+            finish(
+              error: HermesRunError(
+                '${unreached ?? 'Hermes could not be reached.'}',
+                code: AnswerErrorCode.hermesUnsure,
+              ),
+            );
+          }
           disconnectReconciliationRunning = false;
-          // A drop while this pass ran (its replay or resume cut off): the
-          // turn is reconciled again rather than left open.
-          if (droppedAgain && !terminal) {
-            droppedAgain = false;
+          // A stop ends the turn itself.
+          if (again && !terminal && cancelToken?.isCancelled != true) {
             reconcileAfterDisconnect();
           }
         }
