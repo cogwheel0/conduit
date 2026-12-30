@@ -824,6 +824,7 @@ class ConduitMarkdownPreprocessor {
         // One that took in its section's end found the quote of other words.
         if (_detailsClose.hasMatch(tag) &&
             !tag.contains('\u0000') &&
+            !_attributesAlone.hasMatch(tag) &&
             _bodyBehindTag.matchAsPrefix(input, end + 1) == null) {
           end = -1;
         }
@@ -884,6 +885,13 @@ class ConduitMarkdownPreprocessor {
 
   static final _angleInLine = RegExp(
     r'<details(?:(?!</details)[^>])*(?:</details|>[^\n])',
+    caseSensitive: false,
+  );
+
+  /// A tag with no word behind a closing quote, as other words' quote has.
+  static final _attributesAlone = RegExp(
+    r'^<details(?:\s+(?:open|[\w:-]+\s*=\s*'
+    r'''(?:"[^"]*"|'[^']*'|[^\s"'>]+)))*\s*>$''',
     caseSensitive: false,
   );
 

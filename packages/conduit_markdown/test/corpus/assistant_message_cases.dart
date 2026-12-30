@@ -413,6 +413,11 @@ const List<CorpusCase> assistantMessageCases = [
         'wind >5\n[tide]: /low\n```\n<b>3</b>">\n</details>\nDone.',
   ),
   CorpusCase(
+    'a tool with a section\'s end in its output and its body on the same line',
+    '$_rawToolOpener'
+        'x</details>y">body\n</details>\nIt said "dry > wet" twice.',
+  ),
+  CorpusCase(
     'a tool whose output has no closing quote',
     '$_rawToolOpener'
         'wind >5\nwind 3>\n</details>\nIt said "dry > wet" twice.',
