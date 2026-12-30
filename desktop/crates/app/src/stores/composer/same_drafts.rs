@@ -8,6 +8,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct SameDrafts {
     unsure: bool,
+    /// The account the box is of, and the daemon's word for the sign-in it is of.
+    signed_in: Option<(String, String)>,
     _asks: Option<Task<()>>,
 }
 
@@ -47,15 +49,31 @@ impl ComposerStore {
         ));
     }
 
+    /// The box starts over for the account in charge, in the sign-in the daemon calls
+    /// `word`: it has nothing of one before.
+    pub fn starts_in(&mut self, word: &str) {
+        let shown = self.accounts.in_charge.clone();
+        self.same_drafts.signed_in = shown
+            .filter(|_| !word.is_empty())
+            .map(|id| (id, word.into()));
+    }
+
     /// Those that `ended` have no session. The one in charge has one again: asked now, not
     /// a while later. With another `word` for the same one, somebody signed in anew: its
     /// session ended before that, also where the list, as with a saved sign-in, never said so.
+    /// Coming back to an account is none: its word is another one too, but the box started
+    /// over, and reads its drafts anew.
     pub fn sessions_are(&mut self, ended: &[String], word: &str, cx: &mut Context<Self>) {
         let shown = self.accounts.in_charge.clone();
-        if let Some(id) = shown.as_ref().filter(|_| !word.is_empty())
-            && DraftsRead::signed_in(id, word, cx)
-        {
-            self.session_ended(id, cx);
+        if !word.is_empty() {
+            let before = self.same_drafts.signed_in.take();
+            self.starts_in(word);
+            if let (Some((was, _)), Some((id, _))) = (&before, &self.same_drafts.signed_in)
+                && was == id
+                && before != self.same_drafts.signed_in
+            {
+                self.session_ended(&was.clone(), cx);
+            }
         }
         if self.is_unsure_of_drafts() && shown.is_some_and(|id| !ended.contains(&id)) {
             self.look_for_drafts(cx);

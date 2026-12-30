@@ -196,3 +196,119 @@ fn words_typed_after_the_session_ended_are_not_the_next_persons(cx: &mut TestApp
         }
     }
 }
+
+/// Going to another account and back is no sign-in, though the daemon has another word for
+/// it: what is typed right after stays, also where the draft can't be read yet. Did somebody
+/// else sign in to the account meanwhile, it goes below theirs, and nothing from before is
+/// there.
+#[gpui_kit::test]
+fn words_typed_right_after_coming_back_stay(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::composer::DraftsRead;
+    use conduit_protocol::AccountList;
+    for (same, early) in [(true, true), (true, false), (false, true), (false, false)] {
+        let said = format!("the same person: {same}, the draft can't be read yet: {early}");
+        let (daemon, stores, pane, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::stores::chat_list::follow_person(&stores, cx));
+        let accounts = two_accounts(&daemon);
+        lists_accounts(&daemon, &accounts);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        let others = vcx.update(|_, cx| DraftsRead::person_of(Some("a"), cx));
+        let goes_to = |id: &str, word: &str, vcx: &mut VisualTestContext| {
+            {
+                let mut there = accounts.lock().unwrap();
+                (there.in_charge, there.said.0) = (id.into(), word.into());
+            }
+            stores.accounts.update(vcx, |a, cx| {
+                let all = [("a", "Avery"), ("b", "Blake")];
+                let all = all.map(|(one, name)| account(one, name, one == id, true));
+                let in_charge = word.to_string();
+                a.adopt(
+                    AccountList {
+                        in_charge,
+                        ..list(all.to_vec())
+                    },
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+        };
+        goes_to("a", "one", vcx);
+        wait_past_saves(vcx);
+        goes_to("b", "two", vcx);
+        wait_past_saves(vcx);
+        if !same {
+            let mut there = accounts.lock().unwrap();
+            there.kept_in = Some("second".into());
+            there.drafts.insert("a".into(), "Beans".into());
+        }
+        accounts.lock().unwrap().settling = early;
+        goes_to("a", "three", vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(" quickly");
+        accounts.lock().unwrap().settling = false;
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(15));
+        wait_past_saves(vcx);
+        let text = text_of(&pane, vcx);
+        assert!(
+            text.starts_with(if same { "Peas first" } else { "Beans" }),
+            "{said}: {text:?}"
+        );
+        assert_eq!(text.matches("quickly").count(), 1, "{said}: {text:?}");
+        assert_eq!(text.contains("Peas"), same, "{said}: {text:?}");
+        assert_eq!(accounts.lock().unwrap().drafts["a"], text, "{said}");
+        let now = vcx.update(|_, cx| DraftsRead::person_of(Some("a"), cx));
+        assert_eq!(now - others, u64::from(!same), "{said}");
+    }
+}
+
+/// A box asks whose drafts these are as soon as the account it is on has another word:
+/// also one that has heard of no word itself, in a new window or after it started over.
+/// Coming to an account asks nothing.
+#[gpui_kit::test]
+fn a_box_knows_the_sign_in_it_starts_in(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use conduit_protocol::AccountList;
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    // A list that is read again is the same, and so tells the box nothing.
+    lists_accounts(&daemon, &accounts);
+    // Whether the box asks, before anything is answered.
+    let asks = |id: &str, word: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+        {
+            let mut there = accounts.lock().unwrap();
+            (there.in_charge, there.said.0) = (id.into(), word.into());
+        }
+        stores.accounts.update(vcx, |a, cx| {
+            let in_charge = word.to_string();
+            a.adopt(
+                AccountList {
+                    in_charge,
+                    ..list(vec![account(id, "Avery", true, true)])
+                },
+                cx,
+            )
+        });
+        let asks = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).is_unsure_of_drafts());
+        vcx.run_until_parked();
+        wait_past_saves(vcx);
+        asks
+    };
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    assert!(!asks("a", "one", &pane, vcx));
+    assert!(!asks("b", "two", &pane, vcx));
+    assert!(!asks("a", "three", &pane, vcx));
+    assert!(asks("a", "four", &pane, vcx));
+
+    accounts.lock().unwrap().kept_in = Some("second".into());
+    assert!(asks("a", "five", &pane, vcx));
+    assert!(asks("a", "six", &pane, vcx), "after it started over");
+
+    drop(pane);
+    vcx.update(|window, _| window.remove_window());
+    vcx.run_until_parked();
+    let (pane, vcx) = pane_in_a_window(&stores, &mut vcx.cx);
+    wait_past_saves(vcx);
+    assert!(asks("a", "seven", &pane, vcx), "in a new window");
+}
