@@ -13,6 +13,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -56,7 +57,7 @@ class _HeldShare extends ConversationSelection {
   final asked = <String>[];
 
   @override
-  Future<SharedLinkOpening> selectLink(ChatLink link) {
+  Future<SharedLinkOpening> selectLink(ChatLink link, {ChatOpenAttempt? page}) {
     asked.add('${link.url}');
     return opening.future;
   }

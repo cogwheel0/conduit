@@ -147,7 +147,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
         previous == next) {
       return;
     }
-    ref.read(conversationSelectionProvider.notifier).cancel();
+    ref.read(conversationSelectionProvider.notifier).cancelForAccount();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
         .leaveDrafts();

@@ -28,7 +28,6 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../shared/services/navigation_service.dart';
-import '../../../shared/services/user_friendly_error_handler.dart';
 
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
@@ -97,6 +96,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../providers/conversation_selection_provider.dart';
 import '../utils/chat_list_back.dart';
+import '../utils/open_listed_chat.dart';
 import '../widgets/sidebar_page_leading_button.dart';
 import '../widgets/conversation_tile.dart';
 import '../widgets/folder_emoji_field.dart';
@@ -1474,41 +1474,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     context.goNamed(RouteNames.folder, pathParameters: {'id': folderId});
   }
 
-  Future<void> _selectConversation(Conversation conversation) async {
-    final originRoute = NavigationService.currentRoute;
-    final originRouteRevision = NavigationService.currentRouteRevision;
-    final result = await ref
-        .read(conversationSelectionProvider.notifier)
-        .select(conversation);
-    switch (result.disposition) {
-      case ConversationSelectionDisposition.committed:
-        if (!mounted ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        NavigationService.router.go(Routes.chat);
-        return;
-      case ConversationSelectionDisposition.canceled:
-        return;
-      case ConversationSelectionDisposition.failed:
-        if (!mounted ||
-            result.error == null ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        UserFriendlyErrorHandler().showErrorSnackbar(
-          context,
-          result.error,
-          onRetry: () {
-            if (mounted) unawaited(_selectConversation(conversation));
-          },
-        );
-    }
-  }
+  Future<void> _selectConversation(Conversation conversation) =>
+      openSidebarConversation(context, ref, conversation);
 
   @override
   Widget build(BuildContext context) {

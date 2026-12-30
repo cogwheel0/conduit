@@ -26,6 +26,7 @@ import '../../features/auth/views/proxy_auth_route.dart';
 import '../../features/auth/views/server_connection_page.dart';
 import '../../features/auth/views/sso_sign_in_route.dart';
 import '../../features/chat/views/chat_page.dart';
+import '../../features/chat/widgets/chat_opening_page.dart';
 import '../../features/navigation/views/folder_page.dart';
 import '../../features/navigation/widgets/drawer_shell_page.dart';
 import '../../features/navigation/views/splash_launcher_page.dart';
@@ -44,7 +45,6 @@ import '../../features/hermes/views/hermes_settings_page.dart';
 import '../../features/librechat/views/librechat_sign_in_page.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/hermes/views/hermes_room_page.dart';
-import '../../features/hermes/widgets/hermes_chat_opening_page.dart';
 import '../../features/settings/pages/push_page_ids.dart'
     show pushPrivacyPageId;
 import '../../features/settings/views/settings_columns.dart';
@@ -189,7 +189,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               pageBuilder: (context, state) =>
                   _buildNoTransitionPage(
                     state: state,
-                    child: const HermesChatOpeningOver(child: ChatPage()),
+                    child: const ChatOpeningOver(child: ChatPage()),
                   ),
               routes: [
                 chatNoteRoute(

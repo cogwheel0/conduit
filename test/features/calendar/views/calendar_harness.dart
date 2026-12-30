@@ -8,6 +8,7 @@ import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart'
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -448,7 +449,10 @@ final class FakeSelection extends ConversationSelection {
   static final selected = <Conversation>[];
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     selected.add(summary);
     return const ConversationSelectionResult.committed();
   }

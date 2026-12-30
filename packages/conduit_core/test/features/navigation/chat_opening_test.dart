@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -34,18 +34,30 @@ final _online = NotifierProvider<_Online, bool>(_Online.new);
 
 void main() {
   late ProviderContainer container;
-  late List<Completer<HermesOpenTry>> tries;
+  late List<Completer<ChatOpenTry>> tries;
   late List<bool Function()> wanted;
 
-  HermesChatOpening? page() => container.read(hermesChatOpeningProvider);
+  ChatOpening? page() => container.read(chatOpeningProvider);
 
-  Future<HermesOpenTry> open() => container
-      .read(hermesChatOpeningProvider.notifier)
-      .open('Ferry times', ({required stillWanted, required onFailed}) {
-        wanted.add(stillWanted);
-        tries.add(Completer());
-        return tries.last.future;
-      });
+  Future<ChatOpenTry> open() => container
+      .read(chatOpeningProvider.notifier)
+      .open(
+        const ChatOpening(
+          kind: ChatOpeningKind.hermes,
+          id: 's-1',
+          title: 'Ferry times',
+        ),
+        atOnce: true,
+        onShown: () {},
+        attempt: (attempt) async {
+          wanted.add(() => attempt.stillWanted);
+          tries.add(Completer());
+          final outcome = await tries.last.future;
+          return outcome == ChatOpenTry.overtaken
+              ? attempt.overtaken()
+              : outcome;
+        },
+      );
 
   setUp(() {
     tries = [];
@@ -67,22 +79,21 @@ void main() {
     container.read(hermesApiServiceProvider);
   });
 
-  for (final (what, came, outcome)
-      in <(String, void Function(), HermesOpenTry)>[
-        (
-          'the network comes back while it is read, and that read fails',
-          () => container.read(_online.notifier).back(),
-          HermesOpenTry.failed,
-        ),
-        (
-          'its connection\'s client is made anew, which overtakes the read',
-          () {
-            container.invalidate(hermesApiServiceProvider);
-            container.read(hermesApiServiceProvider);
-          },
-          HermesOpenTry.overtaken,
-        ),
-      ]) {
+  for (final (what, came, outcome) in <(String, void Function(), ChatOpenTry)>[
+    (
+      'the network comes back while it is read, and that read fails',
+      () => container.read(_online.notifier).back(),
+      ChatOpenTry.failed,
+    ),
+    (
+      'its connection\'s client is made anew, which overtakes the read',
+      () {
+        container.invalidate(hermesApiServiceProvider);
+        container.read(hermesApiServiceProvider);
+      },
+      ChatOpenTry.overtaken,
+    ),
+  ]) {
     test('$what: it is read once more, and opens', () async {
       final opened = open();
       came();
@@ -93,13 +104,13 @@ void main() {
       check(tries).length.equals(2);
       check(page()).isNotNull().has((it) => it.failure, 'failure').isNull();
 
-      tries.last.complete(HermesOpenTry.opened);
-      check(await opened).equals(HermesOpenTry.opened);
+      tries.last.complete(ChatOpenTry.opened);
+      check(await opened).equals(ChatOpenTry.opened);
       check(page()).isNull();
     });
   }
 
-  for (final outcome in [HermesOpenTry.failed, HermesOpenTry.overtaken]) {
+  for (final outcome in [ChatOpenTry.failed, ChatOpenTry.overtaken]) {
     test('${outcome.name} with nothing new told, it waits for Retry, and is '
         'over once left', () async {
       final opened = open();
@@ -108,13 +119,13 @@ void main() {
       check(tries).length.equals(1);
       check(page()).isNotNull().has((it) => it.failure, 'failure').isNotNull();
 
-      container.read(hermesChatOpeningProvider.notifier).readAgain();
+      container.read(chatOpeningProvider.notifier).readAgain();
       await pumpEventQueue();
       check(tries).length.equals(2);
-      container.read(hermesChatOpeningProvider.notifier).leave();
+      container.read(chatOpeningProvider.notifier).leave();
       check(wanted.last()).isFalse();
-      tries.last.complete(HermesOpenTry.overtaken);
-      check(await opened).equals(HermesOpenTry.overtaken);
+      tries.last.complete(ChatOpenTry.overtaken);
+      check(await opened).equals(ChatOpenTry.overtaken);
       check(tries).length.equals(2);
       check(page()).isNull();
     });

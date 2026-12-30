@@ -7,6 +7,7 @@ import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/share_receiver_service.dart';
 import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -285,7 +286,10 @@ final class _Selection extends ConversationSelection {
   Future<SharedLinkOpening> link = Completer<SharedLinkOpening>().future;
 
   @override
-  Future<SharedLinkOpening> selectLink(ChatLink _) => link;
+  Future<SharedLinkOpening> selectLink(
+    ChatLink _, {
+    ChatOpenAttempt? page,
+  }) => link;
 
   @override
   void cancel() {

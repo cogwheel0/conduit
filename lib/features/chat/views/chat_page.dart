@@ -82,7 +82,7 @@ import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
@@ -130,8 +130,7 @@ import '../../../platform/native_chat_page.dart';
 import '../../../platform/native_drawer.dart' show NativeDrawer;
 import '../../../platform/native_screen_launch.dart' show whereFlutterShows;
 import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
-import '../../navigation/widgets/chats_drawer.dart'
-    show openSidebarConversation;
+import '../../navigation/utils/open_listed_chat.dart';
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
@@ -5126,7 +5125,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) return;
         // The page over this one goes first, and nothing here with it.
-        if (ref.read(hermesChatOpeningProvider.notifier).leave()) return;
+        if (ref.read(chatOpeningProvider.notifier).leave()) return;
 
         // First, if any input has focus, clear focus and consume back press.
         handleChatBackNavigation(
@@ -5401,7 +5400,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         resolveChat: (chatId) =>
             mounted ? resolveNativeHandedChat(ref, chatId) : null,
         openChat: (chat) async {
-          if (mounted) await openSidebarConversation(context, ref, chat);
+          if (!mounted) return;
+          await openSidebarConversation(context, ref, chat, page: false);
         },
         whereShown: () => whereFlutterShows(context, ref),
         applyDraft: (chatId, text) =>
