@@ -404,6 +404,8 @@ List<({int start, int end, String tag})> spreadSemanticOpeners(String text) {
         (match) => switch (match[0]) {
           '<' => '&lt;',
           '>' => '&gt;',
+          '\u2028' => '&#8232;',
+          '\u2029' => '&#8233;',
           _ => '&#10;',
         },
       );
@@ -422,7 +424,7 @@ List<({int start, int end, String tag})> spreadSemanticOpeners(String text) {
 }
 
 final _quotedAttributeStart = RegExp(r'(\s+)([\w-]+)="');
-final _spreadingCharacter = RegExp(r'\r\n?|[\n<>]');
+final _spreadingCharacter = RegExp(r'\r\n?|[\n<>\u2028\u2029]');
 final _openerEnd = RegExp(r'\s*>(?=\r?\n|$)');
 
 /// Maps each line that opens a complete, well-formed semantic `<details>`

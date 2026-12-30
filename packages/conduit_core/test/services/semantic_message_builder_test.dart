@@ -508,6 +508,8 @@ void main() {
       'wind <5 & <b>kelp</b>',
       '->\n```\n~~~\n[a]: b\n`x\n    <summary>y</summary>\n',
       '\n</details>\n<details>\n',
+      // Line breaks to a pattern's `^`, `$` and `.`, but not to Markdown.
+      'tide\u2028[a]: b\u2029wind',
     ];
 
     test('passes a pipe tool block through and escapes the text around it', () {
@@ -533,6 +535,28 @@ void main() {
             .calls
             .single;
         check(call.result).equals('"${output.replaceAll('\r\n', '\n')}"');
+      }
+    });
+
+    test('keeps all of an output with line separators', () {
+      const output = 'tide\u2028[a]: b\u2029~~~ wind';
+      for (final before in ['Hi.', 'Use ```\ncode\n``` so.']) {
+        final blocks = segmentAssistantMessage(
+          renderSemanticMessageBlocks([
+            SemanticTextBlock.openWebUI(before),
+            SemanticDetailsBlock.toolCall(
+              id: 'c1',
+              name: 'run',
+              arguments: '{}',
+              done: true,
+              result: 'x``$output',
+            ),
+            const SemanticTextBlock.openWebUI('It is `done`.'),
+          ]),
+        );
+        check(
+          blocks.whereType<ToolCallsMessageBlock>().single.calls.single.result,
+        ).equals('"x``$output"');
       }
     });
 

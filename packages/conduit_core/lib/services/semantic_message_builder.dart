@@ -328,7 +328,12 @@ String _markdownCodeFence(String code, String language) {
   return '$fence$language\n$code\n$fence';
 }
 
-String _escape(String value) => _semanticHtmlEscape.convert(value);
+/// A line separator is the end of a line to the patterns that read a tag, and
+/// so of its value.
+String _escape(String value) => _semanticHtmlEscape
+    .convert(value)
+    .replaceAll('\u2028', '&#8232;')
+    .replaceAll('\u2029', '&#8233;');
 
 final _indentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
 
