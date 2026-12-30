@@ -23,7 +23,7 @@ abstract class DraftRef with _$DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored.
+/// as it is stored, but for [DraftSave.mentions], which go with the text.
 @freezed
 abstract class DraftSave with _$DraftSave {
   const factory DraftSave({
@@ -33,8 +33,9 @@ abstract class DraftSave with _$DraftSave {
     /// Empty: the draft has no words.
     String? text,
 
-    /// What was picked in [text] (`@`, `$`), with which it is written; null: nothing.
-    /// One counts only while its name stands at its place.
+    /// What was picked in [text] (`@`, `$`). It is written with that: null beside a
+    /// text clears what was stored, and without one it is not looked at. One counts
+    /// only while its name stands at its place.
     List<ComposerMentionDto>? mentions,
 
     /// All that the message holds beside its words, in order.

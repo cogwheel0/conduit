@@ -1241,6 +1241,28 @@ mod tests {
         assert_eq!(left_and_back("a", ""), "");
         assert_eq!(left_and_back("local:t1", "And storks?"), "");
         assert!(store.read_with(cx, |s, _| s.owed.drafts.is_empty()));
+
+        // What is picked in them, too.
+        let skill = ComposerMentionDto {
+            start: 4,
+            end: 10,
+            id: "tide-tables".into(),
+            label: "Tides".into(),
+            id_type: "M".into(),
+            kind: conduit_protocol::MentionKind::Skill,
+        };
+        let typed = "Ask $Tides now";
+        store.update(cx, |s, cx| s.switch_draft(chat("a"), "", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.draft_changed(typed, vec![skill.clone()], cx);
+            s.switch_draft(chat("b"), typed, cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.switch_draft(chat("a"), "", cx));
+        cx.run_until_parked();
+        let kept = store.read_with(cx, |s, _| s.draft_saved.clone());
+        assert_eq!(kept, DraftWords::new(typed, &[skill]));
     }
 
     /// Words the core gives back to a chat that stores none, of a reply that did

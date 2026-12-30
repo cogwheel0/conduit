@@ -39309,14 +39309,15 @@ public struct DraftRef: Codable, Equatable, Sendable {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored.
+/// as it is stored, but for [DraftSave.mentions], which go with the text.
 public struct DraftSave: Codable, Equatable, Sendable {
   public var chatId: String?
   public var folderId: String?
   /// Empty: the draft has no words.
   public var text: String?
-  /// What was picked in [text] (`@`, `$`), with which it is written; null: nothing.
-  /// One counts only while its name stands at its place.
+  /// What was picked in [text] (`@`, `$`). It is written with that: null beside a
+  /// text clears what was stored, and without one it is not looked at. One counts
+  /// only while its name stands at its place.
   public var mentions: [ComposerMentionDto]?
   /// All that the message holds beside its words, in order.
   public var items: [DraftItemDto]?

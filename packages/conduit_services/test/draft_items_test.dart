@@ -10,6 +10,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart'
     show AppDatabase, ChatsCompanion;
+import 'package:conduit_core/database/daos/sent_words.dart' show SentWords;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -333,6 +334,74 @@ void main() {
     await next.drafts.save(const DraftSave(text: r'Ask $Tides now'));
     check((await next.drafts.get(const DraftRef())).mentions).isNull();
     check(await store.readItems(place.scope, place.chatId)).length.equals(1);
+
+    // Nor where a new run saves the box of the last one, and never read it.
+    await next.drafts.save(
+      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+    );
+    final (last, _) = run();
+    await last.drafts.save(const DraftSave(text: r'Ask $Tides now'));
+    final typed = await last.drafts.get(const DraftRef());
+    check(typed.mentions).isNull();
+    check(typed.items).isNotNull().deepEquals([note]);
+  });
+
+  test('a save of words that waits as their storage is closed is stored '
+      'first', () async {
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    final busy = Completer<void>();
+    final other = database.transaction(() => busy.future);
+    final saving = services.drafts.save(
+      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+    );
+    await pumpEventQueue();
+    final closing = database.close();
+    busy.complete();
+    await other;
+    check((await saving).stored).isTrue();
+    await closing;
+  });
+
+  test('a save leaves a message of the last run, which never went out, for '
+      'the next read', () async {
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    final place = await services.drafts.contextFor(null, null);
+    final lastRun = ComposerDraftStore(
+      runtime.container.read(directLocalDatabaseProvider),
+    );
+    for (final (at, mentions) in [
+      [skill],
+      <ComposerMentionDto>[],
+    ].indexed) {
+      await lastRun.sending(
+        '00000000-0000-4000-8000-00000000000$at',
+        place.scope,
+        place.chatId,
+        SentWords('Unsent $at', plain: true),
+        withItems: false,
+      );
+      await services.drafts.save(
+        DraftSave(text: r'Ask $Tides now', mentions: mentions),
+      );
+      final draft = await services.drafts.get(const DraftRef());
+      check(draft.text).equals('Ask \$Tides now\n\nUnsent $at');
+      check(draft.mentions ?? []).deepEquals(mentions);
+    }
   });
 
   test('gives out only the copies that the draft asked for names', () async {
@@ -806,6 +875,43 @@ void main() {
       const DraftSave(chatId: chatId, items: [note]),
     );
     check(saved.stored).isFalse();
+  });
+
+  test('words of a chat that has no row here are not stored, and it is said, '
+      'with something picked in them, too', () async {
+    const chatId = 'direct-local:pier';
+    const skill = ComposerMentionDto(
+      start: 4,
+      end: 10,
+      id: 'tide-tables',
+      label: 'Tides',
+      kind: MentionKind.skill,
+    );
+    final (services, _) = run();
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    for (final hasRow in [false, true]) {
+      if (hasRow) {
+        await database
+            .into(database.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: chatId,
+                title: 'Pier',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            );
+      }
+      for (final mentions in [null, [skill]]) {
+        final saved = await services.drafts.save(
+          DraftSave(chatId: chatId, text: r'Ask $Tides now', mentions: mentions),
+        );
+        check(saved.stored).equals(hasRow);
+        final draft = await services.drafts.get(const DraftRef(chatId: chatId));
+        check(draft.text).equals(hasRow ? r'Ask $Tides now' : '');
+        check(draft.mentions ?? []).deepEquals(hasRow ? mentions ?? [] : []);
+      }
+    }
   });
 
   test("a Hermes chat's is there in the next run, too", () async {

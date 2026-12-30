@@ -13,14 +13,24 @@ pub struct DraftWords {
 }
 
 impl DraftWords {
-    /// `text`, with those of `mentions` whose name stands at its place. Any other
-    /// is text: a message names nothing that nobody picked.
+    /// `text`, with those of `mentions` whose name stands at its place, in that
+    /// order; of two that overlap the first. Any other is text: a message names
+    /// nothing that nobody picked. The daemon's `DraftMentions` has the same rule
+    /// (`draft_mentions.json`).
     pub fn new(text: impl Into<String>, mentions: &[ComposerMentionDto]) -> Self {
         let text = text.into();
         let mut mentions = mentions.to_vec();
         if !mentions.is_empty() {
             let units: Vec<u16> = text.encode_utf16().collect();
-            mentions.retain(|m| stands(&units, m));
+            mentions.sort_by_key(|m| (m.start, m.end));
+            let mut from = 0;
+            mentions.retain(|m| {
+                let counts = m.start >= from && stands(&units, m);
+                if counts {
+                    from = m.end;
+                }
+                counts
+            });
         }
         Self { text, mentions }
     }
@@ -65,6 +75,9 @@ fn stands(text: &[u16], mention: &ComposerMentionDto) -> bool {
     else {
         return false;
     };
+    if mention.label.is_empty() {
+        return false;
+    }
     let sigil = match mention.kind {
         MentionKind::Skill => '$',
         _ => '@',
@@ -109,6 +122,7 @@ impl PartialEq<&str> for DraftWords {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared_cases::{cases, same, str_at, verdict};
 
     fn skill(start: i64, end: i64) -> ComposerMentionDto {
         ComposerMentionDto {
@@ -121,25 +135,25 @@ mod tests {
         }
     }
 
-    /// Places are counted as the daemon counts, in UTF-16.
+    const FILE: &str = "draft_mentions.json";
+
     #[test]
-    fn a_name_that_is_not_at_its_place_is_text() {
-        for (text, at, stays) in [
-            ("Ask $Tides now", 4, true),
-            ("🌊 $Tides", 3, true),
-            ("🌊 $Tides", 2, false),
-            ("Ask  $Tides now", 4, false),
-            ("Ask $Tide now", 4, false),
-            ("", 0, false),
-        ] {
-            let words = DraftWords::new(text, &[skill(at, at + 6)]);
-            assert_eq!(!words.mentions().is_empty(), stays, "{text}");
-        }
-        assert!(
-            DraftWords::new("$Tides", &[skill(-1, 5)])
-                .mentions()
-                .is_empty()
-        );
+    fn the_shared_cases_of_what_stands() {
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let fields = case.take(&["text", "mentions", "stands"]);
+                let given: Vec<ComposerMentionDto> =
+                    serde_json::from_value(fields["mentions"].clone()).expect("mentions");
+                let stands = fields["stands"].as_array().expect("their places");
+                let want: Vec<_> = (stands.iter())
+                    .map(|at| given[at.as_u64().expect("an index") as usize].clone())
+                    .collect();
+                let words = DraftWords::new(str_at(fields, "text").expect("a text"), &given);
+                (case.name.clone(), same(words.mentions().to_vec(), want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
     }
 
     #[test]

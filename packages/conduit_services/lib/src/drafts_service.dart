@@ -9,8 +9,6 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
-import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
-    show ComposerDraftStore;
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
@@ -127,7 +125,6 @@ final class DraftsService {
     }
     return _inDraft(context, (kept) async {
       final stored = await store.readAll(context.scope, context.chatId);
-      if (stored.items.any(DraftMentions.isOne)) _withPicks.add(_place(context));
       final mentions =
           kept?.mentions ?? DraftMentions.of(stored.items, stored.text);
       return Draft(
@@ -144,13 +141,6 @@ final class DraftsService {
     }, tells: true);
   }
 
-  /// The drafts that something picked is stored with.
-  final _withPicks = <(ComposerDraftStore?, String, String)>{};
-
-  static (ComposerDraftStore?, String, String) _place(
-    ComposerDraftContext draft,
-  ) => (draft.store, draft.scope, draft.chatId);
-
   /// [text] is the draft's from now on, with [mentions] in it: one write.
   Future<void> _saveWords(
     ComposerDraftContext draft,
@@ -158,24 +148,12 @@ final class DraftsService {
     String text,
     List<ComposerMentionDto> mentions,
   ) async {
-    final ComposerDraftContext(:scope, :chatId) = draft;
-    final store = draft.store!;
     final all = kept?.behind(text) ?? text;
-    final picked = _items == null
-        ? null
-        : DraftMentions.encode(
-            all,
-            kept?.mentionsBehind(text, mentions) ?? mentions,
-          );
-    final place = _place(draft);
-    if (picked == null && !_withPicks.contains(place)) {
-      await store.save(scope, chatId, all);
+    if (_items case final items?) {
+      final picked = kept?.mentionsBehind(text, mentions) ?? mentions;
+      await items.saveWords(draft, all, DraftMentions.encode(all, picked));
     } else {
-      final beside = DraftMentions.without(
-        await store.readItems(scope, chatId),
-      );
-      await store.putWithWords(scope, chatId, [...beside, ?picked], (_) => all);
-      picked == null ? _withPicks.remove(place) : _withPicks.add(place);
+      await draft.store!.save(draft.scope, draft.chatId, all);
     }
     kept
       ?..text = text

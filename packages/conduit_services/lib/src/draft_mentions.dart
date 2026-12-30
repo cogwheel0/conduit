@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
     show draftWithMessages;
+import 'package:collection/collection.dart' show mergeSort;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// What was picked in the words of a windows' draft (`@`, `$`): people, channels
@@ -56,19 +57,27 @@ abstract final class DraftMentions {
     ];
   }
 
-  /// Those of [mentions] whose name stands at its place in [text].
+  /// Those of [mentions] whose name stands at its place in [text], in that order;
+  /// of two that overlap the first. The Mac's `DraftWords` has the same rule
+  /// (`draft_mentions.json`).
   static List<ComposerMentionDto> standing(
     String text,
     Iterable<ComposerMentionDto> mentions,
   ) {
+    final inOrder = [...mentions];
+    mergeSort(
+      inOrder,
+      compare: (one, other) => one.start != other.start
+          ? one.start.compareTo(other.start)
+          : one.end.compareTo(other.end),
+    );
     var from = 0;
     return [
-      for (final mention in [
-        ...mentions,
-      ]..sort((one, other) => one.start.compareTo(other.start)))
+      for (final mention in inOrder)
         if (mention.start >= from &&
             mention.end <= text.length &&
             mention.start < mention.end &&
+            mention.label.isNotEmpty &&
             text.substring(mention.start, mention.end) == _shown(mention))
           mention.copyWith(end: from = mention.end),
     ];

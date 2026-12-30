@@ -16558,7 +16558,7 @@ pub struct DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored.
+/// as it is stored, but for `DraftSave.mentions`, which go with the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16569,8 +16569,9 @@ pub struct DraftSave {
     /// Empty: the draft has no words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// What was picked in `text` (`@`, `$`), with which it is written; null: nothing.
-    /// One counts only while its name stands at its place.
+    /// What was picked in `text` (`@`, `$`). It is written with that: null beside a
+    /// text clears what was stored, and without one it is not looked at. One counts
+    /// only while its name stands at its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mentions: Option<Vec<ComposerMentionDto>>,
     /// All that the message holds beside its words, in order.

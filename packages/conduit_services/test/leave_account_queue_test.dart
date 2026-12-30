@@ -659,20 +659,37 @@ void main() {
       for (final draft in turns.queueGet(chatId).drafts) draft.text,
     ];
 
+    ComposerMentionDto skill(int start) => ComposerMentionDto(
+      start: start,
+      end: start + 5,
+      id: 'brewing',
+      label: 'Brew',
+      kind: MentionKind.skill,
+    );
+
     test('they are in the message box again with the account, behind what was '
-        'there, a note of both once', () async {
+        'there, a note of both once, and what was picked in them', () async {
+      turns.queueAdd(
+        QueueAdd(chatId: chatId, text: r'With $Brew', mentions: [skill(5)]),
+      );
       final asks = await leave();
       check(asks.outcome).equals(AccountChangeOutcome.blockedByActiveReply);
       check(asks.leaving)
           .equals(const AccountLeaving(answering: true, keepsQueued: true));
-      check(queued()).deepEquals(['And the lid?', 'Then pour.']);
+      check(queued())
+          .deepEquals(['And the lid?', 'Then pour.', r'With <$brewing|Brew>']);
       check((await drafts.get(chat)).text).equals('Half a thought');
 
       final left = await leave(force: true);
       check(left.outcome).equals(AccountChangeOutcome.done);
       await inCharge(bo);
       final draft = await back();
-      check(draft.text).equals('Half a thought\n\nAnd the lid?\n\nThen pour.');
+      const all =
+          'Half a thought\n\nAnd the lid?\n\nThen pour.\n\nWith \$Brew';
+      check(draft.text).equals(all);
+      check(draft.mentions)
+          .isNotNull()
+          .deepEquals([skill(all.length - 5)]);
       check(draft.items).isNotNull().deepEquals([
         DraftItemDto(
           file: DraftFileDto(
@@ -687,41 +704,6 @@ void main() {
       ]);
       check(queued()).isEmpty();
       check(asked()).deepEquals(['Is the kettle on?']);
-    });
-
-    test('what was picked in them, and in what was there, is with them', () async {
-      ComposerMentionDto skill(int start) => ComposerMentionDto(
-        start: start,
-        end: start + 5,
-        id: 'brewing',
-        label: 'Brew',
-        kind: MentionKind.skill,
-      );
-      const box = r'Half a $Brew';
-      turns.queueAdd(
-        QueueAdd(chatId: chatId, text: r'With $Brew', mentions: [skill(5)]),
-      );
-      await waiting.during(() async {
-        await waiting.keep();
-        await drafts.save(
-          DraftSave(chatId: chatId, text: box, mentions: [skill(7)]),
-        );
-        // The windows know of the box alone.
-        final shown = await drafts.get(chat);
-        check(shown.mentions).isNotNull().deepEquals([skill(7)]);
-      });
-      final stays = await drafts.get(chat);
-      check(stays.text).equals(box);
-      check(stays.mentions).isNotNull().deepEquals([skill(7)]);
-
-      await leave(force: true);
-      await inCharge(bo);
-      final draft = await back();
-      const all = '$box\n\nAnd the lid?\n\nThen pour.\n\nWith \$Brew';
-      check(draft.text).equals(all);
-      check(draft.mentions)
-          .isNotNull()
-          .deepEquals([skill(7), skill(all.length - 5)]);
     });
 
     test('with no answer running, nobody is asked, and they are kept '
@@ -743,10 +725,11 @@ void main() {
           check(shown.text).equals('Half a thought');
           check(shown.items).isNotNull().isEmpty();
           await drafts.save(
-            const DraftSave(
+            DraftSave(
               chatId: chatId,
-              text: 'Half a thought more',
-              items: [DraftItemDto(context: list)],
+              text: r'Half a $Brew more',
+              mentions: [skill(7)],
+              items: const [DraftItemDto(context: list)],
             ),
           );
           if (again) await waiting.keep();
@@ -757,7 +740,8 @@ void main() {
         });
         final draft = await back();
         check(draft.text)
-            .equals('Half a thought more\n\nAnd the lid?\n\nThen pour.');
+            .equals('Half a \$Brew more\n\nAnd the lid?\n\nThen pour.');
+        check(draft.mentions).isNotNull().deepEquals([skill(7)]);
         check([
           for (final item in draft.items!)
             item.context?.name ?? item.file?.fileId,
@@ -770,16 +754,28 @@ void main() {
       await waiting.during(() async {
         await waiting.keep();
         await drafts.save(
-          const DraftSave(chatId: chatId, text: 'Half a thought more'),
+          DraftSave(
+            chatId: chatId,
+            text: r'Half a $Brew more',
+            mentions: [skill(7)],
+          ),
         );
+        // The windows know of the box alone.
+        check((await drafts.get(chat)).mentions)
+            .isNotNull()
+            .deepEquals([skill(7)]);
       });
       final draft = await drafts.get(chat);
-      check(draft.text).equals('Half a thought more');
+      check(draft.text).equals(r'Half a $Brew more');
+      check(draft.mentions).isNotNull().deepEquals([skill(7)]);
       check(draft.items).isNotNull().isEmpty();
       final stored = await drafts.contextFor(chatId, null);
       check(await stored.store!.read(stored.scope, chatId))
-          .equals('Half a thought more');
-      check(await stored.store!.readItems(stored.scope, chatId)).isEmpty();
+          .equals(r'Half a $Brew more');
+      // What was picked, alone.
+      check(await stored.store!.readItems(stored.scope, chatId))
+          .length
+          .equals(1);
       check(queued()).deepEquals(['And the lid?', 'Then pour.']);
 
       // They go out by themselves once the answer is over.
@@ -789,7 +785,7 @@ void main() {
       await owui.chats.taskStarted.future;
       check(asked())
           .deepEquals(['Is the kettle on?', 'And the lid?\n\nThen pour.']);
-      check((await drafts.get(chat)).text).equals('Half a thought more');
+      check((await drafts.get(chat)).text).equals(r'Half a $Brew more');
     });
 
     for (final stays in [true, false]) {
