@@ -3516,6 +3516,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'interfaceSettingsDto': const InterfaceSettingsDto(
     available: true,
+    keptOnly: true,
     autoTags: false,
     chatBubble: false,
     widescreenMode: true,

@@ -497,6 +497,9 @@ impl ChatPane {
                         c.accounts = accounts;
                     });
                     this.composer.update(cx, |c, cx| c.forget_account(cx));
+                    // What was said of the last one's files goes, too.
+                    let gone = super::chat::composer_notices::is_composer_notice;
+                    (this.stores.toasts).update(cx, |t, cx| t.dismiss_each_about(gone, cx));
                     // A first send of the last account's no longer holds
                     // this one's composer back.
                     this.unsent_of_last_account(cx);
@@ -1285,14 +1288,17 @@ impl ChatPane {
         cx.notify();
     }
 
-    pub fn can_save_temporary(&self, cx: &App) -> bool {
+    /// The window shows this pane, not an area over it.
+    fn on_screen(&self, cx: &App) -> bool {
         self.stores.navigation.read(cx).selection().is_chat()
+    }
+
+    pub fn can_save_temporary(&self, cx: &App) -> bool {
+        self.on_screen(cx)
             && !self.only_temporary(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
-                (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary))
-                    && !s.messages().is_empty()
-                    && !s.is_streaming()
+                s.is_temporary() && !s.messages().is_empty() && !s.is_streaming()
             })
     }
 
@@ -1340,9 +1346,11 @@ impl ChatPane {
         let saving = self.composer_store.read(cx).is_saving(from);
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                let temporary = s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary);
+                let temporary = s.is_temporary();
                 saved = s.chat_id() == from && !to.starts_with("local:") && (temporary || saving);
-                s.temporary &= !saved;
+                if saved {
+                    s.becomes_stored();
+                }
                 s.remap(from, to, cx);
             });
         }
@@ -1459,6 +1467,17 @@ impl ChatPane {
         self.report_shown(cx);
     }
 
+    /// The kept chat is the one selected: whether it comes back on the screen
+    /// with that, where its failed pictures are asked for as in one opened.
+    fn back_from_area(&mut self, cx: &mut Context<Self>) -> bool {
+        let back = !self.chat_on_screen && self.window_shown;
+        self.chat_on_screen = self.window_shown;
+        if back {
+            crate::stores::files::retry_failed_images(cx);
+        }
+        back
+    }
+
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
         self.new_chat_shown = self.new_chat_selected(cx);
         let selection = self.stores.navigation.read(cx).selection().clone();
@@ -1476,9 +1495,7 @@ impl ChatPane {
                     if current == id {
                         // Back from another area's item: shown again, and
                         // read as an opened chat is.
-                        let back = !self.chat_on_screen && self.window_shown;
-                        self.chat_on_screen = self.window_shown;
-                        if back {
+                        if self.back_from_area(cx) {
                             self.stores
                                 .chat_list
                                 .update(cx, |c, cx| c.mark_read(&id, cx));
@@ -1487,7 +1504,7 @@ impl ChatPane {
                     }
                     if resolved == id {
                         self.chat_moved(&current, &id, cx);
-                        self.chat_on_screen = self.window_shown;
+                        self.back_from_area(cx);
                         return;
                     }
                 }
@@ -1888,6 +1905,7 @@ impl ChatPane {
     /// the window shows it, and the chat left is read up to now.
     fn open_chat(&mut self, id: String, cx: &mut Context<Self>) -> Entity<ChatStore> {
         self.forget_context_offer(cx);
+        crate::stores::files::retry_failed_images(cx);
         // A command held for the last chat's details is not this chat's.
         self.held_command = None;
         // The menus were built for this selection before the pane opened
@@ -2458,9 +2476,8 @@ impl ChatPane {
                             folder,
                             temporary,
                         };
-                        this.goes_home(home, &text, used.unresolved(&e), window, cx);
                         // A file the daemon refused says so on its own chip.
-                        if !this.composer.update(cx, |c, cx| c.refused_at_send(&e, cx)) {
+                        if !this.refused_goes_home(home, &text, used, &e, window, cx) {
                             let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
@@ -2527,7 +2544,7 @@ impl ChatPane {
             return self.first_queues(message, cx);
         };
         let store = chat.store.read(cx);
-        let (chat_id, temporary) = (store.chat_id().to_string(), store.temporary);
+        let (chat_id, temporary) = (store.chat_id().to_string(), store.is_temporary());
         self.queue_all(chat_id, temporary, [message], window, cx);
     }
 
@@ -2631,7 +2648,7 @@ impl ChatPane {
             }
             return true;
         }
-        // The command's text goes back only to the draft it came from, with
+        // The command's text goes back only to where it came from, with
         // its recordings; done, they go with it.
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self.composer_store.read(cx).text_only().with_along(held);
@@ -2648,17 +2665,22 @@ impl ChatPane {
                 };
                 let hermes = chat.store.read(cx).hermes.clone();
                 let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, cx));
-                let text = text.to_string();
+                let words = self.went_out(text.to_string(), used, cx);
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
+                    if result.is_err() {
+                        Self::accounts_settled(&this, cx).await;
+                    }
                     let _ = this.update_in(cx, |this, window, cx| match result {
-                        Ok(_) => this.composer.update(cx, |c, cx| c.message_taken(&used, cx)),
+                        Ok(_) => {
+                            (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx))
+                        }
                         Err(e) => {
                             log::warn!("hermes.work.ask: {e}");
-                            this.composer
-                                .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                            let message = cx.l10n().desktop_action_failed();
-                            this.toast(NoticeLevel::Warning, message, cx);
+                            if this.come_home(words, window, cx) {
+                                let message = cx.l10n().desktop_action_failed();
+                                this.toast(NoticeLevel::Warning, message, cx);
+                            }
                         }
                     });
                 })
@@ -2682,7 +2704,13 @@ impl ChatPane {
             }
             "compress" => {
                 if let Some(chat_id) = chat_id {
-                    self.compress(chat_id, arg, window, cx);
+                    let words = (!arg.is_empty())
+                        .then(|| self.went_out(text.to_string(), used.clone(), cx));
+                    let focused = words.is_some();
+                    self.compress(chat_id, arg, words, window, cx);
+                    if focused {
+                        return true;
+                    }
                 }
             }
             // Hermes Desktop's `/rollback` words (diff, a number) are the
@@ -2710,11 +2738,13 @@ impl ChatPane {
     }
 
     /// `/compress [focus]`: summarizes the chat's older messages, and says
-    /// how it went.
+    /// how it went. The command's `words`, with a focus, come back if
+    /// nothing came of it.
     fn compress(
         &mut self,
         chat_id: String,
         focus: String,
+        words: Option<unsent::WentOut>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2729,7 +2759,10 @@ impl ChatPane {
             });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
-            let _ = this.update(cx, |this, cx| {
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 let (lines, warn) = match result {
                     Ok(r) => crate::views::hermes_context_sheet::outcome_words(&r, &l10n),
@@ -2738,6 +2771,13 @@ impl ChatPane {
                         (vec![l10n.hermes_context_compact_failed()], true)
                     }
                 };
+                if let Some(words) = words {
+                    if !warn {
+                        (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
+                    } else if !this.come_home(words, window, cx) {
+                        return;
+                    }
+                }
                 let level = if warn {
                     NoticeLevel::Warning
                 } else {
@@ -2825,8 +2865,12 @@ impl ChatPane {
         let task = chat
             .store
             .update(cx, |s, cx| s.steer(text.clone(), mentions, mode, cx));
+        let words = self.went_out(text, used, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 let failure = match result {
@@ -2839,11 +2883,11 @@ impl ChatPane {
                     }
                 };
                 if let Some(message) = failure {
-                    this.composer
-                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                    this.toast(NoticeLevel::Warning, message, cx);
+                    if this.come_home(words, window, cx) {
+                        this.toast(NoticeLevel::Warning, message, cx);
+                    }
                 } else {
-                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
+                    (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
                 }
             });
         })
@@ -2874,9 +2918,9 @@ impl ChatPane {
 
     /// Generate Message Pair: the text as a message with an empty answer
     /// from the composer's model, in the open chat. The field gives the text
-    /// up at once, as a send does (so it is neither sent twice nor kept as a
-    /// draft), and gets it back if the daemon refuses, in the same draft
-    /// only. The new answer comes into view, open for editing.
+    /// up at once, as a send does (so it is not sent twice). Refused, it goes
+    /// home as a refused message does. The new answer comes into view, open
+    /// for editing.
     fn add_message_pair(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = self.chat.as_ref() else {
             return;
@@ -2899,22 +2943,24 @@ impl ChatPane {
         };
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
         let used = self.composer_store.read(cx).text_only();
-        // Given back as taken: the mentions' places are in that text.
-        let (taken, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
-        let text = if taken.is_empty() { text } else { taken };
+        // Given back as it was typed ([`Self::save_as_note`]).
+        let mentions = self.composer.read(cx).mentions(cx);
+        self.composer.update(cx, |c, cx| c.take_text(window, cx));
         let used = used.with_mentions(mentions);
         // Dictated words' recordings go with them, as a send's do.
         let held = self.composer.update(cx, |c, _| c.take_along());
-        let used = used.with_along(held);
+        let words = self.went_out(text, used.with_along(held), cx);
         cx.spawn_in(window, async move |this, cx| {
             let added = task.await;
+            if !added {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 if added {
-                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
+                    (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
                     transcript.update(cx, |t, cx| t.scroll_to_end(cx));
                 } else {
-                    this.composer
-                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
+                    this.come_home(words, window, cx);
                 }
             });
         })
@@ -2980,26 +3026,33 @@ impl ChatPane {
             .rpc()
             .call::<methods::NotesSave>(&note);
         let used = self.composer_store.read(cx).text_only();
-        self.composer.update(cx, |c, cx| c.clear_text(window, cx));
+        // Given back as it was typed, with the mentions' places in that: what
+        // `take_text` gives is trimmed.
+        let mentions = self.composer.read(cx).mentions(cx);
+        self.composer.update(cx, |c, cx| c.take_text(window, cx));
         let held = self.composer.update(cx, |c, _| c.take_along());
-        let used = used.with_along(held);
+        let used = used.with_mentions(mentions).with_along(held);
+        let words = self.went_out(text, used, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 match result {
                     Ok(_) => {
                         this.composer.update(cx, |c, cx| {
-                            c.message_taken(&used, cx);
+                            c.message_taken(&words.used, cx);
                             c.outside_emptied(cx);
                         });
                         this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx)
                     }
                     Err(e) => {
                         log::warn!("notes.save: {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                        this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                        if this.come_home(words, window, cx) {
+                            this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                        }
                     }
                 }
             });
@@ -3191,11 +3244,11 @@ impl ChatPane {
     }
 
     /// A call can start here now, as the composer's call button would
-    /// take it: the pane shows the composer, the core admits a call with the
+    /// take it: the window shows the composer, the core admits a call with the
     /// chosen model, and the window is online.
     pub fn call_startable(&self, cx: &App) -> bool {
         let composer = self.composer.read(cx);
-        self.takes_calls(cx) && composer.call_ready && !composer.offline
+        self.on_screen(cx) && self.takes_calls(cx) && composer.call_ready && !composer.offline
     }
 
     /// Chat › Start Voice Call, or End Voice Call while one is on.
@@ -3756,12 +3809,14 @@ impl ChatPane {
     /// for: not a new chat whose first message is on its way (its settings
     /// went with it, and the chat it makes is not open yet).
     pub fn can_open_chat_settings(&self, cx: &App) -> bool {
-        self.more_items(cx).iter().any(|i| {
-            matches!(
-                i,
-                more_items::MoreItem::ChatSettings | more_items::MoreItem::ChatSettingsApplied
-            )
-        }) && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
+        self.on_screen(cx)
+            && self.more_items(cx).iter().any(|i| {
+                matches!(
+                    i,
+                    more_items::MoreItem::ChatSettings | more_items::MoreItem::ChatSettingsApplied
+                )
+            })
+            && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
     }
 
     /// Chat › Chat Settings… (⌘I): the open chat's settings, or the new
@@ -3804,13 +3859,18 @@ impl ChatPane {
         );
     }
 
+    /// Chat › Tool Settings… has something to show for the chat on screen.
+    pub fn can_open_tool_settings(&self, cx: &App) -> bool {
+        self.on_screen(cx) && !self.settings_offer.tool_targets.is_empty()
+    }
+
     /// Chat › Tool Settings…: the user's own settings for the tools,
     /// filters and pipe this chat uses.
     pub fn open_tool_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = self.settings_offer.tool_targets.clone();
-        if targets.is_empty() {
+        if !self.can_open_tool_settings(cx) {
             return;
         }
+        let targets = self.settings_offer.tool_targets.clone();
         let stores = self.stores.clone();
         crate::views::sheet::open(window, crate::views::valves::WIDTH, cx, move |w, cx| {
             crate::views::valves::ValvesSheet::new(stores, targets, w, cx)
@@ -3836,7 +3896,7 @@ impl ChatPane {
                 Box::new(crate::actions::ChatSettings),
             ));
         }
-        if !self.settings_offer.tool_targets.is_empty() {
+        if self.can_open_tool_settings(cx) {
             items.push((
                 l10n.desktop_tool_settings_menu(),
                 Box::new(crate::actions::ToolSettings),
@@ -4971,7 +5031,7 @@ impl Render for ChatPane {
             // A temporary chat (as opened, or as the server says it is).
             temporary: self.chat.as_ref().is_some_and(|chat| {
                 let s = chat.store.read(cx);
-                s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
+                s.is_temporary()
             }),
             saves: !self.only_temporary(cx),
             read_only,
@@ -6146,6 +6206,7 @@ mod tests {
         mod not_loaded;
         mod outside_text;
         mod picker;
+        mod pictures_again;
         mod reading_order;
         mod waiting_answer;
         use conduit_protocol::methods;
@@ -8740,7 +8801,7 @@ mod tests {
         }
 
         /// A Hermes chat's commands: a side question that fails after
-        /// another chat opened goes back to no one's draft, and `/queue`
+        /// another chat opened stays out of that one, and `/queue`
         /// sends its words as typed, even when they read as a command.
         #[gpui_kit::test]
         fn hermes_commands_keep_to_their_chat_and_queued_words_go_as_typed(

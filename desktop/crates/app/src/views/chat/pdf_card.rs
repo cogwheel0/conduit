@@ -20,6 +20,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::markdown::{Fill, FillOf, placed};
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast as mdast,
@@ -117,6 +118,7 @@ pub struct PdfLinkPlugin {
     /// Whether the words are Open WebUI's: only then a link in them can name
     /// a file of the account's server.
     pub server: bool,
+    pub fill: FillOf,
 }
 
 impl MarkdownPlugin for PdfLinkPlugin {
@@ -128,11 +130,7 @@ impl MarkdownPlugin for PdfLinkPlugin {
         let mdast::Node::Link(link) = node else {
             return None;
         };
-        // The link's text as written, without its markup.
-        let label = node_text(node);
-        if !is_pdf_link(&link.url) && !is_named_pdf_file(&label, &link.url) {
-            return None;
-        }
+        let label = pdf_label(node, self.server)?;
         let _ = cx;
         Some(
             MarkdownNode::new(
@@ -159,18 +157,47 @@ impl MarkdownPlugin for PdfLinkPlugin {
         // `remote_image::MediaBlockPlugin`'s); a link with nothing to load
         // stays text.
         let _ = window;
-        pdf_chip(&link.url, &link.label, self.server, cx).map(InlineElement::new)
+        let fill = (self.fill)(node, cx);
+        let chip = pdf_chip(&link.url, &link.label, self.server, fill.as_ref(), cx)?;
+        Some(InlineElement::new(placed(chip, fill)))
     }
 }
 
-/// A node's text, its markup dropped.
-pub(crate) fn node_text(node: &mdast::Node) -> String {
+/// What a link to a PDF says, without its markup; none for another node, and for a
+/// link that nothing can open: its words stay the text's own, which wrap. The text
+/// view would draw them in one piece, made smaller until it fits the line. A
+/// formula, which can't be drawn there, is its bare TeX, as on the phone, but no
+/// part of the file's name: `[guide.pdf $x$](…)` names a PDF.
+pub(crate) fn pdf_label(node: &mdast::Node, server: bool) -> Option<String> {
+    let mdast::Node::Link(link) = node else {
+        return None;
+    };
+    let is_pdf = is_pdf_link(&link.url) || is_named_pdf_file(&node_text(node, false), &link.url);
+    (is_pdf && may_open(&link.url, server)).then(|| node_text(node, true))
+}
+
+/// [`opens_of`], as far as it is known before anything is drawn: a path is for the
+/// account's server, in the words of `server` alone.
+fn may_open(url: &str, server: bool) -> bool {
+    let url = url.trim();
+    if url.starts_with('/') && !url.starts_with("//") {
+        return server;
+    }
+    let target = classify(url, None);
+    !matches!(target, LinkTarget::Inline | LinkTarget::Unsupported)
+}
+
+/// A node's text, its markup dropped, with its `formulas` or without.
+fn node_text(node: &mdast::Node, formulas: bool) -> String {
     match node {
-        mdast::Node::Text(t) => t.value.clone(),
+        // Its lines are one in a name.
+        mdast::Node::Text(t) => t.value.replace("\r\n", " ").replace(['\r', '\n'], " "),
         mdast::Node::InlineCode(c) => c.value.clone(),
+        mdast::Node::InlineMath(m) if formulas => m.value.clone(),
+        mdast::Node::Break(_) => " ".into(),
         other => other
             .children()
-            .map(|c| c.iter().map(node_text).collect())
+            .map(|c| c.iter().map(|n| node_text(n, formulas)).collect())
             .unwrap_or_default(),
     }
 }
@@ -205,8 +232,14 @@ fn opens_of(url: &str, server: bool, cx: &App) -> Option<Opens> {
 
 /// A PDF link inside a sentence: a chip with its icon and title that opens
 /// it, as a link would. Nothing is fetched for it; `None` for a link with
-/// nothing to open.
-pub fn pdf_chip(url: &str, label: &str, server: bool, cx: &mut App) -> Option<AnyElement> {
+/// nothing to open. With a match in it, it has that one's `fill` as its own ground.
+pub fn pdf_chip(
+    url: &str,
+    label: &str,
+    server: bool,
+    fill: Option<&Fill>,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let t = cx.conduit().clone();
     let l10n = cx.l10n().clone();
     let r = t.roles;
@@ -230,13 +263,25 @@ pub fn pdf_chip(url: &str, label: &str, server: bool, cx: &mut App) -> Option<An
             .items_center()
             .gap(px(4.))
             .rounded(px(5.))
-            .bg(conduit_components::theme::with_alpha(
-                r.text,
-                if t.dark { 0.12 } else { 0.06 },
-            ))
-            .hover(|s| s.bg(r.hover))
+            .map(|d| match fill {
+                Some(fill) => d.bg(fill.color),
+                None => d
+                    .bg(conduit_components::theme::with_alpha(
+                        r.text,
+                        if t.dark { 0.12 } else { 0.06 },
+                    ))
+                    .hover(|s| s.bg(r.hover)),
+            })
             .cursor_pointer()
-            .child(icon(IconName::FileText, 13., r.text_subtle))
+            .child(icon(
+                IconName::FileText,
+                13.,
+                if fill.is_some() {
+                    r.text
+                } else {
+                    r.text_subtle
+                },
+            ))
             .child(
                 div()
                     .max_w(px(260.))
@@ -568,6 +613,51 @@ fn card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a card and a chip are called, for VoiceOver too, is all the link says;
+    /// a formula in it doesn't hide that it names a PDF.
+    #[test]
+    fn a_links_text_keeps_its_formulas_and_words_apart() {
+        const FILE: &str = "/api/v1/files/f-9/content";
+        let label = |markdown: &str, server: bool| {
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            let root = markdown::to_mdast(markdown, &options).unwrap();
+            pdf_label(&root.children().unwrap()[0].children().unwrap()[0], server)
+        };
+        for (markdown, said) in [
+            (
+                "[Guide $\\alpha$  \nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some(r"Guide \alpha to the tides"),
+            ),
+            (
+                "[Guide\nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some("Guide to the tides"),
+            ),
+            (
+                "[Guide\r\nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some("Guide to the tides"),
+            ),
+            (
+                "[Guide\rto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some("Guide to the tides"),
+            ),
+            (format!("[guide.pdf $x$]({FILE})"), Some("guide.pdf x")),
+            (format!("[$x$ **guide.pdf**]({FILE})"), Some("x guide.pdf")),
+            (format!("[Guide $x$]({FILE})"), None),
+        ] {
+            assert_eq!(label(&markdown, true).as_deref(), said, "{markdown}");
+        }
+        // Nothing opens these: they stay words.
+        assert_eq!(label(&format!("[guide.pdf]({FILE})"), false), None);
+        for url in [
+            "guides/lamps.pdf",
+            "//docs.example.org/guide.pdf",
+            "file:///guide.pdf",
+        ] {
+            assert_eq!(label(&format!("[Guide]({url})"), true), None, "{url}");
+        }
+    }
 
     /// A `%` before a character of several bytes (untrusted markdown) is
     /// kept as written, never sliced through.

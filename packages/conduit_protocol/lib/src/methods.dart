@@ -937,8 +937,9 @@ abstract final class ConduitMethods {
   static const String settingsSetAccount = 'settings.setAccount';
 
   /// The Open WebUI account's Interface settings kept on its server (auto-
-  /// generation, display, rendering, copying, input and voice switches);
-  /// `settings.interfaceChanged` follows a change.
+  /// generation, display, rendering, copying, input and voice switches). It
+  /// answers with what is known at once, and `settings.interfaceChanged` follows
+  /// if the server says something else, or says it for the first time.
   static const String settingsInterface = 'settings.interface';
   static const String settingsSetInterface = 'settings.setInterface';
 

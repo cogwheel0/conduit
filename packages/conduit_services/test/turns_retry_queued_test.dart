@@ -439,6 +439,62 @@ void main() {
     },
   );
 
+  test('an answer that waited for its server goes out by itself: what a window '
+      'reads and hears of it', () async {
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      queued: queued,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    final answerId = await queuedAnswer();
+    Future<Map<String, dynamic>> answer() async {
+      final read = await clock.during(chats.get(chatId));
+      final message = read!.messages.singleWhere((m) => m.id == answerId);
+      final json = jsonDecode(jsonEncode(message)) as Map<String, dynamic>;
+      return {
+        'content': json['content'],
+        'streaming': json['streaming'],
+        'queued': ?json['queued'],
+      };
+    }
+
+    final waits = await answer();
+    final heard = <Map<String, Object?>>[];
+    addTearDown(
+      events.tap((event, _, payload) {
+        const turn = {
+          ConduitEvents.turnStarted,
+          ConduitEvents.turnCompleted,
+          ConduitEvents.turnFinished,
+        };
+        if (turn.contains(event) && payload['messageId'] == answerId) {
+          heard.add({'event': event, 'payload': jsonDecode(jsonEncode(payload))});
+        }
+      }),
+    );
+    owui.chats.startServer();
+    await runtime.container.setOnline(true);
+    await until(
+      () => heard.any((e) => e['event'] == ConduitEvents.turnFinished),
+    );
+    await clock.during(turns.settled(chatId));
+
+    final told = jsonEncode({
+      'waits': waits,
+      'heard': heard,
+      'answered': await answer(),
+    }).replaceAll(answerId, 'answer').replaceAll(chatId, 'chat-a');
+    final shared =
+        jsonDecode(
+              File(
+                '../conduit_core/test/fixtures/waited_answer.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    expect(jsonDecode(told), {...shared}..remove('about'));
+  });
+
   test('a comparison that waited in the outbox is followed with every column '
       'once it goes out', () async {
     final chats = owui.chats..seed(chatId, userId: 'user-ada');

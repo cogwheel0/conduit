@@ -34,11 +34,12 @@ impl Stale {
     /// Whether `stored` is still an old answer. By its versions first: the new one
     /// can say the same.
     pub fn is(&self, stored: &ChatMessageDto) -> bool {
-        stored.versions.len() <= self.versions && self.says(&stored.content)
+        self.is_after(stored.versions.len(), &stored.content)
     }
 
-    pub fn says(&self, text: &str) -> bool {
-        self.texts.iter().any(|t| t.trim_end() == text.trim_end())
+    /// [`Self::is`] of an answer that says `text`, with `versions` before it.
+    pub fn is_after(&self, versions: usize, text: &str) -> bool {
+        versions <= self.versions && self.texts.iter().any(|t| t.trim_end() == text.trim_end())
     }
 
     pub fn versions(&self) -> usize {

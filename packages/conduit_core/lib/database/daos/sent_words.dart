@@ -271,6 +271,13 @@ extension SentWordsRows on AppDatabase {
         content: '',
         updatedAt: draft.updatedAt,
       );
+      // What was picked in them goes with them: else it would be the next ones'.
+      final beside = await composerItemsDao.read(scope, chatId);
+      if (beside.any(StoredPicks.isOne)) {
+        await composerItemsDao.replace(scope, chatId, [
+          ...beside.where((item) => !StoredPicks.isOne(item)),
+        ]);
+      }
     }
   }
 

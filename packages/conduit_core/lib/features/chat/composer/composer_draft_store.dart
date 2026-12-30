@@ -209,6 +209,11 @@ String _draftOfMessage(String message) {
   return jsonEncode({'v': 1, 'text': '$text', 'mentions': mentions});
 }
 
+String _picksOfMessage(String message) => jsonEncode({
+  'kind': 'mentions',
+  'mentions': (jsonDecode(_draftOfMessage(message)) as Map)['mentions'],
+});
+
 Map<String, dynamic>? _draftMap(String stored) {
   try {
     final draft = jsonDecode(stored);
@@ -433,7 +438,11 @@ class ComposerDraftStore {
       if (back.isEmpty) return;
       final drafts = _database.composerDraftsDao;
       final there = await _database.composerItemsDao.read(scope, chatId);
-      final items = [...there.where(_isNoModel)];
+      final items = [...there.where(_isOther)];
+      final picks = [
+        for (final item in there)
+          if (StoredPicks.isOne(item)) (payload: item, by: 0),
+      ];
       final model = StoredComposerModel.whereMet([
         (
           holds: !await _isIdle(scope, chatId, there),
@@ -444,14 +453,28 @@ class ComposerDraftStore {
       ]);
       var row = (await drafts.readDraft(scope, chatId))?.content ?? '';
       for (final (:words, items: beside) in back) {
+        // Where its own words begin now: none came in front of them in a box that
+        // has it still.
+        var from = 0;
         if (words.place != null || !_shows(row, words)) {
           row = draftWithMessages(row, [words.text], plain: words.plain);
+          from =
+              row.length -
+              draftWithMessages('', [words.text], plain: words.plain).length;
         }
-        items.addAll(
-          beside.where((item) => _isNoModel(item) && !items.contains(item)),
-        );
+        if (words.plain && words.place != null) {
+          // It has what was picked in its own text.
+          picks.add((payload: _picksOfMessage(words.text), by: from));
+        }
+        for (final item in beside) {
+          if (StoredPicks.isOne(item)) {
+            picks.add((payload: item, by: from));
+          } else if (_isOther(item) && !items.contains(item)) {
+            items.add(item);
+          }
+        }
       }
-      items.addAll([?model?.encode()]);
+      items.addAll([?StoredPicks.joined(picks), ?model?.encode()]);
       try {
         await drafts.saveDraft(
           scope: scope,
@@ -539,6 +562,9 @@ class ComposerDraftStore {
   );
 
   static bool _isNoModel(String item) => !StoredComposerModel.isOne(item);
+
+  static bool _isOther(String item) =>
+      _isNoModel(item) && !StoredPicks.isOne(item);
 
   /// The draft holds [items], and the model it is for as before.
   Future<bool> _replaceItems(

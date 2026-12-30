@@ -72,6 +72,10 @@ impl ChatPane {
         });
         let asker = earlier::Asker::new(&self.stores, cx);
         let store = chat.store.clone();
+        let (chat_id, temporary) = {
+            let store = store.read(cx);
+            (store.chat_id().to_string(), store.is_temporary())
+        };
         let replied = (store.read(cx).takes_replies())
             .then(|| self.composer_store.read(cx).sent_from())
             .flatten();
@@ -94,9 +98,14 @@ impl ChatPane {
             }
             if let (Err(e), Some(used)) = (&sent, &used) {
                 // One notice: on the file's chip, else the send's own.
-                let marked = composer
-                    .update_in(cx, |c, window, cx| {
-                        c.send_failed(&text, used.clone(), e, window, cx)
+                let marked = this
+                    .update_in(cx, |p, window, cx| {
+                        let home = unsent::Home {
+                            chat_id: Some(p.stores.router.read(cx).resolve(&chat_id)),
+                            folder: None,
+                            temporary,
+                        };
+                        p.refused_goes_home(home, &text, used.clone(), e, window, cx)
                     })
                     .unwrap_or(false);
                 if !marked && e.args.contains_key("fileId") {

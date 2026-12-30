@@ -28,6 +28,7 @@ use gpui_kit::{
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, mono_font, with_alpha};
+use crate::views::code_marks::{self, CodeMarks, Place};
 use crate::views::focus::{ControlExt as _, Ring};
 use crate::views::kit::ClickHandler;
 
@@ -37,7 +38,7 @@ pub const CITE_SCHEME: &str = "conduit-cite:";
 /// A TextView over `state` with every Conduit plugin.
 pub fn text_view(state: &Entity<TextViewState>) -> TextView {
     TextView::new(state)
-        .plugin(InlineMath)
+        .plugin(InlineMath::default())
         .plugin(BlockMath)
         .plugin(CodeBlockPlugin::default())
         .plugin(CitationPlugin)
@@ -54,6 +55,50 @@ pub fn previewable(lang: &str) -> bool {
         lang.to_ascii_lowercase().as_str(),
         "html" | "svg" | "mermaid" | "chart" | "vega-lite"
     )
+}
+
+/// What is behind an element that stands in the text for a node.
+#[derive(Clone)]
+pub struct Fill {
+    pub color: Hsla,
+    /// Takes where the element is laid out.
+    pub place: Option<Place>,
+}
+
+/// The fill for a node's element, if it has one: the text view paints its own behind
+/// words alone.
+///
+/// A node that nothing is drawn for has none: the text view draws its words then, in
+/// one piece as wide as the line, and can't be told a fill for them.
+pub type FillOf = Arc<dyn Fn(&MarkdownNode, &App) -> Option<Fill> + Send + Sync>;
+
+/// `element`, as it stands in a line, on its `fill`. It takes the same room with
+/// one as without.
+pub fn filled(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
+    let Some(color) = fill.as_ref().map(|fill| fill.color) else {
+        return element.into_any_element();
+    };
+    let ground = div().flex().flex_none().rounded(px(3.)).bg(color);
+    placed(ground.child(element), fill)
+}
+
+/// [`filled`] for an element that has the fill's colour as a ground of its own.
+pub fn placed(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
+    let Some(Fill { color, place }) = fill else {
+        return element.into_any_element();
+    };
+    // Not a block, through which the margins of `element` would fall together.
+    div()
+        .on_children_prepainted(move |bounds, _, _| {
+            if let Some(place) = &place {
+                place.set(bounds.first().copied());
+            }
+        })
+        .flex()
+        .flex_none()
+        .debug_selector(move || format!("fill-{:.2}", color.a))
+        .child(element)
+        .into_any_element()
 }
 
 // ── Math ─────────────────────────────────────────────────────────────────
@@ -144,7 +189,10 @@ fn bounded_insert<K: std::hash::Hash + Eq, V>(cache: &mut HashMap<K, V>, key: K,
 }
 
 /// `$…$`, through RaTeX.
-pub struct InlineMath;
+#[derive(Default)]
+pub struct InlineMath {
+    pub fill: Option<FillOf>,
+}
 
 impl MarkdownPlugin for InlineMath {
     fn name(&self) -> &str {
@@ -177,6 +225,7 @@ impl MarkdownPlugin for InlineMath {
         let math = node.data::<Math>()?;
         let size = f32::from(context.font_size());
         let color = cx.theme().foreground;
+        let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
         let (image, w, h, baseline) = render_math(
             &math.latex,
             size,
@@ -184,17 +233,35 @@ impl MarkdownPlugin for InlineMath {
             color,
             cx.svg_renderer(),
         )?;
+        let baseline = px(baseline - MATH_PAD);
+        // The fill is that of a word in its line, and more where the formula is higher
+        // or deeper. It reaches out of the formula's box, which keeps its room.
+        let ground = fill.as_ref().map(|fill| {
+            let (text, line) = (window.text_system(), context.line_height());
+            let font = text.resolve_font(&context.text_style().font());
+            let size = context.font_size();
+            // A font tells its descent below zero, which `baseline_offset` overlooks.
+            let (ascent, descent) = (text.ascent(font, size), text.descent(font, size).abs());
+            let above = baseline - ((line - ascent - descent) / 2. + ascent);
+            let top = above.min(px(0.));
+            let bottom = (above + line).max(px(h - 2. * MATH_PAD));
+            let ground = div().absolute().left_0().right_0().top(top).h(bottom - top);
+            ground.rounded(px(3.)).bg(fill.color)
+        });
         // Pull in the raster padding so neighbouring words keep their gap.
-        Some(
-            InlineElement::new(
-                img(image)
-                    .w(px(w))
-                    .h(px(h))
-                    .mx(px(-MATH_PAD + 1.))
-                    .my(px(-MATH_PAD)),
-            )
-            .with_baseline(px(baseline - MATH_PAD)),
-        )
+        let formula = img(image)
+            .w(px(w))
+            .h(px(h))
+            .mx(px(-MATH_PAD + 1.))
+            .my(px(-MATH_PAD));
+        let formula = match ground {
+            Some(ground) => {
+                let on_ground = div().relative().flex().flex_none();
+                placed(on_ground.child(ground).child(formula), fill)
+            }
+            None => formula.into_any_element(),
+        };
+        Some(InlineElement::new(formula).with_baseline(baseline))
     }
 }
 
@@ -528,6 +595,7 @@ pub struct CodeBlock {
     /// What the reader's fold choice is kept under: the block in its
     /// message, which stays the same as streamed code grows.
     fold_key: Option<SharedString>,
+    marks: CodeMarks,
 }
 
 impl CodeBlock {
@@ -541,6 +609,7 @@ impl CodeBlock {
             collapsed: false,
             in_bubble: false,
             fold_key: None,
+            marks: CodeMarks::default(),
         }
     }
     /// Run in the header (a Python block whose chat's server runs code).
@@ -563,6 +632,10 @@ impl CodeBlock {
     /// it); otherwise open until folded.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+    pub fn marks(mut self, marks: CodeMarks) -> Self {
+        self.marks = marks;
         self
     }
     pub fn in_bubble(mut self, in_bubble: bool) -> Self {
@@ -632,7 +705,12 @@ impl RenderOnce for CodeBlock {
         };
         let chosen =
             window.use_keyed_state(ElementId::Name(fold_id.into()), cx, |_, _| None::<bool>);
-        let open = chosen.read(cx).unwrap_or(!self.collapsed);
+        let mut open = chosen.read(cx).unwrap_or(!self.collapsed);
+        if !open && self.marks.show.is_some() {
+            // As its chevron opens it: to stay.
+            chosen.update(cx, |chosen, _| *chosen = Some(true));
+            open = true;
+        }
         // A folded block shows no code: nothing to highlight.
         let styles = if open {
             self.lang
@@ -792,6 +870,11 @@ impl RenderOnce for CodeBlock {
                     .clone();
                 let wide = scroll.max_offset().x > px(0.5);
                 let keys = scroll.clone();
+                let text = code_text(
+                    &self.code,
+                    &code_marks::marked(styles, &self.marks.fills, r.text),
+                );
+                let (layout, show, view) = (text.layout().clone(), self.marks.show, scroll.clone());
                 let name =
                     crate::strings::fill(&strings.code_block, &[("name", &language_name(&lang))]);
                 d.child(
@@ -824,8 +907,8 @@ impl RenderOnce for CodeBlock {
                                 )
                         })
                         .pt(px(2.))
-                        .px(px(12.))
-                        .pb(px(12.))
+                        .px(px(CODE_PAD))
+                        .pb(px(CODE_PAD))
                         .font_family(mono_font())
                         .text_size(px(t.metrics.code))
                         .line_height(relative(CODE_LEADING))
@@ -836,9 +919,16 @@ impl RenderOnce for CodeBlock {
                         .flex()
                         .child(
                             div()
+                                .on_children_prepainted(move |_, window, _| {
+                                    if let Some((range, place)) = &show {
+                                        place.set(code_marks::show(
+                                            range, &layout, &view, CODE_PAD, window,
+                                        ));
+                                    }
+                                })
                                 .debug_selector(|| "code-card-text".into())
                                 .flex_none()
-                                .child(code_text(&self.code, &styles)),
+                                .child(text),
                         ),
                 )
             })
@@ -891,6 +981,8 @@ const CODE_GROUP: &str = "conduit-code-card";
 /// action labels 11).
 const CODE_HEAD_BUTTON: f32 = 24.;
 const CODE_HEAD_TEXT: f32 = 11.;
+/// The room around the code.
+const CODE_PAD: f32 = 12.;
 /// Code's line height (SPEC: 1.45).
 const CODE_LEADING: f32 = 1.45;
 

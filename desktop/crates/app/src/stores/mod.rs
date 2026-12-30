@@ -311,6 +311,7 @@ impl Stores {
         calendar::wire(&stores, cx);
         tasks::wire(&stores, cx);
         artifacts::wire(&stores, cx);
+        files::wire(&stores, cx);
         hermes_rooms::wire(&stores, cx);
         apple_models::wire(&stores, cx);
         location::wire(&stores, cx);

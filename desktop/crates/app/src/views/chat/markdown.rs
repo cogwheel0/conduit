@@ -21,10 +21,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::with_alpha;
-use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, InlineMath};
+use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, FillOf, InlineMath, placed};
 use gpui_kit::base::text::{
-    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-    TextViewMotion, markdown_ast as mdast,
+    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
+    MarkdownPlugin, TextViewMotion, markdown_ast as mdast,
 };
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
@@ -35,25 +35,30 @@ use gpui_kit::{
 
 use super::CitationTarget;
 use super::fence::{Fences, Line};
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::views::channels::link;
 
 /// The TextView for one message's markdown. `key` names the message, so a
 /// citation knows whose sources it points into.
-pub fn chat_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    chat_text_live(state, key, false)
+pub fn chat_text(state: &Entity<TextViewState>, key: SharedString, l10n: &L10n) -> TextView {
+    chat_text_live(state, key, false, l10n)
 }
 
 /// [`chat_text`] for words Open WebUI holds (a channel's, an app's, a report
 /// its server wrote): a link in them to a channel there opens here.
-pub fn server_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    chat_text_of(state, key, true)
+pub fn server_text(state: &Entity<TextViewState>, key: SharedString, l10n: &L10n) -> TextView {
+    chat_text_of(state, key, true, l10n)
 }
 
 /// [`chat_text`] whose links are Open WebUI's when `server` says so, as an
 /// answer carries it.
-pub fn chat_text_of(state: &Entity<TextViewState>, key: SharedString, server: bool) -> TextView {
-    chat_text_in(state, key, server, None, false, false)
+pub fn chat_text_of(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    server: bool,
+    l10n: &L10n,
+) -> TextView {
+    chat_text_in(state, key, server, None, false, false, l10n)
 }
 
 /// [`chat_text`] for a message that may still be `streaming`: a diagram's
@@ -62,8 +67,9 @@ pub fn chat_text_live(
     state: &Entity<TextViewState>,
     key: SharedString,
     streaming: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, false, None, streaming, false)
+    chat_text_in(state, key, false, None, streaming, false, l10n)
 }
 
 /// [`chat_text_live`] for one stretch of an answer's text, whose Python
@@ -75,8 +81,9 @@ pub fn chat_answer_text(
     server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, server, part, streaming, false)
+    chat_text_in(state, key, server, part, streaming, false, l10n)
 }
 
 /// [`chat_text`] of one's own message, `in_bubble` where it stands in one.
@@ -84,8 +91,9 @@ pub fn chat_question_text(
     state: &Entity<TextViewState>,
     key: SharedString,
     in_bubble: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, false, None, false, in_bubble)
+    chat_text_in(state, key, false, None, false, in_bubble, l10n)
 }
 
 fn chat_text_in(
@@ -95,22 +103,41 @@ fn chat_text_in(
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
     in_bubble: bool,
+    l10n: &L10n,
 ) -> TextView {
     let link_key = key.clone();
+    let fill = super::found::fill_of(state.entity_id());
     TextView::new(state)
+        // A note's title is read in the app's language, and whether a PDF's link opens
+        // goes by whose words they are: read again as either changes.
+        .markdown_extensions(
+            MarkdownExtensions::default()
+                .parser_revision(super::note_title::revision(l10n) << 1 | u64::from(server)),
+        )
         .motion(stream_motion())
-        .plugin(InlineMath)
+        .plugin(super::note_title::NoteQuotePlugin)
+        .plugin(InlineMath {
+            fill: Some(fill.clone()),
+        })
         .plugin(BlockMath)
         .plugin(super::diagrams::ChatCodePlugin {
             key: key.clone(),
             part,
             streaming,
             in_bubble,
+            text: state.entity_id(),
         })
         .plugin(super::remote_image::MediaBlockPlugin { server })
-        .plugin(super::pdf_card::PdfLinkPlugin { server })
+        .plugin(super::pdf_card::PdfLinkPlugin {
+            server,
+            fill: fill.clone(),
+        })
         .plugin(super::remote_image::ImagePlugin)
-        .plugin(CitePlugin { key })
+        .plugin(super::note_title::NoteTitlePlugin {
+            locale: l10n.locale(),
+            fill: fill.clone(),
+        })
+        .plugin(CitePlugin { key, fill })
         .image_source(resolve_image)
         .on_link_click(move |url, event, window, cx| {
             if let Some(target) = url.strip_prefix(CITE_SCHEME) {
@@ -196,6 +223,7 @@ struct Cite {
 /// Citation pills that open the source popover.
 struct CitePlugin {
     key: SharedString,
+    fill: FillOf,
 }
 
 impl MarkdownPlugin for CitePlugin {
@@ -238,6 +266,7 @@ impl MarkdownPlugin for CitePlugin {
         cx: &mut App,
     ) -> Option<InlineElement> {
         let cite = node.data::<Cite>()?.clone();
+        let fill = (self.fill)(node, cx);
         let t = cx.conduit();
         let r = t.roles;
         let size = (f32::from(context.font_size()) * 0.72).round();
@@ -282,14 +311,19 @@ impl MarkdownPlugin for CitePlugin {
             .items_center()
             .justify_center()
             .rounded(px(h / 2.))
-            .when(background, |d| {
-                d.bg(with_alpha(r.text, if t.dark { 0.14 } else { 0.08 }))
+            .map(|d| match &fill {
+                // The match's colour is the pill's own, under words that read on it.
+                Some(fill) => d.bg(fill.color).text_color(r.text),
+                None => d
+                    .when(background, |d| {
+                        d.bg(with_alpha(r.text, if t.dark { 0.14 } else { 0.08 }))
+                    })
+                    .hover(|s| s.bg(with_alpha(r.text, if t.dark { 0.22 } else { 0.14 })))
+                    .text_color(r.text_subtle),
             })
-            .hover(|s| s.bg(with_alpha(r.text, if t.dark { 0.22 } else { 0.14 })))
             .cursor_pointer()
             .text_size(px(size))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(r.text_subtle)
             .child(div().truncate().child(SharedString::from(label)))
             .on_hover(move |hovered: &bool, window, cx| {
                 let Some(transcript) = hover_target.as_ref().and_then(|t| t.upgrade()) else {
@@ -306,7 +340,7 @@ impl MarkdownPlugin for CitePlugin {
                 cx.stop_propagation();
                 show_citation(&key, numbers.clone(), event.position(), window, cx)
             });
-        Some(InlineElement::new(pill).with_baseline(px(h - 3.)))
+        Some(InlineElement::new(placed(pill, fill)).with_baseline(px(h - 3.)))
     }
 }
 
@@ -427,9 +461,11 @@ mod parser_tests {
 
     impl Render for Drawn {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .child(super::chat_text(&self.0, "deep".into()))
+            div().size_full().child(super::chat_text(
+                &self.0,
+                "deep".into(),
+                &crate::l10n::L10n::new("en"),
+            ))
         }
     }
 

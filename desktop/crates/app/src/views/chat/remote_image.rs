@@ -111,7 +111,7 @@ pub struct MediaBlockPlugin {
 }
 
 /// The paragraph's pictures and PDF links, when that is all it holds.
-fn media_items(paragraph: &mdast::Paragraph) -> Option<Vec<MediaItem>> {
+fn media_items(paragraph: &mdast::Paragraph, server: bool) -> Option<Vec<MediaItem>> {
     let mut items = vec![];
     for child in &paragraph.children {
         match child {
@@ -122,15 +122,9 @@ fn media_items(paragraph: &mdast::Paragraph) -> Option<Vec<MediaItem>> {
                 })
             }
             mdast::Node::Link(l) => {
-                let label = super::pdf_card::node_text(child);
-                if !super::pdf_card::is_pdf_link(&l.url)
-                    && !super::pdf_card::is_named_pdf_file(&label, &l.url)
-                {
-                    return None;
-                }
                 items.push(MediaItem::Pdf {
                     url: l.url.trim().to_string(),
-                    label,
+                    label: super::pdf_card::pdf_label(child, server)?,
                 });
             }
             mdast::Node::Text(t) if t.value.trim().is_empty() => {}
@@ -154,7 +148,7 @@ impl MarkdownPlugin for MediaBlockPlugin {
         let mdast::Node::Paragraph(p) = node else {
             return None;
         };
-        let items = media_items(p)?;
+        let items = media_items(p, self.server)?;
         let text: Vec<String> = items
             .iter()
             .map(|i| match i {
@@ -764,31 +758,45 @@ mod tests {
 
     #[test]
     fn a_paragraph_of_pictures_and_pdfs_alone_is_drawn_as_blocks() {
-        let items = media_items(&paragraph(vec![
-            image("https://pictures.example.org/tide.png"),
-            text("\n"),
-            link("https://docs.example.org/guide.pdf", "Guide"),
-        ]))
+        let items = media_items(
+            &paragraph(vec![
+                image("https://pictures.example.org/tide.png"),
+                text("\n"),
+                link("https://docs.example.org/guide.pdf", "Guide"),
+            ]),
+            false,
+        )
         .expect("pictures and PDFs alone");
         assert_eq!(items.len(), 2);
         // With words around them they stay inline.
         assert!(
-            media_items(&paragraph(vec![
-                text("See "),
-                image("https://p.example.org/a.png")
-            ]))
+            media_items(
+                &paragraph(vec![text("See "), image("https://p.example.org/a.png")]),
+                false
+            )
             .is_none()
         );
         assert!(
-            media_items(&paragraph(vec![
-                text("Read "),
-                link("https://d.example.org/n.pdf", "the notes")
-            ]))
+            media_items(
+                &paragraph(vec![
+                    text("Read "),
+                    link("https://d.example.org/n.pdf", "the notes")
+                ]),
+                false
+            )
             .is_none()
         );
+        // A link that nothing opens stays words.
+        assert!(media_items(&paragraph(vec![link("guides/lamps.pdf", "Guide")]), true).is_none());
         // A link that is not a PDF, or an inline `data:` picture.
-        assert!(media_items(&paragraph(vec![link("https://example.org/", "site")])).is_none());
-        assert!(media_items(&paragraph(vec![image("data:image/png;base64,AA")])).is_none());
+        assert!(
+            media_items(
+                &paragraph(vec![link("https://example.org/", "site")]),
+                false
+            )
+            .is_none()
+        );
+        assert!(media_items(&paragraph(vec![image("data:image/png;base64,AA")]), false).is_none());
     }
 
     /// A `%` before a character of several bytes (untrusted markdown) is

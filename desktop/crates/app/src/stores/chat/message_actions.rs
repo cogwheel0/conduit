@@ -162,7 +162,7 @@ impl ChatStore {
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
                 Ok(saved) => {
                     let _ = this.update(cx, |s, cx| {
-                        s.temporary = false;
+                        s.becomes_stored();
                         let from = s.chat_id.clone();
                         s.remap(&from, &saved.chat_id, cx);
                     });

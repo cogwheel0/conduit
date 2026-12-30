@@ -178,6 +178,63 @@ fn done(name: &str) -> (String, Result<String, bool>) {
     (name.into(), Ok(format!("id of {name}")))
 }
 
+/// What went with a message from New Chat that its own chat, not opened yet, did not
+/// take is stored with that chat, and no longer with New Chat.
+#[gpui_kit::test]
+fn what_a_refused_message_held_is_stored_with_its_chat(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+    add(&store, "tides.txt", cx);
+    let stored = |chat: &str| -> Vec<String> {
+        let files = disk.files(chat).into_iter();
+        files.map(|(name, ..)| name).collect()
+    };
+    assert_eq!(stored("new"), ["tides.txt"]);
+    let mut used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        used.with_along(s.clear_draft(cx))
+    });
+    show(&store, chat("b"), cx);
+    let home = chat("a").unwrap();
+    store.update(cx, |s, cx| {
+        let way = s.way_home(&home, "Look", &mut used.along);
+        s.let_go_once_stored(way, cx);
+        s.keep_unsent(home, "Look", used, cx);
+    });
+    // Its chat's draft is read first.
+    for _ in 0..5 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert_eq!(stored("a"), ["tides.txt"]);
+    assert!(stored("new").is_empty());
+}
+
+/// A message on its way to a chat ends there with one that is sent from that chat after
+/// it, which has it; not with one that was sent before.
+#[gpui_kit::test]
+fn only_a_later_message_takes_refused_words_along(cx: &mut TestAppContext) {
+    for later in [false, true] {
+        let disk = Disk::default();
+        let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+        let mut refused = store.update(cx, |s, cx| s.clear_draft(cx));
+        show(&store, chat("a"), cx);
+        let home = chat("a").unwrap();
+        store.update(cx, |s, cx| {
+            let before = s.clear_draft(cx);
+            let way = s.way_home(&home, "Look", &mut refused);
+            s.let_go_once_stored(way, cx);
+            let taken = if later { s.clear_draft(cx) } else { before };
+            s.draft_settled(&taken, true, cx);
+            let stands = s.owed.sending.contains_key(&new_chat().unwrap());
+            assert_eq!(stands, !later);
+        });
+        cx.run_until_parked();
+    }
+}
+
 #[gpui_kit::test]
 fn what_each_draft_holds_is_back(cx: &mut TestAppContext) {
     let disk = Disk::default();
@@ -770,7 +827,7 @@ fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
     let disk = Disk::default();
     let (daemon, store, _slow) = disk.run(chat("a"), cx);
     add(&store, "a.txt", cx);
-    store.update(cx, |s, cx| s.draft_changed("Half a th", cx));
+    store.update(cx, |s, cx| s.draft_changed("Half a th", vec![], cx));
     let saves = |daemon: &FakeDaemon| {
         let saves = daemon.calls::<methods::DraftsSave>();
         saves.iter().filter(|c| c["chatId"] == "a").count()

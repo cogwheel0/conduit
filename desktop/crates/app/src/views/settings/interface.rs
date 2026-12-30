@@ -67,6 +67,12 @@ fn available(store: &Entity<InterfaceStore>, cx: &App) -> Option<InterfaceSettin
     Some(store.read(cx).settings().clone()).filter(|s| s.available)
 }
 
+/// [`available`] once the account's server has said in this run what acts by
+/// itself: until then that is off, whatever the account has, and has no switch.
+fn acting(store: &Entity<InterfaceStore>, cx: &App) -> Option<InterfaceSettingsDto> {
+    available(store, cx).filter(|s| !s.kept_only)
+}
+
 /// The Image Compression size fields: what they hold is saved on Return
 /// and when focus leaves them, an empty side being no limit. A side typed
 /// in and not saved yet keeps its text when the settings are read again;
@@ -396,10 +402,24 @@ pub fn chat_sections(
         ],
         cx,
     );
+    let auto_copy = acting(store, cx).map(|s| {
+        switch(
+            store,
+            "auto-copy-response",
+            l10n.desktop_auto_copy_response(),
+            l10n.desktop_auto_copy_response_description(),
+            s.response_auto_copy,
+            |v| InterfaceSettingsPatch {
+                response_auto_copy: Some(v),
+                ..Default::default()
+            },
+            cx,
+        )
+    });
     let messages = settings_section(
         l10n.desktop_messages_section(),
         None,
-        vec![
+        [
             switch(
                 store,
                 "markdown-in-your-messages",
@@ -436,19 +456,10 @@ pub fn chat_sections(
                 },
                 cx,
             ),
-            switch(
-                store,
-                "auto-copy-response",
-                l10n.desktop_auto_copy_response(),
-                l10n.desktop_auto_copy_response_description(),
-                s.response_auto_copy,
-                |v| InterfaceSettingsPatch {
-                    response_auto_copy: Some(v),
-                    ..Default::default()
-                },
-                cx,
-            ),
-        ],
+        ]
+        .into_iter()
+        .chain(auto_copy)
+        .collect(),
         cx,
     );
     let mut attachment_rows = vec![
@@ -664,7 +675,7 @@ fn appearance_switches(
     )
 }
 
-/// Settings › Voice: Auto-Playback Response and Auto-Send.
+/// Settings › Voice: Auto-Playback Response and Auto-Send ([`acting`]).
 pub fn voice_section(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
     let section = voice_switches(store, l10n, cx)?;
     Some(with_save_error(store, section, l10n, cx))
@@ -690,7 +701,7 @@ fn with_save_error(
 }
 
 fn voice_switches(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
-    let s = available(store, cx)?;
+    let s = acting(store, cx)?;
     Some(
         settings_section(
             l10n.voice(),
@@ -795,6 +806,31 @@ mod tests {
         cx.update(|cx| set_detect_artifacts(&store, &settings, true, false, cx));
         cx.run_until_parked();
         assert!(!mac(cx));
+    }
+
+    /// What acts by itself has no switch while only an earlier run's settings are
+    /// known, which can't say how the account has it; the others have theirs.
+    #[gpui_kit::test]
+    fn what_acts_by_itself_waits_for_the_servers_word(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        for kept_only in [true, false] {
+            daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+                available: true,
+                kept_only,
+                speech_auto_send: !kept_only,
+                ..Default::default()
+            });
+            store.update(cx, |s, cx| s.refresh(cx));
+            cx.run_until_parked();
+            cx.update(|cx| {
+                let l10n = L10n::new("en");
+                assert!(available(&store, cx).is_some());
+                assert_eq!(acting(&store, cx).is_none(), kept_only);
+                assert_eq!(voice_section(&store, &l10n, cx).is_none(), kept_only);
+            });
+        }
     }
 
     #[test]

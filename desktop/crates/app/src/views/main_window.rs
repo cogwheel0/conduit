@@ -1086,7 +1086,7 @@ impl Render for MainWindow {
         let calls =
             self.stores.call.read(cx).is_active() || (shows_main && pane.call_startable(cx));
         let chat_settings = shows_main && pane.can_open_chat_settings(cx);
-        let tool_settings = shows_main && !pane.settings_offer.tool_targets.is_empty();
+        let tool_settings = shows_main && pane.can_open_tool_settings(cx);
         let (settings, speech) = (self.settings.clone(), self.stores.speech.clone());
 
         // A click on no control focuses the window itself (closing the model

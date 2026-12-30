@@ -51,6 +51,13 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
     format!("composer:{store}:{kind}")
 }
 
+/// Whether a notice about `about` is a message box's ([`composer_notice_about`]).
+pub(crate) fn is_composer_notice(about: &str) -> bool {
+    ["attachment:", "server-file:", "composer:"]
+        .iter()
+        .any(|kind| about.starts_with(kind))
+}
+
 /// The sentence a composer notice shows, or None for an event the
 /// composer shows itself (its drafts).
 pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {

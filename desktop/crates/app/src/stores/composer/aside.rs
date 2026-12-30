@@ -24,7 +24,7 @@ pub(super) static NEW_CHAT: DraftKey = DraftKey {
 /// was sent, until New Chat is shown again.
 pub(super) struct Aside {
     /// Its words; None while the stored draft is read.
-    text: Option<String>,
+    text: Option<DraftWords>,
     pub(super) used: OneShot,
     model: Option<OwnModel>,
     /// Its own settings.
@@ -33,8 +33,8 @@ pub(super) struct Aside {
     shown: Option<String>,
     /// What is stored for it, with words from outside in front of it or
     /// without.
-    saved: String,
-    alone: String,
+    saved: DraftWords,
+    alone: DraftWords,
     /// The words from outside are stored in front of it: what is beside them is
     /// then too.
     in_front: bool,
@@ -142,17 +142,18 @@ impl ComposerStore {
             }
         } else {
             let read = self.draft_reading.is_none();
+            let words = DraftWords::new(text, &mentions);
             if let Some(key) = self.draft.clone()
                 && read
                 && !self.draft_unknown
                 && self.may_store(text)
-                && text != self.draft_saved
+                && words != self.draft_saved
             {
-                self.save_now(&key, text, cx);
-                self.draft_saved = text.to_string();
+                self.save_now(&key, words.clone(), cx);
+                self.draft_saved = words.clone();
             }
             self.aside = Some(Aside {
-                text: read.then(|| text.to_string()),
+                text: read.then_some(words),
                 model: self.new_chat_model.own.clone(),
                 settings: self.no_settings(),
                 shown: self.selected_model().map(|m| m.id.clone()),
@@ -243,19 +244,20 @@ impl ComposerStore {
         if aside.unknown || !self.may_store(text) {
             return;
         }
-        let Some(typed) = aside.text.as_deref() else {
+        let Some(typed) = &aside.text else {
             return;
         };
         let draft = if self.temporary { &aside.alone } else { typed };
+        let words = self.box_words(text);
         let as_it_came = outside.came.as_ref().is_some_and(|(came, _)| came == text);
         let in_front = !as_it_came && !text.trim().is_empty();
         let row = match (in_front, draft.is_empty()) {
-            (false, _) => draft.to_string(),
-            (true, true) => text.to_string(),
-            (true, false) => format!("{text}\n\n{draft}"),
+            (false, _) => draft.clone(),
+            (true, true) => words,
+            (true, false) => words.above(draft.clone()),
         };
         if row != aside.saved {
-            self.save_now(&key, &row, cx);
+            self.save_now(&key, row.clone(), cx);
         }
         let aside = self.aside.as_mut().expect("just read");
         (aside.saved, aside.in_front) = (row, in_front);
@@ -457,12 +459,16 @@ impl ComposerStore {
         self.new_chat_model.own = aside.model;
         self.new_chat = aside.settings;
         let unread = aside.unknown || aside.text.is_none();
-        let mentions = std::mem::take(&mut aside.used.mentions);
+        // The words have them, too.
+        aside.used.mentions.clear();
         self.put_draft(aside.used, cx);
         self.ask_what_is_back(cx);
         cx.notify();
         match aside.text {
-            Some(text) => cx.emit(ComposerEvent::DraftBack(text, mentions)),
+            Some(words) => {
+                let (text, mentions) = words.into_parts();
+                cx.emit(ComposerEvent::DraftBack(text, mentions))
+            }
             None => cx.emit(ComposerEvent::DraftBack(String::new(), vec![])),
         }
         // Not read before: it goes in front of the words that are back.
@@ -541,13 +547,13 @@ impl ComposerStore {
         }
     }
 
-    /// `text` is stored again for the draft put aside, if that is `ticket`'s.
-    pub(super) fn stored_aside(&mut self, ticket: CompositionTicket, text: &str) -> bool {
+    /// `words` are stored again for the draft put aside, if that is `ticket`'s.
+    pub(super) fn stored_aside(&mut self, ticket: CompositionTicket, words: &DraftWords) -> bool {
         let aside = self.aside.as_mut();
         let Some(aside) = aside.filter(|aside| aside.used.draft == ticket.round) else {
             return false;
         };
-        (aside.saved, aside.alone) = (text.to_string(), text.to_string());
+        (aside.saved, aside.alone) = (words.clone(), words.clone());
         aside.in_front = false;
         true
     }

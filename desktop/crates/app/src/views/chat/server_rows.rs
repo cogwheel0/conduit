@@ -352,6 +352,7 @@ pub fn draw(
                 .child(super::markdown::server_text(
                     &state.body(index, &row.body, cx),
                     SharedString::from(format!("server-row-text-{key}-{index}")),
+                    l10n,
                 ))
                 .into_any_element(),
         };

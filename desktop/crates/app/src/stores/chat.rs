@@ -183,8 +183,8 @@ pub struct LiveTurn {
     /// It is over by what the daemon said of the chat: its own end was not
     /// heard.
     missed: bool,
-    /// The finished words that stood under its id as its turn started.
-    before: Option<String>,
+    /// The finished answer that stood under its id as its turn started.
+    before: Option<Stale>,
 }
 
 impl LiveTurn {
@@ -1019,6 +1019,8 @@ pub struct ChatStore {
     /// A version chosen while a switch was on its way: made the chat's once
     /// that one has landed (the last choice wins).
     queued_version: Option<String>,
+    /// The answers read as waiting to go out ([`Self::waited_got_through`]).
+    waited: std::collections::HashSet<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
     /// The parts the pointer is over, by the answer row that acts on them.
@@ -1175,6 +1177,7 @@ impl ChatStore {
             merge: None,
             switching: false,
             queued_version: None,
+            waited: Default::default(),
             editing_answer: None,
             hovered_parts: HashMap::new(),
             answer_target: None,
@@ -1588,6 +1591,9 @@ impl ChatStore {
                     self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
+                    if self.waited_got_through() {
+                        super::files::retry_failed_images(cx);
+                    }
                     let ends = self.missed_ends();
                     if self.settle() {
                         self.fetch_again(cx);
@@ -2003,7 +2009,7 @@ impl ChatStore {
                     .find(|m| m.id == e.message_id && !m.streaming && m.queued.is_none())
                     // An empty one that did not fail was no attempt.
                     .filter(|m| m.error_code.is_some() || !m.content.trim().is_empty())
-                    .map(|m| m.content.clone());
+                    .map(Stale::of);
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
                 // Told again after a reconnect, it is the same attempt.
@@ -3191,11 +3197,22 @@ impl ChatStore {
         self.missing && self.detail.is_none()
     }
 
+    /// A temporary chat, as it was opened or, opened again, as the daemon says.
+    pub fn is_temporary(&self) -> bool {
+        self.temporary || self.detail.as_ref().is_some_and(|d| d.temporary)
+    }
+
+    /// Save Chat made it a stored one: also before it is read again.
+    pub fn becomes_stored(&mut self) {
+        self.temporary = false;
+        if let Some(detail) = self.detail.get_mut() {
+            detail.temporary = false;
+        }
+    }
+
     /// Edit and rate apply, too: [`Self::can_run_again`] in a stored chat.
     pub fn can_branch(&self) -> bool {
-        !self.temporary
-            && !self.detail.as_ref().is_some_and(|d| d.temporary)
-            && self.can_run_again()
+        !self.is_temporary() && self.can_run_again()
     }
 
     /// An answer may be asked for again: a chat of this account with nothing

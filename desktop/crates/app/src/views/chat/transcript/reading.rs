@@ -345,6 +345,8 @@ impl Transcript {
             Some((_, RowView::Assistant(row))) => row
                 .update(cx, |r, cx| r.find_texts(cx))
                 .into_iter()
+                // Read Aloud says what the model wrote.
+                .filter(|(key, _)| !super::super::note_title::is_card(key))
                 .map(|(_, state)| state)
                 .collect(),
             _ => vec![],

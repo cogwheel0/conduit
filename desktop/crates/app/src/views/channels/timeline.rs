@@ -713,7 +713,7 @@ impl ChannelTimeline {
         } else if !message.display.trim().is_empty() {
             let state = self.text_state(&key, &message.display, cx);
             column = column.child(div().text_size(px(m.body)).text_color(r.text).child(
-                crate::views::chat::markdown::server_text(&state, key.clone().into()),
+                crate::views::chat::markdown::server_text(&state, key.clone().into(), cx.l10n()),
             ));
         }
         if !message.files.is_empty() {

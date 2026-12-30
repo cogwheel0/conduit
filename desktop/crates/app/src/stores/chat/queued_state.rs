@@ -1,6 +1,8 @@
 //! What an answer that waits to go out waits for.
 
-use conduit_protocol::QueuedCompletionDto;
+use conduit_protocol::{ChatMessageDto, MessageBlockKind, QueuedCompletionDto};
+
+use super::ChatStore;
 
 /// What an answer waiting to go out waits for, as its banner says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,6 +37,31 @@ pub enum QueuedState {
     /// Sending it failed because the message it follows is gone from the
     /// server: sent again it fails again, so only Remove.
     ParentGone,
+}
+
+impl ChatStore {
+    /// Whether an answer that waited to go out is here now: its server can be
+    /// reached, also after a time away that nothing else noticed. Once for each.
+    pub(super) fn waited_got_through(&mut self) -> bool {
+        let messages = self.detail.iter().flat_map(|d| &d.messages);
+        let mut through = false;
+        for m in messages.filter(|m| m.role == "assistant") {
+            if m.queued.is_some() {
+                self.waited.insert(m.id.clone());
+            } else if answered(m) {
+                through |= self.waited.remove(&m.id);
+            }
+        }
+        through
+    }
+}
+
+/// Whether `m` holds something of an answer, which may be a file or a tool's
+/// work alone. An error can stand there though nothing was reached.
+fn answered(m: &ChatMessageDto) -> bool {
+    !m.content.trim().is_empty()
+        || !m.files.is_empty()
+        || (m.blocks.iter()).any(|b| b.kind != MessageBlockKind::Error)
 }
 
 impl QueuedState {

@@ -96,6 +96,7 @@ import 'tool_sign_in_watch.dart';
 part 'models_service_current.dart';
 part 'models_service_effort.dart';
 part 'models_service_summary.dart';
+part 'models_service_unread.dart';
 
 /// How long [currentModel] waits for the account's default to resolve.
 ///
@@ -146,6 +147,7 @@ final class ModelsService {
     EventBus? events,
     this._temporary,
     this._scopeOf,
+    this._timer = Timer.new,
   }) : _events = events {
     if (events != null) {
       _announceChanges(events);
@@ -153,6 +155,10 @@ final class ModelsService {
     }
   }
 
+  final Timer Function(Duration, void Function()) _timer;
+
+  /// The chats being read again ([_tellOnceRead]).
+  final _unread = <String, ({AccountScope account, Timer timer})>{};
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
 
@@ -388,6 +394,7 @@ final class ModelsService {
 
   void dispose() {
     _disposed = true;
+    _stopReadingAgain();
     for (final watch in _watches) {
       watch.close();
     }
@@ -1069,6 +1076,8 @@ final class ModelsService {
   ///   ([chatModelOf]): that model, or once it is gone the selection or the
   ///   default, but only one of the same service. Otherwise none is shown
   ///   and a turn is refused;
+  /// * else, for a chat that couldn't be read, none, and a turn is refused:
+  ///   its own model isn't known, and no other takes its place;
   /// * else the account's selection, unless it is what the app's open chat
   ///   uses, while the server still offers it and
   ///   it is not another chat's coding agent; else the account's default,
@@ -1155,8 +1164,11 @@ final class ModelsService {
             ? savedId
             : null;
         final gonePick = pickOffered ? null : pick;
-        final own =
-            !holds &&
+        final unread = chatId != null && pick == null && chatRead == null;
+        if (unread) _tellOnceRead(chatId, account);
+        final own = unread
+            ? _unreadChatsModel
+            : !holds &&
                 (gonePick != null &&
                         // New Chat has no service to keep to but a Direct
                         // connection's, picked by hand.

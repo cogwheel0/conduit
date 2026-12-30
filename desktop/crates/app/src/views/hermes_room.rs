@@ -1183,6 +1183,7 @@ impl HermesRoomPane {
                                 .child(crate::views::chat::markdown::chat_text(
                                     &state,
                                     format!("hermes-room:{}:{}", self.room_id, item.seq).into(),
+                                    l,
                                 )),
                         )
                     }),

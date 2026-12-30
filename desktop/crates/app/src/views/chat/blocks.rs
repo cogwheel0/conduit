@@ -680,18 +680,20 @@ impl AssistantRow {
         String,
         gpui_kit::Entity<gpui_kit::component::text::TextViewState>,
     )> {
-        // Text and alert bodies, in the answer's order (Find walks them
+        // Text, alert titles and bodies, in the answer's order (Find walks them
         // as drawn).
-        let mut texts: Vec<(bool, usize, String)> = vec![];
+        let mut texts: Vec<(Option<String>, usize, String)> = vec![];
         let (mut text_n, mut alert_n) = (0, 0);
         for b in &self.item.blocks {
             match b.kind {
                 MessageBlockKind::Text => {
-                    texts.push((false, text_n, b.markdown.clone().unwrap_or_default()));
+                    texts.push((None, text_n, b.markdown.clone().unwrap_or_default()));
                     text_n += 1;
                 }
                 MessageBlockKind::Alert => {
-                    texts.push((true, alert_n, b.markdown.clone().unwrap_or_default()));
+                    let kind = b.r#type.as_deref().unwrap_or_default();
+                    let title = super::note_title::label(kind, cx.l10n());
+                    texts.push((Some(title), alert_n, b.markdown.clone().unwrap_or_default()));
                     alert_n += 1;
                 }
                 _ => {}
@@ -700,8 +702,11 @@ impl AssistantRow {
         let now = cx.background_executor().now();
         let reduce_motion = cx.reduce_motion();
         let mut out = vec![];
-        for (alert, ordinal, md) in texts.iter() {
-            if *alert {
+        for (title, ordinal, md) in texts.iter() {
+            if let Some(title) = title {
+                let key = super::note_title::card_key(*ordinal);
+                let state = self.ensure_text(&key, title, cx);
+                out.push((key, state));
                 if !md.trim().is_empty() {
                     let key = format!("alert{ordinal}");
                     let state = self.ensure_text(&key, md, cx);
@@ -863,8 +868,15 @@ impl AssistantRow {
                     let md = if held { self.held(&state_key, md) } else { md };
                     let state = self.text_state(&state_key, md, window, cx);
                     vec![
-                        chat_answer_text(&state, key.clone().into(), server, part(state_key), live)
-                            .into_any_element(),
+                        chat_answer_text(
+                            &state,
+                            key.clone().into(),
+                            server,
+                            part(state_key),
+                            live,
+                            &l10n,
+                        )
+                        .into_any_element(),
                     ]
                 } else {
                     let selected = self.has_selection(cx);
@@ -887,15 +899,16 @@ impl AssistantRow {
                                     server,
                                     part(state_key),
                                     tail,
+                                    &l10n,
                                 )
                                 .into_any_element();
                             }
                             // Made only if it is laid out.
                             let text = {
-                                let (state, key, part) =
-                                    (state.clone(), key.clone(), part(state_key));
+                                let (state, key, part, l10n) =
+                                    (state.clone(), key.clone(), part(state_key), l10n.clone());
                                 move || {
-                                    chat_answer_text(&state, key.into(), server, part, tail)
+                                    chat_answer_text(&state, key.into(), server, part, tail, &l10n)
                                         .into_any_element()
                                 }
                             };
@@ -927,7 +940,7 @@ impl AssistantRow {
                     .flatten()
                     .map(|b| {
                         let state = self.text_state(&format!("reasoning{ordinal}"), &b, window, cx);
-                        chat_text_of(&state, key.clone().into(), server)
+                        chat_text_of(&state, key.clone().into(), server, &l10n)
                     });
                 // No gap: the space above the body opens with it (reveal).
                 div()
@@ -1023,6 +1036,8 @@ impl AssistantRow {
             MessageBlockKind::Alert => {
                 let kind = block.r#type.clone().unwrap_or_default();
                 let (label, glyph, color) = alert_style(&kind, &l10n, &t);
+                let title_key = super::note_title::card_key(ordinal);
+                let title = self.text_state(&title_key, &label, window, cx);
                 let md = block.markdown.clone().unwrap_or_default();
                 let body = (!md.trim().is_empty()).then(|| {
                     let state = self.text_state(&format!("alert{ordinal}"), &md, window, cx);
@@ -1030,7 +1045,7 @@ impl AssistantRow {
                         .text_size(px(m.body))
                         .line_height(relative(m.leading))
                         .text_color(r.text)
-                        .child(chat_text_of(&state, key.clone().into(), server))
+                        .child(chat_text_of(&state, key.clone().into(), server, &l10n))
                 });
                 div()
                     .id(ElementId::Name(format!("alert-{key}-{i}").into()))
@@ -1048,20 +1063,13 @@ impl AssistantRow {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(icon(glyph, 16., color))
-                                    .child(
-                                        div()
-                                            .text_size(px(m.body))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(color)
-                                            .child(SharedString::from(label)),
-                                    ),
-                            )
+                            .child(super::note_title::card_line(
+                                &title,
+                                glyph,
+                                color,
+                                px(m.body),
+                                cx,
+                            ))
                             .children(body),
                     )
                     .into_any_element()
@@ -1143,7 +1151,7 @@ impl AssistantRow {
                     .flatten()
                     .map(|o| {
                         let state = self.text_state(&format!("output{ordinal}"), &o, window, cx);
-                        chat_text_of(&state, key.clone().into(), server)
+                        chat_text_of(&state, key.clone().into(), server, &l10n)
                     });
                 let title = code_title(block, &l10n);
                 let body = div()
@@ -1308,7 +1316,7 @@ impl AssistantRow {
                         let state = self.text_state(&format!("details{ordinal}"), &b, window, cx);
                         div()
                             .text_size(px(m.control))
-                            .child(chat_text_of(&state, key.clone().into(), server))
+                            .child(chat_text_of(&state, key.clone().into(), server, &l10n))
                             .into_any_element()
                     });
                 let pending = block.pending == Some(true);
@@ -1805,10 +1813,9 @@ pub fn alert_style(
     t: &ConduitTheme,
 ) -> (String, IconName, gpui_kit::Hsla) {
     let r = t.roles;
-    match kind {
-        "tip" => (l10n.alert_tip(), IconName::Lightbulb, r.success),
+    let (glyph, color) = match kind {
+        "tip" => (IconName::Lightbulb, r.success),
         "important" => (
-            l10n.alert_important(),
             IconName::CircleAlert,
             if t.dark {
                 gpui_kit::hsla(270. / 360., 0.65, 0.72, 1.)
@@ -1816,12 +1823,11 @@ pub fn alert_style(
                 gpui_kit::hsla(270. / 360., 0.55, 0.48, 1.)
             },
         ),
-        "warning" => (l10n.alert_warning(), IconName::TriangleAlert, r.warning),
-        "caution" => (l10n.alert_caution(), IconName::OctagonAlert, r.danger),
+        "warning" => (IconName::TriangleAlert, r.warning),
+        "caution" => (IconName::OctagonAlert, r.danger),
         // Blue, as on the phone (the palette's info tone is teal, too
         // close to the tip's green).
         _ => (
-            l10n.alert_note(),
             IconName::Info,
             if t.dark {
                 gpui_kit::hsla(212. / 360., 0.85, 0.66, 1.)
@@ -1829,7 +1835,8 @@ pub fn alert_style(
                 gpui_kit::hsla(212. / 360., 0.80, 0.45, 1.)
             },
         ),
-    }
+    };
+    (super::note_title::label(kind, l10n), glyph, color)
 }
 
 /// The largest an inline image is drawn (it keeps its proportions); a
@@ -1849,8 +1856,8 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
 /// their app, or a page here ([`held_file`]).
 ///
 /// A server image is a quiet tile while it loads, then the picture at its
-/// own proportions; one that cannot be loaded becomes a full-width tile
-/// with its name and Retry.
+/// own proportions; one that cannot be loaded becomes a tile as wide as its
+/// line, with its name and Retry.
 pub fn file_list(
     id: &str,
     files: &[ChatFileDto],
@@ -2134,7 +2141,11 @@ fn image_tile(
                     l10n.desktop_attachment_image(name),
                     l10n.desktop_image_load_failed()
                 )))
-                .w_full()
+                .debug_selector(|| "picture-failed".into())
+                // Never a share of the row's width: the row's height is
+                // worked out before that width is.
+                .flex_grow_1()
+                .max_w_full()
                 .min_h(px(52.))
                 .px(px(12.))
                 .py(px(8.))

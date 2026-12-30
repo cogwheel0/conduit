@@ -8,6 +8,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatDatabaseProvider;
@@ -23,10 +24,14 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'composer_wire.dart';
+import 'draft_mentions.dart';
 
 /// A save under way, for [account]: the [names] of the copies that it is about
 /// to store, and of those [free] for it though no draft names them.
 typedef _Save = ({AccountScope account, Set<String> names, Set<String> free});
+
+final _storeProvider = Provider.autoDispose
+    .family<ComposerDraftStore, AppDatabase>(composerDraftStoreOf);
 
 /// What the windows' unsent messages hold beside their words, stored with
 /// their drafts, and the copies of their files. The phone's own interface does
@@ -108,6 +113,39 @@ final class DraftItemsService {
     ),
     _container.read(directLocalDatabaseProvider),
   ];
+
+  /// [text] is [draft]'s from now on, with what was [picked] in it
+  /// ([DraftMentions.encode]). All else beside it stays, as it is at the moment of
+  /// the write: not all that changes it waits for its turn. A message that never
+  /// went out is left for the next read, too: [ComposerDraftStore.readItems] would
+  /// put it into the words that go here.
+  Future<void> saveWords(
+    ComposerDraftContext draft,
+    String text,
+    String? picked,
+  ) {
+    final ComposerDraftContext(:scope, :chatId) = draft;
+    final database = _open.firstWhere(
+      (database) =>
+          identical(_container.read(_storeProvider(database)), draft.store),
+    );
+    return database.trackComposerDraftWrite(
+      () => database.transaction(() async {
+        final items = database.composerItemsDao;
+        final there = await items.read(scope, chatId);
+        final beside = DraftMentions.without(there);
+        if (picked != null || beside.length != there.length) {
+          await items.replace(scope, chatId, [...beside, ?picked]);
+        }
+        await database.composerDraftsDao.saveDraft(
+          scope: scope,
+          chatId: chatId,
+          content: text,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+      }),
+    );
+  }
 
   /// The copies that the drafts in [databases] name, in whatever version's way.
   static Future<Set<String>> _namedIn(List<AppDatabase> databases) async => {
@@ -231,11 +269,12 @@ final class DraftItemsService {
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
-      for (final payload in before)
+      for (final payload in DraftMentions.without(before))
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
     atWrite();
-    seen.addAll(before);
+    // What was picked in its words is theirs: it stays as it is by the write.
+    seen.addAll(DraftMentions.without(before));
     for (final other in _seen) {
       if (other.scope == draft.scope && other.chatId == draft.chatId) {
         other.items.addAll(after);

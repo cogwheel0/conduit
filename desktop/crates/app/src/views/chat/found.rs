@@ -1,0 +1,167 @@
+//! What Find in Chat marks behind an element that stands in an answer's text: a
+//! note's title, a citation, a PDF's chip, a formula. The text view paints a fill
+//! behind words alone, and scrolls to words alone. An element has its place in the
+//! source, which says where its text is: with a match there it stands on that one's
+//! fill, whole, and Find scrolls to it. A code block marks the letters itself: its
+//! text is what it shows.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ops::Range;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use conduit_components::views::code_marks::{CodeMarks, Place};
+use conduit_components::views::markdown::{Fill, FillOf};
+use gpui_kit::base::text::{MarkdownNode, RangeHighlight, RenderedText};
+use gpui_kit::{App, Bounds, EntityId, Global, Pixels, Window, px};
+
+/// How long an element is waited for: its row is drawn, and its chunk, by then.
+const SHOWS_WITHIN: Duration = Duration::from_secs(1);
+
+/// The matches in one text. They are painted as long as Find holds this.
+pub struct Found {
+    text: RenderedText,
+    marks: Vec<RangeHighlight>,
+    /// The match to scroll to, and when that was asked.
+    to_show: RefCell<Option<(Range<usize>, Instant)>>,
+    /// Where its element is in this frame.
+    place: Place,
+}
+
+impl Found {
+    /// Scrolls to `range`, if an element stands for it, as `asked` at that moment.
+    pub fn show(self: &Rc<Self>, range: Range<usize>, asked: Instant, cx: &mut App) {
+        *self.to_show.borrow_mut() = Some((range, asked));
+        cx.default_global::<AllFound>().shown = Rc::downgrade(self);
+    }
+
+    /// When the match was asked for that is not scrolled to yet.
+    pub fn still_to_show(&self) -> Option<Instant> {
+        self.to_show.borrow().as_ref().map(|(_, asked)| *asked)
+    }
+
+    fn shows(&self, element: &Range<usize>, now: Instant) -> bool {
+        (self.to_show.borrow().as_ref()).is_some_and(|(range, asked)| {
+            element.contains(&range.start) && now.duration_since(*asked) < SHOWS_WITHIN
+        })
+    }
+}
+
+#[derive(Default)]
+struct AllFound {
+    /// By the state that holds the text.
+    texts: HashMap<EntityId, Weak<Found>>,
+    /// The one that was scrolled to last.
+    shown: Weak<Found>,
+}
+
+impl Global for AllFound {}
+
+/// `marks` are the matches in `text`, which `state` renders. [`tidy`] once all texts
+/// are through.
+pub fn keep(
+    state: EntityId,
+    text: RenderedText,
+    marks: Vec<RangeHighlight>,
+    cx: &mut App,
+) -> Rc<Found> {
+    let found = Rc::new(Found {
+        text,
+        marks,
+        to_show: RefCell::default(),
+        place: Rc::default(),
+    });
+    let all = &mut cx.default_global::<AllFound>().texts;
+    all.insert(state, Rc::downgrade(&found));
+    found
+}
+
+/// Forgets the texts whose matches Find has let go of.
+pub fn tidy(cx: &mut App) {
+    let all = &mut cx.default_global::<AllFound>().texts;
+    all.retain(|_, found| found.strong_count() > 0);
+}
+
+/// How many texts are remembered.
+#[cfg(test)]
+pub fn kept(cx: &App) -> usize {
+    cx.try_global::<AllFound>().map_or(0, |all| all.texts.len())
+}
+
+/// Whether a match in `state`'s text is marked.
+pub fn is_marked(state: EntityId, cx: &App) -> bool {
+    let all = cx.try_global::<AllFound>();
+    all.and_then(|all| all.texts.get(&state))
+        .is_some_and(|found| found.strong_count() > 0)
+}
+
+/// The matches in the code of a block, `node` in `state`'s text.
+pub fn in_code(state: EntityId, node: &MarkdownNode, cx: &App) -> CodeMarks {
+    let found = (cx.try_global::<AllFound>()).and_then(|all| all.texts.get(&state)?.upgrade());
+    let at = |found: &Found| found.text.range_for_source(node.source_range()?);
+    let Some((found, at)) = found.and_then(|found| at(&found).map(|at| (found, at))) else {
+        return CodeMarks::default();
+    };
+    // One can begin before the code or end behind it.
+    let inside = |range: Range<usize>| {
+        let range = range.start.max(at.start)..range.end.min(at.end);
+        (range.start < range.end).then(|| range.start - at.start..range.end - at.start)
+    };
+    let fills = (found.marks.iter())
+        .filter_map(|mark| Some((inside(mark.range())?, mark.background())))
+        .collect();
+    let shows = found.shows(&at, cx.background_executor().now());
+    let shown = found
+        .to_show
+        .borrow()
+        .as_ref()
+        .map(|(range, _)| range.clone());
+    CodeMarks {
+        fills,
+        show: (shown.filter(|_| shows).and_then(inside)).map(|range| (range, found.place.clone())),
+    }
+}
+
+/// The fill of an element in `state`'s text: that of the current match, if it holds
+/// more than one.
+pub fn fill_of(state: EntityId) -> FillOf {
+    Arc::new(move |node, cx| {
+        let found = cx.try_global::<AllFound>()?.texts.get(&state)?.upgrade()?;
+        let at = found.text.range_for_source(node.source_range()?)?;
+        let here = found.marks.iter().filter(|mark| {
+            let range = mark.range();
+            range.start < at.end && at.start < range.end
+        });
+        let color = here
+            .map(RangeHighlight::background)
+            .max_by(|one, other| one.a.total_cmp(&other.a))?;
+        let shows = found.shows(&at, cx.background_executor().now());
+        Some(Fill {
+            color,
+            place: shows.then(|| found.place.clone()),
+        })
+    })
+}
+
+/// An answer is laid out: its list scrolls to the element that Find shows, if that
+/// is in it. After the words, so it counts more than the words beside it, to which
+/// the text view scrolls.
+pub fn scroll_to_shown(_: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App) {
+    let all = cx.try_global::<AllFound>();
+    let Some(found) = all.and_then(|all| all.shown.upgrade()) else {
+        return;
+    };
+    let Some(place) = found.place.take() else {
+        return;
+    };
+    window.request_autoscroll(place);
+    let seen = window.content_mask().bounds.dilate(px(0.5));
+    if place.top() >= seen.top() && place.bottom() <= seen.bottom() {
+        // Once: from now on the person scrolls.
+        found.to_show.take();
+    } else {
+        window.request_animation_frame();
+    }
+}

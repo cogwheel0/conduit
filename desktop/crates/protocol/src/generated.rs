@@ -16558,7 +16558,7 @@ pub struct DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored.
+/// as it is stored, but for `DraftSave.mentions`, which go with the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16569,6 +16569,11 @@ pub struct DraftSave {
     /// Empty: the draft has no words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// What was picked in `text` (`@`, `$`). It is written with that: null beside a
+    /// text clears what was stored, and without one it is not looked at. One counts
+    /// only while its name stands at its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<ComposerMentionDto>>,
     /// All that the message holds beside its words, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
@@ -16591,6 +16596,10 @@ pub struct DraftSave {
 pub struct Draft {
     #[serde(default)]
     pub text: String,
+    /// What was picked in `text`, where its name stands; null: nothing. The host's
+    /// own composer keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<ComposerMentionDto>>,
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
@@ -16610,6 +16619,7 @@ impl Default for Draft {
     fn default() -> Self {
         Self {
             text: Default::default(),
+            mentions: None,
             stored: default_draft_stored(),
             items: None,
             model: None,
@@ -18490,13 +18500,20 @@ pub enum ChatTextDirectionDto {
 /// to the web and the phone. Each is the account's own value, else the
 /// server's default for every user, else Open WebUI's. Reply to
 /// `settings.interface` and `settings.setInterface`;
-/// `settings.interfaceChanged` follows a change from any window.
+/// `settings.interfaceChanged` follows a change, from any window or found on the
+/// server, and the server's first word since the start (`keptOnly`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InterfaceSettingsDto {
     /// An Open WebUI account is signed in, so these apply.
     #[serde(default)]
     pub available: bool,
+    /// These are what its server said in an earlier run, as it hasn't answered in
+    /// this one yet. What acts by itself (`responseAutoCopy`,
+    /// `responseAutoPlayback`, `speechAutoSend`) is off then, whatever the account
+    /// has: not to be shown as its setting.
+    #[serde(default)]
+    pub kept_only: bool,
     #[serde(default = "default_interface_settings_dto_title_auto_generate")]
     pub title_auto_generate: bool,
     #[serde(default = "default_interface_settings_dto_auto_follow_ups")]
@@ -18572,6 +18589,7 @@ impl Default for InterfaceSettingsDto {
     fn default() -> Self {
         Self {
             available: Default::default(),
+            kept_only: Default::default(),
             title_auto_generate: default_interface_settings_dto_title_auto_generate(),
             auto_follow_ups: default_interface_settings_dto_auto_follow_ups(),
             auto_tags: default_interface_settings_dto_auto_tags(),
@@ -23343,8 +23361,9 @@ pub mod methods {
     }
 
     /// The Open WebUI account's Interface settings kept on its server (auto-
-    /// generation, display, rendering, copying, input and voice switches);
-    /// `settings.interfaceChanged` follows a change.
+    /// generation, display, rendering, copying, input and voice switches). It
+    /// answers with what is known at once, and `settings.interfaceChanged` follows
+    /// if the server says something else, or says it for the first time.
     ///
     /// `settings.interface`: no params -> InterfaceSettingsDto.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -32335,8 +32354,9 @@ pub mod events {
     /// Core's `AppSettings` changed, from any window or the daemon itself.
     /// No payload; `settings.get` says what they are now.
     pub const SETTINGS_CHANGED: &str = "settings.changed";
-    /// The account's Interface settings changed from a window. No payload;
-    /// `settings.interface` says what they are now.
+    /// The account's Interface settings are others now, whether from a window or
+    /// found so on its server, or the server has said them for the first time since
+    /// the start. No payload; `settings.interface` says what they are now.
     pub const SETTINGS_INTERFACE_CHANGED: &str = "settings.interfaceChanged";
     /// The notification settings changed (`notifications.get` says how), from
     /// any window, the server's mirror or the daemon itself. No payload.
@@ -32883,8 +32903,9 @@ pub enum Event {
     ///
     /// `settings.changed`.
     SettingsChanged,
-    /// The account's Interface settings changed from a window. No payload;
-    /// `settings.interface` says what they are now.
+    /// The account's Interface settings are others now, whether from a window or
+    /// found so on its server, or the server has said them for the first time since
+    /// the start. No payload; `settings.interface` says what they are now.
     ///
     /// `settings.interfaceChanged`.
     SettingsInterfaceChanged,
@@ -35408,12 +35429,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x28cdc6d37f34, // dto Draft
+    0x5e460c7da8a3, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
     0xbf6f48210bbf, // dto DraftModelDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0x41160ffc543a, // dto DraftSave
+    0x7fbe4e0256d0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument
@@ -35607,7 +35628,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x305f278b94da, // dto IntentChatsQuery
     0x7f5002cb70b8, // dto IntentLink
     0x62e44d9bc686, // dto IntentLinkResult
-    0x61ad289f6474, // dto InterfaceSettingsDto
+    0x76b9bbf7b09f, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
     0x13f9518a7a4b, // dto KeptDraftFile
     0x1816ef598233, // dto KeptOnlyHereDto

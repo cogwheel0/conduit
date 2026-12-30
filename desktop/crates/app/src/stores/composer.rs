@@ -53,6 +53,7 @@ mod approval;
 mod aside;
 mod compare_with;
 mod comparison;
+mod draft_words;
 mod kind;
 mod lasting;
 mod model_lines;
@@ -65,9 +66,11 @@ mod pins;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
+pub use draft_words::DraftWords;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
+pub use owed::WayHome;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;
@@ -272,6 +275,14 @@ impl UploadError {
             refusal,
         }
     }
+
+    /// Whether the file might be taken with another one gone.
+    fn is_over_limit(&self) -> bool {
+        matches!(
+            self.reason.as_deref(),
+            Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
+        )
+    }
 }
 
 pub type UploadFuture = Pin<Box<dyn Future<Output = Result<UploadedFile, UploadError>> + Send>>;
@@ -375,10 +386,10 @@ pub struct Along {
     pub recordings: Option<u64>,
     /// A temporary chat's stored draft: its words, back in the box, are stored
     /// no more.
-    pub draft: Option<(DraftKey, String)>,
+    pub draft: Option<(DraftKey, DraftWords)>,
     /// The draft it goes out from, and the number of that send
-    /// ([`ComposerStore::draft_settled`]).
-    pub sending: Option<(DraftKey, u64)>,
+    /// ([`ComposerStore::draft_settled`]); those of each, where several became one.
+    pub sending: Vec<(DraftKey, u64)>,
 }
 
 /// What one message uses up ([`ComposerStore::one_shot`]).
@@ -526,7 +537,7 @@ impl OneShot {
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
-                sending: later.along.sending.or(first.along.sending),
+                sending: [first.along.sending, later.along.sending].concat(),
             },
             from_outside: later.from_outside,
         };
@@ -584,6 +595,9 @@ pub struct Attachment {
     /// Refused for the message's limits (too many, or too large together):
     /// tried again when another file is removed.
     over_limit: bool,
+    /// Refused as its message was sent or queued, and not judged for its box yet
+    /// ([`ComposerStore::judge_refused`]).
+    refused_away: Option<UploadError>,
     /// The Direct (or Apple) model that does not read it: tried again for
     /// another of those ([`ComposerStore::check_refused_again`]).
     refused_by: Option<String>,
@@ -655,6 +669,7 @@ impl Attachment {
             held_for: None,
             added_for: None,
             over_limit: false,
+            refused_away: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -745,6 +760,40 @@ impl Attachment {
 
     pub fn failed(&self) -> bool {
         matches!(self.state, UploadState::Failed { .. })
+    }
+
+    /// [`Self::refuse`], until it is judged for the box it comes back to.
+    fn refuse_away(&mut self, e: UploadError) -> ComposerEvent {
+        let says = self.refuse(e.clone());
+        self.refused_away = Some(e);
+        says
+    }
+
+    /// Its model does not take it, for `e`'s reason. The event says so.
+    fn refuse(&mut self, e: UploadError) -> ComposerEvent {
+        log::warn!("attachment {}: {}", self.name, e.message);
+        let reason = e.reason.as_deref();
+        // Not a failure: the model does not take it (the chip says so, the
+        // notice says what to do).
+        self.refused = Some(match reason {
+            Some("uploadsNotAllowed") => Refusal::NotAllowed,
+            _ => Refusal::NotYetForModel,
+        });
+        self.over_limit = e.is_over_limit();
+        // About the model, not the file or how many there are.
+        self.refused_by = matches!(reason, Some("noImages" | "unsupportedDocument"))
+            .then(|| self.held_for.as_ref().map(|(model, ..)| model.clone()))
+            .flatten();
+        self.state = UploadState::Failed {
+            error: e.message,
+            retry: self.bytes.is_some(),
+        };
+        ComposerEvent::DirectFileRefused {
+            id: self.local_id,
+            name: self.name.clone(),
+            reason: e.reason.unwrap_or_default(),
+            limit: e.limit,
+        }
     }
 
     /// The user may try this one again.
@@ -926,7 +975,7 @@ pub enum ComposerEvent {
     /// Another chat's draft is now the composer's: what it showed goes.
     DraftSwitched,
     /// The draft for [`DraftKey`] was read: the composer shows it.
-    DraftLoaded { key: DraftKey, text: String },
+    DraftLoaded { key: DraftKey, words: DraftWords },
     /// The draft read ended, however it ended (read, failed, another chat
     /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
     /// when it was read.
@@ -1148,7 +1197,9 @@ pub struct ComposerStore {
     new_chat_folder: Option<String>,
     /// The folder the new chat is made in, whichever draft it has.
     filed_in: Option<String>,
-    draft_saved: String,
+    draft_saved: DraftWords,
+    /// What is picked in the words of the box ([`Self::box_words`]).
+    box_mentions: Vec<ComposerMentionDto>,
     /// The newest [`Self::draft_round`] given out.
     rounds: u64,
     /// How many fresh requests came in ([`Self::await_content`]).
@@ -1320,7 +1371,8 @@ impl ComposerStore {
             draft: None,
             new_chat_folder: None,
             filed_in: None,
-            draft_saved: String::new(),
+            draft_saved: DraftWords::default(),
+            box_mentions: vec![],
             rounds: 0,
             fresh_requests: 0,
             owed: owed::Owed::default(),
@@ -3496,6 +3548,7 @@ impl ComposerStore {
         for (id, bytes) in held {
             self.upload(id, bytes, cx);
         }
+        self.judge_refused(cx);
         self.check_refused_again(cx);
         // A file restored, left out or held again shows so, whatever called.
         cx.notify();
@@ -3751,6 +3804,7 @@ impl ComposerStore {
             held_for: None,
             added_for,
             over_limit: false,
+            refused_away: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -3799,6 +3853,10 @@ impl ComposerStore {
             self.fail(id, "the daemon is not running".into(), false, cx);
             return;
         };
+        // Tried anew, it is judged by what comes of that.
+        if let Some(a) = self.get(id) {
+            a.refused_away = None;
+        }
         // A parked file is another chat's: held until its draft is back.
         let shown = self.attachments.iter().any(|a| a.local_id == id);
         let files = if shown { self.files() } else { Files::Unknown };
@@ -4224,10 +4282,7 @@ impl ComposerStore {
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
-                let over_limit = matches!(
-                    e.reason.as_deref(),
-                    Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
-                );
+                let over_limit = e.is_over_limit();
                 // Judged beside a file refused, removed or resized since: the
                 // tray it was refused for is gone, so it is judged again.
                 if over_limit
@@ -4261,32 +4316,8 @@ impl ComposerStore {
         let Some(a) = self.get(id) else {
             return;
         };
-        log::warn!("attachment {}: {}", a.name, e.message);
-        let name = a.name.clone();
-        // Not a failure: the model does not take it (the chip says so, the
-        // notice says what to do).
-        a.refused = Some(match e.reason.as_deref() {
-            Some("uploadsNotAllowed") => Refusal::NotAllowed,
-            _ => Refusal::NotYetForModel,
-        });
-        a.over_limit = over_limit;
-        // About the model, not the file or how many there are.
-        a.refused_by = matches!(
-            e.reason.as_deref(),
-            Some("noImages" | "unsupportedDocument")
-        )
-        .then(|| a.held_for.as_ref().map(|(model, ..)| model.clone()))
-        .flatten();
-        a.state = UploadState::Failed {
-            error: e.message,
-            retry: a.bytes.is_some(),
-        };
-        cx.emit(ComposerEvent::DirectFileRefused {
-            id,
-            name,
-            reason: e.reason.unwrap_or_default(),
-            limit: e.limit,
-        });
+        let refused = a.refuse(e);
+        cx.emit(refused);
         // Refused for what it is, it no longer counts beside the others.
         if !over_limit {
             self.make_room(cx);
@@ -4550,14 +4581,11 @@ impl ComposerStore {
 
     /// Whether the message may be queued behind a running answer, or handed
     /// to it: not one with models of its own, which would go to the chat's;
-    /// nor with a file held on this computer for a model's own request, which
-    /// the queue does not take.
+    /// nor with a file held on this computer for the `@` model.
     pub fn queueable(&self) -> bool {
+        let for_mention = |a: &Attachment| a.to == Some(UploadTo::Device) || a.waiting();
         !self.has_own_models()
-            && !self
-                .attachments
-                .iter()
-                .any(|a| a.to == Some(UploadTo::Device) || (self.mention.is_some() && a.waiting()))
+            && !(self.mention.is_some() && self.attachments.iter().any(for_mention))
     }
 
     /// Says why a message that may not be queued stays in the box, behind an
@@ -4849,11 +4877,14 @@ impl ComposerStore {
             self.save_now(&old, "", cx);
         }
         // What a refused message puts back is only what is stored.
-        let stored = if self.temporary { "" } else { text };
+        let stored = match self.temporary {
+            true => DraftWords::default(),
+            false => self.box_words(text),
+        };
         if !stored.is_empty() {
-            self.save_now(&key, stored, cx);
+            self.save_now(&key, stored.clone(), cx);
         }
-        self.draft_saved = stored.to_string();
+        self.draft_saved = stored;
         self.draft_unknown = false;
         self.lasting.begun(&key);
         self.draft = Some(key);
@@ -5015,7 +5046,8 @@ impl ComposerStore {
         if same {
             return;
         }
-        self.left_while_saved(text);
+        let words = self.box_words(text);
+        self.left_while_saved(&words);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         self.leave_message(cx);
@@ -5024,18 +5056,19 @@ impl ComposerStore {
         if let Some(old) = self.draft.take()
             && self.draft_reading.is_none()
             && self.may_store(text)
-            && text != self.draft_saved
+            && words != self.draft_saved
         {
             if !self.draft_unknown {
-                self.save_now(&old, text, cx);
+                self.save_now(&old, words, cx);
             } else if !outside {
-                self.save_below(old, text, cx);
+                self.save_below(old, words, cx);
             }
         }
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
-        self.draft_saved = String::new();
+        self.draft_saved = DraftWords::default();
+        self.box_mentions.clear();
         self.draft_unknown = false;
         if let Some(key) = &key {
             self.owed.is_back(key);
@@ -5096,10 +5129,10 @@ impl ComposerStore {
                         return;
                     }
                     match (s.draft.clone(), draft) {
-                        (Some(key), Ok(text)) if s.holds(ticket) => {
+                        (Some(key), Ok(words)) if s.holds(ticket) => {
                             s.draft_unknown = false;
-                            s.draft_saved = text.clone();
-                            cx.emit(ComposerEvent::DraftLoaded { key, text });
+                            s.draft_saved = words.clone();
+                            cx.emit(ComposerEvent::DraftLoaded { key, words });
                         }
                         // Never settled on absence: not an empty draft.
                         (_, Err(e)) => {
@@ -5119,8 +5152,19 @@ impl ComposerStore {
         ));
     }
 
-    /// The text changed: kept 400 ms after it last did.
-    pub fn draft_changed(&mut self, text: &str, cx: &mut Context<Self>) {
+    /// `text`, all that is in the box, with what is picked in it.
+    fn box_words(&self, text: &str) -> DraftWords {
+        DraftWords::new(text, &self.box_mentions)
+    }
+
+    /// The text changed, `mentions` picked in it: kept 400 ms after it last did.
+    pub fn draft_changed(
+        &mut self,
+        text: &str,
+        mentions: Vec<ComposerMentionDto>,
+        cx: &mut Context<Self>,
+    ) {
+        self.box_mentions = mentions;
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5135,11 +5179,11 @@ impl ComposerStore {
             self._draft = None;
             return;
         }
-        if text == self.draft_saved {
+        let words = self.box_words(text);
+        if words == self.draft_saved {
             self._draft = None;
             return;
         }
-        let text = text.to_string();
         // Not known, nothing is written over the stored draft.
         if self.draft_unknown {
             self._draft = None;
@@ -5153,9 +5197,9 @@ impl ComposerStore {
                 let _ = this.update(cx, |s, cx| {
                     let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
                     // It can have become a temporary chat's meanwhile.
-                    if kept && s.may_store(&text) {
-                        s.save_now(&key, &text, cx);
-                        s.draft_saved = text;
+                    if kept && s.may_store(&words) {
+                        s.save_now(&key, words.clone(), cx);
+                        s.draft_saved = words;
                     }
                 });
             }),
@@ -5177,7 +5221,7 @@ impl ComposerStore {
         };
         Along {
             recordings: None,
-            sending: Some(self.send_draft(&key, !stored.is_empty())),
+            sending: vec![self.send_draft(&key, !stored.is_empty())],
             draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
     }
@@ -5294,42 +5338,22 @@ impl ComposerStore {
         true
     }
 
-    /// A send given back because the daemon's count, at send, refused the
-    /// file it names (`args.fileId`): that file is marked as an upload the
-    /// limits refused, with its sentence, so the next Send carries the
-    /// others. False when no file here is that one.
-    pub fn refused_at_send(&mut self, e: &RpcError, cx: &mut Context<Self>) -> bool {
-        let Some(held) = e.args.get("fileId") else {
-            return false;
-        };
-        let Some(id) = self
-            .attachments
-            .iter()
-            .find(|a| a.held_id().as_ref() == Some(held))
-            .map(|a| a.local_id)
-        else {
-            let refusal = UploadError::from_rpc(e);
-            if refusal.reason.as_deref() == Some("heldFileGone") {
-                self.gone_from_unsent(held, &refusal.message);
-            }
-            return false;
-        };
-        let mut refusal = UploadError::from_rpc(e);
-        // Gone from where the daemon held it: not sent, and Try Again holds
-        // it anew from the composer's own copy.
-        if refusal.reason.as_deref() == Some("heldFileGone") {
-            let retry = self.get(id).is_some_and(|a| a.bytes.is_some());
-            self.fail(id, refusal.message, retry, cx);
-            return true;
+    /// The files here that were refused away from this box are judged for it, as
+    /// any other is that its model does not take: fitted, tried again where what
+    /// they were judged beside is gone, or refused. Not before it is known where
+    /// the message goes.
+    fn judge_refused(&mut self, cx: &mut Context<Self>) {
+        if self.files() != Files::Device {
+            return;
         }
-        if refusal.reason.is_none() {
-            return false;
+        let refused: Vec<_> = (self.attachments.iter_mut())
+            .filter_map(|a| Some((a.local_id, a.refused_away.take()?)))
+            .collect();
+        for (id, e) in refused {
+            // What was said of it meanwhile is said again, if it still holds.
+            cx.emit(ComposerEvent::FileGone { id });
+            self.upload_failed(id, e, cx);
         }
-        // Its Try Again holds it anew.
-        self.release_held_ids(vec![held.clone()], cx);
-        refusal.retry = Retry::Manual;
-        self.upload_failed(id, refusal, cx);
-        true
     }
 
     /// Another draft is shown in the same composer (a channel's thread
@@ -5489,7 +5513,8 @@ impl ComposerStore {
         self.drop_aside(cx);
         self.new_chat_folder = None;
         self.filed_in = None;
-        self.draft_saved = String::new();
+        self.draft_saved = DraftWords::default();
+        self.box_mentions.clear();
         self.draft_unknown = false;
         self._draft = None;
         self._draft_read = None;
@@ -9184,6 +9209,7 @@ mod tests {
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
+            mentions: None,
             items: None,
             model: None,
         });
@@ -9212,14 +9238,14 @@ mod tests {
                 ComposerEvent::DraftReadEnded,
                 ComposerEvent::DraftLoaded {
                     key: key(Some("a")),
-                    text: "kept".into()
+                    words: "kept".into()
                 },
             ]
         );
         // Typed: kept 400 ms after the last change, once.
         store.update(cx, |s, cx| {
-            s.draft_changed("ne", cx);
-            s.draft_changed("new", cx);
+            s.draft_changed("ne", vec![], cx);
+            s.draft_changed("new", vec![], cx);
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
@@ -9228,7 +9254,7 @@ mod tests {
         // Another chat: what was typed since is kept for the chat it was
         // typed in, at once.
         store.update(cx, |s, cx| {
-            s.draft_changed("newer", cx);
+            s.draft_changed("newer", vec![], cx);
             s.switch_draft(Some(key(None)), "newer", cx);
         });
         let saves = daemon.calls::<methods::DraftsSave>();
@@ -9246,7 +9272,7 @@ mod tests {
         let before = daemon.calls::<methods::DraftsGet>().len();
         store.update(cx, |s, cx| {
             s.switch_draft(None, "", cx);
-            s.draft_changed("private", cx);
+            s.draft_changed("private", vec![], cx);
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();

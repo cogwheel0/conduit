@@ -1680,10 +1680,7 @@ void main() {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
       // The app's composer moved to another model since.
-      final models = await readSettled(app, modelsProvider.future);
-      app
-          .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      await selectUnpicked(app, 'kiln-model');
       app.read(isManualModelSelectionProvider.notifier).set(false);
       final modelsService = ModelsService(app, events: events);
       final pipe = StreamChannelController<String>(sync: true);
@@ -1744,10 +1741,7 @@ void main() {
         'chosen', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
-      final models = await readSettled(app, modelsProvider.future);
-      app
-          .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      await selectUnpicked(app, 'kiln-model');
 
       final accepted = await turns.regenerate(
         RegenerateTurn(chatId: chatId, messageId: 'glaze-a'),
