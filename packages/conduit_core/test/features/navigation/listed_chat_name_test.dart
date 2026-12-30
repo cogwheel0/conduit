@@ -107,40 +107,56 @@ void main() {
     (_marsh, _loom),
     (_loom, _marsh),
     (_loom, _kiln),
-  ]) {
-    test('$before, then $next: a chat of the same id has the name its own '
-        "account's list gives it, and none while that loads", () async {
-      final inCharge = NotifierProvider<_InCharge, PrimaryAccountRef>(
-        () => _InCharge(before),
-      );
-      final gate = Completer<void>();
-      final app = ProviderContainer(
-        overrides: [
-          primaryAccountProvider.overrideWith((ref) => ref.watch(inCharge)),
-          conversationsProvider.overrideWith(() => _List(inCharge, gate)),
-        ],
-      );
-      addTearDown(app.dispose);
-      String name(PrimaryAccountRef? account) => app.read(
-        Provider((ref) => listedChatName(ref, 'c1', account: account)),
-      );
-      app.listen(conversationsProvider, (_, _) {});
-      await app.read(conversationsProvider.future);
-      check(name(before)).equals('In ${before.id}');
-      check(name(null)).equals('In ${before.id}');
-      // Asked before the account is switched to.
-      check(name(next)).equals('');
+  ])
+    for (final fails in [false, true]) {
+      test(
+        '$before, then $next${fails ? ', whose list fails' : ''}: a chat of the same id has the name its own '
+        "account's list gives it, and none while that loads",
+        () async {
+          final inCharge = NotifierProvider<_InCharge, PrimaryAccountRef>(
+            () => _InCharge(before),
+          );
+          final gate = Completer<void>();
+          final app = ProviderContainer(
+            retry: (_, _) => null,
+            overrides: [
+              primaryAccountProvider.overrideWith((ref) => ref.watch(inCharge)),
+              conversationsProvider.overrideWith(() => _List(inCharge, gate)),
+            ],
+          );
+          addTearDown(app.dispose);
+          String name(PrimaryAccountRef? account) => app.read(
+            Provider((ref) => listedChatName(ref, 'c1', account: account)),
+          );
+          app.listen(conversationsProvider, (_, _) {});
+          await app.read(conversationsProvider.future);
+          check(name(before)).equals('In ${before.id}');
+          check(name(null)).equals('In ${before.id}');
+          // Asked before the account is switched to.
+          check(name(next)).equals('');
 
-      app.read(inCharge.notifier).use(next);
-      await pumpEventQueue();
-      check(name(next)).equals('');
-      check(name(null)).equals('');
-      gate.complete();
-      await app.read(conversationsProvider.future);
-      check(name(next)).equals('In ${next.id}');
-      check(name(before)).equals('');
-    });
-  }
+          app.read(inCharge.notifier).use(next);
+          await pumpEventQueue();
+          check(name(next)).equals('');
+          check(name(null)).equals('');
+          if (fails) {
+            gate.completeError(StateError('away'));
+            await pumpEventQueue();
+            // The rows of the account before are still its value.
+            check(app.read(conversationsProvider))
+              ..has((list) => list.hasError, 'failed').isTrue()
+              ..has((list) => list.value, 'rows').isNotNull();
+            check(name(next)).equals('');
+            check(name(null)).equals('');
+            return;
+          }
+          gate.complete();
+          await app.read(conversationsProvider.future);
+          check(name(next)).equals('In ${next.id}');
+          check(name(before)).equals('');
+        },
+      );
+    }
 
   test('a Hermes session of the same id has the name its own connection gives '
       'it, and none while that loads', () async {

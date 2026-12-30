@@ -28,7 +28,7 @@ String listedChatName(Ref ref, String id, {PrimaryAccountRef? account}) {
     ),
     PrimaryAccountKind.libreChat => (
       ChatStorageKind.libreChat,
-      owner == inCharge && !list.isLoading,
+      owner == inCharge && !list.isLoading && !list.hasError,
     ),
   };
   if (!theirs) return '';
