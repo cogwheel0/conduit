@@ -5406,6 +5406,14 @@
   "@notificationsEnabledDescription": {
     "description": "Master toggle description."
   },
+  "notificationOtherChatsTitle": "Other Chats on This Device",
+  "@notificationOtherChatsTitle": {
+    "description": "Title of the switch for the notifications of Hermes, Direct connections and LibreChat, which this device keeps for itself. Shown under Allow Notifications, which is the Open WebUI account's."
+  },
+  "notificationOtherChatsDescription": "Hermes, Direct and LibreChat notifications on this device.",
+  "@notificationOtherChatsDescription": {
+    "description": "Subtitle of the switch notificationOtherChatsTitle."
+  },
   "notificationSoundTitle": "Sound",
   "@notificationSoundTitle": {
     "description": "Toggle title for the notification sound/haptic cue."
@@ -13188,6 +13196,14 @@
   "pushExplainNotificationsOff": "Push is set up, but notifications are turned off for this account, so they aren't shown.",
   "@pushExplainNotificationsOff": {
     "description": "Detail sheet explanation when push works but the account's notifications switch is off."
+  },
+  "pushStatusOtherChatsOff": "On · Notifications are off on this device",
+  "@pushStatusOtherChatsOff": {
+    "description": "Push status of a Hermes connection when push works but notificationOtherChatsTitle is off, so pushes are not shown."
+  },
+  "pushExplainOtherChatsOff": "Push is set up, but notifications for Hermes, Direct and LibreChat are turned off on this device, so they aren't shown.",
+  "@pushExplainOtherChatsOff": {
+    "description": "Detail sheet explanation for a Hermes connection when push works but notificationOtherChatsTitle is off."
   },
   "pushExplainNeedsAdminSetup": "Push needs the open-source Conduit Push function on this server, and only an admin can install it. Send your admin the setup link.",
   "@pushExplainNeedsAdminSetup": {
