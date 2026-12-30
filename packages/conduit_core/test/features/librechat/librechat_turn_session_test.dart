@@ -25,9 +25,12 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:meta/meta.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
 import '../../support/scripted_librechat_chat.dart';
 
 final class _Preferred extends PreferredBackendController {
@@ -75,9 +78,15 @@ void main() {
     await container.read(libreChatSessionProvider.future);
   }
 
-  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  setUp(() {
+    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+    );
+  });
 
-  setUp(() async {
+  Future<void> open({required bool fakeTime}) async {
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     await PreferencesStore.ensureInitialized();
     fake = FakeLibreChatServer()..addUser();
@@ -108,10 +117,9 @@ void main() {
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
         ),
-        // A turn of the event loop, so that trying without end holds nothing up.
-        libreChatTurnSleepProvider.overrideWithValue((_) {
+        libreChatTurnSleepProvider.overrideWithValue((time) {
           waits++;
-          return Future<void>(() {});
+          return fakeTime ? Future<void>.delayed(time) : Future<void>(() {});
         }),
       ],
     );
@@ -122,9 +130,9 @@ void main() {
     await signIn();
     final catalog = await container.read(libreChatModelCatalogProvider.future);
     container.read(selectedModelProvider.notifier).set(catalog.single);
-  });
+  }
 
-  tearDown(() async {
+  Future<void> close() async {
     for (final stream in chat.streams) {
       if (!stream.isClosed) await stream.close();
     }
@@ -133,16 +141,51 @@ void main() {
       await database.close();
     }
     PreferencesStore.debugReset();
-  });
+  }
+
+  /// A test on fake time or, with [fakeTime] off, on the event loop with no wait
+  /// in it: under fake_async the end of a reply the server knows no more (its
+  /// 404) never arrives.
+  @isTest
+  void turnTest(
+    String description,
+    Future<void> Function() body, {
+    bool fakeTime = true,
+  }) {
+    Future<void> run() async {
+      await open(fakeTime: fakeTime);
+      try {
+        await body();
+      } finally {
+        await close();
+      }
+    }
+
+    fakeTime ? fakeTimeTest(description, run) : test(description, run);
+  }
 
   ChatMessage reply() => container.read(chatMessagesProvider).last;
 
-  /// Until [ok], or more tries than any reply is worth.
-  Future<void> settles(bool Function() ok) async {
-    for (var turn = 0; turn < 400 && !ok(); turn++) {
-      await Future<void>(() {});
-    }
+  /// Until what [provider] has is [ok].
+  Future<void> until<T>(
+    ProviderListenable<T> provider,
+    bool Function(T value) ok,
+  ) async {
+    final met = Completer<void>();
+    final watch = container.listen(provider, (_, value) {
+      if (!met.isCompleted && ok(value)) met.complete();
+    }, fireImmediately: true);
+    await met.future;
+    watch.close();
   }
+
+  Future<void> sessionIsGone() => until(
+    libreChatSessionProvider,
+    (session) => session.value is LibreChatNeedsSignIn,
+  );
+
+  /// Longer than any wait between two tries.
+  Future<void> aWhile() => Future<void>.delayed(const Duration(minutes: 5));
 
   /// A reply is under way in a new chat.
   Future<void> writing() async {
@@ -153,8 +196,9 @@ void main() {
       ..created('u-srv', 'Write a lot')
       ..text('a-srv', 'Once');
     await send;
-    await settles(
-      () => container.read(streamingContentProvider)?.contains('Once') ?? false,
+    await until(
+      streamingContentProvider,
+      (content) => content?.contains('Once') ?? false,
     );
     check(reply().isStreaming).isTrue();
   }
@@ -200,11 +244,7 @@ void main() {
     final handle = container.read(libreChatSessionHandleProvider)!;
     await check(handle.renewAfterRefusal(handle.current!.accessToken))
         .throws<LibreChatSessionExpiredException>();
-    await settles(
-      () =>
-          container.read(libreChatSessionProvider).value
-              is LibreChatNeedsSignIn,
-    );
+    await sessionIsGone();
   }
 
   /// As closing the client breaks off its connections.
@@ -214,7 +254,7 @@ void main() {
       .where((request) => request.uri.path.contains('/agents/chat/'))
       .length;
 
-  for (final (what, before) in [
+  final sessionEnded = [
     (
       'after its session ended',
       () async {
@@ -226,27 +266,42 @@ void main() {
       'after its session ended, which the reply hears first',
       () async {
         fake.endSessions();
-        await breaksOff();
-        await settles(
-          () =>
-              container.read(libreChatSessionProvider).value
-                  is LibreChatNeedsSignIn,
+        fake.on(
+          'GET',
+          '/api/agents/chat/stream/conv-new',
+          (request, match) => FakeLibreChatResponse.json({
+            'message': 'Unauthorized',
+          }, statusCode: 401),
         );
+        await breaksOff();
+        await sessionIsGone();
       },
     ),
+  ];
+
+  for (final (what, before) in sessionEnded) {
+    turnTest('nothing is tried for a reply $what', () async {
+      await writing();
+      await before();
+      await aWhile();
+      check(reply().isStreaming).isTrue();
+      final (asked, waited) = (asks(), waits);
+      await aWhile();
+      check((asks(), waits)).equals((asked, waited));
+      check(reply().isStreaming).isTrue();
+    });
+  }
+
+  for (final (what, before) in [
+    ...sessionEnded,
     ('while its session goes on', () async {}),
   ]) {
-    test(
+    turnTest(
       'a reply goes on once its account has signed in again $what',
       () async {
         await writing();
         container.read(chatDraftQueueProvider.notifier).enqueue('And the ebb?');
         await before();
-        await settles(() => false);
-        check(reply().isStreaming).isTrue();
-        final (asked, waited) = (asks(), waits);
-        await settles(() => false);
-        check((asks(), waits)).equals((asked, waited));
 
         finished();
         chat.startAnswers.add((_) {
@@ -260,7 +315,10 @@ void main() {
         });
         await signIn();
         if (!chat.streams.last.isClosed) await breaksOff();
-        await settles(() => reply().content == _second.last.$2);
+        await until(
+          chatMessagesProvider,
+          (shown) => shown.last.content == _second.last.$2,
+        );
         check(chat.starts).length.equals(2);
         check(chat.starts.last['parentMessageId']).equals('a-srv');
         final shown = container.read(chatMessagesProvider);
@@ -268,10 +326,11 @@ void main() {
             .deepEquals([..._first, ..._second]);
         check(shown.every((message) => message.error == null)).isTrue();
       },
+      fakeTime: false,
     );
   }
 
-  test(
+  turnTest(
     'a reply the server still writes is followed with the new session',
     () async {
       await writing();
@@ -281,12 +340,12 @@ void main() {
       await signIn();
       await opened;
       chat.finish('a-srv', 'Once, and to the end');
-      await settles(() => !reply().isStreaming);
+      await until(chatMessagesProvider, (shown) => !shown.last.isStreaming);
       check(reply().content).equals('Once, and to the end');
     },
   );
 
-  test('a reply of an account that was left ends, and asks nothing of the '
+  turnTest('a reply of an account that was left ends, and asks nothing of the '
       'next one', () async {
     for (final active in ['its session gone', 'its session good']) {
       if (active.endsWith('gone')) {
@@ -301,8 +360,8 @@ void main() {
       fake.addUser(email: 'bo@example.com', password: 'bopassword');
       await signIn(email: 'bo@example.com', password: 'bopassword');
       if (!chat.streams.last.isClosed) await breaksOff();
-      await settles(() => container.read(answeringChatIdsProvider).isEmpty);
-      await settles(() => false);
+      await until(answeringChatIdsProvider, (ids) => ids.isEmpty);
+      await aWhile();
       check(because: active, asks()).equals(asked);
       check(
         because: active,
@@ -311,7 +370,7 @@ void main() {
     }
   });
 
-  test('stop without a session ends the reply at once', () async {
+  turnTest('stop without a session ends the reply at once', () async {
     await writing();
     await sessionEnds();
     await breaksOff();
