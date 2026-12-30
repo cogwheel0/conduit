@@ -59,7 +59,11 @@ Map<String, dynamic> serverChat(List<Map<String, dynamic>> messages) => {
 /// the last one. A [FakeChatServer.failure] entry answers 500. Every other
 /// request gets an empty JSON object.
 class FakeChatServer implements HttpClientAdapter {
-  FakeChatServer(this.responses, {this.latency = Duration.zero});
+  FakeChatServer(
+    this.responses, {
+    this.latency = Duration.zero,
+    this.children,
+  });
 
   /// Marks a response that fails with a server error.
   static const Object failure = Object();
@@ -68,6 +72,10 @@ class FakeChatServer implements HttpClientAdapter {
 
   /// How long each chat fetch takes to answer, on the test's clock.
   final Duration latency;
+
+  /// What still runs for the chat, or [failure]; null for a server that doesn't
+  /// know the question.
+  final Object? children;
 
   int chatFetches = 0;
 
@@ -88,6 +96,11 @@ class FakeChatServer implements HttpClientAdapter {
         return ResponseBody.fromString('{}', 500, headers: _json);
       }
       return ResponseBody.fromString(jsonEncode(response), 200, headers: _json);
+    }
+    if (options.path == '/api/v1/chats/conv-1/children' && children != null) {
+      return identical(children, failure)
+          ? ResponseBody.fromString('{}', 500, headers: _json)
+          : ResponseBody.fromString(jsonEncode(children), 200, headers: _json);
     }
     return ResponseBody.fromString('{}', 200, headers: _json);
   }

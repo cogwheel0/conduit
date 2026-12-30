@@ -622,12 +622,15 @@ class SettingsController {
                 .read(appSettingsProvider.notifier)
                 .setCitationBackground(value);
           }
-        case 'notifications-enabled':
+        case 'notifications-enabled' || nativeNotificationOtherChatsId:
           if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setNotificationsEnabled(value);
-            _syncNotificationPrefsToServer(enabled: value);
+            final settings = ref.read(appSettingsProvider.notifier);
+            if (event.id == nativeNotificationOtherChatsId) {
+              await settings.setDeviceNotificationsEnabled(value);
+            } else {
+              await settings.setNotificationsEnabled(value);
+              _syncNotificationPrefsToServer(enabled: value);
+            }
             // The options under the switch come and go with it.
             unawaited(
               ref

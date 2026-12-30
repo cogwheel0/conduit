@@ -379,12 +379,15 @@ extension SentWordsRows on AppDatabase {
   });
 
   /// What was sent from the draft [scope]/[chatId] and is not known to be safe,
-  /// the oldest first and what waited in a queue last, but for [going]. Each is out of here with this: those that
-  /// turn out to be safe are left out.
-  Future<List<({SentWords words, List<String> items})>> takeSentWords(
+  /// the oldest first and what waited in a queue last, but for [going]. Each is out
+  /// of here with this, or those of [only]: those that turn out to be safe are left
+  /// out, and gone.
+  Future<List<({String id, SentWords words, List<String> items})>>
+  takeSentWords(
     String scope,
     String chatId, {
     required Set<String> going,
+    Set<String>? only,
   }) => transaction(() async {
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
     final rows =
@@ -408,14 +411,16 @@ extension SentWordsRows on AppDatabase {
           _ => one.at.compareTo(other.at),
         };
       });
-    final taken = <({SentWords words, List<String> items})>[];
+    final taken = <({String id, SentWords words, List<String> items})>[];
     for (final (at: _, :row, :words) in kept) {
       final id = _idIn(row.scope);
       if (going.contains(id)) continue;
       // Its chat was not read yet since.
       if (words?.edit != null) continue;
       if (words != null && !await _isSafe(words, resolved)) {
+        if (only?.contains(id) == false) continue;
         taken.add((
+          id: id,
           words: words,
           items: await composerItemsDao.read(row.scope, resolved),
         ));

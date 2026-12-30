@@ -87,14 +87,16 @@ final class ChatOpenAttempt {
 
   /// Runs [enter], which puts the chat's account in use. What that closes, or
   /// shows for a moment, is no choice of the user's; the page is in front again
-  /// once the account is in use.
+  /// once the account is in use. Once this chat's opening is over, whose the
+  /// next one is stays as it was.
   Future<bool> entering(Future<bool> Function() enter) async {
-    _openings._entering = _opening;
+    bool underWay() => _openings._isUnderWay(_opening);
+    if (underWay()) _openings._entering = _opening;
     final bool entered;
     try {
       entered = await enter();
     } finally {
-      if (_openings._entering == _opening) {
+      if (underWay()) {
         _openings
           .._entering = null
           .._person = _openings._personNow();

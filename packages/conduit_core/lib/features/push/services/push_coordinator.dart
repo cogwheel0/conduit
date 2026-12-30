@@ -2201,8 +2201,8 @@ class PushCoordinator extends _$PushCoordinator {
 
   /// Turns on the notifications switch of every Open WebUI account that never
   /// stored one, and of the active account; an inactive account that turned
-  /// its switch off keeps it off. The device-level switch Hermes and Direct
-  /// follow goes on too.
+  /// its switch off keeps it off. The device-level switch Hermes, Direct and
+  /// LibreChat follow goes on too.
   ///
   /// An account's switch is a copy of its server's setting, which replaces
   /// the copy the next time the account loads, so each one turned on here is
@@ -2532,12 +2532,11 @@ class PushCoordinator extends _$PushCoordinator {
 /// its stored copy for any other.
 ///
 /// Hermes, Direct and LibreChat belong to the device, not an account, so
-/// they follow the device-level switch: the value stored without an
-/// account. It is what the Notifications page shows and edits while no Open
-/// WebUI account is active, and the page keeps it in step with the active
-/// account's switch otherwise ([SettingsService.setNotificationsEnabled]),
-/// so it is always the one the user set last. One never stored follows
-/// [activeValue], except for LibreChat, which only that choice turns on.
+/// they follow the device-level switch ([deviceNotificationsEnabled]). It is
+/// what the Notifications page shows and edits while no Open WebUI account is
+/// active. With one, turning the account's switch on or off here sets it too,
+/// but the account's can change without it (on its server, or with another
+/// account), so the page shows it as a switch of its own.
 bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
   switch (NotificationScope.tryParse(scope)) {
     case OpenWebUiNotificationScope(:final accountId):
@@ -2545,9 +2544,8 @@ bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
       return openWebUiAccountNotificationsEnabled(accountId);
     case null:
       return activeValue;
-    case final scope:
-      return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
-          (scope is! LibreChatNotificationScope && activeValue);
+    case _:
+      return deviceNotificationsEnabled(activeValue: activeValue);
   }
 }
 

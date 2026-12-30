@@ -9323,12 +9323,10 @@ mod tests {
     fn a_draft_is_read_for_its_chat_and_kept_when_typing_stops(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft {
-            kept_in: None,
             text: "kept".into(),
             stored: true,
-            mentions: None,
             items: None,
-            model: None,
+            ..Default::default()
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);

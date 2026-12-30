@@ -934,6 +934,7 @@ impl KnowledgeEditor {
     }
 
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.failure = None;
         if let Some(detail) = self.detail.clone() {
             self.adopt(detail, window, cx);
         }
