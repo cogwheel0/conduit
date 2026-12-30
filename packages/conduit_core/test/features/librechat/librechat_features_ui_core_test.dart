@@ -587,6 +587,41 @@ void main() {
       );
     });
 
+    for (final linked in [false, true]) {
+      test('a role that may not is told as that when the server refuses to '
+          '${linked ? 'update' : 'make'} the link', () async {
+        rolePermits(links: false);
+        fake.on(
+          'GET',
+          '/api/share/link/lc-1',
+          (request, match) => FakeLibreChatResponse.json({
+            'success': linked,
+            if (linked) 'shareId': 'web',
+          }),
+        );
+        for (final method in ['POST', 'PATCH']) {
+          fake.on(
+            method,
+            '/api/share/(.+)',
+            (request, match) => FakeLibreChatResponse.json(
+              {'message': 'Forbidden: Insufficient permissions'},
+              statusCode: 403,
+            ),
+          );
+        }
+        final chat = conversationScopedId(await listedChat('lc-1'));
+        await check(
+          shareConversationLink(
+            container,
+            chat,
+            unconfirmedShareId: linked ? 'web' : '',
+          ),
+        ).throws<ChatShareForbiddenException>();
+        final now = await container.read(libreChatCapabilitiesProvider.future);
+        check(now.sharedLinks).isFalse();
+      });
+    }
+
     test('the role is asked beside the link, not after it', () async {
       // The link answers only once the role has been asked for: a look-up
       // that asked for the role afterwards would wait for each in turn.

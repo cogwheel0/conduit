@@ -458,6 +458,7 @@ part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
+part 'chat_share_publishing.dart';
 part 'chat_shared_links.dart';
 part 'chat_shared_replies.dart';
 part 'chat_shown_message_ids.dart';
