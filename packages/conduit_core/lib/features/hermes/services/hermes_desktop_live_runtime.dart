@@ -279,6 +279,32 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     bool refresh = false,
   }) async => (await _resumeSnapshot(storedId, refresh: refresh)).binding;
 
+  /// The waits of a turn that lost its gateway; [add] takes what it says of it.
+  HermesReachWait _reachWait(void Function(HermesReach event) add) =>
+      HermesReachWait(
+        lifecycle: _lifecycle,
+        tell: (reached) => add(HermesReach(reached: reached)),
+      );
+
+  /// Whether the last prompt that [storedId] keeps is [text], and has its reply.
+  Future<bool> _hasReplyTo(String storedId, String text) async {
+    try {
+      final rows = await getSessionMessages(storedId);
+      final prompt = rows.lastIndexWhere((row) => row['role'] == 'user');
+      return prompt >= 0 &&
+          rows[prompt]['content']?.toString().trim() == text.trim() &&
+          rows
+              .skip(prompt + 1)
+              .any(
+                (row) =>
+                    row['role'] == 'assistant' &&
+                    (row['content']?.toString().trim().isNotEmpty ?? false),
+              );
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The profile that owns [storedId] — a Bot Mode chat's own profile, or the
   /// connection's configured one.
   ///

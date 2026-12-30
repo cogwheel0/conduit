@@ -2214,9 +2214,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         _ => throw StateError('Hermes turn transport is unavailable.'),
       },
       sensitiveValues: hermesSentSecrets(service),
-      recoverResponse: service is HermesApiService
-          ? hermesResponseRecoverer(service)
-          : null,
+      recoverResponse: _hermesRecoverer(ref, service, owner),
+      reach: _hermesReachWait(ref, owner),
       registry: registry,
       assistantMessageId: assistantMessageId,
       runKey: currentRunKey(),
@@ -2556,6 +2555,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       told,
     ),
     onTurnAccepted: markPromptAccepted,
+    reach: _hermesReachWait(ref, owner),
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,

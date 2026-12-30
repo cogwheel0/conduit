@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -18,13 +19,16 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../support/on_fake_time.dart';
 
 final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
 
@@ -53,7 +57,10 @@ final class _Socket {
   final Map<String, Object?> ready;
   final channel = _MockWebSocketChannel();
   final sink = _MockWebSocketSink();
-  final incoming = StreamController<dynamic>.broadcast();
+
+  /// `onCancel` gives a cancel a future of the test's own zone: without one it
+  /// answers with a shared one that fake time never completes.
+  final incoming = StreamController<dynamic>(onCancel: () async {});
 }
 
 /// A Desktop Gateway on the legacy wire whose sockets can drop: each
@@ -80,7 +87,15 @@ final class _Gateway {
 
   _Socket get current => sockets.last;
 
+  /// Why no socket reaches it now, and how often one was tried meanwhile.
+  Object? away;
+  var tried = 0;
+
   WebSocketChannel connect() {
+    if (away case final error?) {
+      tried++;
+      throw error;
+    }
     final socket = _Socket({
       'session_authority': authority,
       // A session authority says it of each session.
@@ -215,7 +230,11 @@ final class _Rest implements HttpClientAdapter {
   }
 }
 
-HermesDesktopApiService _service(_Gateway gateway, [_Rest? rest]) {
+HermesDesktopApiService _service(
+  _Gateway gateway, [
+  _Rest? rest,
+  AppLifecyclePort? lifecycle,
+]) {
   final service = HermesDesktopApiService(
     config: HermesConfig(
       enabled: true,
@@ -230,6 +249,7 @@ HermesDesktopApiService _service(_Gateway gateway, [_Rest? rest]) {
     ),
     gatewayStartRetryDelays: const [Duration.zero],
   );
+  if (lifecycle != null) service.startLifecycleObservation(lifecycle);
   addTearDown(service.close);
   return service;
 }
@@ -814,8 +834,13 @@ void main() {
         List<String> transcriptChanges,
       })
     >
-    dropMidTurn(_Gateway gateway, {_Rest? rest}) async {
-      final service = _service(gateway, rest);
+    dropMidTurn(
+      _Gateway gateway, {
+      _Rest? rest,
+      AppLifecyclePort? lifecycle,
+      Object? away,
+    }) async {
+      final service = _service(gateway, rest, lifecycle);
       final changes = <String>[];
       service.transcriptChanges.listen(changes.add);
       final turn = await _send(service, gateway);
@@ -824,7 +849,9 @@ void main() {
         ..send(gateway.numbered('message.start', {}))
         ..send(gateway.numbered('message.delta', {'text': 'Tide '}));
       // What the gateway goes on to say while the socket is down.
-      gateway.handler = null;
+      gateway
+        ..handler = null
+        ..away = away;
       await gateway.drop();
       return (
         events: turn.events,
@@ -832,6 +859,83 @@ void main() {
         transcriptChanges: changes,
       );
     }
+
+    List<bool> reach(List<HermesRunEvent> events) => [
+      for (final event in events.whereType<HermesReach>()) event.reached,
+    ];
+
+    /// Ordering: the socket drops, and the network is not back for the first
+    /// tries. The turn stays open and says nothing of its end; the gateway, once
+    /// reached, says that it is over.
+    fakeTimeTest('waits for a gateway it can\'t reach, and ends as that one '
+        'says', () async {
+      final gateway = _Gateway()..running = true;
+      final dropped = await dropMidTurn(
+        gateway,
+        away: const SocketException('Network is unreachable'),
+      );
+      await Future<void>.delayed(const Duration(seconds: 20));
+      check(gateway.tried).isGreaterThan(3);
+      gateway
+        ..running = false
+        ..away = null;
+
+      final events = await dropped.events;
+
+      check(events.whereType<HermesRunError>()).isEmpty();
+      check(events.last).isA<HermesRunDone>();
+      check(reach(events)).deepEquals([false, true]);
+      check(dropped.transcriptChanges).deepEquals(['stored-1']);
+    });
+
+    fakeTimeTest('says that the end is not known once it was out of reach for '
+        'long, and at once where it is refused', () async {
+      for (final (away, atLeast, atMost) in [
+        (const SocketException('Network is unreachable'), 80, 120),
+        (StateError('Hermes requires a sign-in.'), 0, 1),
+      ]) {
+        final gateway = _Gateway()..running = true;
+        final before = clock.now();
+        final dropped = await dropMidTurn(gateway, away: away);
+        final events = await dropped.events;
+        final took = clock.now().difference(before).inSeconds;
+
+        check(took).isGreaterOrEqual(atLeast);
+        check(took).isLessOrEqual(atMost);
+        check(events.whereType<HermesRunError>().single.code)
+            .equals(AnswerErrorCode.hermesUnsure);
+      }
+    });
+
+    /// Ordering: the socket drops while the app is in the background, where the
+    /// phone gives it no network. Nothing ends the turn there; as the app comes to
+    /// the front it is tried at once, and again a moment later.
+    fakeTimeTest('is not ended in the background, and is tried at once as the '
+        'app comes back', () async {
+      final lifecycle = FakeAppLifecycle()..emit(AppLifecyclePhase.paused);
+      final gateway = _Gateway()..running = true;
+      final dropped = await dropMidTurn(
+        gateway,
+        lifecycle: lifecycle,
+        away: const SocketException('Failed host lookup'),
+      );
+      var ended = false;
+      unawaited(dropped.events.then((_) => ended = true));
+      await Future<void>.delayed(const Duration(minutes: 30));
+      check(ended).isFalse();
+
+      final before = gateway.tried;
+      lifecycle.emit(AppLifecyclePhase.resumed);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      check(gateway.tried).isGreaterThan(before);
+      check(ended).isFalse();
+      gateway
+        ..running = false
+        ..away = null;
+      await Future<void>.delayed(const Duration(seconds: 5));
+      final events = await dropped.events;
+      check(events.whereType<HermesRunError>()).isEmpty();
+    });
 
     List<Map<String, Object?>> missed(_Gateway gateway) => [
       gateway.numbered('message.delta', {'text': 'tables are '}),

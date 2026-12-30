@@ -470,6 +470,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
     _eventBuffer.activate(activeRuntimeId);
     subscription = _rpc.events.listen(handleEvent);
+    final reach = _reachWait((event) => terminal ? null : controller.add(event));
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
       final replayFrom = lastSeq;
@@ -499,6 +500,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       unawaited(() async {
         try {
           final reconciled = await _resumeSnapshot(storedId, refresh: true);
+          reach.back();
           if (terminal) return;
           final epochNow = _replayEpochOf(_rpc.readyPayload);
           if (replayable &&
@@ -559,7 +561,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // A drop while it was asked: the next pass asks again.
             if (status == null && droppedAgain) return;
             if (status == null) {
-              finish(error: kHermesAdmissionUnanswered);
+              final whole = !sessionRunning && await _hasReplyTo(storedId, text);
+              finish(error: whole ? null : kHermesAdmissionUnanswered);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
@@ -577,13 +580,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           if (!unrecoveredGap) _emitTranscriptChange(storedId);
         } catch (error) {
           releaseHeld();
-          // The socket dropped under this pass (its resume or replay cut
-          // off): another pass follows, as for a drop anywhere else in it.
-          // Only a refusal or a gateway out of reach ends the turn.
-          if (error is HermesDesktopRpcException && error.disconnected) {
+          // Another pass follows a socket that dropped under this one, and
+          // one that did not reach the gateway, after a wait.
+          if (error is HermesDesktopRpcException && error.disconnected ||
+              !terminal && hermesOutOfReach(error) && await reach.again()) {
             droppedAgain = true;
           } else if (!terminal) {
-            // The turn goes on without this window, or is over already.
+            // Refused, or too long out of reach: the turn goes on without us.
             finish(
               error: HermesRunError(
                 error.toString(),
