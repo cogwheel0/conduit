@@ -88,39 +88,50 @@ impl QuickAskView {
     }
 
     /// `text` was refused with `e` after New Chat: it goes into the message box of
-    /// `chat`, where it was sent, and the notice says so. False where it can't: that
-    /// chat is stored nowhere, another account is in charge, or there is no main
-    /// window, which has that box.
+    /// `chat`, where it was sent, and the notice says so once it is there. Where it
+    /// can't, it is [`Self::not_sent`]: that chat is stored nowhere or deleted, another
+    /// account is in charge, or there is no main window, which has that box.
     fn goes_to_its_chat(
         &mut self,
         chat: &Entity<ChatStore>,
         text: &str,
         used: &OneShot,
         e: &RpcError,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let store = chat.read(cx);
-        if store.is_temporary() || !self.composer_store.read(cx).takes_back(used) {
-            return false;
-        }
+        // Deleted elsewhere, the windows may not have heard of it yet.
+        let gone = store.missing || e.code == conduit_protocol::ErrorCode::NotFound;
+        let stored = !store.is_temporary() && !gone;
         let id = store.chat_id().to_string();
         let main = cx
             .try_global::<crate::AppState>()
-            .and_then(|app| app.main_window.zip(app.main_view.clone()));
-        let Some((window, main)) = main else {
-            return false;
+            .and_then(|app| app.main_window.zip(app.main_view.clone()))
+            .filter(|_| stored && self.composer_store.read(cx).takes_back(used));
+        let Some((main_window, main)) = main else {
+            return self.not_sent(text, used.clone(), e, window, cx);
         };
-        self.composer.update(cx, |c, cx| c.message_kept(used, cx));
         let (text, used, e) = (text.to_string(), used.clone(), e.clone());
+        let (panel, this) = (window.window_handle(), cx.entity());
         cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
+            let taken = main_window.update(cx, |_, window, cx| {
                 let pane = main.read(cx).chat_pane.clone();
-                pane.update(cx, |p, cx| p.take_unsent(&id, &text, used, &e, window, cx));
+                pane.update(cx, |p, cx| {
+                    p.take_unsent(&id, &text, used.clone(), &e, window, cx)
+                })
+            });
+            let _ = panel.update(cx, |_, window, cx| {
+                this.update(cx, |v, cx| {
+                    if !taken.unwrap_or(false) {
+                        return v.not_sent(&text, used, &e, window, cx);
+                    }
+                    v.composer.update(cx, |c, cx| c.message_kept(&used, cx));
+                    v.notice = Some(cx.l10n().desktop_quick_ask_not_sent_in_chat());
+                    cx.notify();
+                })
             });
         });
-        self.notice = Some(cx.l10n().desktop_quick_ask_not_sent_in_chat());
-        cx.notify();
-        true
     }
 
     /// Sends `pending` in the panel's chat. Refused, what it `used` goes back
@@ -153,9 +164,7 @@ impl QuickAskView {
             let moved_on = this.read_with(cx, |v, _| v.generation != generation);
             if let (Err(e), Some(used), Ok(true)) = (&sent, &used, &moved_on) {
                 let _ = this.update_in(cx, |v, window, cx| {
-                    if !v.goes_to_its_chat(&its_chat, &text, used, e, cx) {
-                        v.not_sent(&text, used.clone(), e, window, cx)
-                    }
+                    v.goes_to_its_chat(&its_chat, &text, used, e, window, cx)
                 });
             } else if let (Err(e), Some(used)) = (&sent, &used) {
                 // One notice: on the file's chip, else the send's own.

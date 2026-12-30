@@ -110,6 +110,69 @@ fn a_failed_message_goes_to_its_chats_box_after_new_chat(cx: &mut TestAppContext
     }
 }
 
+/// The chat was deleted while the message was on its way, here or elsewhere: no box
+/// of its takes it, so it is in Quick Ask's again, which doesn't say it is there.
+#[gpui_kit::test]
+fn a_failed_message_of_a_deleted_chat_comes_back_after_new_chat(cx: &mut TestAppContext) {
+    use crate::views::main_window::chat_menu_tests as main_window;
+    for here in [true, false] {
+        let daemon = main_window::chats();
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(serde_json::json!({"models": [{"id": "k", "name": "Kestrel"}], "selectedId": "k"}))
+        });
+        daemon.on::<methods::TurnsSend>(move |_| {
+            Err(match here {
+                true => conduit_daemon::protocol::error("rpc.timeout", "slow"),
+                false => conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound),
+            })
+        });
+        let (stores, main, vcx) = main_window::bench_on_a_chat(&daemon, cx);
+        let view = vcx.update(|window, cx| {
+            let settings = cx.global::<crate::AppState>().settings.clone();
+            cx.new(|cx| QuickAskView::new(stores.clone(), settings, window, cx))
+        });
+        view.update_in(vcx, |v, window, cx| {
+            v.open_chat("chat-b".into(), window, cx);
+        });
+        files_go_to_the_server(&daemon, &view, vcx);
+        let held = daemon.hold::<methods::TurnsSend>();
+        view.update_in(vcx, |v, window, cx| {
+            v.composer_store
+                .update(cx, |c, cx| c.adopt_attachments(vec![uploaded("q.txt")], cx));
+            v.send_text("Which herons?".into(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+        view.update_in(vcx, |v, window, cx| {
+            v.new_chat(window, cx);
+            v.composer
+                .update(cx, |c, cx| c.set_text("And egrets?", window, cx));
+        });
+        if here {
+            stores.chat_list.update(vcx, |_, cx| {
+                cx.emit(crate::stores::chat_list::ChatsDeleted(vec![
+                    "chat-b".into(),
+                ]))
+            });
+        }
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, cx| {
+            let files = &v.composer_store.read(cx).attachments;
+            let names: Vec<_> = files.iter().map(|a| a.name.as_str()).collect();
+            assert_eq!(names, ["q.txt"], "deleted here: {here}");
+            let text = v.composer.read(cx).text(cx);
+            assert_eq!(text, "Which herons?\n\nAnd egrets?", "deleted here: {here}");
+            let elsewhere = cx.l10n().desktop_quick_ask_not_sent_in_chat();
+            assert!(v.notice.as_ref().is_some_and(|said| *said != elsewhere));
+        });
+        let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+        assert_eq!(toasts, 0, "said twice, deleted here: {here}");
+        let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
+        pane.read_with(vcx, |p, cx| assert_eq!(p.composer.read(cx).text(cx), ""));
+    }
+}
+
 /// New Chat was pressed while the message was on its way, and there is no chat's box
 /// for it: its words and its file are in Quick Ask's again, with what was typed there
 /// since, and the notice says why.
