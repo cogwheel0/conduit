@@ -143,6 +143,15 @@ impl RowSink {
         }
     }
 
+    /// Whether [`Self::send_alone`] sends now.
+    pub fn takes_words(&self, cx: &App) -> bool {
+        match self {
+            Self::Pane(p) => p.upgrade().is_some_and(|p| p.read(cx).takes_words(cx)),
+            Self::QuickAsk(q) => q.upgrade().is_some_and(|q| q.read(cx).takes_words(cx)),
+            Self::None => false,
+        }
+    }
+
     /// [`Self::send`], or nothing at all where it can't go out now. What it gives
     /// says whether the chat took it.
     pub fn send_alone(
