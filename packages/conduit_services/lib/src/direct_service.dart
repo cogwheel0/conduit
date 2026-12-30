@@ -22,6 +22,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'changed_elsewhere.dart';
+import 'demo_mode.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.
@@ -258,6 +259,9 @@ final class DirectService {
         code: ConduitErrorCodes.invalidParams,
         debugMessage: error.message,
       );
+    }
+    if (profile.isUsable) {
+      await endDemo(_container, usable: PreferredBackend.direct);
     }
     return (await list()).copyWith(savedId: profile.id);
   }

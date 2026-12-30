@@ -41,6 +41,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'demo_mode.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
@@ -259,6 +260,7 @@ final class HermesService {
         debugMessage: '${error.message}',
       );
     }
+    await endDemoForHermes(_container);
     _announce();
     return settings();
   }
@@ -464,6 +466,7 @@ final class HermesService {
         debugMessage: 'Hermes sign-in failed (${error.response?.statusCode})',
       );
     }
+    await endDemoForHermes(_container);
     _announce();
     return settings();
   }

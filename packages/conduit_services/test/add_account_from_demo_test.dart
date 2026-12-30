@@ -8,6 +8,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatHttpAdapterProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show reviewerModeProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -19,6 +20,7 @@ import 'support/fake_owui_auth_server.dart';
 
 /// Adding an account from inside the demo, which has no server.
 void main() {
+  late CoreRuntime runtime;
   late ProviderContainer container;
   late AccountsService accounts;
   late AuthService auth;
@@ -31,7 +33,7 @@ void main() {
     addTearDown(() => temporary.deleteSync(recursive: true));
     libreChat = FakeLibreChatServer()
       ..addUser(email: 'avery@example.com', password: 'pw-avery');
-    final runtime = await startTestCore(
+    runtime = await startTestCore(
       temporary,
       overrides: [libreChatHttpAdapterProvider.overrideWithValue(libreChat)],
     );
@@ -101,5 +103,65 @@ void main() {
         );
     check(signedIn.outcome).equals(LibreChatSignInOutcome.signedIn);
     check(inDemo()).isFalse();
+  });
+
+  /// Whether the app goes to the chats now, not to its first page.
+  Future<void> chatsWith(PreferredBackend backend) async {
+    check(inDemo()).isFalse();
+    check(container.read(preferredBackendProvider)).equals(backend);
+    check(await runtime.needsOnboarding()).isFalse();
+  }
+
+  for (final usable in [true, false]) {
+    test(
+      'a model provider that is saved ${usable ? 'ends it' : 'switched off '
+                'leaves it on'}',
+      () async {
+        final saved = await DirectService(container).save(
+          DirectConnectionEdit(
+            name: 'Kiln',
+            kind: DirectKind.openai,
+            baseUrl: 'http://127.0.0.1:9',
+            enabled: usable,
+            manualModelIds: const ['kiln-model'],
+          ),
+        );
+        check(saved.connections).length.equals(1);
+        if (usable) return chatsWith(PreferredBackend.direct);
+        check(inDemo()).isTrue();
+      },
+    );
+  }
+
+  test('a Hermes server that is saved ends it, one that is refused or awaits '
+      'its sign-in does not', () async {
+    final admin = HermesAdminService(container);
+    addTearDown(admin.dispose);
+    await check(
+      admin.saveConnection(
+        const HermesConnectionEdit(name: 'Harbour', baseUrl: 'no address'),
+      ),
+    ).throws<RpcError>();
+    check(inDemo()).isTrue();
+
+    final waits = await admin.saveConnection(
+      const HermesConnectionEdit(
+        name: 'Harbour',
+        baseUrl: 'http://127.0.0.1:9',
+        mode: 'desktop',
+        desktopAuthKind: 'nativePkce',
+      ),
+    );
+    check(inDemo()).isTrue();
+    await admin.saveConnection(
+      HermesConnectionEdit(
+        id: waits.connections.single.id,
+        name: 'Harbour',
+        baseUrl: 'http://127.0.0.1:9',
+        mode: 'api',
+        apiKey: 'hk-invented',
+      ),
+    );
+    await chatsWith(PreferredBackend.hermes);
   });
 }

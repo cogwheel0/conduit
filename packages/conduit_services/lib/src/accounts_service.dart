@@ -32,6 +32,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
+import 'demo_mode.dart';
 import 'event_bus.dart';
 import 'servers_service.dart';
 import 'settled.dart';
@@ -537,7 +538,7 @@ final class AccountsService {
         );
     if (result == PrimarySwitchResult.done) {
       _ended(addition);
-      await _endDemo();
+      await endDemo(_container);
     }
     if (wasInCharge && asked.isCurrent) {
       return _result(AccountChangeOutcome.alreadyActive, announce: true);
@@ -575,13 +576,6 @@ final class AccountsService {
   /// again later, and is not being added then.
   void _ended(_LibreChatAddition? addition) {
     if (identical(_libreChatAddition, addition)) _libreChatAddition = null;
-  }
-
-  /// The demo has no server, and is what shows for as long as it is on.
-  Future<bool> _endDemo() async {
-    if (!_container.read(reviewerModeProvider)) return false;
-    await _container.read(reviewerModeProvider.notifier).setEnabled(false);
-    return true;
   }
 
   /// Whether the LibreChat account now in charge is signed in, once its
@@ -745,7 +739,7 @@ final class AccountsService {
     if (fromLibreChat != null) {
       _libreChatAddition = _LibreChatAddition(config.id, from: fromLibreChat);
     }
-    if (await _endDemo()) _addedFromDemo = config.id;
+    if (await endDemo(_container)) _addedFromDemo = config.id;
     _container.invalidate(openWebUiAccountsProvider);
     return _result(AccountChangeOutcome.needsSignIn, announce: true);
   }

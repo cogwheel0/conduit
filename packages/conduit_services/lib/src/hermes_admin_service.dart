@@ -50,6 +50,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'changed_elsewhere.dart';
+import 'demo_mode.dart';
 import 'event_bus.dart';
 import 'hermes_catalog.dart';
 import 'hermes_connection.dart';
@@ -520,6 +521,7 @@ final class HermesAdminService {
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
     }
+    await endDemoForHermes(_container);
     _announce();
     return connections(savedId: id);
   }
