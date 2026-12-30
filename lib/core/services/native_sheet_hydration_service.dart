@@ -1457,6 +1457,34 @@ class NativeSheetHydrationService {
     return true;
   }
 
+  /// Reads the account's own switches, which the page has shown as this phone
+  /// last kept them, and shows it again where they differ. While they can't be
+  /// read, the page stays as it is ([_readFor] goes on trying).
+  Future<void> _followAccountNotificationPrefs(int generation) async {
+    if (!_ref.read(openWebUiAccountAvailableProvider)) return;
+    Object switches() {
+      final s = _ref.read(appSettingsProvider);
+      return (
+        s.notificationsEnabled,
+        s.notificationSound,
+        s.notificationSoundAlways,
+      );
+    }
+
+    final shown = switches();
+    try {
+      await _readFor(
+        NativeSheetRoutes.notificationSettings,
+        personalizationSettingsProvider,
+      );
+    } catch (_) {
+      return;
+    }
+    if (_notificationsHydration.isActive(generation) && switches() != shown) {
+      await hydrateDetail(NativeSheetRoutes.notificationSettings);
+    }
+  }
+
   /// Shows the local toggles at once, then adds the Webhook destinations group
   /// once the bounded permission and list reads settle.
   Future<void> _hydrateNativeNotificationsDetail(AppLocalizations l10n) async {
@@ -1471,6 +1499,7 @@ class NativeSheetHydrationService {
         ),
         detailSheets: _nativePushDetailSheets(l10n),
       );
+      unawaited(_followAccountNotificationPrefs(generation));
       final distributorsRead = await _readPushDistributors();
       final exactRead = await _readExactReminders();
       if ((await localAlertsLoaded(_ref) || distributorsRead || exactRead) &&
