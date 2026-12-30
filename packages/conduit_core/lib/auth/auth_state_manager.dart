@@ -5097,6 +5097,9 @@ class AuthStateManager extends _$AuthStateManager {
     // and tokenless route publication below waits for it to complete.
     final cookieJar = ref.read(cookieJarProvider);
     final webViewDataClear = cookieJar.clearAll();
+    // Kept before anything goes: a sign-in that overtakes this takes the
+    // marker off while the store may still be being cleared.
+    final webStoreMarked = _clearWebStoreBeforeNextSignIn(everything: true);
 
     var durableAuthDataCleared = false;
     var suppressionMarkerPersisted = false;
@@ -5270,6 +5273,7 @@ class AuthStateManager extends _$AuthStateManager {
         if (!suppressionMarkerPersisted) {
           throw StateError('Incomplete logout fence could not be persisted.');
         }
+        await webStoreMarked;
       } catch (error, stackTrace) {
         _logAuthenticationFailure('logout-fence-persist-failed', error);
         Error.throwWithStackTrace(error, stackTrace);
@@ -5393,6 +5397,11 @@ class AuthStateManager extends _$AuthStateManager {
       } else if (newerCommitted) {
         finalizationYieldedOwnership = true;
         DebugLogger.auth('Logout finalization yielded to a newer auth attempt');
+      } else if (superseded &&
+          durableAuthDataCleared &&
+          (_replacingAttempt == _authAttemptRevision ||
+              _browserSignInsUnderWay > 0)) {
+        _endWipeUnderSignIn();
       } else if (superseded) {
         // A newer attempt failed after the old logout was durably fenced. Do
         // not overwrite its error state, but finish revoking the old live

@@ -89,9 +89,18 @@ final class SignOutCoordinator {
   Future<SignOutRequestResult>? _activeSignOut;
   bool? _activeKeepServerDetails;
 
+  /// The one under way has cleared the device: whoever is signed in now signed
+  /// in since, and it does not sign them out.
+  var _activeHasCleared = false;
+
   Future<SignOutRequestResult> signOut({required bool keepServerDetails}) {
     final active = _activeSignOut;
     if (active != null) {
+      if (_activeHasCleared && _signedInSince) {
+        return active
+            .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+            .then((_) => signOut(keepServerDetails: keepServerDetails));
+      }
       if (_activeKeepServerDetails == keepServerDetails) return active;
       return Future<SignOutRequestResult>.value(
         SignOutRequestResult.conflictingRequestIgnored,
@@ -109,12 +118,17 @@ final class SignOutCoordinator {
           if (identical(_activeSignOut, operation)) {
             _activeSignOut = null;
             _activeKeepServerDetails = null;
+            _activeHasCleared = false;
           }
         });
     _activeKeepServerDetails = keepServerDetails;
     _activeSignOut = operation;
     return operation;
   }
+
+  bool get _signedInSince =>
+      _ref.read(isAuthenticatedProvider2) ||
+      _ref.read(activeLibreChatAccountProvider) != null;
 
   Future<void> _signOut({required bool keepServerDetails}) async {
     final directProfiles = _ref.read(directConnectionProfilesProvider.notifier);
@@ -246,6 +260,7 @@ final class SignOutCoordinator {
     }
 
     Future<void> forgetEverythingHere({required bool whole}) async {
+      _activeHasCleared = true;
       waitsForRetry = !whole && !triedAgain;
       triedAgain = true;
       directRuns.commitAppDataClear();

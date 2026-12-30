@@ -1003,6 +1003,9 @@ final class FakeWebView implements CookieJarPort {
   final marks = <Map<String, String>>[];
   Future<Map<String, String>> Function()? heldAtMark;
 
+  /// How many of them were for everybody's sign-ins, Hermes' too.
+  var marksForAll = 0;
+
   /// While set, that write does not answer until it completes.
   Completer<void>? holdMark;
 
@@ -1033,8 +1036,9 @@ final class FakeWebView implements CookieJarPort {
   }
 
   @override
-  Future<bool> clearBeforeNextSignIn() async {
+  Future<bool> clearBeforeNextSignIn({bool everything = false}) async {
     marks.add(await heldAtMark?.call() ?? const {});
+    if (everything) marksForAll++;
     if (holdMark case final hold?) await hold.future;
     return keepsMark;
   }

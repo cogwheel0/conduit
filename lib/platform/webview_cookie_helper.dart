@@ -242,9 +242,13 @@ class WebViewCookieHelper {
   /// Not in turn with the clean-ups, one of which may hang: one running
   /// already clears that account's data as well, so it may take the mark.
   /// A mark the disk did not take holds for this run.
-  static Future<bool> clearBeforeNextSignIn() async {
+  ///
+  /// [everything], all accounts signed out of: only a full clear settles
+  /// that.
+  static Future<bool> clearBeforeNextSignIn({bool everything = false}) async {
     if (!isWebViewSupported) return true;
-    if (await SignInStoreMark.write(SignInStoreDebt.window)) return true;
+    final debt = everything ? SignInStoreDebt.full : SignInStoreDebt.window;
+    if (await SignInStoreMark.write(debt)) return true;
     _fullClearRequired = true;
     return false;
   }
