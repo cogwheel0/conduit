@@ -459,15 +459,23 @@ abstract final class LibreChatMessageMapper {
 /// (or the same escape written out literally), grouped and highlighted by
 /// further markers. See LibreChat's `client/src/utils/citations.ts`.
 final class LibreChatCitations {
-  LibreChatCitations._(this._byTurn);
+  LibreChatCitations._(this._byTurn, [List<String> known = const []]) {
+    for (final (index, id) in known.indexed) {
+      _numbers[id] = index + 1;
+    }
+    _known = known.length;
+  }
 
   /// Citations of a reply without search results: markers are removed.
-  LibreChatCitations.none() : _byTurn = const {};
+  LibreChatCitations.none() : this._(const {});
 
-  /// Reads the turns of the web and file search [attachments].
+  /// Reads the turns of the web and file search [attachments]. The sources a
+  /// saved copy of the reply cites, by the ids it gave them ([known]), keep their
+  /// numbers, though the attachments they came from are not told again.
   factory LibreChatCitations.fromAttachments(
-    List<Map<String, dynamic>> attachments,
-  ) {
+    List<Map<String, dynamic>> attachments, {
+    List<String> known = const [],
+  }) {
     final byTurn = <int, Map<String, dynamic>>{};
     var fileTurn = 0;
     for (final attachment in attachments) {
@@ -496,14 +504,15 @@ final class LibreChatCitations {
         };
       }
     }
-    return LibreChatCitations._(byTurn);
+    return LibreChatCitations._(byTurn, known);
   }
 
   final Map<int, Map<String, dynamic>> _byTurn;
   final List<Map<String, dynamic>> _sources = <Map<String, dynamic>>[];
   final Map<String, int> _numbers = <String, int>{};
+  late final int _known;
 
-  /// The sources cited so far by [rewrite], in citation order.
+  /// The sources cited so far by [rewrite], in citation order, after the known.
   List<Map<String, dynamic>> get sources => List.unmodifiable(_sources);
 
   static final RegExp _anchor = RegExp(
@@ -523,7 +532,7 @@ final class LibreChatCitations {
     'video': 'videos',
   };
 
-  static final RegExp _openAnchor = RegExp(r'(?:\\ue202|\ue202)\w*$');
+  static final RegExp _openAnchor = RegExp(r'(?:(?:\\ue202|\ue202)\w*|\\(?:u(?:e(?:20?)?)?)?)$');
 
   /// [text] without an anchor at its very end, which may still be written.
   static String withoutOpenAnchor(String text) =>
@@ -541,27 +550,27 @@ final class LibreChatCitations {
       final index = int.parse(match.group(3)!);
       // LibreChat reads `ref` and `file` from one list, so a `ref` in a
       // turn without web references can only mean one of its files.
-      if (kind == 'references' && _byTurn[turn]?['references'] is! List) {
+      if (kind == 'references' &&
+          _byTurn[turn]?[kind] is! List &&
+          !_numbers.containsKey('$turn/$kind/$index')) {
         kind = _fileSources;
       }
+      final key = '$turn/$kind/$index';
+      if (_numbers[key] case final known?) return ' [$known]';
       final list = _byTurn[turn]?[kind];
       if (list is! List || index >= list.length || list[index] is! Map) {
         return '';
       }
-      final key = '$turn/$kind/$index';
-      final number = _numbers[key] ??= () {
-        final source = list[index] as Map;
-        final link = source['link'] ?? source['imageUrl'] ?? '';
-        _sources.add({
-          'id': key,
-          'title': source['title'] ?? source['attribution'] ?? link,
-          'url': link,
-          if (source['snippet'] is String) 'snippet': source['snippet'],
-          'type': kind == _fileSources ? 'file' : 'web',
-        });
-        return _sources.length;
-      }();
-      return ' [$number]';
+      final source = list[index] as Map;
+      final link = source['link'] ?? source['imageUrl'] ?? '';
+      _sources.add({
+        'id': key,
+        'title': source['title'] ?? source['attribution'] ?? link,
+        'url': link,
+        if (source['snippet'] is String) 'snippet': source['snippet'],
+        'type': kind == _fileSources ? 'file' : 'web',
+      });
+      return ' [${_numbers[key] = _known + _sources.length}]';
     });
     return replaced.replaceAll(_markers, '');
   }

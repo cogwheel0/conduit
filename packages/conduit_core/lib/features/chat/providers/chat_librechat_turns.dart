@@ -696,6 +696,18 @@ Future<void> _runLibreChatTurn(
   List<Map<String, dynamic>>? lastParts;
   // What its tools found, which the words cite.
   var attachments = const <Map<String, dynamic>>[];
+  // The sources of the saved copy it is picked up from: LibreChat says what its
+  // tools found only once.
+  var savedSources = const <ChatSourceReference>[];
+  LibreChatCitations citationsOf(List<Map<String, dynamic>> attachments) =>
+      LibreChatCitations.fromAttachments(
+        attachments,
+        known: [for (final source in savedSources) source.id ?? ''],
+      );
+  List<ChatSourceReference> sourcesOf(LibreChatCitations citations) => [
+    ...savedSources,
+    ...parseOpenWebUISourceList(citations.sources),
+  ];
   List<StructuredOutputBlock> blocksOf(
     List<Map<String, dynamic>> parts, [
     LibreChatCitations? citations,
@@ -752,6 +764,7 @@ Future<void> _runLibreChatTurn(
     // with its saved text, reasoning and tools until the run has some, and
     // the placeholder goes.
     final live = run.assistant!;
+    savedSources = existing.sources;
     final answered = holdsAnswer(blocksOf(lastParts ?? const []));
     if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
@@ -780,7 +793,7 @@ Future<void> _runLibreChatTurn(
     materialize();
     if (update.parts.isEmpty) return;
     // Read once: this runs for every word of the reply.
-    final citations = LibreChatCitations.fromAttachments(update.attachments);
+    final citations = citationsOf(update.attachments);
     final blocks = blocksOf(update.parts, citations);
     // Parts with nothing to show replace nothing, neither a saved reply nor
     // what was streamed before a reconnect.
@@ -791,8 +804,8 @@ Future<void> _runLibreChatTurn(
     }
     lastParts = update.parts;
     attachments = update.attachments;
-    if (citations.sources.length != run.assistant!.sources.length) {
-      final sources = parseOpenWebUISourceList(citations.sources);
+    final sources = sourcesOf(citations);
+    if (sources.length != run.assistant!.sources.length) {
       updateAssistant((message) => message.copyWith(sources: sources));
     }
     final projection = projector.project(blocks);
@@ -822,13 +835,11 @@ Future<void> _runLibreChatTurn(
     if (settled) return;
     settled = true;
     final parts = lastParts;
-    final citations = LibreChatCitations.fromAttachments(attachments);
+    final citations = citationsOf(attachments);
     final endedItems = parts == null
         ? null
         : LibreChatMessageMapper.outputItems(parts, citations: citations);
-    final sources = parts == null
-        ? null
-        : parseOpenWebUISourceList(citations.sources);
+    final sources = parts == null ? null : sourcesOf(citations);
     if (endedItems != null) {
       projector.project(parseOpenWebUIStructuredOutput(endedItems));
     }
