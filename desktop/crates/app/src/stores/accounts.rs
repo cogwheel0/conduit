@@ -27,6 +27,7 @@ use futures::future::BoxFuture;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 mod again;
+mod opening;
 use super::composer::UploadTo;
 use super::rpc::Rpc;
 
@@ -282,6 +283,7 @@ pub struct AccountsStore {
     question: Weak<()>,
     before_change: Vec<BeforeChange>,
     again: again::Again,
+    opening: Option<opening::Opening>,
 }
 
 /// What is to be stored for the account that a change may leave.
@@ -343,6 +345,7 @@ impl AccountsStore {
             question: Weak::new(),
             before_change: vec![],
             again: Default::default(),
+            opening: None,
         }
     }
 
@@ -715,6 +718,7 @@ impl AccountsStore {
         self.blocked = None;
         self.blocked_over = None;
         self.generation += 1;
+        let asked = self.asks(&change, cx);
         let mut sent = again::Sent {
             rpc: self.rpc.clone(),
             first: self.before_change.clone(),
@@ -723,7 +727,7 @@ impl AccountsStore {
             asked_over,
             from: self.scope_key(),
             generation: self.generation,
-            asked: self.again.ask(),
+            asked,
         };
         cx.notify();
         // Whoever asked may be gone by the time it goes out: it is done all the same.
@@ -733,6 +737,7 @@ impl AccountsStore {
                 return;
             };
             this.update(cx, |s, cx| {
+                s.opening.take_if(|o| o.is(sent.asked));
                 s.finish(sent.change, before.as_ref(), sent.generation, &result, cx)
             })
             .ok();
