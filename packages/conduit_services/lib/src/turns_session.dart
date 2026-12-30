@@ -22,6 +22,10 @@ final class _ChatSession {
   /// ([TurnsService._followAppTurn]).
   final Set<String> toldElsewhere = <String>{};
 
+  /// The next answer to stream here with no request of ours is another
+  /// device's ([_AnswersElsewhere]).
+  bool followsElsewhere = false;
+
   _PendingTurn? pending;
   _Turn? turn;
 

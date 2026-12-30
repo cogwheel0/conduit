@@ -1,5 +1,23 @@
 part of 'chat_providers.dart';
 
+/// Whether the server's copy [chat] ends with an answer that is not done.
+bool answersUnfinished(Conversation chat) {
+  final tail = chat.messages.lastOrNull;
+  return tail != null &&
+      tail.role == 'assistant' &&
+      _ChatMessagesDoneRecovery._serverReportsRunning(tail);
+}
+
+/// Shows [copy], the server's, in the open chat of [page], and follows the
+/// answer it ends with as opening the chat on it does.
+Future<void> followAnswerIn(
+  ChatMessagesNotifier page,
+  Conversation copy,
+) async {
+  page._ref.read(activeConversationProvider.notifier).set(copy);
+  if (page._tailRunsUnfollowed) await page._detectActiveOnOpen(copy);
+}
+
 /// How the open chat finishes an answer whose end it did not see: one the
 /// server stopped in the middle of, or one still running when the chat was
 /// opened again.

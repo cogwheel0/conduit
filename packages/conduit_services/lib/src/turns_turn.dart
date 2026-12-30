@@ -29,6 +29,9 @@ final class _Turn {
   /// an Open WebUI answer followed from the queued-answer outbox.
   final Object? transport;
 
+  /// Another device asked for it ([_AnswersElsewhere]).
+  bool elsewhere = false;
+
   /// The send that started this turn; null for one followed from the
   /// queued-answer outbox. [session.pending] may already be the next send.
   _PendingTurn? pending;
