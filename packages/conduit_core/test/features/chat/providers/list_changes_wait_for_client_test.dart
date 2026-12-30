@@ -25,6 +25,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -351,12 +352,7 @@ void main() {
   });
 
   for (final (sent, change) in <(String, Future<void> Function())>[
-    ('archive', () => archiveConversation(container, 'local:new', true)),
     ('delete', () => deleteConversation(container, 'local:new')),
-    (
-      'rename',
-      () => renameOpenWebUiConversation(container, 'local:new', 'Seeds'),
-    ),
   ]) {
     test('a chat created on the server while its $sent waits for it is known '
         'there by its new id, and has that one\'s lock', () async {
@@ -406,36 +402,63 @@ void main() {
     check(asked.sent).isEmpty();
   });
 
-  test('a chat created on the server while its pin waits for it is pinned '
-      'there', () async {
-    await db.chatsDao.upsertEnvelopeStub(
-      id: 'local:new',
-      title: 'New',
-      createdAt: 1,
-      updatedAt: 1,
-    );
-    final created = Completer<void>();
-    final creating = container
-        .read(chatLocksProvider)
-        .runExclusive('local:new', () => created.future);
+  for (final (what, change, made)
+      in <
+        (
+          String,
+          Future<void> Function(),
+          bool Function(ChatRow chat, ChatUpdateEdits edits),
+        )
+      >[
+        (
+          'pin',
+          () => pinConversation(container, 'local:new', true),
+          (chat, edits) => chat.pinned && edits.pin,
+        ),
+        (
+          'archive',
+          () => archiveConversation(container, 'local:new', true),
+          (chat, edits) => chat.archived && edits.archive,
+        ),
+        (
+          'rename',
+          () => renameOpenWebUiConversation(container, 'local:new', 'Seeds'),
+          (chat, edits) => chat.title == 'Seeds' && edits.title,
+        ),
+      ]) {
+    test('a chat created on the server while its $what waits for it is changed '
+        'and queued under its new id', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'local:new',
+        title: 'New',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      final created = Completer<void>();
+      final creating = container
+          .read(chatLocksProvider)
+          .runExclusive('local:new', () => created.future);
 
-    final pinning = pinConversation(container, 'local:new', true);
-    await pumpEventQueue();
-    final remapper = IdRemapper(db);
-    addTearDown(remapper.dispose);
-    await remapper.remapChat(
-      localId: 'local:new',
-      serverId: 'srv-new',
-      serverCreatedAt: 1,
-      serverUpdatedAt: 1,
-    );
-    created.complete();
-    await creating;
-    await pinning;
+      final changing = change();
+      await pumpEventQueue();
+      final remapper = IdRemapper(db);
+      addTearDown(remapper.dispose);
+      await remapper.remapChat(
+        localId: 'local:new',
+        serverId: 'srv-new',
+        serverCreatedAt: 1,
+        serverUpdatedAt: 1,
+      );
+      created.complete();
+      await creating;
+      await changing;
 
-    check((await db.chatsDao.getChat('srv-new'))!.pinned).isTrue();
-    check((await db.outboxDao.pendingChatEdits('srv-new')).pin).isTrue();
-  });
+      final chat = (await db.chatsDao.getChat('srv-new'))!;
+      final edits = await db.outboxDao.pendingChatEdits('srv-new');
+      check(made(chat, edits)).isTrue();
+      check(asked.sent).isEmpty();
+    });
+  }
 
   for (final (sent, change) in <(String, Future<Object?> Function())>[
     ('rename folder work', () => folders().renameFolder('work', 'Beds')),

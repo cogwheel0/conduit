@@ -148,7 +148,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       restart: _startAnew,
     );
     final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
-      if (phase == AppLifecyclePhase.resumed) watch.cameToFront();
+      if (phase == AppLifecyclePhase.resumed) lookAtNode();
     });
     ref.onDispose(() {
       phases.cancel();
@@ -478,6 +478,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     _heldForWipe = false;
     if (!_disposed && state.config.enabled) await _startNode(state.config);
   });
+
+  /// The app is in use again, or the computer woke: looks whether the node's
+  /// proxy is still there, whatever became of the tries before.
+  void lookAtNode() => _watch.cameToFront();
 
   /// Requests a fresh status & peer snapshot from the native `tsnet` node.
   Future<TailscaleStatus> refreshStatus() async {

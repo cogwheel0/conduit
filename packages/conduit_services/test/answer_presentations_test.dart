@@ -143,6 +143,10 @@ void main() {
             role: 'user',
             content: 'What grew?',
             timestamp: DateTime.utc(2026),
+            files: [
+              if (row['questionFile'] case final String source)
+                {'source': source, 'name': 'garden.txt'},
+            ],
           ),
         answer,
       ];

@@ -466,7 +466,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           : ChatUpdateEdits.none;
       final pin = !edits.pin && pinned != null && pinned != existing.pinned;
       final archive =
-          !edits.archive && archived != null && archived != existing.archived;
+          !edits.holdsArchive(existing.folderId) &&
+          archived != null &&
+          archived != existing.archived;
       final folder =
           folderId.present &&
           !edits.folder &&
@@ -1820,7 +1822,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           pinned: edits.pin || pinned == null
               ? const Value.absent()
               : Value(pinned),
-          archived: edits.archive || archived == null
+          archived: edits.holdsArchive(existing.folderId) || archived == null
               ? const Value.absent()
               : Value(archived),
           folderId: edits.folder ? const Value.absent() : folderId,
@@ -1931,11 +1933,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     String chatId,
     String title, {
     bool renamedHere = false,
+    int? chosenSince,
   }) {
     return transaction(() async {
       final existing = await getChat(chatId);
       if (existing == null) return null;
-
       Map<String, dynamic> blobMeta;
       try {
         final decoded = jsonDecode(existing.blobMeta);
@@ -1952,8 +1954,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       final blobHadTitle = blobMeta['blobHadTitle'] == true;
       final hasPendingLocalTitle =
           !renamedHere &&
-          existing.dirty &&
-          (!blobHadTitle || blobMeta['blobTitleValue'] != existing.title);
+          (chosenSince != null && titleWrittenSince(chatId, chosenSince) ||
+              existing.dirty &&
+                  (!blobHadTitle ||
+                      blobMeta['blobTitleValue'] != existing.title ||
+                      (await _outboxDao.pendingChatEdits(chatId)).title));
       final persistedTitle = hasPendingLocalTitle ? existing.title : title;
       blobMeta['v'] ??= 1;
       blobMeta['blobHadTitle'] = true;

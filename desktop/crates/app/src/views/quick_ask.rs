@@ -840,8 +840,11 @@ impl QuickAskView {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // New Chat or another account since: this send is no longer
-                // the panel's (the chat stays in the sidebar).
+                // the panel's (the chat stays in the sidebar), but its words are.
                 if this.generation != generation {
+                    if let Err(e) = &result {
+                        this.not_sent(&text, used, e, window, cx);
+                    }
                     return;
                 }
                 this.first = None;
@@ -856,20 +859,7 @@ impl QuickAskView {
                     }
                     Err(e) => {
                         log::warn!("turns.send (quick ask): {e}");
-                        // A file the daemon refused says so on its own chip.
-                        if !this
-                            .composer
-                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
-                        {
-                            let models = this.composer_store.read(cx).models.clone();
-                            let said = send_failure_text(&e.args, models.as_ref(), cx.l10n());
-                            this.notice = Some(or_by_code(
-                                said,
-                                Some(&e.code),
-                                e.args.get("reason").map(String::as_str),
-                                cx.l10n(),
-                            ));
-                        }
+                        this.not_sent(&text, used, &e, window, cx);
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
                         this.composer_store.update(cx, |m, cx| m.refresh_models(cx));

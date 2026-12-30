@@ -323,7 +323,9 @@ ChatMergeResult _threeWay({
     title: keep(edits?.title) ? local.chat.title : server.chat.title,
     folderId: keep(edits?.folder) ? local.chat.folderId : server.chat.folderId,
     pinned: keep(edits?.pin) ? local.chat.pinned : server.chat.pinned,
-    archived: keep(edits?.archive) ? local.chat.archived : server.chat.archived,
+    archived: keep(edits?.holdsArchive(local.chat.folderId))
+        ? local.chat.archived
+        : server.chat.archived,
     currentMessageId: currentId,
     // (f) createdAt is immutable → keep server's. updatedAt stays at base's
     // worth of local-ness: the merged row is dirty and will be re-pushed; B is

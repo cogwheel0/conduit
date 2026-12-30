@@ -36,6 +36,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_desktop_authority.dart';
 part 'hermes_own_turn_cases.dart';
+part 'hermes_sent_turn_cases.dart';
 
 /// The open chat continues Hermes session `local-1`.
 /// An OpenWebUI chat whose latest reply came from Hermes session
@@ -2937,6 +2938,8 @@ void main() {
       check(changes).deepEquals(['local-1', 'local-1']);
       await changed.cancel();
     });
+
+    _sentTurnCases();
 
     test('is not listed by a gateway without a session authority', () async {
       final gateway = _Authority()..readyPayload = const {};

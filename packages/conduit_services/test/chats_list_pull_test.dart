@@ -938,8 +938,8 @@ void main() {
       check(await readAt(openWebUi, 'chat')).isNull();
     });
 
-    // The Mac's and the iPhone page's pin and archive reach Open WebUI's
-    // server and store only the flag, as the server keeps the chat's date:
+    // The Mac's and the iPhone page's pin and archive store and queue only the
+    // flag, as the server keeps the chat's date:
     // a read chat stays read. A chat on the device takes the core's own
     // (envelope_changes_keep_read_test).
     test('a pin or archive made here and undone keeps a read Open WebUI chat '
@@ -952,10 +952,9 @@ void main() {
       await chats.setArchived('chat', value: true);
       await chats.setArchived('chat', value: false);
 
-      check(owui.toggles).deepEquals([
-        'archive chat',
-        'archive chat',
-      ]);
+      check(owui.toggles).isEmpty();
+      final edits = await openWebUi.outboxDao.pendingChatEdits('chat');
+      check((edits.pin, edits.archive)).equals((true, true));
       final row = (await openWebUi.chatsDao.getChat('chat'))!;
       check(row.updatedAt).equals(50);
       check(row.lastReadAt).equals(50);
@@ -1166,8 +1165,8 @@ void main() {
       'rename srv-chat',
     ]);
     expect(changedHere, [true, true]);
-    // Each pin of a chat this device doesn't have fetches it, and the rename.
-    expect(engine.pulled, ['srv-chat', 'srv-chat', 'srv-chat']);
+    // Each change of a chat this device doesn't have fetches it.
+    expect(engine.pulled, [for (var i = 0; i < 5; i++) 'srv-chat']);
   });
 
   // A folder move cleared the server's pin, and the check that puts it
@@ -1324,7 +1323,8 @@ void main() {
       );
       expect((await db.chatsDao.getChat('srv-chat'))!.folderId, folder);
     }
-    expect(owui.toggles, ['move srv-chat', 'move srv-chat']);
+    expect(owui.toggles, isEmpty);
+    expect((await db.outboxDao.pendingChatEdits('srv-chat')).folder, isTrue);
   });
 
   // Macroscope 4652079206: a pin that waited for the chat while another
@@ -1399,8 +1399,11 @@ void main() {
     expect(second.api.toggles, isEmpty);
 
     final pinnedAt = first.db.chatsDao.localEnvelopeClock;
-    // The first takes over again while the server takes the second's
-    // archive.
+    // The first takes over again while the server takes the second's archive
+    // of somebody else's chat, which asks it first.
+    await second.db
+        .update(second.db.chats)
+        .write(const ChatsCompanion(userId: Value('mara')));
     second.api.whileWriting = (_) => takeOver(first);
     await service.setArchived('srv-chat', value: true);
 

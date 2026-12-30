@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -1241,7 +1242,10 @@ final class _RecordingSelection extends ConversationSelection {
   final List<Conversation> selected;
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     selected.add(summary);
     return const ConversationSelectionResult.committed();
   }

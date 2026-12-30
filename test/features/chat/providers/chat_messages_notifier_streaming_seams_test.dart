@@ -5288,7 +5288,7 @@ void main() {
       ),
     ]) {
       test(
-        'Hermes file regeneration leaves a failed assistant bubble ($label)',
+        'Hermes file regeneration is refused and leaves the answer ($label)',
         () async {
           final previousAssistant = _assistantMessage(
             id: 'assistant-file',
@@ -5330,17 +5330,17 @@ void main() {
 
           await expectLater(
             regenerateMessage(container, user.content, null),
-            throwsA(isA<HermesAttachmentsUnsupportedException>()),
+            throwsA(
+              isA<HermesAttachmentsUnsupportedException>().having(
+                (e) => e.refusal.reason,
+                'reason',
+                FileRefusalReason.notRegenerated,
+              ),
+            ),
           );
 
-          final failed = container.read(chatMessagesProvider).last;
-          check(failed.id).equals(previousAssistant.id);
-          check(failed.isStreaming).isFalse();
-          check(fileRefusalOfStoredText(failed.error?.content)?.reason)
-              .equals(FileRefusalReason.notRegenerated);
-          check(failed.versions).single
-              .has((version) => version.content, 'content')
-              .equals(previousAssistant.content);
+          check(container.read(chatMessagesProvider).last)
+              .identicalTo(previousAssistant);
           container.read(chatMessagesProvider.notifier).clearMessages();
         },
       );

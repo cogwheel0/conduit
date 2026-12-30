@@ -190,6 +190,10 @@ pub struct AccountUser {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// What an empty chat greets with, by the core's rule (`deriveGreetingName`):
+    /// the first name, where it can tell it. Null without any name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeting_name: Option<String>,
     /// As the server reported it: usually a server-relative path, which the
     /// window loads through `/files` like any other server image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35160,7 +35164,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7d9a9d62c7f2, // dto AccountSignOut
     0xa8f35f3e8a1a, // dto AccountSummary
     0x2c5d16557e66, // dto AccountTwoStepCode
-    0xcebc1e6d1cb8, // dto AccountUser
+    0x802f0b8de0e9, // dto AccountUser
     0xf26136dc5e2d, // dto AccountsChanged
     0x6c4b24e68c84, // dto AddAccount
     0x2aa387a5ef68, // dto AddMessagePair

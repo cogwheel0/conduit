@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_events_watcher.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import '../../../support/on_fake_time.dart';
 import 'fake_events_channel.dart';
 
 void main() {
@@ -16,10 +16,14 @@ void main() {
   late List<TerminalEvent> events;
   late List<Duration> delays;
 
+  /// While set, a new socket is ready once it completes.
+  Future<void>? handshake;
+
   setUp(() {
     channels = [];
     events = [];
     delays = [];
+    handshake = null;
   });
 
   TerminalEventsWatcher watcher({
@@ -31,7 +35,7 @@ void main() {
       openChannel: (opened, {required kind}) {
         check(opened).equals(uri);
         check(kind).equals(TerminalServerKind.system);
-        final channel = FakeEventsChannel();
+        final channel = FakeEventsChannel(handshake: handshake);
         channels.add(channel);
         return channel;
       },
@@ -59,7 +63,7 @@ void main() {
     }
   }
 
-  test('authenticates, then subscribes to the directory', () async {
+  fakeTimeTest('authenticates, then subscribes to the directory', () async {
     watcher().start();
     await settle();
 
@@ -70,7 +74,7 @@ void main() {
     ]);
   });
 
-  test('a ports watcher subscribes to ports alone, and ignores paths', () async {
+  fakeTimeTest('a ports watcher subscribes to ports alone, and ignores paths', () async {
     final ports = watcher(path: null, ports: true)..start();
     await settle();
     ports.watchPath('/tmp/');
@@ -82,7 +86,7 @@ void main() {
     ]);
   });
 
-  test('reports file and port changes, ignoring other frames', () async {
+  fakeTimeTest('reports file and port changes, ignoring other frames', () async {
     watcher().start();
     await settle();
 
@@ -110,7 +114,7 @@ void main() {
     check(ports.single.process).equals('vite');
   });
 
-  test('a new directory replaces the subscription', () async {
+  fakeTimeTest('a new directory replaces the subscription', () async {
     final subject = watcher()..start();
     // Before the socket is ready, the first subscription names it.
     subject.watchPath('/workspace/src/');
@@ -129,34 +133,32 @@ void main() {
     ]);
   });
 
-  test('a socket that drops before its first event reconnects, signing in '
-      'with the token as it is then', () {
-    fakeAsync((async) {
-      // A moment without network when the terminal opens, while the
-      // account's token is renewed.
+  fakeTimeTest(
+    'a socket that drops before its first event reconnects, signing in '
+    'with the token as it is then',
+    () async {
+      // A moment without network when the terminal opens, while the account's
+      // token is renewed.
       var token = 'jwt';
       final subject = watcher(
         authPayload: () => {'type': 'auth', 'token': token},
       )..start();
-      async.flushMicrotasks();
+      await settle();
 
       token = 'renewed-jwt';
       channels.single.closeFromServer(1006);
-      async.flushMicrotasks();
-      async.elapse(const Duration(milliseconds: 10));
-      async.flushMicrotasks();
+      await settle(10);
 
-      check(subject.active).isTrue();
-      check(channels).length.equals(2);
-      check(delays).deepEquals([const Duration(milliseconds: 10)]);
-      check(channels.last.decodedSent).deepEquals([
-        {'type': 'auth', 'token': 'renewed-jwt'},
-        {'type': 'subscribe', 'path': '/workspace/'},
-      ]);
-    });
+    check(subject.active).isTrue();
+    check(channels).length.equals(2);
+    check(delays).deepEquals([const Duration(milliseconds: 10)]);
+    check(channels.last.decodedSent).deepEquals([
+      {'type': 'auth', 'token': 'renewed-jwt'},
+      {'type': 'subscribe', 'path': '/workspace/'},
+    ]);
   });
 
-  test('a failed handshake is tried again, waiting longer each time', () async {
+  fakeTimeTest('a failed handshake is tried again, waiting longer each time', () async {
     final subject = watcher()..start();
     channels.single.failHandshake();
     await settle(30);
@@ -174,7 +176,7 @@ void main() {
     check(channels.first.sent).isEmpty();
   });
 
-  test('a terminal that cannot watch at all stops for good', () async {
+  fakeTimeTest('a terminal that cannot watch at all stops for good', () async {
     // Open Terminal closes with 1011 when it has no filesystem watcher or no
     // port discovery.
     final subject = watcher()..start();
@@ -188,7 +190,7 @@ void main() {
     check(delays).isEmpty();
   });
 
-  test('a socket that cannot be made stops for good', () async {
+  fakeTimeTest('a socket that cannot be made stops for good', () async {
     final subject = TerminalEventsWatcher(
       openChannel: (_, {required kind}) => throw ArgumentError('bad address'),
       uri: uri,
@@ -208,7 +210,7 @@ void main() {
     check(delays).isEmpty();
   });
 
-  test('a deliberate close after data stops', () async {
+  fakeTimeTest('a deliberate close after data stops', () async {
     final subject = watcher()..start();
     await settle();
     channels.single
@@ -221,7 +223,7 @@ void main() {
     check(delays).isEmpty();
   });
 
-  test('a dropped socket that worked reconnects to the latest path', () async {
+  fakeTimeTest('a dropped socket that worked reconnects to the latest path', () async {
     final subject = watcher()..start();
     await settle();
     channels.first
@@ -251,7 +253,7 @@ void main() {
     ]);
   });
 
-  test('stop cancels a pending reconnect', () async {
+  fakeTimeTest('stop cancels a pending reconnect', () async {
     final subject = watcher()..start();
     await settle();
     channels.single
@@ -266,7 +268,30 @@ void main() {
     check(subject.active).isFalse();
   });
 
-  test('stop closes an open socket and ignores what follows', () async {
+  fakeTimeTest('stop closes the socket of a reconnect that has begun, which '
+      'signs in to nothing once it is through', () async {
+    final subject = watcher()..start();
+    await settle();
+    final through = Completer<void>();
+    handshake = through.future;
+    channels.single
+      ..receive({'type': 'fs:ready'})
+      ..closeFromServer(1006);
+    await settle(10);
+    check(channels).length.equals(2);
+    check(channels.last.sinkClosed).isFalse();
+
+    subject.stop();
+    check(channels.last.sinkClosed).isTrue();
+    through.complete();
+    await settle(30);
+
+    check(channels.last.sent).isEmpty();
+    check(channels).length.equals(2);
+    check(subject.active).isFalse();
+  });
+
+  fakeTimeTest('stop closes an open socket and ignores what follows', () async {
     final subject = watcher()..start();
     await settle();
 
