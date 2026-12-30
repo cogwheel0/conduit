@@ -338,6 +338,9 @@ final class DraftsService {
             plain: _windowsPickModels,
             withItems: fromBox || request.fromDraft,
             takes: request.fromDraft,
+            picked: _windowsPickModels
+                ? DraftMentions.encode(request.text, request.mentions)
+                : null,
             boxHasIt: fromBox,
           );
       await sent?.stored;

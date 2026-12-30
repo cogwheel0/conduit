@@ -144,23 +144,29 @@ void main() {
     ],
   });
 
-  /// The app ended with [text], sent from New Chat with [items]. With [takes] its
-  /// box was emptied.
-  Future<void> sentWith(String text, List<String> items, {bool takes = true}) =>
+  /// The app ended with [text], sent from New Chat with [own] picked in it, while
+  /// [items] were stored beside the draft. With [takes] its box was emptied.
+  Future<void> sentWith(
+    String text,
+    String? own, {
+    List<String> items = const [],
+    bool takes = true,
+  }) =>
       ComposerDraftStore(db).saveItems('new:', '', items).then(
         (_) => ComposerDraftStore(db).sending(
           '00000000-0000-4000-8000-${'${++ids}'.padLeft(12, '0')}',
           'new:',
           '',
           SentWords(text, plain: true),
+          picked: own,
           takes: takes,
         ),
       );
 
   test('what was picked in one that comes back is where its words are', () async {
     final store = ComposerDraftStore(db);
-    await sentWith(r'Ask $Log', [picked([4]), file]);
-    await sentWith(r'🌊 $Log or $Log', [picked([3, 11])]);
+    await sentWith(r'Ask $Log', picked([4]), items: [file]);
+    await sentWith(r'🌊 $Log or $Log', picked([3, 11]));
     // Typed since: nothing was picked in these.
     await store.save('new:', '', r'Ask $Log too');
     final draft = await store.readAll('new:', '');
@@ -171,7 +177,7 @@ void main() {
 
   test('it is behind what was picked in newer words', () async {
     final store = ComposerDraftStore(db);
-    await sentWith(r'Ask $Log', [picked([4])]);
+    await sentWith(r'Ask $Log', picked([4]));
     await store.putWithWords('new:', '', [picked([0])], (_) => r'$Log first');
     final draft = await store.readAll('new:', '');
     check(draft.text).equals('\$Log first\n\nAsk \$Log');
@@ -180,11 +186,41 @@ void main() {
 
   test('it stays where its words are still in the box', () async {
     final store = ComposerDraftStore(db);
-    await store.save('new:', '', r'Ask $Log');
-    await sentWith(r'Ask $Log', [picked([4])], takes: false);
-    final draft = await store.readAll('new:', '');
-    check(draft.text).equals(r'Ask $Log');
-    check(draft.items).deepEquals([picked([4])]);
+    // It is sent without the spaces around it.
+    for (final (box, at) in [(r'Ask $Log', 4), ('\n Ask \$Log ', 6)]) {
+      await store.save('new:', '', box);
+      await sentWith(
+        r'Ask $Log',
+        picked([4]),
+        items: [
+          picked([at]),
+        ],
+        takes: false,
+      );
+      final draft = await store.readAll('new:', '');
+      check(draft.text).equals(box);
+      check(draft.items).deepEquals([
+        picked([at]),
+      ]);
+    }
+  });
+
+  test('what its draft was stored with does not count, a moment behind it', () async {
+    for (final (stored, own) in [
+      // Picked just before it was sent.
+      (null, picked([4])),
+      // Taken out just before.
+      (picked([4]), null),
+      // Its draft began with a space.
+      (picked([5]), picked([4])),
+    ]) {
+      await sentWith(r'Ask $Log', own, items: [?stored, file]);
+      final store = ComposerDraftStore(db);
+      final draft = await store.readAll('new:', '');
+      check(draft.text).equals(r'Ask $Log');
+      check(draft.items).deepEquals([file, ?own]);
+      await store.save('new:', '', '');
+    }
   });
 
   /// [text] waits in the queue of New Chat's chat, as it would go out.

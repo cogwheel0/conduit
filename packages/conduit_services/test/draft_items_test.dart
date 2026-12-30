@@ -911,19 +911,15 @@ void main() {
     );
     const words = r'Ask $Tides now';
     final (services, _) = run();
-    final place = await services.drafts.contextFor(null, null);
-    await services.drafts.save(DraftSave(text: words, mentions: [skill(4)]));
-    await ComposerDraftStore(
-      runtime.container.read(directLocalDatabaseProvider),
-    ).sending(
-      '00000000-0000-4000-8000-000000000001',
-      place.scope,
-      place.chatId,
-      const SentWords(words, plain: true),
-      takes: true,
+    // Picked so late that the stored draft doesn't have it.
+    await services.drafts.save(const DraftSave(text: ' Ask'));
+    final sent = await services.drafts.keepSent(
+      SendTurn(text: words, mentions: [skill(4)], fromDraft: true),
     );
     const newer = '$words, please';
     await services.drafts.save(const DraftSave(text: newer));
+    // As in the next run: nobody has it.
+    sent!.notSent();
     final draft = await services.drafts.get(const DraftRef());
     check(draft.text).equals('$newer\n\n$words');
     check(draft.mentions).isNotNull().deepEquals([skill(newer.length + 6)]);

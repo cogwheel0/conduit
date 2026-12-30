@@ -222,7 +222,8 @@ extension SentWordsRows on AppDatabase {
   /// [words] are on their way from the draft [scope]/[chatId], with what is
   /// stored beside its words, unless not [withItems]. With [takes] that is out of
   /// the draft then. [model] is the one they are sent to, as it is stored: never
-  /// the draft's, which can be for another.
+  /// the draft's, which can be for another. Nor is what was picked in plain words:
+  /// that is [picked], as [StoredPicks] has it.
   Future<void> putSentWords(
     String id,
     String scope,
@@ -230,6 +231,7 @@ extension SentWordsRows on AppDatabase {
     SentWords words, {
     required bool withItems,
     required bool takes,
+    String? picked,
     String? model,
   }) => transaction(() async {
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
@@ -246,7 +248,10 @@ extension SentWordsRows on AppDatabase {
     final beside = await composerItemsDao.read(scope, resolved);
     await composerItemsDao.replace(own, resolved, [
       if (withItems)
-        ...beside.where((item) => !StoredComposerModel.isOne(item)),
+        ...beside.where(
+          (item) => !StoredComposerModel.isOne(item) && !StoredPicks.isOne(item),
+        ),
+      ?picked,
       ?model,
     ]);
     if (takes) await _take(scope, resolved, words);

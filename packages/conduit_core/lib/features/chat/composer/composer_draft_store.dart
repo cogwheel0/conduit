@@ -303,7 +303,8 @@ class ComposerDraftStore {
   /// is stored beside its words, unless not [withItems]; with [takes] that draft
   /// is empty then. Kept until [safe], also when the process ends;
   /// once that has happened, or with [notSent], reading the draft has them in it
-  /// again. [model]: the one it goes to.
+  /// again. [model]: the one it goes to. [picked]: what was picked in plain words,
+  /// by the places in these ([StoredPicks]).
   Future<void> sending(
     String id,
     String scope,
@@ -311,6 +312,7 @@ class ComposerDraftStore {
     SentWords words, {
     bool withItems = true,
     bool takes = false,
+    String? picked,
     StoredComposerModel? model,
   }) {
     _going.add(id);
@@ -322,6 +324,7 @@ class ComposerDraftStore {
         words,
         withItems: withItems,
         takes: takes,
+        picked: picked,
         // A stored chat has a model of its own.
         model: chatId.isEmpty ? model?.encode() : null,
       ),
@@ -453,15 +456,15 @@ class ComposerDraftStore {
       ]);
       var row = (await drafts.readDraft(scope, chatId))?.content ?? '';
       for (final (:words, items: beside) in back) {
-        // Where its own words begin now: none came in front of them in a box that
-        // has it still.
-        var from = 0;
         if (words.place != null || !_shows(row, words)) {
           row = draftWithMessages(row, [words.text], plain: words.plain);
-          from =
-              row.length -
-              draftWithMessages('', [words.text], plain: words.plain).length;
         }
+        // Where its own words begin now: they end the draft, but for spaces.
+        final from =
+            row.trimRight().length -
+            draftWithMessages('', [words.text], plain: words.plain)
+                .trimRight()
+                .length;
         if (words.plain && words.place != null) {
           // It has what was picked in its own text.
           picks.add((payload: _picksOfMessage(words.text), by: from));

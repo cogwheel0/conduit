@@ -42,6 +42,7 @@ final class SentMessages {
   /// [boxHasIt] says that the message box holds on to it until it is taken; with
   /// [takes] the stored draft is emptied, in the same write. [model] is the one it
   /// goes to, whatever the draft is for; undecided where that isn't known.
+  /// [picked] is what was picked in a plain [text] ([StoredPicks]).
   SentMessage? keep(
     ComposerDraftContext from,
     String text, {
@@ -50,6 +51,7 @@ final class SentMessages {
     bool withItems = true,
     bool boxHasIt = false,
     bool takes = false,
+    String? picked,
   }) {
     final store = from.store;
     if (store == null || from.temporary) return null;
@@ -63,6 +65,7 @@ final class SentMessages {
       withItems: withItems,
       boxHasIt: boxHasIt,
       takes: takes,
+      picked: picked,
     );
     _kept.add(message);
     return message;
@@ -151,6 +154,7 @@ final class SentMessage {
     required bool withItems,
     required this.boxHasIt,
     required bool takes,
+    required String? picked,
   }) : _rows = [_Row(store, words)],
        waited = false {
     final row = _rows.single;
@@ -162,6 +166,7 @@ final class SentMessage {
         words,
         withItems: withItems,
         takes: takes,
+        picked: picked,
         model: model,
       ),
     );
