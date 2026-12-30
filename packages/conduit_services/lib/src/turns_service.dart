@@ -2604,12 +2604,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       () => session.chatId ?? run.chatId,
       switches: switches,
     );
-    session.settling = synced;
-    unawaited(
-      synced.whenComplete(() {
-        if (identical(session.settling, synced)) session.settling = null;
-      }),
-    );
+    session.settlesWith(synced);
   }
 
   /// Save Chat: the temporary chat [chatId] becomes a stored one (the core's
@@ -3569,6 +3564,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       account.require('the turn started');
+      // The last run may upload on in this scope, beside the new turn.
+      if (session.settling case final settling?) {
+        session.holds++;
+        unawaited(
+          settling
+              .then((_) {}, onError: (Object _) {})
+              .whenComplete(() => _release(session)),
+        );
+      }
       return await _runAdmitted(
         session,
         modelId: modelId,
@@ -4707,12 +4711,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
     );
     final settling = _settleTurn(session, turn, answer, failed: failed);
-    session.settling = settling;
-    unawaited(
-      settling.whenComplete(() {
-        if (identical(session.settling, settling)) session.settling = null;
-      }),
-    );
+    session.settlesWith(settling, stored: turn.pending?.answerStored);
   }
 
   /// The connection Hermes chat [conversation] of [sessionId] is on, by its
@@ -6356,8 +6355,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
-      final settling = session.settling;
-      if (settling != null) await _atMost(settling, _settleTimeout);
+      if (session.storing case final storing?) {
+        await _atMost(storing, _settleTimeout);
+      }
       if (session.requestedChatId != null ||
           session.scope.conversation != null) {
         await _settleBeforeTurn(session);
