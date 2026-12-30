@@ -1723,7 +1723,7 @@
   "desktopTrayOpen": "Otevřít Conduit",
   "desktopTrayQuickAsk": "Rychlý dotaz",
   "desktopCloseToMenuBar": "Zavírat do řádku nabídek",
-  "desktopCloseToMenuBarDescription": "Po zavření okna Conduit dál běží v řádku nabídek, takže rychlý dotaz a oznámení dál fungují.",
+  "desktopCloseToMenuBarDescription": "Po zavření okna Conduit dál běží v řádku nabídek, takže rychlý dotaz a oznámení dál fungují. Dokud je tato volba zapnutá, Conduit nemá ikonu v Docku ani nabídky v horní části obrazovky.",
   "desktopLaunchAtLoginHint": "Conduit se otevře po přihlášení. Se zapnutou volbou „Zavírat do řádku nabídek“ se spustí v řádku nabídek.",
   "desktopLoginItemNeedsApproval": "Povolte Conduit v Nastavení systému › Obecné › Položky otevírané po přihlášení.",
   "desktopLoginItemNotFound": "macOS tuto kopii Conduitu nenajde. Přesuňte ji do složky Aplikace a zkuste to znovu.",
