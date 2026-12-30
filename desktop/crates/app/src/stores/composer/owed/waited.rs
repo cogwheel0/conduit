@@ -58,6 +58,9 @@ impl Owed {
     }
 }
 
+/// What a save has to be stored in before the draft is read.
+const TO_STORE: Duration = Duration::from_millis(500);
+
 enum Waited {
     Asked(Task<Result<conduit_protocol::Draft, RpcError>>),
     /// The draft is being stored.
@@ -73,10 +76,26 @@ impl ComposerStore {
         self.lasting.may_hold_more();
         self._waited_read = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                for wait in std::iter::once(Duration::ZERO).chain(waits()) {
-                    cx.background_executor().timer(wait).await;
-                    let asked = this.update(cx, |s, cx| s.ask_what_waited(cx));
-                    let call = match asked {
+                let mut later = waits();
+                let mut again = false;
+                loop {
+                    if again {
+                        let wait = later.next().unwrap_or_default();
+                        cx.background_executor().timer(wait).await;
+                        // A daemon whose account was still signing in has refused them.
+                        let owes = this.update(cx, |s, cx| {
+                            let key = s
+                                .draft
+                                .clone()
+                                .filter(|key| s.owed.drafts.contains_key(key));
+                            key.map(|key| s.save_again(&key, cx)).is_some()
+                        });
+                        if owes.unwrap_or(false) {
+                            cx.background_executor().timer(TO_STORE).await;
+                        }
+                    }
+                    again = true;
+                    let call = match this.update(cx, |s, cx| s.ask_what_waited(cx)) {
                         Ok(Waited::Asked(call)) => call,
                         Ok(Waited::Later) => continue,
                         _ => return,
@@ -84,8 +103,10 @@ impl ComposerStore {
                     let Ok(draft) = call.await else {
                         continue;
                     };
-                    let _ = this.update(cx, |s, cx| s.waited_is_read(draft, cx));
-                    return;
+                    match this.update(cx, |s, cx| s.waited_is_read(draft, cx)) {
+                        Ok(false) => later = waits(),
+                        _ => return,
+                    }
                 }
             },
         ));
@@ -161,37 +182,41 @@ impl ComposerStore {
         Waited::Asked(cx.background_spawn(call))
     }
 
-    fn waited_is_read(&mut self, draft: conduit_protocol::Draft, cx: &mut Context<Self>) {
+    /// Whether that settles it. If not, it is to be asked for again.
+    fn waited_is_read(&mut self, draft: conduit_protocol::Draft, cx: &mut Context<Self>) -> bool {
         // Read anew since, or another account's.
         let Some(asked) = self.owed.waited.take() else {
-            return;
+            return true;
         };
         // Where nothing is stored nothing waited: words from there are given back
         // to their box ([`Self::take_returned`]).
         if !draft.stored {
-            return;
+            return true;
         }
         let key = self.owed.now(&asked.key);
         // Left meanwhile: nobody says that the box has them, so they are kept, and
         // in what is read there next.
         if self.draft.as_ref() != Some(&key) {
-            return;
+            return true;
+        }
+        // Other words were stored since: nobody can say which of them this has.
+        if self.draft_saved != asked.saved || self.owed.drafts.contains_key(&key) {
+            return false;
         }
         let stored = DraftWords::new(draft.text, draft.mentions.as_deref().unwrap_or_default());
         let words = stored.under(&asked.saved);
-        // Not behind the words of this box: another window has read them.
+        // Not behind the words of this box: another window has stored its own. What
+        // came back is kept until one of the two names it.
         if words.is_none() && *stored != *asked.saved {
-            return;
+            return draft.returned.is_none_or(|ids| ids.is_empty());
         }
         self.has_come_back(&key, draft.returned, cx);
         self.items_read(&key, draft.items, cx);
         self.put_unsent_back(cx);
-        let Some(words) = words else {
-            return;
-        };
-        if self.draft_saved == asked.saved {
+        if let Some(words) = words {
             self.draft_saved = stored;
+            cx.emit(ComposerEvent::DraftLoaded { key, words });
         }
-        cx.emit(ComposerEvent::DraftLoaded { key, words });
+        true
     }
 }

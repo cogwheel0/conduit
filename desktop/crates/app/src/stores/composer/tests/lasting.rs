@@ -7,6 +7,8 @@ use conduit_protocol::{DraftItemDto, KnowledgeSummary};
 use super::super::lasting::{Copies, NoCopy};
 use super::*;
 
+mod typed_on;
+
 type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadError>>;
 
 /// What the daemon has on the disk: the items of each chat's draft (`new` for
