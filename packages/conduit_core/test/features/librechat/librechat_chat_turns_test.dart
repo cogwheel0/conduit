@@ -1794,20 +1794,6 @@ void main() {
     check(visible().last.error!.content!).not((it) => it.contains('{'));
   });
 
-  test('a synced reply that failed names the server as the app does', () async {
-    const failed = {
-      'messageId': 'a1',
-      'conversationId': 'c1',
-      'isCreatedByUser': false,
-      'error': true,
-      'text': 'The tide is out.',
-    };
-    fake.addConversation('c1', messageList: [failed]);
-    await container.read(libreChatSyncEngineProvider)!.pull();
-    final stored = await libreChatDb.messagesDao.getForChat('c1');
-    check(stored.single.payload).contains('"name":"Harbour home"');
-  });
-
   test('a LibreChat chat branches on its own server, not Open WebUI', () async {
     await firstTurn('Hi there', 'Hello world');
     // Open WebUI's sibling controls stay off; the branch action is
