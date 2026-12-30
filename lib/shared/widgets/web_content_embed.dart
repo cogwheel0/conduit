@@ -1197,6 +1197,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
             _hasHosts ? Uri.parse(widget.hosts.first) : _resolvedRemoteUri,
           ),
         if (widget.offline && !widget.anySite) heldNetworkScript(),
+        ...fieldZoomScripts(),
         UserScript(
           source: webEmbedLinksScript(
             held: widget.offline,
@@ -1216,6 +1217,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         javaScriptCanOpenWindowsAutomatically: false,
         supportMultipleWindows: true,
         transparentBackground: true,
+        ignoresViewportScaleLimits: true,
         useShouldOverrideUrlLoading: true,
         blockNetworkLoads: widget.offline && !_hasHosts,
         contentBlockers: widget.offline && !widget.anySite

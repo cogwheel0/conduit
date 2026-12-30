@@ -887,6 +887,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         ),
         initialUserScripts: UnmodifiableListView([
           heldNetworkScript(),
+          ...fieldZoomScripts(),
           PageTouches.script,
         ]),
         initialSettings: directMcpAppWebViewSettings(origin)
