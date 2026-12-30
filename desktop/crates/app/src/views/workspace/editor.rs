@@ -78,21 +78,14 @@ pub fn detail_id(detail: &WorkspaceDetail) -> Option<String> {
         .or_else(|| detail.skill.as_ref().map(|s| s.id.clone()))
 }
 
-/// [`refused_text`] for a call with no sentence of its own: that the server
-/// wasn't reached or the session ended, where that is why.
+/// [`refused_text`] for a call with no sentence of its own.
 pub fn failure_text(e: &RpcError, l: &L10n) -> String {
-    let reason = e.args.get("reason").map(String::as_str);
-    let why = or_by_code(l.desktop_action_failed(), Some(&e.code), reason, l);
-    let what = if why == l.desktop_action_failed() {
-        l.error_message()
-    } else {
-        why
-    };
-    refused_text(e, what, l)
+    refused_text(e, l.error_message(), l)
 }
 
-/// What a failed workspace call says: `what` did not work, with the server's
-/// own reason when it gave one (a taken id, a limit).
+/// What a failed workspace call says: that the server wasn't reached or the
+/// session ended, where that is why; else that `what` did not work, with the
+/// server's own reason when it gave one (a taken id, a limit).
 pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     if crate::stores::rpc::file_needs_https(e) {
         return l.server_takes_files_https_only();
@@ -100,7 +93,12 @@ pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     let sentence = match e.code.as_str() {
         "rpc.unauthorized" | "auth.unauthorized" => l.desktop_workspace_denied(),
         "rpc.notFound" | "resource.notFound" => l.desktop_workspace_not_found(),
-        _ => what,
+        _ => {
+            let reason = e.args.get("reason").map(String::as_str);
+            let failed = l.desktop_action_failed();
+            let why = or_by_code(failed.clone(), Some(&e.code), reason, l);
+            if why == failed { what } else { why }
+        }
     };
     refusal_text(sentence, e, l)
 }
@@ -382,10 +380,20 @@ pub fn frame<V: ItemEditor + 'static>(
                 })),
             )
         });
-    let mut content = body;
-    if let Some(failure) = frame.failure.clone() {
-        content.push(forms::form_error("workspace-editor-failure", failure, cx).into_any_element());
-    }
+    // In the bar with Save, which stays in view however long the form is. The
+    // server's own reason can be long too: that scrolls.
+    let failure = (frame.failure.clone()).filter(|_| !unread).map(|failure| {
+        div()
+            .id("workspace-editor-why")
+            .mx(px(24.))
+            .flex_none()
+            .max_h(px(108.))
+            .overflow_y_scroll()
+            .child(
+                forms::form_error("workspace-editor-failure", failure, cx)
+                    .debug_selector(|| "workspace-editor-failure".into()),
+            )
+    });
     let scroll = div()
         .id(SharedString::from(format!("{id}-scroll")))
         .flex_1()
@@ -401,7 +409,7 @@ pub fn frame<V: ItemEditor + 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(16.))
-                .children(content),
+                .children(body),
         );
     let footer = (!frame.read_only && !unread).then(|| {
         let revert_view = cx.entity().downgrade();
@@ -430,43 +438,30 @@ pub fn frame<V: ItemEditor + 'static>(
         } else {
             l.save()
         };
-        div()
-            .flex_none()
-            .px(px(24.))
-            .py(px(12.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .border_t_1()
-            .border_color(r.divider)
-            .when(frame.dirty && !frame.creating, |d| {
-                d.child(
-                    div()
-                        .id("workspace-editor-edited")
-                        .role(Role::Status)
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(icon(IconName::Pencil, 12., r.text_subtle))
-                        .says(l.desktop_workspace_edited()),
-                )
-            })
-            .child(div().flex_1())
-            .child(left)
-            .child(
-                Button::new("workspace-editor-save", label)
-                    .primary()
-                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
-                        crate::keymap::AreaKey::SaveWorkspaceItem,
-                    )))
-                    .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
-                    .on_click(Rc::new(move |_, window, cx| {
-                        let f = save_fn.clone();
-                        let _ = save_view.update(cx, |v, cx| f(v, window, cx));
-                    })),
-            )
+        let edited = (frame.dirty && !frame.creating).then(|| {
+            div()
+                .id("workspace-editor-edited")
+                .role(Role::Status)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(t.metrics.small))
+                .text_color(r.text_subtle)
+                .child(icon(IconName::Pencil, 12., r.text_subtle))
+                .says(l.desktop_workspace_edited())
+                .into_any_element()
+        });
+        let save = Button::new("workspace-editor-save", label)
+            .primary()
+            .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
+                crate::keymap::AreaKey::SaveWorkspaceItem,
+            )))
+            .disabled(!frame.can_save || frame.saving || (!frame.dirty && !frame.creating))
+            .on_click(Rc::new(move |_, window, cx| {
+                let f = save_fn.clone();
+                let _ = save_view.update(cx, |v, cx| f(v, window, cx));
+            }));
+        footer_row(edited, left, save)
     });
     let save_key = save.clone();
     let key_view = cx.entity().downgrade();
@@ -512,8 +507,47 @@ pub fn frame<V: ItemEditor + 'static>(
         } else {
             scroll.into_any_element()
         })
-        .children(footer)
+        .children((failure.is_some() || footer.is_some()).then(|| {
+            div()
+                .debug_selector(|| "workspace-editor-bar".into())
+                .flex_none()
+                .py(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .border_t_1()
+                .border_color(r.divider)
+                .children(failure)
+                .children(footer)
+        }))
         .into_any_element()
+}
+
+/// The least a form's buttons have, in the smallest window with its sidebar open.
+const LEAST_FOR_BUTTONS: f32 = 119.;
+
+/// What a form ends with. In a narrow one the buttons stand below each other, the
+/// margins give way, and then what the buttons say; a button is never cut.
+fn footer_row(edited: Option<AnyElement>, left: Button, save: Button) -> gpui_kit::Div {
+    let margin = || div().flex_basis(px(24.)).flex_shrink_1().min_w(px(12.));
+    let whole = |button: Button| div().max_w_full().child(button.shrinks());
+    div()
+        .flex()
+        .child(margin())
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(LEAST_FOR_BUTTONS))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .children(edited.map(|e| div().mr_auto().child(e)))
+                .child(whole(left).debug_selector(|| "workspace-editor-left".into()))
+                .child(whole(save).debug_selector(|| "workspace-editor-right".into())),
+        )
+        .child(margin())
 }
 
 /// The subtitle under an item's name: its owner, and Read-only when the
@@ -570,6 +604,19 @@ pub mod bench {
         WorkspaceSectionAccess {
             manage: true,
             ..Default::default()
+        }
+    }
+
+    /// Rights to change every section.
+    pub fn manages_all() -> conduit_protocol::WorkspaceAccess {
+        conduit_protocol::WorkspaceAccess {
+            models: manage(),
+            knowledge: manage(),
+            prompts: manage(),
+            tools: manage(),
+            skills: manage(),
+            allow_user_grants: false,
+            admin: false,
         }
     }
 
@@ -630,6 +677,196 @@ mod tests {
             failure_text(&refused, &l),
             l.server_takes_files_https_only()
         );
+    }
+
+    /// What wasn't saved says why where that is known, in place of its own
+    /// sentence; the server's reason for a refusal stays with that.
+    #[test]
+    fn a_failure_with_a_sentence_of_its_own_names_the_reason() {
+        let l = L10n::new("en");
+        let failed = l.workspace_model_save_failed();
+        for (code, said) in [
+            ("net.connectionFailed", l.desktop_couldnt_reach_server()),
+            ("auth.sessionExpired", l.desktop_sign_in_again_body()),
+            ("rpc.serverError", failed.clone()),
+        ] {
+            let e = conduit_daemon::protocol::error(code, "no");
+            assert_eq!(refused_text(&e, failed.clone(), &l), said, "{code}");
+        }
+    }
+
+    /// However long the form is, a save that failed says so in view.
+    #[gpui_kit::test]
+    fn a_save_that_fails_says_so_in_view(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::{WorkspaceKind, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        page.run_until_parked();
+        daemon.on::<methods::WorkspaceSave>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "net.connectionFailed",
+                "away",
+            ))
+        });
+        let long = "Bring a map.\n".repeat(200);
+        for (section, kind, item) in [
+            (
+                WorkspaceSection::Models,
+                WorkspaceKind::Models,
+                serde_json::json!({"id": "trail", "name": "Trail", "baseModelId": "base"}),
+            ),
+            (
+                WorkspaceSection::Knowledge,
+                WorkspaceKind::Knowledge,
+                serde_json::json!({"id": "trail", "name": "Trail"}),
+            ),
+            (
+                WorkspaceSection::Prompts,
+                WorkspaceKind::Prompts,
+                serde_json::json!({"id": "trail", "name": "Trail", "command": "trail", "content": long}),
+            ),
+            (
+                WorkspaceSection::Tools,
+                WorkspaceKind::Tools,
+                serde_json::json!({"id": "trail", "name": "Trail", "content": long}),
+            ),
+            (
+                WorkspaceSection::Skills,
+                WorkspaceKind::Skills,
+                serde_json::json!({"id": "trail", "name": "Trail", "content": long}),
+            ),
+        ] {
+            daemon.returns::<methods::WorkspaceGet>(bench::detail(kind, item));
+            let before = daemon.calls::<methods::WorkspaceSave>().len();
+            pane.update_in(page, |p, window, cx| {
+                p.section = section;
+                p.open_now(section, Some("trail".into()), window, cx);
+            });
+            page.run_until_parked();
+            assert!(page.debug_bounds("workspace-editor-failure").is_none());
+            pane.update_in(page, |p, window, cx| {
+                rename(&p.editors[&section], window, cx);
+                p.editors[&section].clone().save(window, cx)
+            });
+            page.run_until_parked();
+            let saves = daemon.calls::<methods::WorkspaceSave>().len();
+            assert_eq!(saves, before + 1, "{kind:?} wasn't saved");
+            let said = page.debug_bounds("workspace-editor-failure");
+            let said = said.unwrap_or_else(|| panic!("{kind:?} says nothing"));
+            let height = page.update(|window, _| window.viewport_size().height);
+            assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
+            // Reverted, nothing is left to save, and nothing to say.
+            let revert = page.debug_bounds("workspace-editor-left").unwrap();
+            page.simulate_click(revert.center(), gpui_kit::Modifiers::none());
+            page.run_until_parked();
+            assert!(!pane.read_with(page, |p, cx| p.editors[&section].is_dirty(cx)));
+            let said = page.debug_bounds("workspace-editor-failure");
+            assert!(said.is_none(), "{kind:?} still says it after Revert");
+        }
+
+        // A server's reason of many lines, in a short window: it is all there,
+        // and leaves Save and Revert in view.
+        page.simulate_resize(gpui_kit::size(px(800.), px(420.)));
+        daemon.on::<methods::WorkspaceSave>(|_| {
+            let mut refused = conduit_daemon::protocol::error("rpc.serverError", "no");
+            let reason = "Line 4 has no closing bracket. ".repeat(120);
+            refused.args.insert("detail".into(), reason);
+            Err(refused)
+        });
+        pane.update_in(page, |p, window, cx| {
+            p.editors[&WorkspaceSection::Skills]
+                .clone()
+                .save(window, cx)
+        });
+        page.run_until_parked();
+        let said = page.debug_bounds("workspace-editor-failure").unwrap();
+        let bar = page.debug_bounds("workspace-editor-bar").unwrap();
+        assert!(said.size.height > px(420.), "cut short: {said:?}");
+        assert!(
+            bar.bottom() <= px(420.) && bar.size.height < px(200.),
+            "{bar:?}"
+        );
+
+        // The smallest window with its sidebar open, in German: 143 px are left
+        // for the form.
+        page.update(|_, cx| cx.set_global(L10n::new("de")));
+        let (right, bottom) = (px(443.), px(420.));
+        page.simulate_resize(gpui_kit::size(right, bottom));
+        pane.update_in(page, |p, window, cx| {
+            let editor = p.editors[&WorkspaceSection::Skills].clone();
+            rename(&editor, window, cx);
+            editor.save(window, cx);
+        });
+        page.run_until_parked();
+        assert!(page.debug_bounds("workspace-editor-failure").is_some());
+        for button in ["workspace-editor-left", "workspace-editor-right"] {
+            let at = page.debug_bounds(button).unwrap();
+            assert!(
+                at.left() > px(311.) && at.right() < right - px(11.) && at.bottom() <= bottom,
+                "{button}: {at:?}"
+            );
+            assert!(at.size.width > px(60.), "{button}: {at:?}");
+        }
+    }
+
+    /// `Ctrl+S`, and what stands there while it saves, are wider than `⌘S`.
+    #[gpui_kit::test]
+    fn wide_buttons_are_whole_in_the_narrowest_form(cx: &mut gpui_kit::TestAppContext) {
+        use crate::keymap::{AreaKey, area_stroke, describe};
+        struct Row(SharedString, f32);
+        impl gpui_kit::Render for Row {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let revert = Button::new("left", cx.l10n().desktop_workspace_revert());
+                let keys = describe(&area_stroke(AreaKey::SaveWorkspaceItem), false);
+                let save = Button::new("right", self.0.clone())
+                    .primary()
+                    .shortcut(keys);
+                div().w(px(self.1)).child(footer_row(None, revert, save))
+            }
+        }
+        crate::views::sheet::bench::bench(cx);
+        cx.update(|cx| cx.set_global(L10n::new("de")));
+        let l = L10n::new("de");
+        let mut widths = vec![];
+        for (label, room) in [
+            (l.save(), 600.),
+            (l.save(), 143.),
+            (l.desktop_saving(), 143.),
+        ] {
+            let (_, row) = cx.add_window_view(|_, _| Row(label.into(), room));
+            row.run_until_parked();
+            for button in ["workspace-editor-left", "workspace-editor-right"] {
+                let at = row.debug_bounds(button).unwrap();
+                assert!(
+                    at.left() >= px(12.) && at.right() <= px(room - 12.),
+                    "{button} in {room}: {at:?}"
+                );
+                assert_eq!(at.size.height, px(28.), "{button} in {room}: {at:?}");
+            }
+            widths.push(
+                row.debug_bounds("workspace-editor-right")
+                    .unwrap()
+                    .size
+                    .width,
+            );
+        }
+        // With room for it, the shortcut is there.
+        assert!(widths[0] > px(119.), "{widths:?}");
+    }
+
+    fn rename(editor: &super::super::EditorView, window: &mut Window, cx: &mut App) {
+        use super::super::EditorView::*;
+        let name = "Trail Guide";
+        match editor {
+            Model(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Knowledge(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Prompt(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Tool(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Skill(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+        }
     }
 
     /// An item that can't be read shows why, with Try Again, and no form that
