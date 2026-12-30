@@ -5607,10 +5607,11 @@ impl ComposerStore {
         self.web_search = false;
         self.image_generation = false;
         self.code_interpreter = false;
-        self.draft = None;
-        (self.asked_temporary, self.temporary) = (None, true);
+        // What is left behind goes by the chat it was written in.
         self.drop_owed(cx);
         self.drop_aside(cx);
+        self.draft = None;
+        (self.asked_temporary, self.temporary) = (None, true);
         self.new_chat_folder = None;
         self.filed_in = None;
         self.draft_saved = DraftWords::default();
