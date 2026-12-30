@@ -143,7 +143,10 @@ fn a_first_message_shows_at_once_and_later_ones_queue_behind_it(cx: &mut TestApp
 /// that chat's draft until it is stored; one from New Chat isn't.
 #[gpui_kit::test]
 fn a_queued_message_says_whether_its_chat_keeps_it(cx: &mut TestAppContext) {
-    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    use conduit_components::announce::AnnouncementLog;
+    // Said twice it shows once, but is announced each time.
+    cx.update(AnnouncementLog::install);
+    let (daemon, _, pane, held, vcx) = sent(false, cx);
     daemon.returns::<methods::DraftsGet>(Default::default());
     daemon.returns::<methods::DraftsSave>(Default::default());
     let keeps = |kept: bool| conduit_protocol::QueueState {
@@ -161,10 +164,9 @@ fn a_queued_message_says_whether_its_chat_keeps_it(cx: &mut TestAppContext) {
                 l10n.queued_drafts_session_note(),
             )
         });
-        stores.toasts.read_with(vcx, |t, _| {
-            let count = |note: &String| t.toasts.iter().filter(|t| t.message == *note).count();
-            (count(&kept), count(&session))
-        })
+        let texts = vcx.update(|_, cx| AnnouncementLog::texts(cx));
+        let count = |note: &String| texts.iter().filter(|t| t.as_ref() == note).count();
+        (count(&kept), count(&session))
     };
     daemon.returns::<methods::QueueGet>(keeps(true));
     daemon.returns::<methods::QueueAdd>(keeps(true));

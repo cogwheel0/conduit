@@ -1202,3 +1202,108 @@ fn the_draft_is_read_after_a_new_daemon_once_it_is_stored(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(daemon.calls::<methods::DraftsGet>().len(), before + 1);
 }
+
+/// The read after a new daemon is late, and its chat was left meanwhile, or opened
+/// again: what waited is there once, also where other words were stored since.
+#[gpui_kit::test]
+fn what_waited_is_there_once_however_late_it_is_read(cx: &mut TestAppContext) {
+    let (own, waited) = ("Half a thought", "And a jug?");
+    for (over, again) in [(false, false), (false, true), (true, false), (true, true)] {
+        let disk = Disk::default();
+        let (daemon, store, _slow) = disk.run(chat("a"), cx);
+        let texts = Arc::new(Mutex::new(HashMap::<String, String>::new()));
+        daemon.on::<methods::DraftsGet>({
+            let texts = texts.clone();
+            move |p| {
+                let text = texts.lock().unwrap().get(&at(p)).cloned();
+                Ok(serde_json::json!({"text": text.unwrap_or_default(), "items": []}))
+            }
+        });
+        daemon.on::<methods::DraftsSave>({
+            let texts = texts.clone();
+            move |p| {
+                if let Some(text) = p["text"].as_str() {
+                    texts.lock().unwrap().insert(at(p), text.to_string());
+                }
+                Ok(serde_json::json!({"text": ""}))
+            }
+        });
+        let stored = || texts.lock().unwrap()["a"].clone();
+        let seen = events(&store, cx);
+        let type_words = |words: &str, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.save_typed(words, cx));
+            cx.run_until_parked();
+        };
+        let open = |id: &str, left: &str, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.switch_draft(chat(id), left, cx));
+            cx.run_until_parked();
+        };
+        type_words(own, cx);
+
+        // Asked, the new daemon puts them there, and its answer has them.
+        let both = format!("{own}\n\n{waited}");
+        texts.lock().unwrap().insert("a".into(), both);
+        let read = daemon.hold_one::<methods::DraftsGet>(0);
+        let asked = daemon.calls::<methods::DraftsGet>().len();
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::DraftsGet>().len(), asked + 1);
+        let mut words = own.to_string();
+        if over {
+            words.push_str(", or more");
+            type_words(&words, cx);
+            assert_eq!(stored(), words);
+        }
+        open("b", &words, cx);
+        type_words("A kettle", cx);
+        if again {
+            open("a", "A kettle", cx);
+        }
+        read.release();
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(30));
+        cx.run_until_parked();
+        let case = format!("stored over: {over}, opened again: {again}");
+        if again {
+            let seen = seen.lock().unwrap();
+            let loaded = seen.iter().filter_map(|event| match event {
+                ComposerEvent::DraftLoaded { key, words }
+                    if key.chat_id.as_deref() == Some("a") =>
+                {
+                    Some(words.matches(waited).count())
+                }
+                _ => None,
+            });
+            assert_eq!(loaded.sum::<usize>(), 1, "in the box, {case}");
+        } else {
+            assert_eq!(stored(), format!("{words}\n\n{waited}"), "{case}");
+        }
+    }
+}
+
+/// A chat gets its server's id between a new daemon and its next read: the file that
+/// waited there is in the box all the same.
+#[gpui_kit::test]
+fn a_file_that_waited_is_back_under_the_chats_new_id(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("local:n"), cx);
+    add(&store, "own.txt", cx);
+    show(&store, chat("b"), cx);
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+
+    let mut items = serde_json::to_value(disk.items("local:n")).unwrap();
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    items
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"file": {
+            "name": "waited.txt", "size": 4, "fileId": "up-1", "destination": "openWebUi",
+        }}));
+    disk.drafts.lock().unwrap().insert("a".into(), items);
+    store.update(cx, |s, cx| s.rekey_chat("local:n", "a", cx));
+    show(&store, chat("a"), cx);
+    let mut held = names(&store, cx);
+    held.sort();
+    assert_eq!(held, ["own.txt", "waited.txt"]);
+}

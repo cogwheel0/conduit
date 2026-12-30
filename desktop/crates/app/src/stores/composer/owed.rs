@@ -65,6 +65,8 @@ pub(super) struct Owed {
     /// Messages whose home is to be stored with them, each with the number of the last
     /// save before that ([`ComposerStore::let_go_once_stored`]).
     leaving: Vec<(WayHome, u64)>,
+    /// The draft whose read after a new daemon is still out ([`waited`]).
+    waited: Option<waited::AskedDraft>,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -100,6 +102,7 @@ impl Owed {
         self.returned.clear();
         self.saving = None;
         self.leaving.clear();
+        self.waited = None;
     }
 
     /// No words are owed, and nothing waits that was not sent.
@@ -287,6 +290,7 @@ impl ComposerStore {
         if self.owed.is_gone(key) {
             return;
         }
+        self.owed.writes_over_waited(key);
         self.owed.sending.remove(key);
         if words.is_empty() {
             self.owed.emptied.insert(key.clone());
@@ -956,6 +960,7 @@ impl ComposerStore {
         key: &DraftKey,
         cx: &mut Context<Self>,
     ) -> Task<Result<DraftWords, RpcError>> {
+        self.owed.reads_waited(key);
         self.save_again(key, cx);
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),

@@ -127,8 +127,10 @@ impl Lasting {
 
     pub(super) fn moved(&mut self, now: impl Fn(&DraftKey) -> DraftKey) {
         self.refused.clear();
-        for (key, items) in std::mem::take(&mut self.stored) {
-            self.stored.insert(now(&key), items);
+        for drafts in [&mut self.stored, &mut self.more] {
+            for (key, items) in std::mem::take(drafts) {
+                drafts.insert(now(&key), items);
+            }
         }
     }
 
@@ -160,6 +162,7 @@ impl Lasting {
 
     pub(super) fn deleted(&mut self, of_it: impl Fn(&DraftKey) -> bool) {
         self.stored.retain(|key, _| !of_it(key));
+        self.more.retain(|key, _| !of_it(key));
     }
 
     /// `key`'s chat was just made: nothing is stored of it.
