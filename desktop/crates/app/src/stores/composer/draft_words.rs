@@ -48,6 +48,24 @@ impl DraftWords {
         (self.text, self.mentions)
     }
 
+    /// What stands behind `start`, a blank line between them. None where these don't
+    /// begin with it.
+    pub(super) fn behind(&self, start: &str) -> Option<Self> {
+        let rest = self.text.strip_prefix(start)?;
+        if !rest.is_empty() && !start.is_empty() && !rest.starts_with("\n\n") {
+            return None;
+        }
+        let rest = rest.trim_start_matches('\n');
+        let before = &self.text[..self.text.len() - rest.len()];
+        let by = before.encode_utf16().count() as i64;
+        let picked = self.mentions.iter().cloned().map(|mut m| {
+            m.start -= by;
+            m.end -= by;
+            m
+        });
+        Some(Self::new(rest, &picked.collect::<Vec<_>>()))
+    }
+
     /// `below` under these, a blank line between them.
     pub(super) fn above(self, below: Self) -> Self {
         match (self.trim().is_empty(), below.trim().is_empty()) {

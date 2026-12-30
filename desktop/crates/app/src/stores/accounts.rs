@@ -23,6 +23,7 @@ use conduit_protocol::{
     ServerDraft, methods,
 };
 use futures::channel::oneshot;
+use futures::future::{BoxFuture, join_all, select};
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 use super::composer::UploadTo;
@@ -117,6 +118,10 @@ pub enum AccountsEvent {
     /// A change was refused because a reply is still being written in the
     /// account it would leave: ask, then [`AccountsStore::confirm_blocked`].
     Blocked(AccountChange),
+    /// This account was signed out of: what it had here is deleted.
+    SignedOut(String),
+    /// Every account was, with [`AccountsStore::list`] what is left.
+    SignedOutOfAll,
 }
 
 /// A display name for an account: its user's name, else its email, else the
@@ -274,7 +279,14 @@ pub struct AccountsStore {
     settling: Vec<oneshot::Sender<()>>,
     /// Held while a sign-out's question is on its way or up ([`Self::ask_once`]).
     question: Weak<()>,
+    before_change: Vec<BeforeChange>,
 }
+
+/// What is to be stored for the account that a change may leave.
+type BeforeChange = Rc<dyn Fn(&mut App) -> Vec<BoxFuture<'static, Result<(), RpcError>>>>;
+
+/// How long a change waits for that.
+const STORED_FIRST: Duration = Duration::from_secs(2);
 
 type SessionOf = (Option<String>, bool, Option<String>);
 
@@ -327,7 +339,17 @@ impl AccountsStore {
             change_unread: false,
             settling: vec![],
             question: Weak::new(),
+            before_change: vec![],
         }
+    }
+
+    /// Asks `stores` before each change, and waits a moment for it: the daemon takes
+    /// nothing more for an account once another one is on its way.
+    pub fn before_change(
+        &mut self,
+        stores: impl Fn(&mut App) -> Vec<BoxFuture<'static, Result<(), RpcError>>> + 'static,
+    ) {
+        self.before_change.push(Rc::new(stores));
     }
 
     /// Leave to ask before a sign-out, held until the answer: what it deletes is
@@ -599,6 +621,13 @@ impl AccountsStore {
         }
     }
 
+    /// Every account was signed out of. `left` is known before that is told: whoever keeps
+    /// something for the one in charge has let go of it by then.
+    pub fn signed_out_of_all(&mut self, left: AccountList, cx: &mut Context<Self>) {
+        self.set_list(left, cx);
+        cx.emit(AccountsEvent::SignedOutOfAll);
+    }
+
     /// Starts `change`. Resolves with the daemon's answer (also reported as
     /// an [`AccountsEvent`] and in [`Self::notice`]).
     pub fn change(
@@ -669,7 +698,7 @@ impl AccountsStore {
                 ..RpcError::new(ErrorCode::InvalidParams)
             }));
         }
-        let call = self.call(&change, force, asked_over);
+        let (rpc, first) = (self.rpc.clone(), self.before_change.clone());
         // Names in the notice come from the list as it was: by the time the
         // reply arrives, accounts.changed may have refetched it already.
         let before = self.list.clone();
@@ -679,23 +708,39 @@ impl AccountsStore {
         self.generation += 1;
         let generation = self.generation;
         cx.notify();
+        // Whoever asked may be gone by the time it goes out: it is done all the same.
+        let (done, answer) = oneshot::channel();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
+            let saves = cx.update(|cx| {
+                first
+                    .iter()
+                    .flat_map(|stores| stores(cx))
+                    .collect::<Vec<_>>()
+            });
+            if !saves.is_empty() {
+                let limit = cx.background_executor().timer(STORED_FIRST);
+                select(join_all(saves), Box::pin(limit)).await;
+            }
+            let result = Self::call(&rpc, &change, force, asked_over).await;
             this.update(cx, |s, cx| {
                 s.finish(change, before.as_ref(), generation, &result, cx)
             })
             .ok();
-            result
+            let _ = done.send(result);
+        })
+        .detach();
+        cx.background_executor().spawn(async move {
+            let gone = |_| Err(RpcError::new(ErrorCode::Cancelled));
+            answer.await.unwrap_or_else(gone)
         })
     }
 
     fn call(
-        &self,
+        rpc: &Rpc,
         change: &AccountChange,
         force: bool,
         asked_over: Option<String>,
     ) -> ChangeFuture {
-        let rpc = &self.rpc;
         match change {
             AccountChange::Add(server) => Box::pin(rpc.call::<methods::AccountsAdd>(&AddAccount {
                 server: (**server).clone(),
@@ -751,7 +796,17 @@ impl AccountsStore {
                         self.blocked = Some(change.clone());
                         cx.emit(AccountsEvent::Blocked(change));
                     }
-                    Some(notice) => self.tell(generation, notice, cx),
+                    Some(notice) => {
+                        if let AccountChange::Remove { account_id: id } = change {
+                            let left = &result.accounts;
+                            let there = left.accounts.iter().any(|a| a.id == id)
+                                || left.libre_chat_accounts.iter().any(|a| a.id == id);
+                            if !there {
+                                cx.emit(AccountsEvent::SignedOut(id));
+                            }
+                        }
+                        self.tell(generation, notice, cx)
+                    }
                 }
             }
             Err(error) => {

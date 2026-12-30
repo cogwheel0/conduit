@@ -46,7 +46,7 @@ use crate::actions::{
 };
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::accounts::UploadAccounts;
+use crate::stores::accounts::{AccountsEvent, UploadAccounts};
 use crate::stores::chat::{
     AnswerReadiness, BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage,
     Subscribe,
@@ -408,6 +408,14 @@ impl ChatPane {
             c
         });
         let find_input = cx.new(|cx| InputState::new(window, cx));
+        stores.accounts.update(cx, |accounts, _| {
+            let (composer, store) = (composer.downgrade(), composer_store.downgrade());
+            accounts.before_change(move |cx| {
+                let typed = composer.read_with(cx, |c, cx| c.text(cx));
+                let saves = typed.and_then(|t| store.update(cx, |c, cx| c.save_on_quit(&t, cx)));
+                saves.unwrap_or_default()
+            });
+        });
         let mut subscriptions = vec![
             cx.subscribe_in(
                 &find_input,
@@ -502,7 +510,16 @@ impl ChatPane {
                     this.unsent_of_last_account(cx);
                     // The new account's draft for what is shown.
                     this.sync_selection(cx);
+                    this.composer_store
+                        .update(cx, |c, cx| c.take_up_left_behind(cx));
                 }
+            }),
+            cx.subscribe(&stores.accounts, |this, _, event, cx| {
+                this.composer_store.update(cx, |c, _| match event {
+                    AccountsEvent::SignedOut(account) => c.signed_out(account),
+                    AccountsEvent::SignedOutOfAll => c.signed_out_of_all(),
+                    AccountsEvent::Notice(_) | AccountsEvent::Blocked(_) => {}
+                });
             }),
             // The Chat menu says Start or Stop Dictation.
             cx.observe(&dictation, {
@@ -2239,7 +2256,9 @@ impl ChatPane {
                 self.composer_store.update(cx, |c, cx| c.look_for_model(cx));
                 self.read_failed_chat_again(cx);
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } => {
+                (self.composer_store).update(cx, |c, _| c.signed_out_of_all());
+            }
         }
     }
 

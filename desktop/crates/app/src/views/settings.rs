@@ -2509,7 +2509,13 @@ impl SettingsView {
                             }
                             force = true;
                         }
-                        Ok(_) => break,
+                        Ok(r) => {
+                            let left = r.accounts;
+                            let _ = cx.update(|_, cx| {
+                                accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx))
+                            });
+                            break;
+                        }
                         Err(e) => {
                             log::warn!("profile.signOutAll: {e}");
                             break;

@@ -56,6 +56,7 @@ mod comparison;
 mod draft_words;
 mod kind;
 mod lasting;
+mod left_behind;
 mod model_lines;
 mod new_chat;
 pub mod new_chat_model;
@@ -1275,7 +1276,8 @@ pub struct ComposerStore {
     selecting: Option<(u64, conduit_protocol::ModelListQuery)>,
     _options: Option<Task<()>>,
     _searches: [Option<Task<()>>; 5],
-    _draft: Option<Task<()>>,
+    _draft: Option<Typing>,
+    left_behind: left_behind::LeftBehind,
     tool_sign_in_page: tool_sign_in::Page,
     comparison: comparison::Comparison,
 }
@@ -1422,6 +1424,7 @@ impl ComposerStore {
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
             _draft: None,
+            left_behind: Default::default(),
             tool_sign_in_page: crate::shell::sso::tool_sign_in::show,
             comparison: Default::default(),
         }
@@ -5209,15 +5212,25 @@ impl ComposerStore {
         }
         // Not known, nothing is written over the stored draft.
         if self.draft_unknown {
-            self._draft = None;
+            self._draft = Some(Typing {
+                words: Some((key, words)),
+                unread: true,
+                _save: Task::ready(()),
+            });
             return;
         }
-        self._draft = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        self._draft = Some(Typing {
+            words: Some((key.clone(), words.clone())),
+            unread: false,
+            _save: cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(400))
                     .await;
                 let _ = this.update(cx, |s, cx| {
+                    if let Some(typing) = &mut s._draft {
+                        typing.words = None;
+                    }
+                    let key = s.owed.now(&key);
                     let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
                     // It can have become a temporary chat's meanwhile.
                     if kept && s.may_store(&words) {
@@ -5226,7 +5239,7 @@ impl ComposerStore {
                     }
                 });
             }),
-        );
+        });
     }
 
     /// The message goes out: its draft is empty here at once, and where it is
@@ -5548,6 +5561,15 @@ impl ComposerStore {
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);
     }
+}
+
+/// The words in the box are stored once typing has stopped for a moment.
+struct Typing {
+    /// Until then. None of what came from outside ([`aside`]).
+    words: Option<(DraftKey, DraftWords)>,
+    /// Their draft could not be read: they are not stored before that.
+    unread: bool,
+    _save: Task<()>,
 }
 
 /// Whether `params` holds any setting.

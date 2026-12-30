@@ -1,5 +1,7 @@
 //! The message box while its chat's draft is read, and when it can't be.
 
+use std::sync::{Arc, Mutex};
+
 use super::*;
 use crate::ConnectionEvent;
 use crate::stores::router::RouterEvent;
@@ -535,4 +537,348 @@ fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestA
         vec!["Pea trellis plan\n\nthe beds".to_string(), String::new()],
         "a sent draft came back"
     );
+}
+
+/// What the daemon stores of New Chat's draft for each account, and who has the chats
+/// there. It takes a draft only for that one, and none while `settling`.
+#[derive(Default)]
+struct Accounts {
+    drafts: std::collections::HashMap<String, String>,
+    in_charge: String,
+    settling: bool,
+}
+
+fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
+    let accounts = Arc::new(Mutex::new(Accounts {
+        in_charge: "a".into(),
+        ..Accounts::default()
+    }));
+    let not_yet = || {
+        let code = conduit_protocol::ErrorCode::Timeout;
+        Err(conduit_daemon::RpcError::new(code))
+    };
+    let there = accounts.clone();
+    daemon.on::<methods::DraftsSave>(move |p| {
+        let mut there = there.lock().unwrap();
+        if there.settling || p["account"] != there.in_charge.as_str() {
+            return not_yet();
+        }
+        let of = there.in_charge.clone();
+        if let Some(text) = p["text"].as_str() {
+            there.drafts.insert(of, text.into());
+        }
+        Ok(serde_json::json!({"text": p["text"], "stored": true}))
+    });
+    let there = accounts.clone();
+    daemon.on::<methods::DraftsGet>(move |_| {
+        let there = there.lock().unwrap();
+        if there.settling {
+            return not_yet();
+        }
+        let text = there.drafts.get(&there.in_charge).cloned();
+        Ok(serde_json::json!({"text": text.unwrap_or_default(), "stored": true}))
+    });
+    accounts
+}
+
+/// `id` has the chats now, on the Mac too.
+fn has_the_chats(
+    id: &str,
+    accounts: &Mutex<Accounts>,
+    stores: &Stores,
+    vcx: &mut VisualTestContext,
+) {
+    use crate::stores::accounts::tests::{account, list};
+    accounts.lock().unwrap().in_charge = id.into();
+    stores.accounts.update(vcx, |a, cx| {
+        let both = [("a", "Avery"), ("b", "Blake")];
+        let both = both.map(|(one, name)| account(one, name, one == id, true));
+        a.adopt(list(both.to_vec()), cx)
+    });
+    vcx.run_until_parked();
+}
+
+/// "Peas first" is typed in New Chat with account a, and stored.
+fn types_in_new_chat(
+    accounts: &Mutex<Accounts>,
+    stores: &Stores,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+) {
+    has_the_chats("a", accounts, stores, vcx);
+    // The bench asked for the draft before anything answered.
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("Peas first");
+    wait_past_saves(vcx);
+    assert_eq!(accounts.lock().unwrap().drafts["a"], "Peas first");
+}
+
+/// The last words are stored before another account is asked for, though typing has
+/// only just stopped. A daemon that doesn't answer holds the switch up only shortly.
+#[gpui_kit::test]
+fn the_last_words_are_stored_before_the_account_is_left(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    for answers in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        let saving = (!answers).then(|| daemon.hold::<methods::DraftsSave>());
+        vcx.simulate_input(" quickly");
+        let switch = AccountChange::Switch {
+            account_id: "b".into(),
+        };
+        // Nobody waits for the answer.
+        drop((stores.accounts).update(vcx, |a, cx| a.change(switch, false, cx)));
+        vcx.run_until_parked();
+        let switches = || daemon.calls::<methods::AccountsSwitch>().len();
+        assert_eq!(switches(), usize::from(answers));
+        let log = daemon.log();
+        let last = |name: &str| log.iter().rposition(|call| *call == name);
+        assert!(last("drafts.save") < last("accounts.switch") || !answers);
+        if answers {
+            assert_eq!(accounts.lock().unwrap().drafts["a"], "Peas first quickly");
+        } else {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+            assert_eq!(switches(), 1, "held up by a daemon that doesn't answer");
+        }
+        drop(saving);
+    }
+}
+
+/// Words the daemon did not take any more as the account was left are in its box again
+/// with that account, before what was stored behind them since. No other gets them.
+#[gpui_kit::test]
+fn words_refused_as_the_account_is_left_come_back_with_it(cx: &mut TestAppContext) {
+    for (typed_late, since, shown) in [
+        // The save was refused.
+        (false, "Peas first", "Peas first quickly"),
+        // Typed so late that it was never asked for.
+        (true, "Peas first", "Peas first quickly"),
+        // A message that waited was put behind them.
+        (
+            false,
+            "Peas first\n\nThen the beans",
+            "Peas first quickly\n\nThen the beans",
+        ),
+        // It was stored all the same.
+        (
+            false,
+            "Peas first quickly\n\nThen the beans",
+            "Peas first quickly\n\nThen the beans",
+        ),
+        // Written anew elsewhere: neither is lost.
+        (false, "Beans", "Beans\n\nPeas first quickly"),
+    ] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        accounts.lock().unwrap().settling = true;
+        vcx.simulate_input(" quickly");
+        if !typed_late {
+            wait_past_saves(vcx);
+        }
+
+        accounts.lock().unwrap().settling = false;
+        has_the_chats("b", &accounts, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), "", "{since:?}");
+        let of_b = accounts.lock().unwrap().drafts.get("b").cloned();
+        assert!(of_b.unwrap_or_default().is_empty(), "{since:?}");
+
+        (accounts.lock().unwrap().drafts).insert("a".into(), since.into());
+        has_the_chats("a", &accounts, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), shown, "{since:?}");
+        assert_eq!(accounts.lock().unwrap().drafts["a"], shown, "{since:?}");
+    }
+}
+
+/// Words typed into a box whose draft could not be read are below that draft once the
+/// account is back.
+#[gpui_kit::test]
+fn words_typed_over_an_unread_draft_come_back_with_the_account(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("Peas first");
+    has_the_chats("b", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+    (accounts.lock().unwrap().drafts).insert("a".into(), "Beans".into());
+    has_the_chats("a", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Beans\n\nPeas first");
+}
+
+/// An account whose session can't be read for a moment, or that a list doesn't name for
+/// one, was not signed out of: its words stay.
+#[gpui_kit::test]
+fn refused_words_stay_with_an_account_that_has_no_session(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    vcx.simulate_input(" quickly");
+    has_the_chats("b", &accounts, &stores, vcx);
+    let b = || account("b", "Blake", true, true);
+    for told in [
+        list(vec![account("a", "Avery", false, false), b()]),
+        list(vec![b()]),
+    ] {
+        stores.accounts.update(vcx, |a, cx| a.adopt(told, cx));
+        vcx.run_until_parked();
+    }
+    has_the_chats("a", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Peas first quickly");
+}
+
+/// The ways to delete what an account has on this computer.
+#[derive(Clone, Copy, Debug)]
+enum Deletes {
+    SignOut,
+    /// The daemon says that the accounts changed before it answers, and the list read
+    /// for that comes last.
+    SignOutListedLate,
+    SignOutOfAll,
+    ClearLocalData,
+}
+
+/// Nothing is kept of an account whose drafts are deleted, in charge or not, whichever
+/// way that is done.
+#[gpui_kit::test]
+fn refused_words_go_with_the_drafts(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::views::settings::{SettingsView, Tab};
+    let ways = [
+        Deletes::SignOut,
+        Deletes::SignOutListedLate,
+        Deletes::SignOutOfAll,
+        Deletes::ClearLocalData,
+    ];
+    let mut back = vec![];
+    for (way, in_charge) in ways.into_iter().flat_map(|way| [(way, true), (way, false)]) {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        types_in_new_chat(&accounts, &stores, &pane, vcx);
+        accounts.lock().unwrap().settling = true;
+        vcx.simulate_input(" quickly");
+        if !in_charge {
+            accounts.lock().unwrap().settling = false;
+            has_the_chats("b", &accounts, &stores, vcx);
+        }
+        let done = |left| conduit_protocol::AccountChangeResult {
+            outcome: conduit_protocol::AccountChangeOutcome::Done,
+            accounts: list(left),
+            leaving: None,
+        };
+        match way {
+            Deletes::SignOut | Deletes::SignOutListedLate => {
+                let left = vec![account("b", "Blake", true, true)];
+                daemon.returns::<methods::AccountsList>(list(left.clone()));
+                daemon.returns::<methods::AccountsRemove>(done(left));
+                let late = matches!(way, Deletes::SignOutListedLate);
+                let answer = late.then(|| daemon.hold::<methods::AccountsRemove>());
+                let listed = late.then(|| daemon.hold::<methods::AccountsList>());
+                let change = AccountChange::Remove {
+                    account_id: "a".into(),
+                };
+                drop((stores.accounts).update(vcx, |a, cx| a.change(change, false, cx)));
+                vcx.run_until_parked();
+                assert_eq!(daemon.calls::<methods::AccountsRemove>().len(), 1);
+                if late {
+                    stores.accounts.update(vcx, |a, cx| a.refresh(cx));
+                    vcx.run_until_parked();
+                }
+                if let Some(answer) = answer {
+                    answer.release();
+                }
+                vcx.run_until_parked();
+                if let Some(listed) = listed {
+                    listed.release();
+                }
+                vcx.run_until_parked();
+            }
+            Deletes::SignOutOfAll => {
+                daemon.returns::<methods::ProfileSignOutAll>(done(vec![]));
+                vcx.update(|window, cx| {
+                    cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+                    let file = crate::temp_dir_kept_for_test().join("prefs.json");
+                    let settings = cx.new(|_| {
+                        crate::stores::settings::SettingsStore::load(file, false, vec!["en".into()])
+                    });
+                    let stores = stores.clone();
+                    cx.new(|cx| SettingsView::new(settings, stores, Tab::Profile, window, cx))
+                        .update(cx, |view, cx| view.sign_out_all(window, cx));
+                });
+                vcx.run_until_parked();
+                assert_eq!(daemon.calls::<methods::ProfileSignOutAll>().len(), 1);
+            }
+            Deletes::ClearLocalData => {
+                stores.connection.update(vcx, |_, cx| {
+                    cx.emit(ConnectionEvent::LocalDataReset {
+                        moved_to: "aside".into(),
+                    })
+                });
+                vcx.run_until_parked();
+            }
+        }
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![]), cx));
+        vcx.run_until_parked();
+        {
+            let mut there = accounts.lock().unwrap();
+            there.settling = false;
+            there.drafts.remove("a");
+        }
+        let again = vec![account("a", "Avery", true, true)];
+        daemon.returns::<methods::AccountsList>(list(again));
+        has_the_chats("a", &accounts, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(
+            stores.accounts.read_with(vcx, |a, _| a.in_charge_id()),
+            Some("a".into())
+        );
+        let words = text_of(&pane, vcx);
+        if !words.is_empty() {
+            back.push((way, in_charge, words));
+        }
+    }
+    assert!(back.is_empty(), "way, in charge, words: {back:?}");
+}
+
+/// An answer that says nothing of a sign-out, and names the account still, ends nothing.
+#[gpui_kit::test]
+fn refused_words_stay_with_an_account_that_is_still_there(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    types_in_new_chat(&accounts, &stores, &pane, vcx);
+    vcx.simulate_input(" quickly");
+    has_the_chats("b", &accounts, &stores, vcx);
+    let both = vec![
+        account("a", "Avery", false, true),
+        account("b", "Blake", true, true),
+    ];
+    daemon.returns::<methods::AccountsRemove>(conduit_protocol::AccountChangeResult {
+        outcome: conduit_protocol::AccountChangeOutcome::Unknown,
+        accounts: list(both),
+        leaving: None,
+    });
+    let sign_out = AccountChange::Remove {
+        account_id: "a".into(),
+    };
+    drop((stores.accounts).update(vcx, |a, cx| a.change(sign_out, false, cx)));
+    vcx.run_until_parked();
+    has_the_chats("a", &accounts, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Peas first quickly");
 }
