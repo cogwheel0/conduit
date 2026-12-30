@@ -702,13 +702,21 @@ impl LibreChatSignInView {
                 // The answer is read some time after the question closed:
                 // another account may have taken charge since.
                 let Ok(Some(task)) = cx.update(|_, cx| {
-                    switch_while_in_charge(&stores, &asked_under, asked_over, account_id, cx)
+                    let id = account_id.clone();
+                    switch_while_in_charge(&stores, &asked_under, asked_over, id, cx)
                 }) else {
                     return;
                 };
-                if let Ok(result) = task.await
-                    && result.outcome != AccountChangeOutcome::BlockedByActiveReply
-                {
+                let Ok(result) = task.await else { return };
+                if result.outcome == AccountChangeOutcome::BlockedByActiveReply {
+                    // Another reply began while the daemon was away.
+                    let _ = this.update_in(cx, |s, window, cx| {
+                        s.stores.accounts.update(cx, |a, cx| a.dismiss_blocked(cx));
+                        if s.round == round {
+                            s.ask_to_switch(account_id, result.leaving.as_ref(), window, cx);
+                        }
+                    });
+                } else {
                     // The switch stands; the form tells it signed in only
                     // when it has not started over meanwhile.
                     let _ = this.update(cx, |s, cx| {

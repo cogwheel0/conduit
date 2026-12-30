@@ -23,9 +23,10 @@ use conduit_protocol::{
     ServerDraft, methods,
 };
 use futures::channel::oneshot;
-use futures::future::{BoxFuture, join_all, select};
+use futures::future::BoxFuture;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+mod again;
 use super::composer::UploadTo;
 use super::rpc::Rpc;
 
@@ -280,6 +281,7 @@ pub struct AccountsStore {
     /// Held while a sign-out's question is on its way or up ([`Self::ask_once`]).
     question: Weak<()>,
     before_change: Vec<BeforeChange>,
+    again: again::Again,
 }
 
 /// What is to be stored for the account that a change may leave.
@@ -340,6 +342,7 @@ impl AccountsStore {
             settling: vec![],
             question: Weak::new(),
             before_change: vec![],
+            again: Default::default(),
         }
     }
 
@@ -506,6 +509,7 @@ impl AccountsStore {
     /// ([`Self::on_daemon`]).
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.again.connected += 1;
         self.list = None;
         self.busy = None;
         self.blocked = None;
@@ -523,6 +527,9 @@ impl AccountsStore {
     fn read_after_change(&mut self) {
         self.change_unread = false;
         self.settling.clear();
+        if self.list.is_some() {
+            self.again.listed();
+        }
     }
 
     /// Ends, one way or the other, once the change in flight is over and the
@@ -701,7 +708,6 @@ impl AccountsStore {
                 ..RpcError::new(ErrorCode::InvalidParams)
             }));
         }
-        let (rpc, first) = (self.rpc.clone(), self.before_change.clone());
         // Names in the notice come from the list as it was: by the time the
         // reply arrives, accounts.changed may have refetched it already.
         let before = self.list.clone();
@@ -709,24 +715,25 @@ impl AccountsStore {
         self.blocked = None;
         self.blocked_over = None;
         self.generation += 1;
-        let generation = self.generation;
+        let mut sent = again::Sent {
+            rpc: self.rpc.clone(),
+            first: self.before_change.clone(),
+            change,
+            force,
+            asked_over,
+            from: self.scope_key(),
+            generation: self.generation,
+            asked: self.again.ask(),
+        };
         cx.notify();
         // Whoever asked may be gone by the time it goes out: it is done all the same.
         let (done, answer) = oneshot::channel();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let saves = cx.update(|cx| {
-                first
-                    .iter()
-                    .flat_map(|stores| stores(cx))
-                    .collect::<Vec<_>>()
-            });
-            if !saves.is_empty() {
-                let limit = cx.background_executor().timer(STORED_FIRST);
-                select(join_all(saves), Box::pin(limit)).await;
-            }
-            let result = Self::call(&rpc, &change, force, asked_over).await;
+            let Some(result) = sent.answer(&this, cx).await else {
+                return;
+            };
             this.update(cx, |s, cx| {
-                s.finish(change, before.as_ref(), generation, &result, cx)
+                s.finish(sent.change, before.as_ref(), sent.generation, &result, cx)
             })
             .ok();
             let _ = done.send(result);
