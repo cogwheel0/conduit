@@ -669,6 +669,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   int _dragOwnerGeneration = 0;
   int? _timelineHistoryIndexDesyncLogGeneration;
   int? _timelineTailMetadataDesyncLogGeneration;
+  OpenWebUiOwner _savedScrollAnchorsOwner = (user: null, account: null);
   final LinkedHashMap<String, ChatScrollAnchor> _savedScrollAnchors =
       LinkedHashMap<String, ChatScrollAnchor>();
   final MarkdownPrewarmThrottle _markdownPrewarmThrottle =
@@ -3242,7 +3243,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _handleViewportOwnerChanged() {
     if (!mounted) return;
-    _savedScrollAnchors.clear();
+    if (readOpenWebUiOwner(ref, _savedScrollAnchorsOwner) !=
+        _savedScrollAnchorsOwner) {
+      _savedScrollAnchors.clear();
+    }
     // The core keeps the messages only for the account they are of: the page
     // stays where it is then.
     if (ref.read(chatMessagesProvider).isNotEmpty) return;
@@ -3273,14 +3277,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     binding.scheduleFrame();
   }
 
+  void _keepScrollAnchor(String id, ChatScrollAnchor anchor) {
+    _savedScrollAnchorsOwner = readOpenWebUiOwner(
+      ref,
+      _savedScrollAnchorsOwner,
+    );
+    _savedScrollAnchors.remove(id);
+    _savedScrollAnchors[id] = anchor;
+  }
+
   void _saveCurrentScrollAnchor({String? conversationId}) {
     final id = conversationId ?? _lastConversationId;
     if (id == null) return;
     if (ref.read(chatMessagesProvider).isEmpty) return;
     final anchor = _timelineViewportController.captureTopVisibleAnchor();
     if (anchor == null) return;
-    _savedScrollAnchors.remove(id);
-    _savedScrollAnchors[id] = anchor;
+    _keepScrollAnchor(id, anchor);
     while (_savedScrollAnchors.length > 20) {
       _savedScrollAnchors.remove(_savedScrollAnchors.keys.first);
     }
@@ -5582,7 +5594,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _bottomAnchorController.detachByUser();
     _timelineScrollMode = _ChatTimelineScrollMode.freeScrolling;
     _initialScrollAnchor = anchor;
-    if (_lastConversationId case final id?) _savedScrollAnchors[id] = anchor;
+    if (_lastConversationId case final id?) _keepScrollAnchor(id, anchor);
   }
 
   void _toggleResponsiveDrawer(BuildContext context) {

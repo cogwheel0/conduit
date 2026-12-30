@@ -645,6 +645,63 @@ void main() {
         }
       });
     }
+
+    for (final MapEntry(key: what, value: (stays, change)) in {
+      'for the same account keeps the place in another chat': changes.values
+          .elementAt(0),
+      'for another server keeps no place': changes.values.elementAt(1),
+      'for another user keeps no place': changes.values.elementAt(2),
+    }.entries) {
+      testWidgets(what, (tester) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        final active = app.read(activeConversationProvider.notifier);
+        Conversation chat(String id, String answer) => _chat(id).copyWith(
+          messages: [
+            for (final (role, content) in [
+              ('user', 'markAskedx tides?'),
+              ('assistant', answer),
+            ])
+              ChatMessage(
+                id: '$id-$role',
+                role: role,
+                content: content,
+                timestamp: DateTime.utc(2026, 7, 13),
+              ),
+          ],
+        );
+        final read = chat('stored', '${_answer(20)}\n\nmarkEndx The end.');
+        try {
+          active.set(read);
+          await _settle(tester);
+          final atEnd = _lines(tester);
+          check(atEnd).containsKey('markEndx');
+          await tester.fling(
+            find.byType(ChatTimelineViewport),
+            const Offset(0, 400),
+            2000,
+          );
+          await _settle(tester);
+          final place = _lines(tester);
+          check(place)
+            ..isNotEmpty()
+            ..not((it) => it.containsKey('markEndx'));
+
+          active.set(chat('next', 'markNextx At noon.'));
+          await _settle(tester);
+          change(app);
+          await _settle(tester);
+          active.set(read);
+          // A kept place is found over some frames.
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+
+          check(_lines(tester)).deepEquals(stays ? place : atEnd);
+        } finally {
+          await close();
+        }
+      });
+    }
   });
 }
 

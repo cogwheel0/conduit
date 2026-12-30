@@ -347,7 +347,11 @@ _Backend _hermes(AppDatabase local) {
 
 void main() {
   setUpAll(useTemporaryFolder);
+  final warnedNot = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warnedNot,
+  );
 
   for (final (name, backend) in [('Direct', _direct), ('Hermes', _hermes)]) {
     for (final parts in [3, 20]) {
@@ -426,20 +430,23 @@ void main() {
             on.says('\n\nmarkLastx words.');
             on.ends();
             Map<String, double>? before;
+            var compared = 0;
             for (var frame = 0; frame < 60; frame++) {
               await tester.pump(const Duration(milliseconds: 16));
               final lines = _lines(tester);
-              if (find.byKey(const ValueKey('actions')).evaluate().isEmpty) {
-                continue;
-              }
-              if (before == null) {
+              if (before != null) {
+                check(because: 'frame $frame', lines).deepEquals(before);
+                compared++;
+              } else if (find
+                  .byKey(const ValueKey('actions'))
+                  .evaluate()
+                  .isNotEmpty) {
                 before = lines;
                 check(lines).isNotEmpty();
                 if (atEnd) check(lines).containsKey('markLastx');
               }
-              check(because: 'frame $frame', lines).deepEquals(before);
             }
-            check(before).isNotNull();
+            check(compared).isGreaterThan(0);
             check(chat().last.isStreaming).isFalse();
           } finally {
             app.read(chatMessagesProvider.notifier)

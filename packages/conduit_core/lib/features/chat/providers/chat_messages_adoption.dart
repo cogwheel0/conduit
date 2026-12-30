@@ -9,10 +9,14 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
   /// account, on whatever address, with the same user signed in. The store
   /// brings a chat the server has up to date; one without a server's id is
   /// kept nowhere else. The user alone is not enough: a server restored from
-  /// another's backup has its ids. The replaced client's answers have ended.
+  /// another's backup has its ids.
+  ///
+  /// An answer the server writes goes on without this client: it stays running
+  /// until its task is found or known to be over ([_detectActiveOnOpen]). One
+  /// that nothing can find again has ended with the client.
   List<ChatMessage> _messagesOfSameAccount() {
     final before = _activeOpenWebUiOwner;
-    final now = _readOpenWebUiOwner(_ref, before);
+    final now = readOpenWebUiOwner(_ref, before);
     _activeOpenWebUiOwner = now;
     if (now.user == null || now != before) return const [];
     // The open chat is still the one it was: a change to its settings is
@@ -20,7 +24,11 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     _openWebUiContextChangedSinceConversation = false;
     return [
       for (final message in _messages)
-        message.isStreaming ? message.copyWith(isStreaming: false) : message,
+        message.isStreaming &&
+                (isChatIdOnlyHere(_ref.read(activeConversationProvider)?.id) ||
+                    !chatReplyGoesToOpenWebUi(message))
+            ? message.copyWith(isStreaming: false)
+            : message,
     ];
   }
 
@@ -1031,28 +1039,13 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     )) {
       return true;
     }
-    // Compare answer bodies with rendered semantic <details> wrappers
-    // stripped. Local and server renders of the same turn carry different
-    // details attributes (e.g. the locally measured reasoning duration vs the
-    // server's own, or none at all), which would otherwise defeat both the
-    // length and the prefix checks and let a mid-write server body replace a
-    // complete local answer on every reasoning turn. So do the blank lines
-    // around a taken-out block, which two renders set differently.
-    final localContent = _words(comparableAssistantBody(localMessage.content));
-    final serverContent = _words(
-      comparableAssistantBody(serverMessage.content),
-    );
-    if (localContent.isEmpty) {
-      return localMessage.content.trim().isNotEmpty &&
-          serverMessage.content.trim().isEmpty;
-    }
-    if (serverContent.isEmpty) {
-      return true;
-    }
-    if (localContent.length <= serverContent.length) {
-      return false;
-    }
-    return localContent.startsWith(serverContent);
+    // An answer of blocks alone has no words to compare.
+    return serverBodyTruncatesLocal(
+          localMessage.content,
+          serverMessage.content,
+        ) ||
+        (localMessage.content.trim().isNotEmpty &&
+            serverMessage.content.trim().isEmpty);
   }
 
   bool _hasLocalStreamingProvenance(ChatMessage message) {
