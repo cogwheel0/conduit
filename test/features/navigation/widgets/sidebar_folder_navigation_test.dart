@@ -195,6 +195,59 @@ void main() {
     );
   });
 
+  testWidgets('a folder being made stands in its place, and nothing can be done '
+      'with it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        folders: const [
+          Folder(id: 'a', name: 'Harbour'),
+          Folder(id: 'z', name: 'Wharf'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.text('Harbour')),
+    );
+    container.read(foldersBeingMadeProvider.notifier).state = const [
+      Folder(id: 'local:1', name: 'Shed'),
+    ];
+    await tester.pumpAndSettle();
+
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('Harbour'), lessThan(top('Shed')));
+    expect(top('Shed'), lessThan(top('Wharf')));
+    ConduitContextMenu menu(String name) => tester.widget<ConduitContextMenu>(
+      find
+          .ancestor(
+            of: find.text(name),
+            matching: find.byType(ConduitContextMenu),
+          )
+          .first,
+    );
+    expect(menu('Shed').actions, isEmpty);
+    final named = {
+      for (final node
+          in find.semantics.byAction(SemanticsAction.tap).evaluate())
+        node.getSemanticsData().label.split('\n').first,
+    };
+    expect(named, contains('Harbour'));
+    expect(named, isNot(contains('Shed')));
+
+    // No other folder goes into it.
+    unawaited(
+      menu('Wharf').actions
+          .singleWhere((action) => action.label == AppLocalizationsEn().move)
+          .onSelected(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Harbour'), findsNWidgets(2));
+    expect(find.text('Shed'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('chat tab new chat clears stale folder target', (tester) async {
     final controllers = SidebarTestSidebarHarnessControllers();
 

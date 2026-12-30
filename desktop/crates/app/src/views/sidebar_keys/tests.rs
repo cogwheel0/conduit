@@ -1197,3 +1197,14 @@ fn a_pinned_chats_two_rows() {
         assert_eq!(got(&two_rows(pinned_open)), want, "{name}");
     }
 }
+
+#[test]
+fn the_arrows_pass_over_a_folder_being_made() {
+    let rows = [
+        folder("garden", 0, false),
+        folder("local:1", 0, false),
+        folder("seeds", 0, false),
+    ];
+    assert_eq!(KeyRow::of(&rows[1]), None);
+    assert_eq!(navigate(&rows, Some(0), ListKey::Down), ListMove::Cursor(2));
+}

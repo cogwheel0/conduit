@@ -789,7 +789,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               conversationsNotifier.hasMoreRegularChats() ||
               _isLoadingMoreConversations;
           final foldersEnabled = ref.watch(foldersAvailableProvider);
-          final foldersState = ref.watch(foldersProvider);
+          final foldersState = _listedFolders();
           final folders = foldersState.maybeWhen(
             data: (folders) => folders,
             orElse: () => const <Folder>[],
@@ -960,7 +960,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         }
 
         final foldersEnabled = ref.watch(foldersAvailableProvider);
-        final foldersState = ref.watch(foldersProvider);
+        final foldersState = _listedFolders();
         final folders = foldersState.maybeWhen(
           data: (folders) => folders,
           orElse: () => const <Folder>[],
@@ -1172,6 +1172,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           selected: isCurrentFolder,
           tintKey: ValueKey<String>('folder-active-tint-$folderId'),
           pressedKey: ValueKey<String>('folder-pressed-tint-$folderId'),
+          enabled: !folderIsBeingMade(folder),
           onTap: () => _openFolderPage(folderId),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: TouchTarget.listItem),
@@ -1236,12 +1237,19 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                     ),
                   ],
                   const SizedBox(width: Spacing.sm),
-                  FolderDisclosureButton(
-                    key: ValueKey<String>('folder-expand-$folderId'),
-                    name: name,
-                    isExpanded: isExpanded,
-                    onToggle: () =>
-                        _toggleFolderExpanded(folderId, !isExpanded),
+                  // Its place is kept: the row changes nothing else.
+                  Visibility(
+                    visible: !folderIsBeingMade(folder),
+                    maintainState: true,
+                    maintainAnimation: true,
+                    maintainSize: true,
+                    child: FolderDisclosureButton(
+                      key: ValueKey<String>('folder-expand-$folderId'),
+                      name: name,
+                      isExpanded: isExpanded,
+                      onToggle: () =>
+                          _toggleFolderExpanded(folderId, !isExpanded),
+                    ),
                   ),
                 ],
               ),
@@ -1308,6 +1316,13 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
+  AsyncValue<List<Folder>> _listedFolders() {
+    final made = ref.watch(foldersBeingMadeProvider);
+    return ref
+        .watch(foldersProvider)
+        .whenData((folders) => foldersWithThoseBeingMade(folders, made));
+  }
+
   List<ConduitContextMenuAction> _buildFolderActions(
     Folder folder,
     List<Folder> folders,
@@ -1315,7 +1330,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     // Rename/move/delete are owner operations; the server rejects them for a
     // folder shared to this account. A subfolder is allowed with a write grant
     // (`routers/folders.py:create_folder`).
-    if (folder.shared && !folder.canWrite) {
+    if (folder.shared && !folder.canWrite || folderIsBeingMade(folder)) {
       return const <ConduitContextMenuAction>[];
     }
     final l10n = AppLocalizations.of(context)!;
@@ -1384,44 +1399,20 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     Folder folder,
     List<Folder> folders,
   ) {
-    final foldersById = <String, Folder>{
-      for (final candidate in folders) candidate.id: candidate,
-    };
     final currentParentId = _normalizeParentId(folder.parentId);
-
-    final eligibleFolders = folders
-        .where((candidate) {
-          // Own folders never re-parent under another user's folder.
-          if (candidate.id == folder.id || candidate.shared) {
-            return false;
-          }
-          return !_isFolderDescendant(
-            folderId: candidate.id,
-            ancestorId: folder.id,
-            foldersById: foldersById,
-          );
-        })
-        .toList(growable: false);
+    final subtree = folderSubtree(folders, folder.id);
+    final eligibleFolders = [
+      for (final candidate in folders)
+        // Own folders never re-parent under another user's folder.
+        if (!subtree.contains(candidate.id) &&
+            !candidate.shared &&
+            !folderIsBeingMade(candidate))
+          candidate,
+    ];
     return folderTreeEntriesForTargets(
       folders: eligibleFolders,
       omitFolderId: currentParentId,
     );
-  }
-
-  bool _isFolderDescendant({
-    required String folderId,
-    required String ancestorId,
-    required Map<String, Folder> foldersById,
-  }) {
-    var cursor = _normalizeParentId(foldersById[folderId]?.parentId);
-    final visited = <String>{};
-    while (cursor != null && visited.add(cursor)) {
-      if (cursor == ancestorId) {
-        return true;
-      }
-      cursor = _normalizeParentId(foldersById[cursor]?.parentId);
-    }
-    return false;
   }
 
   Future<void> _moveFolder(Folder folder, List<Folder> folders) async {

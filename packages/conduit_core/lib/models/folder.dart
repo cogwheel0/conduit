@@ -289,6 +289,13 @@ Set<String> folderSubtree(Iterable<Folder> folders, String rootId) {
   return subtree;
 }
 
+const kFolderBeingMadePrefix = 'local:';
+
+/// Whether [folder] only stands where the server is asked to make one: nothing can
+/// be done with it.
+bool folderIsBeingMade(Folder folder) =>
+    folder.id.startsWith(kFolderBeingMadePrefix);
+
 extension FolderJsonExtension on Folder {
   Map<String, dynamic> toJson() {
     Map<String, dynamic>? normalizedItems;
