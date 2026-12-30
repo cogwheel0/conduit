@@ -237,10 +237,10 @@ pub struct SessionStore {
     /// A signed-out account's pasted-token notice is owed: `auth.status` is
     /// read again, in its own slot, until a read applies (`server_status`).
     notice_owed: bool,
-    /// Whether a server that answers now is told as back, and for which item it
-    /// was looked for last ([`Self::look_for_server`]).
+    /// Whether a server that answers now is told as back, and the items it was
+    /// looked for since ([`Self::look_for_server`]).
     owes_server_back: bool,
-    looked_for: Option<String>,
+    looked_for: Vec<conduit_protocol::WorkspaceRef>,
     _notice: Option<Task<()>>,
     _backends: Vec<Task<()>>,
     _status: Option<Task<()>>,
@@ -309,7 +309,7 @@ impl SessionStore {
             _auth: None,
             notice_owed: false,
             owes_server_back: false,
-            looked_for: None,
+            looked_for: vec![],
             _notice: None,
             _backends: vec![],
             _status: None,

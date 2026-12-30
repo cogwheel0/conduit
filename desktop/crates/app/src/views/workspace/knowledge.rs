@@ -99,6 +99,7 @@ pub struct KnowledgeEditor {
     saving: bool,
     submitted: bool,
     failure: Option<String>,
+    listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
     files_failure: Option<String>,
     /// The folder opened last couldn't be listed.
     files_unread: bool,
@@ -162,6 +163,7 @@ impl KnowledgeEditor {
             saving: false,
             submitted: false,
             failure: None,
+            listed: Default::default(),
             files_failure: None,
             files_unread: false,
             context_target: None,
@@ -1379,22 +1381,18 @@ impl ItemEditor for KnowledgeEditor {
             return;
         };
         self.failure.take_if(|_| self.detail.is_none());
-        let call = self.rpc.call::<methods::WorkspaceGet>(&WorkspaceRef {
-            kind: WorkspaceKind::Knowledge,
-            id,
-        });
+        let kind = WorkspaceKind::Knowledge;
+        let item = WorkspaceRef { kind, id };
+        let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
-                        match result {
+                        match editor::item_read(result, item, &s.stores, cx) {
                             Ok(detail) => s.adopt(detail, window, cx),
-                            Err(e) => {
-                                log::warn!("workspace.get knowledge: {e}");
-                                s.failure = Some(editor::not_read(&e, s.item_id(), &s.stores, cx));
-                            }
+                            Err(why) => s.failure = Some(why),
                         }
                         cx.notify();
                     });
@@ -1614,6 +1612,7 @@ impl Render for KnowledgeEditor {
                 read_only: !writable,
                 creating: false,
                 unread: self.unread().cloned(),
+                listed: self.listed.clone(),
                 failure: self.failure.clone(),
                 scroll: None,
             },

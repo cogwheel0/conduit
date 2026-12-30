@@ -94,6 +94,7 @@ pub struct PromptEditor {
     submitted: bool,
     saving: bool,
     failure: Option<String>,
+    listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
     _subscriptions: Vec<Subscription>,
     _load: Option<Task<()>>,
     _history: Option<Task<()>>,
@@ -179,6 +180,7 @@ impl PromptEditor {
             submitted: false,
             saving: false,
             failure: None,
+            listed: Default::default(),
             _subscriptions: subscriptions,
             _load: None,
             _history: None,
@@ -826,22 +828,18 @@ impl ItemEditor for PromptEditor {
             return;
         };
         self.failure.take_if(|_| self.detail.is_none());
-        let call = self.rpc.call::<methods::WorkspaceGet>(&WorkspaceRef {
-            kind: WorkspaceKind::Prompts,
-            id,
-        });
+        let kind = WorkspaceKind::Prompts;
+        let item = WorkspaceRef { kind, id };
+        let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
-                        match result {
+                        match editor::item_read(result, item, &s.stores, cx) {
                             Ok(detail) => s.adopt(detail, window, cx),
-                            Err(e) => {
-                                log::warn!("workspace.get prompt: {e}");
-                                s.failure = Some(editor::not_read(&e, s.item_id(), &s.stores, cx));
-                            }
+                            Err(why) => s.failure = Some(why),
                         }
                         cx.notify();
                     });
@@ -1101,6 +1099,7 @@ impl Render for PromptEditor {
                 read_only: !writable,
                 creating,
                 unread: self.unread().cloned(),
+                listed: self.listed.clone(),
                 failure: self.failure.clone(),
                 scroll: None,
             },

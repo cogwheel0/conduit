@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use conduit_protocol::{
-    AuthSnapshot, NoParams, ServerReachability, ServerStatus, ServerVersionRef, methods,
+    AuthSnapshot, NoParams, ServerReachability, ServerStatus, ServerVersionRef, WorkspaceRef,
+    methods,
 };
 use gpui_kit::{App, AppContext as _, Context};
 
@@ -35,7 +36,7 @@ impl SessionStore {
         let reachable = status.reachability == ServerReachability::Reachable;
         let back = reachable && (was_unreachable || owed);
         if back && was_unreachable {
-            self.looked_for = None;
+            self.looked_for.clear();
         }
         if status.takes_pasted_token {
             self.notice_owed = false;
@@ -68,12 +69,20 @@ impl SessionStore {
     }
 
     /// Asks after a server that a read of `item` did not reach. If it answers
-    /// by then, that is told once for the item: a server that answers here and
-    /// not there would else be asked in a circle.
-    pub fn look_for_server(&mut self, item: Option<String>, cx: &mut Context<Self>) {
-        self.owes_server_back = item != self.looked_for;
-        self.looked_for = item;
+    /// by then, that is told once for each item until it is read or the server
+    /// was away: a server that answers here and not there would else be asked
+    /// in a circle.
+    pub fn look_for_server(&mut self, item: WorkspaceRef, cx: &mut Context<Self>) {
+        if !self.looked_for.contains(&item) {
+            self.looked_for.push(item);
+            self.owes_server_back = true;
+        }
         self.refresh_server(cx);
+    }
+
+    /// `item` was read: the next read of it that fails is told again.
+    pub fn item_read(&mut self, item: &WorkspaceRef) {
+        self.looked_for.retain(|i| i != item);
     }
 
     /// The active server's version and the newest one supported, while the

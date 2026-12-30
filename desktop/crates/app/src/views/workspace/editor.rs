@@ -3,13 +3,14 @@
 //! Access… and More buttons, the form scrolling under it, Revert and Save
 //! along the bottom edge), and the error words.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::{Button, IconButton};
-use conduit_protocol::{ErrorCode, RpcError, WorkspaceDetail, WorkspaceItem};
+use conduit_protocol::{ErrorCode, RpcError, WorkspaceDetail, WorkspaceItem, WorkspaceRef};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -104,15 +105,25 @@ pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     refusal_text(sentence, e, l)
 }
 
-/// Why `item` wasn't read. The session looks for a server that wasn't reached
-/// from then on, and says when it is there ([`WorkspacePane::read_failed_again`]).
-pub fn not_read(e: &RpcError, item: Option<String>, stores: &Stores, cx: &mut App) -> String {
-    if e.code == ErrorCode::ConnectionFailed {
-        stores
-            .session
-            .update(cx, |s, cx| s.look_for_server(item, cx));
-    }
-    failure_text(e, cx.l10n())
+/// What reading `item` gave, or why it wasn't read. The session looks for a
+/// server that wasn't reached from then on, and says when it is there
+/// ([`WorkspacePane::read_failed_again`]).
+pub fn item_read(
+    result: Result<WorkspaceDetail, RpcError>,
+    item: WorkspaceRef,
+    stores: &Stores,
+    cx: &mut App,
+) -> Result<WorkspaceDetail, String> {
+    stores.session.update(cx, |s, cx| match &result {
+        Ok(_) => s.item_read(&item),
+        Err(e) => {
+            log::warn!("workspace.get {:?}: {e}", item.kind);
+            if e.code == ErrorCode::ConnectionFailed {
+                s.look_for_server(item, cx);
+            }
+        }
+    });
+    result.map_err(|e| failure_text(&e, cx.l10n()))
 }
 
 /// A form row with its label over a full-width control (a text area, the
@@ -180,6 +191,8 @@ pub struct Frame {
     /// [`ItemEditor::unread`]: in place of the form stands `failure` with Try
     /// Again, or that it loads.
     pub unread: Option<String>,
+    /// What the list called it last: a search or a filter leaves it out.
+    pub listed: Rc<RefCell<Option<String>>>,
     pub failure: Option<String>,
     /// The body's scroll position, when the editor keeps one (to bring a
     /// section into view).
@@ -272,8 +285,10 @@ pub fn frame<V: ItemEditor + 'static>(
     // Headed as the list calls it, while it says nothing of itself.
     let listed = frame.unread.as_ref().and_then(|id| {
         let pane = pane.upgrade()?;
-        let item = pane.read(cx).lists.get(&section)?.item(id)?;
-        Some(display_name(item))
+        if let Some(item) = pane.read(cx).lists.get(&section)?.item(id) {
+            *frame.listed.borrow_mut() = Some(display_name(item));
+        }
+        frame.listed.borrow().clone()
     });
     let title = listed.unwrap_or_else(|| frame.title.clone());
     let item = frame.item.clone();
@@ -636,8 +651,9 @@ mod tests {
             (WorkspaceSection::Tools, WorkspaceKind::Tools),
             (WorkspaceSection::Skills, WorkspaceKind::Skills),
         ] {
-            // "answers": the server is there again by the time it is asked.
-            for way in ["button", "network", "server", "answers"] {
+            // "answers": the server is there again by the time it is asked,
+            // also for an item that was read since.
+            for way in ["button", "network", "server", "answers", "answers"] {
                 let away = conduit_daemon::protocol::error("net.connectionFailed", "away");
                 daemon.once::<methods::WorkspaceGet>(Err(away));
                 let answers = way == "answers";
@@ -691,8 +707,8 @@ mod tests {
         }
     }
 
-    /// A server that answers the check and never gives the item is asked for it
-    /// once more, not in a circle.
+    /// A server that answers the check and never gives the items is asked for
+    /// each once more, not in a circle, also for two of them.
     #[gpui_kit::test]
     fn an_item_is_read_once_more_where_only_the_check_is_answered(
         cx: &mut gpui_kit::TestAppContext,
@@ -704,19 +720,34 @@ mod tests {
             WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
         });
         daemon.returns::<methods::ServersStatus>(server(ServerReachability::Reachable));
-        daemon.on::<methods::WorkspaceGet>(|_| {
-            Err(conduit_daemon::protocol::error(
-                "net.connectionFailed",
-                "away",
-            ))
+        // Another error after ten ends a circle, so that the count is what fails.
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        daemon.on::<methods::WorkspaceGet>(move |_| {
+            let code = if reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 10 {
+                "rpc.serverError"
+            } else {
+                "net.connectionFailed"
+            };
+            Err(conduit_daemon::protocol::error(code, "away"))
         });
         pane.update_in(page, |p, window, cx| {
-            p.open_now(WorkspaceSection::Prompts, Some("trail".into()), window, cx);
+            for section in [WorkspaceSection::Tools, WorkspaceSection::Prompts] {
+                p.open_now(section, Some("trail".into()), window, cx);
+            }
         });
         page.run_until_parked();
         page.executor().advance_clock(SERVER_RECHECK * 3);
         page.run_until_parked();
-        assert_eq!(daemon.calls::<methods::WorkspaceGet>().len(), 2);
+        let mut asked: Vec<String> = daemon
+            .calls::<methods::WorkspaceGet>()
+            .iter()
+            .map(|call| call["kind"].to_string())
+            .collect();
+        asked.sort();
+        assert_eq!(
+            asked,
+            ["\"prompts\"", "\"prompts\"", "\"tools\"", "\"tools\""]
+        );
         assert!(page.debug_bounds("workspace-editor-retry").is_some());
 
         // Switched on or off meanwhile, the row says why it wasn't.
