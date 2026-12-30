@@ -9,7 +9,8 @@
 //!   order.
 //! * **Highlights:** every match gets a soft fill and the current one a
 //!   strong fill, in the text colour (the palette is monochrome). They paint
-//!   behind the glyphs, so nothing moves.
+//!   behind the glyphs, so nothing moves. What stands in the text as an element
+//!   (a citation, a formula) is marked whole ([`found`]).
 //! * **Stepping:** Find Next and Find Previous (⌘G, ⇧⌘G, and ↩ / ⇧↩ in the
 //!   field) wrap around. The current match is scrolled into view: its row
 //!   first when it is off screen, then the line it is on.
@@ -20,6 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::{ConduitTheme, with_alpha};
@@ -28,6 +30,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::{App, Context, Entity, EntityId, Hsla, ListOffset, Subscription, px};
 
 use super::Transcript;
+use crate::views::chat::found::{self, Found};
 use crate::views::chat::rows::RowView;
 
 /// Where in a row a match is.
@@ -61,7 +64,7 @@ pub(super) struct Finder {
     searched: HashMap<EntityId, RenderedText>,
     observed: HashSet<EntityId>,
     /// What paints highlights now, to clear what no longer matches.
-    painted: HashMap<EntityId, Entity<TextViewState>>,
+    painted: HashMap<EntityId, (Entity<TextViewState>, Rc<Found>)>,
     painted_rows: HashSet<String>,
     painted_dark: Option<bool>,
     /// Some text changed since the last search.
@@ -70,6 +73,17 @@ pub(super) struct Finder {
 }
 
 impl Finder {
+    /// The record of the text that the current match is in, and where in it.
+    fn current_found(&self) -> Option<(Rc<Found>, Range<usize>)> {
+        let current = self.matches.get(self.current?)?;
+        let FindPart::Answer(part) = &current.part else {
+            return None;
+        };
+        let state = self.states.get(&(current.row.clone(), part.clone()))?;
+        let (_, found) = self.painted.get(&state.entity_id())?;
+        Some((found.clone(), current.range.clone()))
+    }
+
     /// The rows whose text states Find holds.
     pub(super) fn searched_rows(&self) -> impl Iterator<Item = &String> {
         self.states.keys().map(|(row, _)| row)
@@ -142,7 +156,7 @@ impl Transcript {
         match query {
             None => {
                 if let Some(finder) = self.find.take() {
-                    for state in finder.painted.values() {
+                    for (state, _) in finder.painted.values() {
                         state.update(cx, |s, cx| s.clear_range_highlights(cx));
                     }
                     for row in &finder.painted_rows {
@@ -153,6 +167,7 @@ impl Transcript {
                         }
                     }
                 }
+                found::tidy(cx);
                 cx.notify();
             }
             Some(query) => {
@@ -362,17 +377,29 @@ impl Transcript {
             };
             // Text that changed since it was searched rejects the set; the
             // search runs again once it has (the state is observed).
-            let ok = state.update(cx, |s, cx| s.set_range_highlights(highlights, cx).is_ok());
-            if ok {
-                painted.insert(state.entity_id(), state.clone());
+            let marks = highlights.clone();
+            let text = state.update(cx, |s, cx| {
+                (s.set_range_highlights(highlights, cx).ok()).map(|()| s.rendered_text())
+            });
+            if let Some(text) = text {
+                let id = state.entity_id();
+                painted.insert(id, (state.clone(), found::keep(id, text, marks, cx)));
             }
         }
-        for (id, state) in &finder.painted {
+        for (id, (state, _)) in &finder.painted {
             if !painted.contains_key(id) {
                 state.update(cx, |s, cx| s.clear_range_highlights(cx));
             }
         }
+        // A text that is read anew before its match was scrolled to: the match still is.
+        let asked = (finder.painted.values()).find_map(|(_, found)| found.still_to_show());
         finder.painted = painted;
+        if let Some(asked) = asked
+            && let Some((found, range)) = finder.current_found()
+        {
+            found.show(range, asked, cx);
+        }
+        found::tidy(cx);
         let mut painted_rows = HashSet::new();
         // A question drawn another way (Markdown or plain text) may change
         // height: measured again before a match is revealed in it.
@@ -415,6 +442,9 @@ impl Transcript {
             FindPart::Answer(part) => finder.states.get(&(m.row.clone(), part.clone())).cloned(),
             FindPart::Question => None,
         };
+        if let Some((found, range)) = finder.current_found() {
+            found.show(range, cx.background_executor().now(), cx);
+        }
         self.stop_following();
         // Measured once is not on screen: a row below or above the view
         // comes in first.
@@ -444,8 +474,6 @@ impl Transcript {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use conduit_components::theme::{DesignPrefs, install};
     use conduit_protocol::{
         ChatDetail, ChatMessageDto, ChatResult, ChatSummary, Event, MessageBlockDto,
@@ -648,6 +676,139 @@ mod tests {
             Some((Some(1), 1)),
             "the match is found and current"
         );
+    }
+
+    /// `messages` in a window of their own, drawn.
+    fn painted(
+        messages: Vec<ChatMessageDto>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Transcript>, &mut VisualTestContext) {
+        let (_, transcript) = transcript_for(messages, cx);
+        let pane = Pane(transcript.clone());
+        let (_, cx) = cx.add_window_view(move |_, _| pane);
+        frames(cx);
+        (transcript, cx)
+    }
+
+    fn frames(cx: &mut VisualTestContext) {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    }
+
+    /// The fills of the current match, and of another one.
+    const STRONG: &str = "fill-0.30";
+    const SOFT: &str = "fill-0.10";
+
+    /// What stands in the text as an element is marked like a word, and no more once
+    /// Find closes.
+    #[gpui_kit::test]
+    fn a_match_in_an_element_of_the_text_is_marked(cx: &mut TestAppContext) {
+        let text = "- Mooring:\n  > [!NOTE]  \n  > Double the lines.\n\nRead \
+            [guide.pdf](https://docs.example.org/guide.pdf) and $\\alpha$ first \
+            [7](conduit-cite:7). Take note.";
+        let (transcript, cx) = painted(vec![message("a1", "assistant", text)], cx);
+        let find = |query: Option<&str>, cx: &mut VisualTestContext| {
+            let query = query.map(str::to_string);
+            transcript.update(cx, |t, cx| t.set_find(query, cx));
+            frames(cx);
+            transcript.read_with(cx, |t, _| t.find_status())
+        };
+        for query in ["guide", "alpha", "7"] {
+            assert_eq!(find(Some(query), cx), Some((Some(1), 1)), "{query}");
+            let mark = cx.debug_bounds(STRONG).expect(query).size;
+            assert!(mark.width > px(4.) && mark.height > px(4.), "{query}");
+        }
+        // The title, then the word.
+        assert_eq!(find(Some("note"), cx), Some((Some(1), 2)));
+        assert!(cx.debug_bounds(STRONG).is_some());
+        transcript.update(cx, |t, cx| t.find_step(true, cx));
+        frames(cx);
+        assert!(cx.debug_bounds(STRONG).is_none() && cx.debug_bounds(SOFT).is_some());
+        assert_eq!(cx.update(|_, cx| found::kept(cx)), 1);
+        find(None, cx);
+        assert!(cx.debug_bounds(STRONG).is_none() && cx.debug_bounds(SOFT).is_none());
+        assert_eq!(cx.update(|_, cx| found::kept(cx)), 0);
+    }
+
+    /// A note's title far down is brought into view, with its mark.
+    #[gpui_kit::test]
+    fn a_match_in_a_title_far_down_is_scrolled_to(cx: &mut TestAppContext) {
+        let plain = |n: usize| format!("Paragraph {n}: plain words about harbours.\n\n").repeat(30);
+        for (note, searched_again) in [
+            ("> [!TIP]  \n  > Double the lines.", false),
+            ("> [!TIP]  \n  > Double the lines.", true),
+            ("> [!TIP]", false),
+        ] {
+            let text = format!("{}- Mooring:\n  {note}\n\n{}", plain(1), plain(2));
+            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+            transcript.update(cx, |t, cx| {
+                t.set_find(Some("tip".into()), cx);
+                if searched_again {
+                    t.find_rows_changed();
+                }
+            });
+            frames(cx);
+            let mark = cx.debug_bounds(STRONG).expect("a mark");
+            assert!(mark.top() >= px(0.), "{note}: {mark:?}");
+            assert!(mark.bottom() <= px(400.), "{note}: {mark:?}");
+            // Once: the person scrolls away.
+            let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+            list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+            transcript.update(cx, |_, cx| cx.notify());
+            frames(cx);
+            assert_eq!(list.logical_scroll_top().offset_in_item, px(0.), "{note}");
+        }
+    }
+
+    /// Words that stand for a link with nothing to open, or for a formula that can't be
+    /// drawn, take the same room with a match in them.
+    #[gpui_kit::test]
+    fn a_match_in_words_that_are_no_element_moves_nothing(cx: &mut TestAppContext) {
+        let long = "the lamps along the quay ".repeat(12);
+        for text in [
+            format!("Read [Guide to {long} zephyr](guides/lamps.pdf) first."),
+            format!("Read $\\frac{{{long} zephyr$ first."),
+        ] {
+            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+            let height = |cx: &mut VisualTestContext| {
+                cx.debug_bounds("answer-text-a1")
+                    .expect("the answer")
+                    .size
+                    .height
+            };
+            let before = height(cx);
+            transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx));
+            frames(cx);
+            let status = transcript.read_with(cx, |t, _| t.find_status());
+            assert_eq!(status, Some((Some(1), 1)), "{text}");
+            assert_eq!(height(cx), before, "{text}");
+        }
+    }
+
+    /// The title of a note's card is found, before its words, also without any.
+    #[gpui_kit::test]
+    fn the_title_of_a_card_is_found(cx: &mut TestAppContext) {
+        for (words, found) in [("A tip: double the lines.", 2), ("", 1)] {
+            let card = MessageBlockDto {
+                r#type: Some("tip".into()),
+                markdown: Some(words.into()),
+                ..empty_block(MessageBlockKind::Alert)
+            };
+            let answer = ChatMessageDto {
+                blocks: vec![card],
+                ..message("a1", "assistant", "")
+            };
+            let (_, transcript, cx) = open(vec![answer], cx);
+            find(&transcript, Some("TIP"), cx);
+            assert_eq!(status(&transcript, cx), Some((Some(1), found)));
+            let first = transcript.read_with(cx, |t, _| t.find_matches()[0].clone());
+            assert_eq!(first.part, FindPart::Answer("alert-title0".into()));
+        }
     }
 
     /// Lays the transcript out 400 pt tall, then again once the text parsed
