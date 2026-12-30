@@ -45,6 +45,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// The one transport `/api/config` allows, if it names one.
   bool? websocketOnly;
 
+  /// What `/health` answers; not 200 while the server restarts.
+  var healthStatus = 200;
+
   /// While set, a read of the voices waits for it.
   Completer<void>? holdVoices;
 
@@ -230,6 +233,10 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         ?.replaceFirst('Bearer ', '');
     final native = version != '0.14.1';
     switch ((options.method, path)) {
+      case ('GET', '/health') when healthStatus != 200:
+        return _detail(healthStatus, 'Later.');
+      case ('GET', '/health'):
+        return _json({'status': true});
       case ('GET', '/api/v1/audio/voices'):
         await holdVoices?.future;
         return _json({'voices': <Object?>[]});

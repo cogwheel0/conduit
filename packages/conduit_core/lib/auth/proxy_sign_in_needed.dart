@@ -41,9 +41,13 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// What another answer said since the last question: that a proxy gave it.
   bool? _seen;
 
-  /// Sent elsewhere, but to no proxy's sign-in: not asked about again before
-  /// the server itself answers.
+  /// Sent elsewhere, but to no proxy's sign-in, or refused where the server
+  /// answers anybody: not asked about again before the server itself answers.
   var _isNoSignIn = false;
+
+  /// The next question is whether anybody at all is refused
+  /// ([_askAfterRefusal]).
+  var _asksForAnybody = false;
 
   @override
   String? build() {
@@ -51,15 +55,18 @@ final class ProxySignInNeeded extends Notifier<String?> {
     // Signed out and in again with the same key, the client stays.
     ref.watch(isAuthenticatedProvider2);
     final api = ref.watch(apiServiceProvider);
-    api?.onAnswered = ({required byProxy, required sentElsewhere}) {
-      if (!byProxy) _isNoSignIn = false;
-      if (!ask(byProxy: byProxy) && sentElsewhere) _askAfterRedirect();
-    };
+    api?.onAnswered =
+        ({required byProxy, required sentElsewhere, required refused}) {
+          if (!byProxy) _isNoSignIn = false;
+          if (ask(byProxy: byProxy)) return;
+          if (sentElsewhere) _askAfterRedirect();
+          if (refused) _askAfterRefusal()?.ignore();
+        };
     ref.onDispose(() {
       api?.onAnswered = null;
       _pause?.cancel();
       _question = _pause = _seen = null;
-      _isNoSignIn = false;
+      _isNoSignIn = _asksForAnybody = false;
     });
     return null;
   }
@@ -68,7 +75,8 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// at a time, and a pause after each. Returns whether the answer shows here:
   /// not on a host without a place for it, nor for an account signed out, or
   /// without a proxy's cookie to renew, where the page can be anybody's, a
-  /// hotel's say. There only a redirect has it asked ([_askAfterRedirect]).
+  /// hotel's say. There a redirect has it asked ([_askAfterRedirect]), and a
+  /// refusal ([_askAfterRefusal]).
   bool ask({bool byProxy = true}) {
     final api = _askable();
     if (api == null) return false;
@@ -83,16 +91,52 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// can answer for, and believed only where the answer leads to a sign-in and
   /// back ([sentToProxySignIn]). The app follows it nowhere.
   void _askAfterRedirect() {
-    final api = ref.read(apiServiceProvider);
-    if (_isNoSignIn ||
-        api == null ||
-        !ref.read(proxySignInShownInPlaceProvider) ||
-        (api.authToken ?? '').isEmpty ||
-        !_answersForItself(api.serverConfig)) {
-      return;
-    }
+    final api = _askableWithoutCookie();
+    if (api == null) return;
+    _asksForAnybody = false;
     _seen = true;
     _putQuestion(api).ignore();
+  }
+
+  /// As [_askAfterRedirect], for a refusal that is not Open WebUI's own. That
+  /// can be one address alone, or a proxy in front of all: then `/health`, which
+  /// the server answers for anybody, is refused, too. Null where nothing is
+  /// asked.
+  Future<_Answer>? _askAfterRefusal() {
+    final api = _askableWithoutCookie();
+    if (api == null) return null;
+    if (_question == null) _asksForAnybody = true;
+    _seen = true;
+    return _putQuestion(api);
+  }
+
+  /// Asks what refused the session check, which was not the server, and runs
+  /// [isNone] when that is no proxy asking for its sign-in and the client is
+  /// still the one in use. False where nothing is asked.
+  bool askAboutRefusal(void Function() isNone) {
+    final api = ref.read(apiServiceProvider);
+    final token = api?.authToken;
+    final asked = _askAfterRefusal();
+    asked?.then((answer) {
+      if (answer != _Answer.proxy &&
+          ref.mounted &&
+          identical(api, ref.read(apiServiceProvider)) &&
+          token == api?.authToken) {
+        isNone();
+      }
+    }).ignore();
+    return asked != null;
+  }
+
+  ApiService? _askableWithoutCookie() {
+    final api = ref.read(apiServiceProvider);
+    return !_isNoSignIn &&
+            api != null &&
+            ref.read(proxySignInShownInPlaceProvider) &&
+            (api.authToken ?? '').isNotEmpty &&
+            _answersForItself(api.serverConfig)
+        ? api
+        : null;
   }
 
   /// Whether what answers at [server]'s address is that server, or stands in
@@ -203,6 +247,13 @@ final class ProxySignInNeeded extends Notifier<String?> {
   }
 
   Future<_Answer> _askWho(ApiService api) async {
+    if (_asksForAnybody && state == null) {
+      return switch (await api.healthStatusForAnybody()) {
+        401 || 403 => _Answer.proxy,
+        200 => _Answer.noSignIn,
+        _ => _Answer.none,
+      };
+    }
     try {
       await api.getCurrentUser();
       return _Answer.server;
@@ -233,7 +284,8 @@ enum _Answer {
   /// A proxy in its place.
   proxy,
 
-  /// Somebody in its place, who leads to no proxy's sign-in.
+  /// Somebody in its place, who leads to no proxy's sign-in, or the server,
+  /// which anybody reaches.
   noSignIn,
 
   /// Its http address, which leads to https at another port, where the question

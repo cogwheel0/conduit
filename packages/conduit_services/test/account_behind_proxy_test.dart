@@ -102,28 +102,35 @@ void main() {
     ]);
   });
 
-  test('one added before the proxy was there is told of it, and goes on after '
-      'the sign-in there', () async {
-    owui.proxyOpen = true;
-    final account = await add();
-    expect((await signIn()).isAuthenticated, isTrue);
-    expect(await savedHeaders(), [isEmpty]);
+  for (final atOnce in [false, true]) {
+    test(
+      'one added before the proxy was there is told of it, and goes on after '
+      'the sign-in there${atOnce ? ', though it refuses at once' : ''}',
+      () async {
+        owui
+          ..proxyOpen = true
+          ..proxyRefusesAtOnce = atOnce;
+        final account = await add();
+        expect((await signIn()).isAuthenticated, isTrue);
+        expect(await savedHeaders(), [isEmpty]);
 
-    final asks = Completer<void>();
-    runtime.container.listen(proxySignInNeededProvider, (_, now) {
-      if (now == account && !asks.isCompleted) asks.complete();
-    });
-    owui.proxyOpen = false;
-    await ServersService(runtime.container).status();
-    await asks.future;
-    final asked = await auth.status();
-    expect(asked.proxyAsks, isTrue);
-    expect(asked.isAuthenticated, isTrue);
-    expect(asked.canRenewProxy, isFalse);
+        final asks = Completer<void>();
+        runtime.container.listen(proxySignInNeededProvider, (_, now) {
+          if (now == account && !asks.isCompleted) asks.complete();
+        });
+        owui.proxyOpen = false;
+        await ServersService(runtime.container).status();
+        await asks.future;
+        final asked = await auth.status();
+        expect(asked.proxyAsks, isTrue);
+        expect(asked.isAuthenticated, isTrue);
+        expect(asked.canRenewProxy, isFalse);
 
-    final renewed = await auth.renewProxy(signedInThere(account));
-    expect(renewed.proxyAsks, isFalse);
-    expect(renewed.isAuthenticated, isTrue);
-    expect(renewed.canRenewProxy, isTrue);
-  });
+        final renewed = await auth.renewProxy(signedInThere(account));
+        expect(renewed.proxyAsks, isFalse);
+        expect(renewed.isAuthenticated, isTrue);
+        expect(renewed.canRenewProxy, isTrue);
+      },
+    );
+  }
 }

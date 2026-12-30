@@ -87,6 +87,9 @@ final class BehindProxy implements HttpClientAdapter {
   /// While set, what [proxy] answers waits for it.
   Completer<void>? held;
 
+  /// What each `/health` was asked with.
+  final healthHeaders = <Map<String, dynamic>>[];
+
   /// Each request, whoever answered, as `METHOD /path`.
   final openWebUiAndProxyRequests = <String>[];
 
@@ -98,6 +101,7 @@ final class BehindProxy implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     openWebUiAndProxyRequests.add('${options.method} $path');
+    if (path == '/health') healthHeaders.add(options.headers);
     final answer = proxy;
     if (answer == null ||
         (admitted != null && options.headers['Cookie'] == admitted) ||
