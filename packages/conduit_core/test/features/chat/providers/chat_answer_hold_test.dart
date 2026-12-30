@@ -157,6 +157,48 @@ void main() {
     });
   });
 
+  // By then its alert is out, which goes by when the wait began. A server that
+  // comes and goes meanwhile neither ends the hold earlier nor makes it stay.
+  for (final (how, gone, back, ends) in const [
+    ('while its alert is on its way', 5, 6, 13),
+    ('again and again', 1, 2, 14),
+    ('once its alert is out', 12, 14, 15),
+  ]) {
+    test('one that waits is held until its alert is out, though its server is '
+        'gone for a moment, $how', () {
+      onHeld((async) {
+        final start = async.elapsed;
+        void to(int second) =>
+            async.elapse(start + Duration(seconds: second) - async.elapsed);
+        final one = answer()..waits = true;
+        to(gone);
+        one.reached = false;
+        to(back);
+        one.reached = true;
+        if (how == 'again and again') {
+          for (var second = 3; second < 12; second += 2) {
+            to(second);
+            one.reached = false;
+            to(second + 1);
+            one.reached = true;
+          }
+        }
+        async.elapse(
+          start +
+              Duration(seconds: ends) -
+              const Duration(milliseconds: 1) -
+              async.elapsed,
+        );
+        check(host.asked).deepEquals([_begin]);
+        to(ends);
+        check(host.asked).deepEquals([_begin, _end]);
+        async.elapse(const Duration(hours: 1));
+        check(host.asked).deepEquals([_begin, _end]);
+        one.release();
+      });
+    });
+  }
+
   test('a host that refused, or ended it, is asked again as the app is in '
       'front, while an answer is written', () {
     onHeld((async) {

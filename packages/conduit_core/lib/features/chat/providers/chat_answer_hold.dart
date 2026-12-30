@@ -29,9 +29,13 @@ final answerHoldProvider = Provider<void>((ref) {
   const ids = [BackgroundExecutionPort.answersHere];
   var queue = Future<void>.value();
   var held = false;
+  // The end that is on its way, when it is due, and whether it is a wait's.
   Timer? end;
-  // When an end that is on its way is due for: a wait's is later than a tail's.
-  Duration? ends;
+  DateTime? due;
+  var forWait = false;
+  // When the alert about the wait that began last is out. It stays while the
+  // server can't be reached meanwhile: the alert goes by when the wait began.
+  DateTime? alertOut;
 
   void tell(Future<void> Function(List<String> ids) change) {
     queue = queue.then((_) async {
@@ -48,10 +52,15 @@ final answerHoldProvider = Provider<void>((ref) {
     });
   }
 
-  void letGo() {
+  void keep() {
     end?.cancel();
     end = null;
-    ends = null;
+    due = null;
+    alertOut = null;
+  }
+
+  void letGo() {
+    keep();
     if (!held) return;
     held = false;
     tell(host.end);
@@ -59,20 +68,25 @@ final answerHoldProvider = Provider<void>((ref) {
 
   void look(_Generations now) {
     if (now.reachable > now.waiting) {
-      end?.cancel();
-      end = null;
-      ends = null;
+      keep();
       if (held) return;
       held = true;
       tell(host.begin);
       return;
     }
     if (!held) return;
-    final after = now.waiting > 0 ? kAnswerHoldWait : kAnswerHoldTail;
-    if (ends != null && ends! <= after) return;
+    final waits = now.waiting > 0;
+    if (end != null && waits == forWait) return;
+    final at = clock.now();
+    final until = waits
+        ? alertOut ??= at.add(kAnswerHoldWait)
+        : at.add(kAnswerHoldTail);
+    // A wait that is back does not cut a tail short.
+    if (waits && due != null && !until.isAfter(due!)) return;
     end?.cancel();
-    ends = after;
-    end = Timer(after, letGo);
+    forWait = waits;
+    due = until;
+    end = Timer(until.difference(at), letGo);
   }
 
   // Not `ref.listen`: that sleeps with whoever holds this provider
