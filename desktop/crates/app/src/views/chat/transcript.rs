@@ -530,10 +530,24 @@ impl Transcript {
         if !row.read(cx).editing() {
             return false;
         }
-        self.end_rest();
-        self.list.scroll_to_reveal_item(ix);
+        if !self.is_on_page(ix) {
+            self.end_rest();
+            self.list.scroll_to(gpui_kit::ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
+        }
         cx.notify();
         true
+    }
+
+    /// Whether all of row `ix` was in view last frame, clear of what floats over it.
+    fn is_on_page(&self, ix: usize) -> bool {
+        let page = self.list.viewport_bounds();
+        // The list leaves its top padding out of a row's place.
+        let end = page.bottom() - px(self.top_inset + self.bottom_inset());
+        (self.list.bounds_for_item(ix))
+            .is_some_and(|row| row.top() >= page.top() - px(0.5) && row.bottom() <= end)
     }
 
     /// Which row popover shows, if one does (the E2E pass checks it).
@@ -952,6 +966,7 @@ impl Transcript {
                 .child(
                     div()
                         .debug_selector(|| "scroll-to-bottom".into())
+                        .block_mouse_except_scroll()
                         .opacity(shown)
                         .child(card_marker(px(100.)))
                         .child(
