@@ -2487,6 +2487,9 @@ impl ChatPane {
                             s.compare_hint = compare;
                             s.started(pending, &accepted, temporary, cx)
                         });
+                        if let Some(chat) = &this.chat {
+                            (chat.transcript).update(cx, |t, cx| t.pin_sent(true, cx));
+                        }
                         let id = accepted.chat_id.clone();
                         // What was typed while it waited, and what is typed
                         // next, is the new chat's draft (open first, so the

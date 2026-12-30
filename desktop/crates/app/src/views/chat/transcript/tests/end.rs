@@ -143,6 +143,8 @@ const CASES: &[Case] = &[
     Case {
         name: "stored as one text",
         live: AROUND_A_THOUGHT,
+        // The thought's line is kept: an answer that loses one takes its end back.
+        stored: AFTER_A_THOUGHT,
         suggestions: 3,
         ..PLAIN
     },
@@ -314,11 +316,12 @@ fn nothing_moves_after_the_last_word(cx: &mut TestAppContext) {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
-/// An answer of `long` paragraphs under `chat` others that was just written, its last
-/// words read.
+/// An answer of `long` paragraphs under `chat` others that was just written, as soon as
+/// the page is as `at` says.
 fn just_ended(
     chat: usize,
     long: usize,
+    at: fn(&Transcript, usize) -> bool,
     cx: &mut TestAppContext,
 ) -> (
     Entity<ChatStore>,
@@ -349,18 +352,62 @@ fn just_ended(
     store.update(cx, |s, cx| s.on_event(&ended, cx));
     for _ in 0..400 {
         frame(&transcript, 16, cx);
-        if transcript.read_with(cx, |t, _| matches!(t.rest, Some(Rest::At { .. }))) {
+        if transcript.read_with(cx, |t, _| at(t, chat)) {
             return (store, transcript, cx);
         }
     }
-    panic!("never at rest");
+    panic!("never as asked");
+}
+
+fn at_rest(t: &Transcript, _: usize) -> bool {
+    matches!(t.rest, Some(Rest::At { .. }))
+}
+
+/// The answer has ended, and its words are still let out: the page goes with them.
+fn goes_on(t: &Transcript) -> bool {
+    t.chase.is_some() && matches!(t.rest, Some(Rest::Awaited { .. }))
+}
+
+/// The buttons under an answer have their room while it is written: as it ends, with all
+/// its words out, nothing moves.
+#[gpui_kit::test]
+fn the_buttons_come_without_moving_the_page(cx: &mut TestAppContext) {
+    let question = message("q", "user", "How long is a day there?");
+    let messages = vec![question.clone(), message("a1", "assistant", "")];
+    let (store, transcript, cx, daemon) = open_with(messages, cx);
+    let md = words(20);
+    store.update(cx, |s, cx| s.on_event(&started("a1"), cx));
+    let blocks = blocks_event("a1", vec![text(&md)]);
+    store.update(cx, |s, cx| s.on_event(&blocks, cx));
+    (0..300).for_each(|_| frame(&transcript, 16, cx));
+    let at = |cx: &mut VisualTestContext| transcript.read_with(cx, |t, _| t.scroll_offset());
+    let before = at(cx);
+    (0..20).for_each(|_| frame(&transcript, 16, cx));
+    assert_eq!(at(cx), before, "the premise: all is out");
+    daemon.returns::<methods::ChatsGet>(chat_result(vec![question, said("a1", vec![text(&md)])]));
+    let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+        chat_id: "c1".into(),
+        message_id: "a1".into(),
+        text: md,
+        reasoning: None,
+        usage: None,
+    });
+    store.update(cx, |s, cx| s.on_event(&ended, cx));
+    for n in 0..60 {
+        frame(&transcript, 16, cx);
+        assert!(
+            (at(cx) - before).abs() < 1.,
+            "frame {n}: from {before} to {}",
+            at(cx)
+        );
+    }
 }
 
 /// The wheel takes the page on from where it rests. The list calls the page while it
 /// holds its own state, which nothing may read there.
 #[gpui_kit::test]
 fn the_wheel_moves_a_page_that_rests(cx: &mut TestAppContext) {
-    let (_, transcript, cx) = just_ended(0, 20, cx);
+    let (_, transcript, cx) = just_ended(0, 20, at_rest, cx);
     let at = |cx: &mut VisualTestContext| transcript.read_with(cx, |t, _| t.scroll_offset());
     let wheel = |by: f32, cx: &mut VisualTestContext| {
         cx.simulate_event(gpui_kit::ScrollEvent {
@@ -382,12 +429,21 @@ fn the_wheel_moves_a_page_that_rests(cx: &mut TestAppContext) {
     assert!(transcript.read_with(cx, |t, _| t.follows_end()));
 }
 
-/// A question opened for editing comes to the top of the page, also where that rests. One
-/// that is on the page already stays where it is.
+/// A question opened for editing comes to the top of the page, also where that rests or
+/// still goes to the answer's end. One that is on the page already stays where it is.
 #[gpui_kit::test]
 fn a_question_edited_from_the_message_box_is_on_the_page(cx: &mut TestAppContext) {
-    for (chat, long, there) in [(0, 20, false), (2, 20, false), (2, 1, true)] {
-        let (_, transcript, cx) = just_ended(chat, long, cx);
+    let mut faults = vec![];
+    let gone: fn(&Transcript, usize) -> bool =
+        |t, chat| goes_on(t) && t.list.logical_scroll_top().item_ix > chat;
+    for (chat, long, at, there) in [
+        (0, 20, at_rest as fn(&Transcript, usize) -> bool, false),
+        (2, 20, at_rest, false),
+        (2, 1, at_rest, true),
+        (2, 20, gone, false),
+        (2, 2, |t, chat| goes_on(t) && t.is_on_page(chat), true),
+    ] {
+        let (_, transcript, cx) = just_ended(chat, long, at, cx);
         let top = |cx: &mut VisualTestContext| {
             transcript.read_with(cx, |t, _| {
                 let row = t.list.bounds_for_item(chat)?;
@@ -399,8 +455,14 @@ fn a_question_edited_from_the_message_box_is_on_the_page(cx: &mut TestAppContext
         assert!(cx.update(|window, cx| {
             transcript.update(cx, |t, cx| t.edit_last_message(window, cx))
         }));
-        (0..5).for_each(|_| frame(&transcript, 16, cx));
+        (0..60).for_each(|_| frame(&transcript, 16, cx));
         let goes_to = if there { before } else { Some(0.) };
-        assert_eq!(top(cx), goes_to, "{chat} before it, {long} long");
+        let is = top(cx);
+        if is != goes_to {
+            faults.push(format!(
+                "{chat} before it, {long} long: at {is:?}, not {goes_to:?}"
+            ));
+        }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
