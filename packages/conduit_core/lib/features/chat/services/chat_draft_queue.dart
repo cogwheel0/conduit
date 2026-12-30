@@ -365,10 +365,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   /// at Send ([ChatContextNotTakenException]), and stays in the composer.
   /// [model] is the model the message goes to when that is not the selection.
   /// [text] has the names picked in it as Open WebUI's markup, whichever model
-  /// that is: another may be selected by the time it goes.
-  QueuedChatDraft? enqueue(String text, {Model? model}) {
+  /// that is: another may be selected by the time it goes. [alone], [text] is not
+  /// the composer's, which keeps what it holds.
+  QueuedChatDraft? enqueue(String text, {Model? model, bool alone = false}) {
     final trimmed = text.trim();
-    final tray = ref.read(attachedFilesProvider);
+    final (:tray, :context) = _composerHolds(alone);
     if ((trimmed.isEmpty && tray.isEmpty) ||
         !_waits ||
         !_queueableRoute(ref.read)) {
@@ -378,7 +379,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
     final owner = captureChatMutationOwner(ref, active);
     final kind = _chatOf(active);
 
-    final context = ref.read(contextAttachmentsProvider);
     refuseContextNotTaken(ref, chat: active, context: context, model: model);
     final existing = _active;
     final queueId = existing?.id ?? const Uuid().v4();
@@ -430,7 +430,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
     // a composer edit made meanwhile is never lost.
     ref.read(queuedDraftAttachmentsProvider.notifier).adopt(held);
     ref.read(attachedFilesProvider.notifier).releaseIdentical(tray);
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    if (!alone) ref.read(contextAttachmentsProvider.notifier).clear();
     return draft;
   }
 

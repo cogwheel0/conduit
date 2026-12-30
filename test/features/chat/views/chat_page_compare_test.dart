@@ -37,6 +37,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
@@ -526,8 +527,10 @@ void main() {
   });
 
   // The user agreed to the chart's words alone: what they attached is for
-  // their own next message.
-  testPage('a message a chart asks to send leaves the context tray alone', (
+  // their own next message. While an answer runs they wait as typed ones do.
+  for (final running in [false, true]) testPage(
+      'a message a chart asks to send ${running ? 'waits in the queue while an '
+          'answer runs, and ' : ''}leaves the context tray alone', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -557,10 +560,22 @@ void main() {
           model: 'alpha',
         ),
       ],
-      overrides: [contextAttachmentsProvider.overrideWith(_PondNote.new)],
+      overrides: [
+        contextAttachmentsProvider.overrideWith(_PondNote.new),
+        if (running) chatMainAnswerActiveProvider.overrideWithValue(true),
+      ],
     );
 
     final ops = await tester.runAsync(() => db.select(db.outboxOps).get());
+    if (running) {
+      final waiting = container.read(activeChatDraftQueueProvider)!.drafts;
+      expect(waiting.single.text, 'Show June');
+      expect(waiting.single.contextAttachments, isEmpty);
+      expect(ops, isEmpty);
+      expect(container.read(chatMessagesProvider), hasLength(1));
+      expect(container.read(contextAttachmentsProvider), hasLength(1));
+      return;
+    }
     expect([for (final op in ops!) op.kind], contains('requestCompletion'));
     final sent = container
         .read(chatMessagesProvider)

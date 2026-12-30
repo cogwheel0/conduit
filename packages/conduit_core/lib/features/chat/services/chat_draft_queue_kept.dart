@@ -88,6 +88,13 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
 
   ChatDraftQueue? get _active;
 
+  /// What the composer has beside its words; nothing for what goes [alone].
+  ({List<FileUploadState> tray, List<ChatContextAttachment> context})
+  _composerHolds(bool alone) => (
+    tray: alone ? const [] : ref.read(attachedFilesProvider),
+    context: alone ? const [] : ref.read(contextAttachmentsProvider),
+  );
+
   void _keepWhatWaits() {
     listenSelf((_, _) => _keepSoon());
     ref.listen(queuedDraftAttachmentsProvider, (_, _) => _keepSoon());

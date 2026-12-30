@@ -263,7 +263,8 @@ Map<String, AnswerState>? _shownChatAnswers(Ref ref) =>
 /// The answers of the open chat's [messages] being written, newest first. Of
 /// the answers that end the list, those still streaming, less the ones
 /// [states] says wait to be sent; an earlier one, which a message sent behind
-/// it follows, only while its request in the outbox is out.
+/// it follows, only while its request in the outbox is out. A question the server
+/// holds until they have ended comes behind them, and they still end the list.
 Iterable<ChatMessage> answersBeingWritten(
   List<ChatMessage> messages,
   Map<String, AnswerState> states,
@@ -271,6 +272,7 @@ Iterable<ChatMessage> answersBeingWritten(
   var ends = true;
   for (final message in messages.reversed) {
     if (message.role != 'assistant') {
+      if (ends && message.isHeldByServer) continue;
       if (states.isEmpty) return;
       ends = false;
     } else if (message.isStreaming) {

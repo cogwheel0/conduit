@@ -219,16 +219,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
     _controller.clearMentions();
     _controller.clear();
     _focusNode.requestFocus();
-    // Where nothing is kept they do not survive a restart, which is said once
-    // per session.
-    if (queue.takeLifetimeNotice() && mounted) {
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.queuedDraftsSessionNote,
-        type: AdaptiveSnackBarType.info,
-        duration: const Duration(seconds: 5),
-      );
-    }
+    if (mounted) sayQueuedDraftsLifetime(context, queue);
   }
 
   Future<void> _sendDesktopBusyMessage(HermesBusyTurnAction action) async {
@@ -265,4 +256,19 @@ extension _ComposerBusyControls on _ModernChatInputState {
       if (mounted) _setDesktopQueueActionBusy(false);
     }
   }
+}
+
+/// Says once per session, where nothing is kept, that what was queued does not
+/// survive a restart.
+void sayQueuedDraftsLifetime(
+  BuildContext context,
+  ChatDraftQueueController queue,
+) {
+  if (!queue.takeLifetimeNotice()) return;
+  AdaptiveSnackBar.show(
+    context,
+    message: AppLocalizations.of(context)!.queuedDraftsSessionNote,
+    type: AdaptiveSnackBarType.info,
+    duration: const Duration(seconds: 5),
+  );
 }
