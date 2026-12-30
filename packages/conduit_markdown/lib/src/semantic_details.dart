@@ -371,6 +371,62 @@ int _classifyDetailsLine(String line) {
   return isSemanticOpener ? _detailsLineSemanticOpen : _detailsLineOpen;
 }
 
+/// The opening tags of semantic sections in [text] that raw output in a quoted
+/// value keeps from being one line with one `>`: each with where it is, and the
+/// same tag with its values' line breaks and angle brackets as entities.
+///
+/// A value ends at its closing quote, as in a browser, whatever is in it. Only a
+/// tag at the start of a line counts, with nothing behind it on its last one and
+/// nothing but `name="value"` in it, spaces between: a quote in a value, or one
+/// that never ends, could take in the text after it.
+List<({int start, int end, String tag})> spreadSemanticOpeners(String text) {
+  final found = <({int start, int end, String tag})>[];
+  var from = 0;
+  while (true) {
+    final start = text.indexOf(_detailsTagHint, from);
+    if (start == -1) return found;
+    from = start + '<details'.length;
+    if (start > 0 && text.codeUnitAt(start - 1) != 0x0A) continue;
+
+    final tag = StringBuffer(text.substring(start, from));
+    var pos = from;
+    var spread = false;
+    String? type;
+    while (true) {
+      final attribute = _quotedAttributeStart.matchAsPrefix(text, pos);
+      if (attribute == null) break;
+      final close = text.indexOf('"', attribute.end);
+      // Nor does any after it end.
+      if (close == -1) return found;
+      final value = text.substring(attribute.end, close);
+      final written = value.replaceAllMapped(
+        _spreadingCharacter,
+        (match) => switch (match[0]) {
+          '<' => '&lt;',
+          '>' => '&gt;',
+          '\u2028' => '&#8232;',
+          '\u2029' => '&#8233;',
+          _ => '&#10;',
+        },
+      );
+      spread |= written.length != value.length || attribute[1]!.contains('\n');
+      tag.write(' ${attribute[2]}="$written"');
+      if (attribute[2] == 'type') type = value;
+      pos = close + 1;
+    }
+    final end = _openerEnd.matchAsPrefix(text, pos)?.end;
+    if (end == null) continue;
+    from = end;
+    if (spread && _openWebUiMessageDetailsTypes.contains(type)) {
+      found.add((start: start, end: end, tag: '$tag>'));
+    }
+  }
+}
+
+final _quotedAttributeStart = RegExp(r'(\s+)([\w-]+)="');
+final _spreadingCharacter = RegExp(r'\r\n?|[\n<>\u2028\u2029]');
+final _openerEnd = RegExp(r'\s*>(?=\r?\n|$)');
+
 /// Maps each line that opens a complete, well-formed semantic `<details>`
 /// block (reasoning, tool_calls, or code_interpreter) to the line that closes
 /// it.

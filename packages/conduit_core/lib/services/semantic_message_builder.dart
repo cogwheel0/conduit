@@ -10,6 +10,7 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         isMarkedCode,
         markedCode,
         matchWellFormedSemanticDetailsBlocks,
+        spreadSemanticOpeners,
         readFences,
         verbatimInline;
 import 'package:html_unescape/html_unescape.dart';
@@ -243,7 +244,10 @@ bool _nextContentIsDetails(List<SemanticMessageBlock> blocks, int from) {
         if (text.trim().isEmpty) continue;
         return preservesSemanticDetails &&
             _readFences(
-              text.split('\n').map(_withoutCarriageReturn).toList(),
+              _withWholeOpeners(text)
+                  .split('\n')
+                  .map(_withoutCarriageReturn)
+                  .toList(),
               withBlocks: true,
             ).sections.isNotEmpty;
     }
@@ -324,7 +328,12 @@ String _markdownCodeFence(String code, String language) {
   return '$fence$language\n$code\n$fence';
 }
 
-String _escape(String value) => _semanticHtmlEscape.convert(value);
+/// A line separator is the end of a line to the patterns that read a tag, and
+/// so of its value.
+String _escape(String value) => _semanticHtmlEscape
+    .convert(value)
+    .replaceAll('\u2028', '&#8232;')
+    .replaceAll('\u2029', '&#8233;');
 
 final _indentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
 
@@ -622,7 +631,8 @@ String _transformInlineMarkdownSegment(
 /// well-formed reasoning/tool_calls/code_interpreter block that starts outside
 /// code passes through unchanged, as Open WebUI's own renderer shows it. The
 /// shape rules live in [matchWellFormedSemanticDetailsBlocks]; anything
-/// malformed or unterminated is escaped, and blocks inside code stay code.
+/// malformed or unterminated is escaped, and blocks inside code stay code. Raw
+/// output in an attribute of such a block does not spoil it ([_withWholeOpeners]).
 ///
 /// What is fenced code [readFences] says, which mends the fences of the text that
 /// is drawn, including unclosed ones (which extend to the end of their container
@@ -642,10 +652,11 @@ String _transformInlineMarkdownSegment(
   String value, {
   required bool preserveSemanticDetails,
 }) {
+  final whole = preserveSemanticDetails ? _withWholeOpeners(value) : value;
   ({String text, String? openFence, int sections, bool tagLeft}) escape({
     required bool keepsTags,
   }) => _transformAnswerText(
-    value,
+    whole,
     _semanticTextEscape.convert,
     escapes: true,
     preserveSemanticDetails: preserveSemanticDetails,
@@ -658,6 +669,62 @@ String _transformInlineMarkdownSegment(
     escaped = escape(keepsTags: false);
   }
   return (text: escaped.text, openFence: escaped.openFence);
+}
+
+/// [value] with the opening tags of its sections on one line each
+/// ([spreadSemanticOpeners]), where that makes a section that passes through:
+/// any other, as in code, also in that of a section, stays as it was written.
+String _withWholeOpeners(String value) {
+  var openers = spreadSemanticOpeners(value);
+  // Without the ones left as they are, the text around the others reads
+  // differently: they are looked at again, but not without end.
+  for (var round = 0; round < 3 && openers.isNotEmpty; round++) {
+    final text = StringBuffer();
+    final openerLines = <int>[];
+    var from = 0;
+    var line = 0;
+    for (final (:start, :end, :tag) in openers) {
+      final before = value.substring(from, start);
+      text
+        ..write(before)
+        ..write(tag);
+      line += '\n'.allMatches(before).length;
+      openerLines.add(line);
+      from = end;
+    }
+    text.write(value.substring(from));
+    final whole = text.toString();
+    final lines = whole.split('\n').map(_withoutCarriageReturn).toList();
+    final passed = _linesOfSections(lines);
+    final kept = [
+      for (final (index, opener) in openers.indexed)
+        if (passed.contains(openerLines[index])) opener,
+    ];
+    if (kept.length == openers.length) return whole;
+    openers = kept;
+  }
+  return value;
+}
+
+/// The lines of [lines] that belong to a section passing through, but for the code
+/// in it, whose fences are read on their own: what is said there is an example.
+Set<int> _linesOfSections(List<String> lines) {
+  final sections = _readFences(lines, withBlocks: true).sections;
+  final passed = <int>{};
+  for (var first = 0; first < lines.length; first++) {
+    final last = sections[first];
+    if (last == null) continue;
+    passed.addAll([first, last]);
+    final body = _readFences(
+      lines.sublist(first + 1, last),
+      withBlocks: false,
+    ).lines;
+    for (final (index, line) in body.indexed) {
+      if (!_isCode(line)) passed.add(first + 1 + index);
+    }
+    first = last;
+  }
+  return passed;
 }
 
 final _renderedAnswerUnescape = HtmlUnescape();
