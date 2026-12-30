@@ -144,6 +144,7 @@ void main() {
       Future<bool> Function([Uri? page])? ready,
       bool reportsHeight = false,
       bool underServerRule = true,
+      bool asksToSend = false,
     }) {
       final service = McpAppsService(
         runtime.container,
@@ -158,6 +159,7 @@ void main() {
           embed: embed,
           reportsHeight: reportsHeight,
           underServerRule: underServerRule,
+          asksToSend: asksToSend,
         ),
       );
     }
@@ -282,6 +284,25 @@ void main() {
             network == WebEmbedNetwork.blocked,
           );
         }
+      }
+    });
+
+    test('an HTML page asks to send only in a window that puts it to the person, '
+        "a web page's address never", () async {
+      const tides = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
+      const cam = EmbedDto(kind: EmbedKind.url, source: 'https://example.com');
+      for (final (embed, asks, may) in [
+        (tides, true, true),
+        (tides, false, false),
+        (cam, true, false),
+      ]) {
+        final document = await page(
+          embed,
+          network: WebEmbedNetwork.blocked,
+          asksToSend: asks,
+        );
+        expect(document.html.contains('input:prompt:submit'), may);
+        expect(document.html.contains("type: 'sendMessage', text"), may);
       }
     });
 

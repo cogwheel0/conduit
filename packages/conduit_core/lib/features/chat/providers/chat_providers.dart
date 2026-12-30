@@ -394,6 +394,7 @@ import 'package:conduit_core/features/notifications/services/hermes_push_watches
         hermesPushWatchesProvider;
 import 'package:conduit_core/utils/steady_stopwatch.dart';
 
+part 'chat_account_runs.dart';
 part 'chat_action_availability.dart';
 part 'chat_answer_landing.dart';
 part 'chat_answerer_notes.dart';

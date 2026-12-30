@@ -251,6 +251,9 @@ void main() {
           );
     }
 
+    // An app's container has one service: this one would tell the chat's
+    // answers as another device's.
+    await turns.dispose();
     await openInApp();
     final app = TurnsService(
       runtime.container,

@@ -1675,16 +1675,20 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
-      final session = _container.read(openWebUiAuthSessionEpochProvider);
-      final sentAs = await _pinOnServer(id, value);
-      _onOpenChat(
-        id,
-        sentAs,
-        session,
-        (open) => open.copyWith(pinned: value),
+      _refuseSignedOut();
+      await _asSession(
+        'the chat was pinned',
+        () => pinConversation(
+          _container,
+          ChatStorageIdentity(
+            rawId: ChatStorageIdentity.parse(id).rawId,
+            storage: ChatStorageKind.openWebUi,
+          ).scopedId,
+          value,
+        ),
       );
     }
-    return _refresh([id]);
+    return _relist();
   }
 
   Future<ChatList> setArchived(String id, {required bool value}) async {
@@ -3237,6 +3241,13 @@ final class ChatsService {
       canPublish: state?.canPublish ?? false,
       audienceOffered: state?.audienceOffered ?? false,
     );
+  }
+
+  /// The list after a change kept here first: the server hears of it later, so
+  /// a pull has nothing of it to bring.
+  Future<ChatList> _relist() {
+    _recentSearch.forget();
+    return list();
   }
 
   /// Re-reads the list after a server write, pulled first: the local database

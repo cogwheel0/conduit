@@ -142,34 +142,6 @@ extension _ChatsServiceOnServer on ChatsService {
     );
   }
 
-  /// Pins Open WebUI chat [id], or unpins it, and gives the id it went by.
-  /// The pin a queued update would put back (after a folder move cleared it)
-  /// is the one the server took last, so one that cannot be stored here is not
-  /// done.
-  Future<String> _pinOnServer(String id, bool pinned) async {
-    Object? notStored;
-    final sent = await _onServer(
-      id,
-      'the chat was pinned',
-      (api, id) => api.pinConversation(id, pinned),
-      store: (database, id) async {
-        try {
-          await database.chatsDao.updateEnvelope(id, pinned: Value(pinned));
-        } catch (error) {
-          notStored = error;
-          rethrow;
-        }
-      },
-      unsent: (database, id) => database.chatsDao.updateEnvelopeWithOutbox(
-        id,
-        pinned: Value(pinned),
-        enqueue: true,
-      ),
-    );
-    if (notStored case final error?) throw error;
-    return sent.id;
-  }
-
   /// Makes [change] to the tags of Open WebUI chat [id], which answers with
   /// the chat's tags after it.
   Future<TagList> _changeTags(

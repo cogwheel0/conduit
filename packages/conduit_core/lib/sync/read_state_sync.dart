@@ -30,7 +30,7 @@ Future<int> applyServerReadStates({
     final current = local[id];
     if (ChatsDao.mergeServerLastReadAt(current, server) == current) continue;
     try {
-      final changed = await locks.runExclusive(
+      final changed = await locks.runInBackground(
         id,
         () => db.chatsDao.applyListedLastReadAt(id, server, since: since),
       );

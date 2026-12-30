@@ -325,7 +325,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto EditAnswer': 0x4f31b4c1d990,
   'dto EditTurn': 0x0756721a2cf9,
   'dto EmbedDocument': 0xc70120777e51,
-  'dto EmbedDocumentQuery': 0xd8d08bed1850,
+  'dto EmbedDocumentQuery': 0x151022e4a218,
   'dto EmbedDto': 0x3dd687c2c911,
   'dto EventEnvelope': 0x40d5acceca78,
   'dto EventSubscription': 0xe40540ba1423,
