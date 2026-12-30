@@ -41,6 +41,7 @@ impl AccountsStore {
             self.opening = None;
             return asked;
         };
+        self.again.switch = asked;
         self.opening = Some(Opening {
             account: account_id.clone(),
             asked,

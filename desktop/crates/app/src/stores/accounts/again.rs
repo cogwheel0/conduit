@@ -23,6 +23,8 @@ const BACK_WITHIN: Duration = Duration::from_secs(30);
 pub(super) struct Again {
     /// How many changes were asked for.
     pub(super) asked: u64,
+    /// Which of them the last switch was.
+    pub(super) switch: u64,
     /// How often the daemon was connected to anew.
     pub(super) connected: u64,
     /// The last one asked for is a switch that the user took back.
@@ -72,7 +74,10 @@ impl Sent {
         cx: &mut AsyncApp,
     ) -> Option<Result<AccountChangeResult, RpcError>> {
         self.store_first(cx).await;
-        if self.taken_back(accounts, cx) {
+        // Another switch may have had less to store, and be out already.
+        let other = accounts.read_with(cx, |s, _| s.again.switch != self.asked);
+        let switch = matches!(self.change, AccountChange::Switch { .. });
+        if switch && other.unwrap_or(false) || self.taken_back(accounts, cx) {
             return None;
         }
         let connected = accounts.read_with(cx, |s, _| s.again.connected);
@@ -96,10 +101,7 @@ impl Sent {
             select(back, Box::pin(limit)).await;
         }
         let asks = accounts.update(cx, |s, cx| {
-            if s.again.asked != self.asked || self.is_taken_back(s) {
-                return None;
-            }
-            let asks = s.again.connected != connected && s.can_ask_again(&self.change, &self.from);
+            let asks = self.asks_again(s)? && s.again.connected != connected;
             if asks {
                 s.busy = Some(self.change.clone());
                 s.generation += 1;
@@ -117,8 +119,10 @@ impl Sent {
         self.force = false;
         self.asked_over = None;
         self.store_first(cx).await;
-        if self.taken_back(accounts, cx) {
-            return None;
+        match accounts.read_with(cx, |s, _| self.asks_again(s)) {
+            Ok(None) => return None,
+            Ok(Some(true)) => {}
+            Ok(Some(false)) | Err(_) => return Some(result),
         }
         let mut result = self.call().await;
         if let Ok(answer) = &mut result
@@ -128,6 +132,12 @@ impl Sent {
             answer.outcome = AccountChangeOutcome::Done;
         }
         self.unless_taken_back(result, accounts, cx)
+    }
+
+    /// Whether it can be asked for again. None: it isn't wanted any more.
+    fn asks_again(&self, accounts: &AccountsStore) -> Option<bool> {
+        let wanted = accounts.again.asked == self.asked && !self.is_taken_back(accounts);
+        wanted.then(|| accounts.can_ask_again(&self.change, &self.from))
     }
 
     /// Taken back, and the account it was to open isn't in charge all the same.
@@ -318,6 +328,15 @@ mod tests {
         }
     }
 
+    fn three(in_charge: &str) -> AccountList {
+        let one = |id, name| account(id, name, id == in_charge, true);
+        list(vec![
+            one("a", "Avery"),
+            one("b", "Blake"),
+            one("c", "Casey"),
+        ])
+    }
+
     const SWITCHED: &str = "Switched to Blake.";
     const FAILED: &str = "The account couldn't be changed. Try again.";
 
@@ -360,16 +379,7 @@ mod tests {
             let gone = || Err(error(codes::DISCONNECTED, "gone"));
             bench.daemon.once::<methods::AccountsSwitch>(gone());
             let held = bench.daemon.hold::<methods::AccountsSwitch>();
-            let three = |b: bool, c: bool| {
-                list(vec![
-                    account("a", "Avery", !b && !c, true),
-                    account("b", "Blake", b, true),
-                    account("c", "Casey", c, true),
-                ])
-            };
-            bench
-                .daemon
-                .returns::<methods::AccountsList>(three(false, false));
+            bench.daemon.returns::<methods::AccountsList>(three("a"));
             bench.connects(cx);
             bench.picks("b", cx);
             bench.picks("c", cx);
@@ -383,11 +393,54 @@ mod tests {
             }
             held.release();
             assert_eq!(bench.told(cx), Vec::<String>::new(), "{newer_ends_first}");
-            let done = json!({"outcome": "done", "accounts": three(false, true)});
+            let done = json!({"outcome": "done", "accounts": three("c")});
             (bench.daemon).on::<methods::AccountsSwitch>(move |_| Ok(done.clone()));
             bench.connects(cx);
             assert_eq!(bench.asked_for(), ["b", "c", "c"], "{newer_ends_first}");
             assert_eq!(bench.told(cx), ["Switched to Casey."], "{newer_ends_first}");
+        }
+    }
+
+    /// The third account is picked while the switch before it stores what was typed,
+    /// before it goes out or before it goes out again.
+    #[gpui_kit::test]
+    fn a_switch_still_storing_gives_way_to_the_next(cx: &mut TestAppContext) {
+        for (again, asked_for) in [(false, ["c", "c"]), (true, ["b", "c"])] {
+            let bench = bench(cx);
+            bench.daemon.returns::<methods::AccountsList>(three("a"));
+            let done = json!({"outcome": "done", "accounts": three("c")});
+            (bench.daemon).on::<methods::AccountsSwitch>(move |_| Ok(done.clone()));
+            bench.connects(cx);
+            let (stored, stores) = oneshot::channel::<()>();
+            let stores = std::cell::RefCell::new(Some(stores));
+            let waits = std::rc::Rc::new(std::cell::Cell::new(!again));
+            let now = waits.clone();
+            (bench.stores.accounts).update(cx, |a, _| {
+                a.before_change(move |_| {
+                    let saves = now.get().then(|| stores.take()).flatten();
+                    let save = |saves: oneshot::Receiver<()>| {
+                        let save = async move {
+                            let _ = saves.await;
+                            Ok(())
+                        };
+                        Box::pin(save) as futures::future::BoxFuture<'static, _>
+                    };
+                    saves.map(save).into_iter().collect()
+                });
+            });
+            bench.picks("b", cx);
+            if again {
+                waits.set(true);
+                bench.connects(cx);
+            }
+            bench.picks("c", cx);
+            if !again {
+                bench.connects(cx);
+            }
+            let _ = stored.send(());
+            cx.run_until_parked();
+            assert_eq!(bench.asked_for(), asked_for, "{again}");
+            assert_eq!(bench.told(cx), ["Switched to Casey."], "{again}");
         }
     }
 
