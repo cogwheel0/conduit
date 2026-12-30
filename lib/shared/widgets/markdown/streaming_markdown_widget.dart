@@ -104,6 +104,8 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
     this.onSourceTap,
     this.askConduitComposerTargetId,
     this.stateScopeId,
+    this.onPreparing,
+    this.onPrepared,
     this.enableStreamingTextFade = true,
     this.debugTreatAsWidgetTest,
     this.debugRenderInterval,
@@ -133,6 +135,15 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
 
   /// Optional scope used to preserve state for remounted markdown blocks.
   final String? stateScopeId;
+
+  /// Told, with this widget's state, when text that ended is prepared off the
+  /// frame, and once the frame to come shows it whole.
+  final void Function(Object text)? onPreparing;
+  final void Function(Object text)? onPrepared;
+
+  /// Whether [content] is whole in the frame it ends in.
+  static bool preparesAtOnce(String content) =>
+      content.length <= _StreamingMarkdownWidgetState._synchronousMountCharCap;
 
   /// Controls fading newly appended visible text while streaming.
   ///
@@ -389,6 +400,7 @@ class _StreamingMarkdownWidgetState
         if (scopeChanged) {
           _documentController.clearDocument();
         }
+        if (oldWidget.isStreaming) widget.onPreparing?.call(this);
         final generation = _snapshotGeneration;
         _queueSettledSnapshot(
           widget.content,
@@ -468,6 +480,10 @@ class _StreamingMarkdownWidgetState
 
   @override
   void dispose() {
+    final onPrepared = widget.onPrepared;
+    if (onPrepared != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => onPrepared(this));
+    }
     WidgetsBinding.instance.removeObserver(this);
     _renderGate
       ..removeListener(_handleRenderGateChanged)
@@ -694,6 +710,16 @@ class _StreamingMarkdownWidgetState
       );
     } else {
       setState(() {});
+    }
+    _reportPrepared();
+  }
+
+  void _reportPrepared() {
+    if (!widget.isStreaming &&
+        !_settledPreparationPending &&
+        _compiledDocument != null &&
+        _compiledMatchesSnapshot(_snapshot)) {
+      widget.onPrepared?.call(this);
     }
   }
 
@@ -1119,6 +1145,7 @@ class _StreamingMarkdownWidgetState
     // Rebuild so the freshly compiled document (or a cleared document) is
     // reflected. Any stale document already on screen is superseded here.
     setState(() {});
+    _reportPrepared();
     scheduleEmbeddedPreviewEligibilityRecheck();
   }
 }

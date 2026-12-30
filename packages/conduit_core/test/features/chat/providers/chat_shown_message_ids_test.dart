@@ -49,4 +49,40 @@ void main() {
     check(twice.first('y')).equals('y');
     check(twice.first('z')).equals('z');
   });
+
+  test('another answer chosen to the same question is not a new name', () {
+    final question = _message('q', 'When is low tide?');
+    final shown = _message('a', 'At six', role: 'assistant');
+    final chosen = _message('b', 'At six, or later.', role: 'assistant');
+    final byVersions = ShownMessageIds()
+      ..reread(
+        [question, shown],
+        [
+          question,
+          chosen.copyWith(
+            versions: [
+              ChatMessageVersion(
+                id: 'a',
+                content: 'At six',
+                timestamp: shown.timestamp,
+              ),
+            ],
+          ),
+        ],
+      );
+    check(byVersions.first('b')).equals('b');
+    final byQuestion = ShownMessageIds()
+      ..reread(
+        [question, shown],
+        [
+          question.copyWith(
+            metadata: {
+              'childrenIds': ['a', 'b'],
+            },
+          ),
+          chosen,
+        ],
+      );
+    check(byQuestion.first('b')).equals('b');
+  });
 }

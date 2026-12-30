@@ -3,13 +3,17 @@
 /// where it was.
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -148,6 +152,8 @@ String _answer(int parts) => [
   ],
 ].join('\n\n');
 
+final _toLatest = AppLocalizationsEn().scrollToBottom;
+
 final _mark = RegExp(r'mark\w+x');
 
 /// The top of every marked line between the bars.
@@ -157,7 +163,7 @@ Map<String, double> _lines(WidgetTester tester) {
     if (node is RenderParagraph && node.hasSize) {
       final mark = _mark.firstMatch(node.text.toPlainText())?[0];
       final top = node.localToGlobal(Offset.zero).dy;
-      if (mark != null && top > 90 && top < 640) lines[mark] = top;
+      if (mark != null && top > 90 && top < 700) lines[mark] = top;
     }
     node.visitChildrenForSemantics(visit);
   }
@@ -173,6 +179,8 @@ List<ChatMessage> _reread(List<ChatMessage> messages) => [
     message.copyWith(
       id: i < messages.length - 2 ? message.id : 'server-${message.id}',
       isStreaming: false,
+      // Names the messages by the ids they had.
+      metadata: null,
     ),
 ];
 
@@ -194,9 +202,9 @@ void main() {
         chat.renameMessage(chat.state.last.id, 'server-answer'),
     'the turn read again under new ids': (_, chat) =>
         chat.setMessages(_reread(chat.state)),
-    'the chat under a new id': (app, chat) => app
+    'the chat under a new id': (app, _) => app
         .read(activeConversationProvider.notifier)
-        .set(_chat('server-chat').copyWith(messages: chat.state)),
+        .remapIdInPlace(fromId: 'stored', toId: 'server-chat'),
   };
 
   for (final atEnd in [false, true]) {
@@ -221,12 +229,12 @@ void main() {
             await _settle(tester);
           }
           chat
-            ..appendToLastMessage('\n\n${atEnd ? '' : 'markLatex '}The end.')
+            ..appendToLastMessage('\n\nmarkEndx The end.')
             ..finishStreaming();
           await tester.pump();
 
           final before = _lines(tester);
-          check(before).isNotEmpty();
+          check(before).containsKey(atEnd ? 'markEndx' : 'markAskedx');
           comes(app, chat);
           for (var frame = 0; frame < 30; frame++) {
             await tester.pump(const Duration(milliseconds: 16));
@@ -238,18 +246,193 @@ void main() {
       });
     }
   }
+
+  // A branch has the ids of the chat it came from.
+  for (final (name, branch) in [
+    ('a new chat keeps its place as it gets its id', false),
+    ('a branch opens at its own end', true),
+  ]) {
+    testWidgets(name, (tester) async {
+      final (:app, :close) = await _open(tester, newChat: !branch);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        chat.addMessages([
+          for (final (i, role) in ['user', 'assistant'].indexed)
+            ChatMessage(
+              id: 'm$i',
+              role: role,
+              content: i == 0 ? 'markAskedx tides?' : _answer(20),
+              timestamp: DateTime.utc(2026, 7, 13),
+            ),
+        ]);
+        await _settle(tester);
+        await tester.fling(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, 500),
+          2000,
+        );
+        await _settle(tester);
+        final before = _lines(tester);
+        check(before).isNotEmpty();
+        check(before).not((lines) => lines.containsKey('mark19x'));
+
+        app
+            .read(activeConversationProvider.notifier)
+            .set(_chat('server-chat').copyWith(messages: chat.state));
+        await _settle(tester);
+        if (branch) {
+          check(_lines(tester)).containsKey('mark19x');
+        } else {
+          check(_lines(tester)).deepEquals(before);
+        }
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  // The way down ends at the buttons, whenever the suggestions come.
+  for (final when in ['before the end', 'on the way down']) {
+    testWidgets('suggestions $when do not take the page along', (tester) async {
+      final ends = <Map<String, double>>[];
+      for (final suggested in [false, true]) {
+        final (:app, :close) = await _open(tester);
+        final chat = app.read(chatMessagesProvider.notifier);
+        void suggest() {
+          if (!suggested) return;
+          chat.setFollowUps(chat.state.last.id, const ['Why?', 'And then?']);
+        }
+
+        try {
+          await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+          await _settle(tester);
+          chat.appendToLastMessage(_answer(20));
+          await _settle(tester);
+          await tester.tap(find.bySemanticsLabel(_toLatest));
+          if (when == 'before the end') {
+            await _settle(tester);
+            suggest();
+          } else {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 48));
+          }
+          chat.finishStreaming();
+          await tester.pump(const Duration(milliseconds: 16));
+          if (when == 'on the way down') suggest();
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await _settle(tester);
+          check(find.text('Why?').evaluate())
+              .has((found) => found.length, 'suggestions')
+              .equals(suggested ? 1 : 0);
+          ends.add(_lines(tester));
+        } finally {
+          await close();
+        }
+      }
+      check(ends.first).isNotEmpty();
+      check(ends.last).deepEquals(ends.first);
+    });
+  }
+
+  // The last piece of an answer often comes with its end.
+  for (final (size, parts) in [('an', 20), ('a very long', 250)]) {
+    testWidgets('$size answer\'s last words and its buttons come in one frame, '
+        'and the page follows them', (tester) async {
+      final compiler = _HeldCompiler();
+      final (:app, :close) = await _open(tester, compiler: compiler);
+      final chat = app.read(chatMessagesProvider.notifier);
+      final buttons = find.byKey(const ValueKey('actions'));
+      try {
+        await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+        await _settle(tester);
+        chat.appendToLastMessage(_answer(parts));
+        await _settle(tester);
+        for (var i = 0; i < 4; i++) {
+          await tester.drag(
+            find.byType(ChatTimelineViewport),
+            const Offset(0, -90000),
+          );
+          await _settle(tester);
+        }
+        final before = _lines(tester);
+        check(before).containsKey('mark${parts - 1}x');
+
+        compiler.hold = parts > 20;
+        chat
+          ..appendToLastMessage(
+            [for (var i = 0; i < 9; i++) '\n\nmarkLast${i}x words'].join(),
+          )
+          ..finishStreaming();
+        await tester.pump();
+        if (compiler.hold) {
+          for (var frame = 0; frame < 5; frame++) {
+            check(buttons.evaluate()).isEmpty();
+            check(_lines(tester)).deepEquals(before);
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          compiler.open();
+          await tester.pump();
+        }
+        final after = _lines(tester);
+        check(after).containsKey('markLast8x');
+        check(buttons.evaluate()).isNotEmpty();
+
+        await tester.pump();
+        await tester.pump();
+        chat.setFollowUps(chat.state.last.id, const ['When is low tide?']);
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          check(because: 'frame $frame', _lines(tester)).deepEquals(after);
+        }
+      } finally {
+        await close();
+      }
+    });
+  }
 }
 
+/// Prepares text at once, or once [_gate] opens while [hold] is on.
+class _HeldCompiler extends MarkdownCompileService {
+  _HeldCompiler() : super(workerManager: WorkerManager());
+
+  bool hold = false;
+  final _gate = Completer<void>();
+  void open() => _gate.complete();
+
+  @override
+  bool shouldPrepareSynchronously(String content, {bool widgetTest = false}) =>
+      !hold;
+
+  @override
+  Future<String> prepareContent(
+    String content, {
+    required bool streaming,
+    bool allowSynchronous = false,
+    bool widgetTest = false,
+  }) async {
+    if (hold) await _gate.future;
+    return prepareMarkdownContent(content, streaming: streaming);
+  }
+}
+
+/// Frames for the page's own work, which waits on nothing but the test's clock.
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   }
 }
 
 Future<({ProviderContainer app, Future<void> Function() close})> _open(
-  WidgetTester tester,
-) async {
+  WidgetTester tester, {
+  bool newChat = false,
+  MarkdownCompileService? compiler,
+}) async {
   tester.view.physicalSize = const Size(400, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -261,7 +444,8 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       closeStreamsSynchronously: true,
     ),
   );
-  await tester.runAsync(
+  await pumpDatabaseOperation(
+    tester,
     () => db
         .into(db.chats)
         .insert(
@@ -275,13 +459,17 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
   );
   final container = ProviderContainer(
     overrides: [
+      if (compiler != null)
+        markdownCompileServiceProvider.overrideWithValue(compiler),
       apiServiceProvider.overrideWithValue(_Api()),
       appDatabaseProvider.overrideWith((ref) => db),
       syncEngineProvider.overrideWith(_Engine.new),
       isAuthenticatedProvider2.overrideWithValue(true),
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWith(_Selected.new),
-      activeConversationProvider.overrideWith(() => _Active(_chat('stored'))),
+      activeConversationProvider.overrideWith(
+        () => _Active(newChat ? null : _chat('stored')),
+      ),
       chatMessagesProvider.overrideWith(() => _Messages(const [])),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isOnlineProvider.overrideWithValue(true),

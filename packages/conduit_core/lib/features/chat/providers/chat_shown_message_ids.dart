@@ -29,7 +29,8 @@ class ShownMessageIds {
   }
 
   /// The same chat, [read] again: a message in its old place with its old
-  /// words under an id not seen before is the one [shown].
+  /// words under an id not seen before is the one [shown]. One the copy still
+  /// names beside it (another answer to the same question) is not.
   void reread(List<ChatMessage> shown, List<ChatMessage> read) {
     Set<String>? had;
     Set<String>? has;
@@ -44,7 +45,14 @@ class ShownMessageIds {
         continue;
       }
       had ??= {for (final message in shown) message.id};
-      has ??= {for (final message in read) message.id};
+      has ??= {
+        for (final message in read) ...[
+          message.id,
+          for (final version in message.versions) version.id,
+          if (message.metadata?['childrenIds'] case final List<Object?> ids)
+            ...ids.whereType<String>(),
+        ],
+      };
       if (!had.contains(now.id) && !has.contains(was.id)) {
         renamed(was.id, now.id);
       }

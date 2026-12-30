@@ -60,6 +60,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/features/chat/views/queued_card.dart';
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
+import 'answer_words.dart';
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
 import 'image_gallery_scope.dart';
@@ -269,7 +270,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
 }
 
 class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver, AwaitsAnswerWords {
   final _overflowButtonKey = GlobalKey();
   final _inlineShareButtonKey = GlobalKey();
 
@@ -477,8 +478,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   void didUpdateWidget(AssistantMessageWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    final id = _firstIdOf(widget.message.id);
-    final sameAnswer = _firstIdOf(oldWidget.message.id) == id;
+    final sameAnswer = isSameAnswer(ref, oldWidget, widget);
     final messageChanged = !sameAnswer;
 
     if (messageChanged) {
@@ -529,9 +529,20 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
 
     // Refresh rendered content when the active message changes.
-    if (messageChanged || _didMessageContentChange(oldWidget)) {
+    // An answer's last words belong to the frame its buttons come in.
+    final ran = sameAnswer && answerRuns(oldWidget);
+    if (ran && !_uiTreatsAsStreaming) {
+      _pendingDisplayedContent = null;
+      _applyDisplayedContent(_resolvedMessageContent());
+    } else if (messageChanged || _didMessageContentChange(oldWidget)) {
       _queueDisplayedContentRefresh();
     }
+    followAnswerEnd(
+      ran: ran,
+      runs: _uiTreatsAsStreaming,
+      closed: oldWidget.isStreaming && !widget.isStreaming,
+      fits: StreamingMarkdownWidget.preparesAtOnce(_displayedContent),
+    );
 
     if (oldWidget.isStreaming != widget.isStreaming ||
         oldWidget.message.metadata?['responseDone'] !=
@@ -870,7 +881,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   /// Whether the action row may replace the streaming indicator in the footer.
   bool get _showActionRowNow {
-    if (_uiTreatsAsStreaming || !_responseCompleted) {
+    if (_uiTreatsAsStreaming || !_responseCompleted || awaitsWords) {
       return false;
     }
     if (!_hasStreamedThisMessage) {
@@ -1486,7 +1497,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       readOnly: widget.readOnly,
       followUps: activeFollowUps,
     );
-    final hasFollowUps = followUps.shown;
+    final hasFollowUps = followUps.shown && !holdsSuggestions;
     final footer = shouldBuildActionFooter
         ? _buildFooterBar(
             activeSources: _citedSources(_displayedContent),
@@ -1747,7 +1758,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       }
     }
 
-    return const SizedBox.shrink(key: ValueKey('footer-empty'));
+    return AnswerButtonsRoom(taken: awaitsWords);
   }
 
   Widget _buildQueuedCompletionBanner(QueuedCompletionInfo info) {
@@ -2063,6 +2074,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         askConduitComposerTargetId: chatComposerTextInsertionTargetId,
         stateScopeId: '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}',
         onTapLink: _markdownLinkTapCallback,
+        onPreparing: answerWords.preparing,
+        onPrepared: answerWords.prepared,
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
       );
@@ -2089,30 +2102,17 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return buildDefault(context);
   }
 
-  /// The id an answer was first shown with: a new one is the same answer's.
-  String _firstIdOf(String id) => ref.read(chatMessagesProvider.exists)
-      ? ref.read(chatMessagesProvider.notifier).shownIds.first(id)
-      : id;
-
   String _markdownStateScopeId() {
     final selectedVersionIndex = _activeVersionIndex;
     if (selectedVersionIndex >= 0 &&
         selectedVersionIndex < widget.message.versions.length) {
       final versionId = widget.message.versions[selectedVersionIndex].id;
-      return '${_firstIdOf(widget.message.id)}|version:$versionId';
+      return '${firstShownId(ref, widget.message.id)}|version:$versionId';
     }
-    return '${_firstIdOf(widget.message.id)}|current';
+    return '${firstShownId(ref, widget.message.id)}|current';
   }
 
-  String _followUpStateScopeId() {
-    final selectedVersionIndex = _activeVersionIndex;
-    if (selectedVersionIndex >= 0 &&
-        selectedVersionIndex < widget.message.versions.length) {
-      final versionId = widget.message.versions[selectedVersionIndex].id;
-      return 'follow-ups|${_firstIdOf(widget.message.id)}|version:$versionId';
-    }
-    return 'follow-ups|${_firstIdOf(widget.message.id)}|current';
-  }
+  String _followUpStateScopeId() => 'follow-ups|${_markdownStateScopeId()}';
 
   List<Map<String, dynamic>>? _resolveActiveEmbeds() {
     final rawEmbeds =

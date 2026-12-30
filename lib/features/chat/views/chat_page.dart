@@ -223,6 +223,7 @@ import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_row_layout_metadata.dart';
+import '../widgets/answer_words.dart' show AnswerWholeNotification;
 import '../widgets/chat_timeline_row.dart';
 import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/transcript_time_line.dart';
@@ -661,7 +662,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// no longer takes the page along. A row built anew does: it has another
   /// height at first.
   bool _followedTurnEnded = false;
-  bool _turnRan = false;
   List<String> _shownRowIds = const [];
   // The conversation a transcript drag started in.
   int _dragOwnerGeneration = 0;
@@ -3188,9 +3188,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     ref.read(openWebUiLivePromptProvider.notifier).leftConversation(outgoingId);
 
-    // The same messages under the id a chat gets once it is stored.
+    // A new chat's messages, on screen before it had an id. A branch holds the
+    // ids of the chat it came from, so they alone don't make it the same one.
     final opened = ref.read(activeConversationProvider);
-    if (opened != null &&
+    if (outgoingId == null &&
+        opened != null &&
         opened.messages.isNotEmpty &&
         listEquals(
           [for (final message in opened.messages) _rowId(message.id)],
@@ -3199,14 +3201,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               _rowId(message.id),
           ],
         )) {
-      _saveCurrentScrollAnchor(conversationId: outgoingId);
       _lastConversationId = conversationId;
       markConversationRead(ref, conversationId);
       return;
     }
 
     _conversationOwnerGeneration += 1;
-    _followedTurnEnded = _turnRan = false;
+    _followedTurnEnded = false;
     // Another chat: its own scroll decides whether the bar names it.
     _headerShowsTitle.value = false;
     markConversationRead(ref, outgoingId);
@@ -3244,6 +3245,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _hasPrewarmedAttachedViewport = false;
     _lastVisibleMessageIds = const <String>{};
     _conversationOwnerGeneration += 1;
+    _followedTurnEnded = false;
     _headerShowsTitle.value = false;
     _cancelExplicitLatestNavigation();
     _cancelPendingViewportNavigation();
@@ -3608,8 +3610,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Rebuild the list shell only when streaming starts or ends so pin-to-top
     // cleanup runs on completion without rebuilding on every streamed chunk.
     final isStreaming = watchRef.watch(isChatStreamingProvider);
-    _followedTurnEnded = !isStreaming && (_followedTurnEnded || _turnRan);
-    _turnRan = isStreaming;
+    if (isStreaming) _followedTurnEnded = false;
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
     final messages = watchRef.read(chatMessagesProvider);
@@ -3894,6 +3895,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       followLatest: follows && !_followedTurnEnded,
       pinAutomatic: _shouldAutoFollowPinnedTurn,
       hideUntilSettled: hideForInitialPin,
+      turnEnded: _followedTurnEnded,
       onPointerDown: () {
         // Ramp the ProMotion panel before the drag even clears touch slop;
         // waiting for drag-start leaves the fling's first stretch at 40 Hz.
@@ -3954,20 +3956,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onNativeScrollToTop: _handleNativeScrollToTop,
       rowBuilder: rowBuilder,
     );
-    return NotificationListener<PageOpenedNotification>(
+    return NotificationListener<AnswerWholeNotification>(
       onNotification: (_) {
-        _stayWherePageOpened();
+        if (!_followedTurnEnded && !ref.read(isChatStreamingProvider)) {
+          setState(() => _followedTurnEnded = true);
+        }
         return true;
       },
-      child: NotificationListener<PagePartNotification>(
-        onNotification: (part) {
+      child: NotificationListener<PageOpenedNotification>(
+        onNotification: (_) {
           _stayWherePageOpened();
-          unawaited(
-            _timelineViewportController.animateToTop(part.globalTop),
-          );
           return true;
         },
-        child: viewport,
+        child: NotificationListener<PagePartNotification>(
+          onNotification: (part) {
+            _stayWherePageOpened();
+            unawaited(
+              _timelineViewportController.animateToTop(part.globalTop),
+            );
+            return true;
+          },
+          child: viewport,
+        ),
       ),
     );
   }
@@ -5534,8 +5544,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// transcript, built again as the page goes, opens there. With no
   /// [anchor] the person was at the latest message, and it opens there,
   /// wherever this page's own list was left.
-  void _keepNativeReadingPosition(ChatScrollAnchor? anchor) {
+  void _keepNativeReadingPosition(ChatScrollAnchor? place) {
     if (!mounted) return;
+    // The native page names messages by the ids they have now.
+    final anchor = place == null
+        ? null
+        : ChatScrollAnchor(
+            messageId: _rowId(place.messageId),
+            offsetWithinMessage: place.offsetWithinMessage,
+            fractionWithinMessage: place.fractionWithinMessage,
+          );
     // The native page had the scroll: a pin this page set before it came is
     // over, and would otherwise keep the list from following.
     _clearPinToTopAnchor(
