@@ -348,8 +348,9 @@ void main() {
     check(typed.items).isNotNull().deepEquals([note]);
   });
 
-  test('a save of words that waits as their storage is closed is stored '
-      'first', () async {
+  for (final model in [null, '', 'tide-model']) {
+    test('a save of words that waits as their storage is closed is stored '
+        'first, ${model == null ? 'alone' : 'with the model "$model"'}', () async {
     const skill = ComposerMentionDto(
       start: 4,
       end: 10,
@@ -362,7 +363,7 @@ void main() {
     final busy = Completer<void>();
     final other = database.transaction(() => busy.future);
     final saving = services.drafts.save(
-      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+      DraftSave(text: r'Ask $Tides now', mentions: [skill], model: model),
     );
     await pumpEventQueue();
     final closing = database.close();
@@ -371,6 +372,7 @@ void main() {
     check((await saving).stored).isTrue();
     await closing;
   });
+  }
 
   test('a save leaves a message of the last run, which never went out, for '
       'the next read', () async {

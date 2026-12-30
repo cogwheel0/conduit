@@ -1392,6 +1392,33 @@ void main() {
     check(held()).length.equals(before);
   });
 
+  test('a new chat waits for the list that has its model, and is not begun on '
+      'one that is offered no more', () async {
+    final before = asked();
+    for (final gone in ['sloe-model', 'hermes:agent:gone']) {
+      await check(
+        turns.send(SendTurn(model: gone, text: 'When is it low?')),
+      ).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
+          ..has((e) => e.args, 'args').deepEquals({'model': gone}),
+      );
+    }
+    check(asked()).deepEquals(before);
+
+    owui.models = const <String>['harbor-model', 'late-model'];
+    addTearDown(() {
+      owui.models = const <String>['harbor-model'];
+      runtime.container.invalidate(modelsProvider);
+    });
+    runtime.container.invalidate(modelsProvider);
+    final sent = await turns.send(
+      const SendTurn(model: 'late-model', text: 'When is it low?'),
+    );
+    await endOf(sent.assistantMessageId).future;
+    check(owui.chats.completions.last['model']).equals('late-model');
+  });
+
   test('a comparison is offered the server\'s own models, and refused by the '
       'name of any other', () async {
     final listed = (await ModelsService(runtime.container).list()).models;
