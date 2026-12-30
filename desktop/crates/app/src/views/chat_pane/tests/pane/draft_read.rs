@@ -542,17 +542,17 @@ fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestA
 /// What the daemon stores of New Chat's draft for each account, and who has the chats
 /// there. It takes a draft only for that one, and none while `settling`.
 #[derive(Default)]
-struct Accounts {
-    drafts: std::collections::HashMap<String, String>,
+pub(super) struct Accounts {
+    pub(super) drafts: std::collections::HashMap<String, String>,
     in_charge: String,
-    settling: bool,
+    pub(super) settling: bool,
     /// Which stored drafts account a has now.
     kept_in: Option<String>,
     /// Nothing is read or stored without a session.
     no_session: bool,
 }
 
-fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
+pub(super) fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
     let accounts = Arc::new(Mutex::new(Accounts {
         in_charge: "a".into(),
         kept_in: Some("first".into()),
@@ -592,7 +592,7 @@ fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {
 }
 
 /// `id` has the chats now, on the Mac too.
-fn has_the_chats(
+pub(super) fn has_the_chats(
     id: &str,
     accounts: &Mutex<Accounts>,
     stores: &Stores,
@@ -723,31 +723,6 @@ fn words_typed_over_an_unread_draft_come_back_with_the_account(cx: &mut TestAppC
     has_the_chats("a", &accounts, &stores, vcx);
     wait_past_saves(vcx);
     assert_eq!(text_of(&pane, vcx), "Beans\n\nPeas first");
-}
-
-/// So is a text from outside that came in over them and was changed.
-#[gpui_kit::test]
-fn a_text_from_outside_over_an_unread_draft_comes_back_with_the_account(cx: &mut TestAppContext) {
-    let (daemon, stores, pane, vcx) = bench(cx);
-    let accounts = two_accounts(&daemon);
-    accounts.lock().unwrap().settling = true;
-    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-    vcx.simulate_input("Peas first");
-    super::outside_text::share("Shared note", true, &pane, vcx);
-    assert_eq!(text_of(&pane, vcx), "Shared note");
-    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-    vcx.simulate_input(" and mine");
-    wait_past_saves(vcx);
-    assert!(accounts.lock().unwrap().drafts.is_empty());
-    accounts.lock().unwrap().settling = false;
-    has_the_chats("b", &accounts, &stores, vcx);
-    wait_past_saves(vcx);
-    assert_eq!(text_of(&pane, vcx), "");
-    (accounts.lock().unwrap().drafts).insert("a".into(), "Beans".into());
-    has_the_chats("a", &accounts, &stores, vcx);
-    wait_past_saves(vcx);
-    let all = "Beans\n\nShared note and mine\n\nPeas first";
-    assert_eq!(text_of(&pane, vcx), all);
 }
 
 /// An account whose session can't be read for a moment, or that a list doesn't name for

@@ -220,8 +220,12 @@ impl ComposerStore {
             return;
         };
         let typed = aside.text.take().unwrap_or_default();
-        aside.text = Some(owed::joined(draft.clone(), typed));
-        (aside.saved, aside.alone) = (draft.clone(), draft);
+        let whole = owed::joined(draft.clone(), typed);
+        aside.alone = match aside.temporary {
+            true => draft.clone(),
+            false => whole.clone(),
+        };
+        (aside.text, aside.saved) = (Some(whole), draft);
         aside.unread = false;
         // Changed words from outside are stored as their wait ends.
         if self._draft.is_none() {
@@ -266,19 +270,26 @@ impl ComposerStore {
     /// The box holds `text` from outside: kept for [`Self::unstored_aside`].
     fn outside_waits(&mut self, text: &str) {
         let waits = self.box_words(text);
-        let temporary = self.temporary;
         if let Some(outside) = &mut self.outside {
             let as_it_came = outside.came.as_ref().is_some_and(|(came, _)| came == text);
-            outside.waits = (!as_it_came && !temporary).then_some(waits);
+            outside.waits = (!as_it_came).then_some(waits);
         }
     }
 
     /// The words that wait for a draft put aside unread, for when the window or the
-    /// account goes before it is read: those from outside that the user changed, and
-    /// those typed over it.
+    /// account goes before it is read: those from outside that the user changed, but
+    /// for a temporary chat's, and those typed over it.
     pub(super) fn unstored_aside(&self) -> impl Iterator<Item = DraftWords> {
         let aside = self.aside.as_ref().filter(|aside| aside.unread());
-        let outside = self.outside.as_ref().filter(|_| aside.is_some());
+        let shown = self.from_outside();
+        let outside = self.outside.as_ref().filter(|outside| {
+            let temporary = if shown {
+                self.temporary
+            } else {
+                outside.temporary
+            };
+            aside.is_some() && !temporary
+        });
         let typed = aside.filter(|aside| !aside.temporary);
         let words = [
             outside.and_then(|outside| outside.waits.clone()),
@@ -334,6 +345,7 @@ impl ComposerStore {
         let beside = self.beside_the_words();
         if let Some(outside) = &mut self.outside {
             outside.came = Some((text.to_string(), beside));
+            outside.waits = None;
         }
     }
 
