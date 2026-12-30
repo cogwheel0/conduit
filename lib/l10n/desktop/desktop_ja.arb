@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Conduitを開く",
   "desktopTrayQuickAsk": "クイック質問",
   "desktopCloseToMenuBar": "閉じるとメニューバーに常駐",
-  "desktopCloseToMenuBarDescription": "ウインドウを閉じても Conduit はメニューバーで動作し続けるため、クイック質問と通知を引き続き使えます。その間、Conduit は Dock にアイコンを表示せず、画面上部のメニューもありません。",
+  "desktopCloseToMenuBarDescription": "ウインドウを閉じても Conduit はメニューバーで動作し続けるため、クイック質問と通知を引き続き使えます。この設定がオンの間、Conduit は Dock にアイコンを表示せず、画面上部のメニューもありません。",
   "desktopLaunchAtLoginHint": "ログイン時に Conduit が開きます。「閉じるとメニューバーに常駐」がオンのときは、メニューバーで起動します。",
   "desktopLoginItemNeedsApproval": "システム設定 › 一般 › ログイン項目で Conduit を許可してください。",
   "desktopLoginItemNotFound": "macOS がこの Conduit を見つけられません。アプリケーションフォルダに移動して、もう一度お試しください。",

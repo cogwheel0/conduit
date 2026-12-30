@@ -1167,7 +1167,6 @@ pub fn apply_settings(cx: &mut App) {
     {
         let in_call = state.stores.call.read(cx).is_active();
         set_tray(prefs.close_to_menu_bar || in_call, cx);
-        dock_icon::sync(cx);
         let stroke = prefs.quick_ask.then(|| prefs.quick_ask_stroke());
         let status = cx
             .try_global::<Desktop>()
@@ -2485,9 +2484,14 @@ fn set_tray(on: bool, cx: &mut App) {
     let has = cx
         .try_global::<Desktop>()
         .is_some_and(|d| d.platform.tray.is_some());
-    if on == has {
-        return;
+    if on != has {
+        install_tray(on, cx);
     }
+    dock_icon::sync(cx);
+}
+
+#[cfg(target_os = "macos")]
+fn install_tray(on: bool, cx: &mut App) {
     let tray = if on {
         match crate::shell::tray::MenuBarItem::new(&tray_labels(cx)) {
             Ok(t) => Some(t),

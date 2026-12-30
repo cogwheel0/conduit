@@ -26,9 +26,10 @@ pub fn starts(app: Application, close_to_menu_bar: bool) -> Application {
     }
 }
 
-/// Follows the setting and the item. The window in front stays there: macOS
-/// lets go of it as the icon goes, and shows the menus of an app whose icon is
-/// back only once that app comes forward.
+/// Follows the setting and the item. The window in front stays there: as the
+/// icon goes, macOS brings another app forward within milliseconds, unless the
+/// window is shown at once; and it shows the menus of an app whose icon is back
+/// only once that app comes forward.
 pub(super) fn sync(cx: &mut App) {
     let installed = cx
         .try_global::<Desktop>()
@@ -49,19 +50,17 @@ pub(super) fn sync(cx: &mut App) {
     };
     // After this update: AppKit calls back into GPUI.
     cx.spawn(async move |cx| {
-        let wait = |ms| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(ms))
-        };
         if !hide {
             macos::bring_dock_forward();
-            wait(100).await;
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            // Else someone went to another app or window meanwhile.
+            if !macos::dock_is_in_front() {
+                return;
+            }
         }
         macos::show(&front, true);
-        wait(150).await;
-        if !macos::app_is_active() || !macos::is_key(&front) {
-            macos::show(&front, true);
-        }
     })
     .detach();
 }

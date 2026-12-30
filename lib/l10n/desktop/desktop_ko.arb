@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Conduit 열기",
   "desktopTrayQuickAsk": "빠른 질문",
   "desktopCloseToMenuBar": "닫으면 메뉴 막대에 유지",
-  "desktopCloseToMenuBarDescription": "창을 닫아도 Conduit가 메뉴 막대에서 계속 실행되어 빠른 질문과 알림이 계속 작동합니다. 이때 Conduit는 Dock 아이콘과 화면 상단 메뉴가 없습니다.",
+  "desktopCloseToMenuBarDescription": "창을 닫아도 Conduit가 메뉴 막대에서 계속 실행되어 빠른 질문과 알림이 계속 작동합니다. 이 설정이 켜져 있는 동안 Conduit는 Dock 아이콘과 화면 상단 메뉴가 없습니다.",
   "desktopLaunchAtLoginHint": "로그인하면 Conduit가 열립니다. '닫으면 메뉴 막대에 유지'가 켜져 있으면 메뉴 막대에서 시작합니다.",
   "desktopLoginItemNeedsApproval": "시스템 설정 › 일반 › 로그인 항목에서 Conduit를 허용하세요.",
   "desktopLoginItemNotFound": "macOS에서 이 Conduit 사본을 찾을 수 없습니다. 응용 프로그램 폴더로 옮긴 후 다시 시도하세요.",

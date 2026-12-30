@@ -213,16 +213,26 @@ pub fn owns_menu_bar() -> bool {
     objc2_app_kit::NSRunningApplication::currentApplication().ownsMenuBar()
 }
 
+const DOCK: &str = "com.apple.dock";
+
 /// Brings the Dock forward for a moment. macOS gives the menus at the top to
 /// an app that comes forward after another one, and an app that steps back by
 /// `deactivate` comes forward again without the keyboard.
 pub fn bring_dock_forward() {
-    let dock = objc2_foundation::NSString::from_str("com.apple.dock");
+    let dock = objc2_foundation::NSString::from_str(DOCK);
     let running =
         objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&dock);
     if let Some(dock) = running.firstObject() {
         dock.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions(0));
     }
+}
+
+/// Whether the Dock is still in front ([`bring_dock_forward`]).
+pub fn dock_is_in_front() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .and_then(|app| app.bundleIdentifier())
+        .is_some_and(|id| id.to_string() == DOCK)
 }
 
 /// Whether the app is the active (frontmost) app.
