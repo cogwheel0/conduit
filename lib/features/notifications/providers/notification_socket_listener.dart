@@ -214,7 +214,7 @@ void _showInAppBanner(
   if (context == null) return;
   final l10n = currentAppLocalizations();
   final before = router.signOutMark(notification.scope);
-  final takeAway = AdaptiveSnackBar.show(
+  final notice = AdaptiveSnackBar.show(
     context,
     message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
@@ -228,10 +228,10 @@ void _showInAppBanner(
       ref.read(notificationTapRouterProvider).openNotification(notification),
     ),
   );
-  banners.shown(notification, takeAway);
+  banners.shown(notification, notice);
 }
 
-/// The banners shown, each taken away once what it is about is on screen, as
+/// The banners there are, each taken away once what it is about is on screen, as
 /// the system's notifications of a chat are: with a screen reader on, one
 /// stays until then or until it is pressed.
 class _Banners {
@@ -248,17 +248,18 @@ class _Banners {
       // A page can say so while it is built, when no notice may change.
       scheduleMicrotask(() {
         for (final banner in seen) {
-          banner.takeAway();
+          banner.notice();
         }
       });
     });
     ref.onDispose(views.close);
   }
 
-  final _shown = <({AppNotification notification, VoidCallback takeAway})>[];
+  final _shown = <({AppNotification notification, ShownNotice notice})>[];
 
-  void shown(AppNotification notification, VoidCallback takeAway) =>
-      _shown.add((notification: notification, takeAway: takeAway));
+  void shown(AppNotification notification, ShownNotice notice) => _shown
+    ..removeWhere((banner) => !banner.notice.isThere)
+    ..add((notification: notification, notice: notice));
 }
 
 void _bumpChannelUnread(Ref ref, AppNotification notification) => ref
