@@ -206,8 +206,9 @@ impl ComposerStore {
     /// Its words changed: stored 400 ms after they last did, as a draft's.
     pub(super) fn outside_changed(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = text.to_string();
-        self._draft = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        self._draft = Some(Typing {
+            words: None,
+            _save: cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(400))
                     .await;
@@ -222,7 +223,7 @@ impl ComposerStore {
                 }
                 let _ = this.update(cx, |s, cx| s.store_with_aside(&text, cx));
             }),
-        );
+        });
     }
 
     /// [`Self::outside_changed`] without its wait.

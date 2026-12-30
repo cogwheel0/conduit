@@ -1219,9 +1219,9 @@ fn server_chip(
 
 /// The forced switch to `account_id` (it stops the answer being written),
 /// sent only while the account in charge is still `asked_under`, the one
-/// the question was asked over: checked here, with no wait between the
-/// check and the call, and by conduitd against `asked_over` (that
-/// account's id), since this list can lag an account change.
+/// the question was asked over: checked here, and by conduitd against
+/// `asked_over` (that account's id), since this list can lag an account
+/// change, and what is typed is stored before the call.
 fn switch_while_in_charge(
     stores: &Stores,
     asked_under: &Option<String>,

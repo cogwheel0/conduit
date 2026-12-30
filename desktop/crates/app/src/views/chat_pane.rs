@@ -408,6 +408,14 @@ impl ChatPane {
             c
         });
         let find_input = cx.new(|cx| InputState::new(window, cx));
+        stores.accounts.update(cx, |accounts, _| {
+            let (composer, store) = (composer.downgrade(), composer_store.downgrade());
+            accounts.before_change(move |cx| {
+                let typed = composer.read_with(cx, |c, cx| c.text(cx));
+                let saves = typed.and_then(|t| store.update(cx, |c, cx| c.save_on_quit(&t, cx)));
+                saves.unwrap_or_default()
+            });
+        });
         let mut subscriptions = vec![
             cx.subscribe_in(
                 &find_input,
@@ -505,7 +513,14 @@ impl ChatPane {
                     this.unsent_of_last_account(cx);
                     // The new account's draft for what is shown.
                     this.sync_selection(cx);
+                    this.composer_store
+                        .update(cx, |c, cx| c.take_up_left_behind(cx));
                 }
+                let stores = &this.stores;
+                this.composer_store.update(cx, |c, cx| {
+                    let accounts = stores.accounts.read(cx);
+                    c.keep_left_behind_of(|id| accounts.has_session(id));
+                });
             }),
             // The Chat menu says Start or Stop Dictation.
             cx.observe(&dictation, {

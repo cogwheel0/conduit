@@ -8,6 +8,7 @@ use conduit_protocol::DraftItemDto;
 
 use super::aside::NEW_CHAT;
 use super::lasting::Held;
+use super::left_behind::Left;
 use super::*;
 
 /// Whose message something is. In New Chat what came from outside has the box
@@ -32,6 +33,8 @@ impl From<DraftKey> for Home {
 pub(super) struct Owed {
     drafts: HashMap<DraftKey, (u64, DraftWords)>,
     saves: u64,
+    /// What the daemon last said it has of each.
+    stored: HashMap<DraftKey, String>,
     /// The drafts last stored as none.
     emptied: HashSet<DraftKey>,
     /// The drafts whose message is being sent, with the number of that send (of
@@ -87,6 +90,7 @@ impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
+        self.stored.clear();
         self.emptied.clear();
         self.sending.clear();
         self.below.clear();
@@ -95,6 +99,27 @@ impl Owed {
         self.returned.clear();
         self.saving = None;
         self.leaving.clear();
+    }
+
+    /// What the daemon has not confirmed, by the draft it is for, with `typing`, which it
+    /// was not asked for yet. Not of a message on its way: that has its words.
+    pub(super) fn unconfirmed(
+        &self,
+        typing: Option<(DraftKey, DraftWords)>,
+    ) -> HashMap<DraftKey, Left> {
+        let owed = (self.drafts.iter())
+            .filter(|(key, _)| !self.sending.contains_key(key))
+            .map(|(key, (_, words))| (key.clone(), words.clone()));
+        let over = |key: &DraftKey| self.stored.get(key).cloned();
+        let left = owed.chain(typing).map(|(key, words)| {
+            let over = over(&key);
+            (key, Left { words, over })
+        });
+        let below = self.below.iter().map(|(key, words)| {
+            let words = words.clone();
+            (key.clone(), Left { words, over: None })
+        });
+        below.chain(left).collect()
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -305,6 +330,7 @@ impl ComposerStore {
                         *last != save || !draft.stored && !words.is_empty() && on_server
                     });
                     if draft.stored {
+                        s.owed.stored.insert(s.owed.now(&home), saved.clone());
                         s.is_stored(&home, save, &saved, cx);
                     }
                 }
@@ -488,8 +514,8 @@ impl ComposerStore {
         }
     }
 
-    /// The app quits with `text` in the box: the saves the daemon has not
-    /// confirmed, to wait for before it stops. Asked here once more, as
+    /// The app quits, or the account is about to be left, with `text` in the box: the
+    /// saves the daemon has not confirmed, to wait for before that. Asked here once more, as
     /// [`Self::save_now`]'s own tasks no longer run by then.
     pub fn save_on_quit(
         &mut self,
@@ -820,6 +846,7 @@ impl ComposerStore {
 
     /// Another account: nothing owed in the last one is saved or shown there.
     pub(super) fn drop_owed(&mut self, cx: &mut Context<Self>) {
+        self.leave_behind();
         for used in std::mem::take(&mut self.owed.unsent).values() {
             self.let_go(used, cx);
         }
@@ -970,6 +997,9 @@ impl ComposerStore {
                     .as_ref()
                     .map_or_else(|_| DraftWords::default(), Clone::clone);
                 let nothing_back = back.is_empty();
+                if stored.is_ok() {
+                    s.owed.stored.insert(key.clone(), back.to_string());
+                }
                 if let Some((_, owed)) = s.owed.drafts.get(&key) {
                     stored = Ok(match returned {
                         true => joined(owed.clone(), back),
@@ -982,6 +1012,9 @@ impl ComposerStore {
                     && let Ok(words) = &stored
                 {
                     s.save_now(&key, words.clone(), cx);
+                }
+                if let Ok(words) = &mut stored {
+                    s.with_left_behind(&key, words, cx);
                 }
                 if let Some((chat, words)) = &s.owed.saving
                     && key.chat_id.as_deref() == Some(chat)
