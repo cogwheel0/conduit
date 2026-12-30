@@ -30,6 +30,7 @@ const _peer = 'http://ferry:9119/';
 final class _Node implements TailscaleRuntimePort {
   final _events = StreamController<TailscaleRuntimeEvent>.broadcast(sync: true);
   int starts = 0;
+  int rebinds = 0;
   int nextPort = 41000;
 
   /// While set, a start fails.
@@ -116,6 +117,9 @@ final class _Node implements TailscaleRuntimePort {
   void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
+  void rebind() => rebinds++;
+
+  @override
   Future<void> logout() async {}
 
   @override
@@ -132,6 +136,19 @@ final class _App implements AppLifecyclePort {
   Stream<AppLifecyclePhase> get changes => _changes.stream;
 
   void comesToFront() => _changes.add(AppLifecyclePhase.resumed);
+
+  /// As iOS and Android tell it: one phase after the other.
+  void leaves() => [
+    AppLifecyclePhase.inactive,
+    AppLifecyclePhase.hidden,
+    AppLifecyclePhase.paused,
+  ].forEach(_changes.add);
+
+  void comesBack() => [
+    AppLifecyclePhase.hidden,
+    AppLifecyclePhase.inactive,
+    AppLifecyclePhase.resumed,
+  ].forEach(_changes.add);
 }
 
 void main() {
@@ -196,6 +213,57 @@ void main() {
     check(node.starts).equals(2);
     check(router.status.hasProxyReady).isTrue();
     check(gone).not((it) => it.contains(router.status.proxyPort));
+  });
+
+  fakeTimeTest('back after 30 seconds or more, the node makes its connections '
+      'anew, once, and is not started again', () async {
+    await connect();
+    app.comesToFront();
+    for (final (away, rebinds) in [
+      (const Duration(seconds: 29), 0),
+      (const Duration(seconds: 30), 1),
+      (Duration.zero, 1),
+      (const Duration(minutes: 40), 2),
+    ]) {
+      app.leaves();
+      await later(away);
+      app
+        ..comesBack()
+        ..comesToFront();
+      await later(const Duration(seconds: 1));
+      check(because: 'away for $away', node.rebinds).equals(rebinds);
+    }
+    // Out of sight for long, but never away.
+    await later(const Duration(minutes: 5));
+    app.comesToFront();
+    check(node.rebinds).equals(2);
+    check(node.starts).equals(1);
+  });
+
+  fakeTimeTest('back after a while with no node connected, or turned off, '
+      'nothing is made anew', () async {
+    await connect();
+    Future<void> away() async {
+      app.leaves();
+      await later(const Duration(minutes: 5));
+      app.comesBack();
+      await later(const Duration(seconds: 1));
+    }
+
+    for (final state in [
+      TailscaleConnectionState.starting,
+      TailscaleConnectionState.needsLogin,
+      TailscaleConnectionState.error,
+    ]) {
+      node._events.add(
+        TailscaleStatusRuntimeEvent(TailscaleStatus(state: state)),
+      );
+      await away();
+    }
+    node.connected(41007);
+    await container.read(tailscaleControllerProvider.notifier).disconnect();
+    await away();
+    check(node.rebinds).equals(0);
   });
 
   fakeTimeTest('until the new node is connected, nothing that needs the '

@@ -49,10 +49,12 @@ final class TailscaleNodeWatch {
     required bool Function() failed,
     required Future<bool> Function(int port) answers,
     required Future<void> Function() restart,
+    required void Function() rebind,
   }) : _port = port,
        _failed = failed,
        _answers = answers,
-       _restart = restart;
+       _restart = restart,
+       _rebind = rebind;
 
   /// The proxy's port while the node says it is ready, else null.
   final int? Function() _port;
@@ -63,6 +65,13 @@ final class TailscaleNodeWatch {
 
   /// Says at once that the node is starting, and completes once it was started.
   final Future<void> Function() _restart;
+
+  /// Has the node make its connections anew, which returns at once.
+  final void Function() _rebind;
+
+  /// How long the app is away before the node's connections are not to be
+  /// trusted.
+  static const _longAway = Duration(seconds: 30);
 
   /// How long after the last start the next may come, by how many there were.
   static const pauses = [
@@ -75,6 +84,9 @@ final class TailscaleNodeWatch {
   /// How long a look that found the port holds.
   static const _fresh = Duration(seconds: 2);
 
+  /// Since when the app isn't in front.
+  DateTime? _leftAt;
+
   int _starts = 0;
   DateTime? _startedAt;
   DateTime? _seenAt;
@@ -86,8 +98,22 @@ final class TailscaleNodeWatch {
   Timer? _later;
   bool _closed = false;
 
+  /// The app went to the background.
+  void leftFront() => _leftAt ??= clock.now();
+
   /// The app came to the front.
+  ///
+  /// After a while away the node's connections may be dead with its proxy still
+  /// there, and nothing says so: they are made anew in any case. No request
+  /// waits for that. One sent before gets through as soon as it is done.
   void cameToFront() {
+    final left = _leftAt;
+    _leftAt = null;
+    if (left != null &&
+        clock.now().difference(left) >= _longAway &&
+        _port() != null) {
+      _rebind();
+    }
     if (_starts > 1) _starts = 1;
     _seenAt = null;
     // The pause it was set for is over.

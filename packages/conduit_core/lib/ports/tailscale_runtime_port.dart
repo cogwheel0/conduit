@@ -50,6 +50,20 @@ final class TailscaleStateClearEvent extends TailscaleRuntimeEvent {
   const TailscaleStateClearEvent();
 }
 
+/// The node made its connections anew: as the app came to the front, or as a
+/// dial over the tailnet stayed without an answer.
+final class TailscaleReboundEvent extends TailscaleRuntimeEvent {
+  const TailscaleReboundEvent({
+    required this.reason,
+    required this.done,
+    required this.took,
+  });
+
+  final String reason;
+  final bool done;
+  final Duration took;
+}
+
 /// Host port that owns the embedded `tsnet` Tailscale engine.
 abstract interface class TailscaleRuntimePort {
   /// Whether the native Tailscale engine is bundled and loadable on this host.
@@ -71,6 +85,11 @@ abstract interface class TailscaleRuntimePort {
   /// What still runs to a host over the ordinary network ends if it is true,
   /// a saved server's, and not while its server is only being signed in to.
   void setTailnetOnlyHosts(Map<String, bool>? hosts);
+
+  /// Makes the node's connections anew, in the background: they can have died
+  /// without the node noticing. What runs over them goes on. Nothing happens
+  /// unless the node is running.
+  void rebind();
 
   Future<void> logout();
 
@@ -103,6 +122,9 @@ final class UnavailableTailscaleRuntime implements TailscaleRuntimePort {
 
   @override
   void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
+
+  @override
+  void rebind() {}
 
   @override
   Future<void> logout() async {}
