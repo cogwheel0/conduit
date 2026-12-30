@@ -1,9 +1,9 @@
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_chat_opening.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'hermes_dashboard_sign_in.dart';
@@ -34,6 +34,6 @@ Future<bool> signInToHermesAgain(
   if (!signedIn) return false;
   container.invalidate(hermesDesktopModelsProvider);
   readFailedHermesListsAgain(container);
-  container.read(hermesChatOpeningProvider.notifier).signedIn();
+  container.read(chatOpeningProvider.notifier).signedIn();
   return true;
 }

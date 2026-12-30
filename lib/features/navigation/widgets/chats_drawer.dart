@@ -20,7 +20,6 @@ import '../../../shared/utils/platform_scroll_physics.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/services/navigation_service.dart';
-import '../../../shared/services/user_friendly_error_handler.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
@@ -46,6 +45,7 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
 import 'folder_icon.dart';
 import '../providers/conversation_selection_provider.dart';
 import '../utils/new_chat_folder_actions.dart';
+import '../utils/open_listed_chat.dart';
 import '../providers/sidebar_search_providers.dart';
 import '../providers/sidebar_tab_scroll_registry.dart';
 
@@ -1879,51 +1879,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
   Future<void> _selectConversation(Conversation conversation) =>
       openSidebarConversation(context, ref, conversation);
-}
-
-/// Opens [conversation] as tapping it in the sidebar's Chats list does: the
-/// selection flow, then the chat, closing an overlaid sidebar; a failure is
-/// offered again. Nothing happens if the page moved on meanwhile. Completes
-/// with how the selection went.
-Future<ConversationSelectionDisposition> openSidebarConversation(
-  BuildContext context,
-  WidgetRef ref,
-  Conversation conversation,
-) async {
-  final originRoute = NavigationService.currentRoute;
-  final originRouteRevision = NavigationService.currentRouteRevision;
-  final result = await ref
-      .read(conversationSelectionProvider.notifier)
-      .select(conversation);
-  switch (result.disposition) {
-    case ConversationSelectionDisposition.committed:
-      if (!context.mounted ||
-          (NavigationService.currentRoute != originRoute ||
-              NavigationService.currentRouteRevision != originRouteRevision)) {
-        return result.disposition;
-      }
-      NavigationService.router.go(Routes.chat);
-      closeSidebarDrawerIfOverlay(context);
-    case ConversationSelectionDisposition.canceled:
-      break;
-    case ConversationSelectionDisposition.failed:
-      if (!context.mounted ||
-          result.error == null ||
-          (NavigationService.currentRoute != originRoute ||
-              NavigationService.currentRouteRevision != originRouteRevision)) {
-        return result.disposition;
-      }
-      UserFriendlyErrorHandler().showErrorSnackbar(
-        context,
-        result.error,
-        onRetry: () {
-          if (context.mounted) {
-            unawaited(openSidebarConversation(context, ref, conversation));
-          }
-        },
-      );
-  }
-  return result.disposition;
 }
 
 class _FolderMoveTarget {
