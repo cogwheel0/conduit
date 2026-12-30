@@ -930,7 +930,7 @@ impl WorkspacePane {
                     }
                     Err(e) => {
                         log::warn!("workspace.toggle: {e}");
-                        let text = cx.l10n().error_message();
+                        let text = editor::failure_text(&e, cx.l10n());
                         s.toast(NoticeLevel::Error, text, cx);
                         s.load(section, false, cx);
                     }

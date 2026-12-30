@@ -1142,7 +1142,7 @@ impl ItemEditor for ModelEditor {
                             Ok(detail) => s.adopt(detail, window, cx),
                             Err(e) => {
                                 log::warn!("workspace.get model: {e}");
-                                s.failure = Some(editor::not_read(&e, &s.stores, cx));
+                                s.failure = Some(editor::not_read(&e, s.item_id(), &s.stores, cx));
                             }
                         }
                         cx.notify();

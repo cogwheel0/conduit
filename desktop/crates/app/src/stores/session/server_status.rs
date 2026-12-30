@@ -18,7 +18,8 @@ const NOTICE_RETRIES: u32 = 3;
 
 impl SessionStore {
     /// Takes a `servers.status` answer. Out of reach: asked again after
-    /// [`super::SERVER_RECHECK`]. Back from that: [`SessionEvent::ServerBack`].
+    /// [`super::SERVER_RECHECK`]. Back from that, or there when it was looked
+    /// for ([`Self::look_for_server`]): [`SessionEvent::ServerBack`].
     ///
     /// `auth.status` is read before `servers.status`, and words the pasted-
     /// token notice only with a version the server already gave. An answer
@@ -30,7 +31,12 @@ impl SessionStore {
     pub(super) fn adopt_server(&mut self, status: ServerStatus, cx: &mut Context<Self>) {
         let was_unreachable = self.server_unreachable_now();
         let unreachable = status.reachability == ServerReachability::Unreachable;
-        let back = was_unreachable && status.reachability == ServerReachability::Reachable;
+        let owed = std::mem::take(&mut self.owes_server_back);
+        let reachable = status.reachability == ServerReachability::Reachable;
+        let back = reachable && (was_unreachable || owed);
+        if back && was_unreachable {
+            self.looked_for = None;
+        }
         if status.takes_pasted_token {
             self.notice_owed = false;
             self._notice = None;
@@ -52,6 +58,22 @@ impl SessionStore {
         if self._notice.is_none() {
             self.read_owed_notice(0, cx);
         }
+    }
+
+    /// The last `servers.status` answer said out of reach.
+    pub(super) fn server_unreachable_now(&self) -> bool {
+        self.server
+            .as_ref()
+            .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
+    }
+
+    /// Asks after a server that a read of `item` did not reach. If it answers
+    /// by then, that is told once for the item: a server that answers here and
+    /// not there would else be asked in a circle.
+    pub fn look_for_server(&mut self, item: Option<String>, cx: &mut Context<Self>) {
+        self.owes_server_back = item != self.looked_for;
+        self.looked_for = item;
+        self.refresh_server(cx);
     }
 
     /// The active server's version and the newest one supported, while the

@@ -104,11 +104,13 @@ pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
     refusal_text(sentence, e, l)
 }
 
-/// Why an item wasn't read. The session looks for a server that wasn't reached
-/// from then on, and says when it is back ([`WorkspacePane::read_failed_again`]).
-pub fn not_read(e: &RpcError, stores: &Stores, cx: &mut App) -> String {
+/// Why `item` wasn't read. The session looks for a server that wasn't reached
+/// from then on, and says when it is there ([`WorkspacePane::read_failed_again`]).
+pub fn not_read(e: &RpcError, item: Option<String>, stores: &Stores, cx: &mut App) -> String {
     if e.code == ErrorCode::ConnectionFailed {
-        stores.session.update(cx, |s, cx| s.refresh_server(cx));
+        stores
+            .session
+            .update(cx, |s, cx| s.look_for_server(item, cx));
     }
     failure_text(e, cx.l10n())
 }
@@ -634,15 +636,33 @@ mod tests {
             (WorkspaceSection::Tools, WorkspaceKind::Tools),
             (WorkspaceSection::Skills, WorkspaceKind::Skills),
         ] {
-            for way in ["button", "network", "server"] {
+            // "answers": the server is there again by the time it is asked.
+            for way in ["button", "network", "server", "answers"] {
                 let away = conduit_daemon::protocol::error("net.connectionFailed", "away");
                 daemon.once::<methods::WorkspaceGet>(Err(away));
-                daemon.returns::<methods::ServersStatus>(server(ServerReachability::Unreachable));
+                let answers = way == "answers";
+                daemon.returns::<methods::ServersStatus>(server(if answers {
+                    ServerReachability::Reachable
+                } else {
+                    ServerReachability::Unreachable
+                }));
+                if answers {
+                    daemon.returns::<methods::WorkspaceGet>(bench::detail(
+                        kind,
+                        serde_json::json!({"id": "trail", "name": "Trail"}),
+                    ));
+                }
                 pane.update_in(page, |p, window, cx| {
                     p.section = section;
                     p.open_now(section, Some("trail".into()), window, cx);
                 });
                 page.run_until_parked();
+                if answers {
+                    pane.read_with(page, |p, cx| {
+                        assert!(!p.editors[&section].unread(cx), "{kind:?} {way}")
+                    });
+                    continue;
+                }
                 let retry = page.debug_bounds("workspace-editor-retry");
                 let retry = retry.unwrap_or_else(|| panic!("{kind:?}: no Try Again"));
                 daemon.returns::<methods::WorkspaceGet>(bench::detail(
@@ -669,5 +689,49 @@ mod tests {
                 assert!(page.debug_bounds("workspace-editor-retry").is_none());
             }
         }
+    }
+
+    /// A server that answers the check and never gives the item is asked for it
+    /// once more, not in a circle.
+    #[gpui_kit::test]
+    fn an_item_is_read_once_more_where_only_the_check_is_answered(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::session::{SERVER_RECHECK, tests::server};
+        use conduit_protocol::{ServerReachability, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        daemon.returns::<methods::ServersStatus>(server(ServerReachability::Reachable));
+        daemon.on::<methods::WorkspaceGet>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "net.connectionFailed",
+                "away",
+            ))
+        });
+        pane.update_in(page, |p, window, cx| {
+            p.open_now(WorkspaceSection::Prompts, Some("trail".into()), window, cx);
+        });
+        page.run_until_parked();
+        page.executor().advance_clock(SERVER_RECHECK * 3);
+        page.run_until_parked();
+        assert_eq!(daemon.calls::<methods::WorkspaceGet>().len(), 2);
+        assert!(page.debug_bounds("workspace-editor-retry").is_some());
+
+        // Switched on or off meanwhile, the row says why it wasn't.
+        daemon.once::<methods::WorkspaceToggle>(Err(conduit_daemon::protocol::error(
+            "net.connectionFailed",
+            "away",
+        )));
+        pane.update(page, |p, cx| {
+            p.toggle(WorkspaceSection::Prompts, "trail".into(), cx)
+        });
+        page.run_until_parked();
+        let said = stores.toasts.read_with(page, |t, _| {
+            t.toasts.last().map(|toast| toast.message.to_string())
+        });
+        let reach = L10n::new("en").desktop_couldnt_reach_server();
+        assert_eq!(said, Some(reach));
     }
 }
