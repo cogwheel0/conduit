@@ -6,6 +6,13 @@ use crate::stores::composer::OneShot;
 use crate::views::chat_pane::earlier::ask_to_run_again;
 use conduit_daemon::RpcError;
 
+/// Whether `e` says that the chat itself wasn't found: it names the chat, or is Hermes's
+/// own answer for a session. A model or a file that is gone is NotFound too.
+fn chat_not_found(e: &RpcError) -> bool {
+    e.code == conduit_protocol::ErrorCode::NotFound
+        && (e.args.contains_key("chatId") || e.args.contains_key("status"))
+}
+
 impl QuickAskView {
     pub fn stores(&self) -> &crate::stores::Stores {
         &self.stores
@@ -102,7 +109,7 @@ impl QuickAskView {
     ) {
         let store = chat.read(cx);
         // Deleted elsewhere, the windows may not have heard of it yet.
-        let gone = store.missing || e.code == conduit_protocol::ErrorCode::NotFound;
+        let gone = store.missing || chat_not_found(e);
         let stored = !store.is_temporary() && !gone;
         let id = store.chat_id().to_string();
         let main = cx

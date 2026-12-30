@@ -25,26 +25,7 @@ fn a_failed_message_goes_to_its_chats_box_after_new_chat(cx: &mut TestAppContext
     use crate::views::main_window::chat_menu_tests as main_window;
     for shown in [true, false] {
         let daemon = main_window::chats();
-        // Each chat's draft, as the daemon keeps it.
-        let kept = Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::<
-            String,
-            serde_json::Value,
-        >::new()));
-        let from = kept.clone();
-        daemon.on::<methods::DraftsGet>(move |p| {
-            let text = from.lock().unwrap().get(&p["chatId"].to_string()).cloned();
-            Ok(serde_json::json!({"text": text.unwrap_or_else(|| "".into())}))
-        });
-        let to = kept.clone();
-        daemon.on::<methods::DraftsSave>(move |p| {
-            let text = p["text"].clone();
-            // A save of files alone leaves the words.
-            if text.is_string() {
-                let chat = p["chatId"].to_string();
-                to.lock().unwrap().insert(chat, text.clone());
-            }
-            Ok(serde_json::json!({"text": text}))
-        });
+        keeps_drafts(&daemon);
         daemon.on::<methods::ModelsList>(|_| {
             Ok(serde_json::json!({"models": [{"id": "k", "name": "Kestrel"}], "selectedId": "k"}))
         });
@@ -110,21 +91,60 @@ fn a_failed_message_goes_to_its_chats_box_after_new_chat(cx: &mut TestAppContext
     }
 }
 
+/// Each chat's draft, as the daemon keeps it.
+fn keeps_drafts(daemon: &FakeDaemon) {
+    let kept = Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::<
+        String,
+        serde_json::Value,
+    >::new()));
+    let from = kept.clone();
+    daemon.on::<methods::DraftsGet>(move |p| {
+        let text = from.lock().unwrap().get(&p["chatId"].to_string()).cloned();
+        Ok(serde_json::json!({"text": text.unwrap_or_else(|| "".into())}))
+    });
+    let to = kept.clone();
+    daemon.on::<methods::DraftsSave>(move |p| {
+        let text = p["text"].clone();
+        // A save of files alone leaves the words.
+        if text.is_string() {
+            let chat = p["chatId"].to_string();
+            to.lock().unwrap().insert(chat, text.clone());
+        }
+        Ok(serde_json::json!({"text": text}))
+    });
+}
+
 /// The chat was deleted while the message was on its way, here or elsewhere: no box
 /// of its takes it, so it is in Quick Ask's again, which doesn't say it is there.
+/// A model or a file that wasn't found leaves the chat as it is: it is in its box.
 #[gpui_kit::test]
 fn a_failed_message_of_a_deleted_chat_comes_back_after_new_chat(cx: &mut TestAppContext) {
     use crate::views::main_window::chat_menu_tests as main_window;
-    for here in [true, false] {
+    for (arg, comes_back) in [
+        // Deleted here.
+        (None, true),
+        (Some(("chatId", "chat-b")), true),
+        (Some(("status", "404")), true),
+        // The chat is there, a model or a file isn't.
+        (Some(("model", "k")), false),
+        (Some(("reason", "heldFileGone")), false),
+        (Some(("", "")), false),
+    ] {
+        let here = arg.is_none();
         let daemon = main_window::chats();
+        keeps_drafts(&daemon);
         daemon.on::<methods::ModelsList>(|_| {
             Ok(serde_json::json!({"models": [{"id": "k", "name": "Kestrel"}], "selectedId": "k"}))
         });
         daemon.on::<methods::TurnsSend>(move |_| {
-            Err(match here {
-                true => conduit_daemon::protocol::error("rpc.timeout", "slow"),
-                false => conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound),
-            })
+            let Some((name, value)) = arg else {
+                return Err(conduit_daemon::protocol::error("rpc.timeout", "slow"));
+            };
+            let mut e = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound);
+            if !name.is_empty() {
+                e.args.insert(name.into(), value.into());
+            }
+            Err(e)
         });
         let (stores, main, vcx) = main_window::bench_on_a_chat(&daemon, cx);
         let view = vcx.update(|window, cx| {
@@ -157,17 +177,33 @@ fn a_failed_message_of_a_deleted_chat_comes_back_after_new_chat(cx: &mut TestApp
         }
         held.release();
         vcx.run_until_parked();
+        let elsewhere = vcx.update(|_, cx| cx.l10n().desktop_quick_ask_not_sent_in_chat());
+        if !comes_back {
+            view.read_with(vcx, |v, cx| {
+                assert_eq!(v.composer.read(cx).text(cx), "And egrets?", "{arg:?}");
+                assert_eq!(v.notice.as_ref(), Some(&elsewhere), "{arg:?}");
+            });
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+            vcx.run_until_parked();
+            let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
+            pane.read_with(vcx, |p, cx| {
+                assert_eq!(p.composer.read(cx).text(cx), "Which herons?", "{arg:?}");
+            });
+            continue;
+        }
         view.read_with(vcx, |v, cx| {
             let files = &v.composer_store.read(cx).attachments;
             let names: Vec<_> = files.iter().map(|a| a.name.as_str()).collect();
-            assert_eq!(names, ["q.txt"], "deleted here: {here}");
+            assert_eq!(names, ["q.txt"], "{arg:?}");
             let text = v.composer.read(cx).text(cx);
-            assert_eq!(text, "Which herons?\n\nAnd egrets?", "deleted here: {here}");
-            let elsewhere = cx.l10n().desktop_quick_ask_not_sent_in_chat();
+            assert_eq!(text, "Which herons?\n\nAnd egrets?", "{arg:?}");
             assert!(v.notice.as_ref().is_some_and(|said| *said != elsewhere));
         });
         let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
-        assert_eq!(toasts, 0, "said twice, deleted here: {here}");
+        assert_eq!(toasts, 0, "said twice, {arg:?}");
         let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
         pane.read_with(vcx, |p, cx| assert_eq!(p.composer.read(cx).text(cx), ""));
     }
