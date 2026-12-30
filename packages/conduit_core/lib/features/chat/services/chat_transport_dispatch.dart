@@ -28,6 +28,9 @@ import '../providers/chat_providers.dart';
 
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart'
+    show AppNotification;
+import 'package:conduit_core/features/notifications/services/missed_answer_ends.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_active_tab_provider.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
@@ -631,6 +634,27 @@ Future<bool> dispatchChatTransport({
         return;
       }
       messagesNotifier().finishStreaming();
+    },
+    onFoundFinished: (messageId) {
+      final chat = ref.read(activeConversationProvider);
+      if (!ownsConversation() || chat == null) return;
+      final messages =
+          messageNotifier?.messagesSnapshot ?? ref.read(chatMessagesProvider);
+      for (final ChatMessage message in messages) {
+        if (message.id != assistantMessageId) continue;
+        final StreamController<AppNotification> ends = ref.read(
+          missedAnswerEndsProvider,
+        );
+        ends.add(
+          appNotificationForMissedEnd(
+            message,
+            accountId: api.serverConfig.id,
+            chatId: chat.id,
+            messageId: messageId,
+            title: chat.title,
+          ),
+        );
+      }
     },
     getMessages: () {
       if (!ownsConversation()) return const <ChatMessage>[];

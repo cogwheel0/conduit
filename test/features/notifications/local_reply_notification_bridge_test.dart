@@ -19,6 +19,7 @@ import 'package:conduit_core/features/notifications/services/active_view_tracker
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show kWaitingAlertGrace;
+import 'package:conduit_core/features/notifications/services/missed_answer_ends.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -126,6 +127,24 @@ void main() {
     check(
       n.dedupKey,
     ).equals('direct|direct:direct-local:1:assistant-1:run-1');
+  });
+
+  test('an Open WebUI answer whose last event was missed is routed under that '
+      "event's key", () async {
+    start();
+    container
+        .read(missedAnswerEndsProvider)
+        .add(
+          appNotificationForMissedEnd(
+            _reply(),
+            accountId: 'acct-1',
+            chatId: 'chat-1',
+            messageId: 'assistant-1',
+            title: 'Trip ideas',
+          ),
+        );
+    await Future<void>.delayed(Duration.zero);
+    check(shown.single.dedupKey).equals('owui:acct-1|chat:chat-1:assistant-1');
   });
 
   void leave() =>

@@ -582,6 +582,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   required String? Function() getVisibleStreamingContent,
   void Function()? onObsoleteStreamRetired,
 
+  /// The answer was found finished by asking the server, which knows it as
+  /// `messageId`: its last event did not come.
+  void Function(String messageId)? onFoundFinished,
+
   /// Flushes buffered streaming content into state so
   /// [getMessages] returns up-to-date content. Must be
   /// called before checking content on completion.
@@ -1325,6 +1329,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       // helper consumers cannot strand subscriptions or timers.
       disposeLocalStreamingResources(abandonStream: false);
     }
+  }
+
+  void finishFound() {
+    final missed = !hasFinished && !completionDoneHandled;
+    wrappedFinishStreaming();
+    if (missed) onFoundFinished?.call(boundRemoteMessageId ?? assistantMessageId);
   }
 
   // For taskSocket transport, we still need a StreamController so the
@@ -2479,13 +2489,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 
     if (shouldAdoptContent && isVisibleTarget) {
       if (finishIfDone && isDone && visibleTargetIsStreaming) {
-        wrappedFinishStreaming();
+        finishFound();
       }
       return true;
     }
 
     if (finishIfDone && isDone && isVisibleTarget) {
-      wrappedFinishStreaming();
+      finishFound();
       return true;
     }
 
@@ -2722,7 +2732,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return false;
     }
 
-    wrappedFinishStreaming();
+    finishFound();
     return true;
   }
 
