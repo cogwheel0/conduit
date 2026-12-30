@@ -47,7 +47,6 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/interaction_activity.dart';
 
-import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
@@ -114,7 +113,6 @@ import '../../navigation/utils/chat_list_back.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
-import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/utils/user_display_name.dart'
     show deriveGreetingName;
 
@@ -2396,75 +2394,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
-    if (Platform.isIOS) {
-      unawaited(() async {
-        try {
-          final container = ProviderScope.containerOf(context, listen: false);
-          forgetFailure(container, userFilesProvider);
-          final files = await readFirstAnswer(container, userFilesProvider);
-          if (!mounted || files.isEmpty) {
-            return;
-          }
-          // From the top view controller: over the native chat page too.
-          final selectedId = await NativeSheetBridge.instance
-              .presentOptionsSelector(
-                title: AppLocalizations.of(context)!.files,
-                options: [
-                  for (final file in files)
-                    NativeSheetOptionConfig(
-                      id: file.id,
-                      label: file.displayName,
-                      subtitle: file.filename,
-                      sfSymbol: 'doc',
-                    ),
-                ],
-                rethrowErrors: true,
-              );
-          if (selectedId == null || !mounted) {
-            return;
-          }
-          for (final file in files) {
-            if (file.id == selectedId) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-              break;
-            }
-          }
-          return;
-        } catch (_) {
-          if (!mounted) {
-            return;
-          }
-        }
+    unawaited(
+      showServerFilePicker(
+        context,
         // This page's sheet would be drawn under the native chat page.
-        if (_nativePage?.composerNotice(
-              AppLocalizations.of(context)!.failedToLoadFiles,
-            ) ??
-            false) {
-          return;
-        }
-        if (!mounted) return;
-        ThemedSheets.showCustom<void>(
-          context: context,
-          routeSettings: const ClosesForChat(),
-          isScrollControlled: true,
-          builder: (_) => ServerFilePickerSheet(
-            onSelected: (file) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-            },
-          ),
-        );
-      }());
-      return;
-    }
-
-    ThemedSheets.showCustom<void>(
-      context: context,
-      routeSettings: const ClosesForChat(),
-      isScrollControlled: true,
-      builder: (_) => ServerFilePickerSheet(
-        onSelected: (file) {
-          ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-        },
+        sayInstead: (message) => _nativePage?.composerNotice(message) ?? false,
+        onSelected: (file) =>
+            ref.read(attachedFilesProvider.notifier).addRemoteFile(file),
       ),
     );
   }

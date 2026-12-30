@@ -6,12 +6,16 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/widgets/server_file_picker_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +35,110 @@ void main() {
 
     expect(api.requestedPages, [1]);
     expect(find.text('server-file-1.txt'), findsOneWidget);
+  });
+
+  for (final (away, words) in [
+    (false, 'No items to display'),
+    (true, 'Failed to load files'),
+  ]) {
+    for (final covered in [false, true]) {
+      testWidgets(
+        'on the iPhone, ${away ? 'files that cannot be read' : 'no files'} '
+        'are told ${covered ? 'where the sheet is not seen' : 'by the sheet'}',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+          final said = <String>[];
+          try {
+            await tester.pumpWidget(
+              _buildHarness(
+                _FakeServerFilePickerApiService(
+                  pageResponses: {1: (items: [], total: 0, isPaginated: true)},
+                )..away = away,
+                home: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showServerFilePicker(
+                      context,
+                      onSelected: (_) {},
+                      sayInstead: (message) {
+                        if (covered) said.add(message);
+                        return covered;
+                      },
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            );
+            await tester.tap(find.text('open'));
+            await tester.pump();
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+
+            expect(said, covered ? [words] : isEmpty);
+            expect(find.text(words), covered ? findsNothing : findsOneWidget);
+            expect(
+              find.byType(ServerFilePickerSheet),
+              covered ? findsNothing : findsOneWidget,
+            );
+          } finally {
+            debugDefaultTargetPlatformOverride = null;
+          }
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+
+  testWidgets('on the iPhone, a file picked in its own list is handed over', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    NativeSheetBridge.instance.debugIsIOSOverride = true;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+      final list =
+          (message! as List<Object?>).single!
+              as PlatformNativeSheetOptionsSelectorRequest;
+      return <Object?>[list.options.last.id];
+    });
+    final picked = <String>[];
+    try {
+      await tester.pumpWidget(
+        _buildHarness(
+          _FakeServerFilePickerApiService(
+            pageResponses: {
+              1: (
+                items: [_fileInfo('kiln'), _fileInfo('glaze')],
+                total: 2,
+                isPaginated: true,
+              ),
+            },
+          ),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showServerFilePicker(
+                context,
+                onSelected: (file) => picked.add(file.id),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(picked, ['glaze']);
+      expect(find.byType(ServerFilePickerSheet), findsNothing);
+    } finally {
+      messenger.setMockDecodedMessageHandler<Object?>(channel, null);
+      NativeSheetBridge.instance.debugIsIOSOverride = null;
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('search refresh waits for the refreshed query to resolve', (
@@ -147,7 +255,7 @@ void main() {
   }
 }
 
-Widget _buildHarness(ApiService api) {
+Widget _buildHarness(ApiService api, {Widget? home}) {
   return ProviderScope(
     overrides: [
       isAuthenticatedProvider2.overrideWithValue(true),
@@ -157,7 +265,7 @@ Widget _buildHarness(ApiService api) {
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(body: ServerFilePickerSheet(onSelected: (_) {})),
+      home: Scaffold(body: home ?? ServerFilePickerSheet(onSelected: (_) {})),
     ),
   );
 }
