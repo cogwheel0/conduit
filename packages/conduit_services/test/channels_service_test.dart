@@ -685,6 +685,96 @@ void main() {
       }
     });
 
+    Map<String, dynamic> stored(String id) => {
+      'id': id,
+      'channel_id': 'c1',
+      'user_id': 'me',
+      'content': 'Rain on Sunday',
+      'created_at': 1790000000000000001,
+    };
+    const rain = ChannelPost(channelId: 'c1', content: 'Rain on Sunday');
+    List<ChannelMessagesChanged> inChannel() => [
+      for (final e in heard)
+        if (e.event == ConduitEvents.channelsMessage)
+          if (ChannelMessagesChanged.fromJson(e.payload) case final change
+              when change.parentId == null)
+            change,
+    ];
+    Future<void> named(String tempId, Map<String, dynamic> row) =>
+        say('message', {'temp_id': tempId, ...row});
+
+    test('a post is told to the windows only once its own has the answer, '
+        'which its event is, too', () async {
+      await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+      heard.clear();
+      var toldBefore = -1;
+      final answer = channels.post(rain).then((message) {
+        toldBefore = inChannel().length;
+        return message;
+      });
+      await pumpEventQueue();
+      await named(server.posts.keys.single, stored('m9'));
+      expect((await answer).id, 'm9');
+      await pumpEventQueue();
+      expect(toldBefore, 0);
+      expect(inChannel().single.upserts.single.id, 'm9');
+      server.posts.values.single.complete(stored('m9'));
+      await pumpEventQueue();
+      expect(inChannel(), hasLength(1));
+    });
+
+    test('a post that failed says under which id, and goes from its window '
+        'when the server has it after all', () async {
+      await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+      heard.clear();
+      final failed = expectLater(
+        channels.post(rain),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.args['sendId'],
+            'sendId',
+            allOf(isNotNull, isNotEmpty),
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      final id = server.posts.keys.single;
+      server.posts[id]!.complete(null);
+      await failed;
+      expect(inChannel(), isEmpty);
+      await named(id, stored('m9'));
+      expect(inChannel().expand((c) => c.upserts).single.id, 'm9');
+      expect(inChannel().expand((c) => c.removed), [id]);
+    });
+
+    test('a post answers its message, in a list here or not', () async {
+      final answer = channels.post(
+        const ChannelPost(
+          channelId: 'c1',
+          content: 'Rain on Sunday',
+          replyToId: 'm1',
+        ),
+      );
+      await pumpEventQueue();
+      expect(server.repliedTo, ['m1']);
+      server.posts.values.single.complete(stored('m9'));
+      await answer;
+    });
+
+    test('a failed post sent again is the same one, which the server is asked '
+        'for first', () async {
+      await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+      final failed = expectLater(channels.post(rain), throwsA(anything));
+      await pumpEventQueue();
+      server.posts.values.single.complete(null);
+      await failed;
+      final again = channels.post(rain);
+      await pumpEventQueue();
+      expect(server.posts, hasLength(1));
+      server.posts.values.single.complete(stored('m9'));
+      expect((await again).id, 'm9');
+    });
+
     test('gives up a reaction under each name it is saved under, and shows '
         'what is left where the server refuses one', () async {
       Map<String, Object?> saved(String name) => {
@@ -1068,6 +1158,12 @@ final class _ThreadServer implements HttpClientAdapter {
   /// What happens while an edit is out.
   void Function()? onEdit;
 
+  /// The posts, by their `temp_id`: null refuses one.
+  final posts = <String, Completer<Object?>>{};
+
+  /// What each post answers.
+  final repliedTo = <Object?>[];
+
   /// While set, each change is refused once it completes.
   Completer<void>? refusal;
 
@@ -1079,7 +1175,11 @@ final class _ThreadServer implements HttpClientAdapter {
   ) async {
     asked.add(options.path);
     final Object? answer;
-    if (refusal case final refusal? when options.method != 'GET') {
+    if (options.path.endsWith('/messages/post')) {
+      final id = (options.data as Map)['temp_id'] as String;
+      repliedTo.add((options.data as Map)['reply_to_id']);
+      answer = await (posts[id] = Completer<Object?>()).future;
+    } else if (refusal case final refusal? when options.method != 'GET') {
       await refusal.future;
       answer = null;
     } else if (options.path.endsWith('/update')) {

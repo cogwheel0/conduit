@@ -11,6 +11,8 @@ class _MessageBubble extends StatelessWidget {
     required this.channelId,
     required this.onAppReply,
     required this.message,
+    this.send,
+    this.onRetry,
     this.avatarUrl,
     this.showProfile = true,
     required this.currentUserId,
@@ -28,6 +30,10 @@ class _MessageBubble extends StatelessWidget {
   /// Shows the private answer to a button on an app card.
   final ValueChanged<AppChannelReplyEvent> onAppReply;
   final ChannelMessage message;
+
+  /// While the server doesn't have [message].
+  final ChannelSend? send;
+  final VoidCallback? onRetry;
   final String? avatarUrl;
 
   /// Whether to show the avatar and sender name.
@@ -193,26 +199,28 @@ class _MessageBubble extends StatelessWidget {
                       ],
                     )
                   else
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ChannelMessageContent(
-                          content: message.content,
-                          stateScopeId: 'channel:${message.id}',
-                        ),
-                        ChannelMessageAttachments(
-                          files: message.data?['files'],
-                        ),
-                        if (message.isAppMessage)
-                          ChannelAppMessageCards(
-                            // Rows are reused by position; a button's state
-                            // stays with its message.
-                            key: ValueKey(message.id),
-                            message: message,
-                            channelId: channelId,
-                            onReply: onAppReply,
+                    _sendState(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ChannelMessageContent(
+                            content: message.content,
+                            stateScopeId: 'channel:${message.id}',
                           ),
-                      ],
+                          ChannelMessageAttachments(
+                            files: message.data?['files'],
+                          ),
+                          if (message.isAppMessage)
+                            ChannelAppMessageCards(
+                              // Rows are reused by position; a button's state
+                              // stays with its message.
+                              key: ValueKey(message.id),
+                              message: message,
+                              channelId: channelId,
+                              onReply: onAppReply,
+                            ),
+                        ],
+                      ),
                     ),
                   if (message.replyCount > 0 && onThreadTap != null)
                     Padding(
@@ -224,9 +232,8 @@ class _MessageBubble extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              AppLocalizations.of(
-                                context,
-                              )!.channelReplies(message.replyCount),
+                              AppLocalizations.of(context)!
+                                  .channelReplies(message.replyCount),
                               style: AppTypography.bodySmallStyle.copyWith(
                                 color: theme.textPrimary.withValues(alpha: 0.6),
                                 height: 1.3,
@@ -256,6 +263,15 @@ class _MessageBubble extends StatelessWidget {
       ),
     );
   }
+
+  Widget _sendState(Widget content) => switch (send) {
+    final send? => ChannelSendState(
+      send: send,
+      onRetry: onRetry!,
+      child: content,
+    ),
+    null => content,
+  };
 
   static const double _avatarSize = 28;
 

@@ -160,12 +160,12 @@ sealed class ChannelMessageUser with _$ChannelMessageUser {
   factory ChannelMessageUser.fromJson(Map<String, dynamic> json) =>
       _$ChannelMessageUserFromJson(json);
 
-  /// The signed-in [user] as a message sender.
+  /// The signed-in [user] as a message sender, as the server's messages name
+  /// one: without a picture, so that theirs is drawn as in all of those.
   factory ChannelMessageUser.fromUser(User user) => ChannelMessageUser(
     id: user.id,
     name: user.name ?? user.username,
     email: user.email,
-    profileImageUrl: user.profileImage,
   );
 }
 
