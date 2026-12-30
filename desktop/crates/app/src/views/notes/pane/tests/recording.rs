@@ -422,6 +422,32 @@ fn a_transcript_refused_for_the_servers_address_says_so(cx: &mut gpui_kit::TestA
     }
 }
 
+/// A file the server didn't take for a note says why, as in a message.
+#[gpui_kit::test]
+fn a_file_refused_for_a_note_says_what_the_server_said(cx: &mut gpui_kit::TestAppContext) {
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let pane = bench::pane(&area, vcx);
+    let mut refused = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+    for (key, value) in [("name", "Harbour"), ("detail", "Not a type we take")] {
+        refused.args.insert(key.into(), value.into());
+    }
+    let files = vec![
+        ("tides.txt".to_string(), Some(refused)),
+        ("heron.png".to_string(), None),
+    ];
+    pane.update(vcx, |p, cx| p.say_not_attached(files, false, cx));
+    let tides = l10n.desktop_attachment_failed("tides.txt");
+    let says = l10n.answer_error_server_says("Harbour", "Not a type we take");
+    assert_eq!(
+        said(&stores, vcx),
+        [
+            (format!("{tides}\n{says}"), None),
+            (l10n.desktop_attachment_failed("heron.png"), None),
+        ]
+    );
+}
+
 /// What the note says about its microphone: the message and its button.
 fn said(stores: &Stores, vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, Option<String>)> {
     vcx.run_until_parked();

@@ -123,6 +123,67 @@ fn a_file_for_an_https_address_says_why_in_a_channel_too(cx: &mut TestAppContext
     }
 }
 
+/// A file is refused once another account is in use, whether its channel was left
+/// before or is still shown: the next account hears nothing of it.
+#[gpui_kit::test]
+fn a_file_refused_after_a_switch_is_not_named_to_the_next_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::composer::{ComposerEvent, HttpsOnly};
+    use crate::views::sheet::bench::switch_account;
+
+    let mut said = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+    for (key, value) in [("name", "Harbour"), ("detail", "Not a type we take")] {
+        said.args.insert(key.into(), value.into());
+    }
+    let refusals = [
+        (None, Some(Box::new(said))),
+        (Some(HttpsOnly::OpenWebUi), None),
+    ];
+    for left in [true, false] {
+        let (_daemon, stores, vcx) = bench(cx);
+        let (area, vcx) = area(&stores, vcx);
+        let accounts = vec![
+            account("a", "Avery", true, true),
+            account("b", "Blake", false, true),
+        ];
+        (stores.accounts).update(vcx, |a, cx| a.adopt(list(accounts), cx));
+        vcx.run_until_parked();
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "Kelp on the slipway", vcx);
+        let boxes = pane.read_with(vcx, |p, _| {
+            [p.composer_store.clone(), p.thread_store.clone()]
+        });
+        drop(pane);
+        // One after the other: no more than three notices show at once.
+        let refuse = |vcx: &mut VisualTestContext| {
+            let mut told = 0;
+            for store in &boxes {
+                for (id, (https_only, said)) in refusals.iter().cloned().enumerate() {
+                    store.update(vcx, |_, cx| {
+                        cx.emit(ComposerEvent::AttachmentFailed {
+                            id: Some(id as u64),
+                            name: "slipway.pdf".into(),
+                            https_only,
+                            said,
+                        })
+                    });
+                    vcx.run_until_parked();
+                    told += stores
+                        .toasts
+                        .update(vcx, |t, _| std::mem::take(&mut t.toasts).len());
+                }
+            }
+            told
+        };
+        assert_eq!(refuse(vcx), 4, "its own account in use, left {left}");
+        if left {
+            show(&stores, &area, None, vcx);
+        }
+        switch_account(&stores, vcx);
+        assert_eq!(refuse(vcx), 0, "another one in use, left {left}");
+    }
+}
+
 #[gpui_kit::test]
 fn a_thread_a_file_and_an_edit_are_there_again_too(cx: &mut TestAppContext) {
     use crate::stores::composer::Attachment;
