@@ -805,7 +805,10 @@ Future<void> _runLibreChatTurn(
     lastParts = update.parts;
     attachments = update.attachments;
     final sources = sourcesOf(citations);
-    if (sources.length != run.assistant!.sources.length) {
+    if (!const ListEquality<String?>().equals(
+      [for (final source in sources) source.id],
+      [for (final source in run.assistant!.sources) source.id],
+    )) {
       updateAssistant((message) => message.copyWith(sources: sources));
     }
     final projection = projector.project(blocks);
