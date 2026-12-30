@@ -313,28 +313,22 @@ void main() {
     expect(loads, 2);
   });
 
-  for (final (what, answer, kept) in <(String, Map<String, Object?>, String)>[
-    ('goes on in the background', {'status': 'pending'}, ''),
-    ('is held up by another', {'lock_held': true}, 'the dessert'),
+  for (final (what, answer) in <(String, Map<String, Object?>)>[
+    ('is held up by another', {'lock_held': true}),
     (
       'removes nothing',
       {
         'summary': {'noop': true, 'aborted': false},
       },
-      'the dessert',
     ),
     (
       'fails',
       {
         'summary': {'noop': false, 'aborted': true},
       },
-      'the dessert',
     ),
   ]) {
-    testWidgets('a compaction that $what '
-        '${kept.isEmpty ? 'has taken the words' : 'leaves the words'}', (
-      tester,
-    ) async {
+    testWidgets('a compaction that $what leaves the words', (tester) async {
       _tall(tester);
       final gateway = _Gateway()..answers['session.compress'] = answer;
       await tester.pumpWidget(
@@ -355,13 +349,15 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(gateway.calls('session.compress'), hasLength(1));
-      expect(tester.widget<EditableText>(words).controller.text, kept);
+      expect(
+        tester.widget<EditableText>(words).controller.text,
+        'the dessert',
+      );
     });
   }
 
-  testWidgets('a compaction still running refreshes the report when done', (
-    tester,
-  ) async {
+  testWidgets('a compaction still running has taken the words, and refreshes '
+      'the report when done', (tester) async {
     _tall(tester);
     final gateway = _Gateway()
       ..answers['session.compress'] = {
@@ -380,6 +376,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final words = find.descendant(
+      of: find.byKey(const ValueKey('hermes-context-focus')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(words, 'the dessert');
     await tester.ensureVisible(find.text(_l10n.hermesContextCompactNow));
     await tester.tap(find.text(_l10n.hermesContextCompactNow));
     for (var i = 0; i < 20; i++) {
@@ -388,6 +389,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(_l10n.hermesContextCompactPending), findsOneWidget);
+    expect(tester.widget<EditableText>(words).controller.text, isEmpty);
     expect(loads, 1);
     // Another compaction would replace this one's result before it ends.
     expect(

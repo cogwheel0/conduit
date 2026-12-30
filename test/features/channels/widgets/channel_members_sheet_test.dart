@@ -193,11 +193,16 @@ void main() {
 
   testWidgets('removing a member sends the remove and shows the refreshed '
       'list, and you cannot remove yourself', (tester) async {
+    Completer<void>? reading;
     final harness = await _Harness.open(
       tester,
       directory: _people(1, 5),
       channel: _groupChannel(owner: 'user-1'),
       userId: 'user-1',
+      handler: (h, request) async {
+        if (request.method == 'GET') await reading?.future;
+        return h.serve(request);
+      },
     );
 
     // Your own row says so and offers no remove.
@@ -223,11 +228,18 @@ void main() {
 
     await tester.tap(find.byKey(const Key('channel-member-remove-user-3')));
     await tester.pumpAndSettle();
+    reading = Completer<void>();
     await tester.tap(find.text('Remove'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
-    expect(find.text('Person 003 removed'), findsOneWidget);
+    // Removed, and the list read again: a tapped notification waits until
+    // the sheet has said so.
     check(harness.mutations).length.equals(1);
+    check(NavigationService.closeOverChat()).isFalse();
+    reading.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Person 003 removed'), findsOneWidget);
     check(harness.mutations.single.path)
         .endsWith('/channel-1/update/members/remove');
     check(harness.mutations.single.data as Map<String, dynamic>).deepEquals({
@@ -236,6 +248,9 @@ void main() {
     expect(find.byKey(const Key('channel-member-user-3')), findsNothing);
     expect(find.text('Members (4)'), findsWidgets);
     check(harness.membersChanged).equals(1);
+    check(NavigationService.closeOverChat()).isTrue();
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelMembersSheet), findsNothing);
   });
 
   testWidgets('a refused remove says so and leaves the member in place', (

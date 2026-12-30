@@ -70,9 +70,11 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
   bool _closing = false;
   String? _actionError;
 
+  /// Removals whose outcome is still to be said.
+  int _removing = 0;
+
   @override
-  bool get holdsOpen =>
-      ref.read(channelMembersControllerProvider(_owner)).mutating;
+  bool get holdsOpen => _removing > 0;
 
   ChannelMembersOwner get _owner => widget.owner;
 
@@ -124,7 +126,13 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
     );
     if (!confirmed || !mounted) return;
     setState(() => _actionError = null);
-    final result = await _controller.removeMember(member.id);
+    _removing++;
+    final ChannelMemberMutationResult result;
+    try {
+      result = await _controller.removeMember(member.id);
+    } finally {
+      _removing--;
+    }
     if (result == ChannelMemberMutationResult.done) {
       widget.onMembersChanged?.call();
     }
