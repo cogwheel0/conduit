@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "打开 Conduit",
   "desktopTrayQuickAsk": "快速提问",
   "desktopCloseToMenuBar": "关闭时保留在菜单栏",
-  "desktopCloseToMenuBarDescription": "关闭窗口后，Conduit 会在菜单栏中继续运行，快速提问和通知将继续可用。",
+  "desktopCloseToMenuBarDescription": "关闭窗口后，Conduit 会在菜单栏中继续运行，快速提问和通知将继续可用。此时 Conduit 在程序坞中没有图标，屏幕顶部也没有菜单。",
   "desktopLaunchAtLoginHint": "登录时打开 Conduit。开启“关闭时保留在菜单栏”后，它会在菜单栏中启动。",
   "desktopLoginItemNeedsApproval": "请在“系统设置” › “通用” › “登录项”中允许 Conduit。",
   "desktopLoginItemNotFound": "macOS 找不到此 Conduit 副本。请将它移到“应用程序”文件夹后重试。",

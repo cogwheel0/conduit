@@ -5039,7 +5039,7 @@
   "@desktopCloseToMenuBar": {
     "description": "Switch in Settings > Desktop: closing the main window keeps the app running with a menu-bar item."
   },
-  "desktopCloseToMenuBarDescription": "Closing the window keeps Conduit running in the menu bar, so Quick Ask and notifications keep working.",
+  "desktopCloseToMenuBarDescription": "Closing the window keeps Conduit running in the menu bar, so Quick Ask and notifications keep working. Conduit then has no Dock icon and no menus at the top of the screen.",
   "@desktopCloseToMenuBarDescription": {
     "description": "Help under the close-to-menu-bar switch."
   },

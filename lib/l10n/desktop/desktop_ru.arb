@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Открыть Conduit",
   "desktopTrayQuickAsk": "Быстрый вопрос",
   "desktopCloseToMenuBar": "Сворачивать в строку меню",
-  "desktopCloseToMenuBarDescription": "После закрытия окна Conduit продолжает работать в строке меню, поэтому быстрый вопрос и уведомления работают дальше.",
+  "desktopCloseToMenuBarDescription": "После закрытия окна Conduit продолжает работать в строке меню, поэтому быстрый вопрос и уведомления работают дальше. При этом у Conduit нет значка в Dock и меню в верхней части экрана.",
   "desktopLaunchAtLoginHint": "Conduit открывается при входе в систему. Если включено «Сворачивать в строку меню», он запускается в строке меню.",
   "desktopLoginItemNeedsApproval": "Разрешите Conduit в разделе «Системные настройки» › «Основные» › «Объекты входа».",
   "desktopLoginItemNotFound": "macOS не может найти эту копию Conduit. Переместите её в папку «Программы» и попробуйте снова.",

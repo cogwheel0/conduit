@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Abrir Conduit",
   "desktopTrayQuickAsk": "Pregunta rápida",
   "desktopCloseToMenuBar": "Cerrar a la barra de menús",
-  "desktopCloseToMenuBarDescription": "Al cerrar la ventana, Conduit sigue abierto en la barra de menús, así que la pregunta rápida y las notificaciones siguen funcionando.",
+  "desktopCloseToMenuBarDescription": "Al cerrar la ventana, Conduit sigue abierto en la barra de menús, así que la pregunta rápida y las notificaciones siguen funcionando. Conduit no tiene entonces icono en el Dock ni menús en la parte superior de la pantalla.",
   "desktopLaunchAtLoginHint": "Conduit se abre al iniciar sesión. Con «Cerrar a la barra de menús» activado, empieza en la barra de menús.",
   "desktopLoginItemNeedsApproval": "Permite Conduit en Ajustes del Sistema › General › Ítems de inicio.",
   "desktopLoginItemNotFound": "macOS no encuentra esta copia de Conduit. Muévela a Aplicaciones e inténtalo de nuevo.",

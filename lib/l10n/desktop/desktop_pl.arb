@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Otwórz Conduit",
   "desktopTrayQuickAsk": "Szybkie pytanie",
   "desktopCloseToMenuBar": "Zamykaj do paska menu",
-  "desktopCloseToMenuBarDescription": "Po zamknięciu okna Conduit działa dalej w pasku menu, więc szybkie pytanie i powiadomienia nadal działają.",
+  "desktopCloseToMenuBarDescription": "Po zamknięciu okna Conduit działa dalej w pasku menu, więc szybkie pytanie i powiadomienia nadal działają. Conduit nie ma wtedy ikony w Docku ani menu u góry ekranu.",
   "desktopLaunchAtLoginHint": "Conduit otwiera się po zalogowaniu. Gdy opcja „Zamykaj do paska menu” jest włączona, startuje w pasku menu.",
   "desktopLoginItemNeedsApproval": "Zezwól na Conduit w Ustawieniach systemowych › Ogólne › Rzeczy otwierane po zalogowaniu.",
   "desktopLoginItemNotFound": "macOS nie może znaleźć tej kopii Conduit. Przenieś ją do folderu Aplikacje i spróbuj ponownie.",

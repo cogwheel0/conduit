@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Otvoriť Conduit",
   "desktopTrayQuickAsk": "Rýchla otázka",
   "desktopCloseToMenuBar": "Zatvárať do lišty menu",
-  "desktopCloseToMenuBarDescription": "Po zatvorení okna Conduit naďalej beží v lište menu, takže rýchla otázka a oznámenia fungujú ďalej.",
+  "desktopCloseToMenuBarDescription": "Po zatvorení okna Conduit naďalej beží v lište menu, takže rýchla otázka a oznámenia fungujú ďalej. Conduit potom nemá ikonu v Docku ani ponuky v hornej časti obrazovky.",
   "desktopLaunchAtLoginHint": "Conduit sa otvorí po prihlásení. So zapnutou voľbou „Zatvárať do lišty menu“ sa spustí v lište menu.",
   "desktopLoginItemNeedsApproval": "Povoľte Conduit v Systémových nastaveniach › Všeobecné › Položky po prihlásení.",
   "desktopLoginItemNotFound": "macOS túto kópiu Conduitu nenájde. Presuňte ju do priečinka Aplikácie a skúste to znova.",

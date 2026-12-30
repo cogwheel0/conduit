@@ -1722,7 +1722,7 @@
   "desktopTrayOpen": "Open Conduit",
   "desktopTrayQuickAsk": "Snelle vraag",
   "desktopCloseToMenuBar": "Sluiten naar de menubalk",
-  "desktopCloseToMenuBarDescription": "Als je het venster sluit, blijft Conduit actief in de menubalk, zodat snelle vraag en meldingen blijven werken.",
+  "desktopCloseToMenuBarDescription": "Als je het venster sluit, blijft Conduit actief in de menubalk, zodat snelle vraag en meldingen blijven werken. Conduit heeft dan geen symbool in het Dock en geen menu’s boven in het scherm.",
   "desktopLaunchAtLoginHint": "Conduit opent wanneer je inlogt. Met ‘Sluiten naar de menubalk’ aan start het in de menubalk.",
   "desktopLoginItemNeedsApproval": "Sta Conduit toe in Systeeminstellingen › Algemeen › Inlogonderdelen.",
   "desktopLoginItemNotFound": "macOS kan deze kopie van Conduit niet vinden. Zet hem in Apps en probeer het opnieuw.",

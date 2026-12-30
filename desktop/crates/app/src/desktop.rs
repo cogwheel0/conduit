@@ -54,8 +54,12 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px
 pub(crate) mod alerts;
 pub(crate) use alerts::{follow_alerts, seen_changed};
 mod dock;
+#[cfg(target_os = "macos")]
+mod dock_icon;
 mod login_item;
 mod on_screen;
+#[cfg(target_os = "macos")]
+pub use dock_icon::starts as starts_without_dock_icon;
 pub use login_item::{open_login_items_settings, set_launch_at_login};
 #[cfg(test)]
 pub(crate) use on_screen::Front;
@@ -1163,6 +1167,7 @@ pub fn apply_settings(cx: &mut App) {
     {
         let in_call = state.stores.call.read(cx).is_active();
         set_tray(prefs.close_to_menu_bar || in_call, cx);
+        dock_icon::sync(cx);
         let stroke = prefs.quick_ask.then(|| prefs.quick_ask_stroke());
         let status = cx
             .try_global::<Desktop>()
@@ -2392,8 +2397,10 @@ pub fn on_tray_command(command: crate::shell::tray::TrayCommand, cx: &mut App) {
             show_main(cx);
             drain(cx);
         }
+        T::VoiceCall => open_request(OpenRequest::VoiceCall, cx),
         T::QuickAsk => show_quick_ask(cx),
         T::Settings => crate::open_settings(None, cx),
+        T::Help => cx.dispatch_action(&crate::actions::OpenHelp),
         // As ⌘Q: a sheet down ends first, unsaved notes are saved, and the
         // Admin Panel closes by its rule.
         T::Quit => crate::quit_app(cx),
@@ -2454,8 +2461,10 @@ fn tray_labels(cx: &App) -> crate::shell::tray::TrayLabels {
     crate::shell::tray::TrayLabels {
         open: l10n.desktop_tray_open(),
         new_chat: l10n.new_chat(),
+        voice_call: dock::calls(cx).then(|| l10n.voice_call_title()),
         quick_ask: l10n.desktop_tray_quick_ask(),
         settings: l10n.desktop_menu_settings(),
+        help: l10n.desktop_menu_conduit_help(),
         quit: l10n.desktop_menu_quit(),
         tooltip: "Conduit".into(),
         new_chat_keys: cx.try_global::<crate::AppState>().map(|s| {
