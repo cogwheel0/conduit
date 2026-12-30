@@ -783,3 +783,97 @@ fn a_note_that_failed_is_back_as_it_was_typed(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Save Chat made a temporary chat a stored one, before its words left the box or
+/// while they were on their way: refused, they are in its box or its draft, also when
+/// the chat could not be read since.
+#[gpui_kit::test]
+fn words_of_a_temporary_chat_that_was_saved_are_kept(cx: &mut TestAppContext) {
+    let ways = ["note", "message", "queue"];
+    let rows = ways.iter().flat_map(|how| {
+        [(true, true), (false, true), (false, false)].map(|(before, left)| (*how, before, left))
+    });
+    for (how, saved_before, left) in rows {
+        let row = format!("{how} {saved_before} {left}");
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        held.release();
+        vcx.run_until_parked();
+        let drafts = keeps_drafts(&daemon);
+        let refused = || Err(conduit_daemon::protocol::error("internal", "refused"));
+        daemon.on::<methods::ChatsGet>(move |p| {
+            if p["id"] == "server-1" {
+                return refused();
+            }
+            Ok(serde_json::json!({"chat": {
+                "summary": {"id": p["id"], "title": "Marsh", "updatedAtMs": 1},
+                "temporary": p["id"] == "local:t1",
+            }}))
+        });
+        daemon.on::<methods::ChatsSaveTemporary>(|_| Ok(serde_json::json!({"chatId": "server-1"})));
+        daemon.on::<methods::NotesSave>(move |_| refused());
+        daemon.on::<methods::TurnsSend>(move |_| refused());
+        daemon.on::<methods::QueueAdd>(move |_| refused());
+        let save = |vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| p.save_temporary(window, cx));
+            seconds(3, vcx);
+            assert_eq!(daemon.calls::<methods::ChatsSaveTemporary>().len(), 1);
+            let id = pane.read_with(vcx, |p, cx| p.open_chat_id(cx));
+            assert_eq!(id.as_deref(), Some("server-1"));
+            assert!(!pane.read_with(vcx, |p, cx| p.home_here(cx).temporary));
+        };
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:t1", cx));
+        seconds(3, vcx);
+        assert!(pane.read_with(vcx, |p, cx| p.home_here(cx).temporary));
+        if saved_before {
+            save(vcx);
+        }
+        type_text("And egrets?", &pane, vcx);
+        let calls = || {
+            daemon.calls::<methods::NotesSave>().len()
+                + daemon.calls::<methods::TurnsSend>().len()
+                + daemon.calls::<methods::QueueAdd>().len()
+        };
+        let before = calls();
+        let holds = (
+            daemon.hold::<methods::NotesSave>(),
+            daemon.hold::<methods::TurnsSend>(),
+            daemon.hold::<methods::QueueAdd>(),
+        );
+        pane.update_in(vcx, |p, window, cx| {
+            if how == "note" {
+                return p.save_as_note("And egrets?".into(), window, cx);
+            }
+            p.composer.update(cx, |c, cx| {
+                (c.streaming, c.queue_offer) = (how == "queue", how == "queue");
+                c.submit(window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        assert_eq!(calls(), before + 1, "{row}");
+        if !saved_before {
+            save(vcx);
+        }
+        let open = |chat: &str, vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+            seconds(3, vcx);
+        };
+        if left {
+            open("c9", vcx);
+        }
+        holds.0.release();
+        holds.1.release();
+        holds.2.release();
+        vcx.run_until_parked();
+        assert_eq!(notices(&stores, vcx), 0, "{row}");
+        seconds(8, vcx);
+        let stored = drafts.lock().unwrap().get("server-1").cloned();
+        assert_eq!(stored.as_deref(), Some("And egrets?"), "{row}");
+        if left {
+            assert_eq!(typed(&pane, vcx), "", "{row}");
+            open("server-1", vcx);
+        }
+        assert_eq!(typed(&pane, vcx), "And egrets?", "{row}");
+    }
+}

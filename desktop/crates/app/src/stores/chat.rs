@@ -3202,6 +3202,14 @@ impl ChatStore {
         self.temporary || self.detail.as_ref().is_some_and(|d| d.temporary)
     }
 
+    /// Save Chat made it a stored one: also before it is read again.
+    pub fn becomes_stored(&mut self) {
+        self.temporary = false;
+        if let Some(detail) = self.detail.get_mut() {
+            detail.temporary = false;
+        }
+    }
+
     /// Edit and rate apply, too: [`Self::can_run_again`] in a stored chat.
     pub fn can_branch(&self) -> bool {
         !self.is_temporary() && self.can_run_again()

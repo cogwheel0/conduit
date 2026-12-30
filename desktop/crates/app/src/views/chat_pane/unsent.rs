@@ -304,7 +304,9 @@ impl ChatPane {
             self.not_sent(vec![used], cx);
             return false;
         };
-        let temporary = home.temporary;
+        // One saved meanwhile is a stored chat: it has no `local:` id any more.
+        let still = (key.chat_id.as_ref()).is_none_or(|id| id.starts_with("local:"));
+        let temporary = home.temporary && still;
         let shown = (key.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
         let store = self.composer_store.read(cx);
         // Words of a temporary chat are stored nowhere: they go to no box that is.

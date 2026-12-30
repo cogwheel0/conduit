@@ -48,7 +48,13 @@ fn sends_first(
 ) -> Hold {
     daemon.on::<methods::TurnsSend>(move |_| match refused {
         true => Err(conduit_daemon::protocol::error("internal", "refused")),
-        false => Ok(serde_json::from_str(ACCEPTED).unwrap()),
+        false => {
+            let mut accepted: serde_json::Value = serde_json::from_str(ACCEPTED).unwrap();
+            if temporary {
+                accepted["chatId"] = "local:t1".into();
+            }
+            Ok(accepted)
+        }
     });
     daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
     daemon.returns::<methods::QueueAdd>(crate::stores::chat::empty_queue("c1".into()));

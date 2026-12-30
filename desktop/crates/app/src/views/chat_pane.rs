@@ -1348,7 +1348,9 @@ impl ChatPane {
             chat.store.update(cx, |s, cx| {
                 let temporary = s.is_temporary();
                 saved = s.chat_id() == from && !to.starts_with("local:") && (temporary || saving);
-                s.temporary &= !saved;
+                if saved {
+                    s.becomes_stored();
+                }
                 s.remap(from, to, cx);
             });
         }
