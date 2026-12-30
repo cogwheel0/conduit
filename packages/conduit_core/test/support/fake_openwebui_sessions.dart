@@ -100,6 +100,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// The `Cookie` header each password or LDAP sign-in came with.
   final signInCookies = <String?>[];
 
+  /// The cookies of every request, in order.
+  final cookies = <String?>[];
+
   /// While set, a sign-out sent to [holdSignOutsTo] waits for it;
   /// [signOutAsked] completes when one does.
   Completer<void>? holdSignOuts;
@@ -202,6 +205,7 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     requests.add('${options.method} $path');
+    cookies.add(options.headers['Cookie'] as String?);
     if (hangs) await Completer<void>().future;
     if (offline) {
       throw DioException.connectionError(

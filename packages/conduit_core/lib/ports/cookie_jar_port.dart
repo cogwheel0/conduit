@@ -41,7 +41,10 @@ abstract interface class CookieJarPort {
   /// restart too. Until then nothing is cleared, other sign-ins in the store
   /// included. True once a restart keeps it, or where no sign-in page uses
   /// this store.
-  Future<bool> clearBeforeNextSignIn();
+  ///
+  /// [everything] is for signing out of all accounts: Hermes' dashboard page
+  /// clears the store then, too. False where this host keeps no such note.
+  Future<bool> clearBeforeNextSignIn({bool everything = false});
 
   /// Finishes a purge queued by an earlier, possibly failed, sign-out.
   ///
@@ -77,7 +80,7 @@ class NullCookieJarPort implements CookieJarPort {
   Future<bool> clearAll() async => true;
 
   @override
-  Future<bool> clearBeforeNextSignIn() async => true;
+  Future<bool> clearBeforeNextSignIn({bool everything = false}) async => true;
 
   @override
   Future<bool> completePendingClear() async => true;

@@ -661,6 +661,7 @@ void main() {
     for (final (outcome, says) in [
       (_Outcome.notCovered, _l10n.hermesDashboardSignInLoadFailed),
       (_Outcome.serversUnread, _l10n.webPageServersUnread),
+      (_Outcome.notCleared, _l10n.earlierSignInNotCleared),
     ]) {
       signIn.outcome = outcome;
       await editor.signInToDashboard();
