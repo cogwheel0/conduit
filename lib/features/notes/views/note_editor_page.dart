@@ -501,6 +501,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (noteEditorHasPage(note, _pageId)) return false;
     _pageId = kNoteMainPageId;
     _noticeLow = null;
+    _draftFailed = false;
     _persistence.pageMissing = false;
     return true;
   }

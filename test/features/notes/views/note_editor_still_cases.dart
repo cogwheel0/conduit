@@ -194,6 +194,65 @@ void _stillCases({
     expectLow(false);
   });
 
+  testWidgets('what failed on a page is not said on the main one once a sync '
+      'takes that page away', (tester) async {
+    Map<String, dynamic> note(List<String> pages) => _noteJson(
+      writeAccess: false,
+      md: md,
+      pages: [
+        for (final id in pages)
+          {
+            'id': id,
+            'title': id,
+            'content': {'md': '$id\n\n$md', 'html': '', 'json': null},
+          },
+      ],
+    );
+    // Both hold words that the server refused.
+    Future<void> keep(List<String> pages) async {
+      await store(note(pages));
+      final row = (await db().notesDao.getNote('note-1'))!;
+      await db().update(db().notes).write(
+        NotesCompanion(
+          dirtyData: const Value(true),
+          data: Value(
+            jsonEncode({...decodeJsonMap(row.data), kNoteDirtyPagesKey: pages}),
+          ),
+        ),
+      );
+    }
+
+    await keep(['main', 'p2']);
+    final api = _DetailApi(detail: note(['main', 'p2']));
+    await pump(tester, api);
+    await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
+    await tester.pumpAndSettle();
+    final failed = find.text(
+      AppLocalizations.of(
+        tester.element(find.byType(NoteEditorPage)),
+      )!.errorMessage,
+    );
+    final discard = find.byKey(const ValueKey<String>('note-discard-draft'));
+    api.detailError = StateError('not reached');
+    await tester.tap(discard);
+    await tester.pumpAndSettle();
+    expect(failed, findsOneWidget);
+
+    await keep(['main']);
+    unawaited(
+      tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh(),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FleatherEditor>(text).controller.document.toPlainText(),
+      startsWith('main'),
+    );
+    expect(discard, findsOneWidget);
+    expect(failed, findsNothing);
+  });
+
   testWidgets('in a low page with large text the words of a notice scroll, and '
       'its buttons are in sight', (tester) async {
     tester.view
