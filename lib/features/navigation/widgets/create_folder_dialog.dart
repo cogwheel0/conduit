@@ -60,7 +60,14 @@ class CreateFolderDialog {
         error: e,
         stackTrace: stackTrace,
       );
-      await onError(failedOrNotReached(l10n, e, l10n.failedToCreateFolder));
+      await onError(
+        folderFailedOrNotReached(
+          l10n,
+          e,
+          l10n.failedToCreateFolder,
+          name: trimmedName,
+        ),
+      );
       return null;
     }
   }
