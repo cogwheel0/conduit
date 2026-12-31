@@ -468,6 +468,7 @@ impl ChannelStore {
                         Ok(page) => {
                             s.list.replace(page.messages, page.has_older);
                             s.hear_again();
+                            s.place_unsent();
                             s.loaded = true;
                             s.older_failed = false;
                             s.failed = None;
@@ -990,6 +991,7 @@ impl ChannelStore {
                     for change in &heard.changes {
                         t.apply(change);
                     }
+                    s.place_unsent();
                     s.changed(cx);
                 });
             }),

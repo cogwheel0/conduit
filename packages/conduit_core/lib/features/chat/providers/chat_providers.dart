@@ -188,6 +188,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
         TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;

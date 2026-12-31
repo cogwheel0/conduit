@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -39,7 +41,8 @@ final class SentMessages {
   /// need not wait for it: whoever empties the message box does
   /// ([SentMessage.stored]). [plain] where the host's drafts are plain texts.
   /// Without [withItems] the message takes nothing that is attached there.
-  /// [boxHasIt] says that the message box holds on to it until it is taken; with
+  /// [boxTakesBack] says that the message box shows it again where it fails and
+  /// can't be sent again from its chat; with
   /// [takes] the stored draft is emptied, in the same write. [model] is the one it
   /// goes to, whatever the draft is for; undecided where that isn't known.
   /// [picked] is what was picked in a plain [text] ([StoredPicks]).
@@ -49,7 +52,7 @@ final class SentMessages {
     required StoredComposerModel model,
     bool plain = false,
     bool withItems = true,
-    bool boxHasIt = false,
+    bool boxTakesBack = false,
     bool takes = false,
     String? picked,
   }) {
@@ -63,7 +66,7 @@ final class SentMessages {
       words: SentWords(text, plain: plain),
       model: model,
       withItems: withItems,
-      boxHasIt: boxHasIt,
+      boxTakesBack: boxTakesBack,
       takes: takes,
       picked: picked,
     );
@@ -143,6 +146,33 @@ final class _Row {
   }
 }
 
+/// One press of Send in a message box. It has a record of its words, which nobody
+/// else's send takes: the press goes along with its own send ([during]), and that
+/// takes the record once ([take]).
+final class PressedMessage {
+  PressedMessage(this.record);
+
+  static const _key = #pressedMessage;
+
+  /// Null where its chat keeps no drafts.
+  final SentMessage? record;
+
+  /// Whether its send has the record, and says what becomes of it.
+  bool get taken => _taken;
+  bool _taken = false;
+
+  Future<T> during<T>(Future<T> Function() send) =>
+      runZoned(send, zoneValues: {_key: this});
+
+  /// The record of the press that the send running now was made with.
+  static SentMessage? take() {
+    final pressed = Zone.current[_key];
+    if (pressed is! PressedMessage || pressed._taken) return null;
+    pressed._taken = true;
+    return pressed.record?.._pressed = true;
+  }
+}
+
 final class SentMessage {
   SentMessage._(
     this._messages,
@@ -152,7 +182,7 @@ final class SentMessage {
     required SentWords words,
     required StoredComposerModel model,
     required bool withItems,
-    required this.boxHasIt,
+    required this.boxTakesBack,
     required bool takes,
     required String? picked,
   }) : _rows = [_Row(store, words)],
@@ -174,7 +204,7 @@ final class SentMessage {
   }
 
   SentMessage._waited(this._messages, this._rows)
-    : boxHasIt = false,
+    : boxTakesBack = false,
       waited = true,
       _inQueue = true {
     stored = Future.wait([for (final row in _rows) ?row._before]);
@@ -184,7 +214,16 @@ final class SentMessage {
 
   /// One, or those that waited and go out together.
   final List<_Row> _rows;
-  final bool boxHasIt;
+  final bool boxTakesBack;
+
+  /// Its message box has the words, and puts them back ([backToDraft]).
+  bool get fromPress => _pressed;
+  bool _pressed = false;
+
+  /// True once it is safe, false once its words go back to the draft. Not done
+  /// while neither is known: it is on its way, or stands in its chat, failed.
+  Future<bool> get whenSafe => _safe.future;
+  final _safe = Completer<bool>();
   Future<void> Function()? _readAgain;
   bool _over = false;
 
@@ -285,7 +324,7 @@ final class SentMessage {
   /// It is stored in its chat, its server has it, or its words are in a message
   /// box.
   Future<void> safe() {
-    if (!_end()) return Future<void>.value();
+    if (!_end(safe: true)) return Future<void>.value();
     return _drop();
   }
 
@@ -295,6 +334,13 @@ final class SentMessage {
     if (_queueClosed) return notSent();
     _end();
     if (!_inQueue) _drop().ignore();
+  }
+
+  /// The draft it was written in takes its words again, and drops what is kept of it
+  /// under these ids as it stores them. It is kept until then: the app may end.
+  Set<String> backToDraft() {
+    _end();
+    return {for (final row in _rows) row.id};
   }
 
   /// It failed, and is seen so in the chat that [container] shows. Its words are
@@ -333,10 +379,11 @@ final class SentMessage {
     if (!_messages._closing) await _readAgain?.call();
   }
 
-  bool _end() {
+  bool _end({bool safe = false}) {
     _standsIn = null;
     _messages._kept.remove(this);
     if (_over) return false;
+    _safe.complete(safe);
     return _over = true;
   }
 }

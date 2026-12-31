@@ -10,7 +10,7 @@ extension _Reconcile on SyncEngine {
   /// reason; [reconcileNow] drives [ReconcileReason.manualRefresh].
   DeletionReconcile? _buildReconcile(Ref ref) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final client = forSync(db == null ? null : _boundClient?.ownedBy(db));
     final chatLocks = _boundChatLocks;
     final clock = _boundClock;
     if (db == null || client == null || chatLocks == null || clock == null) {
@@ -107,7 +107,7 @@ extension _Reconcile on SyncEngine {
   /// list/probe endpoints + note lock domain). Mirrors [_buildReconcile].
   NoteDeletionReconcile? _buildNoteReconcile(Ref ref) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final client = forSync(db == null ? null : _boundClient?.ownedBy(db));
     final noteLocks = _boundNoteLocks;
     final clock = _boundClock;
     if (db == null || client == null || noteLocks == null || clock == null) {
@@ -149,7 +149,7 @@ extension _Reconcile on SyncEngine {
     final looks = _looksForMoreChats;
     final memo = _pullFetchMemo;
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final client = forSync(db == null ? null : _boundClient?.ownedBy(db));
     final clock = _boundClock;
     if (db == null || client == null || clock == null) return;
     // It waits for a server whose version is still to be read.
