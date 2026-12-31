@@ -1516,8 +1516,12 @@ fn banner(n: &notify::Notification, level: NoticeLevel, open: OpenRequest, cx: &
     let toasts = state.stores.toasts.clone();
     let l10n = cx.l10n().clone();
     let message = format!("{} \u{2014} {}", n.title, n.body);
+    let name = n.chat_name.clone();
     let run = crate::stores::toasts::Retry::new(move |cx| {
         log::info!("banner: opening its {}", describe(&open));
+        if let (OpenRequest::Chat { id }, Some(name)) = (&open, &name) {
+            crate::views::chat_pane::not_loaded::told_name(id.clone(), name.clone(), cx);
+        }
         if let Some(shell) = shell(cx) {
             shell.update(cx, |s, cx| s.push(open.clone(), cx));
         }
