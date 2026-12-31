@@ -184,6 +184,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   bool get _isIOS => debugIsIOSOverride ?? Platform.isIOS;
 
+  /// Whether there are native sheets here.
+  bool get isAvailable => _isIOS;
+
   Future<void> syncTheme(NativeSheetThemeConfig theme) async {
     if (!_isIOS || theme == _lastTheme) return;
     _lastTheme = theme;

@@ -84,7 +84,7 @@ final class _FolderEditing {
 
   /// What was changed, with nothing sent yet; null where it was left.
   Future<_FolderEdit?> _form(_FolderEdit? typed) async {
-    if (PlatformUiCapabilities.isIOS) {
+    if (NativeSheetBridge.instance.isAvailable) {
       try {
         return await _iosForm(typed);
       } catch (_) {

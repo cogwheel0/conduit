@@ -265,11 +265,9 @@ void _editIconTests() {
       await tester.pumpAndSettle();
       await tester.tap(overflow);
       await tester.pumpAndSettle();
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       await tester.tap(find.text('Edit Folder'));
       await tester.pump();
       await tester.pump();
-      debugDefaultTargetPlatformOverride = null;
 
       PlatformNativeSheetItem row(PlatformNativeSheetDetail page, String id) =>
           page.items.singleWhere((row) => row.id == id);
