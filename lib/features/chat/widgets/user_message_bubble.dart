@@ -253,6 +253,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           context,
           message: l10n.chatDataControlsResponseRunning,
           whileMeant: whileChatShown(context),
+          type: AdaptiveSnackBarType.error,
         );
       case FileRefusalException(refusal: final file):
         showSendFileRefused(context, file);
@@ -268,12 +269,14 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           maxLines: AdaptiveSnackBar.foreignWordLines,
           ownFirst: true,
           whileMeant: whileChatShown(context),
+          type: AdaptiveSnackBarType.error,
         );
       default:
         AdaptiveSnackBar.show(
           context,
           message: l10n.errorMessage,
           whileMeant: whileChatShown(context),
+          type: AdaptiveSnackBarType.error,
         );
     }
   }

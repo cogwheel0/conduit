@@ -4574,6 +4574,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.errorMessage,
+      type: AdaptiveSnackBarType.error,
     );
   }
 
