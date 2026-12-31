@@ -55,6 +55,7 @@ use gpui_kit::{AsyncApp, Context, Entity, EventEmitter, Subscription, Task, Weak
 use serde_json::Value;
 
 mod account_rule;
+mod coming_back;
 mod server_status;
 
 use super::accounts::AccountsStore;
@@ -227,6 +228,7 @@ pub struct SessionStore {
     generation: u64,
     /// The account-list signature the last refresh saw.
     seen_accounts: Option<String>,
+    coming_back: bool,
     /// Asks made since the route was last known ([`RESOLVE_ATTEMPTS`]).
     resolve_attempts: u32,
     /// `direct.list`/`hermes.settings` answers still to come in this
@@ -303,6 +305,7 @@ impl SessionStore {
             preview: None,
             generation: 0,
             seen_accounts: None,
+            coming_back: false,
             resolve_attempts: 0,
             backends_pending: 0,
             _refresh: None,
@@ -480,11 +483,10 @@ impl SessionStore {
         cx: &mut Context<Self>,
     ) {
         self.request = Some(request);
-        self.auth = None;
+        self.starts_anew(cx);
         self.server = None;
         self.direct = None;
         self.hermes = None;
-        self.system_capabilities = None;
         self.capabilities_failed = false;
         self.error = None;
         self.seen_accounts = None;
@@ -632,12 +634,12 @@ impl SessionStore {
     /// ends the asking.
     fn keep_resolving(&mut self, failed: Option<RpcError>, cx: &mut Context<Self>) {
         if self.preview.is_some() || self.route(cx) != Route::Unknown {
-            self.resolve_attempts = 0;
-            self._resolve = None;
+            self.route_is_known();
             return;
         }
         if self.resolve_attempts >= RESOLVE_ATTEMPTS {
             log::warn!("session: still no route after {RESOLVE_ATTEMPTS} attempts");
+            self.coming_back = false;
             self.error = Some(failed.unwrap_or_else(|| {
                 conduit_daemon::protocol::error(
                     UNRESOLVED,
@@ -708,8 +710,7 @@ impl SessionStore {
     fn backend_landed(&mut self, cx: &mut Context<Self>) {
         self.backends_pending = self.backends_pending.saturating_sub(1);
         if self.route(cx) != Route::Unknown {
-            self.resolve_attempts = 0;
-            self._resolve = None;
+            self.route_is_known();
         }
         cx.notify();
     }
