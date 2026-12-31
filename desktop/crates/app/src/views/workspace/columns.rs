@@ -70,3 +70,76 @@ impl WorkspacePane {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::sheet::AutoAnswer;
+    use conduit_protocol::{WorkspaceKind, methods};
+
+    /// The list's keys go with the list: out of sight, none opens another item or
+    /// deletes the one that is open.
+    #[gpui_kit::test]
+    fn the_lists_keys_rest_while_an_item_stands_alone(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceCapabilities>(editor::bench::manages_all());
+        daemon.on::<methods::WorkspaceGet>(|asked| {
+            let id = asked["id"].clone();
+            let detail = editor::bench::detail(
+                WorkspaceKind::Skills,
+                serde_json::json!({"id": id, "name": "Trail", "content": "Bring a map."}),
+            );
+            Ok(serde_json::to_value(detail).unwrap())
+        });
+        // Questions answer "yes" (Delete).
+        vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(true))));
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Skills, window, cx)
+        });
+        page.run_until_parked();
+        let press = |width: f32, key: &str, page: &mut gpui_kit::VisualTestContext| {
+            page.simulate_resize(gpui_kit::size(px(width), px(420.)));
+            pane.update_in(page, |p, window, cx| {
+                p.list(WorkspaceSection::Skills).items = ["trail", "shore"]
+                    .map(|id| WorkspaceItem {
+                        kind: WorkspaceKind::Skills,
+                        id: id.into(),
+                        name: id.into(),
+                        subtitle: None,
+                        owner_name: None,
+                        write_access: true,
+                        active: None,
+                        public: false,
+                        updated_at_ms: None,
+                        tags: vec![],
+                        external: false,
+                        hidden: false,
+                        function_count: None,
+                    })
+                    .into();
+                p.open_now(WorkspaceSection::Skills, Some("trail".into()), window, cx);
+                window.focus(&p.focus, cx);
+            });
+            page.run_until_parked();
+            page.simulate_keystrokes(key);
+            page.run_until_parked();
+            let open = pane.read_with(page, |p, cx| {
+                let editor = p.editors.get(&WorkspaceSection::Skills)?;
+                editor.item_id(cx)
+            });
+            let deleted = daemon.calls::<methods::WorkspaceDelete>().len();
+            (open, deleted)
+        };
+        let delete = if cfg!(target_os = "macos") {
+            "cmd-backspace"
+        } else {
+            "delete"
+        };
+        let (trail, shore) = (Some("trail".to_string()), Some("shore".to_string()));
+        assert_eq!(press(443., "down", page), (trail.clone(), 0));
+        assert_eq!(press(443., delete, page), (trail, 0));
+        // Beside the list they act.
+        assert_eq!(press(700., "down", page), (shore, 0));
+        assert_eq!(press(700., delete, page).1, 1);
+    }
+}

@@ -1054,7 +1054,8 @@ impl WorkspacePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.focus.is_focused(window) {
+        // They act on what the list shows, while it does.
+        if !self.focus.is_focused(window) || self.item_alone(window, cx) {
             return false;
         }
         let k = &e.keystroke;

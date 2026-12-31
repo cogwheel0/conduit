@@ -761,7 +761,7 @@ mod tests {
             let height = page.update(|window, _| window.viewport_size().height);
             assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
             // Reverted, nothing is left to save, and nothing to say.
-            let revert = page.debug_bounds("workspace-editor-revert").unwrap();
+            let revert = page.debug_bounds("workspace-editor-revert-button").unwrap();
             page.simulate_click(revert.center(), gpui_kit::Modifiers::none());
             page.run_until_parked();
             assert!(!pane.read_with(page, |p, cx| p.editors[&section].is_dirty(cx)));
@@ -809,7 +809,9 @@ mod tests {
             "workspace-editor-revert",
             "workspace-editor-save",
         ] {
-            let at = page.debug_bounds(button).unwrap();
+            let at = page
+                .debug_bounds(format!("{button}-button").leak())
+                .unwrap();
             assert!(
                 at.left() >= px(24.) && at.right() < right - px(11.) && at.bottom() <= bottom,
                 "{button}: {at:?}"
@@ -821,7 +823,7 @@ mod tests {
             );
         }
         // Back asks about the unsaved change first, and leaves it on No.
-        let back = page.debug_bounds("workspace-back").unwrap().center();
+        let back = page.debug_bounds("workspace-back-button").unwrap().center();
         let shown = |page: &mut gpui_kit::VisualTestContext, answer: bool| {
             page.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(answer))));
             page.simulate_click(back, gpui_kit::Modifiers::none());
@@ -841,7 +843,7 @@ mod tests {
         page.simulate_resize(gpui_kit::size(px(684.), bottom));
         page.run_until_parked();
         assert!(page.debug_bounds("workspace-list").is_some());
-        assert!(page.debug_bounds("workspace-back").is_none());
+        assert!(page.debug_bounds("workspace-back-button").is_none());
     }
 
     /// `Ctrl+S`, and what stands there while it saves, are wider than `⌘S`.
@@ -874,7 +876,7 @@ mod tests {
             let (_, row) = cx.add_window_view(|_, _| Row(label.into(), room));
             row.run_until_parked();
             for button in ["workspace-editor-revert", "workspace-editor-save"] {
-                let at = row.debug_bounds(button).unwrap();
+                let at = row.debug_bounds(format!("{button}-button").leak()).unwrap();
                 assert!(
                     at.left() >= px(12.) && at.right() <= px(room - 12.),
                     "{button} in {room}: {at:?}"
@@ -896,7 +898,7 @@ mod tests {
                 }
             }
             widths.push(
-                row.debug_bounds("workspace-editor-save")
+                row.debug_bounds("workspace-editor-save-button")
                     .unwrap()
                     .size
                     .width,

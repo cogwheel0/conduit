@@ -386,7 +386,7 @@ impl RenderOnce for Button {
         let (id, said, chord) = (self.id.clone(), self.id.clone(), self.id.clone());
         let el = div()
             .id(self.id)
-            .debug_selector(move || id.to_string())
+            .debug_selector(move || format!("{id}-button"))
             .role(Role::Button)
             .aria_label(self.name.unwrap_or_else(|| self.label.clone()))
             .when_some(self.trailing_shortcut.clone(), |d, k| {
