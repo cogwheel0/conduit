@@ -305,6 +305,10 @@ pub(super) fn server(
     stores.session.update(vcx, |s, cx| {
         s.system_capabilities = Some(conduit_protocol::Capabilities {
             calendar: true,
+            automations: true,
+            scheduled_tasks: true,
+            artifacts: true,
+            workspace: true,
             ..Default::default()
         });
         s.server = serde_json::from_value(json!({

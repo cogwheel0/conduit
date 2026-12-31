@@ -51,6 +51,7 @@ use crate::stores::Stores;
 use crate::stores::navigation::AreaItem;
 use crate::views::dates::{Form, format};
 use crate::views::forms;
+use crate::views::status::EndRoom;
 
 /// The list column's width.
 pub const LIST_WIDTH: f32 = 300.;
@@ -396,8 +397,11 @@ impl TasksPane {
                     (_, Some(i)) => i.saturating_sub(1),
                     _ => 0,
                 };
-                self.scroll
-                    .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                let bottom = px((next + 1) as f32 * ROW_HEIGHT);
+                if !EndRoom::clear(&self.scroll, bottom, cx) {
+                    self.scroll
+                        .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                }
                 self.select(&items[next].id.clone(), cx);
                 // The pane has the keyboard, not the row: say which.
                 crate::views::a11y::announce_row(&items[next].name, next, items.len(), cx);
@@ -481,12 +485,16 @@ impl TasksPane {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let items = self.summaries(cx);
+        let more = self.stores.tasks.read(cx).list.as_ref();
+        let more = more.is_some_and(|l| l.has_more);
         range
             .map(|i| {
                 if let Some(task) = items.get(i) {
                     self.row(task, i, window, cx)
-                } else {
+                } else if more && i == items.len() {
                     self.more_row(cx)
+                } else {
+                    div().into_any_element()
                 }
             })
             .collect()
@@ -568,6 +576,7 @@ impl TasksPane {
         let menu_task = task.clone();
         div()
             .id(ElementId::NamedInteger("tasks-row".into(), index as u64))
+            .debug_selector(|| format!("page-row-{index}"))
             .role(Role::Row)
             .aria_label(SharedString::from(label))
             .aria_selected(selected)
@@ -793,6 +802,7 @@ impl TasksPane {
         if list.has_more {
             sizes.push(size(px(LIST_WIDTH), px(MORE_HEIGHT)));
         }
+        sizes.extend(EndRoom::row(LIST_WIDTH, cx));
         let _ = count;
         div()
             .flex_1()
@@ -838,7 +848,6 @@ impl TasksPane {
                     |this, range, window, cx| this.render_rows(range, window, cx),
                 )
                 .track_scroll(&self.scroll)
-                .pb(crate::views::status::EndRoom::of(cx))
                 .flex_1(),
             )
             .into_any_element()

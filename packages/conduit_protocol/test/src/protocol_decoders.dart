@@ -245,6 +245,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'workspaceQuery': WorkspaceQuery.fromJson,
       'workspacePage': WorkspacePage.fromJson,
       'workspaceRef': WorkspaceRef.fromJson,
+      'workspaceToggle': WorkspaceToggle.fromJson,
       'workspaceRelation': WorkspaceRelation.fromJson,
       'workspaceModelDto': WorkspaceModelDto.fromJson,
       'workspaceKnowledgeDto': WorkspaceKnowledgeDto.fromJson,

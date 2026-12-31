@@ -482,6 +482,27 @@ impl EndRoom {
     pub fn of(cx: &App) -> gpui_kit::Pixels {
         px(cx.try_global::<Self>().map_or(0., |room| room.0))
     }
+
+    /// The last row of a list that draws only the rows in sight: the room, and nothing in
+    /// it. As padding, such a list would draw no rows there.
+    pub fn row(width: f32, cx: &App) -> Option<gpui_kit::Size<gpui_kit::Pixels>> {
+        let room = Self::of(cx);
+        (room > px(0.)).then(|| gpui_kit::size(px(width), room))
+    }
+
+    /// Scrolls a row that ends at `bottom` in such a list up until it is clear of the
+    /// banner. False if it ends above that already.
+    pub fn clear(scroll: &gpui_kit::ScrollHandle, bottom: gpui_kit::Pixels, cx: &App) -> bool {
+        let (height, room) = (scroll.bounds().size.height, Self::of(cx));
+        let mut offset = scroll.offset();
+        let over = bottom + offset.y - (height - room);
+        if room == px(0.) || height <= room || over <= px(0.) {
+            return false;
+        }
+        offset.y -= over;
+        scroll.set_offset(offset);
+        true
+    }
 }
 
 impl gpui_kit::Global for EndRoom {}

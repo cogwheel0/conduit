@@ -47,6 +47,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::views::settings::controls;
+use crate::views::status::EndRoom;
 
 /// The calendars column's width.
 pub const CALENDARS_WIDTH: f32 = 224.;
@@ -380,8 +381,14 @@ impl CalendarPane {
             crate::views::a11y::announce_row(&row, next, items.len(), cx);
         }
         self.selected = Some((key, day));
-        self.scroll
-            .scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+        let above = (self.agenda(cx)).map_or(0., |agenda| {
+            let rows = agenda_rows(&agenda);
+            rows.iter().take(row + 1).map(height_of).sum::<f32>()
+        });
+        if !EndRoom::clear(&self.scroll, px(above), cx) {
+            self.scroll
+                .scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 
@@ -714,6 +721,7 @@ impl CalendarPane {
                     let item = agenda.days[*d].items[*n].clone();
                     self.item_row(&agenda, &item, *d, i, window, cx)
                 }
+                // The room at the end.
                 None => div().into_any_element(),
             })
             .collect()
@@ -970,19 +978,12 @@ impl CalendarPane {
                     .then(|| ("calendar-empty-add", l.calendar_add_event(), false)),
             );
         }
+        let rows = agenda_rows(agenda);
+        let heights = rows.iter().map(height_of);
+        let sizes = heights.map(|height| size(px(AGENDA_WIDTH), px(height)));
         let sizes = Rc::new(
-            agenda_rows(agenda)
-                .iter()
-                .map(|row| {
-                    size(
-                        px(AGENDA_WIDTH),
-                        px(match row {
-                            AgendaRow::Stale => NOTICE_HEIGHT,
-                            AgendaRow::Day(_) => DAY_HEIGHT,
-                            AgendaRow::Item(..) => ITEM_HEIGHT,
-                        }),
-                    )
-                })
+            sizes
+                .chain(EndRoom::row(AGENDA_WIDTH, cx))
                 .collect::<Vec<_>>(),
         );
         v_virtual_list(
@@ -993,8 +994,16 @@ impl CalendarPane {
         )
         .track_scroll(&self.scroll)
         .flex_1()
-        .pb(px(12.) + crate::views::status::EndRoom::of(cx))
+        .pb(px(12.))
         .into_any_element()
+    }
+}
+
+fn height_of(row: &AgendaRow) -> f32 {
+    match row {
+        AgendaRow::Stale => NOTICE_HEIGHT,
+        AgendaRow::Day(_) => DAY_HEIGHT,
+        AgendaRow::Item(..) => ITEM_HEIGHT,
     }
 }
 

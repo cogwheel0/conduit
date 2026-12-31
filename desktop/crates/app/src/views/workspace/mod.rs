@@ -22,6 +22,7 @@ pub mod model;
 pub mod prompt;
 pub mod sheets;
 pub mod skill;
+mod switching;
 pub mod tool;
 pub mod transfer;
 
@@ -57,9 +58,11 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::WorkspaceSection;
+use crate::stores::pressed::Pressed;
 use crate::stores::rpc::Rpc;
 use crate::stores::session::SessionEvent;
 use crate::views::settings::controls::{self, Choice};
+use crate::views::status::EndRoom;
 
 pub use editor::{EditorEvent, ItemEditor};
 
@@ -344,6 +347,8 @@ pub struct WorkspacePane {
     /// A row whose context menu is open (outlined while it is).
     context_target: Option<String>,
     loads: HashMap<WorkspaceSection, Task<()>>,
+    /// The switches on their way, by section and item.
+    pressed: Pressed,
     editor_subscriptions: HashMap<WorkspaceSection, Subscription>,
     _search: Option<Task<()>>,
     _access: Option<Task<()>>,
@@ -416,6 +421,7 @@ impl WorkspacePane {
             scroll: VirtualListScrollHandle::new(),
             context_target: None,
             loads: HashMap::new(),
+            pressed: Pressed::default(),
             editor_subscriptions: HashMap::new(),
             _search: None,
             _access: None,
@@ -455,6 +461,7 @@ impl WorkspacePane {
         self.editors.clear();
         self.editor_subscriptions.clear();
         self.loads.clear();
+        self.pressed.clear();
         self.access = None;
         self.load_access(cx);
         let section = self.section;
@@ -535,10 +542,13 @@ impl WorkspacePane {
                 list.loading = false;
                 match result {
                     Ok(page) => {
-                        list.items = page.items;
+                        let items = s.with_pressed(section, page.items);
+                        let list = s.list(section);
+                        list.items = items;
                         list.total = page.total;
                         list.has_more = page.has_more;
                         list.loaded = true;
+                        s.editor_follows_list(section, cx);
                     }
                     Err(e) => {
                         log::warn!("workspace.list {}: {e}", section.id());
@@ -815,6 +825,7 @@ impl WorkspacePane {
         cx: &mut Context<Self>,
     ) {
         match event {
+            EditorEvent::Adopted => self.editor_follows_press(section, cx),
             EditorEvent::Created(id) => {
                 self.selected.insert(section, id.clone());
                 self.load(section, false, cx);
@@ -900,46 +911,6 @@ impl WorkspacePane {
         self.stores
             .toasts
             .update(cx, |t, cx| t.show(level, text, cx));
-    }
-
-    /// Switches item `id` on or off.
-    pub fn toggle(&mut self, section: WorkspaceSection, id: String, cx: &mut Context<Self>) {
-        // At once in the list; the daemon's answer settles it.
-        if let Some(item) = self.list(section).items.iter_mut().find(|i| i.id == id)
-            && let Some(active) = item.active
-        {
-            item.active = Some(!active);
-        }
-        cx.notify();
-        let call = self.rpc.call::<methods::WorkspaceToggle>(&WorkspaceRef {
-            kind: kind_of(section),
-            id: id.clone(),
-        });
-        let account = active_account(&self.stores, cx);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                // Another account's lists now: nothing of this one's.
-                if active_account(&s.stores, cx) != account {
-                    return;
-                }
-                match result {
-                    Ok(item) => {
-                        if let Some(row) = s.list(section).items.iter_mut().find(|i| i.id == id) {
-                            *row = item;
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("workspace.toggle: {e}");
-                        let text = editor::failure_text(&e, cx.l10n());
-                        s.toast(NoticeLevel::Error, text, cx);
-                        s.load(section, false, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Duplicate: the server makes the copy, which opens.
@@ -1080,8 +1051,11 @@ impl WorkspacePane {
                 };
                 if Some(next) != current {
                     let id = shown[next].id.clone();
-                    self.scroll
-                        .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                    let bottom = px((next + 1) as f32 * ROW_HEIGHT);
+                    if !EndRoom::clear(&self.scroll, bottom, cx) {
+                        self.scroll
+                            .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                    }
                     // The pane has the keyboard, not the row: say which.
                     let name = display_name(&shown[next]);
                     crate::views::a11y::announce_row(&name, next, shown.len(), cx);
@@ -1466,7 +1440,7 @@ impl WorkspacePane {
             .map(|i| {
                 if i < shown.len() {
                     self.row(&shown[i], i, window, cx)
-                } else if more_row {
+                } else if more_row && i == shown.len() {
                     self.more_row(&list, cx)
                 } else {
                     div().into_any_element()
@@ -1566,6 +1540,7 @@ impl WorkspacePane {
                 "workspace-row".into(),
                 index as u64,
             ))
+            .debug_selector(|| format!("page-row-{index}"))
             .role(Role::Row)
             .aria_label(label)
             .aria_selected(selected)
@@ -1749,7 +1724,9 @@ impl WorkspacePane {
                 })
                 .into_any_element();
         }
-        let sizes = Rc::new(vec![size(px(LIST_WIDTH), px(ROW_HEIGHT)); count]);
+        let mut sizes = vec![size(px(LIST_WIDTH), px(ROW_HEIGHT)); count];
+        sizes.extend(EndRoom::row(LIST_WIDTH, cx));
+        let sizes = Rc::new(sizes);
         v_virtual_list(
             cx.entity(),
             "workspace-rows",
@@ -1757,7 +1734,6 @@ impl WorkspacePane {
             |this, range, window, cx| this.render_rows(range, window, cx),
         )
         .track_scroll(&self.scroll)
-        .pb(crate::views::status::EndRoom::of(cx))
         .flex_1()
         .into_any_element()
     }

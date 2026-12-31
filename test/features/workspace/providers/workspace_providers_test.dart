@@ -103,8 +103,8 @@ void main() {
 
     final result = await container
         .read(workspaceModelsProvider.notifier)
-        .toggle('model-1');
-    check(result.id).equals('model-1');
+        .setActive('model-1', false);
+    check(result.item?.id).equals('model-1');
 
     final state = container.read(workspaceModelsProvider).requireValue;
     // The busy flag is released and the prior items are preserved.

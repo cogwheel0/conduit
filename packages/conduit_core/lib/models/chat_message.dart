@@ -662,3 +662,13 @@ ChatCodeExecutionResult? _safeCodeExecutionResult(dynamic value) {
   }
   return null;
 }
+
+/// The name of the model that wrote [message], where it carries one: as this app
+/// writes it, or as a server did.
+String? messageModelName(ChatMessage message) {
+  for (final key in const ['modelName', 'model_name']) {
+    final name = message.metadata?[key]?.toString().trim() ?? '';
+    if (name.isNotEmpty) return name;
+  }
+  return null;
+}

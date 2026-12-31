@@ -980,12 +980,12 @@ impl Render for MainWindow {
                     .flex_col()
                     .items_center()
                     .px(px(20.))
+                    .children(banners.over_card)
                     .children(
                         shows_main
                             .then(|| toast_dock(&self.stores.toasts, 0., window, cx))
                             .flatten(),
                     )
-                    .children(banners.over_card)
                     .child(self.approvals.clone())
             });
         // On the main frame the chat pane docks toasts above its composer,
@@ -3920,6 +3920,9 @@ mod area_toasts_tests;
 
 #[cfg(test)]
 mod banner_tests;
+
+#[cfg(test)]
+mod end_room_tests;
 
 #[cfg(test)]
 mod held_question_tests;
