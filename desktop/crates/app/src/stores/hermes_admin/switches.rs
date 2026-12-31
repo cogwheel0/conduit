@@ -128,14 +128,15 @@ impl HermesAdminStore {
                     Err(e) => {
                         log::info!("hermes.mcp.setEnabled: {e}");
                         let Some(said) = last else { return };
-                        let text = if not_reloaded(&e) {
+                        let (level, text) = if not_reloaded(&e) {
                             s.refresh_mcp(cx);
-                            cx.l10n().hermes_mcp_not_reloaded()
+                            (NoticeLevel::Info, cx.l10n().hermes_mcp_not_reloaded())
                         } else {
                             s.show_server(&name, said, cx);
-                            cx.l10n().desktop_hermes_mcp_action_failed()
+                            let failed = cx.l10n().desktop_hermes_mcp_action_failed();
+                            (NoticeLevel::Error, failed)
                         };
-                        let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                        let _ = toasts.update(cx, |t, cx| t.show(level, text, cx));
                     }
                 }
             });
