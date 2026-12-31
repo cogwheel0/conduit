@@ -2,6 +2,10 @@ import 'package:flutter/foundation.dart' show listEquals;
 
 import '../widgets/answer_words.dart';
 
+/// Who moves the transcript: a new question on its way to the top, the chat's
+/// end, or the reader.
+enum ChatTimelineScrollMode { anchoringNewTurn, followingLatest, freeScrolling }
+
 /// Whether a chat page at the chat's end goes along with what grows there, by
 /// the rows it shows.
 class ShownTurns {
@@ -11,6 +15,16 @@ class ShownTurns {
   /// A row built anew doesn't: it has another height at first.
   bool get rest => _rest;
   bool _rest = false;
+
+  /// What is on screen stays, and what is new comes below it.
+  bool staysPut(ChatTimelineScrollMode mode) =>
+      mode == ChatTimelineScrollMode.freeScrolling || restsAtEnd(mode);
+
+  bool restsAtEnd(ChatTimelineScrollMode mode) =>
+      mode == ChatTimelineScrollMode.followingLatest && _rest;
+
+  bool goesAlong(ChatTimelineScrollMode mode) =>
+      mode == ChatTimelineScrollMode.followingLatest && !_rest;
 
   List<String> _rows = const [];
 
@@ -35,12 +49,13 @@ class ShownTurns {
   }
 
   /// [rows] are shown, [running] being the one whose answer is written.
-  /// [mayComeUnder]: the page follows the chat's end, and a turn that is new
-  /// wasn't asked here, where a question goes to the top.
+  /// A turn that is new under a page at rest was asked elsewhere: a question
+  /// from here goes to the top, unless it is [spoken].
   void show(
     List<String> rows, {
     required String? running,
-    required bool mayComeUnder,
+    required ChatTimelineScrollMode mode,
+    required bool spoken,
   }) {
     final shown = _rows;
     _rows = rows;
@@ -49,8 +64,8 @@ class ShownTurns {
       _openedAt = rows.lastOrNull;
       _coming = null;
     } else if (!listEquals(rows, shown)) {
-      if (mayComeUnder &&
-          _rest &&
+      if (restsAtEnd(mode) &&
+          !spoken &&
           rows.length > shown.length &&
           listEquals(rows.sublist(0, shown.length), shown)) {
         _passed = running;
