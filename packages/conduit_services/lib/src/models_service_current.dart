@@ -119,6 +119,24 @@ extension on ModelsService {
     );
   }
 
+  /// The chat of a Hermes session on another connection than the one in use, as
+  /// far as its name goes: nothing of it is read for that.
+  Conversation? _hermesChatElsewhere(String? chatId) {
+    final session = chatId == null ? null : hermesSessionOf(_now(chatId)!);
+    final connection = session == null ? null : _hermesElsewhere?.call(session);
+    if (connection == null) return null;
+    final now = DateTime.now();
+    return markNativeHermesConversation(
+      Conversation(
+        id: chatId!,
+        title: '',
+        createdAt: now,
+        updatedAt: now,
+        metadata: {kHermesConnectionIdentityMetadataKey: connection},
+      ),
+    );
+  }
+
   /// The picks of the account in charge, for the core
   /// ([ChatPicksElsewhere.now]).
   core.Model? Function(String chatId) _picksNow() {

@@ -1017,6 +1017,9 @@ fn a_chat_says_its_own_hermes_connection(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let name = |cx: &mut TestAppContext| store.read_with(cx, |s, _| s.selected_model_name());
     assert_eq!(name(cx).as_deref(), Some("Skerry"));
+    // The one in use has the same id.
+    store.update(cx, |s, cx| s.select_model("hermes:agent:default", cx));
+    assert_eq!(name(cx).as_deref(), Some("Harbour"));
     store.update(cx, |s, cx| s.select_model("kestrel", cx));
     assert_eq!(name(cx).as_deref(), Some("Kestrel"));
 }

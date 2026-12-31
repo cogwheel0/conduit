@@ -458,6 +458,16 @@ void _onThisDevice() {
       hermes.rename('pier', 'Skerry');
       check(app.container.read(openChatModelShownProvider).own)
           .equals('Skerry');
+      // The one in use, picked there by hand, comes first.
+      check(
+        applyChatModelPick(
+          app.container,
+          gate,
+          target: captureChatSendOwner(app.container),
+        ),
+      ).isTrue();
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).own).isNull();
     });
 
     for (final (agreed, early) in [

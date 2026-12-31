@@ -537,7 +537,16 @@ void main() {
     events.tap((event, _, _) {
       if (event == ConduitEvents.modelsChanged) told++;
     });
-    final models = ModelsService(container, events: events);
+    const ofHermes = '${kHermesSessionConversationIdPrefix}tides';
+    final models = ModelsService(
+      container,
+      events: events,
+      hermesElsewhere: (session) => session == 'tides'
+          ? HermesConfigController.connectionIdentityFor(
+              container.read(hermesConnectionsProvider).last,
+            )
+          : null,
+    );
     addTearDown(models.dispose);
     Future<void> put(String connection) =>
         container.read(chatConnectionNotesProvider.notifier).put(db, 'chat', [
@@ -556,11 +565,11 @@ void main() {
     // Its message box says the same, a bot's own title before it.
     final composer = ComposerService(
       container,
-      readChat: (id) async => id == 'bot'
+      readChat: (id) async => id == 'bot' || id == ofHermes
           ? markNativeHermesConversation(
               _harbour(id).copyWith(
                 metadata: {
-                  kHermesBotTitleMetadataKey: 'Field Guide',
+                  if (id == 'bot') kHermesBotTitleMetadataKey: 'Field Guide',
                   kHermesConnectionIdentityMetadataKey:
                       HermesConfigController.connectionIdentityFor(
                         container.read(hermesConnectionsProvider).last,
@@ -576,6 +585,17 @@ void main() {
     check(await boxOf('chat')).equals('Skerry');
     check(await boxOf('unnoted')).equals('Harbour');
     check(await boxOf('bot')).equals('Field Guide');
+
+    // So does a chat of Hermes's own, until the one in use is picked there.
+    check(await shown(ofHermes)).equals((agent.id, 'Skerry'));
+    check(await shown('${kHermesSessionConversationIdPrefix}here')).equals((
+      agent.id,
+      null,
+    ));
+    check(await boxOf(ofHermes)).equals('Skerry');
+    await models.select(agent.id, chatId: ofHermes);
+    check(await shown(ofHermes)).equals((agent.id, null));
+    check(await boxOf(ofHermes)).equals('Harbour');
 
     // It gets another name, is in use, and is removed.
     final hermes =

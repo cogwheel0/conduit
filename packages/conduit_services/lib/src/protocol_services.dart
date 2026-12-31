@@ -335,6 +335,7 @@ final class ProtocolServices {
       events: events,
       temporary: temporaryChat,
       scopeOf: turns.scopeOf,
+      hermesElsewhere: hermes.connection.elsewhere,
     );
     turns
       ..modelNow = models.modelFor

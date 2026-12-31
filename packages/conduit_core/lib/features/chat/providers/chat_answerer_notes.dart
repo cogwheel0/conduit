@@ -224,6 +224,14 @@ String? hermesNameElsewhere(
   if (_notedOnDevice(read, chat)?.note?.profileId != null) {
     own = _notedHermesElsewhere(read, chat);
   } else {
+    // Nothing notes a pick in a chat of Hermes's own: that is the one in use.
+    final open = read(activeConversationProvider);
+    final pick =
+        read(chatPicksElsewhereProvider).now?.call()(chat.id) ??
+        (open?.id == chat.id ? _pickIn(read, chat) : null);
+    if (pick != null && isHermesModel(pick) && pick.name == model.name) {
+      return null;
+    }
     // That asks for them past their provider, and a new name is told there.
     read(hermesConnectionsProvider);
     try {
@@ -330,7 +338,7 @@ String? _ownModelName(Conversation chat) {
       .firstOrNull;
   return chatModelPresentation(
     rawModel: libreChat ? answer?.model : id,
-    fallbackModelName: answer == null ? null : _messageModelName(answer),
+    fallbackModelName: answer == null ? null : messageModelName(answer),
     models: null,
   ).displayName;
 }

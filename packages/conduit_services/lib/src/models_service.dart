@@ -51,6 +51,10 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
         isLocallyMintedDirectModel;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         HermesConfigController,
@@ -157,6 +161,7 @@ final class ModelsService {
     EventBus? events,
     this._temporary,
     this._scopeOf,
+    this._hermesElsewhere,
     this._timer = Timer.new,
   }) : _events = events {
     _container.read(chatPicksElsewhereProvider).now = _picksNow;
@@ -172,6 +177,9 @@ final class ModelsService {
   final _unread = <String, ({AccountScope account, Timer timer})>{};
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
+
+  /// The connection a Hermes session is on, where that isn't the one in use.
+  final String? Function(String sessionId)? _hermesElsewhere;
 
   /// Per account ([AccountScope.chooser]: the server and user, the
   /// LibreChat account, whichever backend is in charge; or a demo), per chat (null:
@@ -670,7 +678,7 @@ final class ModelsService {
       selectedId: selectedId,
       selectedName: hermesNameElsewhere(
         _container.read,
-        resolved.conversation ?? conversation,
+        resolved.conversation ?? conversation ?? _hermesChatElsewhere(chatId),
         selected,
       ),
       agents: agents.map(summarize).toList(growable: false),

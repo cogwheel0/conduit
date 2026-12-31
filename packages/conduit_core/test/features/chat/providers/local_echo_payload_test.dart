@@ -84,6 +84,11 @@ void main() {
       final question = message.copyWith(role: 'user', error: null);
       check(localEchoRowForMessage('chat-1', question).payload)
           .not((p) => p.containsKey('modelName'));
+      final older = message.copyWith(
+        metadata: {'modelName': ' ', 'model_name': 'Harbour'},
+      );
+      check(localEchoRowForMessage('chat-1', older).payload['modelName'])
+          .equals('Harbour');
       final unnamed = message.copyWith(metadata: null);
       check(localEchoRowForMessage('chat-1', unnamed).payload)
           .not((p) => p.containsKey('modelName'));
