@@ -61,13 +61,15 @@ impl Asker {
 }
 
 /// The end of `sent`, the first send of `turn` in `store`'s chat: a refusal
-/// that has to be asked about is, and stays the answer after a no.
+/// that has to be asked about is, and stays the answer after a no. `again` once it goes
+/// out another time.
 pub async fn send_asking(
     asker: &Asker,
     store: Entity<ChatStore>,
     mut turn: SendTurn,
     pending: PendingMessage,
     sent: Task<Result<SendTurnAccepted, RpcError>>,
+    again: impl Fn(&mut App),
     cx: &mut AsyncWindowContext,
 ) -> Result<SendTurnAccepted, RpcError> {
     let mut result = sent.await;
@@ -77,8 +79,9 @@ pub async fn send_asking(
         && asked.await
     {
         turn.earlier_messages = Some(earlier.agreement);
-        let again = store.update(cx, |s, cx| s.send(turn.clone(), pending.clone(), cx));
-        result = again.await;
+        let sent = store.update(cx, |s, cx| s.send(turn.clone(), pending.clone(), cx));
+        let _ = cx.update(|_, cx| again(cx));
+        result = sent.await;
     }
     result
 }

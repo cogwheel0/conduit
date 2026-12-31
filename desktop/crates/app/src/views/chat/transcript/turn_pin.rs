@@ -124,8 +124,17 @@ impl Transcript {
     /// pinned.
     pub(super) fn turn_pin_follows(&mut self, was_at_end: bool, cx: &mut Context<Self>) {
         let queue = &self.store.read(cx).queue;
-        self.queue_sends |=
-            queue.phase == QueuePhase::Admitting || queue.drafts.iter().any(|draft| draft.frozen);
+        let frozen = |frozen: bool| {
+            let drafts = queue
+                .drafts
+                .iter()
+                .filter(move |draft| draft.frozen == frozen);
+            drafts.map(|draft| draft.id.clone())
+        };
+        // One that is back in the queue didn't go.
+        self.queue_sends &= !frozen(false).any(|id| self.queue_frozen.contains(&id));
+        self.queue_frozen = frozen(true).collect();
+        self.queue_sends |= queue.phase == QueuePhase::Admitting || !self.queue_frozen.is_empty();
         self.queue_sends &= !queue.admission_failed;
         let questions = self.questions(cx);
         let newest = questions.last();
@@ -167,7 +176,7 @@ impl Transcript {
     }
 
     /// Whether the pin holds the page, or takes it there: nothing else moves it then.
-    pub(super) fn holds_turn(&self) -> bool {
+    pub(crate) fn holds_turn(&self) -> bool {
         (self.turn_pin.as_ref()).is_some_and(|pin| pin.at != At::LetGo)
     }
 
@@ -272,6 +281,8 @@ impl Transcript {
             }
             // The chat reaches past the page by now: its room is out of view.
             At::LetGo if end.is_some_and(|end| at < end - 2.) => self.end_turn_pin(),
+            // Its row waits to be measured: on from there.
+            At::Moving(..) => window.request_animation_frame(),
             _ => {}
         }
     }

@@ -85,11 +85,15 @@ impl ChatPane {
             .then(|| self.composer_store.read(cx).sent_from())
             .flatten();
         chat.transcript.update(cx, |t, cx| t.pin_sent(false, cx));
+        let transcript = chat.transcript.downgrade();
         let composer = self.composer.downgrade();
         let models = self.composer_store.downgrade();
         let account = self.account.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
+            let pin = move |cx: &mut App| {
+                let _ = transcript.update(cx, |t, cx| t.pin_sent(false, cx));
+            };
+            let sent = earlier::send_asking(&asker, store, turn, pending, task, pin, cx).await;
             if sent.is_err() {
                 Self::accounts_settled(&this, cx).await;
                 let ours = this.update(cx, |p, _| p.account == account);
