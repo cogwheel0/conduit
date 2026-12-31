@@ -4256,40 +4256,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _echoShownAnswer(),
   ]);
 
-  Future<void> _echoShownAnswer() async {
-    if (!_hasStreamingAssistant) return;
-    final activeId = ref.read(activeConversationProvider)?.id;
-    if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
-      return;
-    }
-    final db = _maybeDatabase();
-    if (db == null) {
-      return;
-    }
-    syncStreamingBuffer();
-    final messages = state;
-    final assistant = messages.lastOrNull;
-    if (assistant?.role != 'assistant' ||
-        assistant!.metadata?['transport'] == kDirectTransport ||
-        ref.read(_hermesRunProjectionStoreProvider).writes(assistant.id)) {
-      return;
-    }
-    final trailingUser = _trailingUserMessage(messages);
-    final ChatLocks locks;
-    try {
-      locks = ref.read(chatLocksProvider);
-    } catch (_) {
-      return;
-    }
-    await _writeTurnEcho(
-      db: db,
-      locks: locks,
-      chatId: activeId,
-      trailingUser: trailingUser,
-      assistant: assistant,
-    );
-  }
-
   /// Reconciles stream leases the native background service could no longer
   /// protect. Live client transports keep their registry ownership; orphaned
   /// direct/Hermes checkpoints use their cold-recovery paths, while OpenWebUI

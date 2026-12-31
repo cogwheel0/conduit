@@ -1,8 +1,8 @@
 part of 'chat_providers.dart';
 
 /// How the open chat takes a stored or server copy of itself: whether it
-/// does, what of its own unfinished answer it keeps, and when the copy ends
-/// the stream.
+/// does, what of its own unfinished answer it keeps and stores, and when the
+/// copy ends the stream.
 extension _ChatMessagesAdoption on ChatMessagesNotifier {
   /// What stays on screen as the client, the socket or the session is
   /// replaced: the messages, for as long as the client sends to the same
@@ -1170,5 +1170,40 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     }
 
     return false;
+  }
+
+  /// Stores what the shown answer has by now, where no run of its own does.
+  Future<void> _echoShownAnswer() async {
+    if (!_hasStreamingAssistant) return;
+    final activeId = _ref.read(activeConversationProvider)?.id;
+    if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
+      return;
+    }
+    final db = _maybeDatabase();
+    if (db == null) {
+      return;
+    }
+    syncStreamingBuffer();
+    final messages = _messages;
+    final assistant = messages.lastOrNull;
+    if (assistant?.role != 'assistant' ||
+        assistant!.metadata?['transport'] == kDirectTransport ||
+        _ref.read(_hermesRunProjectionStoreProvider).writes(assistant.id)) {
+      return;
+    }
+    final trailingUser = _trailingUserMessage(messages);
+    final ChatLocks locks;
+    try {
+      locks = _ref.read(chatLocksProvider);
+    } catch (_) {
+      return;
+    }
+    await _writeTurnEcho(
+      db: db,
+      locks: locks,
+      chatId: activeId,
+      trailingUser: trailingUser,
+      assistant: assistant,
+    );
   }
 }
