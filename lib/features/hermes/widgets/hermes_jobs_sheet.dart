@@ -180,8 +180,8 @@ VoidCallback followUnreadNativeJobs(
 bool _jobsWritable(ProviderContainer container) =>
     container.read(hermesCapabilitiesProvider).asData?.value.jobsAdmin ?? true;
 
-/// Switches job [jobId] on or off. One that may not be, or fails, is drawn
-/// again as it is.
+/// Switches job [jobId] on or off, and draws it as it is then. One that may not be, or
+/// fails, is told.
 @visibleForTesting
 Future<void> toggleNativeJob(
   ProviderContainer container,
@@ -189,34 +189,41 @@ Future<void> toggleNativeJob(
   bool enabled, {
   required AppLocalizations l10n,
 }) async {
-  var changed = false;
-  if (_jobsWritable(container)) {
-    try {
-      await container
-          .read(hermesJobsProvider.notifier)
-          .setEnabled(jobId, enabled);
-      changed = true;
-    } catch (_) {
-      _logHermesJobToggleFailure(enabled: enabled);
-    }
+  final answer = _jobsWritable(container)
+      ? container.read(hermesJobsProvider.notifier).setEnabled(jobId, enabled)
+      : Future<bool>.error(StateError('Jobs cannot be changed'));
+  answer.ignore();
+  if (_jobsWritable(container)) await _drawNativeJobs(container, l10n);
+  try {
+    await answer;
+  } catch (_) {
+    _logHermesJobToggleFailure(enabled: enabled);
+    await _drawNativeJobs(container, l10n);
+    await NativeSheetBridge.instance.presentAlert(
+      title: enabled ? l10n.hermesJobResumeFailed : l10n.hermesJobPauseFailed,
+      actions: [NativeSheetAlertAction('ok', l10n.ok)],
+    );
   }
-  if (!changed) {
-    final jobs = container.read(hermesJobsProvider).asData?.value;
-    if (jobs != null) {
-      try {
-        await NativeSheetBridge.instance.applyDetailPatch(
-          detailId: _nativeJobsSheetId,
-          title: l10n.hermesScheduledAgentsTitle,
-          items: _nativeJobItems(
-            jobs,
-            writable: _jobsWritable(container),
-            l10n: l10n,
-          ),
-        );
-      } catch (_) {
-        DebugLogger.error('toggle-rollback-failed', scope: 'hermes/jobs-sheet');
-      }
-    }
+}
+
+Future<void> _drawNativeJobs(
+  ProviderContainer container,
+  AppLocalizations l10n,
+) async {
+  final jobs = container.read(hermesJobsProvider).value;
+  if (jobs == null) return;
+  try {
+    await NativeSheetBridge.instance.applyDetailPatch(
+      detailId: _nativeJobsSheetId,
+      title: l10n.hermesScheduledAgentsTitle,
+      items: _nativeJobItems(
+        jobs,
+        writable: _jobsWritable(container),
+        l10n: l10n,
+      ),
+    );
+  } catch (_) {
+    DebugLogger.error('toggle-draw-failed', scope: 'hermes/jobs-sheet');
   }
 }
 
@@ -302,17 +309,16 @@ class HermesJobsSheet extends ConsumerStatefulWidget {
 
 class _HermesJobsSheetState extends ConsumerState<HermesJobsSheet>
     with HoldsOpen {
-  /// The jobs being paused or resumed. Kept here and not in their rows: one
+  /// How many presses are still to be answered. Kept here and not in their rows: one
   /// out of sight is gone, and could tell nobody that it failed.
-  final _toggling = <String>{};
+  int _unanswered = 0;
 
   @override
-  bool get holdsOpen => _toggling.isNotEmpty;
+  bool get holdsOpen => _unanswered > 0;
 
   Future<void> _setEnabled(String jobId, bool enabled) async {
-    if (_toggling.contains(jobId)) return;
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
-    setState(() => _toggling.add(jobId));
+    _unanswered++;
     try {
       await ref.read(hermesJobsProvider.notifier).setEnabled(jobId, enabled);
     } catch (_) {
@@ -325,7 +331,7 @@ class _HermesJobsSheetState extends ConsumerState<HermesJobsSheet>
         );
       }
     } finally {
-      if (mounted) setState(() => _toggling.remove(jobId));
+      _unanswered--;
     }
   }
 
@@ -397,7 +403,6 @@ class _HermesJobsSheetState extends ConsumerState<HermesJobsSheet>
                 itemBuilder: (_, index) => _HermesJobSheetRow(
                   key: ValueKey<String>('hermes-job-sheet-${jobs[index].id}'),
                   job: jobs[index],
-                  toggling: _toggling.contains(jobs[index].id),
                   onChanged: writable
                       ? (enabled) => _setEnabled(jobs[index].id, enabled)
                       : null,
@@ -435,12 +440,10 @@ class _HermesJobSheetRow extends StatelessWidget {
   const _HermesJobSheetRow({
     super.key,
     required this.job,
-    required this.toggling,
     required this.onChanged,
   });
 
   final HermesJob job;
-  final bool toggling;
 
   /// Null where the account may not change jobs.
   final ValueChanged<bool>? onChanged;
@@ -478,7 +481,6 @@ class _HermesJobSheetRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ExcludeSemantics(
-                  excluding: !toggling,
                   child: Text(
                     job.displayName,
                     maxLines: 2,
@@ -539,21 +541,11 @@ class _HermesJobSheetRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Spacing.sm),
-          if (toggling)
-            const Padding(
-              padding: EdgeInsets.all(Spacing.sm),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: AdaptiveProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else
-            AdaptiveSwitch(
-              value: job.enabled,
-              semanticLabel: job.displayName,
-              onChanged: onChanged,
-            ),
+          AdaptiveSwitch(
+            value: job.enabled,
+            semanticLabel: job.displayName,
+            onChanged: onChanged,
+          ),
         ],
       ),
     );

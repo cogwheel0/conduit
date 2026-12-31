@@ -70,6 +70,7 @@ import 'profile_service.dart';
 import 'release_notes_rpc_service.dart';
 
 part 'rpc_session_core_services.dart';
+part 'rpc_session_hermes_rooms.dart';
 part 'rpc_session_hermes_sessions.dart';
 
 /// One connected renderer window.
@@ -1761,65 +1762,7 @@ class RpcSession {
       (r) => _need(_hermesCards).answer(r),
     );
 
-    // hermes.bots.*, hermes.rooms.*: Bot Mode and Group Chats.
-    _on(ConduitMethodSpecs.hermesBotsList, (_) => _need(_hermesRooms).bots());
-    _on(
-      ConduitMethodSpecs.hermesBotsAvatar,
-      (r) => _need(_hermesRooms).avatar(r.name, connection: r.connection),
-    );
-    _on(
-      ConduitMethodSpecs.hermesBotsOpen,
-      (r) =>
-          _need(_hermesRooms)
-              .openBot(r.name, _requireHermes(), connection: r.connection),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsList,
-      (_) => _need(_hermesRooms).rooms(sessionId),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsCreate,
-      (r) => _need(_hermesRooms).create(r),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsWatch,
-      (r) =>
-          _need(_hermesRooms)
-              .watch(sessionId, r.roomId, connection: r.connection),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsUnwatch,
-      (r) => _need(_hermesRooms).unwatch(sessionId, r.roomId),
-    );
-    _on(ConduitMethodSpecs.hermesRoomsUnlist, (_) {
-      _need(_hermesRooms).unlist(sessionId);
-      return const OkResult(ok: true);
-    });
-    _on(ConduitMethodSpecs.hermesRoomsSend, (r) => _need(_hermesRooms).send(r));
-    _on(
-      ConduitMethodSpecs.hermesRoomsStop,
-      (r) => _need(_hermesRooms).stop(r.roomId, connection: r.connection),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsContinue,
-      (r) => _need(_hermesRooms).continueDiscussion(r),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsAnswer,
-      (r) => _need(_hermesRooms).answer(r),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsRename,
-      (r) => _need(_hermesRooms).rename(r),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsSaveContext,
-      (r) => _need(_hermesRooms).saveContext(r),
-    );
-    _on(
-      ConduitMethodSpecs.hermesRoomsDisband,
-      (r) => _need(_hermesRooms).disband(r.roomId, connection: r.connection),
-    );
+    _registerHermesRooms();
 
     // voice.*.
     _on(ConduitMethodSpecs.voiceSettings, (_) => _requireVoice().settings());

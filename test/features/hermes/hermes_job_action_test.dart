@@ -76,9 +76,13 @@ void main() {
 
     final toggle = tester.widget<AdaptiveSwitch>(find.byType(AdaptiveSwitch));
     toggle.onChanged!(false);
+    toggle.onChanged!(true);
+    await tester.pump();
+    expect(find.byType(AdaptiveSwitch), findsOneWidget);
     await tester.pumpAndSettle();
 
-    check(controller.toggleCalls).deepEquals([('job-1', false)]);
+    check(controller.toggleCalls)
+        .deepEquals([('job-1', false), ('job-1', true)]);
   });
 
   testWidgets('jobs sheet says a schedule in the language of the app', (
@@ -191,7 +195,7 @@ void main() {
     expect(find.text('Schedule 1'), findsNothing);
     check(NavigationService.closeOverChat()).isFalse();
 
-    jobs.switching['job-1']!.complete();
+    jobs.switching['job-1']!.complete(true);
     await tester.pump();
     check(NavigationService.closeOverChat()).isFalse();
     jobs.switching['job-2']!.completeError(StateError('not paused'));
@@ -325,6 +329,23 @@ void main() {
       () => tester.binding.defaultBinaryMessenger
           .setMockDecodedMessageHandler<Object?>(channel, null),
     );
+    const alerts = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    final told = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      alerts,
+      (message) async {
+        final alert = (message! as List<Object?>).single!;
+        told.add((alert as PlatformNativeSheetAlertRequest).title);
+        return <Object?>['ok'];
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(alerts, null),
+    );
     final jobs = _UnreadJobsController();
     final capabilities = Completer<HermesCapabilities>();
     final container = ProviderContainer(
@@ -360,7 +381,7 @@ void main() {
         .contains('Daily summary');
     check(kind()).equals(NativeSheetItemKind.info);
 
-    // A switch drawn before the answer is drawn back, and nothing is sent.
+    // A switch drawn before the answer is drawn back and told, and nothing is sent.
     await toggleNativeJob(
       container,
       'job-1',
@@ -369,6 +390,7 @@ void main() {
     );
     check(jobs.changes).equals(0);
     check(patches).length.equals(2);
+    check(told).deepEquals([AppLocalizationsEn().hermesJobPauseFailed]);
     end();
     await tester.pump();
   });
@@ -448,8 +470,9 @@ class _PendingJobsController extends HermesJobsController {
   }
 
   @override
-  Future<void> setEnabled(String id, bool enabled) async {
+  Future<bool> setEnabled(String id, bool enabled) async {
     toggleCalls.add((id, enabled));
+    return true;
   }
 }
 
@@ -460,7 +483,10 @@ class _UnreadJobsController extends HermesJobsController {
   int changes = 0;
 
   @override
-  Future<void> setEnabled(String id, bool enabled) async => changes++;
+  Future<bool> setEnabled(String id, bool enabled) async {
+    changes++;
+    return true;
+  }
 
   @override
   Future<List<HermesJob>> build() {
@@ -482,11 +508,11 @@ class _UnreadJobsController extends HermesJobsController {
 
 class _ManyJobsController extends HermesJobsController {
   /// The jobs being switched, each until its own is completed.
-  final switching = <String, Completer<void>>{};
+  final switching = <String, Completer<bool>>{};
 
   @override
-  Future<void> setEnabled(String id, bool enabled) =>
-      (switching[id] = Completer<void>()).future;
+  Future<bool> setEnabled(String id, bool enabled) =>
+      (switching[id] = Completer<bool>()).future;
 
   @override
   Future<List<HermesJob>> build() async => [
@@ -522,7 +548,7 @@ class _FailingJobsController extends HermesJobsController {
   ];
 
   @override
-  Future<void> setEnabled(String id, bool enabled) => Future<void>.error(
+  Future<bool> setEnabled(String id, bool enabled) => Future<bool>.error(
     StateError('$errorSecret $id'),
     StackTrace.fromString(stackSecret),
   );

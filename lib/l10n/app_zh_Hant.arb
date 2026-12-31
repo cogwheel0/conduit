@@ -3642,7 +3642,6 @@
   "hermesRoomRefreshFailed": "無法重新整理房間。",
   "hermesRoomGone": "此房間已無法使用。",
   "hermesRoomNotRunning": "Hermes 目前沒有執行此房間，因此無法接收訊息。",
-  "hermesRoomSendUnclear": "Hermes 未確認這則訊息。請再次傳送；它不會重複發佈。",
   "hermesRoomStoppedCount": "{count, plural, =0{沒有正在執行的工作} other{已停止 {count} 項工作}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes 拒絕了：{reason}",

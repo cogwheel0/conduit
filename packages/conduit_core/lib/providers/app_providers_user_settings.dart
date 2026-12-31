@@ -26,20 +26,29 @@ class ReviewerMode extends _$ReviewerMode {
 
   Future<void> setEnabled(bool enabled) async {
     _loadGeneration++;
-    final begins = !state && enabled;
-    final ends = state && !enabled;
-    if (begins) {
-      // The open chat is the account's, and so is a model picked for a new one.
+    if (enabled != state) {
+      // The open chat is of the side that is left, and so is a model picked for a
+      // new one.
       ref.read(activeConversationProvider.notifier).clear();
       ref.read(isManualModelSelectionProvider.notifier).set(false);
     }
     state = enabled;
-    // Its chats are nowhere else, and nobody's.
-    if (ends) ref.read(activeConversationProvider.notifier).clear();
     await _storage.setReviewerMode(enabled);
   }
 
   Future<void> toggle() => setEnabled(!state);
+}
+
+/// Which demo it is: another once one was signed out of, or is entered again after it
+/// ended for an account or a connection. What was typed in that one is not the next
+/// one's.
+final demoRunProvider = NotifierProvider<DemoRun, int>(DemoRun.new);
+
+class DemoRun extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void over() => state++;
 }
 
 /// Whether the demo is on, by [read] or a `watch`. Not where nothing is stored that

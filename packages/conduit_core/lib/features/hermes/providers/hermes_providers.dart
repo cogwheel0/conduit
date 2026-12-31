@@ -47,10 +47,8 @@ import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
-import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
@@ -65,7 +63,6 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
-import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
@@ -89,6 +86,7 @@ import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
 export 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
+export 'package:conduit_core/features/hermes/providers/hermes_jobs.dart';
 
 part 'hermes_connection_save.dart';
 part 'hermes_session_changes.dart';
@@ -3202,10 +3200,9 @@ class HermesSessionsController
             source: session.source,
           );
     if (record != null) await HermesSetAsideSessionStore.remember(record);
-    // A failed change keeps the record: Hermes may have applied it before
-    // its answer was lost. Its lookup reads the chat's flags and keeps,
-    // moves or drops the record to match, once no change is under way.
-    await HermesSetAsideSessionStore.whileChanging(
+    await _changeSetAside(
+      previous: previous,
+      record: record,
       scope: scope,
       sessionId: session.id,
       change: () => service.setSessionFlags(
@@ -4108,221 +4105,6 @@ final hermesServerStatusProvider = FutureProvider<Map<String, dynamic>>((
   if (service == null) return const {};
   return service.healthDetailed();
 });
-
-/// The user's scheduled Hermes jobs (`/api/jobs`).
-class HermesJobsController extends AsyncNotifier<List<HermesJob>>
-    with HermesListReads<List<HermesJob>> {
-  /// Bumped by every rebuild and by each change made here (as it starts and
-  /// once it is answered): a quiet refresh read before a change must not
-  /// put the list from before it back.
-  int _generation = 0;
-  final _stops = HermesJobStops();
-
-  @override
-  Future<List<HermesJob>> build() async {
-    _generation++;
-    final service = ref.watch(hermesApiServiceProvider);
-    return service == null ? const [] : reading(() => _load(service));
-  }
-
-  /// Runs [change], marking the list read before it and while it runs as
-  /// stale.
-  Future<T> _changing<T>(Future<T> Function() change) async {
-    _generation++;
-    try {
-      return await change();
-    } finally {
-      _generation++;
-    }
-  }
-
-  /// A [live] read is the quiet poll of a page watching runs.
-  static Future<List<HermesJob>> _load(
-    HermesBackendService service, {
-    bool live = false,
-  }) async {
-    final raw = service is HermesDesktopApiService
-        ? await service.listJobs(live: live)
-        : await service.listJobs();
-    return raw.map(HermesJob.fromJson).nonNulls.toList();
-  }
-
-  HermesBackendService get _service =>
-      ref.read(hermesApiServiceProvider) ??
-      (throw StateError('Hermes is not configured'));
-
-  /// The quiet refresh in flight, and the connection it reads: this notifier
-  /// outlives a switch, and the next connection must not share it.
-  (HermesBackendService, int, Future<List<HermesJob>>)? _refreshing;
-
-  /// Reloads the list in place, without a loading state, to watch a live run.
-  /// A failure keeps the list and answers null; each call notes a refusal.
-  Future<List<HermesJob>?> refreshQuietly() async {
-    final service = ref.read(hermesApiServiceProvider);
-    if (service == null) return null;
-    try {
-      return await _readNewest(service);
-    } catch (error) {
-      if (tailscaleRefusalIn(error) case final refusal?) witnessed(refusal);
-      return null;
-    }
-  }
-
-  /// The one way a list read beside the one shown replaces it: one that comes
-  /// or fails after something newer ([_generation]) is read again. Calls
-  /// that overlap share a request. Null once [service] is not in use.
-  Future<List<HermesJob>?> _readNewest(HermesBackendService service) async {
-    bool inUse() =>
-        ref.mounted && identical(ref.read(hermesApiServiceProvider), service);
-    while (inUse()) {
-      final generation = _generation;
-      final pending = switch (_refreshing) {
-        (final asked, final at, final jobs)
-            when identical(asked, service) && at == generation =>
-          jobs,
-        _ => _load(service, live: true),
-      };
-      _refreshing = (service, generation, pending);
-      try {
-        final jobs = await pending;
-        if (inUse() && generation == _generation) {
-          publish(jobs);
-          return jobs;
-        }
-      } catch (_) {
-        if (!inUse() || generation == _generation) rethrow;
-      } finally {
-        if (identical(_refreshing?.$3, pending)) _refreshing = null;
-      }
-    }
-    return null;
-  }
-
-  /// Job [id] as the gateway holds it now: read again for a change that
-  /// merges with what the job stores (its delivery), never taken from a list
-  /// read before, which another device may have changed since. A read that
-  /// fails fails it; a job no longer listed is [HermesJobNotFoundException].
-  Future<HermesJob> current(String id) async {
-    final jobs = await _load(_service);
-    return jobs.where((job) => job.id == id).firstOrNull ??
-        (throw const HermesJobNotFoundException());
-  }
-
-  /// Creates a job and answers it as the server returned it, or null when
-  /// the answer named no job. [deliver] and [catchUp] apply on the Desktop
-  /// Gateway; the API server keeps its default (`local`, Hermes' catch-up
-  /// policy).
-  Future<HermesJob?> create({
-    required String name,
-    required String prompt,
-    required String schedule,
-    String? deliver,
-    HermesJobCatchUp catchUp = HermesJobCatchUp.hermesDefault,
-  }) async {
-    final service = _service;
-    final created = await _changing(() async {
-      if (service is HermesDesktopApiService) {
-        return service.createJob(
-          name: name,
-          prompt: prompt,
-          schedule: schedule,
-          deliver: deliver ?? kHermesLocalDeliveryTarget,
-          catchUp: catchUp,
-        );
-      }
-      return service.createJob(name: name, prompt: prompt, schedule: schedule);
-    });
-    ref.invalidateSelf();
-    // The API server wraps the job as {"job": …}; the dashboard does not.
-    final job = created['job'];
-    return HermesJob.fromJson(
-      job is Map ? Map<String, dynamic>.from(job) : created,
-    );
-  }
-
-  /// A null [deliver] or [catchUp] leaves the job's value as stored.
-  Future<void> edit(
-    String id, {
-    String? name,
-    String? prompt,
-    String? schedule,
-    String? deliver,
-    HermesJobCatchUp? catchUp,
-  }) async {
-    final service = _service;
-    await _changing(() async {
-      if (service is HermesDesktopApiService) {
-        await service.updateJob(
-          id,
-          name: name,
-          prompt: prompt,
-          schedule: schedule,
-          deliver: deliver,
-          catchUp: catchUp,
-        );
-      } else {
-        await service.updateJob(
-          id,
-          name: name,
-          prompt: prompt,
-          schedule: schedule,
-        );
-      }
-    });
-    ref.invalidateSelf();
-  }
-
-  /// Stops the job's running run. Only the Desktop Gateway can; the API
-  /// server has no cancel route. [run]: see [stopShownHermesJobRun].
-  Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
-    final service = _service;
-    if (service is! HermesDesktopApiService) {
-      throw const HermesJobStopUnsupportedException();
-    }
-    // A poll read before the cancel must not settle the Stop.
-    final result = await _changing(
-      () => _stops.stop(
-        service,
-        id,
-        run: run,
-        readJobs: () => _readNewest(service),
-      ),
-    );
-    ref.invalidate(hermesJobRunsProvider(id));
-    return result;
-  }
-
-  Future<void> setEnabled(String id, bool enabled) async {
-    final service = _service;
-    await _changing(
-      () => enabled ? service.resumeJob(id) : service.pauseJob(id),
-    );
-    ref.invalidateSelf();
-  }
-
-  Future<void> runNow(String id) async {
-    _stops.started(_service, id);
-    try {
-      await _service.runJob(id);
-    } on HermesDashboardRequestWithdrawn {
-      // A Stop withdrew it before it was sent: the job did not run.
-      return;
-    }
-    ref.invalidate(hermesJobRunsProvider(id));
-  }
-
-  Future<void> delete(String id) async {
-    final service = _service;
-    await _changing(() => service.deleteJob(id));
-    ref.invalidateSelf();
-  }
-}
-
-final hermesJobsProvider =
-    AsyncNotifierProvider<HermesJobsController, List<HermesJob>>(
-      HermesJobsController.new,
-      retry: doNotRetryHermesListRead,
-    );
 
 /// How long the delivery picker waits for each of its lists. Rooms come over
 /// the gateway socket, whose connect has no deadline of its own.

@@ -6,6 +6,14 @@ class Conversations extends _$Conversations {
   static const int _archivedPageSize = 200;
 
   int _databaseWatchGeneration = 0;
+
+  /// Whether the list is the demo's.
+  bool _ofDemo = false;
+
+  /// The chats of the demo that was left last, and which one it was: it can be back,
+  /// after a sign-in that was given up.
+  ({int run, List<Conversation> chats})? _demoLeft;
+  int _demoRun = 0;
   StreamSubscription<List<LocatedChatListEntry>>? _databaseSubscription;
   StreamSubscription<int>? _archivedCountSubscription;
   Future<void> _databaseWatchCancellation = Future<void>.value();
@@ -70,8 +78,23 @@ class Conversations extends _$Conversations {
       return const <Conversation>[];
     }
 
+    // The demo's chats are nowhere else. Not before the wait above: another read can
+    // begin during it.
+    if (_ofDemo && state.value != null) {
+      _demoLeft = (run: _demoRun, chats: state.value!);
+    }
+    _ofDemo = false;
+
     if (ref.watch(reviewerModeProvider)) {
-      final conversations = _demoConversations();
+      final run = ref.read(demoRunProvider);
+      final conversations = _demoLeft?.run == run
+          ? _demoLeft!.chats
+          : _demoConversations();
+      // At once: a read that begins before this one is through would take the rows
+      // of before for the demo's.
+      state = AsyncData(conversations);
+      _ofDemo = true;
+      _demoRun = run;
       // Force the next real database build to establish a fresh ownership
       // context. Demo rows must never become the retained fallback for a
       // production watch that fails before its first emission.

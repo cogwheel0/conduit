@@ -314,3 +314,15 @@ final chatRefusalOwnerProvider = Provider<Object>(
     ref.watch(openWebUiAuthSessionEpochProvider),
   ),
 );
+
+/// Whom a new chat greets: whose the Chats tab is ([personInChargeProvider]), and who
+/// that is once it is known. The demo is nobody's.
+final greetedPersonProvider =
+    Provider<({Object? account, PrimaryUserSummary? user})>(
+      (ref) => ref.watch(reviewerModeProvider)
+          ? (account: null, user: null)
+          : (
+              account: ref.watch(personInChargeProvider),
+              user: ref.watch(primaryUserProvider),
+            ),
+    );

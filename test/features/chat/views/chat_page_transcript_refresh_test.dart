@@ -1,5 +1,5 @@
 import 'package:checks/checks.dart';
-import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/views/hermes_transcript_refresh.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

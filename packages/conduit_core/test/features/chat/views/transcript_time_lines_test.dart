@@ -33,7 +33,7 @@ void main() {
   }
 
   // `time_lines.json` has the cases; the Mac runs them for a question on its
-  // way.
+  // way and for an answer that isn't stored yet.
   final file = File('test/fixtures/transcript/time_lines.json');
   final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
   for (final shared in cases.cast<Map<String, dynamic>>()) {

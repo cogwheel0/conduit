@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -18,11 +19,28 @@ import 'package:uuid/uuid.dart';
 /// to 10 seconds.
 const requestMayBeUnderWay = Duration(seconds: 15);
 
+/// The waits between the looks for what became of a reply: soon, as one that
+/// arrived is seen at once, then past [requestMayBeUnderWay], then for a
+/// connection that takes longer to be back.
+const undecidedReplyLooks = [
+  Duration(seconds: 3),
+  Duration(seconds: 5),
+  Duration(seconds: 8),
+  Duration(seconds: 15),
+  Duration(seconds: 30),
+  Duration(minutes: 1),
+];
+
+/// Waits between two of them.
+final undecidedReplyPauseProvider = Provider<Future<void> Function(Duration)>(
+  (_) => Future<void>.delayed,
+);
+
 /// The sign-in's own [UndecidedReplies].
 final undecidedRepliesProvider = Provider<UndecidedReplies>((ref) {
   ref.watch(openWebUiAuthSessionEpochProvider);
   final container = ref.container;
-  return UndecidedReplies((along) {
+  final replies = UndecidedReplies((along) {
     if (along.files.isNotEmpty) {
       container.read(attachedFilesProvider.notifier).addUploaded(along.files);
     }
@@ -30,6 +48,8 @@ final undecidedRepliesProvider = Provider<UndecidedReplies>((ref) {
       container.read(contextAttachmentsProvider.notifier).add,
     );
   });
+  ref.onDispose(replies._end);
+  return replies;
 });
 
 /// What went with a message out of its message box.
@@ -85,6 +105,23 @@ class UndecidedReplies {
   final _along = Expando<SentAlong>();
   final _returned = <String, List<List<ChatMessage>>>{};
   final _listeners = <void Function()>{};
+  final _settled = Expando<Completer<void>>();
+  final _arrived = Expando<bool>();
+
+  /// Another sign-in has the chats: nothing here is anybody's any more.
+  bool get isOver => _over;
+  bool _over = false;
+
+  /// Who waits for one of them ([settled]) waits no more.
+  void _end() {
+    _over = true;
+    _waiting.values.expand((replies) => replies).forEach(_settle);
+    _waiting.clear();
+  }
+
+  /// Told the chat of a reply that was looked for, once a copy settled it, for a
+  /// host whose pages don't follow the core's.
+  void Function(String chatId)? onFound;
 
   /// Those of chat [chatId] that a copy asked for now misses only if they did not
   /// arrive, for [settle].
@@ -94,6 +131,16 @@ class UndecidedReplies {
   ];
 
   bool hasAny(String chatId) => _waiting.containsKey(chatId);
+
+  /// Once [reply] waits no more, whoever read the copy that settled it.
+  Future<void> settled(List<ChatMessage> reply) =>
+      (_settled[reply] ??= Completer<void>()).future;
+
+  /// Whether [reply] arrived; null while that isn't known, and for one put away.
+  bool? arrived(List<ChatMessage> reply) => _arrived[reply];
+
+  bool has(String chatId, List<ChatMessage> reply) =>
+      _waiting[chatId]?.contains(reply) ?? false;
 
   void add(String chatId, List<ChatMessage> reply, {SentAlong? along}) {
     _since[reply] = clock.now();
@@ -121,10 +168,12 @@ class UndecidedReplies {
       final id = reply.first.id;
       if ((stored?.containsKey(id) ?? false) ||
           copy.messages.any((message) => message.id == id)) {
+        _settle(reply, arrived: true);
         return true;
       }
       if (stored == null || !mayWrite || !asked.contains(reply)) return false;
       (_returned[copy.id] ??= []).add(reply);
+      _settle(reply, arrived: false);
       return true;
     });
     if (waiting.isEmpty) _waiting.remove(copy.id);
@@ -133,10 +182,20 @@ class UndecidedReplies {
     );
   }
 
+  void _settle(List<ChatMessage> reply, {bool? arrived}) {
+    _arrived[reply] = arrived;
+    final settled = _settled[reply] ??= Completer<void>();
+    if (!settled.isCompleted) settled.complete();
+  }
+
   /// The user puts the reply [questionId] away, and its words with it.
   void drop(String chatId, String questionId) {
     final waiting = _waiting[chatId]
-      ?..removeWhere((reply) => reply.first.id == questionId);
+      ?..removeWhere((reply) {
+        final goes = reply.first.id == questionId;
+        if (goes) _settle(reply);
+        return goes;
+      });
     if (waiting?.isEmpty ?? false) _waiting.remove(chatId);
   }
 

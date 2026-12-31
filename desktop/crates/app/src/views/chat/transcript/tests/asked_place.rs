@@ -70,11 +70,17 @@ fn comes_into_view(find: bool, reads: usize, asks: usize, cx: &mut TestAppContex
         let is = mark.top() >= px(0.) && mark.bottom() <= px(VIEWPORT);
         assert!(is, "{what}: {mark:?}");
     } else {
-        let is = list
-            .bounds_for_item(asks)
-            .map(|row| f32::from(row.bottom()));
-        let is_there = is.is_some_and(|end| end <= VIEWPORT && end > 60.);
-        assert!(is_there, "{what}: it ends at {is:?}");
+        // The buttons themselves: an answer's are its last line, a question's beside it.
+        let (top, bottom) = if asks == 3 {
+            let (_, end) = painted(&list, asks).unwrap_or_else(|| panic!("{what}: not there"));
+            (end - rows::rhythm::ACTIONS_HEIGHT, end)
+        } else {
+            let buttons = cx.debug_bounds("question-actions-u2").expect("its buttons");
+            (f32::from(buttons.top()), f32::from(buttons.bottom()))
+        };
+        let clear = conduit_components::window::FOCUS_REVEAL_INSET - 0.5;
+        let is = top >= TOP_INSET + clear && bottom <= VIEWPORT - clear;
+        assert!(is, "{what}: from {top} to {bottom}");
     }
     to(reads, 0., cx);
     assert!(height(&list, reads) > tall + 100., "{what}: it grew");

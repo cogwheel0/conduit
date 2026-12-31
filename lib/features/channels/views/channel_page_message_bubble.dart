@@ -265,8 +265,8 @@ class _MessageBubble extends StatelessWidget {
   }
 
   Widget _sendState(Widget content) => switch (send) {
-    final send? => ChannelSendState(
-      send: send,
+    final send? => UnsentMessage(
+      failed: send.failed,
       onRetry: onRetry!,
       child: content,
     ),

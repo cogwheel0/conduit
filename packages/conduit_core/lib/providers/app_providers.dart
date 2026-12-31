@@ -83,6 +83,8 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
         OpenWebUiAccountHold,
         openWebUiAccountGone;
 import 'package:conduit_core/features/chat/providers/answer_requested_at.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
+    show chatConnectionNotesProvider;
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
