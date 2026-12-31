@@ -125,16 +125,19 @@ final class HermesConnectionPressed extends Notifier<String?> {
   bool switchesAwayFrom(String connectionId) =>
       _open.any((press) => press.connectionId != connectionId);
 
-  /// A press on [connectionId] that lasts while [use] runs.
+  /// A press on [connectionId] that lasts while [use] runs. One [made] already,
+  /// which waited its turn, is over by itself.
   Future<T> during<T>(
     String connectionId,
-    Future<T> Function(HermesConnectionPress press) use,
-  ) async {
-    final made = press(connectionId);
+    Future<T> Function(HermesConnectionPress press) use, {
+    HermesConnectionPress? made,
+  }) async {
+    if (made != null) return use(made);
+    final now = press(connectionId);
     try {
-      return await use(made);
+      return await use(now);
     } finally {
-      over(made);
+      over(now);
     }
   }
 }

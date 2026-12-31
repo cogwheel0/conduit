@@ -1004,6 +1004,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
     if (projections.isEmpty) return messages;
 
+    // A gateway names the session, and with it every answer of it.
+    final namesTurns = ref.read(hermesApiServiceProvider) is HermesApiService;
+    String? transportIdOf(ChatMessage message) =>
+        namesTurns ? _hermesMessageTransportId(message) : null;
+
     var restored = List<ChatMessage>.from(messages);
     final matched = <_HermesRunProjection>{};
     // Hermes's own transcript has a row for each step of a turn, so there the
@@ -1011,13 +1016,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (isNativeHermesConversation(conversation)) {
       final turns = <HermesKeptTurn, _HermesRunProjection>{};
       for (final projection in projections) {
-        final transportId = _hermesMessageTransportId(projection.message);
+        final transportId = transportIdOf(projection.message);
         final at = messages.indexWhere(
           (message) =>
               message.role == 'assistant' &&
               (message.id == projection.message.id ||
                   transportId != null &&
-                      _hermesMessageTransportId(message) == transportId),
+                      transportIdOf(message) == transportId),
         );
         turns[projection.keptTurn(
           at: at < 0 ? null : at,
@@ -1045,7 +1050,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     for (var index = 0; index < restored.length; index++) {
       final message = restored[index];
       if (message.role != 'assistant') continue;
-      final messageTransportId = _hermesMessageTransportId(message);
+      final messageTransportId = transportIdOf(message);
       _HermesRunProjection? projection = projections
           .where(
             (candidate) =>
@@ -1058,8 +1063,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             .where(
               (candidate) =>
                   !matched.contains(candidate) &&
-                  _hermesMessageTransportId(candidate.message) ==
-                      messageTransportId,
+                  transportIdOf(candidate.message) == messageTransportId,
             )
             .firstOrNull;
       }
@@ -4256,40 +4260,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _echoShownAnswer(),
   ]);
 
-  Future<void> _echoShownAnswer() async {
-    if (!_hasStreamingAssistant) return;
-    final activeId = ref.read(activeConversationProvider)?.id;
-    if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
-      return;
-    }
-    final db = _maybeDatabase();
-    if (db == null) {
-      return;
-    }
-    syncStreamingBuffer();
-    final messages = state;
-    final assistant = messages.lastOrNull;
-    if (assistant?.role != 'assistant' ||
-        assistant!.metadata?['transport'] == kDirectTransport ||
-        ref.read(_hermesRunProjectionStoreProvider).writes(assistant.id)) {
-      return;
-    }
-    final trailingUser = _trailingUserMessage(messages);
-    final ChatLocks locks;
-    try {
-      locks = ref.read(chatLocksProvider);
-    } catch (_) {
-      return;
-    }
-    await _writeTurnEcho(
-      db: db,
-      locks: locks,
-      chatId: activeId,
-      trailingUser: trailingUser,
-      assistant: assistant,
-    );
-  }
-
   /// Reconciles stream leases the native background service could no longer
   /// protect. Live client transports keep their registry ownership; orphaned
   /// direct/Hermes checkpoints use their cold-recovery paths, while OpenWebUI
@@ -4514,9 +4484,8 @@ List<Map<String, dynamic>>? _outputContinuedWith(
 /// Top-level (rather than a notifier method) so tests can pin payload
 /// completeness against the ChatMessage model.
 ///
-/// The `parentId` is the one the message names. `MessagesDao.upsertLocalEchoTurn`
-/// goes by it only for a question not stored yet, and writes the parent it finds
-/// to both the row and `payload['parentId']`.
+/// `MessagesDao.upsertLocalEchoTurn` goes by the `parentId` of the message only for a
+/// question not stored yet, and writes the one it finds to the row and its payload.
 ///
 /// The payload must carry every durable server-shape field the message has:
 /// the sync outbox rebuilds the full chat blob from these rows and the
@@ -4568,9 +4537,8 @@ MessageRowData localEchoRowForMessage(String chatId, ChatMessage message) {
       if (message.role == 'assistant' && !message.isStreaming) 'done': true,
       if (message.model != null) 'model': message.model,
       if (message.role == 'assistant') 'modelName': ?messageModelName(message),
-      // Open WebUI reads these two from the message itself. They are projected
-      // into metadata when a chat is read, so an echo that left them out would
-      // drop an answer's column and its merged response from the stored row.
+      // Open WebUI reads these two from the message itself. Without them the
+      // stored row would lose an answer's column and its merged response.
       if (message.role == 'assistant' &&
           message.metadata?[kMessageModelIdxMetadataKey] is int)
         'modelIdx': message.metadata![kMessageModelIdxMetadataKey],

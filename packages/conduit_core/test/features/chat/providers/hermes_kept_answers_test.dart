@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -56,6 +57,9 @@ final class _Config extends HermesConfigController {
   void use(HermesConfig config) => state = config;
 
   @override
+  Future<String> ensureSessionKey() async => 'memory';
+
+  @override
   Future<void> waitForSecretsHydration() => _secrets();
 
   @override
@@ -89,6 +93,34 @@ final class _Api extends HermesApiService {
 
   /// The runs it was asked after.
   final looked = <String>{};
+
+  /// What the run of a message sent now says.
+  final events = StreamController<HermesRunEvent>();
+
+  @override
+  Future<String> createSession({
+    String? title,
+    CancelToken? cancelToken,
+  }) async => 'session-2';
+
+  @override
+  Future<String> createRun({
+    required String input,
+    String? sessionId,
+    String? instructions,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    CancelToken? cancelToken,
+  }) async => 'run-2';
+
+  @override
+  Stream<HermesRunEvent> runEvents(
+    String runId, {
+    String? sessionId,
+    CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
+  }) => events.stream;
 
   @override
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
@@ -578,6 +610,50 @@ void main() {
     hermes.waits('session-run-2');
     await aWhile();
     check(shown().metadata.toString()).contains('ask-session-run-2');
+  });
+
+  fakeTimeTest('an answer is asked after while one of the same id is written in a '
+      'copy of its chat', () async {
+    start();
+    final hermes = app.read(_client) as _Api;
+    await keep('chat-2', 'run-0');
+    await database.syncMetaDao.dropOpenHermesTurn('chat-2', 'answer');
+    opens('chat-2');
+    final [question, answer] = copy();
+    final seed = answer.copyWith(
+      content: '',
+      isStreaming: true,
+      metadata: const {'parentId': 'question', 'transport': kHermesTransport},
+    );
+    app.read(chatMessagesProvider.notifier).setMessages([question, seed]);
+    unawaited(
+      dispatchHermesRunFromChatForTest(
+        app,
+        assistantMessageId: 'answer',
+        assistantSeed: seed,
+        input: question.content,
+        existingMessages: const [],
+      ),
+    );
+    await pumpEventQueue();
+    hermes.events.add(const HermesTokenDelta('High tide '));
+    await aWhile();
+    check(shown())
+      ..has((it) => it.isStreaming, 'isStreaming').isTrue()
+      ..has((it) => it.metadata?['hermesRunId'], 'run').equals('run-2');
+
+    await keep('chat-1', 'run-1');
+    check(hermes.looked).isEmpty();
+    // As the app starts, comes back, or gets another client.
+    app.listen(hermesOpenTurnsProvider, (_, _) {});
+    await aWhile();
+    check(hermes.looked).deepEquals({'run-1'});
+
+    opens('chat-1');
+    await aWhile();
+    check(shown())
+      ..has((it) => it.isStreaming, 'isStreaming').isTrue()
+      ..has((it) => it.metadata?['hermesRunId'], 'run').equals('run-1');
   });
 
   fakeTimeTest('a run whose end is not known is asked after with a new client, but '

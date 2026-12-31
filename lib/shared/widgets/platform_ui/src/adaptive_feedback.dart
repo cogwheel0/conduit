@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/native_sheet_cover.dart';
+import '../../../../platform/notice_time.dart';
+import '../../../../platform/touch_exploration.dart';
 import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
 import 'adaptive_glass_controls.dart';
@@ -118,10 +120,14 @@ class AdaptiveSnackBar {
       // All of [context] now: one that waits its turn can outlast it.
       //
       // Material keeps one with an action until it is used, over whatever
-      // is at the bottom of the screen: a chat's message field. Only a
-      // screen reader's user needs that long to reach the action.
+      // is at the bottom of the screen: a chat's message field. Only somebody
+      // with a screen reader, or with switches say, needs that long to reach
+      // the action.
       final persist =
-          action != null && MediaQuery.accessibleNavigationOf(context);
+          action != null && (readsByTouch(context) || noticeTime.untilClosed);
+      final time = action != null && noticeTime.atLeast > duration
+          ? noticeTime.atLeast
+          : duration;
       final background =
           status?.base ??
           switch (type) {
@@ -152,7 +158,7 @@ class AdaptiveSnackBar {
             ownFirst: ownFirst,
           ),
         ),
-        duration: duration,
+        duration: time,
         persist: persist,
         // It covers what is at the bottom until then.
         showCloseIcon: persist,

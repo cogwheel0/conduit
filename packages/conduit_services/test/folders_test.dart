@@ -29,6 +29,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -344,6 +345,21 @@ void main() {
       // The same name somewhere else is fine.
       await chats.createFolder(const CreateFolder(name: 'Notes'));
       expect(api.calls, ['create Notes in top']);
+
+      // One made on another device a moment ago.
+      api.onCreate = () => throw DioException.badResponse(
+        statusCode: 400,
+        requestOptions: RequestOptions(),
+        response: Response<Object?>(
+          requestOptions: RequestOptions(),
+          statusCode: 400,
+          data: const {'detail': '[ERROR: Folder already exists]'},
+        ),
+      );
+      await expectLater(
+        chats.createFolder(const CreateFolder(name: 'Garden')),
+        refused(ConduitErrorCodes.conflict),
+      );
     });
 
     test('goes into a shared folder only with a write grant', () async {

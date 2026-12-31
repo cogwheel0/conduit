@@ -3,10 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMessagesNotifier,
-        HermesEditRefused,
+        HermesTurnRefused,
         chatMessagesProvider,
         dispatchHermesRunFromChatForTest,
         forgetReplacedHermesStoredContent,
@@ -1558,13 +1559,14 @@ void main() {
           message.id == 'k1' ? message.copyWith(content: 'And ice?') : message,
       ]);
 
-      final asked = container.read(chatMessagesProvider)[2].timestamp;
-      await regenerateHistoricalMessageById(container, 'k2');
-      check(container.read(chatMessagesProvider).last.error).isNotNull();
-      check(container.read(chatMessagesProvider)[2].timestamp).equals(asked);
+      final kept = container.read(chatMessagesProvider);
+      await check(
+        regenerateHistoricalMessageById(container, 'k2'),
+      ).throws<HermesTurnRefused>();
+      check(container.read(chatMessagesProvider)).deepEquals(kept);
 
       // Sent again, it still cuts the turn that left the chat.
-      await regenerateMessage(container, 'And ice?', null);
+      await regenerateHistoricalMessageById(container, 'k2');
 
       final retried = gateway.calls('prompt.submit').last;
       check(gateway.calls('prompt.submit')).length.equals(2);
@@ -1611,7 +1613,7 @@ void main() {
         content: 'Thanks',
       );
       final shown = editContainer.read(chatMessagesProvider);
-      await check(edit()).throws<HermesEditRefused>();
+      await check(edit()).throws<HermesTurnRefused>();
       check(edits.calls('prompt.submit')).isEmpty();
       check(editContainer.read(chatMessagesProvider)).deepEquals(shown);
 
@@ -2356,6 +2358,34 @@ void main() {
       check(gateway.calls('session.undo')).isEmpty();
     });
 
+    test('that Hermes refuses reads what another client took away meanwhile', () async {
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
+      gateway.handler = (method, params) {
+        if (method != 'session.mutate') return null;
+        gateway.incoming.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {
+              'type': 'session.updated',
+              'session_id': 'rt-1',
+              'payload': {'rewound_count': 2},
+            },
+          }),
+        );
+        throw const GatewayRefusal(4001, 'refused');
+      };
+      final reloads = <String>[];
+      service.transcriptChanges.listen(reloads.add);
+
+      await check(service.undoLastTurn('stored-1')).throws<Object>();
+      await _settle();
+
+      check(reloads).contains('stored-1');
+      check(service.isTranscriptShortened('stored-1')).isTrue();
+    });
+
     test('a chat reopened while it was undone reads its transcript again',
         () async {
       final gateway = EditGateway();
@@ -2923,8 +2953,11 @@ void main() {
         _chat[3],
       ]);
 
-      final asked = DateTime.now();
-      await regenerateMessage(container, 'Compare @file:notes.txt', null);
+      final asked = _chat.last.timestamp.add(const Duration(minutes: 90));
+      await withClock(
+        Clock.fixed(asked),
+        () => regenerateMessage(container, 'Compare @file:notes.txt', null),
+      );
 
       check(
         gateway.calls('prompt.submit').single['truncate_before_row_id'],
@@ -2932,8 +2965,8 @@ void main() {
       final page = container.read(chatMessagesProvider);
       final [_, _, sent, answer] = page;
       // Stored anew, it has the time of that, and the time line above it.
-      check(sent.timestamp.isBefore(asked)).isFalse();
-      check(transcriptTimeLines(page, now: DateTime.now()).keys)
+      check(sent.timestamp).equals(asked);
+      check(transcriptTimeLines(page, now: asked).keys)
         ..contains('u2')
         ..not((it) => it.contains(answer.id));
       check(await undoLastHermesTurn(container)).isTrue();

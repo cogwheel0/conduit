@@ -145,6 +145,8 @@ import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
+import '../widgets/hermes_turn_refused_notice.dart';
+import '../widgets/not_sent_notice.dart';
 import '../services/once_stored.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
@@ -1088,6 +1090,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         begun.questionId,
         begun.answerId,
         settleImmediately: false,
+      );
+    });
+    ref.listenManual(hermesStopsRefusedProvider, (_, _) {
+      if (!mounted) return;
+      AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.chatStopResponseFailed,
+        type: AdaptiveSnackBarType.error,
       );
     });
     _hermesStreamingSub = ref.listenManual(isChatStreamingProvider, (
@@ -4594,6 +4604,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     String? columnAnswerId,
   }) async {
     final container = ProviderScope.containerOf(context, listen: false);
+    final whileMeant = whileChatShown(context);
+    _timelineViewportController.holdPlaceAbove(_rowId(assistantMessageId));
     try {
       await runAskingForEarlierMessages(
         context,
@@ -4607,9 +4619,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
+    } on HermesTurnRefused catch (refusal) {
+      if (_onScreen && whileMeant()) {
+        showHermesTurnRefused(context, refusal, whileMeant: whileMeant);
+      }
     } catch (e) {
-      if (mounted && _onScreen && !showFilesRefused(context, e)) {
-        _sayHermesHistoryChanged(e);
+      if (_onScreen && whileMeant() && !showFilesRefused(context, e)) {
+        _sayNotAskedAgain(e, whileMeant);
       }
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
     }
@@ -4617,11 +4633,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The answer asked for again is as it was, so nothing in the chat says
   /// that the new one was not asked for.
-  void _sayHermesHistoryChanged(Object error) {
-    if (error is! HermesHistoryChanged) return;
+  void _sayNotAskedAgain(Object error, bool Function() whileMeant) {
+    if (error is! HermesHistoryChanged &&
+        !isNativeHermesConversation(ref.read(activeConversationProvider))) {
+      return;
+    }
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.channelSendError,
+      whileMeant: whileMeant,
       type: AdaptiveSnackBarType.error,
     );
   }
@@ -5683,9 +5703,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final active = ref.read(activeConversationProvider);
       // The selected terminal's coding agents follow the account's models;
       // none are offered where an agent cannot answer.
-      final agents = await readTerminalAgentModelsForPicker(ref);
+      final others = chatPickerModels(active, loaded);
+      // The iPhone's list can't take them later, as this app's own does, and
+      // there is none to open yet without another model.
+      final waits = Platform.isIOS || others.isEmpty;
+      final agents = await readTerminalAgentModelsForPicker(
+        ref,
+        timeout: Duration(milliseconds: waits ? 3000 : 250),
+      );
       if (!mounted || !context.mounted) return;
-      final models = [...chatPickerModels(active, loaded), ...agents];
+      final models = [...others, ...agents];
       if (models.isEmpty) {
         // The native picker opens on nothing: say why there is no list.
         AdaptiveSnackBar.show(
@@ -6480,7 +6507,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       context: context,
       routeSettings: const ClosesForChat(),
       isScrollControlled: true,
-      builder: (context) => ModelSelectorSheet(models: models),
+      builder: (context) => ModelSelectorSheet(
+        models: models,
+        joinedByAgents: true,
+      ),
     );
     await restoreFocusIfNeeded();
   }

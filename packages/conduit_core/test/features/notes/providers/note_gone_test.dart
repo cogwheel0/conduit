@@ -57,6 +57,30 @@ class _NoNotes extends ApiService {
   }
 }
 
+/// Has the note, and gives it once [go] is done.
+class _HeldNote extends _NoNotes {
+  _HeldNote() : super(const []);
+
+  final read = Completer<void>();
+  final go = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>> getNoteById(String id) async {
+    read.complete();
+    await go.future;
+    return {
+      'id': id,
+      'user_id': 'ada',
+      'title': 'Tide times',
+      'data': {
+        'content': {'md': 'High at six.'},
+      },
+      'created_at': 1718000000000000000,
+      'updated_at': 1718000000000000000,
+    };
+  }
+}
+
 class _Engine extends SyncEngine {
   int lookedForGone = 0;
 
@@ -110,6 +134,53 @@ void main() {
           .read(noteByIdProvider('gone-note').future)
           .then((_) {}, onError: (_) {});
       check(because: '$status $body', engine.lookedForGone).equals(looked);
+      container.dispose();
+      api.dispose();
+      await db.close();
+    }
+  });
+
+  test('a note deleted here while it is opened is not shown once '
+      'more', () async {
+    const ada = User(
+      id: 'ada',
+      username: 'ada',
+      email: 'ada@example.test',
+      role: 'user',
+    );
+    for (final (user, sent) in [(ada, false), (ada, true), (null, true)]) {
+      final db = AppDatabase(NativeDatabase.memory());
+      final api = _HeldNote();
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) => db),
+          apiServiceProvider.overrideWithValue(api),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          currentUserProvider2.overrideWithValue(user),
+          isOnlineProvider.overrideWithValue(true),
+          syncEngineProvider.overrideWith(_Engine.new),
+        ],
+      );
+      await db
+          .into(db.notes)
+          .insert(
+            NotesCompanion.insert(
+              id: 'tides',
+              title: 'Tide times',
+              createdAt: 1,
+              updatedAt: 1,
+              rawExtra: const Value('{"user_id":"ada"}'),
+            ),
+          );
+      final opened = container.read(noteByIdProvider('tides').future);
+      await api.read.future;
+      await db.notesDao.tombstoneWithOutbox('tides');
+      if (sent) {
+        db.notesDao.noteDeletedHere('tides');
+        await db.notesDao.purgeReconciledNote('tides');
+      }
+      api.go.complete();
+      check(because: '${user?.id}, sent: $sent', await opened).isNull();
       container.dispose();
       api.dispose();
       await db.close();

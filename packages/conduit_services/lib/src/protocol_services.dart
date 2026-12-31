@@ -350,7 +350,10 @@ final class ProtocolServices {
       ..pickedIn = models.pickedIn;
     _composer = ComposerService(container, readChat: turns.readChat);
     _prompts = PromptsService(container);
-    _direct = DirectService(container);
+    _direct = DirectService(
+      container,
+      modelsNamed: () => events.emit(ConduitEventSpecs.modelsChanged, null),
+    );
     _mcp = McpService(container);
     _webSearch = WebSearchService(container);
     _tailscale = TailscaleService(container, events: events);

@@ -1023,3 +1023,40 @@ fn a_chat_says_its_own_hermes_connection(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.select_model("kestrel", cx));
     assert_eq!(name(cx).as_deref(), Some("Kestrel"));
 }
+
+/// New Chat from a chat on another model names its own from the first frame,
+/// though the list there is still the other chat's; one that was never read
+/// names none.
+#[gpui_kit::test]
+fn new_chat_never_names_the_last_chats_model(cx: &mut TestAppContext) {
+    for known in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        // The chat's list has its own service's models alone.
+        models_by_chat(&daemon, &[("", &["harbour", "storm"]), ("c1", &["storm"])]);
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, None));
+        let open = |chat: Option<&str>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.switch_draft(Some(key(chat)), "", cx);
+                s.refresh_models(cx);
+            })
+        };
+        let named = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.selected_model().map(|m| m.id.clone()))
+        };
+        if known {
+            open(None, cx);
+            cx.run_until_parked();
+            assert_eq!(named(cx).as_deref(), Some("harbour"));
+        }
+        open(Some("c1"), cx);
+        cx.run_until_parked();
+        assert_eq!(named(cx).as_deref(), Some("storm"));
+
+        open(None, cx);
+        assert_eq!(named(cx).as_deref(), known.then_some("harbour"), "at once");
+        cx.run_until_parked();
+        assert_eq!(named(cx).as_deref(), Some("harbour"));
+    }
+}

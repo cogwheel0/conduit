@@ -38,6 +38,7 @@ use crate::views::settings::controls;
 use crate::views::sheet::{self, SheetBody};
 
 mod knowledge;
+mod renaming;
 
 use knowledge::{KnowledgePicker, KnowledgePickerEvent};
 
@@ -81,12 +82,16 @@ pub struct FolderSettingsSheet {
     pub settings: Option<FolderSettings>,
     pub edit: FolderEdit,
     initial: FolderEdit,
+    /// Chosen before, to fill in once the settings are there.
+    chosen: Option<renaming::Chosen>,
     name: Entity<InputState>,
     prompt: Entity<TextareaState>,
     /// Add Knowledge's list, while it is open.
     picker: Option<(Entity<KnowledgePicker>, Subscription)>,
     saving: bool,
     pub failure: Option<String>,
+    /// Another folder has the name: said under its field.
+    name_taken: Option<String>,
     /// What Open WebUI's folder page shows beside the settings: the
     /// folder's scheduled tasks, the people in its chats and its tags.
     pub overview: Option<FolderOverview>,
@@ -120,6 +125,7 @@ impl FolderSettingsSheet {
                     InputEvent::Change => {
                         this.edit.name = state.read(cx).value().to_string();
                         this.failure = None;
+                        this.name_taken = None;
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } => this.save(window, cx),
@@ -143,11 +149,13 @@ impl FolderSettingsSheet {
             settings: None,
             edit: FolderEdit::default(),
             initial: FolderEdit::default(),
+            chosen: None,
             name,
             prompt,
             picker: None,
             saving: false,
             failure: None,
+            name_taken: None,
             overview: None,
             _subscriptions: subscriptions,
             _load: None,
@@ -344,6 +352,7 @@ impl FolderSettingsSheet {
         self.initial = edit.clone();
         self.edit = edit;
         self.settings = Some(settings);
+        self.fill_in_chosen(window, cx);
         self.knowledge_changed(cx);
     }
 
@@ -379,11 +388,12 @@ impl FolderSettingsSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_save() {
+        if !self.can_save() || self.renames(window, cx) {
             return;
         }
         self.saving = true;
         self.failure = None;
+        self.name_taken = None;
         cx.notify();
         let sent = self.edit.clone();
         let call = self
@@ -416,7 +426,11 @@ impl FolderSettingsSheet {
                         }
                         Err(e) => {
                             log::warn!("folders.update: {e}");
-                            s.failure = Some(failure_text(&e, &l10n));
+                            if e.code.as_str() == "resource.conflict" {
+                                s.name_is_taken(window, cx);
+                            } else {
+                                s.failure = Some(failure_text(&e, &l10n));
+                            }
                         }
                     }
                     cx.notify();
@@ -947,7 +961,6 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
         Some("readOnly") => l10n.folder_project_read_only(),
         Some("ownerChanged") => l10n.folder_project_owner_changed(),
         Some("unavailable") => l10n.folder_project_gone(),
-        _ if e.code.as_str() == "resource.conflict" => l10n.desktop_folder_name_taken_message(),
         _ if e.code.as_str() == "resource.notFound" => l10n.folder_project_gone(),
         _ => crate::views::words::failed_or_not_reached(e, l10n.error_message(), l10n),
     }
@@ -959,8 +972,9 @@ impl SheetBody for FolderSettingsSheet {
         self.on_choice(choice, cx);
     }
 
+    /// Also until what was chosen before is filled in: it is not to be lost to a Quit.
     fn busy(&self, _: &App) -> bool {
-        self.saving
+        self.saving || (self.chosen.is_some() && self.failure.is_none())
     }
 
     fn unsaved(&self, _: &App) -> bool {
@@ -1103,8 +1117,15 @@ impl Render for FolderSettingsSheet {
                 grouped_section(
                     None,
                     vec![
-                        forms::field(l10n.folder_name(), &self.name, None, None, window, cx)
-                            .into_any_element(),
+                        forms::field(
+                            l10n.folder_name(),
+                            &self.name,
+                            None,
+                            self.name_taken.clone().map(Into::into),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
                         self.icon_row(&settings, &l10n, cx),
                     ],
                     None,

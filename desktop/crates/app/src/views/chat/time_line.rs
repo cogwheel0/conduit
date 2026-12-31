@@ -23,6 +23,11 @@ use crate::views::timeline_days::{day_title, timeline_days, watch_day};
 /// The time above `row`, if a line stands there: none for one that is no date
 /// here ([`words`]).
 pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
+    if let Row::Stored(i) = row
+        && let Some(question) = store.asked_again(i)
+    {
+        return line_of_next(question, false);
+    }
     let message = match row {
         Row::Stored(i) => match store.stood_in(i) {
             // As [`Row::Live`] has it: with the times of the answer before.
@@ -33,7 +38,7 @@ pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
         Row::Live => match store.stored_live() {
             None => {
                 // Where the server gives no times, the new one gets none.
-                let anew = store.written_anew();
+                let anew = store.written_anew().filter(|_| !store.asks_again());
                 let anew = anew.filter(|(old, _)| old.timestamp_ms >= YEAR_2000_MS);
                 return anew.and_then(|(_, next)| line_of_next(next, true));
             }

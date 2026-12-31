@@ -145,3 +145,25 @@ fn a_note_that_can_only_be_read_says_so_above(cx: &mut TestAppContext) {
     opened_again(&daemon, &stores, &area, (false, false), vcx);
     assert!(banner(vcx).unwrap().bottom() <= title(vcx).top());
 }
+
+/// Each page's banner has its own place: refused words on the second one are answered over
+/// it, and the first says above its text that it can be read.
+#[gpui_kit::test]
+fn another_page_of_the_note_decides_anew(cx: &mut TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = opened_again(&daemon, &stores, &area, (false, false), vcx);
+    daemon.on::<methods::NotesGet>(|p| {
+        let page = p["pageId"].as_str().unwrap_or("main");
+        let mut note = bench::detail("n1", page, "Ridge at dawn");
+        note.summary.can_edit = false;
+        note.unsent_draft = page == "p2";
+        Ok(serde_json::to_value(NoteResult { note: Some(note) }).unwrap())
+    });
+    for (page, low) in [("p2", true), ("main", false), ("p2", true)] {
+        pane.update_in(vcx, |p, window, cx| p.show_page(page.into(), window, cx));
+        vcx.run_until_parked();
+        let title = title(vcx);
+        let banner = banner(vcx).expect("it is said");
+        assert_eq!(banner.top() > title.bottom(), low, "{page}");
+    }
+}

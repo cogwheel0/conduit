@@ -67,11 +67,10 @@ use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
 use crate::views::sidebar_model::{History, TopRow};
-use crate::views::status::{
-    offline_banner, reconnect_banner, server_version_banner, status_screen,
-};
+use crate::views::status::status_screen;
 use crate::views::toasts::{toast_dock, toast_overlay};
 
+mod banners;
 pub mod material_hold;
 mod new_chat;
 mod side_pane_beside;
@@ -163,6 +162,8 @@ pub struct MainWindow {
     pub stores: Stores,
     settings: Entity<SettingsStore>,
     layout: Entity<LayoutStore>,
+    /// The area's page that has room at its end for a banner ([`EndRoom`]).
+    end_room: Option<AreaItem>,
     pub chat_pane: Entity<ChatPane>,
     /// What an item of another area opens in.
     pub area_pane: Entity<AreaPane>,
@@ -351,6 +352,7 @@ impl MainWindow {
             stores,
             settings,
             layout,
+            end_room: None,
             chat_pane,
             area_pane,
             sidebar,
@@ -737,6 +739,7 @@ impl MainWindow {
     fn main_frame(
         &mut self,
         reveal: f32,
+        over_page: Option<gpui_kit::Div>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -766,9 +769,11 @@ impl MainWindow {
                 .child(
                     div()
                         .debug_selector(|| "area-page".into())
+                        .relative()
                         .flex_1()
                         .min_h_0()
-                        .child(self.area_pane.clone()),
+                        .child(self.area_pane.clone())
+                        .children(over_page),
                 )
                 .children(toasts.map(|d| {
                     d.flex_none().px(px(16.)).when_some(console, |d, bottom| {
@@ -893,10 +898,16 @@ impl Render for MainWindow {
             self.sidebar.read(cx).clear_edges(window);
         }
 
+        let mut banners = self.banners(&status, blocked, shows_main, window, cx);
         let (page, content): (Page, AnyElement) = if shows_main {
             (
                 Page::Main,
-                self.main_frame(if shows_sidebar { reveal } else { 0. }, window, cx),
+                self.main_frame(
+                    if shows_sidebar { reveal } else { 0. },
+                    banners.over_page.take(),
+                    window,
+                    cx,
+                ),
             )
         } else {
             self.release_side_pane(cx);
@@ -955,27 +966,6 @@ impl Render for MainWindow {
             });
         }
         self.page = Some(shown);
-        let banner = match status {
-            Status::Reconnecting { .. } if !blocked => Some(reconnect_banner(
-                cx.l10n().desktop_core_reconnecting().into(),
-                cx,
-            )),
-            Status::Connecting | Status::CoreStarting if !blocked => Some(reconnect_banner(
-                cx.l10n().desktop_core_connecting().into(),
-                cx,
-            )),
-            // Opened from what the daemon stored, with the server out of
-            // reach: say so, as the phone does, until it answers again.
-            _ if shows_main && self.stores.session.read(cx).server_unreachable(cx) => {
-                Some(offline_banner(cx.l10n().desktop_offline().into(), cx))
-            }
-            // A server newer than this app knows; after an update, What's
-            // New. Each until it is put away.
-            _ if shows_main => proxy_sign_in_again::banner(&self.proxy, cx)
-                .or_else(|| server_version_banner(&self.stores.session, cx))
-                .or_else(|| crate::views::release_notes::banner(window, cx)),
-            _ => None,
-        };
         // On the main frame the chat pane docks the card above its composer;
         // over another area's pane it floats, as it does off the main frame.
         let floats = floats_approvals(shows_main, self.shows_chat(cx));
@@ -990,6 +980,7 @@ impl Render for MainWindow {
                     .flex_col()
                     .items_center()
                     .px(px(20.))
+                    .children(banners.over_card)
                     .children(
                         shows_main
                             .then(|| toast_dock(&self.stores.toasts, 0., window, cx))
@@ -1006,7 +997,8 @@ impl Render for MainWindow {
         };
         // Centred in the content pane, beside the sidebar (as far as it
         // has slid in).
-        let banner = banner.map(|b| b.when(shows_sidebar, |d| d.pl(px(sidebar_width * reveal))));
+        let banner = (banners.over_window)
+            .map(|b| b.when(shows_sidebar, |d| d.pl(px(sidebar_width * reveal))));
         // A window with nothing focused sends actions to its root only, past
         // these handlers (and the menus would read as unavailable): keep
         // focus somewhere.
@@ -3928,6 +3920,12 @@ mod area_toasts_tests;
 
 #[cfg(test)]
 mod banner_tests;
+
+#[cfg(test)]
+mod docked_notice_tests;
+
+#[cfg(test)]
+mod end_room_tests;
 
 #[cfg(test)]
 mod held_question_tests;

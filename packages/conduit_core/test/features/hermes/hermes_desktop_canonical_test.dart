@@ -15,6 +15,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart' show restoreHermesDesktopRunningMessage;
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart' show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -29,6 +30,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatMessagesNotifier,
         chatMessagesProvider,
         durableSend,
+        hermesStopsRefusedProvider,
         hermesTrustedMixedSessionProvider,
         stopGenerationSettledProvider;
 import 'package:conduit_core/models/chat_message.dart';
@@ -2735,6 +2737,8 @@ void main() {
       gateway.calls('session.mutate').where((p) => p['operation'] == 'rewind'),
     ).length.equals(1);
   });
+
+  _undoCases();
 
   test('a bot chat too long to read whole refuses history changes',
       () async {

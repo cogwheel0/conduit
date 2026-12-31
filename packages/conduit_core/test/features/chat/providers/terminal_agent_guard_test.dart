@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
@@ -72,6 +74,11 @@ bool _restoredAfter(
         const AppSettings(defaultModel: 'fake-model'),
       ),
       defaultModelProvider.overrideWith((ref) async => null),
+      reviewerModeProvider.overrideWithValue(false),
+      apiServiceProvider.overrideWithValue(null),
+      isAuthenticatedProvider2.overrideWithValue(false),
+      isAuthLoadingProvider2.overrideWithValue(false),
+      authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
     ],
   );
   container.read(isManualModelSelectionProvider.notifier).set(true);

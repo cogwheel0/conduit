@@ -50,6 +50,7 @@ import '../push/widgets/push_target_actions.dart'
 import 'account_choices.dart';
 import 'memory_pages.dart';
 import 'settings_page_module.dart';
+import 'pages/hermes_settings_pages.dart' show HermesSettingsPages;
 import 'pages/push_page_ids.dart' show pushTargetSignInActionId;
 import 'pages/server_address_settings_pages.dart'
     show
@@ -234,14 +235,22 @@ class SettingsController {
         final hermesPressed = ref.read(
           hermesConnectionPressedProvider.notifier,
         );
-        final hermesPress = switch (event) {
+        final hermesPicked = switch (event) {
           NativeSheetControlChanged(
             id: nativeHermesUseActionId,
             value: final String connectionId,
           ) =>
-            hermesPressed.press(connectionId),
-          _ => null,
+            connectionId,
+          _ =>
+            ref
+                .read(settingsPageModulesProvider)
+                .whereType<HermesSettingsPages>()
+                .firstOrNull
+                ?.connectionPicked(event.id),
         };
+        final hermesPress = hermesPicked == null
+            ? null
+            : hermesPressed.press(hermesPicked);
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
             if (owner != _controlOwner()) return;
@@ -477,7 +486,15 @@ class SettingsController {
 
       final l10n = currentAppLocalizations();
       for (final module in ref.read(settingsPageModulesProvider)) {
-        if (await module.handleChange(event.id, value, l10n)) return;
+        final handled = module is HermesSettingsPages
+            ? module.handleChange(
+                event.id,
+                value,
+                l10n,
+                hermesPress: hermesPress,
+              )
+            : module.handleChange(event.id, value, l10n);
+        if (await handled) return;
       }
 
       if (event.id == pushTargetSignInActionId && value is String) {

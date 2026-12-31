@@ -246,6 +246,25 @@ impl AreaPane {
         (pane.mode() == Mode::Console).then(|| pane.ports_height())
     }
 
+    /// How far above the lower edge of the page shown a banner may lie, over none of its
+    /// controls. None where an editor's Save is there: the banner stands on that
+    /// ([`crate::views::status::with_notice`]).
+    pub fn free_end(&self, cx: &App) -> Option<f32> {
+        match self.item(cx)? {
+            AreaItem::Workspace(_) => {
+                let editing = (self.workspace.as_ref()).is_some_and(|w| w.read(cx).is_editing());
+                (!editing).then_some(0.)
+            }
+            AreaItem::Note(_) => {
+                let note = self.notes.read(cx).note_pane();
+                Some(note.map_or(crate::views::notes::pane::FOOTER, |note| {
+                    note.read(cx).free_end()
+                }))
+            }
+            _ => Some(0.),
+        }
+    }
+
     /// The item shown, if the main window shows one.
     pub fn item(&self, cx: &App) -> Option<AreaItem> {
         self.stores.navigation.read(cx).selected_item().cloned()

@@ -21,6 +21,7 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
@@ -28,6 +29,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sidebar_page_test_support.dart';
+
+final class _Drawer extends Fake implements SidebarDrawerController {
+  int closed = 0;
+
+  @override
+  bool get isOpen => true;
+
+  @override
+  void close({double velocity = 0.0}) => closed++;
+}
 
 void main() {
   testWidgets('nested folders render stacked under their parent', (
@@ -346,6 +357,48 @@ void main() {
 
     expect(NavigationService.currentRoute, '/folder/parent-folder');
     expect(find.text('Child Folder'), findsNothing);
+  });
+
+  testWidgets('a row closes the sidebar over the page, also where that shows it '
+      'already', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final drawer = _Drawer();
+    final chat = Conversation(
+      id: 'tides',
+      title: 'Tides',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      lastReadAt: DateTime(2026),
+      messages: const [],
+    );
+    final chatId = conversationScopedId(chat);
+    await tester.pumpWidget(
+      SidebarDrawerControllerScope(
+        controller: drawer,
+        child: sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          folders: const [Folder(id: 'trips', name: 'Trips')],
+          conversations: [chat],
+          loadedConversations: {chatId: chat},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (row, route) in [
+      ('folder-open-trips', '/folder/trips'),
+      ('drawer-chat-$chatId', '/chat'),
+    ]) {
+      for (final again in [false, true]) {
+        drawer.closed = 0;
+        await tester.tap(find.byKey(ValueKey<String>(row)));
+        await tester.pumpAndSettle();
+        expect(NavigationService.currentRoute, route);
+        expect(drawer.closed, 1, reason: '$row, again: $again');
+      }
+    }
   });
 
   testWidgets('folder rows match chat tile surfaces and active styling', (

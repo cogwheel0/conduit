@@ -1915,7 +1915,7 @@ pub fn left_behind(item: &AreaItem, enabled: bool) -> bool {
     )
 }
 
-mod follow;
+pub mod follow;
 mod picked;
 pub use picked::activate;
 #[cfg(test)]

@@ -112,6 +112,10 @@ fn a_finished_answer_stays_as_the_next_turn_begins(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.fetch(cx));
     cx.run_until_parked();
     assert_eq!(first(cx), whole, "a copy behind it");
+    // What is read aloud is the stored one.
+    let ready =
+        |cx: &mut TestAppContext| store.read_with(cx, |s, _| s.answer_readiness("a1", "At six."));
+    assert_eq!(ready(cx), AnswerReadiness::Waiting);
     assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"]);
 
     let mut stored = message("a1", "assistant", "At six. Or so.");
@@ -122,6 +126,7 @@ fn a_finished_answer_stays_as_the_next_turn_begins(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let now = first(cx).map(|(text, ..)| text);
     assert_eq!(now.as_deref(), Some("At six. Or so."), "stored");
+    assert_eq!(ready(cx), AnswerReadiness::Ready);
 }
 
 /// The same where no copy has the turn at all yet: the question, which is on its way, and
@@ -240,17 +245,17 @@ fn a_finished_answer_stays_in_the_place_of_the_one_before(cx: &mut TestAppContex
     assert_eq!(shown, ["High water?", "At noon.", ""]);
 }
 
-/// Reads that are late, however many, take no message that was sent off the page. A copy
-/// that has the next turn without it says that it is gone.
-#[gpui_kit::test]
-fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContext) {
+/// The chat before the turn that no copy has yet.
+fn before() -> Vec<ChatMessageDto> {
+    vec![
+        message("u0", "user", "High water?"),
+        message("a0", "assistant", "At six."),
+    ]
+}
+
+/// Its first turn, `a1`, has ended, and `a2` is written: the copies have neither.
+fn two_turns_unsaved(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ChatStore>) {
     let daemon = FakeDaemon::new();
-    let before = || {
-        vec![
-            message("u0", "user", "High water?"),
-            message("a0", "assistant", "At six."),
-        ]
-    };
     daemon.returns::<methods::ChatsGet>(chat("c1", before()));
     daemon.returns::<methods::TurnsSend>(SendTurnAccepted {
         chat_id: "c1".into(),
@@ -277,18 +282,145 @@ fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContex
         );
         s.on_event(&turn_started("a2", &[]), cx);
     });
-    let reads = |cx: &mut TestAppContext| {
-        store.update(cx, |s, cx| s.fetch(cx));
-        cx.run_until_parked();
-        keys(&store, cx)
-    };
+    (daemon, store)
+}
+
+/// What stands there after one more read.
+fn read(store: &Entity<ChatStore>, cx: &mut TestAppContext) -> Vec<String> {
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    keys(store, cx)
+}
+
+/// Reads that are late, however many, take no message that was sent off the page. A copy
+/// that has the next turn without it says that it is gone.
+#[gpui_kit::test]
+fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContext) {
+    let (daemon, store) = two_turns_unsaved(cx);
     for n in 0..BEHIND_TRIES + 3 {
-        assert_eq!(reads(cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
+        assert_eq!(read(&store, cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
     }
     let next = [
         message("u2", "user", "And then?"),
         message("a2", "assistant", ""),
     ];
     daemon.returns::<methods::ChatsGet>(chat("c1", [before(), next.into()].concat()));
-    assert_eq!(reads(cx), ["u0", "a0", "u2", "a2"]);
+    assert_eq!(read(&store, cx), ["u0", "a0", "u2", "a2"]);
+}
+
+/// Copies that have the answer and are behind it say nothing about one without the turn.
+#[gpui_kit::test]
+fn a_copy_without_the_turn_after_those_behind_it_is_late(cx: &mut TestAppContext) {
+    let (daemon, store) = two_turns_unsaved(cx);
+    let mut behind = message("a1", "assistant", "At");
+    behind.streaming = true;
+    let turn = [message("u1", "user", "And after?"), behind];
+    daemon.returns::<methods::ChatsGet>(chat("c1", [before(), turn.into()].concat()));
+    for n in 0..BEHIND_TRIES {
+        assert_eq!(read(&store, cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
+    }
+    daemon.returns::<methods::ChatsGet>(chat("c1", before()));
+    assert_eq!(read(&store, cx), ["u0", "a0", "u1", "a1", "a2"]);
+}
+
+/// Hermes took the turn back: it doesn't come again.
+#[gpui_kit::test]
+fn a_turn_that_was_taken_back_stays_away(cx: &mut TestAppContext) {
+    let (daemon, store) = two_turns_unsaved(cx);
+    let mut unread = RpcError::new(conduit_protocol::ErrorCode::ServerError);
+    unread.args.insert("reason".into(), "staleNotRead".into());
+    daemon.once::<methods::ChatsGet>(Err(unread));
+    assert_eq!(read(&store, cx), ["a2"]);
+    assert_eq!(read(&store, cx), ["u0", "a0", "a2"]);
+}
+
+/// What stands in for an answer written anew is a new answer: nothing that belonged to the
+/// one before is left on it, and that one is a version of it, in its column where models are
+/// compared. It is as the answer was while it had the overlay.
+#[gpui_kit::test]
+fn what_stands_in_for_an_answer_written_anew_is_a_new_one(cx: &mut TestAppContext) {
+    let source = |label: &str| serde_json::json!({"label": label, "url": "https://tide.example/"});
+    for (new_id, compared) in [("a2", false), ("a1", false), ("a2", true)] {
+        let daemon = FakeDaemon::new();
+        let mut old = message("a1", "assistant", "At six.");
+        old.sources = serde_json::from_value(serde_json::json!([source("Old table")])).unwrap();
+        old.usage = serde_json::from_value(serde_json::json!({"generationTokens": 7})).unwrap();
+        old.rating = Some(1);
+        old.merged = Some("At six, all say.".into());
+        old.error_code = Some("net.serverError".into());
+        old.parent_id = Some("u1".into());
+        if compared {
+            let other = serde_json::json!([{"id": "b1", "content": "At seven.", "timestampMs": 1}]);
+            old.versions = serde_json::from_value(other).unwrap();
+            old.sibling_ids = vec!["a1".into(), "b1".into()];
+            let slots = serde_json::json!([
+                {"index": 0, "answerIds": ["a1"]}, {"index": 1, "answerIds": ["b1"]}
+            ]);
+            old.comparison = serde_json::from_value(slots).unwrap();
+        }
+        let turns = vec![message("u1", "user", "High water?"), old];
+        daemon.returns::<methods::ChatsGet>(chat("c1", turns));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: new_id.into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        let mut sources = empty_block(MessageBlockKind::Sources);
+        sources.sources =
+            Some(serde_json::from_value(serde_json::json!([source("New table")])).unwrap());
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started(new_id, &[]), cx);
+            let words = vec![text_block("At noon."), sources];
+            s.on_event(&blocks("c1", new_id, words), cx);
+            s.on_event(
+                &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: new_id.into(),
+                    text: "At noon.".into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            );
+        });
+        let shown = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                let item = s.item(s.rows()[1]).expect("the answer");
+                let columns: Vec<_> = (item.columns.iter())
+                    .map(|c| (c.answer_id.clone(), c.text.clone()))
+                    .collect();
+                let labels: Vec<_> = item.sources.iter().map(|s| s.label.clone()).collect();
+                (
+                    item.text,
+                    item.version,
+                    labels,
+                    columns,
+                    item.usage,
+                    item.rating,
+                )
+            })
+        };
+        let written = shown(cx);
+        assert_eq!(written.0, "At noon.", "the premise");
+        assert_eq!(
+            written.1,
+            Some((2 + usize::from(compared), 2 + usize::from(compared)))
+        );
+        store.update(cx, |s, cx| s.on_event(&turn_started("a3", &[]), cx));
+        let mut stands = shown(cx);
+        if compared {
+            // Its columns have the pages.
+            assert_eq!(stands.1.take(), None);
+            stands.1 = written.1;
+        }
+        assert_eq!(stands, written, "{new_id} {compared}");
+        store.read_with(cx, |s, _| {
+            let m = &s.messages()[1];
+            assert_eq!((&m.error_code, &m.merged), (&None, &None));
+            assert_eq!(m.parent_id.as_deref(), Some("u1"));
+        });
+    }
 }

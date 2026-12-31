@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/shared/widgets/conduit_loading.dart';
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
@@ -91,6 +92,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/utils/uncovered_page.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -102,7 +104,9 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
-import 'package:flutter/services.dart' show SystemChannels;
+import 'package:flutter/services.dart' show BasicMessageChannel, SystemChannels;
+import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -111,6 +115,7 @@ import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
 import '../../../support/attached_router.dart';
 
+part 'folder_page_chat_list_cases.dart';
 part 'folder_page_edit_icon.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_left_in_box.dart';
@@ -264,7 +269,6 @@ void main() {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
       }
-      await _saveWhileAway(tester, api);
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -469,6 +473,8 @@ void main() {
       TargetPlatform.iOS,
     }),
   );
+
+  chatListCases();
 
   testWidgets('new chat button clears folder context for a global chat', (
     tester,
@@ -1197,82 +1203,6 @@ void main() {
     });
   }
 
-  testWidgets('folder conversation open uses the shared full loader', (
-    tester,
-  ) async {
-    final originalErrorWidgetBuilder = ErrorWidget.builder;
-    final originalFlutterErrorOnError = FlutterError.onError;
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      ErrorWidget.builder = originalErrorWidgetBuilder;
-      FlutterError.onError = originalFlutterErrorOnError;
-    });
-
-    final timestamp = DateTime(2026, 1, 1);
-    final conversation = withChatStorageProvenance(
-      Conversation(
-        id: 'folder-chat-1',
-        title: 'Folder Chat',
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        folderId: 'work',
-      ),
-      ChatStorageKind.directLocal,
-    );
-    final full = withChatStorageProvenance(
-      conversation.copyWith(
-        messages: [
-          ChatMessage(
-            id: 'assistant-1',
-            role: 'assistant',
-            content: 'Loaded through the shared provider',
-            timestamp: timestamp,
-          ),
-        ],
-      ),
-      ChatStorageKind.directLocal,
-    );
-    final scopedId = conversationScopedId(conversation);
-    var loadCalls = 0;
-    final container = _createContainer(
-      folders: const [Folder(id: 'work', name: 'Work')],
-      conversations: [conversation],
-      extraOverrides: [
-        folderConversationSummariesProvider('work')
-            .overrideWith((ref) async => [conversation]),
-        loadConversationProvider(scopedId).overrideWith((ref) async {
-          loadCalls += 1;
-          return full;
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await tester.pumpWidget(_buildHarnessFromContainer(container));
-    await tester.pumpAndSettle();
-
-    container.read(selectedFilterIdsProvider.notifier).set(const ['filter-a']);
-    await tester.tap(
-      find.byKey(const ValueKey<String>('folder-chat-folder-chat-1')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(loadCalls, 1);
-    expect(container.read(activeConversationProvider)?.id, 'folder-chat-1');
-    expect(
-      container.read(activeConversationProvider)?.messages.single.content,
-      'Loaded through the shared provider',
-    );
-    expect(container.read(selectedFilterIdsProvider), isEmpty);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1));
-    ErrorWidget.builder = originalErrorWidgetBuilder;
-    FlutterError.onError = originalFlutterErrorOnError;
-  });
-
   testWidgets('chat page mounts loaded messages without a provider mutation', (
     tester,
   ) async {
@@ -1360,7 +1290,7 @@ void main() {
         conversations: [conversation],
         extraOverrides: [
           folderConversationSummariesProvider('work')
-              .overrideWith((ref) async => [conversation]),
+              .overrideWith(() => _ListedChats([conversation])),
           loadConversationProvider(scopedId)
               .overrideWith((ref) => loadGate.future),
         ],
@@ -1449,9 +1379,9 @@ void main() {
       conversations: [conversation],
       extraOverrides: [
         folderConversationSummariesProvider('work')
-            .overrideWith((ref) async => [conversation]),
+            .overrideWith(() => _ListedChats([conversation])),
         folderConversationSummariesProvider('other')
-            .overrideWith((ref) async => const <Conversation>[]),
+            .overrideWith(() => _ListedChats(const <Conversation>[])),
         loadConversationProvider(scopedId).overrideWith((ref) {
           loadCalls += 1;
           return loadGate.future;
@@ -2949,6 +2879,10 @@ Widget _buildHarness({
     conversations: conversations,
     folders: folders,
     settings: settings,
+    extraOverrides: [
+      foldersAvailableProvider.overrideWithValue(true),
+      openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
+    ],
   );
   addTearDown(container.dispose);
   return _buildHarnessFromContainer(container, useCupertino: useCupertino);
@@ -2978,7 +2912,12 @@ ProviderContainer _createContainer({
   final resolvedModels = availableModels ?? <Model>[resolvedSelectedModel];
   return ProviderContainer(
     overrides: [
-      appSettingsProvider.overrideWithValue(settings),
+      // The model in use is the usual one: a new chat keeps none of another's.
+      appSettingsProvider.overrideWithValue(
+        isAuthenticated && modelPicked && settings.defaultModel == null
+            ? settings.copyWith(defaultModel: resolvedSelectedModel.id)
+            : settings,
+      ),
       apiServiceProvider.overrideWithValue(api),
       appDatabaseProvider.overrideWith((ref) => database),
       isAuthenticatedProvider2.overrideWithValue(isAuthenticated),
@@ -3038,6 +2977,7 @@ Widget _buildHarnessFromContainer(
     ),
   ];
   final router = GoRouter(
+    navigatorKey: NavigationService.navigatorKey,
     initialLocation: '/folder/work',
     refreshListenable: routerRefreshListenable,
     routes: [
@@ -3326,6 +3266,7 @@ Future<void> _saveWhileAway(
 
 class _FakeFolderApiService extends Fake implements ApiService {
   bool away = false;
+  Completer<void>? held;
   String? lastUpdatedName;
   Map<String, dynamic>? lastUpdatedMeta;
   Map<String, dynamic>? lastUpdatedData;
@@ -3366,6 +3307,7 @@ class _FakeFolderApiService extends Fake implements ApiService {
     Map<String, dynamic>? meta,
     String? parentId,
   }) async {
+    await held?.future;
     if (away) throw const OpenWebUiNotConnectedException();
     lastUpdatedName = name;
     lastUpdatedMeta = meta == null ? null : Map<String, dynamic>.from(meta);

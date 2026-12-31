@@ -671,7 +671,7 @@ fn quit_waits_for_the_notes_save(cx: &mut gpui_kit::TestAppContext) {
     });
     let handing = daemon.hold::<methods::NotesAddRecording>();
     pane.update(vcx, |p, cx| {
-        p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
+        p.keep_recording(bench::take(p, "main", cx), cx)
     });
     quit(vcx);
     vcx.run_until_parked();

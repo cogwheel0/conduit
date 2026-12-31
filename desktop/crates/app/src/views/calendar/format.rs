@@ -2,7 +2,9 @@
 //! says (core's row-time rule) and sends wall clocks in the Mac's zone; this
 //! only puts them in words, as the phone's `calendar_format.dart` does.
 
-use conduit_protocol::{CalendarAgenda, CalendarItemDto, CalendarRowTimeDto, CalendarWallTime};
+use conduit_protocol::{
+    CalendarAgenda, CalendarDto, CalendarItemDto, CalendarRowTimeDto, CalendarWallTime,
+};
 use gpui_kit::{Hsla, Rgba};
 
 use crate::l10n::L10n;
@@ -242,6 +244,24 @@ pub fn failure_text(e: &conduit_protocol::RpcError, fallback: String, l: &L10n) 
         Some("notFound") => l.calendar_not_found(),
         _ => refusal_text(fallback, e, l),
     }
+}
+
+/// What a calendar's row says about it: Default, Shared, Read-only.
+pub fn badges(calendar: &CalendarDto, l: &L10n) -> String {
+    if calendar.scheduled {
+        return l.calendar_read_only_badge();
+    }
+    let mut out = vec![];
+    if calendar.owned && calendar.is_default {
+        out.push(l.calendar_default_badge());
+    }
+    if !calendar.owned {
+        out.push(l.calendar_shared_badge());
+    }
+    if !calendar.writable {
+        out.push(l.calendar_read_only_badge());
+    }
+    out.join(" · ")
 }
 
 #[cfg(test)]

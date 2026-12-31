@@ -4985,6 +4985,16 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "The name “{name}” is already taken.",
+  "@folderNameTaken": {
+    "description": "Said in a folder's form, or as an alert's title in the Mac's sidebar, when another folder beside it has the name given. {name} is that name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Recipes"
+      }
+    }
+  },
   "editFolder": "Edit Folder",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

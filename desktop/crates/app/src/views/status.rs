@@ -415,6 +415,7 @@ pub fn banner_pill(id: &'static str, label: SharedString, radius: f32, cx: &App)
     let r = t.roles;
     div()
         .id(id)
+        .debug_selector(|| "banner".into())
         .role(Role::Status)
         .aria_label(label)
         .min_w_0()
@@ -457,6 +458,75 @@ pub fn over_content(pill: Stateful<Div>, cx: &App) -> Div {
                 .child(pill),
         )
 }
+
+/// A banner ([`over_content`]) as a row of a page, which makes room for it.
+pub fn in_layout(banner: Div) -> Div {
+    banner.relative().top_0().flex_none().py(px(6.))
+}
+
+/// A banner ([`over_content`]) over a page's lower edge, or `above` it.
+pub fn at_the_end(banner: Div, above: f32) -> Div {
+    banner.top(gpui_kit::auto()).bottom(px(above + 12.))
+}
+
+/// This frame's banner for an editor, which has its Save at the page's lower edge: left by
+/// the main window before the editor is drawn.
+#[derive(Default)]
+pub struct Docked(pub Option<Div>);
+
+impl gpui_kit::Global for Docked {}
+
+/// `bar`, with that banner above it, whatever it grows to.
+pub fn with_notice(bar: Div, cx: &mut App) -> Div {
+    let banner = cx.default_global::<Docked>().0.take();
+    let banner = banner.map(|b| b.top(gpui_kit::auto()).bottom(relative(1.)).pb(px(12.)));
+    bar.relative().flex_none().w_full().children(banner)
+}
+
+/// A banner ([`over_content`]) over messages that have controls at the top: a thread's X,
+/// Try Again for earlier ones, and the day being read. It stands below those.
+pub fn over_messages(banner: Div, cx: &App) -> Div {
+    let header = conduit_components::views::shell::header::height_for(&cx.conduit().metrics);
+    banner.top(px(header + 50.))
+}
+
+/// The room a page leaves under its last row for a banner over its lower edge, set by the
+/// main window before it draws. The page keeps it until it is left, so that nothing moves
+/// as the banner goes either.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EndRoom(pub f32);
+
+impl EndRoom {
+    /// A banner of three lines, and what is around it.
+    pub const OF_A_BANNER: f32 = 92.;
+
+    pub fn of(cx: &App) -> gpui_kit::Pixels {
+        px(cx.try_global::<Self>().map_or(0., |room| room.0))
+    }
+
+    /// The last row of a list that draws only the rows in sight: the room, and nothing in
+    /// it. As padding, such a list would draw no rows there.
+    pub fn row(width: f32, cx: &App) -> Option<gpui_kit::Size<gpui_kit::Pixels>> {
+        let room = Self::of(cx);
+        (room > px(0.)).then(|| gpui_kit::size(px(width), room))
+    }
+
+    /// Scrolls a row that ends at `bottom` in such a list up until it is clear of the
+    /// banner. False if it ends above that already.
+    pub fn clear(scroll: &gpui_kit::ScrollHandle, bottom: gpui_kit::Pixels, cx: &App) -> bool {
+        let (height, room) = (scroll.bounds().size.height, Self::of(cx));
+        let mut offset = scroll.offset();
+        let over = bottom + offset.y - (height - room);
+        if room == px(0.) || height <= room || over <= px(0.) {
+            return false;
+        }
+        offset.y -= over;
+        scroll.set_offset(offset);
+        true
+    }
+}
+
+impl gpui_kit::Global for EndRoom {}
 
 /// A pill over routed content while the connection recovers.
 pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {

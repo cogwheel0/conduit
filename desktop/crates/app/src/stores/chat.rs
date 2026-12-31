@@ -66,6 +66,7 @@ use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
 };
 
+use super::areas::is_hermes_chat;
 use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
@@ -383,6 +384,8 @@ pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
 pub struct PendingMessage {
     /// Known once `turns.send` (or `turns.edit`) answers.
     pub message_id: Option<String>,
+    /// The answer to it, known with that.
+    pub answer_id: Option<String>,
     pub text: String,
     pub files: Vec<ChatFileDto>,
     /// The pictures of `files` that only this window has
@@ -390,6 +393,8 @@ pub struct PendingMessage {
     pub held: Vec<Arc<Vec<u8>>>,
     /// The question an edit replaces.
     pub replaces: Option<String>,
+    /// What that said.
+    pub replaces_text: String,
     /// When it was sent, as its stored copy will say.
     pub sent_ms: i64,
 }
@@ -398,10 +403,12 @@ impl PendingMessage {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             message_id: None,
+            answer_id: None,
             text: text.into(),
             files: vec![],
             held: vec![],
             replaces: None,
+            replaces_text: String::new(),
             sent_ms: chrono::Local::now().timestamp_millis(),
         }
     }
@@ -1103,6 +1110,8 @@ pub struct ChatStore {
     /// Until when a stored copy may be only the beginning of the answer shown, since the
     /// daemon came back ([`Self::keep_whole`]).
     whole_until: Option<std::time::Instant>,
+    /// A read that failed since then was told.
+    failure_told: bool,
     _names: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
@@ -1226,6 +1235,7 @@ impl ChatStore {
             _older_fetch: None,
             names_told: 0,
             whole_until: None,
+            failure_told: false,
             _names: None,
             _refetch: None,
             _queue: None,
@@ -1531,6 +1541,7 @@ impl ChatStore {
         self.temporary = temporary;
         self.pending = Some(PendingMessage {
             message_id: Some(accepted.user_message_id.clone()),
+            answer_id: Some(accepted.assistant_message_id.clone()),
             ..pending
         });
         self.expect_answer(&accepted.assistant_message_id, None);
@@ -1598,7 +1609,7 @@ impl ChatStore {
         }
         self.read_answered();
         self.loading = false;
-        let failed_before = self.load_failed.take().is_some();
+        self.load_failed = None;
         match result {
             Ok(result) => match result.chat {
                 Some(mut detail) => {
@@ -1644,8 +1655,8 @@ impl ChatStore {
                 if again {
                     self.fetch_again(false, cx);
                 }
-                // The first failure told it.
-                if !(again && failed_before) {
+                // The first failure since the daemon came back told it.
+                if !(again && std::mem::replace(&mut self.failure_told, again)) {
                     cx.emit(ChatStoreEvent::Failed {
                         action: ChatAction::Load,
                         error: e.to_string(),
@@ -1672,16 +1683,13 @@ impl ChatStore {
     fn settle(&mut self) -> bool {
         self.pictures_stored();
         self.lay_finished();
+        if (self.pending.as_ref()).is_some_and(|asked| self.is_stored(asked)) {
+            self.pending = None;
+        }
         let Some(detail) = self.detail.as_ref() else {
             return false;
         };
         let messages = &detail.messages;
-        if let Some(pending) = &self.pending
-            && let Some(id) = &pending.message_id
-            && messages.iter().any(|m| &m.id == id)
-        {
-            self.pending = None;
-        }
         let mut behind = false;
         // An answer the daemon queued instead of starting gets no turn
         // events, so its overlay never stops streaming: the stored row that
@@ -1969,7 +1977,9 @@ impl ChatStore {
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
             || self.companions.iter().any(|c| c.message_id == message_id);
-        if self.ended_at.contains_key(message_id) {
+        // Its row can say more than the stored copy does.
+        let stands_in = (self.finished.as_ref()).is_some_and(|ended| ended.is_of(message_id));
+        if stands_in || self.ended_at.contains_key(message_id) {
             return AnswerReadiness::Waiting;
         }
         let stored = self.messages().iter().find_map(|m| {
@@ -3584,7 +3594,9 @@ impl ChatStore {
     }
 
     /// `turns.stop`. Before the daemon has taken the turn there is nothing
-    /// to stop yet: it goes out once it has ([`Self::answered`]).
+    /// to stop yet: it goes out once it has ([`Self::answered`]). For a question asked
+    /// again in a Hermes chat it goes out at once, too: the daemon has it until Hermes
+    /// told its history, which can take seconds, and Hermes gets nothing of it then.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         // A regenerate's placeholder streams at once, before the daemon has
         // taken the turn: its Stop waits for that too.
@@ -3594,9 +3606,12 @@ impl ChatStore {
             .live
             .as_ref()
             .is_some_and(|l| l.awaiting_id && l.continued.is_none());
+        let edit_pending = self.pending.as_ref().is_some_and(|p| p.replaces.is_some());
         if self.waits() || regenerate_pending {
             self.stop_requested = true;
-            return;
+            if !(regenerate_pending || edit_pending) || !is_hermes_chat(&self.chat_id) {
+                return;
+            }
         }
         let call = self.rpc.call::<methods::TurnsStop>(&StopTurn {
             chat_id: self.chat_id.clone(),
@@ -3875,6 +3890,9 @@ impl ChatStore {
         let edited = message_id.to_string();
         let pending = PendingMessage {
             replaces: Some(message_id.to_string()),
+            replaces_text: (self.messages().iter())
+                .find(|m| m.id == message_id)
+                .map_or_else(String::new, |m| m.content.clone()),
             ..PendingMessage::new(text)
         };
         let sent = self.send_begins(pending.clone(), cx);
@@ -6893,6 +6911,7 @@ mod tests {
     mod ran_out;
     mod sent_once;
     mod shown_questions;
+    mod stopped_early;
     mod temporary_again;
     mod told_failures;
 

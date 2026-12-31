@@ -318,10 +318,15 @@ void main() {
     await nothingWaits();
   });
 
-  for (final whole in [true, false]) {
+  for (final (whole, wordsBefore) in [
+    (true, false),
+    (true, true),
+    (false, false),
+  ]) {
     test('an answer that ${whole ? 'ends' : 'gets words'} on the server between the '
         'two reads of a push that saves nothing is '
-        '${whole ? 'taken by the next pull' : 'no news yet'}', () async {
+        '${whole ? 'taken by the next pull' : 'no news yet'}'
+        '${wordsBefore ? ', its words there at the first' : ''}', () async {
       await start('kettle-model');
       await sync();
       check((await db.chatsDao.getChat(_chat))!.serverUpdatedAt)
@@ -334,18 +339,23 @@ void main() {
         chatId: _chat,
         payload: const {'v': 2},
       );
-      var reads = 0;
-      client.onRead = () {
-        if (++reads != 2) return;
-        if (whole) return endsInItsSecond();
+      void getsWords(String words) {
         clock.now = dated();
         server.saveFromTask(_chat, {
           'history': {
             'messages': {
-              'a1': {...there(), 'content': 'The'},
+              'a1': {...there(), 'content': words},
             },
           },
         });
+      }
+
+      var reads = 0;
+      client.onRead = () {
+        reads++;
+        if (reads == 1 && wordsBefore) getsWords('The top one.');
+        if (reads != 2) return;
+        whole ? endsInItsSecond() : getsWords('The');
       };
       await drainer.drain();
       check(reads).equals(2);
@@ -358,6 +368,106 @@ void main() {
       await nothingWaits();
     });
   }
+
+  test('an answer whose words are here already is read again for its end, and is '
+      'no news', () async {
+    await start('kettle-model', here: {'content': 'The top one.'});
+    await sync();
+    final row = await here();
+    await db.update(db.messages).replace(
+      row.copyWith(content: 'The top one.', dirty: true),
+    );
+    await db.chatsDao.setLastReadAt(_chat, clock.now);
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.updateChat,
+      chatId: _chat,
+      payload: const {'v': 2},
+    );
+    var reads = 0;
+    client.onRead = () {
+      if (++reads == 2) endsInItsSecond();
+    };
+    await drainer.drain();
+    check(reads).equals(2);
+    check(saves).isEmpty();
+    client.onRead = null;
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+
+    await sync();
+    final after = await here();
+    check(after.content).equals('The top one.');
+    check(jsonDecode(after.payload) as Map)
+      ..has((it) => it['error'], 'error').isNull()
+      ..has((it) => it['done'], 'done').equals(true);
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+    await nothingWaits();
+  });
+
+  test('an answer whose words are here already is read again for its end, too, '
+      'where the save was of something else', () async {
+    await start('kettle-model', here: {'content': 'The top one.'});
+    server.saveFromTask(_chat, {
+      'history': {
+        'messages': {
+          'a1': {...there(), 'content': 'The top one.'},
+        },
+      },
+    });
+    await sync();
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      const MessagesCompanion(content: Value('The top one.')),
+    );
+    // All within the second of the chat's date.
+    clock.now = dated();
+    await db.chatsDao.patchChatCurrentMessageWithOutbox(
+      _chat,
+      'a1',
+      updatedAt: clock.now,
+    );
+    client.onUpdateChat = (_, blob) {
+      saves.add(blob);
+      endsInItsSecond();
+    };
+    await drainer.drain();
+    check(saves).length.equals(1);
+    client.onUpdateChat = null;
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+
+    await sync();
+    check(jsonDecode((await here()).payload) as Map)
+      ..has((it) => it['error'], 'error').isNull()
+      ..has((it) => it['done'], 'done').equals(true);
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+    await nothingWaits();
+  });
+
+  test('words of such an answer that a save of something else came by are news, and '
+      'taken by the next pull', () async {
+    await start('kettle-model');
+    await sync();
+    server.saveFromTask(_chat, {
+      'history': {
+        'messages': {
+          'a1': {...there(), 'content': 'The top one.'},
+        },
+      },
+    });
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      const MessagesCompanion(dirty: Value(true)),
+    );
+    await db.chatsDao.patchChatCurrentMessageWithOutbox(
+      _chat,
+      'a1',
+      updatedAt: clock.now,
+    );
+    await drainer.drain();
+    check(saves).length.equals(1);
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isTrue();
+
+    await sync();
+    check((await here()).content).equals('The top one.');
+    await nothingWaits();
+  });
 
   test('an update with nothing in it is done without a save', () async {
     await start('kettle-model');
