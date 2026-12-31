@@ -4414,7 +4414,7 @@ impl SidebarView {
         if still && !self.stores.chat_list.read(cx).is_expanded(id) {
             self.stores
                 .chat_list
-                .update(cx, |c, cx| c.toggle_folder(id, cx));
+                .update(cx, |c, cx| c.reveal_folders(&[id.to_string()], cx));
         }
     }
 
