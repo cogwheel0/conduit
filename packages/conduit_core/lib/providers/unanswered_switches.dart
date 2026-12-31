@@ -3,6 +3,9 @@
 final class UnansweredSwitches<K> {
   final _out = <K, _Switch>{};
 
+  /// Whether a press of [key] is not answered yet.
+  bool isOut(K key) => _out.containsKey(key);
+
   /// The side to show for [key], which a read has on [said].
   bool shown(K key, bool said) {
     final out = _out[key];

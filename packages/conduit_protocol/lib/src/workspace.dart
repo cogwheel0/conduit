@@ -151,6 +151,19 @@ abstract class WorkspaceRef with _$WorkspaceRef {
       _$WorkspaceRefFromJson(json);
 }
 
+/// `workspace.toggle` params: the side item [id] is to have.
+@freezed
+abstract class WorkspaceToggle with _$WorkspaceToggle {
+  const factory WorkspaceToggle({
+    required WorkspaceKind kind,
+    required String id,
+    required bool active,
+  }) = _WorkspaceToggle;
+
+  factory WorkspaceToggle.fromJson(Map<String, dynamic> json) =>
+      _$WorkspaceToggleFromJson(json);
+}
+
 /// Something a model can be tied to, by id with a name to show.
 @freezed
 abstract class WorkspaceRelation with _$WorkspaceRelation {

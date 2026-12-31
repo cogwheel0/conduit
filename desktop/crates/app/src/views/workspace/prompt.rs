@@ -244,6 +244,7 @@ impl PromptEditor {
         self.detail = Some(detail);
         self.initial = self.form(cx);
         self.submitted = false;
+        cx.emit(EditorEvent::Adopted);
         cx.notify();
     }
 

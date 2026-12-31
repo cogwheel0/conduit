@@ -36179,6 +36179,10 @@ public struct ModelList: Codable, Equatable, Sendable {
   /// when the server offers none, which the composer shows rather than
   /// discovering at send time.
   public var selectedId: String?
+  /// What [selectedId] is called in this chat, where [models] names another:
+  /// the chat is on a saved Hermes connection that is not the one in use,
+  /// whose agent has the same id. A message there asks whether to switch.
+  public var selectedName: String?
   /// The picker's first list, as mobile's: the pinned models, or with
   /// none pinned the first few, the default and the selected one.
   public var featuredIds: [String]
@@ -36218,6 +36222,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     models: [ModelSummary] = [],
     showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
+    selectedName: String? = nil,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
     canPin: Bool = false,
@@ -36230,6 +36235,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.models = models
     self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
+    self.selectedName = selectedName
     self.featuredIds = featuredIds
     self.moreSections = moreSections
     self.canPin = canPin
@@ -36244,6 +36250,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     case models
     case showImageGenerationModel
     case selectedId
+    case selectedName
     case featuredIds
     case moreSections
     case canPin
@@ -36259,6 +36266,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.models = try container.decodeIfPresent([ModelSummary].self, forKey: .models) ?? []
     self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
+    self.selectedName = try container.decodeIfPresent(String.self, forKey: .selectedName)
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
     self.canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin) ?? false
@@ -36274,6 +36282,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     try container.encode(self.models, forKey: .models)
     try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
+    try container.encodeIfPresent(self.selectedName, forKey: .selectedName)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)
     try container.encode(self.canPin, forKey: .canPin)
@@ -51288,6 +51297,43 @@ public struct WorkspaceRef: Codable, Equatable, Sendable {
   }
 }
 
+/// `workspace.toggle` params: the side item [id] is to have.
+public struct WorkspaceToggle: Codable, Equatable, Sendable {
+  public var kind: WorkspaceKind
+  public var id: String
+  public var active: Bool
+
+  public init(
+    kind: WorkspaceKind,
+    id: String,
+    active: Bool
+  ) {
+    self.kind = kind
+    self.id = id
+    self.active = active
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case id
+    case active
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(WorkspaceKind.self, forKey: .kind)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.active = try container.decode(Bool.self, forKey: .active)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.active, forKey: .active)
+  }
+}
+
 /// Something a model can be tied to, by id with a name to show.
 public struct WorkspaceRelation: Codable, Equatable, Sendable {
   public var id: String
@@ -57055,10 +57101,10 @@ public enum Methods {
 
   /// Switches a model, prompt or skill on or off; answers with it.
   ///
-  /// `workspace.toggle`: WorkspaceRef -> WorkspaceItem.
+  /// `workspace.toggle`: WorkspaceToggle -> WorkspaceItem.
   public enum WorkspaceToggle: ConduitMethod {
     public static let name = "workspace.toggle"
-    public typealias Params = ConduitProtocol.WorkspaceRef
+    public typealias Params = ConduitProtocol.WorkspaceToggle
     public typealias Result = ConduitProtocol.WorkspaceItem
   }
 
@@ -58898,7 +58944,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "workspace.get", params: "WorkspaceRef", result: "WorkspaceDetail"),
   MethodSpec(name: "workspace.save", params: "WorkspaceSave", result: "WorkspaceDetail"),
   MethodSpec(name: "workspace.delete", params: "WorkspaceRef", result: "OkResult"),
-  MethodSpec(name: "workspace.toggle", params: "WorkspaceRef", result: "WorkspaceItem"),
+  MethodSpec(name: "workspace.toggle", params: "WorkspaceToggle", result: "WorkspaceItem"),
   MethodSpec(name: "workspace.setAccess", params: "WorkspaceAccessEdit", result: "WorkspaceDetail"),
   MethodSpec(name: "workspace.principals", params: "WorkspacePrincipalQuery", result: "WorkspacePrincipals"),
   MethodSpec(name: "workspace.export", params: "WorkspaceExportQuery", result: "WorkspaceExportFile"),
@@ -60724,6 +60770,7 @@ public enum Conformance {
     "WorkspaceSectionAccess",
     "WorkspaceSkillDto",
     "WorkspaceTextFile",
+    "WorkspaceToggle",
     "WorkspaceToolDto",
     "WorkspaceUrl",
     "WorkspaceValves",
@@ -61628,6 +61675,7 @@ public enum Conformance {
     case "WorkspaceSectionAccess": return try json.roundTrip(WorkspaceSectionAccess.self)
     case "WorkspaceSkillDto": return try json.roundTrip(WorkspaceSkillDto.self)
     case "WorkspaceTextFile": return try json.roundTrip(WorkspaceTextFile.self)
+    case "WorkspaceToggle": return try json.roundTrip(WorkspaceToggle.self)
     case "WorkspaceToolDto": return try json.roundTrip(WorkspaceToolDto.self)
     case "WorkspaceUrl": return try json.roundTrip(WorkspaceUrl.self)
     case "WorkspaceValves": return try json.roundTrip(WorkspaceValves.self)
@@ -62231,7 +62279,7 @@ let wireEntries: [UInt64] = [
   0xaa6b02eb6b77, // dto ModelControlList
   0x83baa1ad5411, // dto ModelControlOptionDto
   0x112b733f99fb, // dto ModelControlsQuery
-  0x6c5f667ca23e, // dto ModelList
+  0xf57515986c85, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
   0x069e880c2533, // dto ModelOptionsQuery
@@ -62545,6 +62593,7 @@ let wireEntries: [UInt64] = [
   0x2f821da3a591, // dto WorkspaceSectionAccess
   0x891c19aea565, // dto WorkspaceSkillDto
   0xf25fe8cccfcc, // dto WorkspaceTextFile
+  0xabfede5df81f, // dto WorkspaceToggle
   0xa5ae5a0b53d9, // dto WorkspaceToolDto
   0xfdbcc1444853, // dto WorkspaceUrl
   0x81708b4d6b72, // dto WorkspaceValves
@@ -63305,7 +63354,7 @@ let wireEntries: [UInt64] = [
   0x830009964cb7, // method workspace.saveValves
   0x36893f8663cc, // method workspace.setAccess
   0xa86cb25fb851, // method workspace.skillFromMarkdown
-  0x611eb1c2f824, // method workspace.toggle
+  0x59a2d9339ec5, // method workspace.toggle
   0x3efd3b45f875, // method workspace.toolFromUrl
   0x2eb9b737db00, // method workspace.valves
   0x49d44b40f9d4, // name ConduitErrorCodes.accountArchived

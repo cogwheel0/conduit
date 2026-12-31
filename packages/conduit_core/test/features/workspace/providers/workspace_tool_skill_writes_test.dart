@@ -101,7 +101,7 @@ void main() {
       addTearDown(container.dispose);
 
       await check(
-        container.read(workspaceSkillsProvider.notifier).toggle('skill-1'),
+        container.read(workspaceSkillsProvider.notifier).setActive('skill-1', false),
       ).throws<StateError>();
     });
 
@@ -110,7 +110,7 @@ void main() {
       addTearDown(container.dispose);
 
       await check(
-        container.read(workspaceToolsProvider.notifier).toggle('tool-1'),
+        container.read(workspaceToolsProvider.notifier).setActive('tool-1', false),
       ).throws<StateError>();
     });
   });

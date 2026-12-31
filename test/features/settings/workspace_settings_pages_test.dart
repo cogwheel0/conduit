@@ -34,6 +34,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'drawn_switch.dart';
+
+part 'workspace_settings_pages_fakes.dart';
+
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
 const _server = ServerConfig(
@@ -83,7 +87,9 @@ WorkspacePromptSummary _prompt({
   List<String> tags = const ['travel'],
   String? versionId = 'v2',
   String content = 'List what to pack for {{destination}}.',
+  bool isActive = true,
 }) => WorkspacePromptSummary(
+  isActive: isActive,
   id: 'prompt-1',
   command: 'packing-list',
   name: 'Packing List',
@@ -100,270 +106,6 @@ WorkspacePromptSummary _prompt({
     ),
   ],
 );
-
-final class _Models extends WorkspaceModels {
-  _Models([this.items = const []]);
-
-  final List<WorkspaceModelSummary> items;
-  final created = <WorkspaceModelForm>[];
-  final updated = <WorkspaceModelForm>[];
-  final deleted = <String>[];
-  final toggled = <String>[];
-  final accessSaves = <List<WorkspaceAccessGrantInput>>[];
-  final queries = <String>[];
-  final imported = <Map<String, dynamic>>[];
-  Completer<void>? importGate;
-  bool failAccess = false;
-
-  /// What the server keeps of a list sent: all of it unless a test says.
-  List<WorkspaceAccessGrantInput> Function(List<WorkspaceAccessGrantInput>)
-  keepAccess = (grants) => grants;
-
-  /// Holds an access save, when a test sets it.
-  Completer<void>? accessGate;
-  Completer<void>? saveGate;
-
-  @override
-  Future<WorkspaceCollectionState<WorkspaceModelSummary>> build() async =>
-      WorkspaceCollectionState(items: items, total: items.length);
-
-  /// The list read again, as after a change made elsewhere.
-  void reread() =>
-      state = AsyncData(WorkspaceCollectionState(items: items, total: 1));
-
-  @override
-  Future<WorkspaceModelDetail> create(WorkspaceModelForm form) async {
-    created.add(form);
-    await saveGate?.future;
-    return WorkspaceModelSummary(id: form.id, name: form.name, userId: 'u');
-  }
-
-  @override
-  Future<WorkspaceModelDetail> updateItem(WorkspaceModelForm form) async {
-    updated.add(form);
-    await saveGate?.future;
-    return WorkspaceModelSummary(id: form.id, name: form.name, userId: 'u');
-  }
-
-  @override
-  Future<WorkspaceModelDetail> updateAccess(
-    String id,
-    String name,
-    List<WorkspaceAccessGrantInput> grants,
-  ) async {
-    accessSaves.add(grants);
-    await accessGate?.future;
-    if (failAccess) throw StateError('refused');
-    return WorkspaceModelSummary(
-      id: id,
-      name: name,
-      userId: 'u',
-      accessGrants: [
-        for (final grant in keepAccess(grants))
-          WorkspaceAccessGrant(
-            principalType: grant.principalType,
-            principalId: grant.principalId,
-            permission: grant.permission,
-          ),
-      ],
-    );
-  }
-
-  @override
-  Future<WorkspaceModelDetail> toggle(String id) async {
-    toggled.add(id);
-    return WorkspaceModelSummary(id: id, name: id, userId: 'u');
-  }
-
-  @override
-  Future<void> delete(String id) async => deleted.add(id);
-
-  @override
-  Future<List<WorkspaceModelDetail>> exportAll() async => items;
-
-  @override
-  Future<bool> importItems(List<Map<String, dynamic>> items) async {
-    imported.addAll(items);
-    final gate = importGate;
-    importGate = null;
-    await gate?.future;
-    return true;
-  }
-
-  @override
-  Future<void> setQuery(String query) async => queries.add(query);
-
-  @override
-  Future<void> refresh() async {}
-}
-
-final class _Prompts extends WorkspacePrompts {
-  final List<WorkspacePromptSummary> items = const [];
-  final created = <WorkspacePromptForm>[];
-  final updated = <WorkspacePromptForm>[];
-  final toggled = <String>[];
-  final deleted = <String>[];
-  final liveSet = <String>[];
-  Object? createError;
-  List<WorkspacePromptHistoryEntry> versions = const [];
-  Object? liveError;
-
-  /// Holds a version made live or deleted, when a test sets it.
-  Completer<void>? versionGate;
-
-  final accessSaves = <List<WorkspaceAccessGrantInput>>[];
-
-  /// What the server keeps of a list sent: all of it unless a test says.
-  List<WorkspaceAccessGrantInput> Function(List<WorkspaceAccessGrantInput>)
-  keepAccess = (grants) => grants;
-
-  /// Holds an access save, when a test sets it.
-  Completer<void>? accessGate;
-
-  @override
-  Future<WorkspacePromptDetail> updateAccess(
-    String id,
-    List<WorkspaceAccessGrantInput> grants,
-  ) async {
-    accessSaves.add(grants);
-    await accessGate?.future;
-    final prompt = _prompt();
-    return WorkspacePromptSummary(
-      id: prompt.id,
-      command: prompt.command,
-      name: prompt.name,
-      content: prompt.content,
-      userId: prompt.userId,
-      tags: prompt.tags,
-      versionId: prompt.versionId,
-      writeAccess: prompt.writeAccess,
-      accessGrants: [
-        for (final grant in keepAccess(grants))
-          WorkspaceAccessGrant(
-            principalType: grant.principalType,
-            principalId: grant.principalId,
-            permission: grant.permission,
-          ),
-      ],
-    );
-  }
-
-  @override
-  Future<WorkspaceCollectionState<WorkspacePromptSummary>> build() async =>
-      WorkspaceCollectionState(items: items, total: items.length);
-
-  @override
-  Future<WorkspacePromptDetail> create(WorkspacePromptForm form) async {
-    final error = createError;
-    if (error != null) throw error;
-    created.add(form);
-    return WorkspacePromptSummary(
-      id: 'new',
-      command: form.command,
-      name: form.name,
-      content: form.content,
-      userId: 'u',
-    );
-  }
-
-  @override
-  Future<WorkspacePromptDetail> updateItem(
-    String id,
-    WorkspacePromptForm form,
-  ) async {
-    updated.add(form);
-    return _prompt();
-  }
-
-  @override
-  Future<WorkspacePromptDetail> toggle(String id) async {
-    toggled.add(id);
-    return _prompt();
-  }
-
-  @override
-  Future<WorkspacePromptDetail> updateMetadata(
-    String id, {
-    required String name,
-    required String command,
-    List<String> tags = const [],
-  }) async => _prompt();
-
-  @override
-  Future<void> delete(String id) async => deleted.add(id);
-
-  @override
-  Future<WorkspacePromptDetail> setProductionVersion(
-    String id,
-    String versionId,
-  ) async {
-    liveSet.add(versionId);
-    await versionGate?.future;
-    final error = liveError;
-    if (error != null) throw error;
-    final live = versions.where((entry) => entry.id == versionId).firstOrNull;
-    return _prompt(
-      versionId: versionId,
-      content: live?.snapshot['content'] as String? ?? _prompt().content,
-    );
-  }
-
-  final diffs = <(String, String)>[];
-  Object? diffError;
-
-  @override
-  Future<Map<String, dynamic>> historyDiff(
-    String id, {
-    required String fromId,
-    required String toId,
-  }) async {
-    diffs.add((fromId, toId));
-    final error = diffError;
-    if (error != null) throw error;
-    return {
-      'content_diff': [
-        '--- v$fromId',
-        '+++ v$toId',
-        '@@ -1,2 +1,2 @@',
-        ' Packing list',
-        '-Pack a towel.',
-        '+Pack a hat.',
-      ],
-      'name_changed': true,
-    };
-  }
-
-  Object? historyError;
-  Completer<void>? historyGate;
-
-  @override
-  Future<List<WorkspacePromptHistoryEntry>> history(
-    String id, {
-    int page = 0,
-  }) async {
-    final gate = historyGate;
-    historyGate = null;
-    await gate?.future;
-    final error = historyError;
-    if (error != null) throw error;
-    return versions
-        .skip(page * workspacePromptHistoryPageSize)
-        .take(workspacePromptHistoryPageSize)
-        .toList();
-  }
-
-  @override
-  Future<void> deleteHistoryEntry(String id, String historyId) async {
-    await versionGate?.future;
-    versions = [
-      for (final entry in versions)
-        if (entry.id != historyId) entry,
-    ];
-  }
-
-  @override
-  Future<void> refresh() async {}
-}
 
 final class _Tools extends WorkspaceTools {
   @override
@@ -560,9 +302,6 @@ final class _Rig {
 String _modelRow(String field, [String? key, String? extra]) =>
     workspaceRowId('model-$field', key ?? workspaceNewKey, extra);
 
-String _promptRow(String field, [String? key, String? extra]) =>
-    workspaceRowId('prompt-$field', key ?? workspaceNewKey, extra);
-
 void main() {
   late ApiService api;
 
@@ -618,7 +357,7 @@ void main() {
         ),
         for (final entry in modelDetails.entries)
           workspaceModelDetailProvider(entry.key)
-              .overrideWith((ref) async => entry.value),
+              .overrideWith((ref) => _readModel(entry.value)),
         for (final entry in promptDetails.entries)
           workspacePromptDetailProvider(entry.key)
               .overrideWith((ref) async => entry.value),
@@ -1125,6 +864,7 @@ void main() {
       check(models.toggled).deepEquals(['model-1']);
     });
 
+    _switchCases(pump);
     testWidgets('a duplicate is not made from parameters that are not JSON', (
       tester,
     ) async {
@@ -2166,7 +1906,10 @@ void main() {
       );
       await rig.open(_prompt1);
 
-      await rig.change(_promptRow('active', _prompt1Key));
+      final row = _promptRow('active', _prompt1Key);
+      await rig.change(row);
+      check(rig.row(_prompt1, row)!.title)
+          .equals(_l10n.workspacePromptActivate);
       await rig.change(_promptRow('delete', _prompt1Key));
 
       check(prompts.toggled).deepEquals(['prompt-1']);

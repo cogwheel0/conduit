@@ -4,6 +4,9 @@ import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chatPickerModels, modelForId;
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
+    show chatConnectionNotesProvider;
+
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         FindingModel,
@@ -19,6 +22,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         modelControlChoicesProvider,
         modelControlStates,
         chatPicksElsewhereProvider,
+        hermesNameElsewhere,
         noteModelPicked,
         persistOpenWebUiReasoningPick,
         reasoningEffortSentTo,
@@ -47,8 +51,16 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
         isLocallyMintedDirectModel;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesFastTierSelectionProvider;
+    show
+        HermesConfigController,
+        hermesConfigProvider,
+        hermesConnectionsProvider,
+        hermesFastTierSelectionProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -149,6 +161,7 @@ final class ModelsService {
     EventBus? events,
     this._temporary,
     this._scopeOf,
+    this._hermesElsewhere,
     this._timer = Timer.new,
   }) : _events = events {
     _container.read(chatPicksElsewhereProvider).now = _picksNow;
@@ -164,6 +177,9 @@ final class ModelsService {
   final _unread = <String, ({AccountScope account, Timer timer})>{};
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
+
+  /// The connection a Hermes session is on, where that isn't the one in use.
+  final String? Function(String sessionId)? _hermesElsewhere;
 
   /// Per account ([AccountScope.chooser]: the server and user, the
   /// LibreChat account, whichever backend is in charge; or a demo), per chat (null:
@@ -455,6 +471,22 @@ final class ModelsService {
         },
       ),
       watchLibreChatRead(_container, _announce),
+      // Which Hermes connection a chat is on.
+      _container.listen(chatConnectionNotesProvider, (_, _) => _announce()),
+      // What that one is called, and which is in use.
+      _container.listen(
+        hermesConnectionsProvider.select(
+          (all) => [
+            for (final it in all)
+              (it.id, it.name, HermesConfigController.connectionIdentityFor(it)),
+          ].join(),
+        ),
+        (_, _) => _announce(),
+      ),
+      _container.listen(
+        hermesConfigProvider.select((it) => (it.enabled, it.connectionId)),
+        (_, _) => _announce(),
+      ),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),
@@ -644,6 +676,11 @@ final class ModelsService {
       showImageGenerationModel: showImageGenerationModel(models),
       models: [...models, ?hidden].map(summarize).toList(growable: false),
       selectedId: selectedId,
+      selectedName: hermesNameElsewhere(
+        _container.read,
+        resolved.conversation ?? conversation ?? _hermesChatElsewhere(chatId),
+        selected,
+      ),
       agents: agents.map(summarize).toList(growable: false),
       agentNames: _agentNames(resolved.conversation ?? conversation),
       chatAgent: _chatAgent(resolved.conversation ?? conversation, pick),
@@ -664,49 +701,6 @@ final class ModelsService {
         featuredIds: <String>[for (final model in models) model.id],
       );
     }
-  }
-
-  /// [plain] with mobile's picker layout: the pinned models, the default,
-  /// and what goes under "More Models".
-  ModelList _arranged(List<core.Model> models, ModelList plain) {
-    final pinned = _container.read(effectivePinnedModelIdsProvider);
-    final defaultId = _defaultModelId();
-    final layout = buildModelSelectorLayout(
-      models: models,
-      pinnedModelIds: pinned,
-      defaultModelId: defaultId,
-      selectedModelId: plain.selectedId,
-      // A terminal's coding agents come last, under their own heading, and
-      // lead the list only when pinned or selected, as mobile lays them out.
-      sectionOf: (model) =>
-          libreChatModelSection(model) ??
-          (isTerminalAgentModel(model) ? _agentsSection : null),
-      fillsFallback: (model) => !isTerminalAgentModel(model),
-    );
-    final pinnedSet = pinned.toSet();
-    return plain.copyWith(
-      models: <ModelSummary>[
-        for (final model in plain.models)
-          model.copyWith(pinned: pinnedSet.contains(model.id)),
-      ],
-      agents: <ModelSummary>[
-        for (final model in plain.agents)
-          model.copyWith(pinned: pinnedSet.contains(model.id)),
-      ],
-      featuredIds: <String>[for (final model in layout.featured) model.id],
-      moreSections: <ModelSection>[
-        if (layout.more.isNotEmpty)
-          ModelSection(ids: <String>[for (final m in layout.more) m.id]),
-        for (final section in layout.sections)
-          if (section.label != _agentsSection.label)
-            ModelSection(
-              label: section.label,
-              ids: <String>[for (final m in section.models) m.id],
-            ),
-      ],
-      canPin: _container.read(canTogglePinnedModelsProvider),
-      defaultId: defaultId,
-    );
   }
 
   /// The account's default model, as mobile's picker marks it.

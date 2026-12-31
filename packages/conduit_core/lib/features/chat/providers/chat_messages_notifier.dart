@@ -4567,6 +4567,7 @@ MessageRowData localEchoRowForMessage(String chatId, ChatMessage message) {
       'isStreaming': message.isStreaming,
       if (message.role == 'assistant' && !message.isStreaming) 'done': true,
       if (message.model != null) 'model': message.model,
+      if (message.role == 'assistant') 'modelName': ?messageModelName(message),
       // Open WebUI reads these two from the message itself. They are projected
       // into metadata when a chat is read, so an echo that left them out would
       // drop an answer's column and its merged response from the stored row.
