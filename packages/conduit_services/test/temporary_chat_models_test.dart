@@ -1379,6 +1379,8 @@ void main() {
     final released = Completer<void>();
     files.onReleased = (_) => released.complete();
     addTearDown(() => files.onReleased = null);
+    // Another test's delete may have completed it.
+    owui.chats.chatDeleteAsked = Completer<void>();
     final answer = owui.chats.holdChatDeletes = Completer<void>();
     await chats.delete(saved);
     await owui.chats.chatDeleteAsked.future;

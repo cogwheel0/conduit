@@ -91,10 +91,14 @@ extension OutboxKeptDeletes on OutboxDao {
     return null;
   });
 
-  /// Whether [op] is held back by the delete of its chat.
+  /// Whether [op] is held back by the delete of its chat. Not the create of one that
+  /// has its server's id already: that asks the server for nothing any more, and the
+  /// delete waits for it.
   Future<bool> heldByDelete(OutboxOp op) async =>
       op.chatId != null &&
       op.kind != OutboxKind.deleteChat.name &&
+      (op.kind != OutboxKind.createChat.name ||
+          op.chatId!.startsWith('local:')) &&
       !(OutboxKind.fromName(op.kind)?.isFolderKind ?? true) &&
       !(OutboxKind.fromName(op.kind)?.isNoteKind ?? true) &&
       await waitsForDelete(op.chatId!);

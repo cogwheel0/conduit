@@ -4,6 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart'
+    show chatRowsFromDb;
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -26,7 +28,7 @@ void main() {
   late FakeOpenWebUiServer server;
   late _Client client;
   late AppDatabase db;
-  late IdRemapper remapper;
+  late _Remapper remapper;
   late PullSync pull;
   late OutboxDrainer drainer;
   late _Answers answers;
@@ -63,7 +65,7 @@ void main() {
     client = _Client(server);
     reads = _Reads();
     db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
-    remapper = IdRemapper(db);
+    remapper = _Remapper(db);
     answers = _Answers();
     told = [];
     session = Object();
@@ -275,6 +277,28 @@ void main() {
     ]);
   });
 
+  /// Another device changes chat [id]: a pull has something to bring.
+  Future<void> changedElsewhere(String id) async {
+    clock.now += 10;
+    server.updateChat(id, {
+      'title': 'Egrets at dusk',
+      'history': {
+        'messages': {
+          'q': {
+            'id': 'q',
+            'parentId': null,
+            'childrenIds': <String>[],
+            'role': 'user',
+            'content': 'How many?',
+            'timestamp': 5,
+          },
+        },
+        'currentId': 'q',
+      },
+    });
+    await pull.run();
+  }
+
   // An update of the chat that was on its way as the chat was deleted: it is not
   // done, and the chat stays hidden, until the server has answered the delete.
   for (final (met, words) in [
@@ -346,25 +370,7 @@ void main() {
           'updateChat ${OutboxStatus.pending}',
           'deleteChat ${OutboxStatus.pending}',
         ]);
-        // Another device changes it: a pull has something to bring.
-        clock.now += 10;
-        server.updateChat('egret', {
-          'title': 'Egrets at dusk',
-          'history': {
-            'messages': {
-              'q': {
-                'id': 'q',
-                'parentId': null,
-                'childrenIds': <String>[],
-                'role': 'user',
-                'content': 'How many?',
-                'timestamp': 5,
-              },
-            },
-            'currentId': 'q',
-          },
-        });
-        await pull.run();
+        await changedElsewhere('egret');
         check((await db.chatsDao.getChat('egret'))!.deleted).isTrue();
 
         client.deleteFails = const SyncTerminalException(
@@ -391,6 +397,70 @@ void main() {
     );
   }
 
+  Future<void> egret() async {
+    await drainer.drain();
+    server.seedChat(
+      id: 'egret',
+      blob: {'title': 'Egrets'},
+      createdAt: 1,
+      updatedAt: 2,
+    );
+    await pull.pullChat('egret');
+  }
+
+  // The app ended between the two: the chat has its server's id, and its create
+  // is still in the queue.
+  test('a chat whose create was not ticked off is deleted, and stays hidden '
+      'until then', () async {
+    await egret();
+    final chat = (await db.chatsDao.getChat('egret'))!;
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.createChat,
+      chatId: 'egret',
+      contentHash: createChatContentHash(
+        chatRowsFromDb(chat, await db.messagesDao.getForChat('egret')),
+      ),
+    );
+    await db.chatsDao.tombstoneKeepingRest('egret');
+    client.deleteFails = StateError('no answer');
+    await drainer.drain();
+    await changedElsewhere('egret');
+    check((await db.chatsDao.getChat('egret'))!.deleted).isTrue();
+
+    client.deleteFails = null;
+    clock.now += 1000;
+    await drainer.drain();
+    check(server.getChatById('egret')).isNull();
+    check(await db.chatsDao.getChat('egret')).isNull();
+    check(await queued()).isEmpty();
+    check(client.createChatCalls).equals(0);
+  });
+
+  test('a chat deleted as its server makes it stays hidden until it is deleted '
+      'there', () async {
+    await drainer.drain();
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'local:crane',
+      title: 'Cranes',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.createChat,
+      chatId: 'local:crane',
+      contentHash: 'invented',
+    );
+    client.deleteFails = StateError('no answer');
+    late final String id;
+    remapper.after = (serverId) {
+      id = serverId;
+      return db.chatsDao.tombstoneKeepingRest(serverId);
+    };
+    await drainer.drain();
+    await changedElsewhere(id);
+    check((await db.chatsDao.getChat(id))!.deleted).isTrue();
+  });
+
   for (final (then, late) in [
     ('after another session began', false),
     ('as another session begins', true),
@@ -406,6 +476,32 @@ void main() {
       check((await db.chatsDao.getChat('heron'))!.deleted).isTrue();
       check(await queued()).length.equals(3);
     });
+  }
+}
+
+class _Remapper extends IdRemapper {
+  _Remapper(super.db);
+
+  /// Run once a chat has its server's id, before its create goes on.
+  Future<void> Function(String serverId)? after;
+
+  @override
+  Future<ChatRemapResult> remapChat({
+    required String localId,
+    required String serverId,
+    required int serverCreatedAt,
+    required int serverUpdatedAt,
+    bool isReply = true,
+  }) async {
+    final result = await super.remapChat(
+      localId: localId,
+      serverId: serverId,
+      serverCreatedAt: serverCreatedAt,
+      serverUpdatedAt: serverUpdatedAt,
+      isReply: isReply,
+    );
+    await after?.call(serverId);
+    return result;
   }
 }
 

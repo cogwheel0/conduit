@@ -141,7 +141,7 @@ class PushSync {
           // chat left dirty keeps that change through a pull (one asked for
           // by name refreshes a clean chat) until its update sends it.
           final sent = _snapshotMatches(chat, messages, contentHash);
-          final owed = await _db.outboxDao.hasUnconfirmedUpdate(localId);
+          final owed = await _db.outboxDao.owesServer(localId);
           await _clearDirty(
             chatId: localId,
             messageIds: sent ? [for (final m in messages) m.id] : const [],
@@ -264,7 +264,7 @@ class PushSync {
             ],
             chatRow:
                 here.all &&
-                !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
+                !await _db.outboxDao.owesServer(pushed.serverId),
           );
         });
       });

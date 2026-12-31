@@ -574,7 +574,9 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     );
   }
   // Its server still has it until it has taken the delete, or refuses it.
-  if (deletedHere) throw StateError('The chat was deleted on this device');
+  if (deletedHere) {
+    throw ChatNotKeptException('The chat was deleted on this device');
+  }
   final api = openWebUiOwnership.api;
   if (api == null) {
     throw Exception('No API service available');
