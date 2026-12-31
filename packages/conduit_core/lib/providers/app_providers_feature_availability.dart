@@ -656,11 +656,13 @@ bool _accountHasFeature(
   FeatureAvailabilityReader read,
   String featureKey,
   User? user,
-) => _userCanUseFeature(
-  user: user,
-  permissions: read(accountPermissionsProvider) ?? const {},
-  featureKey: featureKey,
-);
+) =>
+    !demoIsOn(read) &&
+    _userCanUseFeature(
+      user: user,
+      permissions: read(accountPermissionsProvider) ?? const {},
+      featureKey: featureKey,
+    );
 
 /// Whether Image Generation has a place in the app's settings: not while the
 /// server or the account has it switched off.
@@ -742,6 +744,11 @@ bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
 /// Whether the Open WebUI account has `chat.<permission>`: an admin has all of
 /// them, and what the server doesn't say, or hasn't yet, is not off.
 bool openWebUiAccountMay(FeatureAvailabilityReader read, String permission) {
+  // The demo has no server to take them.
+  if ((permission == 'file_upload' || permission == 'web_upload') &&
+      demoIsOn(read)) {
+    return false;
+  }
   if (read(currentUserProvider2)?.role == 'admin') return true;
   final chat = read(accountPermissionsProvider)?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
@@ -932,6 +939,8 @@ class NotesFeatureEnabledNotifier extends Notifier<bool> {
   @override
   bool build() {
     _scope = _featureAvailabilityScope(ref);
+    // The demo has no server to keep them.
+    if (demoIsOn(ref.watch)) return false;
     return _FeatureAvailabilityCache.read('notes', scope: _scope) ?? true;
   }
 
