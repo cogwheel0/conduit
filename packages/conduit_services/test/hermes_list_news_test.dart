@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_news.dart';
@@ -166,6 +167,36 @@ void main() {
     await tell();
     expect(listReads(), before.reads + 1);
     expect(hermesTold(), before.told);
+  });
+
+  test('a window that is told has the list just read, and later a new one',
+      () async {
+    await hermes.sessions();
+    await connected();
+    final before = listReads();
+    rows = [
+      {'id': 'stored-2', 'title': 'Tide tables', 'message_count': 1},
+      ...rows,
+    ];
+    await tell();
+    expect((await hermes.sessions()).sessions, hasLength(2));
+    expect(listReads(), before + 1);
+    // Anything after that asks Hermes.
+    await hermes.sessions();
+    expect(listReads(), before + 2);
+  });
+
+  test('a window that asks long after it was told has a new one', () async {
+    await hermes.sessions();
+    await connected();
+    rows = [
+      {...rows.single, 'title': 'Ferry timetable'},
+    ];
+    await tell();
+    final before = listReads();
+    final later = DateTime.now().add(const Duration(minutes: 1));
+    await withClock(Clock.fixed(later), hermes.sessions);
+    expect(listReads(), before + 1);
   });
 
   test('no window asked for the list: it is not read', () async {
