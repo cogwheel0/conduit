@@ -5,13 +5,13 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show demoIsOn, openWebUiAccountsProvider, reviewerModeProvider;
+    show demoIsOn, reviewerModeProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PreferredBackend, preferredBackendProvider;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart'
     show accountlessPrimaryBackendUsableProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show OpenWebUiAccountChangeResult, accountAdditionOriginProvider;
+    show accountAdditionOriginProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart'
@@ -103,17 +103,10 @@ Future<bool> giveUpForDemo(ProviderContainer container) async {
   var left =
       container.read(accountAdditionOriginProvider) != null &&
       await accounts.abandonPendingSignIn();
-  // The demo needs none: beside signed-out ones it is removed all the same,
-  // unless its sign-in came meanwhile.
-  if (!left && _added[container] == added) {
-    final entries = await container.read(openWebUiAccountsProvider.future);
-    if (entries.any((entry) => entry.id == added && entry.hasSession)) {
-      return false;
-    }
-    left =
-        await accounts.signOutOfOpenWebUi(added, force: true) !=
-        OpenWebUiAccountChangeResult.blockedByActiveReply;
-    if (left) endAddition();
+  // The demo needs none: beside signed-out ones it is removed all the same.
+  if (!left && await accounts.dropPendingOpenWebUi(added)) {
+    left = true;
+    endAddition();
   }
   if (left) await backToDemoWithout(container, added);
   return left;
@@ -121,7 +114,9 @@ Future<bool> giveUpForDemo(ProviderContainer container) async {
 
 /// A connection that needs no account can be used now. The demo ends for it, and
 /// whoever had the chats before the demo keeps them, an account or a connection of
-/// another kind: this one joins.
+/// another kind: this one joins. What a new one does beside them outside the demo is
+/// its page's to do afterwards: a Direct one takes the chats from a Hermes that is
+/// alone, which hides them.
 Future<void> endDemoForConnection(
   ProviderContainer container,
   PreferredBackend usable,
@@ -160,16 +155,19 @@ Future<bool> _connectionHasChats(ProviderContainer container) async {
 void noWayBackToDemo(ProviderContainer container) => _added[container] = null;
 
 /// Ends the demo for a Hermes connection in use that can answer: not before its
-/// sign-in. [hasSession] says whether one with a dashboard has had it. It has the
+/// sign-in. [hasSession] says whether one with a dashboard has had it. One [picked]
+/// by hand ends it at once: its chats ask for a sign-in it still needs. It has the
 /// chats then or, where it [joins], as [endDemoForConnection] says.
 Future<void> endDemoForHermes(
   ProviderContainer container, {
   bool Function(String baseUrl)? hasSession,
+  bool picked = false,
   bool joins = false,
 }) async {
   final config = container.read(hermesConfigProvider);
-  if (!config.isUsable || config.awaitsSignIn) return;
-  if (config.mode == HermesBackendMode.desktopGateway &&
+  if (!config.isUsable || config.awaitsSignIn && !picked) return;
+  if (!picked &&
+      config.mode == HermesBackendMode.desktopGateway &&
       config.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
       !(hasSession?.call(config.baseUrl) ?? false)) {
     return;

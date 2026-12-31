@@ -105,6 +105,20 @@ void main() {
     check(await giveUpForDemo(container)).isFalse();
   });
 
+  test('a cancel that a sign-in overtakes keeps the account and its session',
+      () async {
+    await enterDemo();
+    await begin('harbour');
+    await signIn();
+    // Cancel had looked for a session before it came.
+    check(await switcher().dropPendingOpenWebUi('harbour')).isFalse();
+    // Storage decides it under the lock that a sign-in is stored under.
+    final storage = container.read(optimizedStorageServiceProvider);
+    check(await storage.removePendingAccount('harbour', thenActivate: null))
+        .isNull();
+    check(await accounts()).deepEquals(['harbour in use, signed in']);
+  });
+
   test('once signed in, there is no way back into it', () async {
     await enterDemo();
     await begin('harbour');
@@ -191,6 +205,17 @@ void main() {
       await pumpEventQueue();
       check(await accounts()).deepEquals(['studio in use, signed in']);
       check((await auth.status()).isAuthenticated).isTrue();
+    });
+
+    test('one there is not left with nobody named to take over', () async {
+      container
+          .read(accountAdditionOriginProvider.notifier)
+          .begin(container.read(primaryAccountProvider));
+      await begin('harbour');
+      final storage = container.read(optimizedStorageServiceProvider);
+      check(await storage.removePendingAccount('harbour', thenActivate: null))
+          .isNull();
+      check(await accounts()).deepEquals(['studio, signed in', 'harbour in use']);
     });
 
     test('another account added and given up leads back into it, with that '

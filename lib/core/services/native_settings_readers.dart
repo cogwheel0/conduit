@@ -78,8 +78,10 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showScheduledTasks: read(scheduledTasksEntryVisibleProvider),
   showPersonalConnections: read(personalConnectionsEntryVisibleProvider),
   showChatDataControls: read(chatDataControlsEntryVisibleProvider),
-  showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
+  showNotificationsWithoutAccount:
+      !demoIsOn(read) && read(notificationsWithoutAccountProvider),
   showLibreChatPersonalization:
+      !demoIsOn(read) &&
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
   // Asked of iOS as Settings opens; false until it has answered.
   showLabs: read(nativeScreensOfferedProvider).value ?? false,

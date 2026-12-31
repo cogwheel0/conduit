@@ -13,6 +13,29 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit/core/services/native_settings_readers.dart';
+import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/pages/direct_connection_page_ids.dart';
+import 'package:conduit/features/settings/pages/hermes_job_settings_pages.dart';
+import 'package:conduit/features/settings/pages/hermes_mcp_settings_pages.dart';
+import 'package:conduit/features/settings/pages/hermes_page_ids.dart';
+import 'package:conduit/features/settings/pages/librechat_memory_settings_pages.dart';
+import 'package:conduit/features/settings/pages/push_page_ids.dart';
+import 'package:conduit/features/settings/pages/server_address_settings_pages.dart';
+import 'package:conduit_core/navigation/route_redirect.dart';
+import 'package:conduit_core/features/automations/providers/automation_providers.dart'
+    show scheduledTasksEntryVisibleProvider;
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
+    show calendarAvailableProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatDataControlsEntryVisibleProvider;
+import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart'
+    show personalConnectionsEntryVisibleProvider;
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show notificationsWithoutAccountProvider;
+import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart'
+    show workspaceCapabilitiesProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +58,8 @@ void main() {
   for (final auth in [
     HermesDesktopAuthKind.legacyToken,
     HermesDesktopAuthKind.dashboardCookie,
+    // Without its tokens: its chats ask for the sign-in.
+    HermesDesktopAuthKind.nativePkce,
   ]) {
     test('switched on in Settings, a connection signed in with ${auth.name} '
         'ends the demo', () async {
@@ -86,12 +111,87 @@ void main() {
         NativeSheetDetailConfig(id: hermesSettingsPageId, title: ''),
       ]);
 
+      List<String> rows() => [
+        for (final section
+            in container
+                .read(settingsPagesProvider)[hermesSettingsPageId]!
+                .sections)
+          for (final item in section.items) item.id,
+      ];
+
       await pages.handleChange(hermesSettingsRowId('enabled'), true, _l10n);
 
       check(container.read(hermesConfigProvider).isUsable).isTrue();
       check(container.read(reviewerModeProvider)).isFalse();
       check(container.read(preferredBackendProvider))
           .equals(PreferredBackend.hermes);
+      check(rows()).contains(hermesHiddenChatsPageId);
+
+      // What is on its server is nobody's in the demo.
+      container.read(reviewerModeProvider.notifier).state = true;
+      await pages.hydrate(hermesSettingsPageId, _l10n);
+      check(rows()).not((it) => it.contains(hermesHiddenChatsPageId));
     });
   }
+
+  test('the demo closes each page that changes what an account or a connection '
+      'from before has on its server', () {
+    for (final id in [
+      libreChatMemoriesPageId,
+      libreChatMemoryNewPageId,
+      '${libreChatMemoryPagePrefix}tea',
+      hermesJobsPageId,
+      '${hermesJobPagePrefix}a',
+      '${hermesJobEditorPagePrefix}a',
+      '${hermesJobDeliveryPagePrefix}a',
+      hermesMcpPageId,
+      hermesMcpAddPageId,
+      '${hermesMcpServerPagePrefix}a',
+      hermesHiddenChatsPageId,
+      '${hermesConnectionServerPagePrefix}a',
+      NativeSheetRoutes.notificationSettings,
+      '${pushTargetPagePrefix}a',
+      pushPrivacyPageId,
+    ]) {
+      check(because: id, isSettingsPageClosedInDemo(id)).isTrue();
+    }
+    for (final id in [
+      nativeAccountsDetailId,
+      hermesSettingsPageId,
+      hermesConnectionPageId(_id),
+      directConnectionsPageId,
+      '${serverAddressesPagePrefix}a',
+      NativeSheetRoutes.appearance,
+      NativeSheetRoutes.chats,
+      NativeSheetRoutes.voice,
+    ]) {
+      check(because: id, isSettingsPageClosedInDemo(id)).isFalse();
+    }
+  });
+
+  test('Settings leaves out what is LibreChat\'s and who may notify in the '
+      'demo', () {
+    for (final demo in [true, false]) {
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(demo),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          notificationsWithoutAccountProvider.overrideWithValue(true),
+          calendarAvailableProvider.overrideWithValue(false),
+          scheduledTasksEntryVisibleProvider.overrideWithValue(false),
+          personalConnectionsEntryVisibleProvider.overrideWithValue(false),
+          chatDataControlsEntryVisibleProvider.overrideWithValue(false),
+          workspaceCapabilitiesProvider.overrideWithValue(
+            const AsyncLoading(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final shown = readNativeProfileRootVisibility(container.read);
+      check(shown.showLibreChatPersonalization).equals(!demo);
+      check(shown.showNotificationsWithoutAccount).equals(!demo);
+    }
+  });
 }

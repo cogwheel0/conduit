@@ -106,7 +106,7 @@ Future<bool> useHermesConnectionReading(
       await read(hermesConfigProvider.notifier).setEnabled(true);
     }
     // Picked by hand: a sign-in it still needs is asked for in its chats.
-    await endDemoForHermes(container, joins: true, hasSession: (_) => true);
+    await endDemoForHermes(container, joins: true, picked: true);
     return true;
   } catch (error, stackTrace) {
     DebugLogger.error(

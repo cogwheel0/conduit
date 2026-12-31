@@ -2287,7 +2287,7 @@ class AuthStateManager extends _$AuthStateManager {
   /// Returns whether it was left.
   Future<bool> abandonPendingAccount(
     String accountId, {
-    required String thenActivate,
+    required String? thenActivate,
   }) async {
     final storage = ref.read(optimizedStorageServiceProvider);
     // As for a sign-out, recorded before the account goes; when it cannot

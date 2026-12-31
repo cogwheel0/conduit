@@ -20,7 +20,7 @@ const _added = ServerConfig(
   url: 'https://harbour.example',
 );
 
-/// Signs out of the account it is asked for, or fails.
+/// Drops the account it is asked for, or fails.
 final class _Accounts extends Fake implements OpenWebUiAccountsController {
   _Accounts({required this.fails});
 
@@ -28,13 +28,10 @@ final class _Accounts extends Fake implements OpenWebUiAccountsController {
   final left = <String>[];
 
   @override
-  Future<OpenWebUiAccountChangeResult> signOut(
-    String accountId, {
-    bool force = false,
-  }) async {
-    if (fails) throw StateError('locked');
+  Future<bool> dropPendingAccount(String accountId) async {
+    if (fails) return false;
     left.add(accountId);
-    return OpenWebUiAccountChangeResult.needsSignIn;
+    return true;
   }
 }
 

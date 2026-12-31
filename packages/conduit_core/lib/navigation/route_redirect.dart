@@ -75,7 +75,7 @@ bool _isAccountlessBackendLocation(String location) {
       location == Routes.pushPrivacy ||
       // Settings pages: which ones there are is the root's to decide, as it
       // is in the native sheet.
-      location.startsWith('/profile/page/') ||
+      location.startsWith(_settingsPage) ||
       isDirectConnectionsLocation(location) ||
       isHermesSettingsLocation(location) ||
       location == Routes.hermesSessions ||
@@ -118,7 +118,32 @@ bool _isOpenInDemo(String location) =>
         location != Routes.hermesSessions &&
         location != Routes.hermesJobs &&
         location != Routes.hermesHiddenSessions &&
-        !isHermesRoomLocation(location);
+        location != Routes.personalization &&
+        location != Routes.notificationSettings &&
+        location != Routes.pushPrivacy &&
+        !isHermesRoomLocation(location) &&
+        !(location.startsWith(_settingsPage) &&
+            isSettingsPageClosedInDemo(
+              Uri.decodeComponent(location.substring(_settingsPage.length)),
+            ));
+
+const _settingsPage = '/profile/page/';
+
+/// Whether Settings page [id] reads or changes what is on the server of an account or
+/// a connection that was there before the demo: LibreChat's memories, what a Hermes
+/// runs, may use and hides, and who may notify. In the demo those are nobody's. An
+/// Open WebUI account's pages have no server there. Accounts, addresses and
+/// connections stay open: they lead out of it.
+bool isSettingsPageClosedInDemo(String id) => const [
+  'librechat-personalization',
+  'librechat-memory',
+  'hermes-job',
+  'hermes-mcp',
+  'hermes-hidden-chats',
+  'hermes-connection-server:',
+  'notification-settings',
+  'push-',
+].any(id.startsWith);
 
 String incompleteHermesDestination({
   required bool secretsLoading,

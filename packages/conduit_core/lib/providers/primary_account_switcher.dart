@@ -269,6 +269,13 @@ final class PrimaryAccountSwitcher {
     });
   }
 
+  /// See [OpenWebUiAccountsController.dropPendingAccount].
+  Future<bool> dropPendingOpenWebUi(String accountId) => _afterLastSwitch(
+    () => _ref
+        .read(openWebUiAccountsControllerProvider)
+        .dropPendingAccount(accountId),
+  );
+
   /// Leaves the addition in progress as this is asked, unless its account
   /// signed in, and ends it. Back to the account that has the chats at its
   /// turn, which need not be the one it began from: a LibreChat one keeps them

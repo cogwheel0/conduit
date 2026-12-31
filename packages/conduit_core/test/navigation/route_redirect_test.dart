@@ -336,6 +336,14 @@ void main() {
           Routes.workspace,
           Routes.hermesSessions,
           Routes.hermesJobs,
+          // What is on the server of an account from before.
+          Routes.personalization,
+          Routes.notificationSettings,
+          Routes.pushPrivacy,
+          Routes.settingsPageLocation('librechat-personalization'),
+          Routes.settingsPageLocation('librechat-memory:tea%2F1'),
+          Routes.settingsPageLocation('hermes-hidden-chats'),
+          Routes.settingsPageLocation('hermes-connection-server:a'),
         ]) {
           check(because: location, resolveRouteRedirect(location, read))
               .equals(Routes.chat);

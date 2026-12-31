@@ -15,6 +15,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleControllerProvider;
 import 'package:conduit_core/models/connection_attempt.dart';
+import 'package:conduit_core/providers/app_providers.dart' show demoIsOn;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -1230,7 +1231,8 @@ class HermesSettingsPages extends SettingsPageModule {
             : HermesCapabilities.enabledByDefault);
     return HermesSettingsPageState(
       enabled: config.enabled,
-      usable: config.isUsable,
+      // What is on its server is nobody's in the demo.
+      usable: config.isUsable && !demoIsOn(_ref.read),
       jobs: capabilities.jobs,
       connections: _ref.read(hermesConnectionsProvider),
       activeId: config.connectionId,
@@ -1306,7 +1308,7 @@ class HermesSettingsPages extends SettingsPageModule {
         await endDemoForHermes(
           _ref.container,
           joins: true,
-          hasSession: (_) => true,
+          picked: true,
         );
       }
       _rootNotice = null;
@@ -1563,7 +1565,8 @@ class HermesSettingsPages extends SettingsPageModule {
     final showManagement =
         editor.variant == HermesEditorVariant.edit &&
         editsActive &&
-        activeConfig.isUsable;
+        activeConfig.isUsable &&
+        !demoIsOn(_ref.read);
     final statusValue = _ref.read(hermesServerStatusProvider).value;
     return HermesConnectionPageState(
       key: key,
