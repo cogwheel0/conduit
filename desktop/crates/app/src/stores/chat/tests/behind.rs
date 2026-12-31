@@ -112,6 +112,10 @@ fn a_finished_answer_stays_as_the_next_turn_begins(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.fetch(cx));
     cx.run_until_parked();
     assert_eq!(first(cx), whole, "a copy behind it");
+    // What is read aloud is the stored one.
+    let ready =
+        |cx: &mut TestAppContext| store.read_with(cx, |s, _| s.answer_readiness("a1", "At six."));
+    assert_eq!(ready(cx), AnswerReadiness::Waiting);
     assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"]);
 
     let mut stored = message("a1", "assistant", "At six. Or so.");
@@ -122,6 +126,7 @@ fn a_finished_answer_stays_as_the_next_turn_begins(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let now = first(cx).map(|(text, ..)| text);
     assert_eq!(now.as_deref(), Some("At six. Or so."), "stored");
+    assert_eq!(ready(cx), AnswerReadiness::Ready);
 }
 
 /// The same where no copy has the turn at all yet: the question, which is on its way, and
@@ -240,17 +245,17 @@ fn a_finished_answer_stays_in_the_place_of_the_one_before(cx: &mut TestAppContex
     assert_eq!(shown, ["High water?", "At noon.", ""]);
 }
 
-/// Reads that are late, however many, take no message that was sent off the page. A copy
-/// that has the next turn without it says that it is gone.
-#[gpui_kit::test]
-fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContext) {
+/// The chat before the turn that no copy has yet.
+fn before() -> Vec<ChatMessageDto> {
+    vec![
+        message("u0", "user", "High water?"),
+        message("a0", "assistant", "At six."),
+    ]
+}
+
+/// Its first turn, `a1`, has ended, and `a2` is written: the copies have neither.
+fn two_turns_unsaved(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ChatStore>) {
     let daemon = FakeDaemon::new();
-    let before = || {
-        vec![
-            message("u0", "user", "High water?"),
-            message("a0", "assistant", "At six."),
-        ]
-    };
     daemon.returns::<methods::ChatsGet>(chat("c1", before()));
     daemon.returns::<methods::TurnsSend>(SendTurnAccepted {
         chat_id: "c1".into(),
@@ -277,18 +282,54 @@ fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContex
         );
         s.on_event(&turn_started("a2", &[]), cx);
     });
-    let reads = |cx: &mut TestAppContext| {
-        store.update(cx, |s, cx| s.fetch(cx));
-        cx.run_until_parked();
-        keys(&store, cx)
-    };
+    (daemon, store)
+}
+
+/// What stands there after one more read.
+fn read(store: &Entity<ChatStore>, cx: &mut TestAppContext) -> Vec<String> {
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    keys(store, cx)
+}
+
+/// Reads that are late, however many, take no message that was sent off the page. A copy
+/// that has the next turn without it says that it is gone.
+#[gpui_kit::test]
+fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContext) {
+    let (daemon, store) = two_turns_unsaved(cx);
     for n in 0..BEHIND_TRIES + 3 {
-        assert_eq!(reads(cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
+        assert_eq!(read(&store, cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
     }
     let next = [
         message("u2", "user", "And then?"),
         message("a2", "assistant", ""),
     ];
     daemon.returns::<methods::ChatsGet>(chat("c1", [before(), next.into()].concat()));
-    assert_eq!(reads(cx), ["u0", "a0", "u2", "a2"]);
+    assert_eq!(read(&store, cx), ["u0", "a0", "u2", "a2"]);
+}
+
+/// Copies that have the answer and are behind it say nothing about one without the turn.
+#[gpui_kit::test]
+fn a_copy_without_the_turn_after_those_behind_it_is_late(cx: &mut TestAppContext) {
+    let (daemon, store) = two_turns_unsaved(cx);
+    let mut behind = message("a1", "assistant", "At");
+    behind.streaming = true;
+    let turn = [message("u1", "user", "And after?"), behind];
+    daemon.returns::<methods::ChatsGet>(chat("c1", [before(), turn.into()].concat()));
+    for n in 0..BEHIND_TRIES {
+        assert_eq!(read(&store, cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
+    }
+    daemon.returns::<methods::ChatsGet>(chat("c1", before()));
+    assert_eq!(read(&store, cx), ["u0", "a0", "u1", "a1", "a2"]);
+}
+
+/// Hermes took the turn back: it doesn't come again.
+#[gpui_kit::test]
+fn a_turn_that_was_taken_back_stays_away(cx: &mut TestAppContext) {
+    let (daemon, store) = two_turns_unsaved(cx);
+    let mut unread = RpcError::new(conduit_protocol::ErrorCode::ServerError);
+    unread.args.insert("reason".into(), "staleNotRead".into());
+    daemon.once::<methods::ChatsGet>(Err(unread));
+    assert_eq!(read(&store, cx), ["a2"]);
+    assert_eq!(read(&store, cx), ["u0", "a0", "a2"]);
 }

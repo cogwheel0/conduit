@@ -437,40 +437,43 @@ fn an_answer_written_anew_twice_stands_under_its_question(cx: &mut TestAppContex
 /// line stays.
 #[gpui_kit::test]
 fn an_answer_written_anew_keeps_its_line_as_the_next_turn_begins(cx: &mut TestAppContext) {
-    let now = chrono::Local::now().timestamp_millis();
-    let ago = now - 26 * 3_600_000;
-    let mut question = message("u1", "user", "Which glaze?");
-    (question.timestamp_ms, question.time_line_ms) = (ago, Some(ago));
-    let mut old = answer("a1", 1, &[]);
-    old.timestamp_ms = ago;
-    let (store, transcript, cx, daemon) = open_with(vec![question, old], cx);
-    daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
-        chat_id: "c1".into(),
-        user_message_id: "u1".into(),
-        assistant_message_id: "a2".into(),
-    });
-    let lines = |cx: &mut VisualTestContext| {
-        (0..5).for_each(|_| frame(&transcript, 16, cx));
-        store.read_with(cx, |s, _| {
-            let line = |row: &Row| time_above(s, *row).map(|ms| ms >= now);
-            s.rows().iter().map(line).collect::<Vec<_>>()
-        })
-    };
-    store.update(cx, |s, cx| s.regenerate("a1", None, cx));
-    cx.run_until_parked();
-    store.update(cx, |s, cx| s.on_event(&started("a2"), cx));
-    stream_answer(&store, "a2", 2, cx);
-    let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
-        chat_id: "c1".into(),
-        message_id: "a2".into(),
-        text: "Tenmoku.".into(),
-        reasoning: None,
-        usage: None,
-    });
-    store.update(cx, |s, cx| s.on_event(&ended, cx));
-    assert_eq!(lines(cx), [Some(false), Some(true)], "the premise");
-    store.update(cx, |s, cx| s.on_event(&started("a3"), cx));
-    assert_eq!(lines(cx), [Some(false), Some(true), None]);
+    // Direct keeps the id of the answer.
+    for new_id in ["a2", "a1"] {
+        let now = chrono::Local::now().timestamp_millis();
+        let ago = now - 26 * 3_600_000;
+        let mut question = message("u1", "user", "Which glaze?");
+        (question.timestamp_ms, question.time_line_ms) = (ago, Some(ago));
+        let mut old = answer("a1", 1, &[]);
+        old.timestamp_ms = ago;
+        let (store, transcript, cx, daemon) = open_with(vec![question, old], cx);
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: new_id.into(),
+        });
+        let lines = |cx: &mut VisualTestContext| {
+            (0..5).for_each(|_| frame(&transcript, 16, cx));
+            store.read_with(cx, |s, _| {
+                let line = |row: &Row| time_above(s, *row).map(|ms| ms >= now);
+                s.rows().iter().map(line).collect::<Vec<_>>()
+            })
+        };
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started(new_id), cx));
+        stream_answer(&store, new_id, 2, cx);
+        let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+            chat_id: "c1".into(),
+            message_id: new_id.into(),
+            text: "Tenmoku.".into(),
+            reasoning: None,
+            usage: None,
+        });
+        store.update(cx, |s, cx| s.on_event(&ended, cx));
+        assert_eq!(lines(cx), [Some(false), Some(true)], "the premise");
+        store.update(cx, |s, cx| s.on_event(&started("a3"), cx));
+        assert_eq!(lines(cx), [Some(false), Some(true), None]);
+    }
 }
 
 /// Hermes is asked its question again for an answer written anew: the time is above the
@@ -493,7 +496,8 @@ fn a_question_that_hermes_is_asked_again_has_the_line(cx: &mut TestAppContext) {
         ),
         at(answer("a1", 1, &[]), long_ago + 60_000, false),
     ];
-    for hermes in [true, false] {
+    // Hermes, and Direct, keep the id of the answer.
+    for (hermes, new_id) in [(true, "a1"), (true, "a2"), (false, "a2")] {
         let (store, transcript, cx, daemon) = open_with(turns.clone(), cx);
         let mut copy = chat_result(turns.clone());
         copy.chat.as_mut().unwrap().hermes =
@@ -504,7 +508,7 @@ fn a_question_that_hermes_is_asked_again_has_the_line(cx: &mut TestAppContext) {
         daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
             chat_id: "c1".into(),
             user_message_id: "u1".into(),
-            assistant_message_id: "a2".into(),
+            assistant_message_id: new_id.into(),
         });
         let lines = |cx: &mut VisualTestContext| {
             (0..5).for_each(|_| frame(&transcript, 16, cx));
@@ -520,13 +524,13 @@ fn a_question_that_hermes_is_asked_again_has_the_line(cx: &mut TestAppContext) {
         };
         assert_eq!(lines(cx), [old, None, None, None], "the premise");
         store.update(cx, |s, cx| s.regenerate("a1", None, cx));
-        assert_eq!(lines(cx), expected, "{hermes}, pressed");
-        store.update(cx, |s, cx| s.on_event(&started("a2"), cx));
-        stream_answer(&store, "a2", 2, cx);
-        assert_eq!(lines(cx), expected, "{hermes}, written");
+        assert_eq!(lines(cx), expected, "{hermes} {new_id}, pressed");
+        store.update(cx, |s, cx| s.on_event(&started(new_id), cx));
+        stream_answer(&store, new_id, 2, cx);
+        assert_eq!(lines(cx), expected, "{hermes} {new_id}, written");
         let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
             chat_id: "c1".into(),
-            message_id: "a2".into(),
+            message_id: new_id.into(),
             text: "Tenmoku.".into(),
             reasoning: None,
             usage: None,
@@ -534,6 +538,6 @@ fn a_question_that_hermes_is_asked_again_has_the_line(cx: &mut TestAppContext) {
         store.update(cx, |s, cx| s.on_event(&ended, cx));
         store.update(cx, |s, cx| s.on_event(&started("a3"), cx));
         let next = [expected.as_slice(), &[None]].concat();
-        assert_eq!(lines(cx), next, "{hermes}, the next turn begins");
+        assert_eq!(lines(cx), next, "{hermes} {new_id}, the next turn begins");
     }
 }

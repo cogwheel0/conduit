@@ -111,6 +111,17 @@ pub(super) struct Finished {
     anew: bool,
 }
 
+impl Finished {
+    pub(super) fn is_of(&self, message_id: &str) -> bool {
+        self.answer.message_id == message_id
+    }
+
+    pub(super) fn answers(&self, asked: &PendingMessage) -> bool {
+        let question = self.question.as_ref().map(|question| &question.id);
+        question.is_some() && question == asked.message_id.as_ref()
+    }
+}
+
 /// A message that no stored copy has yet, without its words. The wire leaves out what is
 /// left out here.
 fn stand_in(id: &str, role: &str, timestamp_ms: i64) -> Option<ChatMessageDto> {
@@ -152,7 +163,9 @@ impl ChatStore {
         };
         let own = (self.messages().iter()).position(|m| m.id == answer.message_id);
         let at = own.or_else(|| self.replaced_at(answer));
-        let anew = own.is_none() && at.is_some();
+        let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
+        let is_old = |at: usize| stale.is_some_and(|old| old.is(&self.messages()[at]));
+        let anew = at.is_some() && own.is_none_or(is_old);
         // Without a row for it a copy is only late, however often: what was sent stays. One
         // that has the next turn says that it is gone.
         let next = self.live.as_ref().map(|live| &live.message_id);
@@ -165,7 +178,8 @@ impl ChatStore {
         let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
         let is_stored = stored_has_answer(messages, &answer.message_id, stale)
             && !stored_behind(messages, answer);
-        if is_stored || is_gone || answer.behind >= BEHIND_TRIES {
+        let is_over = own.is_some() && answer.behind >= BEHIND_TRIES;
+        if is_stored || is_gone || is_over {
             self.finished = None;
             return;
         }

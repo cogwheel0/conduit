@@ -1962,7 +1962,9 @@ impl ChatStore {
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
             || self.companions.iter().any(|c| c.message_id == message_id);
-        if self.ended_at.contains_key(message_id) {
+        // Its row can say more than the stored copy does.
+        let stands_in = (self.finished.as_ref()).is_some_and(|ended| ended.is_of(message_id));
+        if stands_in || self.ended_at.contains_key(message_id) {
             return AnswerReadiness::Waiting;
         }
         let stored = self.messages().iter().find_map(|m| {
