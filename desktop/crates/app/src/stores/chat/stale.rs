@@ -67,6 +67,42 @@ pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
 }
 
 impl ChatStore {
+    /// Another answer takes the overlay. The one that has just ended stays as it is until
+    /// the stored copy has it, which may be empty yet.
+    pub(super) fn keep_finished(&mut self) {
+        let ended = (self.live.take()).filter(|l| !l.streaming() && !l.ended_with_nothing());
+        if ended.is_some() {
+            self.finished = ended;
+            self.lay_finished();
+        }
+    }
+
+    /// Puts that answer over its stored copy, if that is behind it.
+    pub(super) fn lay_finished(&mut self) {
+        let (Some(ended), Some(detail)) = (&mut self.finished, self.detail.get_mut()) else {
+            return;
+        };
+        let messages = &mut detail.messages;
+        let stale = ended.stale.as_ref().filter(|_| ended.continued.is_none());
+        let is_stored = stored_has_answer(messages, &ended.message_id, stale)
+            && !stored_behind(messages, ended);
+        if is_stored || ended.behind >= BEHIND_TRIES {
+            self.finished = None;
+            return;
+        }
+        ended.behind += 1;
+        if let Some(m) = messages.iter_mut().find(|m| m.id == ended.message_id) {
+            m.streaming = false;
+            m.content = ended.text.clone();
+            m.blocks = ended.display_blocks();
+            m.artifacts = ended.artifacts.clone();
+            m.open_web_ui_links = ended.open_web_ui_links;
+            if let LivePhase::Failed { code, .. } = &ended.phase {
+                m.error_code = Some(code.clone());
+            }
+        }
+    }
+
     /// Where the stored copy has the answer whose place `live` takes. One that isn't stored
     /// yet took the place of another, and goes by the same row.
     pub(super) fn replaced_at(&self, live: &LiveTurn) -> Option<usize> {

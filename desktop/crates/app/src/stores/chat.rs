@@ -938,6 +938,8 @@ pub struct ChatStore {
     /// Why the last read of the chat failed ([`Self::not_loaded`]).
     pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
+    /// The answer before it, until the stored copy has that ([`Self::keep_finished`]).
+    finished: Option<LiveTurn>,
     pub pending: Option<PendingMessage>,
     /// `turns.send` or `turns.edit` is on its way: an answer is coming.
     awaiting: bool,
@@ -1151,6 +1153,7 @@ impl ChatStore {
             missing: false,
             load_failed: None,
             live: None,
+            finished: None,
             pending: None,
             awaiting: false,
             sent: Default::default(),
@@ -1653,6 +1656,7 @@ impl ChatStore {
     /// fetches later, when the stored copy wins).
     fn settle(&mut self) -> bool {
         self.pictures_stored();
+        self.lay_finished();
         let Some(detail) = self.detail.as_ref() else {
             return false;
         };
@@ -2335,6 +2339,7 @@ impl ChatStore {
                 );
             }
             live.since = self.generation;
+            self.keep_finished();
             self.live = Some(live);
         }
         self.live.as_mut().expect("just set")

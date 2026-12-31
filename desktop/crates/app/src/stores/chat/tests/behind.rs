@@ -57,3 +57,69 @@ fn a_finished_answer_with_a_thought_stays_whole(cx: &mut TestAppContext) {
         assert!(s.live.is_none(), "the stored copy is taken")
     });
 }
+
+/// The next turn begins before a read brings the answer that has just ended, as with a
+/// message that waited: the answer stays as it is, whatever the copies say on the way.
+#[gpui_kit::test]
+fn a_finished_answer_stays_as_the_next_turn_begins(cx: &mut TestAppContext) {
+    let writing = |id: &str, words: &str| {
+        let mut answer = message(id, "assistant", words);
+        answer.streaming = true;
+        answer
+    };
+    let question = |id: &str| message(id, "user", "High water?");
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", vec![question("u1"), writing("a1", "")]));
+    let (store, _) = open(&daemon, "c1", cx);
+    let tells = |event: Event, cx: &mut TestAppContext| {
+        store.update(cx, |s, cx| s.on_event(&event, cx));
+    };
+    let first = |cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| {
+            let item = s.rows().iter().filter_map(|row| s.item(*row));
+            let item = item.into_iter().find(|item| item.key == "a1");
+            item.map(|item| (item.text, item.blocks.len(), item.streaming))
+        })
+    };
+    let whole = Some(("At six.".to_string(), 1, false));
+    tells(turn_started("a1", &[]), cx);
+    tells(blocks("c1", "a1", vec![text_block("At six.")]), cx);
+    let read = daemon.hold::<methods::ChatsGet>();
+    let ended = conduit_protocol::TurnCompleted {
+        chat_id: "c1".into(),
+        message_id: "a1".into(),
+        text: "At six.".into(),
+        reasoning: None,
+        usage: None,
+    };
+    tells(Event::TurnCompleted(ended), cx);
+    assert_eq!(first(cx), whole, "ended");
+
+    tells(turn_started("a2", &[]), cx);
+    assert_eq!(first(cx), whole, "the next one begins");
+    assert_eq!(keys(&store, cx), ["u1", "a1", "a2"]);
+
+    // Asked for before the server had any of it.
+    read.release();
+    cx.run_until_parked();
+    assert_eq!(first(cx), whole, "an empty copy");
+
+    // Saved while it was written.
+    let mut behind = writing("a1", "At");
+    behind.blocks = vec![text_block("At")];
+    let turns = vec![question("u1"), behind, question("u2"), writing("a2", "")];
+    daemon.returns::<methods::ChatsGet>(chat("c1", turns));
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    assert_eq!(first(cx), whole, "a copy behind it");
+    assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"]);
+
+    let mut stored = message("a1", "assistant", "At six. Or so.");
+    stored.blocks = vec![text_block("At six. Or so.")];
+    let turns = vec![question("u1"), stored, question("u2"), writing("a2", "")];
+    daemon.returns::<methods::ChatsGet>(chat("c1", turns));
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    let now = first(cx).map(|(text, ..)| text);
+    assert_eq!(now.as_deref(), Some("At six. Or so."), "stored");
+}
