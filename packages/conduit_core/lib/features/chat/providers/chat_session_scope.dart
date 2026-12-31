@@ -269,6 +269,8 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   openWebUiLivePromptProvider.overrideWith(OpenWebUiLivePromptNotifier.new),
   // A scope holds its own chat's prompt alone: nothing steps aside in it.
   openWebUiFormsRejoinProvider.overrideWithValue(false),
+  // Whoever keeps the scope looks for answers begun elsewhere.
+  libreChatListPullsBegunProvider.overrideWith(LibreChatListPulls.new),
   selectedModelControlStatesProvider.overrideWith(_selectedModelControlStates),
   terminalAgentScopeProvider.overrideWith(_terminalAgentScope),
   terminalAgentModelsProvider.overrideWith(_terminalAgentModels),

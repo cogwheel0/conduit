@@ -60,6 +60,9 @@ void main() {
   /// Holds the next read of the chat from the database, where there is one.
   Completer<void>? chatRead;
 
+  /// Completes as that read begins.
+  var readOut = Completer<void>();
+
   Map<String, dynamic> message(String id, String text, {bool half = false}) => {
     'messageId': id,
     'parentMessageId': id == 'question'
@@ -130,6 +133,7 @@ void main() {
           file.startsWith('librechat_') ? _HeldRead(chatId, () {
             final held = chatRead;
             chatRead = null;
+            if (held != null) readOut.complete();
             return held;
           }) : null,
       preferences: preferences,
@@ -288,10 +292,11 @@ void main() {
     final next = await FakeLibreChatChat.start();
     addTearDown(next.close);
     next.fake.addUser(email: 'blake@example.com', password: 'pw-blake');
+    readOut = Completer<void>();
     final held = chatRead = Completer<void>();
     show();
+    await readOut.future;
     await signIn(next, 'blake');
-    expect(chatRead, isNull, reason: 'the read is out');
     held.complete();
     // Time for what would go out: the same way, there and back.
     for (var i = 0; i < 40; i++) {
