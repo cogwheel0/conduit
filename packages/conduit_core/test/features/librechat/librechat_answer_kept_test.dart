@@ -10,12 +10,12 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-import '../../support/scripted_librechat_chat.dart';
 import '../../support/two_kinds_device.dart';
 
 const _question = 'Which beans first?';

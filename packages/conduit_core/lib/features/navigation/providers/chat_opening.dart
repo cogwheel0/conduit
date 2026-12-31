@@ -9,6 +9,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -53,6 +54,11 @@ final class ChatOpening {
   @override
   int get hashCode => Object.hash(kind, id, title, failure, again);
 }
+
+/// What the page of a chat is called: the name [listed] in the chat list, and
+/// where the list has none, as after a cold start, the one it was [told].
+String openingTitle({required String listed, required String told}) =>
+    told.isNotEmpty && isPlaceholderChatTitle(listed) ? told : listed;
 
 /// How one try to open the chat went.
 enum ChatOpenTry { opened, overtaken, failed }
