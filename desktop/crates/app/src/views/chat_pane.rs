@@ -4755,7 +4755,12 @@ impl ChatPane {
 
     /// What docks above the composer: the messages queued behind the
     /// answer, and an approval card.
-    fn docked(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn docked(
+        &self,
+        place: ComposerPlace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let hermes = self.hermes_docked(window, cx);
         let queue = self.shown_store(cx).and_then(|store| {
             let t = cx.conduit().clone();
@@ -4824,6 +4829,10 @@ impl ChatPane {
                     cx,
                 ))
         });
+        // It comes by itself, once the chat's models are read.
+        let agent = (place == ComposerPlace::Composer)
+            .then(|| crate::views::chat::composer::chat_agent_offer(&self.composer_store, cx))
+            .flatten();
         Some(
             div()
                 .flex()
@@ -4835,6 +4844,7 @@ impl ChatPane {
                 .child(self.approvals.clone())
                 .when(self.chat.is_some(), |d| d.child(self.prompt_card.clone()))
                 .children(capsule)
+                .children(agent.map(|offer| div().pb(px(8.)).child(offer)))
                 .into_any_element(),
         )
     }
@@ -5329,12 +5339,12 @@ impl Render for ChatPane {
         // the header's row, and keyboard focus is brought clear of it.
         let header_height = header::height_for(&t.metrics);
         self.apply_top_inset(cx);
-        let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
         let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, 0., window, cx)
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
         let place = self.composer_place(cx);
+        let docked = self.docked(place, window, cx);
         // The message box gave way (a call opened, the chat's details came
         // back read-only) while it had the keyboard: off the drawn tree,
         // keys and commands would start past the window's handlers. The
