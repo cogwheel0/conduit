@@ -959,10 +959,31 @@ WHERE deleted = 0
     );
   }
 
+  /// The server's list, read at [readAt], has note [id] pinned or not. Pinning moves
+  /// no date, so nothing else tells of a pin set elsewhere. One pressed here and
+  /// still to be sent stays, and so does one sent since the list was asked for.
+  /// Caller holds the note lock.
+  Future<void> storeListedPin(
+    String id, {
+    required bool isPinned,
+    required int readAt,
+  }) async {
+    if (pinnedAfterRead(id, readAt)) return;
+    await (update(notes)..where(
+          (t) =>
+              t.id.equals(id) &
+              t.deleted.equals(false) &
+              t.dirtyPinned.equals(false) &
+              t.isPinned.equals(!isPinned),
+        ))
+        .write(NotesCompanion(isPinned: Value(isPinned)));
+  }
+
   /// Server-confirmed pin mirror write: stores the current per-user pin state
   /// without enqueuing an outbox op or touching title/data watermarks.
   Future<void> storeNotePinMirror(String id, {required bool isPinned}) async {
     final noteId = await _resolveLocalRemapTarget(id);
+    notePinnedHere(noteId);
     await (update(notes)..where((t) => t.id.equals(noteId))).write(
       NotesCompanion(
         isPinned: Value(isPinned),

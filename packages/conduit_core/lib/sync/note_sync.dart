@@ -255,21 +255,24 @@ class NotePullSync {
     // The vendored endpoint applies `limit = 60` only when `?page=N` is present.
     // Pull always uses explicit pages so large note libraries are enumerated
     // with the same early-stop semantics as chat pull.
+    final readAt = _db.notesDao.beginServerRead();
     final (items, featureEnabled) = await _client.getNoteListRaw(page: page);
     _onFeatureEnabled?.call(featureEnabled);
     listedIds.addAll([
       for (final item in items)
         if (item['id'] case final String id when id.isNotEmpty) id,
     ]);
-    await _recordListedReadEvidence(items);
+    await _recordListed(items, readAt);
     return items;
   }
 
   /// The list is the server's answer to which notes this account may read, so
   /// a listed note already cached (before read evidence was recorded, say, and
-  /// unchanged since) becomes visible to the account without a refetch.
-  Future<void> _recordListedReadEvidence(
+  /// unchanged since) becomes visible to the account without a refetch. It
+  /// has the note's pin as well, which is that account's own.
+  Future<void> _recordListed(
     List<Map<String, dynamic>> items,
+    int readAt,
   ) async {
     for (final item in items) {
       final id = item['id'];
@@ -279,6 +282,13 @@ class NotePullSync {
         final readerId = _readerAccountId?.call();
         if (readerId == null || readerId.isEmpty) return;
         await _db.notesDao.storeNoteAccessProjection(id, readerId: readerId);
+        if (item['is_pinned'] case final bool isPinned) {
+          await _db.notesDao.storeListedPin(
+            id,
+            isPinned: isPinned,
+            readAt: readAt,
+          );
+        }
       });
     }
   }
@@ -952,12 +962,14 @@ class NotePushSync {
   }
 
   Future<void> _clearNotePinDirty(String noteId) {
+    _db.notesDao.notePinnedHere(noteId);
     return (_db.update(_db.notes)..where((t) => t.id.equals(noteId))).write(
       const NotesCompanion(dirtyPinned: Value(false)),
     );
   }
 
   Future<void> _storeNotePinMirror(String noteId, bool isPinned) {
+    _db.notesDao.notePinnedHere(noteId);
     return (_db.update(_db.notes)..where((t) => t.id.equals(noteId))).write(
       NotesCompanion(
         isPinned: Value(isPinned),
