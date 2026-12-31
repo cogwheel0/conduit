@@ -17,6 +17,25 @@ final class _HeldAnswers extends FakeSyncApiClient {
 
   ({Completer<void> asked, Completer<void> go})? held;
 
+  ({Completer<void> asked, Completer<void> go})? heldList;
+
+  /// What a list leaves out, as Open WebUI before 0.9 does the pin.
+  String? leavesOut;
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) async {
+    final (notes, enabled) = await super.getNoteListRaw(page: page);
+    final answer = [
+      for (final note in notes) {...note}..remove(leavesOut),
+    ];
+    if (heldList case final held?) {
+      heldList = null;
+      held.asked.complete();
+      await held.go.future;
+    }
+    return (answer, enabled);
+  }
+
   @override
   Future<Map<String, dynamic>?> getNoteRaw(String id) async {
     final raw = await super.getNoteRaw(id);
@@ -92,6 +111,53 @@ void main() {
       return pulling;
     };
   }
+
+  Future<bool> pinned() async => (await note())!.isPinned;
+
+  /// Pins the note here, or takes that off.
+  Future<void> press(bool on) => locks.runExclusive(
+    'tides',
+    () => db.notesDao.pinNoteWithOutbox('tides', desiredPinned: on),
+  );
+
+  test('a pin set or taken off elsewhere comes with the list', () async {
+    await pull();
+    for (final on in [true, false]) {
+      server.togglePinNote('tides');
+      await pull();
+      check(await pinned()).equals(on);
+    }
+
+    // One that says nothing of it changes nothing.
+    server.togglePinNote('tides');
+    client.leavesOut = 'is_pinned';
+    await pull();
+    check(await pinned()).isFalse();
+  });
+
+  test('a pin pressed here stays, still to be sent or sent since the list was '
+      'asked for', () async {
+    await pull();
+    await press(true);
+    await pull();
+    check(await pinned()).isTrue();
+
+    for (final on in [true, false]) {
+      final held = client.heldList = (asked: Completer(), go: Completer());
+      final pulling = pull();
+      await held.asked.future;
+      await press(on);
+      await push().pushNotePin('tides', desired: on);
+      check((await note())!.dirtyPinned).isFalse();
+      held.go.complete();
+      await pulling;
+      check(await pinned()).equals(on);
+    }
+    // Changed elsewhere after that, it comes with the next.
+    server.togglePinNote('tides');
+    await pull();
+    check(await pinned()).isTrue();
+  });
 
   test('a note deleted here meanwhile stays so, until one asked for later has '
       'it', () async {
