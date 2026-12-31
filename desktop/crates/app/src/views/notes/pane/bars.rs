@@ -1,12 +1,122 @@
 //! NotePane's banner and link bar, moved out of pane.rs whole.
 
+use std::cell::Cell;
+
+use gpui_kit::{Div, Pixels, Stateful};
+
 use super::*;
 
+/// What keeps the text in its place as a banner comes and goes.
+#[derive(Default)]
+pub(super) struct Still {
+    /// Whether one lies over the text's lower edge. Decided as the note is first shown,
+    /// whatever a banner says later: above the text is only one that was there then and
+    /// asked nothing.
+    low: Option<bool>,
+    /// The room at the text's end for the highest of those. It stays once that is gone,
+    /// or a note at its end would move.
+    pub(super) room: Rc<Cell<Pixels>>,
+}
+
 impl NotePane {
+    pub(super) fn ask_link(
+        &mut self,
+        current: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = cx.l10n().desktop_link_placeholder();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        if let Some(url) = &current {
+            input.update(cx, |i, cx| i.set_value(url.clone(), window, cx));
+        }
+        let sub = cx.subscribe_in(&input, window, |this, input, e: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = e {
+                let url = input.read(cx).value().to_string();
+                this.apply_link(Some(url), window, cx);
+            }
+        });
+        self._subscriptions.push(sub);
+        let focus = input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.link = Some(LinkPrompt { input, current });
+        cx.notify();
+    }
+
+    pub(super) fn apply_link(
+        &mut self,
+        url: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.link = None;
+        let url = url.map(normalize_url);
+        self.editor.update(cx, |e, cx| e.set_link(url, cx));
+        let focus = self.editor.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// ⌘K's field, while it asks (the E2E).
+    pub fn link_field_for_tests(&self) -> Option<Entity<InputState>> {
+        self.link.as_ref().map(|l| l.input.clone())
+    }
+
+    /// Types `url` into ⌘K's field and applies it (the E2E).
+    pub fn apply_link_for_tests(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_link(Some(url.to_string()), window, cx);
+    }
+
+    pub(super) fn cancel_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.link = None;
+        let focus = self.editor.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// [text], with the banner over its lower edge, if there is one to lie there.
+    pub(super) fn over_text(
+        &mut self,
+        text: Stateful<Div>,
+        t: &ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let banner = self.banner(t, true, cx).map(|banner| {
+            let room = self.still.room.clone();
+            let pane = cx.entity().downgrade();
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .occlude()
+                .on_children_prepainted(move |bounds, window, _| {
+                    let height = bounds.first().map(|b| b.size.height).unwrap_or_default();
+                    if height > room.get() {
+                        room.set(height);
+                        let pane = pane.clone();
+                        window.on_next_frame(move |_, cx| {
+                            pane.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                })
+                .child(banner)
+        });
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(text)
+            .children(banner)
+    }
+
+    /// The banner, where it has its place: [low], over the text, or above it.
     pub(super) fn banner(
         &mut self,
         t: &ConduitTheme,
-        window: &mut Window,
+        low: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let l = self.l(cx);
@@ -80,9 +190,12 @@ impl NotePane {
             };
             (text, vec![])
         } else {
+            self.still.low = Some(true);
             return None;
         };
-        let _ = window;
+        if low != *self.still.low.get_or_insert(!actions.is_empty()) {
+            return None;
+        }
         Some(
             div()
                 .id("note-banner")
@@ -95,8 +208,9 @@ impl NotePane {
                 .px(px(16.))
                 .py(px(8.))
                 .bg(raised_fill(t))
-                .border_b_1()
+                .map(|d| if low { d.border_t_1() } else { d.border_b_1() })
                 .border_color(r.divider)
+                .debug_selector(|| "note-banner".into())
                 .child(icon(IconName::Info, 15., r.text_subtle))
                 .child(
                     div()
