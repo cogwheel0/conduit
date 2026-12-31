@@ -40,6 +40,7 @@ import 'channel_composer.dart';
 import 'channel_message_content.dart';
 import 'channel_message_reactions.dart';
 import 'channel_read_state.dart';
+import '../../../shared/widgets/unsent_message.dart';
 import 'channel_send_state.dart';
 
 /// Side panel (tablet) or bottom sheet (mobile) for
@@ -604,8 +605,8 @@ class _ThreadReplies extends StatelessWidget {
                       _senderName(theme, message),
                       const SizedBox(height: 2),
                       if (send != null)
-                        ChannelSendState(
-                          send: send,
+                        UnsentMessage(
+                          failed: send.failed,
                           onRetry: () => onRetry(send),
                           child: content,
                         )
@@ -629,9 +630,10 @@ class _ThreadReplies extends StatelessWidget {
             key: ValueKey<String>(message.id),
             child: send != null
                 ? ConduitContextMenu(
-                    actions: channelSendActions(
+                    actions: unsentMessageActions(
                       AppLocalizations.of(context)!,
-                      send,
+                      failed: send.failed,
+                      text: send.message.content,
                       onRetry: () => onRetry(send),
                       onDrop: () => onDrop(send),
                     ),

@@ -2501,7 +2501,17 @@
     {
       "name": "hermes.rooms.send",
       "params": "HermesRoomMessage",
-      "result": "HermesRoomSendResult"
+      "result": "OkResult"
+    },
+    {
+      "name": "hermes.rooms.sendAgain",
+      "params": "HermesRoomUnsentRef",
+      "result": "OkResult"
+    },
+    {
+      "name": "hermes.rooms.dropUnsent",
+      "params": "HermesRoomUnsentRef",
+      "result": "OkResult"
     },
     {
       "name": "hermes.rooms.stop",

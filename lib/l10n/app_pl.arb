@@ -7579,7 +7579,6 @@
   "hermesRoomRefreshFailed": "Nie można odświeżyć pokoju.",
   "hermesRoomGone": "Ten pokój nie jest już dostępny.",
   "hermesRoomNotRunning": "Hermes nie obsługuje teraz tego pokoju, więc nie może przyjmować wiadomości.",
-  "hermesRoomSendUnclear": "Hermes nie potwierdził wiadomości. Wyślij ją ponownie; nie zostanie opublikowana dwa razy.",
   "hermesRoomStoppedCount": "{count, plural, =0{Nic nie było uruchomione} =1{Zatrzymano 1 zadanie} few{Zatrzymano {count} zadania} many{Zatrzymano {count} zadań} other{Zatrzymano {count} zadania}}",
   "@hermesRoomStoppedCount": {
     "placeholders": {

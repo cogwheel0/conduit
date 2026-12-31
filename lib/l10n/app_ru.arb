@@ -3676,7 +3676,6 @@
   "hermesRoomRefreshFailed": "Не удалось обновить комнату.",
   "hermesRoomGone": "Эта комната больше недоступна.",
   "hermesRoomNotRunning": "Hermes сейчас не запускает эту комнату, поэтому она не может принимать сообщения.",
-  "hermesRoomSendUnclear": "Hermes не подтвердил сообщение. Отправьте его снова; оно не будет опубликовано дважды.",
   "hermesRoomStoppedCount": "{count, plural, =0{Ничего не выполнялось} one{Остановлена {count} задача} few{Остановлены {count} задачи} many{Остановлено {count} задач} other{Остановлено {count} задачи}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes отказал: {reason}",

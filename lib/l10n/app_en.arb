@@ -8014,10 +8014,6 @@
   "@hermesRoomNotRunning": {
     "description": "Shown when Hermes does not run the room right now, so nothing can be sent."
   },
-  "hermesRoomSendUnclear": "Hermes didn't confirm the message. Send it again; it won't be posted twice.",
-  "@hermesRoomSendUnclear": {
-    "description": "Shown when Hermes did not confirm a room message; sending again is safe."
-  },
   "hermesRoomStoppedCount": "{count, plural, =0{Nothing was running} =1{Stopped 1 task} other{Stopped {count} tasks}}",
   "@hermesRoomStoppedCount": {
     "description": "Result of stopping a room's work.",

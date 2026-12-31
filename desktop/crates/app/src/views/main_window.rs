@@ -1236,6 +1236,8 @@ impl Render for MainWindow {
                 |this, a: &crate::views::channels::MessageMenu, window, cx| {
                     if let Some(pane) = this.area_pane.read(cx).channel.clone() {
                         pane.update(cx, |p, cx| p.run_message(a, window, cx));
+                    } else if let Some(room) = this.area_pane.read(cx).room.clone() {
+                        room.update(cx, |p, cx| p.run_message(a, cx));
                     }
                 },
             ))

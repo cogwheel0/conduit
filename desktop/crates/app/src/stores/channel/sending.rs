@@ -43,8 +43,9 @@ pub struct Sending {
     pub message: ChannelMessageDto,
     pub failed: bool,
     unsent: Unsent,
-    /// The newest message there was as it was sent; 0 where none was known.
-    after_ms: i64,
+    /// The newest message there was as it was written, 0 where there was none: known
+    /// at the latest with the first page read.
+    there_ms: Option<i64>,
     /// What the daemon calls it, once it failed.
     send_id: Option<String>,
     version: u64,
@@ -52,13 +53,9 @@ pub struct Sending {
 
 impl Sending {
     /// Where it stands among the messages' times: at the end while it is on its
-    /// way, and where it isn't known what was there as it was sent.
+    /// way, and as long as it isn't known what was there as it was written.
     fn place(&self) -> i64 {
-        if self.failed && self.after_ms > 0 {
-            self.after_ms
-        } else {
-            i64::MAX
-        }
+        self.there_ms.filter(|_| self.failed).unwrap_or(i64::MAX)
     }
 }
 
@@ -115,7 +112,7 @@ impl ChannelStore {
                 }),
             latest_reply_at_ms: None,
         };
-        let after_ms = self.newest(&written.parent_id);
+        let there_ms = self.newest(written.parent_id.as_ref());
         self.sending.push(Sending {
             message,
             failed: false,
@@ -124,7 +121,7 @@ impl ChannelStore {
                 answers,
                 choices: self.reply_choices,
             },
-            after_ms,
+            there_ms,
             send_id: None,
             version: 0,
         });
@@ -209,7 +206,6 @@ impl ChannelStore {
                 } else {
                     self.sending[at].failed = true;
                     self.sending[at].send_id = e.args.get("sendId").cloned();
-                    self.place_unsent();
                     None
                 }
             }
@@ -218,13 +214,14 @@ impl ChannelStore {
         unsent
     }
 
-    /// One sent before any message of its place was known stands behind the
-    /// newest there is now, and those written later behind it.
-    pub(super) fn place_unsent(&mut self) {
-        for at in 0..self.sending.len() {
-            if self.sending[at].after_ms == 0 {
-                let newest = self.newest(&self.sending[at].unsent.written.parent_id);
-                self.sending[at].after_ms = newest;
+    /// The first page of the channel, or of the thread `parent`, is there, and nothing
+    /// heard since: what was written before it stands behind its newest message, and
+    /// what is written later behind that.
+    pub(super) fn place_unsent(&mut self, parent: Option<&String>) {
+        let newest = self.newest(parent).unwrap_or(0);
+        for s in &mut self.sending {
+            if s.unsent.written.parent_id.as_ref() == parent {
+                s.there_ms.get_or_insert(newest);
             }
         }
     }
@@ -288,14 +285,18 @@ impl ChannelStore {
         }
     }
 
-    fn newest(&self, parent: &Option<String>) -> i64 {
-        let list = match parent {
-            None => Some(&self.list),
-            Some(p) => (self.thread.as_ref())
-                .filter(|t| &t.parent_id == p)
-                .map(|t| &t.list),
+    /// The time of the newest message of the channel, or of the thread `parent`: 0
+    /// where there is none, and `None` before that is known.
+    fn newest(&self, parent: Option<&String>) -> Option<i64> {
+        let (list, read) = match parent {
+            None => (&self.list, self.loaded && self.failed.is_none()),
+            Some(p) => {
+                let t = (self.thread.as_ref()).filter(|t| &t.parent_id == p)?;
+                (&t.list, !t.loading && t.failed.is_none())
+            }
         };
-        (list.and_then(|l| l.messages().last())).map_or(0, |m| m.created_at_ms)
+        let newest = list.messages().last().map(|m| m.created_at_ms);
+        newest.or(read.then_some(0))
     }
 
     fn touch(&mut self, cx: &mut Context<Self>) {
@@ -443,6 +444,44 @@ pub(crate) mod tests {
             shown(&store, cx),
             ["Tide?", "At six", "s1!", "s2!", "Later"]
         );
+    }
+
+    /// Written before the first page: it stands behind what that has, also when that is
+    /// nothing, and before what comes later, also when that is heard during the read or
+    /// before the refusal.
+    #[gpui_kit::test]
+    fn one_written_before_the_first_page_stands_before_what_comes_later(cx: &mut TestAppContext) {
+        for first in [vec![], vec![message("m1", 10, "Tide?")]] {
+            for refused_late in [false, true] {
+                let daemon = FakeDaemon::new();
+                daemon.returns::<methods::ChannelsOpen>(details("c1"));
+                daemon.returns::<methods::ChannelsMessages>(page(first.clone(), false));
+                let list = daemon.hold::<methods::ChannelsMessages>();
+                let rpc = daemon.rpc();
+                let store =
+                    cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+                cx.run_until_parked();
+                daemon.once::<methods::ChannelsPost>(Err(refusal("s1")));
+                let answer = daemon.hold::<methods::ChannelsPost>();
+                post(&store, "One", cx);
+                cx.run_until_parked();
+                let mut answer = Some(answer);
+                if !refused_late {
+                    drop(answer.take());
+                    cx.run_until_parked();
+                }
+                store.update(cx, |s, cx| {
+                    s.on_event(&told(vec![message("m3", 30, "Later")], &[]), cx)
+                });
+                list.release();
+                cx.run_until_parked();
+                drop(answer);
+                cx.run_until_parked();
+                let mut all: Vec<&str> = first.iter().map(|m| m.content.as_str()).collect();
+                all.extend(["One!", "Later"]);
+                assert_eq!(shown(&store, cx), all, "refused late: {refused_late}");
+            }
+        }
     }
 
     /// Its answer was lost, and the server has it: the daemon names it.

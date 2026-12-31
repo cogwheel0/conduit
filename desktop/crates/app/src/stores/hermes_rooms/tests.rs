@@ -416,22 +416,6 @@ fn a_room_saved_before_an_account_change_is_not_listed_after(cx: &mut TestAppCon
     store.read_with(cx, |s, _| assert!(s.listed_room("r9").is_none()));
 }
 
-#[gpui_kit::test]
-fn an_old_sends_answer_never_settles_a_newer_one(cx: &mut TestAppContext) {
-    let daemon = FakeDaemon::new();
-    let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-    store.update(cx, |s, cx| {
-        let key = s.room_key("r1");
-        let first = s.begin_send(&key, "plant the beans", 0).unwrap();
-        s.finish_send(&key, first, SendOutcome::Refused, cx);
-        let second = s.begin_send(&key, "water the peas", 0).unwrap();
-        // The first send answers again, late (another pane's).
-        s.finish_send(&key, first, SendOutcome::Refused, cx);
-        assert_eq!(s.unresolved(&key).map(|u| u.token), Some(second));
-        assert!(s.begin_send(&key, "pick the beans", 0).is_none());
-    });
-}
-
 /// The bots and the open room could not be read (the gateway was out of
 /// reach); the rooms could. When the network comes back the bots and
 /// the room are read once more and show; the rooms are not read again.
