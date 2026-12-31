@@ -22,7 +22,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'changed_elsewhere.dart';
-import 'demo_mode.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.

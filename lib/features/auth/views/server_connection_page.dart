@@ -34,6 +34,7 @@ import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit_core/models/user.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/auth/openwebui_address_check.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -1294,6 +1295,14 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   }
 
   Future<void> _leave() async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (addedFromDemo(container) != null) {
+      final left = await abandonAddedAccount(context, ref);
+      if (left || !mounted) return;
+      return setState(() {
+        _connectionError = AppLocalizations.of(context)!.errorMessage;
+      });
+    }
     if (widget.addingAccount) {
       // Asked as it settles, not as last shown: back from the sign-in page,
       // the added account has just become active, and the answer for it may
@@ -1329,7 +1338,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       return;
     }
     context.go(
-      widget.addingAccount || ref.read(accountlessPrimaryBackendUsableProvider)
+      widget.addingAccount ||
+              ref.read(reviewerModeProvider) ||
+              ref.read(accountlessPrimaryBackendUsableProvider)
           ? Routes.chat
           : Routes.backendChooser,
     );
@@ -1339,14 +1350,18 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     final l10n = AppLocalizations.of(context)!;
 
     ConduitHaptics.mediumImpact();
-    await ref.read(reviewerModeProvider.notifier).toggle();
+    final enabled = !ref.read(reviewerModeProvider);
+    await switchDemo(
+      ProviderScope.containerOf(context, listen: false),
+      on: enabled,
+    );
     if (!mounted) return;
-    final enabled = ref.read(reviewerModeProvider);
     AdaptiveSnackBar.show(
       context,
       message: enabled ? l10n.reviewerModeEnabled : l10n.reviewerModeDisabled,
       type: AdaptiveSnackBarType.info,
     );
+    if (enabled) context.go(Routes.chat);
   }
 
   Widget _buildReviewerModeSection() {

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/services/navigation_service.dart';
@@ -401,6 +402,12 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
       await container
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
+      // It answered the test, so a sign-in it needs is there.
+      await endDemoForHermes(
+        container,
+        joins: true,
+        hasSession: (_) => true,
+      );
     } catch (error) {
       DebugLogger.warning(
         'connection-enable-failed',

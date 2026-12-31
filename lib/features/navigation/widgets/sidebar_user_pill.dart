@@ -362,17 +362,24 @@ SidebarProfileImage? watchSidebarProfileImage(
   WidgetRef ref, {
   required bool raster,
 }) {
-  final user = resolveSidebarUser(ref);
-  final hermesOnly = ref.watch(hermesOnlyModeProvider);
+  // Nobody's, also beside an account that was there before it.
+  final demo = ref.watch(reviewerModeProvider);
+  final user = demo ? null : resolveSidebarUser(ref);
+  final hermesOnly = !demo && ref.watch(hermesOnlyModeProvider);
   final directPrimary =
-      ref.watch(preferredBackendProvider) == PreferredBackend.direct;
+      !demo && ref.watch(preferredBackendProvider) == PreferredBackend.direct;
   // With LibreChat in charge there is no Open WebUI user: the button
   // stands for the LibreChat account.
   final libreChatUser =
-      ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      !demo &&
+          ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
       ? ref.watch(primaryUserProvider)
       : null;
-  if (user == null && !hermesOnly && !directPrimary && libreChatUser == null) {
+  if (user == null &&
+      !demo &&
+      !hermesOnly &&
+      !directPrimary &&
+      libreChatUser == null) {
     return null;
   }
 
@@ -380,7 +387,9 @@ SidebarProfileImage? watchSidebarProfileImage(
   final l10n = AppLocalizations.of(context)!;
   final directTitle = l10n.directConnectionsTitle;
   final hermesName = ref.watch(hermesActiveConnectionNameProvider);
-  final displayName = libreChatUser != null
+  final displayName = demo
+      ? l10n.demoBadge
+      : libreChatUser != null
       ? (libreChatUser.displayName.isEmpty
             ? l10n.libreChatTitle
             : libreChatUser.displayName)
@@ -404,6 +413,7 @@ SidebarProfileImage? watchSidebarProfileImage(
   // LibreChat account in charge has no photo here, so it is drawn the same
   // way, never with the parked Open WebUI user's photo.
   final showsMonogram =
+      demo ||
       libreChatUser != null ||
       (!hermesOnly &&
           user != null &&
@@ -651,6 +661,7 @@ final class NativeSettingsSheet {
   /// Whom the sheet is for: the account, its server session and the backend
   /// in charge.
   Object _owner() => (
+    ref.read(reviewerModeProvider),
     ref.read(currentUserProvider2)?.id,
     ref.read(apiServiceProvider),
     ref.read(preferredBackendProvider),
@@ -667,21 +678,30 @@ final class NativeSettingsSheet {
     final nativeProfilePresenter = ref.read(
       sidebarNativeProfilePresenterProvider,
     );
+    final demo = ref.read(reviewerModeProvider);
     final authUser = ref.read(currentUserProvider2);
-    final dynamic user = ref
-        .read(currentUserProvider)
-        .maybeWhen(data: (value) => value ?? authUser, orElse: () => authUser);
-    final hermesOnly = ref.read(hermesOnlyModeProvider);
+    final dynamic user = demo
+        ? null
+        : ref
+              .read(currentUserProvider)
+              .maybeWhen(
+                data: (value) => value ?? authUser,
+                orElse: () => authUser,
+              );
+    final hermesOnly = !demo && ref.read(hermesOnlyModeProvider);
     final directPrimary =
-        ref.read(preferredBackendProvider) == PreferredBackend.direct;
+        !demo && ref.read(preferredBackendProvider) == PreferredBackend.direct;
     final libreChatUser =
-        ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+        !demo &&
+            ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
         ? ref.read(primaryUserProvider)
         : null;
     final api = ref.read(apiServiceProvider);
     final l10n = AppLocalizations.of(context)!;
     final hermesName = ref.read(hermesActiveConnectionNameProvider);
-    final displayName = libreChatUser != null
+    final displayName = demo
+        ? l10n.demoBadge
+        : libreChatUser != null
         ? (libreChatUser.displayName.isEmpty
               ? l10n.libreChatTitle
               : libreChatUser.displayName)
@@ -1136,6 +1156,11 @@ final class NativeSettingsSheet {
           displayName: l10n.directConnectionsTitle,
           email: l10n.directConnectionsSubtitle,
           initials: l10n.directConnectionsTitle.characters.first.toUpperCase(),
+        ),
+        AccountCardKind.demo => NativeProfileSheetUser(
+          displayName: card.title,
+          email: card.subtitle ?? '',
+          initials: card.title.characters.first.toUpperCase(),
         ),
         AccountCardKind.libreChat => NativeProfileSheetUser(
           displayName: card.title,

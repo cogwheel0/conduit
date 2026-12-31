@@ -837,6 +837,19 @@ class OpenWebUiAccountsController {
     return _afterLastChange(() => _abandonPendingSignIn(stillInProgress));
   }
 
+  /// Drops [accountId], whose sign-in never finished, whoever is there beside it:
+  /// signed-out accounts, or none. The demo needs nobody to take over. False where a
+  /// sign-in reached it meanwhile, which storage decides as it removes it.
+  Future<bool> dropPendingAccount(String accountId) => _afterLastChange(
+    () async {
+      if (_signedIn() || await _activeAccountId() != accountId) return false;
+      return _leavePending(
+        accountId,
+        thenActivate: await _nextAccountAfter(accountId),
+      );
+    },
+  );
+
   Future<bool> _abandonPendingSignIn(bool Function() stillInProgress) async {
     if (!stillInProgress()) return false;
     // Only the account the addition made is left: one carried over from before
@@ -876,6 +889,15 @@ class OpenWebUiAccountsController {
         !stillInProgress()) {
       return false;
     }
+    return _leavePending(activeId, thenActivate: next);
+  }
+
+  /// Removes [accountId], which has no session, for [next] to take over.
+  Future<bool> _leavePending(
+    String accountId, {
+    required String? thenActivate,
+  }) async {
+    final next = thenActivate;
     // Not signed out of: it has no session for its server to end, and asking
     // would leave a window for one to land and be revoked. Storage checks
     // once more as it removes the account, and refuses one a sign-in reached.
@@ -883,7 +905,7 @@ class OpenWebUiAccountsController {
     try {
       left = await _ref
           .read(authStateManagerProvider.notifier)
-          .abandonPendingAccount(activeId, thenActivate: next);
+          .abandonPendingAccount(accountId, thenActivate: next);
     } catch (error, stackTrace) {
       // What storage did is not known: the list is read again, as when it
       // refuses, and the caller hears only that the account was not left.
@@ -917,7 +939,9 @@ class OpenWebUiAccountsController {
       return true;
     }
     if (now == next) {
-      await _ref.read(openWebUiAccountSummariesProvider.notifier).touch(next);
+      if (next != null) {
+        await _ref.read(openWebUiAccountSummariesProvider.notifier).touch(next);
+      }
       _afterActiveAccountChanged(next);
     } else {
       _ref.invalidate(openWebUiAccountsProvider);
