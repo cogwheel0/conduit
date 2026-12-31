@@ -1301,6 +1301,9 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
   Duration pollInterval = const Duration(seconds: 1),
   int maxExtendedPolls = 0,
   HermesReachWait? reach,
+
+  /// Hears what a run waits for the person on, with each look at it.
+  void Function(List<HermesRunEvent> events)? onPendingControls,
 }) {
   final sensitiveValues = _hermesSensitiveValues(service);
   final safeRunId = _validatedHermesOpaqueIdentifier(
@@ -1344,8 +1347,47 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
     pollInterval: pollInterval,
     maxExtendedPolls: maxExtendedPolls,
     reach: reach,
+    onPendingControls: onPendingControls,
   );
 }
+
+/// The cards of [waiting], what run [runId] waits for the person on, as an answer's
+/// metadata has them: the first of each kind.
+Map<String, dynamic> hermesPromptCards(
+  List<HermesRunEvent> waiting, {
+  required String? runId,
+  required Iterable<String> sensitiveValues,
+}) {
+  final cards = <String, dynamic>{};
+  for (final event in waiting) {
+    final asked = applyHermesRunEventForTest(
+      ChatMessage(
+        id: '',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime.utc(2000),
+      ),
+      event,
+      runId: runId,
+      sensitiveValues: sensitiveValues,
+    ).metadata;
+    for (final key in const [kHermesApprovalMeta, kHermesDecisionMeta]) {
+      if (asked?[key] case final Object card) cards.putIfAbsent(key, () => card);
+    }
+  }
+  return cards;
+}
+
+/// Whether [status], a run's or a response's, is one it stays in.
+bool hermesTurnIsOver(Object? status) => const {
+  'completed',
+  'failed',
+  'cancelled',
+  'canceled',
+  'stopped',
+  'incomplete',
+  'interrupted',
+}.contains(_hermesRecoveryStatus(status));
 
 /// Polls `GET /v1/runs/{id}` until the server reports a terminal state.
 ///
@@ -1416,15 +1458,7 @@ Future<({String text, String status})?> _recoverRunOutput(
       run['output'] ?? run['response'] ?? run['message'],
       maxCharacters: service.streamLimits.maxCharacters,
     );
-    final terminal =
-        status == 'completed' ||
-        status == 'failed' ||
-        status == 'cancelled' ||
-        status == 'canceled' ||
-        status == 'stopped' ||
-        status == 'incomplete' ||
-        status == 'interrupted';
-    if (terminal) {
+    if (hermesTurnIsOver(status)) {
       // A finished run asks nothing more: the cards still open close.
       onPendingControls?.call(const <HermesRunEvent>[]);
       // A turn that ran out of steps is `failed` with its wrap-up answer and

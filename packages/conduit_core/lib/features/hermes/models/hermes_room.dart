@@ -307,20 +307,3 @@ bool hermesRoomFits(int seats) =>
     stop: discuss && (working || memberActive),
   );
 }
-
-/// A send that settled in the log releases its draft. A refusal or any
-/// intervening edit leaves the field alone.
-bool hermesRoomDraftSettled({
-  required String? previous,
-  required String? unsent,
-  required bool sentSince,
-  required bool wasSending,
-  required bool sending,
-  required String draft,
-}) =>
-    previous != null &&
-    unsent == null &&
-    !sentSince &&
-    !wasSending &&
-    !sending &&
-    draft.trim() == previous;

@@ -11,6 +11,7 @@ use super::lasting::Held;
 use super::*;
 
 mod gone;
+mod returned;
 mod waited;
 
 /// Whose message something is. In New Chat what came from outside has the box
@@ -91,6 +92,11 @@ pub(super) fn joined(stored: impl Into<DraftWords>, typed: impl Into<DraftWords>
 fn holds(stored: &str, words: &str) -> bool {
     let apart = |text: &str| format!("\n\n{}\n\n", text.trim());
     words.trim().is_empty() || apart(stored).contains(&apart(words))
+}
+
+/// Whether a draft with `text` and `items` holds anything.
+fn is_unsent(text: &str, items: Option<&[DraftItemDto]>) -> bool {
+    !text.trim().is_empty() || items.is_some_and(|items| !items.is_empty())
 }
 
 impl Owed {
@@ -293,6 +299,7 @@ impl ComposerStore {
         }
         self.owed.saves += 1;
         let save = self.owed.saves;
+        let model = self.draft_model(key, !words.is_empty());
         self.owed.drafts.insert(key.clone(), (save, words.clone()));
         if self.is_unsure_of_drafts() {
             return;
@@ -306,7 +313,7 @@ impl ComposerStore {
             text: Some(words.to_string()),
             mentions: words.picked(),
             items: None,
-            model: None,
+            model,
             account: self.accounts.in_charge.clone(),
             returned: Some(returned.clone()).filter(|ids| !ids.is_empty()),
         });
@@ -357,6 +364,7 @@ impl ComposerStore {
     /// or it was not, and that is still as it was.
     pub(crate) fn draft_settled(&mut self, along: &Along, taken: bool, cx: &mut Context<Self>) {
         if taken {
+            self.are_taken(along.sending.iter().map(|(_, send)| *send));
             // What came into this draft before it was sent went along.
             self.leave(true, cx, |way, before, owed| {
                 let home = owed.now(&way.home);
@@ -494,6 +502,7 @@ impl ComposerStore {
     /// The box holds `text`, and may be gone before typing has stopped long
     /// enough ([`Self::draft_changed`]): it is saved now.
     pub fn save_typed(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.box_says(text);
         if self.from_outside() {
             self.save_outside(text, cx);
             return;
@@ -520,23 +529,32 @@ impl ComposerStore {
     ) -> Vec<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
         use futures::FutureExt as _;
         self.save_typed(text, cx);
+        self.keep_new_chats_model(cx);
+        let models = self.save_models_on_quit();
         let sending = &self.owed.sending;
-        let owed = (self.owed.drafts.iter()).filter(|(key, _)| !sending.contains_key(key));
-        owed.map(|(key, (_, words))| {
+        let owed: Vec<_> = (self.owed.drafts.iter())
+            .filter(|(key, _)| !sending.contains_key(key))
+            .map(|(key, (_, words))| (key.clone(), words.clone()))
+            .collect();
+        let words = owed.into_iter().map(|(key, words)| {
+            let model = self.draft_model(&key, !words.is_empty());
             let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
                 chat_id: key.chat_id.clone(),
                 folder_id: key.folder_id.clone(),
                 text: Some(words.to_string()),
                 mentions: words.picked(),
                 items: None,
-                model: None,
+                model,
                 account: self.accounts.in_charge.clone(),
-                returned: self.owed.came_back.get(key).cloned(),
+                returned: self.owed.came_back.get(&key).cloned(),
             });
             async move { call.await.map(|_| ()) }.boxed()
-        })
-        .chain(self.store_items_on_quit())
-        .collect()
+        });
+        // The models first: whatever is saved after that is for them.
+        let mut saves = models;
+        saves.extend(words);
+        saves.extend(self.store_items_on_quit());
+        saves
     }
 
     /// The message `used` went with was not sent: the stored draft it took is
@@ -565,6 +583,7 @@ impl ComposerStore {
     /// Asks once more for what `key`'s draft is to hold, but for one whose message
     /// is being sent: that is stored as it settles.
     fn save_again(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+        self.save_model_again(key, cx);
         if self.owed.sending.contains_key(key) {
             return;
         }
@@ -574,6 +593,7 @@ impl ComposerStore {
     }
 
     pub(crate) fn save_owed(&mut self, cx: &mut Context<Self>) {
+        self.save_owed_models(cx);
         let keys: Vec<DraftKey> = self.owed.drafts.keys().cloned().collect();
         for key in keys {
             self.save_again(&key, cx);
@@ -830,108 +850,7 @@ impl ComposerStore {
         }
         self.owed.forget();
         self.lasting.forget();
-    }
-
-    /// The account and the draft shown, for [`Self::ask_returned_words`].
-    pub(crate) fn sent_from(&self) -> Option<(u64, DraftKey)> {
-        Some((self.scope, self.draft.clone()?))
-    }
-
-    /// A send in another person's chat is over, the one of `sent_from`: the read
-    /// before it may have shown that an earlier reply did not arrive, whose words
-    /// go into that chat's box.
-    pub(crate) fn ask_returned_words(
-        &mut self,
-        (scope, key): (u64, DraftKey),
-        cx: &mut Context<Self>,
-    ) {
-        if self.scope != scope {
-            return;
-        }
-        let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
-            chat_id: key.chat_id.clone(),
-            folder_id: key.folder_id.clone(),
-        });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(draft) = call.await else { return };
-            if draft.stored {
-                return;
-            }
-            let _ = this.update(cx, |s, cx| {
-                if s.scope != scope {
-                    return;
-                }
-                let text = s.take_returned(&key, draft.text, draft.items.unwrap_or_default(), cx);
-                if s.draft.as_ref() == Some(&key) && s.draft_reading.is_none() {
-                    if !text.is_empty() {
-                        let words = text.into();
-                        cx.emit(ComposerEvent::DraftLoaded { key, words });
-                    }
-                    s.put_unsent_back(cx);
-                } else if !text.is_empty() {
-                    // Left, or just opened again: behind what is kept for it.
-                    let kept = s.owed.drafts.get(&key).map(|(_, words)| words.clone());
-                    let words = joined(kept.unwrap_or_default(), text);
-                    s.save_now(&key, words, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// `text` and `items` came back to `key`'s chat, which stores none. The words that
-    /// weren't in its box yet; the items go there. The daemon is told that all of it
-    /// is here.
-    fn take_returned(
-        &mut self,
-        key: &DraftKey,
-        text: String,
-        items: Vec<DraftItemDto>,
-        cx: &mut Context<Self>,
-    ) -> String {
-        if text.is_empty() && items.is_empty() {
-            return text;
-        }
-        // It can have been here already: the daemon hasn't heard of it then. More
-        // comes behind that.
-        let had = self.owed.returned.get(key).and_then(|(words, had)| {
-            let more = text.strip_prefix(words.as_str())?;
-            let more = match more.is_empty() || words.is_empty() {
-                true => more,
-                false => more.strip_prefix("\n\n")?,
-            };
-            items
-                .starts_with(had)
-                .then(|| (more.to_string(), had.len()))
-        });
-        let (words, from) = had.unwrap_or_else(|| (text.clone(), 0));
-        self.items_back(key, &items[from..], cx);
-        let all = (text, items);
-        let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
-            chat_id: key.chat_id.clone(),
-            folder_id: key.folder_id.clone(),
-            text: Some(all.0.clone()),
-            mentions: None,
-            items: Some(all.1.clone()),
-            model: None,
-            account: self.accounts.in_charge.clone(),
-            returned: None,
-        });
-        self.owed.returned.insert(key.clone(), all.clone());
-        let key = key.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = call.await {
-                log::warn!("drafts.save: {e}");
-                return;
-            }
-            let _ = this.update(cx, |s, _| {
-                if s.owed.returned.get(&key) == Some(&all) {
-                    s.owed.returned.remove(&key);
-                }
-            });
-        })
-        .detach();
-        words
+        self.kept_models.forget();
     }
 
     /// `key`'s draft: what is owed for it, else the stored one.
@@ -942,6 +861,7 @@ impl ComposerStore {
     ) -> Task<Result<DraftWords, RpcError>> {
         self.owed.reads_waited(key);
         self.save_again(key, cx);
+        let asked = self.models_now();
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -953,14 +873,17 @@ impl ComposerStore {
             // From where nothing is stored come words the core gave back.
             let returned = matches!(&read, Ok(draft) if !draft.stored);
             let kept_in = read.as_ref().ok().and_then(|draft| draft.kept_in.clone());
-            let (mut stored, items, back_again) = match read {
+            let (mut stored, items, model, back_again) = match read {
                 Ok(draft) => {
                     let picked = draft.mentions.unwrap_or_default();
                     let words = DraftWords::new(draft.text, &picked);
-                    (Ok(words), draft.items, draft.returned)
+                    (Ok(words), draft.items, Some(draft.model), draft.returned)
                 }
-                Err(e) => (Err(e), None, None),
+                Err(e) => (Err(e), None, None, None),
             };
+            let held = stored
+                .as_ref()
+                .is_ok_and(|words| is_unsent(words, items.as_deref()));
             let _ = this.update(cx, |s, cx| {
                 // Another account's by now.
                 if s.scope != scope {
@@ -975,6 +898,9 @@ impl ComposerStore {
                         *words = new.into();
                     }
                     _ => s.items_read(&key, items, cx),
+                }
+                if let Some(model) = model {
+                    s.model_read(&key, model, held, asked, cx);
                 }
                 let back = stored
                     .as_ref()
@@ -1000,7 +926,7 @@ impl ComposerStore {
                     s.save_now(&key, words.clone(), cx);
                 }
                 if let Ok(words) = &mut stored {
-                    s.with_left_behind(&key, words, kept_in, cx);
+                    s.with_left_behind(&key, words, kept_in, asked, cx);
                 }
                 if let Some((chat, words)) = &s.owed.saving
                     && key.chat_id.as_deref() == Some(chat)

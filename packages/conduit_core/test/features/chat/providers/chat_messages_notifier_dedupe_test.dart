@@ -746,7 +746,7 @@ void main() {
         );
       });
 
-      test('buffered deltas are stranded once the streaming row stops being the tail', () {
+      test('buffered deltas stay with the streaming row once another comes after it', () {
         final container = buildContainer();
         addTearDown(container.dispose);
 
@@ -762,18 +762,12 @@ void main() {
           ),
         );
 
-        notifier.syncStreamingBuffer();
-
-        // `_messageWithBufferedStreamingContent` only ever folds into
-        // `state.last`. Pinned as observed: the buffered ' world' is dropped
-        // instead of being merged into the assistant row that owns it. This
-        // looks like a narrow data-loss path, left unchanged here.
         expect(
           container
               .read(chatMessagesProvider)
               .map((message) => message.content)
               .toList(),
-          <String>['Hello', 'next question'],
+          <String>['Hello world', 'next question'],
         );
       });
     });

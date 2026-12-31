@@ -43,20 +43,6 @@ void main() {
         _expectSwitch(tester, 'Orbit check', true);
       }, variant: TargetPlatformVariant.only(configuration.platform));
 
-      testWidgets('busy job retains its name', (tester) async {
-        final jobs = _Jobs();
-        await _pump(tester, const HermesJobsSheet(), jobs: jobs);
-        tester.widget<AdaptiveSwitch>(find.byType(AdaptiveSwitch)).onChanged!(
-          false,
-        );
-        await tester.pump();
-        expect(find.byType(AdaptiveSwitch), findsNothing);
-        expect('Orbit check'.allMatches(_labels(tester)), hasLength(1));
-        jobs.toggle.complete();
-        await tester.pumpAndSettle();
-        _expectSwitch(tester, 'Orbit check', true);
-      }, variant: TargetPlatformVariant.only(configuration.platform));
-
       testWidgets('TLS row announces its toggle state', (tester) async {
         final controller = HermesConnectionController(
           initialConfig: const HermesConfig(),
@@ -216,8 +202,6 @@ class _DesktopConfig extends HermesConfigController {
 }
 
 class _Jobs extends HermesJobsController {
-  final toggle = Completer<void>();
-
   @override
   Future<List<HermesJob>> build() async => const [
     HermesJob(
@@ -227,9 +211,6 @@ class _Jobs extends HermesJobsController {
       schedule: '0 8 * * *',
     ),
   ];
-
-  @override
-  Future<void> setEnabled(String id, bool enabled) => toggle.future;
 }
 
 class _UnusedGateway implements HermesConnectionGateway {

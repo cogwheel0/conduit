@@ -124,17 +124,6 @@ void main() {
     };
   });
   cases(
-    'settled',
-    (c) => hermesRoomDraftSettled(
-      previous: c['previous'] as String?,
-      unsent: c['unsent'] as String?,
-      sentSince: c['sentSince'] == true,
-      wasSending: c['wasSending'] == true,
-      sending: c['sending'] == true,
-      draft: c['draft'] as String,
-    ),
-  );
-  cases(
     'approvals',
     (c) => HermesRoomPendingAction(
       kind: 'approval',

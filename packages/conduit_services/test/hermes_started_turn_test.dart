@@ -1,0 +1,186 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show kHermesCanonicalGatewayProtocol;
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show hermesSessionWatchWithoutPush;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_hermes_gateway.dart';
+import 'support/window.dart';
+
+const _chat = 'local:hermes_stored-1';
+const _words = 'Which ferry goes first?';
+
+/// A turn that Hermes begins by itself in a chat that a window shows: a message that
+/// waited in its queue, or another device's.
+void main() {
+  late FakeHermesGateway gateway;
+  late TurnsService turns;
+  late ChatsService chats;
+  late List<(String, Map<String, dynamic>)> told;
+  late StreamController<(String, Map<String, dynamic>)> arrivals;
+  late Future<void> Function() quit;
+  var seq = 0;
+
+  void frame(
+    String type, {
+    Map<String, Object?> payload = const {},
+    String? admission = 'adm-1',
+  }) => gateway.frame({
+    'type': type,
+    'session_id': 'stored-1',
+    'payload': payload,
+    'replay_epoch': 'epoch-1',
+    'admission_id': ?admission,
+    'seq': ++seq,
+  });
+
+  Map<String, Object?> row(String status) => {
+    'admission_id': 'adm-1',
+    'sequence': 2,
+    'status': status,
+    'outcome': null,
+    'input_id': 'theirs',
+    'text': _words,
+    'controls': const <String>[],
+    'steering': false,
+  };
+
+  Future<Map<String, dynamic>> event(
+    String name, [
+    bool Function(Map<String, dynamic> payload)? where,
+  ]) async {
+    bool wanted((String, Map<String, dynamic>) it) =>
+        it.$1 == name && (where?.call(it.$2) ?? true);
+    for (final it in told) {
+      if (wanted(it)) return it.$2;
+    }
+    return (await arrivals.stream.firstWhere(wanted)).$2;
+  }
+
+  setUp(() async {
+    seq = 0;
+    told = [];
+    arrivals = StreamController.broadcast();
+    addTearDown(arrivals.close);
+    final temporary = Directory.systemTemp.createTempSync('hermes-began');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final runtime = await startTestCore(
+      temporary,
+      overrides: hermesSessionWatchWithoutPush(),
+    );
+    addTearDown(runtime.dispose);
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    gateway.ready = {'session_authority': true};
+    gateway.answers['session.resume'] = (_) => {
+      'session_id': 'stored-1',
+      'stored_session_id': 'stored-1',
+      'messages': const <Object?>[],
+      'message_count': 0,
+      'running': false,
+      'authority_epoch': 1,
+      'replay_epoch': 'epoch-1',
+      'last_sequence': 0,
+      'subscription_id': 'sub-1',
+      'revision': 3,
+      'execution_generation': 2,
+      'pending': const <Object?>[],
+      'prompts': const <Object?>[],
+      'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
+    };
+    final events = EventBus();
+    final container = runtime.container;
+    final hermes = HermesService(container, events: events);
+    turns = TurnsService(container, events, hermes: hermes);
+    chats = ChatsService(container, events: events, hermes: hermes)
+      ..turns = turns;
+    final cards = HermesCardsService(
+      container,
+      events,
+      hold: turns.holdScope,
+      release: turns.releaseScope,
+    );
+    quit = () async {
+      cards.dispose();
+      await turns.dispose();
+    };
+    addTearDown(quit);
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        legacyToken: 'token',
+      ),
+    );
+    events.attach('window', (envelope) {
+      final it = (envelope.event, envelope.payload);
+      told.add(it);
+      if (!arrivals.isClosed) arrivals.add(it);
+    });
+    subscribeWindow(events, turns, 'window', [_chat]);
+    await cards.watch('window', const HermesWorkWatch(chatId: _chat));
+    frame(
+      'session.info',
+      admission: null,
+      payload: {'running': false, 'pending': [row('queued')]},
+    );
+    frame('message.start');
+    frame(
+      'session.info',
+      payload: {'running': true, 'pending': [row('started')]},
+    );
+    frame('message.delta', payload: {'text': 'The one '});
+  });
+
+  test('is told to the window with its question, and its words as they come',
+      () async {
+    final started = await event(ConduitEvents.turnStarted);
+    check(started['chatId']).equals(_chat);
+    check(turns.isRunning(_chat)).isTrue();
+    // Its question was asked in no window: that reads the chat for it.
+    await event(ConduitEvents.chatsChanged, (it) => it['chatId'] == _chat);
+    final open = (await chats.get(_chat))!;
+    check([for (final message in open.messages) message.role])
+        .deepEquals(['user', 'assistant']);
+    check(open.messages.first.content).equals(_words);
+    check('${(await event(ConduitEvents.turnDelta))['text']}')
+        .contains('The one');
+
+    frame('message.delta', payload: {'text': 'at nine.'});
+    frame('message.complete', payload: {'text': 'The one at nine.'});
+    frame('session.info', payload: {'running': false, 'pending': <Object?>[]});
+    final finished = await event(ConduitEvents.turnFinished);
+    check(finished['messageId']).equals(started['messageId']);
+    check(turns.isRunning(_chat)).isFalse();
+    check((await chats.get(_chat))!.messages.last.content)
+        .equals('The one at nine.');
+  });
+
+  for (final stops in [true, false]) {
+    test(stops ? 'is stopped by Stop' : 'goes on as the app quits', () async {
+      await event(ConduitEvents.turnDelta);
+      if (stops) {
+        await turns.stop(_chat);
+        await event(ConduitEvents.turnFinished);
+      } else {
+        await quit();
+      }
+      await pumpEventQueue();
+      check([
+        for (final (method, params) in gateway.calls)
+          if (method == 'prompt.cancel' || method == 'session.interrupt')
+            params['admission_id'],
+      ]).deepEquals([if (stops) 'adm-1']);
+    });
+  }
+}

@@ -2,13 +2,14 @@
 //! (`channel_form_dialog.dart`): a name, a description and, for a new
 //! channel, whether it is private. A sheet on the main window; Return
 //! saves, Esc cancels. A new channel is a group with its maker as a member
-//! (`channels.save`, as mobile's New Channel), and opens once made.
+//! (`channels.save`, as mobile's New Channel), and opens once made. An edit
+//! shows at once; refused, a notice opens the form again as it was filled in.
 
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::kit::{Button, Switch};
-use conduit_protocol::{ChannelEdit, ChannelSummary, methods};
+use conduit_protocol::{ChannelEdit, ChannelSummary, NoticeLevel, methods};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -16,9 +17,11 @@ use gpui_kit::{
     WeakEntity, Window, div, px, relative,
 };
 
+use super::display_title;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::navigation::AreaItem;
+use crate::stores::navigation::{Area, AreaItem};
+use crate::stores::toasts::Retry;
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
@@ -125,6 +128,11 @@ impl ChannelForm {
             description: (!description.is_empty()).then_some(description),
             private: self.private,
         };
+        if let Some(channel) = self.channel.clone() {
+            save_edit(self.stores.clone(), channel, edit, cx);
+            sheet::dismiss(cx);
+            return;
+        }
         let before: Vec<String> = self
             .stores
             .areas
@@ -134,7 +142,6 @@ impl ChannelForm {
             .flatten()
             .map(|c| c.id.clone())
             .collect();
-        let is_new = self.channel.is_none();
         let call = self
             .stores
             .connection
@@ -153,14 +160,9 @@ impl ChannelForm {
                             a.refresh(crate::stores::navigation::Area::Channels, cx)
                         });
                         // The new channel is the one the list did not hold.
-                        let made = is_new
-                            .then(|| {
-                                list.channels
-                                    .iter()
-                                    .find(|c| !before.contains(&c.id) && c.name == name)
-                                    .map(|c| c.id.clone())
-                            })
-                            .flatten();
+                        let made = (list.channels.iter())
+                            .find(|c| !before.contains(&c.id) && c.name == name)
+                            .map(|c| c.id.clone());
                         sheet::dismiss(cx);
                         if let Some(id) = made {
                             stores
@@ -180,6 +182,77 @@ impl ChannelForm {
             }),
         );
     }
+}
+
+/// The daemon lists what the form changed of `channel` at once, and as it was
+/// again when the server refuses.
+fn save_edit(stores: Stores, channel: ChannelSummary, edit: ChannelEdit, cx: &mut App) {
+    let rpc = stores.connection.read(cx).rpc();
+    let asked = stores.accounts.read(cx).scope_key();
+    // Its pane goes by the list, which may have no row of it.
+    let pane = super::current_pane(cx).filter(|p| p.read(cx).channel_id == channel.id);
+    let open = pane.map(|p| p.read(cx).store.clone());
+    let named = (edit.name.clone(), edit.description.clone());
+    let before = open
+        .as_ref()
+        .and_then(|open| open.update(cx, |s, cx| s.name(named.clone(), cx)));
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = rpc.call::<methods::ChannelsSave>(&edit).await;
+        cx.update(|cx| {
+            if let (Err(_), Some(open), Some(before)) = (&result, open, before) {
+                open.update(cx, |s, cx| s.unname(&named, before, cx));
+            }
+            stores
+                .areas
+                .update(cx, |a, cx| a.refresh(Area::Channels, cx));
+            let Err(e) = result else { return };
+            log::warn!("channels.save: {e}");
+            if stores.accounts.read(cx).is_another(&asked) {
+                return;
+            }
+            let l = cx.l10n();
+            let text = l.desktop_channel_edit_refused(&display_title(&channel, l));
+            let label = l.desktop_channel_edit_menu();
+            let about = format!("channel-edit:{}", channel.id);
+            let toasts = stores.toasts.clone();
+            // Pressed, its window is the active one, and busy until the press is over.
+            let run = Retry::new(move |cx| {
+                let (stores, channel, edit) = (stores.clone(), channel.clone(), edit.clone());
+                let asked = asked.clone();
+                cx.defer(move |cx| {
+                    let same = !stores.accounts.read(cx).is_another(&asked);
+                    let Some(window) = cx.active_window().filter(|_| same) else {
+                        return;
+                    };
+                    let _ = window.update(cx, |_, window, cx| {
+                        open_filled_in(stores, channel, edit, window, cx)
+                    });
+                })
+            });
+            toasts.update(cx, |t, cx| {
+                t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
+            });
+        });
+    })
+    .detach();
+}
+
+/// Edit Channel… for `channel` with what `edit` says.
+fn open_filled_in(
+    stores: Stores,
+    channel: ChannelSummary,
+    edit: ChannelEdit,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    sheet::open(window, WIDTH, cx, move |w, cx| {
+        let form = ChannelForm::new(stores, Some(channel), w, cx);
+        form.name.update(cx, |s, cx| s.set_value(&edit.name, w, cx));
+        let description = edit.description.unwrap_or_default();
+        form.description
+            .update(cx, |s, cx| s.set_value(&description, w, cx));
+        form
+    });
 }
 
 impl SheetBody for ChannelForm {
@@ -304,5 +377,61 @@ impl Render for ChannelForm {
                         .child(SharedString::from(l.desktop_channel_private_footer())),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::sheet::bench::bench;
+
+    /// The form goes at once. Refused, a notice names the channel, and its button
+    /// brings the form back as it was filled in.
+    #[gpui_kit::test]
+    fn an_edit_closes_its_form_and_a_refusal_offers_it_again(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let channel = serde_json::from_value(serde_json::json!({
+            "id": "c1", "name": "garden-club", "description": "Seeds",
+        }))
+        .unwrap();
+        vcx.update(|window, cx| open_edit(stores.clone(), channel, window, cx));
+        vcx.run_until_parked();
+        let form = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<ChannelForm>(cx))
+        };
+        let held = daemon.hold::<methods::ChannelsSave>();
+        let open = form(vcx).expect("the form");
+        open.update_in(vcx, |f, window, cx| {
+            f.name
+                .update(cx, |s, cx| s.set_value("allotments", window, cx));
+            f.save(window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(form(vcx).is_none(), "it waited");
+        assert_eq!(
+            daemon.calls::<methods::ChannelsSave>()[0]["name"],
+            "allotments"
+        );
+
+        // No answer was given for `channels.save`: refused.
+        held.release();
+        vcx.run_until_parked();
+        let toast = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts.last().cloned())
+            .expect("a notice");
+        assert!(toast.message.contains("garden-club"), "{}", toast.message);
+        vcx.update(|window, cx| {
+            window.activate_window();
+            (toast.retry.expect("a button").0)(cx)
+        });
+        vcx.run_until_parked();
+        let filled = form(vcx).expect("the form again").read_with(vcx, |f, cx| {
+            (
+                f.name.read(cx).value().to_string(),
+                f.description.read(cx).value().to_string(),
+            )
+        });
+        assert_eq!(filled, ("allotments".into(), "Seeds".into()));
     }
 }

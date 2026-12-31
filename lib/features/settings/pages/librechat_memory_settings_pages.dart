@@ -416,7 +416,8 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     AppLocalizations l10n,
   ) async {
     if (id == libreChatMemoriesEnabledId) {
-      if (value is bool) await _setEnabled(l10n, value);
+      // Not awaited: Settings hands over the next press once this is done.
+      if (value is bool) unawaited(_setEnabled(l10n, value));
       return true;
     }
     if (id == libreChatMemoriesRetryId) {
@@ -460,8 +461,12 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     if (_capabilities?.memoryActions.toggle != true) return;
     if (!_sameAccount) return _applyList(l10n);
     final session = _session;
+    final saved = _memories.setEnabled(enabled);
+    saved.ignore();
+    _listNotice = null;
+    await _applyList(l10n);
     try {
-      await _memories.setEnabled(enabled);
+      if (!await saved) return;
     } catch (error) {
       if (session != _session) return;
       _listNotice = libreChatRefusalSentence(

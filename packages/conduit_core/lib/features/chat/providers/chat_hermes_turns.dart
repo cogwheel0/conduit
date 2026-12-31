@@ -944,6 +944,7 @@ void _bindHermesSessionToConversation(
   }
 
   final ownerIsActive = owner.isActive(ref);
+  ownerMessages = _messagesOfTurn(ref, owner, ownerMessages);
   projectionStore.update(projection, (message) {
     final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
     metadata['hermesSessionId'] = normalizedSessionId;
@@ -1323,8 +1324,8 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       projection,
       approvalPersistenceCoordinator.schedule,
     );
-    projection.keepOpen(ref, owner, projectionStore, persistenceContext);
   }
+  projection.keepOpen(ref, owner, projectionStore, persistenceContext);
 
   StreamSubscription<RemapEvent>? remapSubscription;
   ProviderSubscription<_HermesOpenWebUiBackendContext>?
@@ -2109,7 +2110,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       ownerMessages: ownerMessages,
       sendHandle: sendHandle,
     );
-    await _watchHermesSessionForPush(
+    final watched = _watchHermesSessionForPush(
       ref,
       service,
       sessionId,
@@ -2117,6 +2118,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       voiceCall: voiceCall,
       cancelToken: cancelToken,
     );
+    // One that runs already counts as it was at its start.
+    if (_followed[owner] == null) await watched;
     if (cancelled()) return;
   }
 
@@ -2177,7 +2180,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     if (cancelled()) return;
     // Past its preflight, the turn goes to its run.
     sendHandle?._beginStoring();
-    noteRunStart(sessionId);
+    if (_followed[owner] == null) noteRunStart(sessionId);
     final told = _hermesToldNow(ref);
     onRunStarting?.call();
     // A Desktop gateway keeps the session's history itself.
@@ -2186,10 +2189,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       source: _hermesSource(ref),
       // The Desktop gateway's connects and opens the session; its prompt is
       // sent under its stream.
-      startThrows: service is HermesDesktopTurnService
+      startThrows: _followed[owner] != null
+          ? HermesTurnStart.accepted
+          : service is HermesDesktopTurnService
           ? HermesTurnStart.notSent
           : HermesTurnStart.sent,
       startTurn: (turnCancelToken) => projection.started(switch (service) {
+        final HermesDesktopApiService desktop when _followed[owner] != null =>
+          desktop.followTurn(_followed[owner]!, cancelToken: turnCancelToken),
         HermesDesktopTurnService() => service.streamDesktopResponse(
           responseInput ?? HermesChatInput.text(input),
           sessionId: sessionId,
@@ -2590,22 +2597,6 @@ String _hermesAnswerSettledWith(String? output, ChatMessage message) {
       (status) => status.action?.startsWith('hermes_tool_') ?? false,
     ),
   );
-}
-
-/// The run id of the newest Hermes `/v1/runs` answer when that answer ended
-/// in an error, which is when its outcome may still be unknown to Hermes.
-String? _lastFailedHermesRunId(List<ChatMessage> messages) {
-  for (final message in messages.reversed) {
-    if (message.role != 'assistant') continue;
-    final metadata = message.metadata;
-    if (metadata?['transport'] != kHermesTransport) return null;
-    final runId = metadata?['hermesRunId'];
-    if (runId is! String || runId.isEmpty || message.error == null) {
-      return null;
-    }
-    return runId;
-  }
-  return null;
 }
 
 /// Waits in the background for the answer of the message Hermes saved in

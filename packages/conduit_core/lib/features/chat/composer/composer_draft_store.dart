@@ -717,25 +717,34 @@ class ComposerDraftStore {
   );
 
   /// What is unsent in [scope]/[chatId] is for [model], or for the usual one: that
-  /// is not stored, as nobody picked it.
+  /// is not stored, as nobody picked it. Not [picked], it only goes along with what
+  /// is written: one stored under its id stays, with whose it is.
   Future<void> saveModel(
     String scope,
     String chatId,
-    StoredComposerModel? model,
-  ) => _queue(() => _setModel(scope, chatId, model));
+    StoredComposerModel? model, {
+    bool picked = true,
+  }) => _queue(() => _setModel(scope, chatId, model, picked: picked));
+
+  /// The items [there], for [model] ([saveModel]).
+  static List<String> withModel(
+    List<String> there,
+    StoredComposerModel? model, {
+    required bool picked,
+  }) => !picked && model != null && StoredComposerModel.among(there)?.id == model.id
+      ? there
+      : [...there.where(_isNoModel), ?model?.encode()];
 
   Future<void> _setModel(
     String scope,
     String chatId,
-    StoredComposerModel? model,
-  ) => _database.transaction(() async {
+    StoredComposerModel? model, {
+    bool picked = true,
+  }) => _database.transaction(() async {
     final dao = _database.composerItemsDao;
     final there = await dao.read(scope, chatId);
     if (model == null && there.every(_isNoModel)) return;
-    await dao.replace(scope, chatId, [
-      ...there.where(_isNoModel),
-      ?model?.encode(),
-    ]);
+    await dao.replace(scope, chatId, withModel(there, model, picked: picked));
   });
 
   /// False for a deleted chat, whose draft holds nothing.
@@ -759,6 +768,10 @@ class ComposerDraftStore {
   /// made ready to be stored counts, too.
   Future<void> whileOpen(Future<void> Function() work) =>
       _database.trackComposerDraftWrite(work);
+
+  /// Runs [write] of a caller's own behind the writes asked for before it, and
+  /// before those asked for after.
+  Future<void> inTurn(Future<void> Function() write) => _queue(write);
 
   /// [saveItems] within [whileOpen], also when the storage waits to be closed.
   Future<void> putItems(String scope, String chatId, List<String> items) =>

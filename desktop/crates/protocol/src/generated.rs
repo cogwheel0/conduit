@@ -12532,22 +12532,17 @@ pub struct HermesRoomMessage {
     pub connection: Option<String>,
 }
 
-/// Reply to `hermes.rooms.send`.
-///
-/// Sent: Hermes has the words (the field clears). Otherwise the words stay
-/// in the field: refused before Hermes posted anything (with Hermes's
-/// `detail` when it gave one), or unclear -- Hermes may have them, and
-/// sending again posts them at most once (the room's view keeps
-/// `HermesRoomView.unsentText` until its log settles it).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+/// Params for `hermes.rooms.sendAgain` and `hermes.rooms.dropUnsent`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HermesRoomSendResult {
-    #[serde(default)]
-    pub sent: bool,
-    #[serde(default)]
-    pub refused: bool,
+pub struct HermesRoomUnsentRef {
+    pub room_id: String,
+    /// The message's row (`HermesRoomItemDto.key`).
+    pub key: String,
+    /// The Hermes connection this was asked under (`HermesChanged.connection`):
+    /// refused (`sessionExpired`) once another connection is in use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub connection: Option<String>,
 }
 
 /// Reply to `hermes.rooms.stop`: how many tasks stopped.
@@ -12604,6 +12599,22 @@ pub enum HermesRoomItemKind {
     /// `HermesRoomItemDto.actionable`.
     #[serde(rename = "pause")]
     Pause,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// What became of a message written here that Hermes doesn't have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesRoomSendState {
+    /// On its way.
+    #[serde(rename = "sending")]
+    Sending,
+    /// Not sent: it waits for `hermes.rooms.sendAgain` or
+    /// `hermes.rooms.dropUnsent`.
+    #[serde(rename = "failed")]
+    Failed,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -12694,12 +12705,16 @@ pub struct HermesRoomItemDto {
     pub continued: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at_ms: Option<i64>,
+    /// `message`: null once Hermes has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send: Option<HermesRoomSendState>,
     /// `notice`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<HermesRoomNoticeKind>,
-    /// `notice`: the bot it is about, by name; and Hermes's reason.
+    /// `notice`: the bot it is about, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member_name: Option<String>,
+    /// Hermes's reason for a `notice`, or for a `message` that isn't sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// `route`.
@@ -12810,12 +12825,6 @@ pub struct HermesRoomView {
     /// Its bots are at work: Stop applies.
     #[serde(default)]
     pub working: bool,
-    #[serde(default)]
-    pub sending: bool,
-    /// Words Hermes may or may not have; sending them again posts them at
-    /// most once.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unsent_text: Option<String>,
     /// Who-answers modes Hermes offers (none: Hermes cannot choose).
     #[serde(default)]
     pub routing_modes: Vec<HermesRoomRouting>,
@@ -16594,8 +16603,10 @@ pub struct DraftSave {
     pub items: Option<Vec<DraftItemDto>>,
     /// The id of the model that somebody picked for this new chat, by hand, by a
     /// handoff or a link; empty where nobody did, on whatever model it stands.
-    /// Null for one that came with the draft and is not offered now
-    /// (`DraftModelDto.state`): sent as an id, it is picked anew.
+    /// Without `text` and `items` it is picked now: the one listed under that id.
+    /// With them it only goes along: one the draft has under that id already stays
+    /// the one it was, also while another service lists the id. Null leaves the
+    /// draft's as it is, as for words for two models that met.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The account that had the chats as it was written, of either server:
@@ -28844,16 +28855,42 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
-    /// Posts a message in a room.
+    /// Posts a message in a room: answered once it stands there
+    /// (`HermesRoomItemDto.send`), before Hermes has it.
     ///
-    /// `hermes.rooms.send`: HermesRoomMessage -> HermesRoomSendResult.
+    /// `hermes.rooms.send`: HermesRoomMessage -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesRoomsSend;
 
     impl RpcMethod for HermesRoomsSend {
         const NAME: &'static str = "hermes.rooms.send";
         type Params = super::HermesRoomMessage;
-        type Result = super::HermesRoomSendResult;
+        type Result = super::OkResult;
+    }
+
+    /// Sends a message that wasn't sent once more, at the room's end. Hermes
+    /// posts it once, though it had it already.
+    ///
+    /// `hermes.rooms.sendAgain`: HermesRoomUnsentRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesRoomsSendAgain;
+
+    impl RpcMethod for HermesRoomsSendAgain {
+        const NAME: &'static str = "hermes.rooms.sendAgain";
+        type Params = super::HermesRoomUnsentRef;
+        type Result = super::OkResult;
+    }
+
+    /// Lets go of a message that wasn't sent.
+    ///
+    /// `hermes.rooms.dropUnsent`: HermesRoomUnsentRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesRoomsDropUnsent;
+
+    impl RpcMethod for HermesRoomsDropUnsent {
+        const NAME: &'static str = "hermes.rooms.dropUnsent";
+        type Params = super::HermesRoomUnsentRef;
+        type Result = super::OkResult;
     }
 
     /// Stops the room's work.
@@ -32001,7 +32038,17 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "hermes.rooms.send",
         params: Some("HermesRoomMessage"),
-        result: Some("HermesRoomSendResult"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "hermes.rooms.sendAgain",
+        params: Some("HermesRoomUnsentRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "hermes.rooms.dropUnsent",
+        params: Some("HermesRoomUnsentRef"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "hermes.rooms.stop",
@@ -33768,8 +33815,8 @@ pub mod conformance {
         "HermesRoomMessage",
         "HermesRoomRef",
         "HermesRoomRename",
-        "HermesRoomSendResult",
         "HermesRoomStopped",
+        "HermesRoomUnsentRef",
         "HermesRoomView",
         "HermesRooms",
         "HermesSessionDto",
@@ -34690,8 +34737,8 @@ pub mod conformance {
             "HermesRoomMessage" => roundtrip::<super::HermesRoomMessage>(json),
             "HermesRoomRef" => roundtrip::<super::HermesRoomRef>(json),
             "HermesRoomRename" => roundtrip::<super::HermesRoomRename>(json),
-            "HermesRoomSendResult" => roundtrip::<super::HermesRoomSendResult>(json),
             "HermesRoomStopped" => roundtrip::<super::HermesRoomStopped>(json),
+            "HermesRoomUnsentRef" => roundtrip::<super::HermesRoomUnsentRef>(json),
             "HermesRoomView" => roundtrip::<super::HermesRoomView>(json),
             "HermesRooms" => roundtrip::<super::HermesRooms>(json),
             "HermesSessionDto" => roundtrip::<super::HermesSessionDto>(json),
@@ -35607,15 +35654,15 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1ae4356d6e5d, // dto HermesRoomContinue
     0x506fca42bba0, // dto HermesRoomCreate
     0xf5cc6d0b95f7, // dto HermesRoomDto
-    0x8c63ea61e317, // dto HermesRoomItemDto
+    0x40f55ac960ca, // dto HermesRoomItemDto
     0x549de5019d92, // dto HermesRoomMemberDto
     0xc8e865ac2e77, // dto HermesRoomMemberStatusDto
     0xed9898bbce85, // dto HermesRoomMessage
     0xce127845362a, // dto HermesRoomRef
     0xe0bb909f8c8f, // dto HermesRoomRename
-    0x860de7609902, // dto HermesRoomSendResult
     0x0d1ad8850859, // dto HermesRoomStopped
-    0x68fca178fd5b, // dto HermesRoomView
+    0xf4ea6648dfa7, // dto HermesRoomUnsentRef
+    0xb1733fb075e3, // dto HermesRoomView
     0x58dddf87a30e, // dto HermesRooms
     0x80b2502516e1, // dto HermesSessionDto
     0x7a13e1d2801e, // dto HermesSessionRef
@@ -36135,6 +36182,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa4075a116c56, // enum HermesRoomNoticeKind
     0x93a901c3e008, // enum HermesRoomRouteKind
     0x61ee8ec8067d, // enum HermesRoomRouting
+    0xa2f1e29a4acf, // enum HermesRoomSendState
     0x8bb580ecacac, // enum HermesSearchTitlesOnly
     0x5dc8a3e75355, // enum HermesSettingOutcome
     0x6cc1d754a01e, // enum HermesSettingReason
@@ -36547,10 +36595,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x622b10b6e163, // method hermes.rooms.continue
     0x1c5d584e9fb1, // method hermes.rooms.create
     0x5afb8096d0e5, // method hermes.rooms.disband
+    0x2ddc3f37c77c, // method hermes.rooms.dropUnsent
     0xf1e6650e70c0, // method hermes.rooms.list
     0xdafa634fc8ce, // method hermes.rooms.rename
     0xa318ef50b722, // method hermes.rooms.saveContext
-    0xdd4e592d7a92, // method hermes.rooms.send
+    0xf39f0a830e0c, // method hermes.rooms.send
+    0xf61e28659288, // method hermes.rooms.sendAgain
     0x383fa84f7ae0, // method hermes.rooms.stop
     0x70388c4209ca, // method hermes.rooms.unlist
     0x8bf4e0923e76, // method hermes.rooms.unwatch
@@ -37232,10 +37282,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x50fc5d2f2457, // name ConduitMethods.hermesRoomsContinue
     0x5cf92638b009, // name ConduitMethods.hermesRoomsCreate
     0x9e5a1bf7fdc1, // name ConduitMethods.hermesRoomsDisband
+    0xec6a5270c86d, // name ConduitMethods.hermesRoomsDropUnsent
     0xa5a82a2816bf, // name ConduitMethods.hermesRoomsList
     0x529d67b9ed24, // name ConduitMethods.hermesRoomsRename
     0xeaeb56bed1be, // name ConduitMethods.hermesRoomsSaveContext
     0x193615bd8b32, // name ConduitMethods.hermesRoomsSend
+    0x530544bec548, // name ConduitMethods.hermesRoomsSendAgain
     0x9b04c604d23b, // name ConduitMethods.hermesRoomsStop
     0x849058d1eca2, // name ConduitMethods.hermesRoomsUnlist
     0x0f54b6453d19, // name ConduitMethods.hermesRoomsUnwatch

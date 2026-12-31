@@ -5,8 +5,11 @@ library;
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart'
+    show HermesRoomUnsent;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:conduit_core/utils/unsent_place.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show readableHermesLines;
 import 'package:intl/intl.dart';
@@ -28,9 +31,13 @@ final class HermesRoomMessageItem extends HermesRoomTimelineItem {
     required this.event,
     required this.author,
     this.member,
+    this.unsent,
   }) : super(event.seq);
 
   final HermesRoomEvent event;
+
+  /// Null once the log has it.
+  final HermesRoomUnsent? unsent;
 
   /// The bot that wrote it; null for the user's and scheduled posts.
   final HermesRoomMember? member;
@@ -48,7 +55,7 @@ final class HermesRoomMessageItem extends HermesRoomTimelineItem {
       : event.text;
 
   @override
-  String get key => 'message:$seq';
+  String get key => 'message:${own ? event.eventId ?? seq : seq}';
 }
 
 enum HermesRoomNoticeKind {
@@ -172,12 +179,13 @@ List<String> _ids(Object? value) => [
 ];
 
 /// The room's log as a chat: messages, notices, routing lines and pauses,
-/// in log order. Without [maxContinues] (Hermes before 0.23.0) a paused
-/// discussion reads as a plain "work limit" notice.
+/// in log order, with those [unsent] among them. Without [maxContinues] (Hermes
+/// before 0.23.0) a paused discussion reads as a plain "work limit" notice.
 List<HermesRoomTimelineItem> projectHermesRoomTimeline(
   List<HermesRoomEvent> events,
   HermesRoom room, {
   int? maxContinues,
+  List<HermesRoomUnsent> unsent = const [],
 }) {
   String nameOf(String id) => room.member(id)?.name ?? id;
   final pauses = maxContinues == null
@@ -204,7 +212,28 @@ List<HermesRoomTimelineItem> projectHermesRoomTimeline(
       );
     }
   }
-  return items;
+  if (unsent.isEmpty) return items;
+  return withUnsent<HermesRoomTimelineItem>(items.reversed.toList(), [
+    for (final one in unsent)
+      (
+        message: HermesRoomMessageItem(
+          event: HermesRoomEvent(
+            seq: one.after ?? 0,
+            kind: 'message.user',
+            eventId: one.id,
+            actor: const HermesRoomActor(
+              kind: 'user',
+              id: kHermesRoomUserActorId,
+            ),
+            payload: {'text': one.text},
+            createdAt: one.at,
+          ),
+          author: '',
+          unsent: one,
+        ),
+        place: one.place,
+      ),
+  ], (item) => item.seq).reversed.toList();
 }
 
 HermesRoomTimelineItem? _item(
@@ -594,13 +623,12 @@ HermesRoomMentionQuery? hermesRoomMentionQuery(String text, int caret) {
 ({String? send, bool stop}) hermesRoomComposerActions({
   required String draft,
   required bool enabled,
-  required bool sending,
   required bool canStop,
 }) {
   final text = draft.trim();
   return (
-    send: enabled && !sending && text.isNotEmpty ? text : null,
-    stop: canStop && !sending && text.isEmpty,
+    send: enabled && text.isNotEmpty ? text : null,
+    stop: canStop && text.isEmpty,
   );
 }
 
@@ -697,14 +725,16 @@ bool hermesRoomSendAdmittedNothing(Object error) {
   return data is Map && data['admitted'] == false;
 }
 
+/// [words] of Hermes's as a room shows them, null where they are none.
+String? hermesRoomRefusalWords(Object? words) =>
+    validateHermesBoundedString(words, maxCharacters: 512);
+
 /// Hermes' own words for why it refused a room request, when it gave any
 /// beyond a bare reason code.
 String? hermesRoomRefusalDetail(Object error) {
   if (error is! HermesDesktopRpcException) return null;
   final data = error.data;
-  final detail = data is Map
-      ? validateHermesBoundedString(data['detail'], maxCharacters: 512)
-      : null;
+  final detail = data is Map ? hermesRoomRefusalWords(data['detail']) : null;
   if (detail != null) return detail;
   final message = error.message.trim();
   // A reason code alone (`invalid_params`) says nothing to the reader.

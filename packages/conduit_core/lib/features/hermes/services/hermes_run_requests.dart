@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 
-/// Why a turn is cancelled that the person stops, and not what ends around it, such
-/// as its account or its connection.
-const String kHermesTurnStopped = 'stopped';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
+    show kHermesTurnStopped;
 
 /// The requests that ask Hermes for a run, until they are answered: only the answer
 /// names the run, and with it what a Stop has to stop.

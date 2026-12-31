@@ -11,6 +11,24 @@ final class _HermesAsk {
   _OpenHermesTurn? _turn;
   final cancelToken = CancelToken();
 
+  /// Whether a new ask follows, or did: another client or account is in use, or
+  /// another turn is asked after in its place.
+  bool isReplaced = false;
+
+  List<HermesRunEvent>? _waiting;
+  void Function(List<HermesRunEvent> waiting)? _tell;
+
+  /// Has [tell] hear what an API server's run waits on, now and as that changes.
+  void tellPrompts(void Function(List<HermesRunEvent> waiting) tell) {
+    _tell = tell;
+    if (_waiting case final waiting?) tell(waiting);
+  }
+
+  void _waitsOn(List<HermesRunEvent> waiting) {
+    _waiting = waiting;
+    _tell?.call(waiting);
+  }
+
   /// The answer as it is stored by now; null where the ask was cancelled, the chat is
   /// gone, or the answer there is another turn's by now. Fails where Hermes can't say.
   late final Future<_StoredHermesAnswer?> whole;
@@ -27,6 +45,11 @@ final class _HermesAsks {
 
   final Ref _ref;
   final _out = <({String chat, String answer}), _HermesAsk>{};
+
+  /// The answers that nobody is left to ask after: what was kept of their turns was
+  /// dropped, their ends unknown.
+  Stream<({String chat, String answer})> get dropped => _dropped.stream;
+  final _dropped = StreamController<({String chat, String answer})>.broadcast();
 
   /// Asks after answer [answerId] of chat [chatId], or joins the ask that is out.
   /// [turn] is what the device kept of it; without, that is looked up, and else what
@@ -48,7 +71,9 @@ final class _HermesAsks {
         (turn == null || out._turn == null || out._turn == turn)) {
       return out;
     }
-    out?.cancelToken.cancel();
+    out
+      ?..isReplaced = true
+      ..cancelToken.cancel();
     final ask = _out[key] = _HermesAsk._(service, database, turn);
     // Not before the caller has it, who may have to give it up at once.
     ask.whole = Future.microtask(
@@ -62,19 +87,25 @@ final class _HermesAsks {
     return ask;
   }
 
-  /// A new turn writes answer [answerId].
-  void overtaken(String answerId) {
-    for (final MapEntry(:key, value: ask) in _out.entries.toList()) {
-      if (key.answer == answerId) ask.cancelToken.cancel();
-    }
-  }
+  /// The ask after answer [answerId] of chat [chatId] that is out.
+  _HermesAsk? out(String chatId, String answerId) =>
+      _out[(chat: chatId, answer: answerId)];
+
+  /// A new turn writes answer [answerId] of chat [chatId].
+  void overtaken(String chatId, String answerId) =>
+      _out[(chat: chatId, answer: answerId)]?.cancelToken.cancel();
+
+  void drop(String chatId, String answerId) =>
+      _dropped.add((chat: chatId, answer: answerId));
 
   /// Another connection or account is in use.
   void keepOnly(HermesBackendService? service, AppDatabase? database) {
     for (final ask in _out.values.toList()) {
       if (!identical(ask._service, service) ||
           ask.isStored && !identical(ask._database, database)) {
-        ask.cancelToken.cancel();
+        ask
+          ..isReplaced = true
+          ..cancelToken.cancel();
       }
     }
   }
@@ -83,6 +114,7 @@ final class _HermesAsks {
     for (final ask in _out.values.toList()) {
       ask.cancelToken.cancel();
     }
+    unawaited(_dropped.close());
   }
 
   Future<_StoredHermesAnswer?> _run(
@@ -127,6 +159,7 @@ final class _HermesAsks {
       turn,
       question: question,
       cancelToken: ask.cancelToken,
+      onPrompts: ask._waitsOn,
       reach: HermesReachWait(lifecycle: _ref.read(appLifecycleProvider)),
     );
 
@@ -173,7 +206,8 @@ final class _HermesAsks {
       end: end,
       stands: stands,
     );
-    await drop();
+    // Cancelled as it stored: another ask, or the next start, needs it still.
+    if (stored != null || stands()) await drop();
     return stored;
   }
 
@@ -237,3 +271,71 @@ final _hermesAsksProvider = Provider<_HermesAsks>((ref) {
   ref.onDispose(asks._close);
   return asks;
 });
+
+/// Looks again at the open chat's last answer, where Hermes had stayed out of reach
+/// for so long that nobody knows how it ended.
+///
+/// Once an API server says anything of the run again, the note under its answer goes,
+/// and the run is asked after to its end. A gateway's chat is read again instead.
+Future<void> _lookAtUnheardRun(Ref ref) async {
+  // What tells of a change can be heard while the chat is being built.
+  await null;
+  if (!ref.mounted || !ref.read(chatMessagesProvider.exists)) return;
+  final chat = ref.read(chatMessagesProvider.notifier);
+  final conversation = ref.read(activeConversationProvider);
+  final service = ref.read(hermesApiServiceProvider);
+  ChatMessage? last() => ref.read(chatMessagesProvider).lastOrNull;
+  final answer = last();
+  if (conversation == null || service is! HermesApiService || answer == null) {
+    return;
+  }
+  // An Open WebUI chat read again has it as what the server says: it counts where
+  // this device noted the same.
+  final named = <String, dynamic>{
+    ...?answer.metadata,
+    ...?hermesSessionCandidate(answer.metadata ?? const {}),
+  };
+  final byResponse = named['hermesTransportMode'] == kHermesResponsesMode;
+  final id = validateHermesOpaqueIdentifier(
+    named[byResponse ? 'hermesResponseId' : 'hermesRunId'],
+    sensitiveValues: hermesSentSecrets(service),
+  );
+  if (answer.role != 'assistant' ||
+      answer.isStreaming ||
+      !(answer.error?.turnMayHaveRun ?? false) ||
+      id == null ||
+      ref.read(_hermesRunProjectionStoreProvider).writes(answer.id) ||
+      !chat._canRecoverHermesCheckpointFromProvider(conversation, answer)) {
+    return;
+  }
+  try {
+    await (byResponse ? service.getResponse(id) : service.getRun(id));
+  } catch (_) {
+    return;
+  }
+  if (!ref.mounted ||
+      !identical(ref.read(hermesApiServiceProvider), service) ||
+      !identical(ref.read(activeConversationProvider), conversation) ||
+      !identical(last(), answer)) {
+    return;
+  }
+  chat.updateMessageById(
+    answer.id,
+    (half) => half.copyWith(
+      error: null,
+      isStreaming: true,
+      metadata: {
+        ...?half.metadata,
+        ...named,
+        'transport': kHermesTransport,
+      },
+    ),
+  );
+  await chat._recoverColdHermesCheckpointIfNeeded(
+    conversation,
+    settleUnrecoverable: true,
+    expectedMessageId: answer.id,
+    // What was kept of the turn as it broke off is over.
+    besideKept: true,
+  );
+}

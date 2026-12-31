@@ -9,7 +9,6 @@ import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/services.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -733,26 +732,10 @@ void main() {
       expect(find.text('Maybe'), findsWidgets);
     });
 
-    testWidgets('the answer stays shown and takes no tap while it sends', (
+    testWidgets('an answer shows with the tap, and the newest of two counts', (
       tester,
     ) async {
       final session = await pumpCalendar(tester, configureWire: withInvitation);
-      final haptics = <Object?>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'HapticFeedback.vibrate') {
-            haptics.add(call.arguments);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
       CalendarRsvp shown() => tester
           .widget<AdaptiveSegmentedSelector<CalendarRsvp>>(
             find.byKey(const Key('calendar-rsvp')),
@@ -765,18 +748,54 @@ void main() {
       session.wire.holdWrites = gate;
       await tester.tap(rsvp('Going'));
       await tester.pump();
-      expect(find.byKey(const Key('calendar-rsvp-sending')), findsOneWidget);
       expect(shown(), CalendarRsvp.accepted);
-      haptics.clear();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(session.wire.writes, hasLength(1));
 
       await tester.tap(rsvp('Maybe'));
       await tester.pump();
-      expect(haptics, isEmpty);
-      expect(shown(), CalendarRsvp.accepted);
+      expect(shown(), CalendarRsvp.tentative);
 
       gate.complete();
       await tester.pumpAndSettle();
-      expect(session.wire.writes.single.data, {'status': 'accepted'});
+      expect(session.wire.writes.map((write) => write.data), [
+        {'status': 'accepted'},
+        {'status': 'tentative'},
+      ]);
+      expect(shown(), CalendarRsvp.tentative);
+      expect(find.byKey(const Key('calendar-event-error')), findsNothing);
+    });
+
+    testWidgets('an earlier answer that ends last does not take its place', (
+      tester,
+    ) async {
+      final session = await pumpCalendar(tester, configureWire: withInvitation);
+      await tester.tap(item('ev-invite|'));
+      await tester.pumpAndSettle();
+
+      // Going is taken; the agenda is slow to be read after it.
+      final slow = session.wire.holdAgenda = Completer<void>();
+      await tester.tap(rsvp('Going'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      session.wire.holdAgenda = null;
+      await tester.tap(rsvp('Maybe'));
+      await tester.pumpAndSettle();
+      slow.complete();
+      await tester.pumpAndSettle();
+
+      expect(session.wire.writes, hasLength(2));
+      expect(
+        tester
+            .widget<AdaptiveSegmentedSelector<CalendarRsvp>>(
+              find.byKey(const Key('calendar-rsvp')),
+            )
+            .value,
+        CalendarRsvp.tentative,
+      );
     });
 
     testWidgets('a refused RSVP says so and changes nothing', (tester) async {
@@ -894,7 +913,6 @@ void main() {
       session.wire.holdWrites = gate;
       await tester.tap(rsvp('Going'));
       await tester.pump();
-      expect(find.byKey(const Key('calendar-rsvp-sending')), findsOneWidget);
       expect(edit().onPressed, isNull);
       expect(edit().isLoading, isFalse);
 

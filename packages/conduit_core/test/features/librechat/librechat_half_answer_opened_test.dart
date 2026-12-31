@@ -175,7 +175,7 @@ void main() {
       return held.future;
     };
     final half = await loaded();
-    final looked = lookAtLibreChatReply(app, half);
+    final looked = lookAtLibreChatReply(app, half.id, Future.value(half));
     await out.future;
     await app.read(primaryAccountSwitcherProvider).useLibreChat(next.id);
     await _reaches(

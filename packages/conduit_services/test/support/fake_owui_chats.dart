@@ -63,6 +63,14 @@ final class FakeOwuiChats {
   /// The share ids read, in order.
   final List<String> shareReads = <String>[];
 
+  /// What a filter leaves of an answer that a client asks it for, as before 0.9.
+  String? filterLeaves;
+
+  /// While set, the filter takes until it completes; [filterAsked] completes as it
+  /// begins.
+  Completer<void>? holdFilter;
+  final Completer<void> filterAsked = Completer<void>();
+
   Completer<void>? holdAdmission;
   Completer<void> admissionAsked = Completer<void>();
 
@@ -123,6 +131,9 @@ final class FakeOwuiChats {
   /// it, once [chatReadsToPass] more reads have gone through; [chatReadAsked]
   /// completes as one reaches it.
   Completer<void>? holdChatReads;
+
+  /// How often each chat it keeps was read.
+  final Map<String, int> chatReads = <String, int>{};
   int chatReadsToPass = 0;
   Completer<void> chatReadAsked = Completer<void>();
 
@@ -1048,6 +1059,7 @@ final class FakeOwuiChats {
     }
     if (chatId != null && stored.containsKey(chatId)) {
       final row = stored[chatId]!;
+      if (!post) chatReads.update(chatId, (n) => n + 1, ifAbsent: () => 1);
       var held = post ? holdChatSaves : holdChatReads;
       if (held != null && !post && chatReadsToPass > 0) {
         chatReadsToPass--;
@@ -1269,7 +1281,12 @@ final class FakeOwuiChats {
       });
     }
     if (post && path == '/api/chat/completed') {
-      return json(await body());
+      final asked = await body();
+      final last = (asked['messages'] as List?)?.lastOrNull as Map?;
+      if (filterLeaves case final left?) last?['content'] = left;
+      if (!filterAsked.isCompleted) filterAsked.complete();
+      await holdFilter?.future;
+      return json(asked);
     }
     return false;
   }

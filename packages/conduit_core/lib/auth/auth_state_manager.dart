@@ -4795,6 +4795,9 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
+  /// Open WebUI refused [token], as it was asked about it. Whether that was renewed.
+  Future<bool> answerRefusedSession(String token) => _answerRefused(token);
+
   /// Handle token invalidation (called by API service for explicit token expiry)
   /// This is only used when we need to clear the token for re-login attempts
   Future<void> onTokenInvalidated() async {

@@ -7,28 +7,40 @@ use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::Button;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
-use gpui_kit::{Action, AnyElement, App, Context, SharedString, WeakEntity, Window, div, px};
+use gpui_kit::{Action, AnyElement, App, ClickEvent, Context, SharedString, Window, div, px};
 
 use super::{ChannelPane, MessageCommand};
 use crate::l10n::L10n;
-use crate::stores::channel::sending::Unsent;
+use crate::stores::channel::sending;
 
-/// `content` as the message `id` shows it.
-pub fn content(
-    content: AnyElement,
-    id: &str,
-    failed: bool,
-    pane: WeakEntity<ChannelPane>,
-    l: &L10n,
-    t: &ConduitTheme,
-) -> AnyElement {
-    if !failed {
+/// What a button of a message does.
+pub type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// What became of a message.
+pub struct Unsent<'a> {
+    pub id: &'a str,
+    pub failed: bool,
+    /// Why it wasn't sent, in the server's words.
+    pub reason: Option<&'a str>,
+    /// It stands on the right, as the user's own do there.
+    pub own: bool,
+    pub retry: Press,
+}
+
+/// `content` with what became of it.
+pub fn content(content: AnyElement, state: Unsent, l: &L10n, t: &ConduitTheme) -> AnyElement {
+    if !state.failed {
         return div().opacity(0.6).child(content).into_any_element();
     }
-    let message = id.to_string();
+    let reason = state.reason.map(str::trim).filter(|r| !r.is_empty());
+    let text = match reason {
+        Some(reason) => format!("{} · {reason}", l.native_chat_page_not_sent()),
+        None => l.native_chat_page_not_sent(),
+    };
     div()
         .flex()
         .flex_col()
+        .when(state.own, |d| d.items_end())
         .gap(px(3.))
         .child(content)
         .child(
@@ -38,16 +50,14 @@ pub fn content(
                 .gap(px(8.))
                 .child(
                     div()
+                        .min_w_0()
                         .text_size(px(t.metrics.caption))
                         .text_color(t.roles.danger)
-                        .child(SharedString::from(l.native_chat_page_not_sent())),
+                        .child(SharedString::from(text)),
                 )
                 .child(
-                    Button::new(format!("send-again-{id}"), l.retry()).on_click(Rc::new(
-                        move |_, window, cx| {
-                            let _ = pane.update(cx, |p, cx| p.send_again(&message, window, cx));
-                        },
-                    )),
+                    Button::new(format!("send-again-{}", state.id), l.retry())
+                        .on_click(state.retry),
                 ),
         )
         .into_any_element()
@@ -81,7 +91,7 @@ impl ChannelPane {
     /// go: its words then go back to its box.
     pub(super) fn follow_post(
         &mut self,
-        answer: futures::channel::oneshot::Receiver<Option<Unsent>>,
+        answer: futures::channel::oneshot::Receiver<Option<sending::Unsent>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
