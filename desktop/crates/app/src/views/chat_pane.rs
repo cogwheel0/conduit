@@ -6292,6 +6292,7 @@ mod tests {
         mod auto_playback;
         mod behind_the_box;
         mod chat_menu;
+        mod docked_over;
         mod draft_read;
         mod greeting;
         mod hermes_sign_in;

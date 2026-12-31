@@ -2,9 +2,9 @@
 //! notice, an approval, the queue, a task list).
 //!
 //! Only the box moves the page, as somebody types into it. What comes or goes by itself
-//! lies over the page: it makes the chat scroll further, so that nothing stays hidden,
-//! and the next words of an answer go on above it. A notice, gone in seconds, they don't
-//! wait for.
+//! lies over the page: it makes the chat scroll further, so that nothing stays hidden.
+//! Each line of an answer that goes on under it moves the page by one more than its own,
+//! until the answer is written above it. For a notice, gone in seconds, it doesn't.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -31,6 +31,8 @@ pub(super) struct Room {
     /// The dock and its box, as they were then.
     all: f32,
     message_box: f32,
+    /// Where the chat's rows ended then.
+    rows_end: Option<f32>,
 }
 
 impl Transcript {
@@ -40,6 +42,8 @@ impl Transcript {
         let all = self.dock.all.get();
         let message_box = self.dock.message_box.get().unwrap_or(all);
         let was = std::mem::replace(&mut self.room.all, all);
+        let rows_end = self.reachable_end().map(|end| end - self.room.height);
+        let grown = rows_end.map(|end| end - self.room.rows_end.replace(end).unwrap_or(end));
         let by_box = message_box - std::mem::replace(&mut self.room.message_box, message_box);
         if was == 0. {
             self.room.height = all;
@@ -47,10 +51,14 @@ impl Transcript {
         }
         self.room.height += by_box;
         self.at_real_end();
+        if let Some(grown) = grown.filter(|by| *by > 0. && self.chase.is_some()) {
+            let least = self.room.over.min(self.dock.notices.get());
+            self.room.over = (self.room.over - grown).max(least);
+        }
         let by_itself = all - was - by_box;
         if by_itself.abs() > 0.5 {
             // An answer that just ended still goes to its end, below.
-            if self.list.is_following_tail() && self.rest.is_none() {
+            if self.list.is_following_tail() && self.rest.is_none() && self.chase.is_none() {
                 self.keep_place();
             }
             self.room.over = (self.room.over + by_itself).clamp(0., (all - message_box).max(0.));
@@ -65,16 +73,11 @@ impl Transcript {
     }
 
     /// Where the list itself follows, it stands at the very end: nothing is over that.
-    fn at_real_end(&mut self) {
-        if self.list.is_following_tail() {
+    /// Not while the page is eased: the list then takes the last room's end for it.
+    pub(super) fn at_real_end(&mut self) {
+        if self.chase.is_none() && self.list.is_following_tail() {
             self.room.over = 0.;
         }
-    }
-
-    /// The answer goes on: above all that docks, but for a notice.
-    pub(super) fn end_above_dock(&mut self) {
-        self.at_real_end();
-        self.room.over = self.room.over.min(self.dock.notices.get());
     }
 
     /// The chat's end as far as the page goes by itself.

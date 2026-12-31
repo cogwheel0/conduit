@@ -791,7 +791,7 @@ impl Transcript {
             self.let_go();
             self.list.pause_following_tail();
         } else if grows {
-            self.end_above_dock();
+            self.at_real_end();
             self.ease_to_end(cx);
         }
         self.find_rows_changed();
@@ -811,7 +811,8 @@ impl Transcript {
     /// and ease after it (when following, and motion is welcome).
     fn ease_to_end(&mut self, cx: &mut Context<Self>) {
         let parked = std::mem::take(&mut self.parked);
-        if cx.reduce_motion() {
+        // The list's own following goes to the very end, under what docks there.
+        if cx.reduce_motion() && self.room.over <= 0.5 {
             if parked {
                 self.list.set_follow_mode(FollowMode::Tail);
             }
@@ -882,7 +883,16 @@ impl Transcript {
         if self.rest.is_some() {
             end = (end - self.below_answer(cx)).max(0.);
         }
-        let next = chase.step(end, dt);
+        let still = cx.reduce_motion();
+        let next = if still {
+            chase.position = end;
+            end
+        } else {
+            chase.step(end, dt)
+        };
+        if (next - at).abs() > 0.01 {
+            self.list.scroll_by(px(next - at));
+        }
         self.chase_quiet = if !fresh && chase.settled(end) {
             self.chase_quiet.saturating_add(1)
         } else {
@@ -891,16 +901,18 @@ impl Transcript {
         // An answer's last words can still be on their way after its end.
         let more = self.store.read(cx).is_streaming()
             || matches!(self.rest, Some(rest::Rest::Awaited { laid_out: false }));
-        if (!more && self.chase_quiet >= 3) || cx.reduce_motion() {
+        let done = if still {
+            !more || self.room.over <= 0.5
+        } else {
+            !more && self.chase_quiet >= 3
+        };
+        if done {
             match self.rest {
                 Some(rest::Rest::Awaited { laid_out: true }) => self.settle_at_answers_end(cx),
                 // Following again, exactly at the end.
                 _ => self.follow_from_end(),
             }
             return;
-        }
-        if (next - at).abs() > 0.01 {
-            self.list.scroll_by(px(next - at));
         }
         // The list re-engages following when it finds itself at the end;
         // the chase keeps it.
