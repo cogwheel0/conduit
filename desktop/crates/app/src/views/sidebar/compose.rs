@@ -7,7 +7,7 @@ use crate::stores::composer::HERMES_DEFAULT_AGENT;
 impl SidebarView {
     /// Beside Hermes's own list the button starts a chat with Hermes, as in
     /// the phones' Hermes tab. With one list (no switcher) it is New Chat.
-    pub(super) fn composes_hermes(&self, cx: &App) -> bool {
+    pub(in crate::views) fn composes_hermes(&self, cx: &App) -> bool {
         self.shown_history(cx) == Some(History::Hermes)
     }
 

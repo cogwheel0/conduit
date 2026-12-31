@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
@@ -31,6 +32,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markAllConversationsRead,
         markAllConversationsReadOffered,
         markAllConversationsReadRetryable,
+        unansweredAllReadsProvider,
         markConversationUnread,
         moveOpenWebUiConversation,
         isChatStreamingProvider,
@@ -42,7 +44,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatCapabilitiesProvider;
+    show libreChatSharingOfferedProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show
         LibreChatChatUnavailableException,
@@ -196,6 +198,7 @@ import 'stored_chat.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
+part 'chats_service_all_reads.dart';
 part 'chats_service_compact.dart';
 part 'chats_service_message.dart';
 part 'chats_service_on_server.dart';
@@ -211,12 +214,14 @@ part 'chats_service_share.dart';
 /// [menu] is what its menus offer (the core's `chatMenuAvailability`); a
 /// caller without a container leaves them all off. [generating] says an
 /// answer is being written in it, and [awaitingApproval] that it waits for
-/// a tool call's approval.
+/// a tool call's approval. [readMeanwhile] says that a Mark All as Read on its
+/// way reads it.
 ChatSummary chatSummaryOf(
   Conversation conversation, {
   required String? currentUserId,
   bool generating = false,
   bool awaitingApproval = false,
+  bool readMeanwhile = false,
   ChatMenuAbilities menu = const ChatMenuAbilities(),
 }) => ChatSummary(
   id: conversation.id,
@@ -232,7 +237,9 @@ ChatSummary chatSummaryOf(
   // needs to show a badge.
   shared: (conversation.shareId ?? '').isNotEmpty,
   readOnly: isReadOnlySharedConversation(conversation, currentUserId),
-  unread: isConversationUnread(conversation, generating: generating),
+  unread:
+      !readMeanwhile &&
+      isConversationUnread(conversation, generating: generating),
   onDevice: isDirectLocalConversation(conversation),
   answering: generating,
   awaitingApproval: awaitingApproval,
@@ -349,6 +356,7 @@ final class ChatsService {
        _temporary = temporary ?? TemporaryChats() {
     if (events != null) {
       _announceListChanges();
+      _announceAllReads();
       _announceSync();
       _announceConnectivity();
       _announceRemaps();
@@ -550,8 +558,7 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    // As last loaded: a read that fails and is retried says nothing new.
-    follow(libreChatCapabilitiesProvider.select((state) => state.value));
+    follow(libreChatSharingOfferedProvider);
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
@@ -1796,7 +1803,7 @@ final class ChatsService {
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
     await _deleteNow(id);
-    return _refresh();
+    return _relist();
   }
 
   bool _isOpen(String id) =>
@@ -1850,10 +1857,17 @@ final class ChatsService {
       await mutations.deleteConversation(_container, _libreChatScoped(id));
     } else {
       _refuseSignedOut();
-      await _asSession(
+      final (:gone) = await _asSession(
         'the chat was deleted',
         () => mutations.deleteConversation(_container, id),
       );
+      // Its server may refuse, and the chat is back then with its files.
+      unawaited(
+        gone.then((gone) async {
+          if (gone) await directFiles?.releaseChat(id);
+        }),
+      );
+      return;
     }
     await directFiles?.releaseChat(id);
   }
@@ -1920,9 +1934,7 @@ final class ChatsService {
       }
     }
     account.require('the last chat was changed');
-    final list = request.action == BulkChatAction.delete
-        ? await _refresh(request.chatIds)
-        : await _relist();
+    final list = await _relist();
     account.require('the list was read');
     return BulkChatsResult(list: list, failed: failed);
   }
@@ -3303,15 +3315,6 @@ final class ChatsService {
     markAllRead: _markAllReadOffered(),
   );
 
-  /// The core's own answer; a container that cannot say offers nothing.
-  bool _markAllReadOffered() {
-    try {
-      return markAllConversationsReadOffered(_container);
-    } on Object {
-      return false;
-    }
-  }
-
   /// The core's own answer (an Open WebUI account, with the feature on);
   /// a container that cannot say leaves the sidebar offering folders.
   bool _foldersAvailable() {
@@ -3337,6 +3340,7 @@ final class ChatsService {
       conversation,
       _container.read(awaitingApprovalChatIdsProvider),
     ),
+    readMeanwhile: _readMeanwhile(conversation),
     menu: chatMenuAbilitiesOf(_container, conversation),
   );
 
@@ -3359,12 +3363,16 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
+    // What another connection shows isn't known.
+    final shown =
+        answeredBy != null ||
+        hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
     messages = [
       for (final message in shownAnswers(
         messages,
         _container.read(apiServiceProvider),
       ))
-        withThoughts(message, chatId),
+        withThoughts(message, chatId, shown: shown),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,

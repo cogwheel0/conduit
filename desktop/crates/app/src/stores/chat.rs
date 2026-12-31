@@ -179,6 +179,8 @@ pub struct LiveTurn {
     /// away) never is, and gives way to the stored row that shows it
     /// queued ([`ChatStore::settle`]).
     pub heard: bool,
+    /// It was asked for in this window, as was known when it began.
+    asked_here: bool,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
@@ -206,6 +208,7 @@ impl LiveTurn {
             behind: 0,
             continued: None,
             heard: false,
+            asked_here: false,
             since: 0,
             missed: false,
             before: None,
@@ -664,6 +667,8 @@ pub enum ChatStoreEvent {
     },
     /// The chat no longer exists (deleted elsewhere).
     Missing,
+    /// The chat was read, and is there.
+    Read,
     /// An MCP App's host has something for its view.
     McpApp(McpAppEvent),
     /// Words the core gives the chat's composer (`composer.insertText`):
@@ -1598,6 +1603,7 @@ impl ChatStore {
                     self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
+                    cx.emit(ChatStoreEvent::Read);
                     if self.waited_got_through() {
                         super::files::retry_failed_images(cx);
                     }
@@ -2004,6 +2010,7 @@ impl ChatStore {
                     live.before = before;
                 }
                 live.heard = true;
+                live.asked_here |= asked;
                 live.missed = false;
                 live.model = Some(e.model.clone());
                 live.model_name = e.display_names.get(&e.message_id).cloned();

@@ -152,7 +152,6 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
       hermesHeightAboveKeyboard(context) * _kMaxFormHeightFraction,
     );
     return ComposerPromptSurface(
-      semanticsLabel: l10n.hermesClarificationTitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -166,13 +165,7 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(
-                child: Text(
-                  l10n.hermesClarificationTitle,
-                  style: AppTypography.standard.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: theme.textPrimary,
-                  ),
-                ),
+                child: ComposerPromptHeading(l10n.hermesClarificationTitle),
               ),
               if (questions.length > 1 && !_sent)
                 Text(
@@ -291,11 +284,13 @@ class _QuestionBlock extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          heading,
-          style: AppTypography.bodySmallStyle.copyWith(
-            fontWeight: FontWeight.w600,
-            color: theme.textPrimary,
+        ComposerPromptQuestion(
+          child: Text(
+            heading,
+            style: AppTypography.bodySmallStyle.copyWith(
+              fontWeight: FontWeight.w600,
+              color: theme.textPrimary,
+            ),
           ),
         ),
         const SizedBox(height: Spacing.xs),

@@ -6,7 +6,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         HermesPendingDecision,
         hermesDecisionsAskTheSame,
         answerHermesDecision,
-        pendingHermesDecisionOf;
+        answerableHermesDecisionOf;
 import 'package:conduit_core/features/hermes/models/hermes_background_work.dart'
     as core;
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
@@ -877,7 +877,7 @@ final class HermesCardsService {
     String ownerConversationId,
     ChatMessage message,
   ) {
-    final decision = pendingHermesDecisionOf(message);
+    final decision = answerableHermesDecisionOf(container, message);
     for (final offer in _offers.values.toList()) {
       if (offer.chatId != chatId || offer.decision.messageId != message.id) {
         continue;

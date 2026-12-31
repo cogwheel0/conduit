@@ -223,23 +223,11 @@ Future<String?> _changeOpenWebUiChatHere(
 }) async {
   _requireNotLibreChat(conversationId);
   _requireNotOnDevice(conversationId);
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
-  final here = await OpenWebUiAccountHold.during(ref, (account) async {
-    final database = account.database;
-    if (database == null) return null;
-    if (account.leaving) throw const OpenWebUiAccountChangedException();
+  return _hereOrAsSameAccount(ref, (account, database) async {
     Future<String?> change(String asked) => database.transaction(() async {
       account.require();
       final rawId = await committedChatRemapTarget(database, asked) ?? asked;
-      final chat = await database.chatsDao.getChat(rawId);
-      if (chat == null ||
-          chat.deleted ||
-          isReadOnlySharedOwner(
-            chat.userId,
-            _readProvider(ref, currentUserProvider2)?.id,
-          )) {
-        return null;
-      }
+      if (!_isOwnChat(ref, await database.chatsDao.getChat(rawId))) return null;
       await write(database, rawId);
       return rawId;
     });
@@ -278,6 +266,31 @@ Future<String?> _changeOpenWebUiChatHere(
       ).drainNowForDatabase(database).ignore();
     }
     return rawId;
+  });
+}
+
+bool _isOwnChat(dynamic ref, ChatRow? chat) =>
+    chat != null &&
+    !chat.deleted &&
+    !isReadOnlySharedOwner(
+      chat.userId,
+      _readProvider(ref, currentUserProvider2)?.id,
+    );
+
+/// [change] in the database of the account in charge. When that gives null,
+/// also for an account without one, the caller asks the server: that account is
+/// still in charge then, or this throws [OpenWebUiAccountChangedException].
+Future<T?> _hereOrAsSameAccount<T extends Object>(
+  dynamic ref,
+  Future<T?> Function(OpenWebUiAccountHold account, AppDatabase database)
+  change,
+) async {
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final here = await OpenWebUiAccountHold.during(ref, (account) async {
+    final database = account.database;
+    if (database == null) return null;
+    if (account.leaving) throw const OpenWebUiAccountChangedException();
+    return change(account, database);
   });
   if (here == null &&
       !identical(

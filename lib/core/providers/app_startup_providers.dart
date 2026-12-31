@@ -1217,11 +1217,11 @@ class AppStartupFlow extends _$AppStartupFlow {
   void _installStartupListeners({
     Duration apiWaitTimeout = const Duration(seconds: 1),
   }) {
-    // Install the sync engine's pull triggers (CDT-RFC-001 §7.6): app start,
-    // auth, foreground, connectivity-regained, and the periodic timer.
+    // The sync engine's pull triggers (CDT-RFC-001 §7.6).
     _keepAlive(syncTriggersProvider);
     _keepAlive(hermesOnScreenReadProvider);
     _keepAlive(hermesGoneDraftsProvider);
+    _keepAlive(hermesOpenTurnsProvider);
     _keepAlive(leftNoteRecordingsCleanupProvider);
 
     // The LibreChat chats its server says are answering, which the Chats

@@ -19,6 +19,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::UploadAccounts;
 use crate::stores::channel::ChannelStore;
+use crate::stores::channel::edits::WaitingEdit;
 use crate::stores::channel::sending::Unsent;
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader,
@@ -42,7 +43,9 @@ pub struct ChannelWords {
     thread_parent: Option<String>,
     thread_drafts: HashMap<String, (String, OneShot)>,
     /// The message being edited as the pane went, with the words in its field.
-    pub edit: Option<(String, Option<String>)>,
+    pub edit: Option<(String, bool, Option<String>)>,
+    /// Words of edits that wait for a field ([`ChannelStore::waiting_edits`]).
+    pub waiting_edits: Vec<WaitingEdit>,
     /// The message the next post answers, likewise.
     pub replying_to: Option<String>,
     /// How often a reply was chosen or taken back
@@ -110,6 +113,7 @@ impl ChannelWords {
             thread_parent: None,
             thread_drafts: HashMap::new(),
             edit: None,
+            waiting_edits: vec![],
             replying_to: None,
             reply_choices: 0,
             shown: None,
@@ -170,6 +174,7 @@ impl ChannelWords {
         self.posting > 0
             || !self.unsent.is_empty()
             || self.edit.is_some()
+            || !self.waiting_edits.is_empty()
             || self.replying_to.is_some()
             || !self.thread_drafts.is_empty()
             || box_holds_any(&self.composer, cx)

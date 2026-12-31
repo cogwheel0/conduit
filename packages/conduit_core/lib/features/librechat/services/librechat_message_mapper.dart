@@ -6,6 +6,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 
 /// The key LibreChat's own record sits under, in a stored message payload
 /// and in a stored chat blob.
@@ -129,6 +130,8 @@ abstract final class LibreChatMessageMapper {
       if (!isUser) 'model': message.model ?? message.endpoint ?? 'librechat',
       if (!isUser && message.sender != null) 'modelName': message.sender,
       if (!isUser) 'done': true,
+      if (!isUser && message.isUnfinished)
+        'metadata': const {kLibreChatUnfinishedReplyKey: true},
     };
     final files = _files(message);
     if (files.isNotEmpty) payload['files'] = files;

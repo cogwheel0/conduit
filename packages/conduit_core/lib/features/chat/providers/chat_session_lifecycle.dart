@@ -7,11 +7,33 @@ void resetHermesForNewChat(dynamic ref) {
   final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
   final unstored = registry.cancelWhere(
     (key) => key.ownerConversationId.startsWith(_hermesPendingRunOwnerPrefix),
+    why: kHermesTurnStopped,
   );
   for (final stop in unstored) {
     _observeDetachedCancellation(stop, scope: 'hermes/cancel');
   }
   ref.read(hermesActiveSessionProvider.notifier).set(null);
+}
+
+/// Lets go of the Hermes [answers] that run, by their ids, as the app ends. Hermes
+/// goes on with each: what it has said is stored, with what finds its turn at the next
+/// start, and nothing that ends here from now on counts as its end.
+Future<void> leaveHermesAnswersRunning(dynamic ref, Set<String> answers) async {
+  // The container can be gone where nothing ran.
+  if (answers.isEmpty) return;
+  final store =
+      ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
+  try {
+    await store.storeRunning().timeout(const Duration(seconds: 2));
+  } catch (error) {
+    DebugLogger.warning(
+      'running-answers-not-stored',
+      scope: 'hermes/transport',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+  final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
+  store.leave(answers).forEach(registry.leave);
 }
 
 void resetDirectRunsForNewChat(dynamic ref) {

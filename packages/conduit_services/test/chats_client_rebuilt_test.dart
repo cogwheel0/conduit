@@ -162,6 +162,31 @@ void main() {
     });
   }
 
+  test('tags are changed one at a time in the order asked for, and not in the '
+      'account that comes meanwhile', () async {
+    const garden = ChatTagEdit(chatId: 'srv-chat', name: 'garden');
+    var held = asked.whileTagging = Completer<void>();
+    final adding = chats.addTag(garden);
+    final removing = chats.removeTag(garden);
+    await pumpEventQueue();
+    expect(asked.toggles, ['tag srv-chat']);
+    held.complete();
+    expect((await adding).tags.single.name, 'garden');
+    expect((await removing).tags, isEmpty);
+    expect(asked.toggles, ['tag srv-chat', 'untag srv-chat']);
+
+    held = asked.whileTagging = Completer<void>();
+    final first = chats.addTag(garden);
+    final late = chats.removeTag(garden);
+    await pumpEventQueue();
+    session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    first.ignore();
+    held.complete();
+    await expectLater(late, throwsA(isA<RpcError>()));
+    expect(asked.toggles.where((it) => it == 'untag srv-chat').length, 1);
+  });
+
   test('the windows are told of a rename when the client is rebuilt during '
       'the fetch after it', () async {
     engine.whilePulling = rebuild;
@@ -223,7 +248,6 @@ void main() {
     ('generated title', (id) => chats.generateTitle(id)),
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
-    ('delete', (id) => chats.delete(id)),
     ('read tags', (id) => chats.chatTags(id)),
   ]) {
     for (final (label, id) in [
@@ -261,7 +285,7 @@ void main() {
           final sent = name == 'generated title' ? 'rename' : name;
           expect(rebuilt.toggles, ['$sent srv-chat']);
           // These fetch nothing after.
-          final fetched = !['delete', 'read tags'].contains(name);
+          final fetched = name != 'read tags';
           expect(told, [if (fetched) 'srv-chat']);
         },
       );
@@ -269,7 +293,7 @@ void main() {
   }
 
   for (final (name, change, flag)
-      in <(String, Future<void> Function(String), String)>[
+      in <(String, Future<void> Function(String), String?)>[
         ('pin', (id) => chats.setPinned(id, value: true), 'pinEdit'),
         ('rename', (id) => chats.rename(id, 'Seed swap'), 'titleEdit'),
         (
@@ -278,6 +302,7 @@ void main() {
           'folderEdit',
         ),
         ('archive', (id) => chats.setArchived(id, value: true), 'archiveEdit'),
+        ('delete', (id) => chats.delete(id), null),
       ]) {
     for (final (label, id) in [
       ('', 'srv-chat'),
@@ -308,7 +333,13 @@ void main() {
         await changing;
 
         expect([...asked.toggles, ...rebuilt.toggles], isEmpty);
-        expect((await db.outboxDao.pendingChatEdits('srv-chat')).flags, {flag});
+        expect((await db.outboxDao.pendingChatEdits('srv-chat')).flags, {
+          ?flag,
+        });
+        expect(
+          (await db.chatsDao.getChat('srv-chat'))!.deleted,
+          name == 'delete',
+        );
       });
     }
   }

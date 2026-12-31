@@ -27,7 +27,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use gpui_kit::base::text::{RangeHighlight, RenderedText};
 use gpui_kit::component::text::TextViewState;
-use gpui_kit::{App, Context, Entity, EntityId, Hsla, ListOffset, Subscription, px};
+use gpui_kit::{App, Context, Entity, EntityId, Hsla, ListOffset, Pixels, Subscription, px};
 
 use super::Transcript;
 use crate::views::chat::found::{self, Found};
@@ -397,7 +397,7 @@ impl Transcript {
         if let Some(asked) = asked
             && let Some((found, range)) = finder.current_found()
         {
-            found.show(range, asked, cx);
+            found.show(range, asked, self.covered(), cx);
         }
         found::tidy(cx);
         let mut painted_rows = HashSet::new();
@@ -427,6 +427,17 @@ impl Transcript {
         self.find = Some(finder);
     }
 
+    fn covered(&self) -> (Pixels, Pixels) {
+        (px(self.top_inset), px(self.bottom_inset()))
+    }
+
+    /// The person moves the view: it goes to no match any more.
+    pub(super) fn let_go_of_match(&self) {
+        for (_, found) in self.find.iter().flat_map(|finder| finder.painted.values()) {
+            found.let_go();
+        }
+    }
+
     /// Scrolls the current match into view: its row, then its line.
     fn reveal_match(&mut self, cx: &mut Context<Self>) {
         let Some(finder) = &self.find else {
@@ -442,10 +453,12 @@ impl Transcript {
             FindPart::Answer(part) => finder.states.get(&(m.row.clone(), part.clone())).cloned(),
             FindPart::Question => None,
         };
-        if let Some((found, range)) = finder.current_found() {
-            found.show(range, cx.background_executor().now(), cx);
-        }
+        let found = finder.current_found();
         self.stop_following();
+        if let Some((found, range)) = found {
+            let now = cx.background_executor().now();
+            found.show(range, now, self.covered(), cx);
+        }
         // Measured once is not on screen: a row below or above the view
         // comes in first.
         let shown = self.on_screen(ix);
@@ -479,7 +492,7 @@ mod tests {
         ChatDetail, ChatMessageDto, ChatResult, ChatSummary, Event, MessageBlockDto,
         MessageBlockKind, TurnBlocks, methods,
     };
-    use gpui_kit::{AppContext as _, ParentElement as _, Styled as _};
+    use gpui_kit::{AppContext as _, InputEvent as _, ParentElement as _, Styled as _};
     use gpui_kit::{TestAppContext, VisualTestContext, div, point, size};
 
     use super::*;
@@ -769,11 +782,7 @@ mod tests {
     fn finds_zephyr<'a>(
         text: &str,
         cx: &'a mut TestAppContext,
-    ) -> (
-        gpui_kit::Pixels,
-        Entity<Transcript>,
-        &'a mut VisualTestContext,
-    ) {
+    ) -> (Pixels, Entity<Transcript>, &'a mut VisualTestContext) {
         let (transcript, cx) = painted(vec![message("a1", "assistant", text)], cx);
         let height = |cx: &mut VisualTestContext| {
             let answer = cx.debug_bounds("answer-text-a1").expect("the answer");
@@ -794,6 +803,84 @@ mod tests {
     fn a_match_in_words_that_are_no_element_moves_nothing(cx: &mut TestAppContext) {
         let long = "the lamps along the quay ".repeat(12);
         finds_zephyr(&format!("Read $\\frac{{{long} zephyr$ first."), cx);
+    }
+
+    /// What stands on a line of its own, and a picture in one, is marked and brought into
+    /// view, too.
+    #[gpui_kit::test]
+    fn a_match_in_a_block_or_a_picture_is_marked(cx: &mut TestAppContext) {
+        let far = "Plain words about harbours.\n\n".repeat(30);
+        for text in [
+            "$$\nzephyr + 1\n$$",
+            "$$\n\\frac{zephyr\n$$",
+            "![Zephyr](https://pics.example.org/a.png)",
+            "![Quay](https://pics.example.org/a.png)\n![Zephyr](https://pics.example.org/b.png)",
+            "See ![Zephyr](https://pics.example.org/a.png) here.",
+            "[Zephyr](https://docs.example.org/guide.pdf)",
+            "```mermaid\ngraph LR\n  zephyr --> quay\n```",
+        ] {
+            let (.., cx) = finds_zephyr(&format!("First.\n\n{text}\n\nLast."), cx);
+            let mark = cx.debug_bounds(STRONG).expect(text).size;
+            assert!(mark.width > px(4.) && mark.height > px(4.), "{text}");
+            assert!(cx.debug_bounds(SOFT).is_none(), "{text}");
+
+            let text = format!("{far}{text}\n\n{far}");
+            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+            transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx));
+            frames(cx);
+            let mark = cx.debug_bounds(STRONG).expect("a mark far down");
+            let seen = mark.top() < px(400.) && mark.bottom() > px(0.);
+            assert!(seen, "{text}: {mark:?}");
+        }
+    }
+
+    /// A diagram taller than the view is brought in by its top, below the header, and the
+    /// list rests there. A wheel turned before it does has the last word.
+    #[gpui_kit::test]
+    fn a_match_in_a_diagram_taller_than_the_view_is_scrolled_to_once(cx: &mut TestAppContext) {
+        let far = "Plain words about harbours.\n\n".repeat(30);
+        let steps: String = (0..40)
+            .map(|n| format!("  quay_{n} --> quay_{}\n", n + 1))
+            .collect();
+        let text = format!("{far}```mermaid\ngraph TD\n{steps}  quay_40 --> zephyr\n```\n\n{far}");
+        for turned in [false, true] {
+            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+            transcript.update(cx, |t, cx| t.set_top_inset(88., cx));
+            frames(cx);
+            let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+            let at = || list.logical_scroll_top().offset_in_item;
+            let frame = |cx: &mut VisualTestContext| {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                at()
+            };
+            let find = |cx: &mut gpui_kit::App| {
+                transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx))
+            };
+            if turned {
+                // Before the page is drawn, which would have it there already.
+                let turned_to = cx.update(|window, cx| {
+                    find(cx);
+                    let wheel = gpui_kit::ScrollEvent {
+                        position: point(px(400.), px(200.)),
+                        delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-40.))),
+                        ..Default::default()
+                    };
+                    window.dispatch_event(wheel.to_platform_input(), cx);
+                    at()
+                });
+                assert!(turned_to > px(0.));
+                let places: Vec<_> = (0..12).map(|_| frame(cx)).collect();
+                assert!(places.iter().all(|at| *at == turned_to), "{places:?}");
+                continue;
+            }
+            cx.update(|_, cx| find(cx));
+            let places: Vec<_> = (0..12).map(|_| frame(cx)).collect();
+            let mark = cx.debug_bounds(STRONG).expect("a mark");
+            assert!(mark.size.height > px(400.), "{mark:?}");
+            assert!(places[4..].iter().all(|at| *at == places[4]), "{places:?}");
+            assert!(mark.top() > px(88.) && mark.top() < px(120.), "{mark:?}");
+        }
     }
 
     /// A link to a PDF that nothing opens is words like any other: they wrap, and the

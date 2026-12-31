@@ -128,6 +128,9 @@ class SettledActiveAccountId extends Notifier<String?> {
 /// account. Its id stays then: whatever holds something of the account's, and
 /// goes by the id for "another account", asks this too. The same person signing
 /// in again changes nothing, however long nobody was signed in.
+///
+/// The value is one for all accounts, and only tells that it happened: whose
+/// something held is, is [ActiveAccountHolder.of] its account.
 final activeAccountHolderProvider = NotifierProvider<ActiveAccountHolder, int>(
   ActiveAccountHolder.new,
 );
@@ -135,15 +138,23 @@ final activeAccountHolderProvider = NotifierProvider<ActiveAccountHolder, int>(
 /// The active Open WebUI account, and who has it: by [Object.==] another one
 /// with another account, or another person in the same one.
 final activePersonProvider = Provider<({String? account, int holder})>(
-  (ref) => (
-    account: ref.watch(settledActiveAccountIdProvider),
-    holder: ref.watch(activeAccountHolderProvider),
-  ),
+  (ref) {
+    ref.watch(activeAccountHolderProvider);
+    final account = ref.watch(settledActiveAccountIdProvider);
+    return (
+      account: account,
+      holder: ref.read(activeAccountHolderProvider.notifier).of(account),
+    );
+  },
 );
 
 class ActiveAccountHolder extends Notifier<int> {
   String? _account;
   String? _person;
+  final _of = <String, int>{};
+
+  /// Another value once somebody else has signed in to [account].
+  int of(String? account) => _of[account] ?? 0;
 
   @override
   int build() {
@@ -166,6 +177,7 @@ class ActiveAccountHolder extends Notifier<int> {
     _account = account;
     _person = person;
     if (account == null || before == null || before == person) return false;
+    _of[account] = of(account) + 1;
     // Before anything reads them for the one who comes.
     unawaited(_forgetChoices(account));
     // What was posted for the one before goes as after a sign-out.

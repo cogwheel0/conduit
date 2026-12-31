@@ -7,18 +7,26 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/answer_words.dart';
+import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
+import 'package:conduit/features/chat/widgets/chat_comparison_widgets.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
+    show resendEditedUserMessage;
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
+    show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -41,15 +49,25 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/formula_picture.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
+import 'package:flutter_tex/flutter_tex.dart' show MathInputType;
+import 'package:flutter_tex/src/tex_server/tex_rendering_cache.dart';
+import 'package:flutter_tex/src/tex_server/tex_rendering_queue.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
 import '../../../support/temporary_folder.dart';
+
+part 'chat_page_formula_cases.dart';
+part 'chat_page_rest_cases.dart';
+part 'chat_page_version_cases.dart';
 
 class _Active extends ActiveConversationNotifier {
   _Active(this.initial);
@@ -246,6 +264,8 @@ void main() {
     }
   }
 
+  _formulas();
+
   // A branch has the ids of the chat it came from.
   for (final (name, branch) in [
     ('a new chat keeps its place as it gets its id', false),
@@ -289,6 +309,65 @@ void main() {
       }
     });
   }
+
+  testWidgets('the page follows a turn on its way, also when the last answer\'s '
+      'end is only told then', (tester) async {
+    final (:app, :close) = await _open(tester);
+    final chat = app.read(chatMessagesProvider.notifier);
+    bool ended() => tester
+        .widget<ChatTimelineViewport>(find.byType(ChatTimelineViewport))
+        .turnEnded;
+    try {
+      await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await _settle(tester);
+      chat
+        ..appendToLastMessage('The end.')
+        ..finishStreaming();
+      await _settle(tester);
+      check(ended()).isTrue();
+
+      final turn = showTurnOnItsWay(
+        app,
+        message: 'And in winter?',
+        owner: captureChatSendOwner(app),
+        files: const [],
+      )!;
+      await tester.pump();
+      check(ended()).isFalse();
+      List<String> offered(String text) => [
+        for (final action
+            in tester
+                .widget<ConduitContextMenu>(
+                  find
+                      .ancestor(
+                        of: find.text(text),
+                        matching: find.byType(ConduitContextMenu),
+                      )
+                      .first,
+                )
+                .actions)
+          action.label,
+      ];
+      final l10n = AppLocalizationsEn();
+      check(offered('markAskedx tides?')).contains(l10n.edit);
+      check(offered('markAskedx tides?')).contains(l10n.delete);
+      // It isn't in the chat yet.
+      check(offered('And in winter?')).deepEquals([l10n.copy]);
+      final asked = tester.element(find.text('And in winter?'));
+      AnswerWholeNotification(asked).dispatch(asked);
+      await tester.pump();
+      check(ended()).isFalse();
+      turn.over();
+      await _settle(tester);
+    } finally {
+      await close();
+    }
+  });
+
+  _restsOrGoesAlong();
+  _otherVersions();
 
   // The way down ends at the buttons, whenever the suggestions come.
   for (final when in [
@@ -646,12 +725,13 @@ void main() {
       });
     }
 
-    for (final MapEntry(key: what, value: (stays, change)) in {
-      'for the same account keeps the place in another chat': changes.values
-          .elementAt(0),
-      'for another server keeps no place': changes.values.elementAt(1),
-      'for another user keeps no place': changes.values.elementAt(2),
-    }.entries) {
+    final [same, server, person, _] = changes.values.toList();
+    for (final (what, (stays, change), leaves) in [
+      ('for the same account keeps the place in another chat', same, false),
+      ('for another server keeps no place', server, false),
+      ('for another user keeps no place', person, false),
+      ('for another user keeps no place as a chat is left', person, true),
+    ]) {
       testWidgets(what, (tester) async {
         final (:app, :close) = await _open(tester, realCore: true);
         final active = app.read(activeConversationProvider.notifier);
@@ -689,6 +769,8 @@ void main() {
           active.set(chat('next', 'markNextx At noon.'));
           await _settle(tester);
           change(app);
+          // The place in the chat left is kept before the page hears of it.
+          if (leaves) active.set(chat('last', 'markLastx At six.'));
           await _settle(tester);
           active.set(read);
           // A kept place is found over some frames.

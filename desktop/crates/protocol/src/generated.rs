@@ -5948,6 +5948,9 @@ pub enum ChatRefusalKind {
     /// Its move: it is in the folder it was in.
     #[serde(rename = "moved")]
     Moved,
+    /// Its delete: it is back.
+    #[serde(rename = "deleted")]
+    Deleted,
     /// Any change: the server no longer has it.
     #[serde(rename = "gone")]
     Gone,
@@ -7938,12 +7941,14 @@ pub struct ComposerOptions {
     /// `@` lists the server's users and channels besides the models.
     #[serde(default)]
     pub mentions: bool,
-    /// The selected model is Hermes on a Desktop Gateway: a message typed
-    /// while it answers goes to the running turn (`turns.steer`).
+    /// The selected model is Hermes on a Desktop Gateway, in a new chat or a
+    /// Hermes session's own: a message typed while it answers goes to the
+    /// running turn (`turns.steer`). In an Open WebUI chat it is queued.
     #[serde(default)]
     pub steer: bool,
     /// The gateway can also redirect a running turn (`turns.steer` with
-    /// `redirect`): a Desktop Gateway of contract 4 or later.
+    /// `redirect`): where `steer` is, on a Desktop Gateway of contract 4 or
+    /// later.
     #[serde(default)]
     pub redirect: bool,
     /// `@` completes the gateway's paths and references
@@ -16896,8 +16901,8 @@ pub struct QueueState {
     #[serde(default)]
     pub send_now_offered: bool,
     /// A message typed now would be queued rather than sent: an answer is
-    /// running in a chat that takes queued turns, on every backend but a
-    /// Hermes Desktop Gateway (`hermes`).
+    /// running in a chat that takes queued turns. That is every chat but a
+    /// Hermes session's own on a Desktop Gateway (`hermes`).
     #[serde(default)]
     pub offer: bool,
     /// A reply is being written in the chat: one streaming, or a Hermes
@@ -36099,7 +36104,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9e46906c0e97, // enum ChatElicitationFormat
     0xe3f26cfcf37c, // enum ChatExportFormat
     0x09dc6a41be91, // enum ChatPromptKind
-    0xfba2106c512d, // enum ChatRefusalKind
+    0x5352c41e535c, // enum ChatRefusalKind
     0x8141bb0fc8d0, // enum ChatSettingError
     0x06251c8a3824, // enum ChatSettingKind
     0xa9817153a761, // enum ChatSettingMode

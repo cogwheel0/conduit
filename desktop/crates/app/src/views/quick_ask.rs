@@ -656,6 +656,7 @@ impl QuickAskView {
         cx.new(|cx| {
             let mut t = Transcript::new(store.clone(), host, cx);
             t.follow_hermes(&self.stores.hermes_admin, cx);
+            let t = t.without_queued_pins();
             if cfg!(target_os = "macos") {
                 t.without_painted_fades()
             } else {

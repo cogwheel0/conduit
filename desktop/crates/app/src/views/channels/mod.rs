@@ -120,6 +120,8 @@ pub enum MessageCommand {
 pub struct MessageMenu {
     pub message_id: String,
     pub command: MessageCommand,
+    /// It opened in the thread.
+    pub in_thread: bool,
     /// Where the menu opened, for the reaction picker.
     pub position: Point<Pixels>,
 }
@@ -211,10 +213,11 @@ impl ChannelPane {
         store.update(cx, |s, cx| {
             s.reply_to(replying_to, cx);
             s.reply_choices = reply_choices;
-            if let Some((id, text)) = edit {
-                s.start_editing(Some(id), cx);
+            if let Some((id, in_thread, text)) = edit {
+                s.start_editing(Some(id), in_thread, cx);
                 s.edit_draft = text;
             }
+            s.put_back_edits(words.read(cx).waiting_edits.clone(), cx);
         });
         let mut subscriptions = vec![
             cx.subscribe(&store, |this, _, e: &ChannelStoreEvent, cx| {
@@ -297,14 +300,11 @@ impl ChannelPane {
     /// listening, and the channel is no longer in front.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let edit = store
-            .editing
-            .clone()
-            .map(|id| (id, store.edit_draft.clone()));
+        let (edit, waiting) = (store.edit(), store.waiting_edits());
         let (replying_to, choices) = (store.replying_to.clone(), store.reply_choices);
         self.words.update(cx, |w, _| {
             (w.edit, w.replying_to, w.shown) = (edit, replying_to, None);
-            w.reply_choices = choices;
+            (w.waiting_edits, w.reply_choices) = (waiting, choices);
         });
         for unsent in self.store.update(cx, |s, cx| s.close(cx)) {
             self.words.update(cx, |w, _| w.not_sent(unsent));
@@ -588,6 +588,7 @@ impl ChannelPane {
             Box::new(MessageMenu {
                 message_id: message_id.clone(),
                 command,
+                in_thread,
                 position,
             })
         };
@@ -643,7 +644,7 @@ impl ChannelPane {
                 self.store.update(cx, |s, cx| s.set_pinned(&id, pinned, cx));
             }
             MessageCommand::Edit => {
-                self.store.update(cx, |s, cx| s.start_editing(Some(id), cx));
+                (self.store).update(cx, |s, cx| s.start_editing(Some(id), menu.in_thread, cx));
             }
             MessageCommand::Copy => {
                 let text = self
@@ -1300,29 +1301,32 @@ pub fn run_channel_command(
                 if !answer.await || cx.update(|cx| active_account(&stores, cx)) != asked {
                     return;
                 }
-                let result = if leave {
-                    rpc.call::<methods::ChannelsLeave>(&ChannelRef { id: id.clone() })
-                        .await
-                } else {
-                    rpc.call::<methods::ChannelsDelete>(&ChannelRef { id: id.clone() })
-                        .await
-                };
-                cx.update(|cx| match result {
-                    Ok(_) => {
-                        stores
-                            .areas
-                            .update(cx, |a, cx| a.refresh(Area::Channels, cx));
-                        // Its pane closes: a new chat takes its place, as
-                        // when the open chat is deleted.
-                        let shown = stores.navigation.read(cx).selected_item()
-                            == Some(&AreaItem::Channel(id.clone()));
-                        if shown {
-                            stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
-                        }
+                // The daemon takes it off the list at once, and puts it back when the
+                // server refuses. Its pane closes with it: a new chat takes its
+                // place, as when the open chat is deleted.
+                cx.update(|cx| {
+                    let shown = stores.navigation.read(cx).selected_item()
+                        == Some(&AreaItem::Channel(id.clone()));
+                    if shown {
+                        stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
                     }
-                    Err(e) => {
+                });
+                let channel = ChannelRef { id };
+                let result = if leave {
+                    rpc.call::<methods::ChannelsLeave>(&channel).await
+                } else {
+                    rpc.call::<methods::ChannelsDelete>(&channel).await
+                };
+                cx.update(|cx| {
+                    (stores.areas).update(cx, |a, cx| a.refresh(Area::Channels, cx));
+                    if let Err(e) = result {
                         log::warn!("channel leave/delete: {e}");
-                        failed(cx);
+                        let l = cx.l10n();
+                        let text = match leave {
+                            true => l.channel_leave_refused(&name),
+                            false => l.channel_delete_refused(&name),
+                        };
+                        (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                     }
                 });
             })
@@ -1523,17 +1527,28 @@ mod tests {
         // Leave, asked under Avery and answered once Blake signs in.
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
         let channel = summary(serde_json::json!({"id": "c1", "name": "garden-club"}));
-        vcx.update(|window, cx| {
-            let menu = ChannelMenu {
-                channel_id: "c1".into(),
-                command: ChannelCommand::Leave,
-            };
-            run_channel_command(&stores, &menu, Some(channel), window, cx)
-        });
+        let menu = || ChannelMenu {
+            channel_id: "c1".into(),
+            command: ChannelCommand::Leave,
+        };
+        vcx.update(|window, cx| run_channel_command(&stores, &menu(), Some(channel), window, cx));
         switch_account(&stores, vcx);
         assert!(
             daemon.calls::<methods::ChannelsLeave>().is_empty(),
             "Avery's Leave went out under Blake's account"
         );
+
+        // Under Avery still: its pane closes before the server has answered.
+        back_to_avery(vcx);
+        let open = AreaItem::Channel("c1".into());
+        (stores.navigation).update(vcx, |n, cx| n.open_item(open.clone(), cx));
+        let _answer = daemon.hold::<methods::ChannelsLeave>();
+        vcx.update(|window, cx| run_channel_command(&stores, &menu(), None, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChannelsLeave>().len(), 1);
+        let shown = |n: &crate::stores::navigation::NavigationStore, _: &gpui_kit::App| {
+            n.selected_item() == Some(&open)
+        };
+        assert!(!stores.navigation.read_with(vcx, shown));
     }
 }

@@ -5,6 +5,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
 import 'package:conduit_core/features/notifications/services/notification_router.dart';
 import 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -64,6 +65,10 @@ void main() {
             scope: scope,
             title: '',
             body: step['body'] as String? ?? '',
+            // A message heard here, as the classifier makes it.
+            pushBody: step['covered'] == true
+                ? pushedChannelPreview(step['body'] as String)
+                : null,
             sourceId: 'room',
             group: row['group'] as String?,
             dedupKey: '$scope|${step["key"]}',

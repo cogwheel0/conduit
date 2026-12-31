@@ -33,6 +33,9 @@ final class UnansweredChanges<T extends Object> {
     null => null,
   };
 
+  /// Whether a change is still to be answered.
+  bool get isWaiting => _changes.isNotEmpty;
+
   /// The server says [said], by a read.
   void read(T said) => _said = said;
 

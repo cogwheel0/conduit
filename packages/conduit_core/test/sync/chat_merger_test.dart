@@ -219,7 +219,7 @@ void main() {
     });
   });
 
-  group('an answer finished here, over an empty unfinished copy', () {
+  group('an answer finished here', () {
     // An answer this device stopped with its text, while the server holds the
     // copy it saved as the answer's task started: unfinished, with no text.
     final local = rowsFor(
@@ -279,18 +279,88 @@ void main() {
       check(answer(result).payload['done']).equals(true);
     });
 
-    test('an unfinished copy with text replaces it', () {
-      final result = pull({'content': 'The top one, or', 'done': false});
+    Map<String, dynamic> blocks(String text) => {
+      'output': [
+        {
+          'type': 'message',
+          'content': [
+            {'type': 'output_text', 'text': text},
+          ],
+        },
+      ],
+    };
 
-      check(answer(result).content).equals('The top one, or');
-      check(answer(result).payload['done']).equals(false);
-    });
-
-    test('a finished copy replaces it', () {
-      final result = pull({'content': 'The middle one', 'done': true});
-
-      check(answer(result).content).equals('The middle one');
-    });
+    // An unfinished copy only says how far the server was: it counts where it
+    // holds more. A finished one is the answer, as a filter or somebody left
+    // it, but for one without anything, which is what a server is left with
+    // that could not save the answer.
+    for (final (what, copy, taken) in <(String, Map<String, dynamic>, bool)>[
+      ('unfinished, longer', {'content': 'The top one, or', 'done': false}, true),
+      ('unfinished, its first half', {'content': 'The top', 'done': false}, false),
+      ('unfinished, as long', {'content': 'The top one', 'done': false}, false),
+      (
+        'unfinished, its first half in blocks',
+        {'content': '', 'done': false, 'more': blocks('The top')},
+        false,
+      ),
+      // An old chat's, whose answers say nothing of it.
+      ('shorter, not said to be unfinished', {'content': 'The top'}, true),
+      ('finished', {'content': 'The middle one', 'done': true}, true),
+      ('finished, its first half', {'content': 'The top', 'done': true}, true),
+      ('finished, empty', {'content': '', 'done': true}, false),
+      (
+        'finished, emptied by a filter or an edit',
+        {
+          'content': '',
+          'done': true,
+          'more': {'originalContent': 'The top one'},
+        },
+        true,
+      ),
+      (
+        'finished, its blocks emptied',
+        {'content': '', 'done': true, 'more': blocks('')},
+        true,
+      ),
+      (
+        'finished, a file without words',
+        {
+          'content': '',
+          'done': true,
+          'more': {
+            'files': [
+              {'type': 'image', 'url': '/api/v1/files/shelf/content'},
+            ],
+          },
+        },
+        true,
+      ),
+      (
+        'finished, with an error',
+        {
+          'content': '',
+          'done': true,
+          'more': {
+            'error': {'content': 'No such shelf.'},
+          },
+        },
+        true,
+      ),
+    ]) {
+      for (final edited in [false, true]) {
+        test('${taken ? 'gives way to' : 'is kept over'} a copy: $what'
+            '${edited ? ', in a chat changed here' : ''}', () {
+          final kept = answer(pull(copy, envelopeDirty: edited));
+          if (taken) {
+            check(kept.content).equals(copy['content'] as String);
+            check(kept.payload['done']).equals(copy['done']);
+          } else {
+            check(kept.content).equals('The top one');
+            check(kept.payload['done']).equals(true);
+          }
+        });
+      }
+    }
 
     for (final (what, more, taken) in [
       ('empty', const <String, dynamic>{}, false),

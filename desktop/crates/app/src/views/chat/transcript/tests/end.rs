@@ -466,3 +466,34 @@ fn a_question_edited_from_the_message_box_is_on_the_page(cx: &mut TestAppContext
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
+
+/// A question opened for editing stays on the page as the answer under it grows, also
+/// where the list itself follows the end, as it does under Reduce Motion.
+#[gpui_kit::test]
+fn a_question_being_edited_is_not_followed_past(cx: &mut TestAppContext) {
+    let before: Vec<_> = (0..3)
+        .map(|i| said(&format!("b{i}"), vec![text(&words(10))]))
+        .collect();
+    let chat = |long: usize| {
+        let turn = [
+            message("q", "user", "How long is a day there?"),
+            said("a1", vec![text(&words(long))]),
+        ];
+        before.iter().cloned().chain(turn).collect::<Vec<_>>()
+    };
+    let (store, transcript, cx, daemon) = open_with(chat(1), cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    (0..10).for_each(|_| frame(&transcript, 16, cx));
+    let top = |cx: &mut VisualTestContext| {
+        transcript.read_with(cx, |t, _| t.list.bounds_for_item(3).map(|row| row.top()))
+    };
+    let there = top(cx).expect("the question");
+    assert!(
+        cx.update(|window, cx| { transcript.update(cx, |t, cx| t.edit_last_message(window, cx)) })
+    );
+    frame(&transcript, 16, cx);
+    daemon.returns::<methods::ChatsGet>(chat_result(chat(12)));
+    store.update(cx, |s, cx| s.fetch(cx));
+    (0..10).for_each(|_| frame(&transcript, 16, cx));
+    assert_eq!(top(cx), Some(there));
+}

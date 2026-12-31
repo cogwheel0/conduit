@@ -88,7 +88,7 @@ void main() {
       (null, null, false),
     ]) {
       final message = _answer(model: model);
-      final shown = withThoughts(message, chat);
+      final shown = withThoughts(message, chat, shown: true);
       check(
         because: '$chat $model',
         shown.content,
@@ -165,7 +165,7 @@ void main() {
 
     test('stands before the words it led to, and no words change', () {
       final message = joined();
-      final shown = withThoughts(message, chat);
+      final shown = withThoughts(message, chat, shown: true);
       final parts = [
         'The tide decides.',
         'I look it up.',
@@ -193,6 +193,7 @@ void main() {
       final message = joined();
       String shown(String text) => answerWithThoughts(
         text,
+        shown: true,
         chatId: chat,
         model: null,
         metadata: message.metadata,
@@ -288,6 +289,7 @@ void main() {
         ]);
         String shown({required bool streaming}) => answerWithThoughts(
           written,
+          shown: true,
           chatId: chat,
           model: null,
           metadata: metadata,
@@ -361,6 +363,7 @@ void main() {
         for (final streaming in [false, true]) {
           final shown = answerWithThoughts(
             written,
+            shown: true,
             chatId: chat,
             model: null,
             metadata: message.metadata,
@@ -474,14 +477,21 @@ void main() {
       }
     });
 
+    test('that Hermes hides stays in the message, but not in its words', () {
+      final message = joined();
+      final shown = withThoughts(message, 'local:hermes_s1', shown: false);
+      check(shown.content).equals('I look it up.\n\nThey leave at 18:10.');
+      check(hermesThoughtsOf(shown.metadata)).isNotEmpty();
+    });
+
     test('of another backend is not looked for', () {
-      check(withThoughts(joined(), 'chat-1').content)
+      check(withThoughts(joined(), 'chat-1', shown: true).content)
           .equals('I look it up.\n\nThey leave at 18:10.');
     });
   });
 
   test('a question stays as it was typed', () {
     final question = _answer(role: 'user');
-    check(withThoughts(question, 'local:hermes_s1')).identicalTo(question);
+    check(withThoughts(question, 'local:hermes_s1', shown: true)).identicalTo(question);
   });
 }

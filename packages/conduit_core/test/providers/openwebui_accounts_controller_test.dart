@@ -79,7 +79,7 @@ final class _LastAccountAuth extends AuthStateManager {
   @override
   Future<bool> abandonPendingAccount(
     String accountId, {
-    required String thenActivate,
+    required String? thenActivate,
   }) async {
     abandoned.add(accountId);
     // Storage refuses an account that is no longer the active one.
@@ -1395,7 +1395,7 @@ final class _Storage extends Mock implements OptimizedStorageService {}
 final class _RecordingAuth extends AuthStateManager {
   final switchedTo = <String>[];
   final signedOut = <(String, String?)>[];
-  final abandoned = <(String, String)>[];
+  final abandoned = <(String, String?)>[];
   bool signedInAfterSwitch = true;
 
   /// Runs as an account is left, before its server is asked.
@@ -1429,7 +1429,7 @@ final class _RecordingAuth extends AuthStateManager {
   @override
   Future<bool> abandonPendingAccount(
     String accountId, {
-    required String thenActivate,
+    required String? thenActivate,
   }) async {
     abandoned.add((accountId, thenActivate));
     duringAbandon?.call();

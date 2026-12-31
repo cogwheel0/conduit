@@ -1,3 +1,4 @@
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -14,16 +15,20 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 // rows that belong to the one asked for count. Empty where they don't say.
 
 /// Chat [id] of [account], or of the account in charge.
-String listedChatName(Ref ref, String id, {PrimaryAccountRef? account}) {
-  final inCharge = ref.read(primaryAccountProvider);
+String listedChatName(
+  T Function<T>(ProviderListenable<T> provider) read,
+  String id, {
+  PrimaryAccountRef? account,
+}) {
+  final inCharge = read(primaryAccountProvider);
   final owner = account ?? inCharge;
-  final list = ref.read(conversationsProvider);
+  final list = read(conversationsProvider);
   final rows = list.value;
   if (rows == null || owner.id == null) return '';
   final (storage, theirs) = switch (owner.kind) {
     PrimaryAccountKind.openWebUi => (
       ChatStorageKind.openWebUi,
-      ref.read(conversationsProvider.notifier).openWebUiAccountOf(rows) ==
+      read(conversationsProvider.notifier).openWebUiAccountOf(rows) ==
           owner.id,
     ),
     PrimaryAccountKind.libreChat => (

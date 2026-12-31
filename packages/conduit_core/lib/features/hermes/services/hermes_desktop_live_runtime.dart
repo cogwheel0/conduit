@@ -68,7 +68,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _queueDisconnects ??= _rpc.disconnects.listen(
       (_) => _forgetQueuesOnDisconnect(),
     );
-    _announceQueuesOnConnect();
+    _connected();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
       _turnUsage.observe(event, socket: _rpc.socketGeneration);
@@ -86,14 +86,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         }
       }
 
-      // Partial infos carry no `running` and say nothing about the turn.
-      if (event.type == 'session.info' && event.payload['running'] is bool) {
+      if (_runs.tells(event) case final runs?) {
         // Update BOTH keys. `session.create` can omit `running`, which parks
         // the stored id at unsupportedGateway; a runtime-only update never
         // clears that, so the second turn onward fails the safety gate with
         // "Hermes run failed." until a resume repairs the state.
         _applyAuthoritativeRunning(
-          event.payload['running'],
+          runs,
           storedId: _storedIdForRuntime(event.sessionId),
           runtimeId: event.sessionId,
         );
@@ -118,16 +117,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
         _adoptSessionTitle(event.sessionId, event.payload['title']);
-        // A session authority sends its whole queue with every change.
-        if (_rpc.sessionAuthority) {
-          _adoptQueue(
-            event.sessionId,
-            event.payload['pending'],
-            epoch: event.replayEpoch,
-            sequence: event.seq,
-          );
-        }
       }
+      _noteSessionEvent(event);
       // Auto-titling names the session by its stored key in the payload.
       if (event.type == 'session.title') {
         _adoptSessionTitle(
@@ -279,6 +270,60 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     bool refresh = false,
   }) async => (await _resumeSnapshot(storedId, refresh: refresh)).binding;
 
+  /// The waits of a turn that lost its gateway; [add] takes what it says of it.
+  HermesReachWait _reachWait(void Function(HermesReach event) add) =>
+      HermesReachWait(
+        lifecycle: _lifecycle,
+        tell: (reached) => add(HermesReach(reached: reached)),
+      );
+
+  /// The id of the newest row that [storedId] keeps, 0 for none; null, not known.
+  Future<int?> _newestRowId(String storedId) async {
+    try {
+      final page = _object(
+        await _requestJson(
+          'GET',
+          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+          query: {
+            'limit': 1,
+            'offset': 0,
+            'order': 'latest',
+            'include_compacted': true,
+            ..._sessionScope(storedId),
+          },
+        ),
+      );
+      if (!hermesDesktopPageHonorsLatestOrder(page)) return null;
+      final rows = _objects(page, 'messages');
+      return rows.isEmpty ? 0 : rows.last['id'] as int?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether the last prompt that [storedId] keeps is [text], and has its whole
+  /// reply. Only a row [after] the newest one as it was sent: the same words can
+  /// have been asked earlier. Null, that one is not known, and nothing can be said.
+  Future<bool> _hasReplyTo(
+    String storedId,
+    String text, {
+    required int? after,
+  }) async {
+    if (after == null) return false;
+    try {
+      final rows = await getSessionMessages(storedId);
+      final prompt = rows.lastIndexWhere((row) => row['role'] == 'user');
+      final id = prompt < 0 ? null : rows[prompt]['id'];
+      return id is int &&
+          id > after &&
+          rows[prompt]['content']?.toString().trim() == text.trim() &&
+          hermesRowsEndInAnswer(rows.sublist(prompt + 1));
+    } catch (error) {
+      if (hermesOutOfReach(error)) rethrow;
+      return false;
+    }
+  }
+
   /// The profile that owns [storedId] — a Bot Mode chat's own profile, or the
   /// connection's configured one.
   ///
@@ -310,6 +355,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _emitTurnState(HermesDesktopTurnState.synchronizing);
     // A prompt settled from here on is stale in the snapshot asked for now.
     final settleMark = _rpc.canonicalSettleMark;
+    final told = _runs.told;
     final socket = _rpc.socketGeneration;
     final result = _object(
       await _rpc.request<Object?>(
@@ -332,19 +378,12 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       throw const FormatException('Hermes returned invalid session IDs.');
     }
     final info = _object(result['info']);
-    // Taken as the socket that answered lists it, before any wait: a list
-    // another socket answered is never stamped as the current one's.
-    if (_canonical && socket == _rpc.socketGeneration) {
-      final lastSequence = result['last_sequence'];
-      _adoptQueue(
-        runtime,
-        result['pending'],
-        storedId: stored,
-        from: 'resume',
-        epoch: result['replay_epoch']?.toString(),
-        sequence: lastSequence is int ? lastSequence : null,
-      );
-    }
+    _adoptSnapshotQueue(
+      runtime,
+      result,
+      storedId: stored,
+      socket: socket,
+    );
     final running = result['running'] ?? info['running'];
     _recordDesktopContract(info);
     final binding = HermesSessionBinding(storedId: stored, runtimeId: runtime);
@@ -356,7 +395,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _bindings[stored] = binding;
     _bindingSocketGenerations[storedId] = _rpc.socketGeneration;
     _bindingSocketGenerations[stored] = _rpc.socketGeneration;
-    _applyAuthoritativeRunning(running, storedId: storedId, runtimeId: runtime);
+    final runs = _runs.reads(runtime, running, since: told);
+    _applyAuthoritativeRunning(runs, storedId: storedId, runtimeId: runtime);
     if (stored != storedId) {
       _sessionTurnStates[stored] = turnStateFor(storedId);
       _emitSessionTurnState(stored);
@@ -464,6 +504,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       };
     }
     final Map<String, dynamic> result;
+    final socket = _rpc.socketGeneration;
     try {
       result = _object(
         await _rpc.request<Object?>('session.create', params: params),
@@ -494,6 +535,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _appliedSessionOptions[stored] = normalized.fingerprint;
     _recordAppliedModel(stored, selection);
     final info = _object(result['info']);
+    _adoptSnapshotQueue(
+      runtime,
+      result,
+      storedId: stored,
+      socket: socket,
+      from: 'create',
+    );
     _recordDesktopContract(info);
     _adoptWorkingDirectory(stored, info['cwd']);
     _adoptSessionTitle(stored, info['title']);

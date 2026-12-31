@@ -119,13 +119,29 @@ impl Transcript {
         f32::from(self.list.viewport_bounds().size.height)
     }
 
+    /// Whether a message of the queue is on its way.
+    pub(super) fn queue_goes(&self, store: &ChatStore) -> bool {
+        self.queue_sends
+            || store.queue.phase == QueuePhase::Admitting
+            || store.queue.drafts.iter().any(|draft| draft.frozen)
+    }
+
     /// The rows changed. The question goes by another id once it is stored; gone
     /// altogether, the page rests at the chat's end. One that comes out of the queue is
-    /// pinned.
-    pub(super) fn turn_pin_follows(&mut self, was_at_end: bool, cx: &mut Context<Self>) {
+    /// pinned. Says whether a new one is another device's.
+    pub(super) fn turn_pin_follows(&mut self, was_at_end: bool, cx: &mut Context<Self>) -> bool {
         let queue = &self.store.read(cx).queue;
-        self.queue_sends |=
-            queue.phase == QueuePhase::Admitting || queue.drafts.iter().any(|draft| draft.frozen);
+        let frozen = |frozen: bool| {
+            let drafts = queue
+                .drafts
+                .iter()
+                .filter(move |draft| draft.frozen == frozen);
+            drafts.map(|draft| draft.id.clone())
+        };
+        // One that is back in the queue didn't go.
+        self.queue_sends &= !frozen(false).any(|id| self.queue_frozen.contains(&id));
+        self.queue_frozen = frozen(true).collect();
+        self.queue_sends |= queue.phase == QueuePhase::Admitting || !self.queue_frozen.is_empty();
         self.queue_sends &= !queue.admission_failed;
         let questions = self.questions(cx);
         let newest = questions.last();
@@ -143,17 +159,22 @@ impl Transcript {
         }
         let known = std::mem::replace(&mut self.newest_question, newest.cloned());
         let new = newest.is_some_and(|key| key != "pending") && known.as_ref() != newest;
+        // An answer deleted or a branch left can show an older question last.
+        let came = |known: &String| known != "pending" && questions.contains(known);
+        let came = new && known.as_ref().is_some_and(came);
         if !new || !self.queue_sends {
-            return;
+            return came && self.turn_pin.is_none();
         }
         self.queue_sends = false;
+        if let Some(question) = newest {
+            self.along.asks(question.clone());
+        }
         let holds = (self.turn_pin.as_ref()).is_some_and(|pin| !matches!(pin.at, At::LetGo));
-        // An answer deleted or a branch left can show an older question last.
-        let came = known.is_some_and(|known| questions.contains(&known));
         if came && self.pins_queued && pins_queued(was_at_end, holds) {
             let (key, before) = questions.split_last().expect("the newest");
             self.pin(key.clone(), before.iter().cloned().collect(), false, cx);
         }
+        false
     }
 
     /// Something else moves the page now. The room stays while it is in view.
@@ -167,7 +188,7 @@ impl Transcript {
     }
 
     /// Whether the pin holds the page, or takes it there: nothing else moves it then.
-    pub(super) fn holds_turn(&self) -> bool {
+    pub(crate) fn holds_turn(&self) -> bool {
         (self.turn_pin.as_ref()).is_some_and(|pin| pin.at != At::LetGo)
     }
 
@@ -272,6 +293,8 @@ impl Transcript {
             }
             // The chat reaches past the page by now: its room is out of view.
             At::LetGo if end.is_some_and(|end| at < end - 2.) => self.end_turn_pin(),
+            // Its row waits to be measured: on from there.
+            At::Moving(..) => window.request_animation_frame(),
             _ => {}
         }
     }

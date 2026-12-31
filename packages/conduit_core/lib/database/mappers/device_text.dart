@@ -5,6 +5,8 @@ import '../../features/direct_connections/services/direct_local_document_service
     show kDirectDocumentTextKey;
 import '../../features/direct_connections/services/openrouter_file_annotations.dart'
     show kOpenRouterFileAnnotationsMetadataKey;
+import '../../models/answer_failure.dart' show withoutAnswerFailures;
+import '../../models/chat_comparison.dart' show kRecoveryMarks;
 import '../../models/chat_message.dart' show ChatMessage;
 
 /// The text of a Hermes document in its file entry, in chats from before
@@ -26,12 +28,24 @@ const Set<String> _deviceSources = {'direct_local', 'hermes_local'};
 /// stay in the stored row ([withStoredDeviceText]). Taken only from the
 /// entries of a `files` list and from a `metadata`. [json] itself is not
 /// changed, and is returned when it holds none.
-Object? withoutDeviceText(Object? json) {
+Object? withoutDeviceText(Object? json) =>
+    _without(json, const {kOpenRouterFileAnnotationsMetadataKey});
+
+/// [json], anything that leaves this device for a server or a file, without what is
+/// this device's own: [withoutDeviceText], why an answer failed here, and the
+/// [kRecoveryMarks].
+Object? withoutDeviceOwn(Object? json) =>
+    _without(withoutAnswerFailures(json), const {
+      kOpenRouterFileAnnotationsMetadataKey,
+      ...kRecoveryMarks,
+    });
+
+Object? _without(Object? json, Set<String> metadataKeys) {
   if (json is TypedData) return json;
   if (json is List) {
     List<Object?>? next;
     for (var i = 0; i < json.length; i++) {
-      final kept = withoutDeviceText(json[i]);
+      final kept = _without(json[i], metadataKeys);
       if (identical(kept, json[i])) continue;
       (next ??= List<Object?>.of(json))[i] = kept;
     }
@@ -40,7 +54,7 @@ Object? withoutDeviceText(Object? json) {
   if (json is! Map) return json;
   Map<String, dynamic>? next;
   for (final MapEntry(:key, :value) in json.entries) {
-    var kept = withoutDeviceText(value);
+    var kept = _without(value, metadataKeys);
     if (key == 'files' && kept is List && kept.any(_holdsText)) {
       kept = [
         for (final file in kept)
@@ -48,8 +62,8 @@ Object? withoutDeviceText(Object? json) {
       ];
     } else if (key == 'metadata' &&
         kept is Map &&
-        kept.containsKey(kOpenRouterFileAnnotationsMetadataKey)) {
-      kept = _withoutKeys(kept, const {kOpenRouterFileAnnotationsMetadataKey});
+        metadataKeys.any(kept.containsKey)) {
+      kept = _withoutKeys(kept, metadataKeys);
     }
     if (identical(kept, value)) continue;
     next ??= _withoutKeys(json, const {});

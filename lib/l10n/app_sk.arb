@@ -3214,6 +3214,8 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "Conduit nemohol opustiť „{channel}“. Skúste to znova.",
+  "channelDeleteRefused": "Conduit nemohol odstrániť „{channel}“. Skúste to znova.",
   "channelEdit": "Upraviť kanál",
   "@channelEdit": {
     "description": "Button label to edit channel details"
@@ -6162,6 +6164,7 @@
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
   "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
   "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
+  "chatDeleteRefused": "Server neodstránil chat „{title}“. Je opäť medzi vašimi chatmi.",
   "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
   "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",
   "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",

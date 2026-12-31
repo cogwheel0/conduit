@@ -1164,12 +1164,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  // The shell keeps a channel mounted out of sight once another page shows,
-  // and a page pushed over it keeps it behind, so a slow Leave or Delete can
-  // finish there.
+  // The server's answer can come once another page shows.
   for (final action in ['leave', 'delete']) {
     for (final meanwhile in ['stays', 'switches', 'covers']) {
-      testWidgets('a slow $action goes to the chat only from its channel '
+      testWidgets('a slow $action closes the channel alone, at once '
           '(meanwhile the user $meanwhile)', (tester) async {
         final api = _HeldChannelApi(
           channels: [
@@ -1245,6 +1243,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         check(api.requests).deepEquals(['$action:channel-1']);
+        check(router.state.matchedLocation).equals(Routes.chat);
 
         switch (meanwhile) {
           case 'switches':

@@ -523,6 +523,11 @@ void main() {
         await Future<void>.delayed(const Duration(seconds: 1));
         check(texts(page)).deepEquals(['Robin?', 'robin', 'Wren?', 'w']);
         check(page.messages.last.isStreaming).isTrue();
+        check(
+          page.container
+              .read(chatMessagesProvider.notifier)
+              .wasAskedHere('m3'),
+        ).isFalse();
         await Future<void>.delayed(const Duration(seconds: 5));
         final reads = page.web.reads;
         write('wr');
@@ -727,4 +732,58 @@ void main() {
       }
     });
   });
+
+  for (final (what, copy, done, tasksRead) in [
+    ('shorter than what is shown', 'robin', true, true),
+    ('empty', '', true, true),
+    ('whole, its tasks not to be read', 'robin and wren', true, false),
+    ('not finished, its tasks not to be read', 'robin and wren', false, false),
+  ]) {
+    onPage('a followed answer ends once its finished copy no longer changes: '
+        '$what', (page) async {
+      const shown = 'robin and wren';
+      page.save([('Robin?', true), (shown, false)]);
+      await Future<void>.delayed(const Duration(seconds: 10));
+      check(texts(page)).deepEquals(['Robin?', shown]);
+      check(page.messages.last.isStreaming).isTrue();
+
+      page
+        ..web.tasksRead = tasksRead
+        ..save([('Robin?', true), (copy, done)])
+        ..server.endTask(_chat, 'task-1');
+      await Future<void>.delayed(const Duration(seconds: 55));
+      check(page.messages.last.isStreaming).equals(!done);
+      // Written elsewhere: once it has ended, the server's copy is the answer.
+      check(texts(page)).deepEquals(['Robin?', copy]);
+    });
+  }
+
+  for (final again in [true, false]) {
+    onPage('another person\'s reply after a followed answer whose tasks can\'t '
+        'be read is followed to its end${again ? ', once they can again' : ''}', (
+      page,
+    ) async {
+      page
+        ..web.tasksRead = false
+        ..save([..._ended, ('Wren?', true), ('wr', false)])
+        ..server.endTask(_chat, 'task-1');
+      await Future<void>.delayed(const Duration(seconds: 50));
+      check([
+        for (final message in page.messages)
+          (message.content, message.isStreaming),
+      ]).deepEquals([
+        ('Robin?', false),
+        ('robin', false),
+        ('Wren?', false),
+        ('wr', true),
+      ]);
+
+      page
+        ..web.tasksRead = again
+        ..save(_wentOn);
+      await Future<void>.delayed(const Duration(minutes: 2));
+      check(texts(page)).deepEquals(all);
+      check(page.messages.last.isStreaming).isFalse();
+    });
+  }
 }

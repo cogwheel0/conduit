@@ -204,7 +204,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
   void _queueDraft() {
     if (!widget.enabled ||
         (_controller.text.trim().isEmpty &&
-            ref.read(attachedFilesProvider).isEmpty)) {
+            ref.read(boxFilesProvider).isEmpty)) {
       return;
     }
     final wireText = _controller.toWireFormat().trim();
@@ -227,33 +227,57 @@ extension _ComposerBusyControls on _ModernChatInputState {
     // Hermes reads no Open WebUI markup.
     final text = _controller.text.trim();
     // A file can come while Steer's menu is open.
-    if (text.isEmpty || ref.read(attachedFilesProvider).isNotEmpty) return;
-    final draft = _controller.snapshotDraft();
+    if (text.isEmpty || ref.read(boxFilesProvider).isNotEmpty) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final origin = ref.read(composerDraftContextProvider);
+    final binding = _draftBinding;
+    final snapshot = _controller.snapshotDraft();
+    var taken = false;
+    String? why;
     _setDesktopQueueActionBusy(true);
+    final pressed = pressMessage(container, text);
+    final send = _emptyBox();
     try {
-      final accepted = await ref
+      await ref
           .read(hermesBusyTurnControllerProvider)
           .submit(
             action: action,
             text: text,
             localStreaming: ref.read(isChatStreamingProvider),
+            onTaken: () => taken = true,
           );
-      if (!mounted || !accepted) return;
-      // Its names count too: another can stand there under the same words.
-      if (_controller.snapshotDraft() != draft) return;
-      _controller.clearMentions();
-      _controller.clear();
-      _focusNode.requestFocus();
     } on HermesSteerUncertain {
-      // The turn may have it already: the text stays, and is not resent.
-      if (!mounted) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.hermesSteerUncertain,
-        type: AdaptiveSnackBarType.warning,
-      );
+      // The turn may have it already: the text comes back, and is not resent.
+      if (mounted) why = AppLocalizations.of(context)!.hermesSteerUncertain;
     } finally {
-      if (mounted) _setDesktopQueueActionBusy(false);
+      if (taken) {
+        unawaited(pressed.record?.safe());
+        binding?.sendTaken(send);
+      } else {
+        await _giveBack(
+          null,
+          binding,
+          origin,
+          snapshot,
+          Future.value(const []),
+          pressed,
+        );
+      }
+      if (mounted) {
+        _setDesktopQueueActionBusy(false);
+        // Only in the chat it was written in.
+        if (!taken &&
+            composerDraftKey(ref.read(composerDraftContextProvider)) ==
+                composerDraftKey(origin)) {
+          AdaptiveSnackBar.show(
+            context,
+            message: why ?? AppLocalizations.of(context)!.errorMessage,
+            type: why == null
+                ? AdaptiveSnackBarType.error
+                : AdaptiveSnackBarType.warning,
+          );
+        }
+      }
     }
   }
 }

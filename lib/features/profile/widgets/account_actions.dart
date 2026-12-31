@@ -10,6 +10,7 @@ import 'package:conduit_core/navigation/route_redirect.dart'
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -90,6 +91,15 @@ Future<bool> useHermesConnectionReading(
   BuildContext context,
   T Function<T>(ProviderListenable<T> provider) read,
   String connectionId,
+) => read(hermesConnectionPressedProvider.notifier).during(
+  connectionId,
+  () => _useHermesConnection(context, read, connectionId),
+);
+
+Future<bool> _useHermesConnection(
+  BuildContext context,
+  T Function<T>(ProviderListenable<T> provider) read,
+  String connectionId,
 ) async {
   if (read(hermesActiveConnectionIdProvider) != connectionId) {
     final switched = await switchHermesConnectionOf(
@@ -99,9 +109,13 @@ Future<bool> useHermesConnectionReading(
     );
     if (!switched || !context.mounted) return false;
   }
-  if (read(hermesEnabledProvider)) return true;
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
-    await read(hermesConfigProvider.notifier).setEnabled(true);
+    if (!read(hermesEnabledProvider)) {
+      await read(hermesConfigProvider.notifier).setEnabled(true);
+    }
+    // Picked by hand: a sign-in it still needs is asked for in its chats.
+    await endDemoForHermes(container, joins: true, picked: true);
     return true;
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -695,11 +709,12 @@ void connectFirstOpenWebUiAccount(
 /// say so.
 Future<bool> abandonAddedAccount(BuildContext context, WidgetRef ref) async {
   final router = GoRouter.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
   var left = false;
   try {
-    left = await ref
-        .read(primaryAccountSwitcherProvider)
-        .abandonPendingSignIn();
+    left = addedFromDemo(container) != null
+        ? await giveUpForDemo(container)
+        : await ref.read(primaryAccountSwitcherProvider).abandonPendingSignIn();
   } catch (error, stackTrace) {
     DebugLogger.error(
       'abandon-added-account-failed',
@@ -715,6 +730,7 @@ Future<bool> abandonAddedAccount(BuildContext context, WidgetRef ref) async {
     return true;
   }
   if (!context.mounted) return true;
+  if (addedFromDemo(container) != null) return false;
   // Not dropped because a sign-in reached it is not still pending; read
   // again, not as last shown. Unreadable, it may be: stay.
   final stillPending = await ref

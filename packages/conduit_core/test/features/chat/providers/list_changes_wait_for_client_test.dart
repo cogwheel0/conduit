@@ -723,7 +723,11 @@ void main() {
       check((await db.chatsDao.getChat('chat'))!.archived).isTrue();
     });
 
-    test('a delete leaves a chat of its id made since alone', () async {
+    test('a delete of somebody else\'s leaves a chat of its id made since '
+        'alone', () async {
+      await db
+          .update(db.chats)
+          .write(const ChatsCompanion(userId: Value('mara')));
       // Next in the chat's lock, right behind the delete.
       late final Future<void> madeAgain;
       asked.whileDeleting = () => madeAgain = container

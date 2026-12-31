@@ -16,7 +16,7 @@ final sidebarTabAvailabilityProvider = Provider<SidebarTabAvailability>((ref) {
   return SidebarTabAvailability(
     hermesOnly: ref.watch(hermesOnlyModeProvider),
     hasOpenWebUi: ref.watch(openWebUiAccountAvailableProvider),
-    hermesEnabled: ref.watch(hermesEnabledProvider),
+    hermesEnabled: ref.watch(hermesEnabledProvider) && !demoIsOn(ref.watch),
     notesEnabled: ref.watch(notesFeatureEnabledProvider),
     terminalEnabled: ref.watch(terminalTabVisibleProvider),
     channelsEnabled: ref.watch(channelsFeatureEnabledProvider),

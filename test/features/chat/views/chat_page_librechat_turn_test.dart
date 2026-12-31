@@ -193,14 +193,32 @@ void main() {
             await tester.enterText(find.byType(TextField), 'markAskedx tides?');
             await tester.pump();
             final opened = server.nextStream;
+            List<String>? ahead;
+            app.listen(turnOnItsWayProvider, (_, turn) {
+              ahead ??= turn == null
+                  ? null
+                  : [for (final message in turn.turn) message.id];
+            });
             await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+            await tester.pump();
+            final question = tester.element(find.text('markAskedx tides?'));
             await pumpDatabaseOperation(tester, () => opened);
+            await _settle(tester);
+            // The rows that the page showed at the press are those in the chat.
+            check([
+              for (final message in app.read(chatMessagesProvider)) message.id,
+            ]).deepEquals(ahead!);
+            check(
+              tester.element(find.text('markAskedx tides?')),
+            ).identicalTo(question);
             final whole = '${_answer(parts)}\n\nmarkLastx words.';
             server.created('q-srv', 'markAskedx tides?');
             final cut = whole.length - 40;
             server.text('a-early', whole.substring(0, cut));
             await _settle(tester);
             check(_lines(tester)).isNotEmpty();
+            // The question stays at the top.
+            check(_lines(tester)['markAskedx']).isNotNull().isLessThan(200);
             if (atEnd) {
               await tester.drag(
                 find.byType(ChatTimelineViewport),

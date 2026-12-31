@@ -93,12 +93,16 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show AllReadBoundary, ChatsDao;
 import 'package:conduit_core/database/daos/sent_words.dart'
     show EditPlace;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/daos/stored_chat_params.dart';
+import 'package:conduit_core/database/daos/stored_chat_title.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
@@ -164,9 +168,12 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         keptByHermes,
         toldConnectionOf,
         toldThroughAccount;
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
+import 'package:conduit_core/utils/read_settled.dart'
+    show forgetFailure, readFirstAnswer;
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -188,6 +195,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
         TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
@@ -273,10 +281,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
+    show hermesConnectionIdentityInUse;
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
 import 'package:conduit_core/features/push/models/push_status.dart'
-    show PushState;
+    show PushState, PushStatus;
 import 'package:conduit_core/features/push/models/push_target.dart'
     show PushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
@@ -289,6 +299,8 @@ import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show isHermesDesktopSessionNotFound;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -298,6 +310,8 @@ import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
+import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -338,6 +352,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/navigation/providers/listed_chat_name.dart'
+    show listedChatName;
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
@@ -385,6 +401,8 @@ import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef;
 import 'package:conduit_core/features/chat/services/reviewer_mode_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads, notificationsDeliveredNow;
@@ -414,10 +432,12 @@ part 'chat_context_readers.dart';
 part 'chat_continue_response.dart';
 part 'chat_conversation_mutations.dart';
 part 'chat_data_controls_controller.dart';
+part 'chat_deletes.dart';
 part 'chat_direct_routing.dart';
 part 'chat_direct_send_checks.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
+part 'chat_answers_asked_here.dart';
 part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';
@@ -427,7 +447,9 @@ part 'chat_headless_completion.dart';
 part 'chat_local_save.dart';
 part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
+part 'chat_hermes_asks.dart';
 part 'chat_hermes_decisions.dart';
+part 'chat_hermes_open_turns.dart';
 part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_prompts.dart';
 part 'chat_hermes_push_watch.dart';
@@ -459,6 +481,7 @@ part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
+part 'chat_share_publishing.dart';
 part 'chat_shared_links.dart';
 part 'chat_shared_replies.dart';
 part 'chat_shown_message_ids.dart';
@@ -466,5 +489,6 @@ part 'chat_session_lifecycle.dart';
 part 'chat_terminal_agents.dart';
 part 'chat_streaming_content.dart';
 part 'chat_transcript_paging.dart';
+part 'chat_turn_on_its_way.dart';
 part 'chat_voice_chat_metadata.dart';
 part 'chat_providers.g.dart';

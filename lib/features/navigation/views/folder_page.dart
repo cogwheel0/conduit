@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -725,10 +726,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
     void Function()? retireFiles;
-    // The message is in its chat, failed, and its files are in the tray still.
+    // The message is in its chat, failed: its files go out of the box with it,
+    // unless only the box can send it again.
     void leaveFiles() {
       final (id, retire) = (pendingSend?.userMessageId, retireFiles);
       if (id == null || retire == null) return;
+      if (!pendingSend!.backInBox) return retire();
       container.read(leftInBoxProvider).left(id, retire);
     }
 
@@ -1474,6 +1477,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     context.goNamed(RouteNames.folder, pathParameters: {'id': folderId});
   }
 
+  final _sendFlight = ChatPageSendFlight();
+
   Future<void> _selectConversation(Conversation conversation) =>
       openSidebarConversation(context, ref, conversation);
 
@@ -1503,7 +1508,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         backgroundColor: context.conduitTheme.surfaceBackground,
         extendBodyBehindAppBar: true,
         appBar: _buildAdaptiveAppBar(context, l10n, folder),
-        body: _buildBody(context, foldersAsync),
+        // The words sent from here stand until the chat opens.
+        body: _sendFlight.scope(context, _buildBody(context, foldersAsync)),
       ),
     );
   }

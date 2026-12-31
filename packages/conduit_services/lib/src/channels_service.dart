@@ -365,26 +365,22 @@ final class ChannelsService {
 
   Future<ChannelList> delete(String id) async {
     final session = _session();
-    await _api().deleteChannel(id);
+    _api();
+    final deleted = _container.read(channelsListProvider.notifier).delete(id);
+    if (_focused == id) _setFocused(null);
+    await deleted;
     _sameAccount(session);
-    _forget(id);
     return list();
   }
 
   Future<ChannelList> leave(String id) async {
     final session = _session();
-    await _api().updateMemberActiveStatus(id, isActive: false);
-    _sameAccount(session);
-    _forget(id);
-    return list();
-  }
-
-  void _forget(String id) {
-    _container.read(channelsListProvider.notifier).removeChannel(id);
-    if (_container.read(activeChannelProvider)?.id == id) {
-      _container.read(activeChannelProvider.notifier).clear();
-    }
+    _api();
+    final left = _container.read(channelsListProvider.notifier).leave(id);
     if (_focused == id) _setFocused(null);
+    await left;
+    _sameAccount(session);
+    return list();
   }
 
   Future<ChannelList> setMuted(ChannelMute mute) async {
@@ -825,12 +821,9 @@ final class ChannelsService {
       if (_container.read(activeChannelProvider)?.id == channelId) {
         _container.read(activeChannelProvider.notifier).set(channel);
       }
-      final listed = _listed(channelId);
-      if (listed != null) {
-        _container
-            .read(channelsListProvider.notifier)
-            .updateChannel(listed.copyWith(userCount: channel.userCount));
-      }
+      _container
+          .read(channelsListProvider.notifier)
+          .setUserCount(channelId, channel.userCount);
     } on Object {
       // The count catches up the next time the channel opens.
     }

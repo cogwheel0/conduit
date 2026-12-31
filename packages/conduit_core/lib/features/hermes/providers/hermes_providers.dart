@@ -30,12 +30,15 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         activeServerProvider,
         deviceConnectionsHeldProvider,
+        demoIsOn,
         reviewerModeProvider,
         selectedModelProvider;
 
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -67,6 +70,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
@@ -1995,7 +1999,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
       admission == _connectionMutationEpoch;
 
   Future<void> _cancelActiveRuns() async {
-    final stopFutures = ref.read(hermesRunRegistryProvider).cancelAll();
+    final registry = ref.read(hermesRunRegistryProvider);
+    registry.requests.cutAll();
+    final stopFutures = registry.cancelAll();
 
     // cancelAll() revokes every run token synchronously. Interrupt session-key
     // preparation only after that ownership boundary has moved so chat
@@ -2350,8 +2356,10 @@ final hermesOnlyModeProvider = Provider<bool>((ref) {
   return !openWebUiAuthenticated;
 });
 
-/// The Hermes client, or null when Hermes is disabled / not fully configured.
+/// The Hermes client, or null when Hermes is disabled / not fully configured, and
+/// in the demo, which reaches no backend.
 final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
+  if (demoIsOn(ref.watch)) return null;
   ref.watch(hermesConnectionGenerationProvider);
   ref.watch(
     hermesConfigProvider.select(
@@ -2426,11 +2434,15 @@ Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) {
   if (service is! HermesDesktopApiService) {
     return Stream.value(HermesDesktopTurnState.idle);
   }
-  final conversation = ref.watch(activeConversationProvider);
-  if (!isNativeHermesConversation(conversation)) {
-    return Stream.value(HermesDesktopTurnState.idle);
-  }
-  final storedId = conversation?.metadata['hermesSessionId']?.toString();
+  // By the session alone: made anew with every change to the chat (its title, its
+  // messages), it would not be known for a moment each time.
+  final storedId = ref.watch(
+    activeConversationProvider.select(
+      (chat) => isNativeHermesConversation(chat)
+          ? chat?.metadata['hermesSessionId']?.toString()
+          : null,
+    ),
+  );
   if (storedId == null || storedId.isEmpty) {
     return Stream.value(HermesDesktopTurnState.idle);
   }
@@ -2450,9 +2462,14 @@ final class HermesTranscriptChange {
 final hermesDesktopTranscriptChangesProvider =
     StreamProvider<HermesTranscriptChange>((ref) {
       final service = ref.watch(hermesApiServiceProvider);
-      return service is HermesDesktopApiService
-          ? service.transcriptChanges.map(HermesTranscriptChange.new)
-          : const Stream<HermesTranscriptChange>.empty();
+      if (service is! HermesDesktopApiService) {
+        return const Stream<HermesTranscriptChange>.empty();
+      }
+      // Weak: not started for this.
+      ref.listen(isOnlineProvider, weak: true, (was, online) {
+        if (was == false && online) unawaited(service.hearEndsAgain());
+      });
+      return service.transcriptChanges.map(HermesTranscriptChange.new);
     });
 
 /// Each new title a Desktop gateway gives a session, by its stored id.
@@ -4380,12 +4397,18 @@ final class HermesTurnCompletion {
     required this.message,
     required this.runId,
     this.title,
+    this.openWebUiChat,
   });
+
+  /// The Open WebUI chat it answers in, and the account that keeps it; null in
+  /// a session's own chat.
+  final ({String accountId, String chatId})? openWebUiChat;
 
   /// The saved connection that ran it.
   final String connectionId;
 
-  /// The server session it belongs to.
+  /// The server session it belongs to; empty when an answer in an Open WebUI
+  /// chat ended before it had one.
   final String sessionId;
 
   /// The reply: its content, or its error.
@@ -4436,7 +4459,13 @@ class HermesRunRegistry {
     _completions.add(completion);
   }
 
-  void dispose() => _completions.close();
+  /// Those that ask for the runs' names.
+  final requests = HermesRunRequests();
+
+  void dispose() {
+    requests.cutAll();
+    _completions.close();
+  }
 
   /// Calls [callback] once no run is active: now, or when the last one ends.
   void whenIdle(void Function() callback) =>
@@ -4703,10 +4732,15 @@ class HermesRunRegistry {
   /// Cancels and forgets the run for [assistantMessageId]. The returned future
   /// waits for both the owner-bound remote stop (when the run id is known) and
   /// pending transport settlement (when create/preflight is still in flight).
-  Future<void>? cancel(HermesRunKey key) {
+  ///
+  /// This is the person's Stop, so a run that has no id yet is waited for
+  /// ([HermesRunRequests]). [cancelOwned] and [cancelAll] wait for none.
+  Future<void>? cancel(HermesRunKey key) => _cancel(key, kHermesTurnStopped);
+
+  Future<void>? _cancel(HermesRunKey key, String why) {
     final run = _runs.remove(key);
     if (run == null) return null;
-    final stopped = _cancelDetached(run);
+    final stopped = _cancelDetached(run, why);
     _notifyIfIdle();
     return stopped;
   }
@@ -4718,6 +4752,7 @@ class HermesRunRegistry {
     HermesRunKey key, {
     required CancelToken cancelToken,
   }) {
+    requests.cut(cancelToken);
     final run = _runs[key];
     if (run == null || !identical(run.cancelToken, cancelToken)) return null;
     _runs.remove(key);
@@ -4750,10 +4785,10 @@ class HermesRunRegistry {
     return cancel(matches.single);
   }
 
-  Future<void> _cancelDetached(_ActiveRun run) async {
+  Future<void> _cancelDetached(_ActiveRun run, [String why = 'ended']) async {
     run.cancelled = true;
     _stopped[run.cancelToken] = true;
-    run.cancelToken.cancel('stopped');
+    run.cancelToken.cancel(why);
     for (final callback in run.onCancelled) {
       try {
         callback();
@@ -4783,12 +4818,23 @@ class HermesRunRegistry {
     }
   }
 
+  /// Ends the run of [cancelToken] here alone ([kHermesTurnLeft]).
+  void leave(CancelToken cancelToken) {
+    for (final run in _runs.values) {
+      if (identical(run.cancelToken, cancelToken)) run.stopRemote = null;
+    }
+    cancelToken.cancel(kHermesTurnLeft);
+  }
+
   List<Future<void>> cancelAll() => cancelWhere((_) => true);
 
-  List<Future<void>> cancelWhere(bool Function(HermesRunKey key) test) {
+  List<Future<void>> cancelWhere(
+    bool Function(HermesRunKey key) test, {
+    String why = 'ended',
+  }) {
     final stops = <Future<void>>[];
     for (final key in _runs.keys.where(test).toList(growable: false)) {
-      final stop = cancel(key);
+      final stop = _cancel(key, why);
       if (stop != null) stops.add(stop);
     }
     return stops;

@@ -293,6 +293,181 @@ void main() {
     }
   });
 
+  // Such an answer can have holes: words that came while no socket was there.
+  test(
+    'an answer whose end was not heard gives way to the stored one, whatever '
+    'its words, once that has its end, where it is known what was there '
+    'before',
+    () {
+      const said = '| Day | | --- |\n| 1 | Old town walk |';
+      final whole = _message(
+        'assistant',
+        '| Day | Morning |\n| --- | --- |\n| 1 | Old town walk |',
+        row: 5,
+      );
+      final step = _message(
+        'assistant',
+        'I look it up.',
+        row: 5,
+        tools: [_tool('look_up')],
+      );
+      for (final (what, after, row, gives) in [
+        ('the whole answer', 3, whole, true),
+        ('a step, which more follows', 3, step, false),
+        ('an earlier answer to the same', 5, whole, false),
+      ]) {
+        for (final code in [
+          AnswerErrorCode.hermesUnsure,
+          AnswerErrorCode.cutOff,
+        ]) {
+          final kept = HermesKeptTurn(
+            answer: _message(
+              'assistant',
+              said,
+            ).copyWith(error: ChatMessageError(failure: AnswerFailure(code))),
+            finished: true,
+            question: asked,
+            sentAfter: after,
+          );
+          final joined = joinHermesKeptTurns(
+            [_message('user', asked.content, row: 4), row],
+            [kept],
+          );
+          final alone = gives && code == AnswerErrorCode.hermesUnsure;
+          check(
+            because: '$what, $code',
+            joined.found[kept]?.whole,
+          ).equals(alone ? true : null);
+          if (!alone) continue;
+          check(joined.messages).length.equals(2);
+          check(joined.messages.last.content).equals(whole.content);
+          check(joined.messages.last.error).isNull();
+        }
+      }
+    },
+  );
+
+  // An older gateway, the API server, or a read that failed: what was there
+  // before the turn isn't known, only what this chat had read (row 3).
+  for (final (what, shown, tools, answers, own) in [
+    (
+      'it goes on from the words shown',
+      'It is. Un',
+      false,
+      ['It is. Until ten.'],
+      0,
+    ),
+    (
+      'it says something else',
+      'It is. Un',
+      false,
+      ['Closed since noon.'],
+      null,
+    ),
+    ('it has a hole', 'It ten.', false, ['It is. Until ten.'], null),
+    (
+      'one of two goes on from them',
+      'It is. Un',
+      false,
+      ['Closed since noon.', 'It is. Until ten.'],
+      1,
+    ),
+    (
+      'both go on from them',
+      'It is.',
+      false,
+      ['It is. Until nine.', 'It is. Until ten.'],
+      null,
+    ),
+    ('nothing was shown yet', '', false, ['It is. Until ten.'], 0),
+    (
+      'nothing was shown yet, and there are two',
+      '',
+      false,
+      ['Closed since noon.', 'It is. Until ten.'],
+      null,
+    ),
+    (
+      'a tool was shown that it did not use',
+      '',
+      true,
+      ['It is. Until ten.'],
+      null,
+    ),
+  ]) {
+    test(
+      'an answer whose end was not heard gives way ${own == null ? 'to none' : 'to its own'} where nobody '
+      'knows what was there before: $what',
+      () {
+        final kept = HermesKeptTurn(
+          answer:
+              _message(
+                'assistant',
+                shown,
+                tools: [if (tools) _tool('look_up')],
+              ).copyWith(
+                error: ChatMessageError(
+                  failure: AnswerFailure(AnswerErrorCode.hermesUnsure),
+                ),
+              ),
+          finished: true,
+          question: asked,
+          after: 3,
+        );
+        final joined = joinHermesKeptTurns(
+          [
+            for (final (index, answer) in answers.indexed) ...[
+              _message('user', asked.content, row: 4 + 2 * index),
+              _message('assistant', answer, row: 5 + 2 * index),
+            ],
+          ],
+          [kept],
+        );
+        check(joined.found[kept]?.answer.content)
+            .equals(own == null ? null : answers[own]);
+        if (own == null) return;
+        check(joined.found[kept]!.whole).isTrue();
+        check(joined.found[kept]!.answer.error).isNull();
+      },
+    );
+  }
+
+  /// Another client asked the same after this chat was last read (row 3), and
+  /// before the turn was sent (row 5).
+  test('an answer whose end was not heard is not taken for the one another '
+      'client got to the same question', () {
+    final others = [
+      _message('user', asked.content, row: 4),
+      _message('assistant', 'Closed since noon.', row: 5),
+    ];
+    final own = [
+      _message('user', asked.content, row: 6),
+      _message('assistant', 'It is. Until ten.', row: 7),
+    ];
+    for (final (rows, shown) in [
+      (others, ['Closed since noon.']),
+      ([...others, ...own], ['Closed since noon.', 'It is. Until ten.']),
+    ]) {
+      final kept = HermesKeptTurn(
+        answer: _message('assistant', 'It Until').copyWith(
+          error: ChatMessageError(
+            failure: AnswerFailure(AnswerErrorCode.hermesUnsure),
+          ),
+        ),
+        finished: true,
+        question: asked,
+        after: 3,
+        sentAfter: 5,
+      );
+      final joined = joinHermesKeptTurns(rows, [kept]);
+      check(joined.found[kept]?.whole).equals(rows == others ? null : true);
+      check([
+        for (final message in joined.messages)
+          if (message.role == 'assistant') message.content,
+      ]).deepEquals(shown);
+    }
+  });
+
   // As with an older page of a long turn, put before what is on screen.
   test('an answer already shown is there once beside stored rows of its turn, '
       'with or without the last one', () {

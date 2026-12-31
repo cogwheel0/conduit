@@ -69,6 +69,13 @@ const String kStoppedHereMetadataKey = 'stoppedHere';
 /// Kept on this device only.
 const String kSettledHereMetadataKey = 'settledHere';
 
+/// Where an answer's metadata says this device writes it itself, from its first
+/// row until its end is stored: one no run here writes any more was cut off. Its
+/// end then goes to the server only over a copy of the same run, which the time it
+/// began tells (`cutOffGivesWay`). Kept on this device only, so a copy of another
+/// device's in its place has none.
+const String kWrittenHereMetadataKey = 'writtenHere';
+
 /// Where an answer's metadata says this device shows it as ended without
 /// knowing that it has: the server may still write it, as it does inside the
 /// request when there is no live connection, with no task to be seen. Its end
@@ -82,6 +89,17 @@ const String kEndUnknownMetadataKey = 'endUnknown';
 /// does not keep its chat read. Kept on this device only, through a failed
 /// attempt.
 const String kTakenFromServerMetadataKey = 'takenFromServer';
+
+/// What this device notes in an answer's metadata of how it ended, or didn't, here:
+/// another one would take it for its own. No request carries any of it, nor does an
+/// export (`withoutDeviceOwn`).
+const Set<String> kRecoveryMarks = {
+  kEndUnknownMetadataKey,
+  kSettledHereMetadataKey,
+  kStoppedHereMetadataKey,
+  kTakenFromServerMetadataKey,
+  kWrittenHereMetadataKey,
+};
 
 extension ChatMessageComparisonFields on ChatMessage {
   /// Whether the server holds this question until a running reply ends.

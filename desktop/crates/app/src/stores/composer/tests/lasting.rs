@@ -7,6 +7,7 @@ use conduit_protocol::{DraftItemDto, KnowledgeSummary};
 use super::super::lasting::{Copies, NoCopy};
 use super::*;
 
+mod gone;
 mod typed_on;
 
 type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadError>>;
@@ -167,7 +168,7 @@ fn a_file_refused_without_a_session_is_stored_once_there_is_one(cx: &mut TestApp
 
     disk.full.store(false, std::sync::atomic::Ordering::SeqCst);
     there(&daemon);
-    store.update(cx, |s, cx| s.sessions_are(&[], cx));
+    store.update(cx, |s, cx| s.sessions_are(&[], "", cx));
     cx.run_until_parked();
     // With its copy; it was still on its way to the server.
     assert_eq!(disk.files("new"), [("Slow.md".into(), true, None, true)]);
@@ -859,46 +860,6 @@ fn what_came_from_outside_is_stored_no_more_in_a_temporary_chat(cx: &mut TestApp
     assert_eq!(names(&store, cx), ["shared.txt"]);
     assert_eq!(words(&daemon).as_deref(), Some("Mine"));
     assert_eq!(stored(&disk), ["mine.txt"]);
-}
-
-/// The words and files of a deleted chat are stored no more: not those typed
-/// last, nor what comes back unsent. One a refused delete brings back stores
-/// them again.
-#[gpui_kit::test]
-fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
-    let disk = Disk::default();
-    let (daemon, store, _slow) = disk.run(chat("a"), cx);
-    add(&store, "a.txt", cx);
-    store.update(cx, |s, cx| s.draft_changed("Half a th", vec![], cx));
-    let saves = |daemon: &FakeDaemon| {
-        let saves = daemon.calls::<methods::DraftsSave>();
-        saves.iter().filter(|c| c["chatId"] == "a").count()
-    };
-    let before = saves(&daemon);
-    // The daemon deletes what it stored with the chat.
-    disk.drafts.lock().unwrap().remove("a");
-    store.update(cx, |s, cx| s.chat_deleted("a", cx));
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
-    store.update(cx, |s, cx| s.switch_draft(chat("b"), "Half a thought", cx));
-    cx.run_until_parked();
-    store.update(cx, |s, cx| {
-        let used = OneShot {
-            scope: s.scope,
-            attachments: vec![Attachment::uploaded_for_test(99, "sent.txt", "f99")],
-            ..OneShot::default()
-        };
-        s.keep_unsent(chat("a").unwrap(), "Unsent", used, cx);
-    });
-    cx.executor().advance_clock(Duration::from_secs(30));
-    cx.run_until_parked();
-    assert_eq!(saves(&daemon), before);
-
-    show(&store, chat("a"), cx);
-    assert!(names(&store, cx).is_empty());
-    store.update(cx, |s, cx| s.save_typed("Back", cx));
-    cx.run_until_parked();
-    assert!(saves(&daemon) > before);
 }
 
 /// The daemon refuses to store a chat's draft: the one its file comes from goes

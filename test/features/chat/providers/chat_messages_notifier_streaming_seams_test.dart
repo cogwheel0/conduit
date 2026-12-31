@@ -284,12 +284,12 @@ final class _CountingStopApi extends ApiService {
 }
 
 final class _FailOnceConversationLocks extends ConversationLocks {
-  var _shouldFail = true;
+  var shouldFail = true;
 
   @override
   Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
-    if (_shouldFail) {
-      _shouldFail = false;
+    if (shouldFail) {
+      shouldFail = false;
       return Future<T>.error(StateError('transient database write failure'));
     }
     return super.runExclusive(chatId, action);
@@ -4452,7 +4452,7 @@ void main() {
       'failed OpenWebUI persistence survives trim and retries on adoption',
       () async {
         final service = _MultiRunHermesApi();
-        final locks = _FailOnceConversationLocks();
+        final locks = _FailOnceConversationLocks()..shouldFail = false;
         addTearDown(service.closeStreams);
         final container = _testContainer(
           overrides: [
@@ -4534,6 +4534,8 @@ void main() {
         await service.twoStreamsStarted.future.timeout(
           const Duration(seconds: 1),
         );
+        await pumpEventQueue();
+        locks.shouldFail = true;
         service
           ..emit('retry-a', const HermesTokenDelta('Durable A'))
           ..emit('retry-a', const HermesRunDone())
@@ -4546,7 +4548,6 @@ void main() {
           conversationA.id,
           assistantA.id,
         );
-        check(failedPrimary).isNotNull();
         check(failedPrimary!.content).isEmpty();
 
         container.read(activeConversationProvider.notifier).set(conversationA);
@@ -4555,7 +4556,6 @@ void main() {
           conversationA.id,
           assistantA.id,
         );
-        check(retried).isNotNull();
         check(retried!.content).equals('Durable A');
         final payload = jsonDecode(retried.payload) as Map<String, dynamic>;
         check(payload['isStreaming']).equals(false);

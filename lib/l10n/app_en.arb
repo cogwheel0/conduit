@@ -4089,6 +4089,24 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "Conduit couldn't leave “{channel}”. Try again.",
+  "@channelLeaveRefused": {
+    "description": "Notice when the server did not leave a channel that was already taken off the list; the channel is in the list again.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "channelDeleteRefused": "Conduit couldn't delete “{channel}”. Try again.",
+  "@channelDeleteRefused": {
+    "description": "Notice when the server did not delete a channel that was already taken off the list; the channel is in the list again.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "channelEdit": "Edit Channel",
   "@channelEdit": {
     "description": "Button label to edit channel details"
@@ -8604,6 +8622,13 @@
   "chatMoveRefused": "Your server didn't move “{title}”. It's back where it was.",
   "@chatMoveRefused": {
     "description": "Notice when the server refused to move a chat to another folder: it is where it was, in a folder or in none.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatDeleteRefused": "Your server didn't delete “{title}”. It's back in your chats.",
+  "@chatDeleteRefused": {
+    "description": "Notice when the server refused to delete a chat that was already taken off the list: it is in the list again. The refusal stays, so it doesn't say to try again. {title} may be cut.",
     "placeholders": {
       "title": {"type": "String"}
     }

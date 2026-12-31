@@ -1,5 +1,6 @@
 import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -24,6 +25,9 @@ enum ChatRefusal {
 
   /// Its move: it is in the folder it was in.
   moved,
+
+  /// Its delete: it is back.
+  deleted,
 
   /// Any change: the server no longer has it.
   gone,
@@ -82,6 +86,42 @@ class RefusedChatChanges {
           chats.envelopeChangedSince(op.chatId!, envelopes) ||
           chats.titleWrittenSince(op.chatId!, titles),
     );
+  }
+
+  /// Returns once the refused delete [op] is done with: the chat is back, with
+  /// all that waited in it, or it was gone already. Throws what the drainer
+  /// tries again when nothing can be told yet.
+  Future<void> settleDelete(OutboxOp op, SyncTerminalException refused) async {
+    await _confirm(refused);
+    final session = _session();
+    final chatId = op.chatId!;
+    final server = await _serverCopy(chatId, refused);
+    await _locks.runExclusive(chatId, () async {
+      void requireSession() {
+        if (session == null || !identical(_session(), session)) {
+          throw _Waits(refused);
+        }
+      }
+
+      requireSession();
+      final chat = await _db.chatsDao.getChat(chatId);
+      requireSession();
+      if (server == null || chat == null) {
+        return _db.chatsDao.purgeReconciledChat(chatId);
+      }
+      await _db.transaction(() async {
+        await _db.chatsDao.bringBack(chatId, refusedSeq: op.seq);
+        // Undone: the delete waits for the session in use now.
+        requireSession();
+      });
+      _tell?.call(ChatRefusal.deleted, chat.title);
+    });
+  }
+
+  /// An update met by the delete of its chat, whatever became of it, is not
+  /// done: it goes with the chat, or is sent once the server refused the delete.
+  Future<void> requireNoDelete(String chatId) async {
+    if (await _db.outboxDao.waitsForDelete(chatId)) throw const _MetByDelete();
   }
 
   /// Runs [read], which looks at the chat before the update [op] is sent, and
@@ -146,7 +186,7 @@ class RefusedChatChanges {
       // the archive and the folder are as they are there: no pull may look at
       // the chat again, as its date can be the one stored here.
       await _db.transaction(() async {
-        final owed = await _db.outboxDao.hasUnconfirmedUpdate(
+        final owed = await _db.outboxDao.owesServer(
           chatId,
           exceptSeq: op.seq,
         );
@@ -214,6 +254,13 @@ class RefusedChatChanges {
     }
     throw _Waits(refused, cause);
   }
+}
+
+final class _MetByDelete implements OutboxDeferralException {
+  const _MetByDelete();
+
+  @override
+  String toString() => 'the chat is to be deleted';
 }
 
 /// The server refused a change, and nothing tells yet what that means: it is
