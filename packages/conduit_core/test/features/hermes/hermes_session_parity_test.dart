@@ -966,6 +966,89 @@ void main() {
     }
   });
 
+  test('an accepted message that is over before it starts leaves the session as '
+      'Hermes said last', () async {
+    for (final (what, said, state) in [
+      ('stopped', const <bool>[], HermesDesktopTurnState.idle),
+      ('stopped', const [false], HermesDesktopTurnState.idle),
+      ('cancelled elsewhere', const [false], HermesDesktopTurnState.idle),
+      // Another message runs by then.
+      ('stopped', const [false, true], HermesDesktopTurnState.running),
+      ('cancelled elsewhere', const [false, true], HermesDesktopTurnState.running),
+    ]) {
+      final gateway = _Gateway(authority: true);
+      final service = _service(gateway);
+      final stop = CancelToken();
+      final sent = await _send(service, gateway, stop);
+      await sent.acknowledged;
+      await pumpEventQueue();
+      for (final running in said) {
+        gateway.send(gateway.numbered('session.info', {'running': running}));
+      }
+      await pumpEventQueue();
+      check(service.turnStateFor('stored-1'))
+          .equals(HermesDesktopTurnState.running);
+      if (what == 'stopped') {
+        stop.cancel();
+      } else {
+        gateway.send({
+          ...gateway.numbered('message.complete', {'outcome': 'cancelled'}),
+          'admission_id': 'adm-1',
+        });
+      }
+      await sent.events;
+      check(because: '$what, $said', service.turnStateFor('stored-1'))
+          .equals(state);
+    }
+  });
+
+  test('a session runs until the last accepted message of two is over', () async {
+    final gateway = _Gateway(authority: true);
+    final service = _service(gateway);
+    var admissions = 0;
+    gateway.handler = (method, _) => method == 'prompt.submit'
+        ? {'admission_id': 'adm-${++admissions}'}
+        : null;
+    Future<HermesDesktopTurnState> says(
+      String type,
+      Map<String, Object?> payload, [
+      String? admission,
+    ]) async {
+      gateway.send({
+        ...gateway.numbered(type, payload),
+        'admission_id': ?admission,
+      });
+      await pumpEventQueue();
+      return service.turnStateFor('stored-1');
+    }
+
+    Future<Future<List<HermesRunEvent>>> send(String text) async {
+      final response = await service.streamDesktopResponse(
+        HermesChatInput.text(text),
+        sessionId: 'stored-1',
+        options: const HermesDesktopSessionOptions(),
+      );
+      final events = response.events.toList();
+      await pumpEventQueue();
+      return events;
+    }
+
+    const runs = HermesDesktopTurnState.running;
+    final first = await send('Tide tables for Saturday?');
+    final second = await send('And for Sunday?');
+    check(await says('message.start', {}, 'adm-1')).equals(runs);
+    check(await says('message.complete', {'text': 'Six.'}, 'adm-1')).equals(runs);
+    // Between the two.
+    check(await says('session.info', {'running': false})).equals(runs);
+    check(_text(await first)).isA<String>();
+    check(service.turnStateFor('stored-1')).equals(runs);
+    check(await says('message.start', {}, 'adm-2')).equals(runs);
+    check(await says('message.complete', {'text': 'Seven.'}, 'adm-2')).equals(runs);
+    check(await says('session.info', {'running': false}))
+        .equals(HermesDesktopTurnState.idle);
+    await second;
+  });
+
   group('a socket that drops mid-turn', () {
     /// Starts a turn, has it write "Tide " and drops the socket; the
     /// reconnect finds the turn over.

@@ -93,7 +93,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         // clears that, so the second turn onward fails the safety gate with
         // "Hermes run failed." until a resume repairs the state.
         _applyAuthoritativeRunning(
-          _runs(event),
+          _accepted.hears(event.sessionId, event.payload['running']),
           storedId: _storedIdForRuntime(event.sessionId),
           runtimeId: event.sessionId,
         );
@@ -410,8 +410,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _bindings[stored] = binding;
     _bindingSocketGenerations[storedId] = _rpc.socketGeneration;
     _bindingSocketGenerations[stored] = _rpc.socketGeneration;
-    _accepted.updateAll((id, was) => id == runtime ? running == true : was);
-    _applyAuthoritativeRunning(running, storedId: storedId, runtimeId: runtime);
+    final runs = _accepted.hears(runtime, running);
+    _applyAuthoritativeRunning(runs, storedId: storedId, runtimeId: runtime);
     if (stored != storedId) {
       _sessionTurnStates[stored] = turnStateFor(storedId);
       _emitSessionTurnState(stored);

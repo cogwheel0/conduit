@@ -65,6 +65,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
+part 'hermes_desktop_accepted_messages.dart';
 part 'hermes_desktop_administration.dart';
 part 'hermes_desktop_audio.dart';
 part 'hermes_desktop_auth_rest.dart';
@@ -818,9 +819,7 @@ final class HermesDesktopApiService
   final _turnStates = StreamController<HermesDesktopTurnState>.broadcast();
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
-  /// The sessions with an accepted message of ours that hasn't started, and
-  /// whether Hermes says meanwhile that they run ([_runs]).
-  final Map<String, bool> _accepted = {};
+  final _accepted = _AcceptedMessages();
   final _transcriptChanges = StreamController<String>.broadcast();
   final _unheardEnds = <String>{};
 
