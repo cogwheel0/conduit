@@ -1,0 +1,157 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+/// Scrolls a reversed list, whose newest row is first, so that what is read stays where
+/// it is as rows come, go or grow below it. At its end the list goes along with them.
+///
+/// The offset is corrected within the layout, as the chat's timeline does it, so no
+/// frame shows the rows moved. The list's rows are [StillListRow]s.
+class StillListScrollController extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _StillListPosition(
+    physics: physics,
+    context: context,
+    initialPixels: initialScrollOffset,
+    keepScrollOffset: keepScrollOffset,
+    oldPosition: oldPosition,
+    debugLabel: debugLabel,
+  );
+}
+
+/// A row that its list knows by [id], also once it was built anew.
+class StillListRow extends SingleChildRenderObjectWidget {
+  const StillListRow({super.key, required this.id, required super.child});
+
+  final Object id;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRow(id);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderRow).id = id;
+}
+
+class _RenderRow extends RenderProxyBox {
+  _RenderRow(this.id);
+
+  Object id;
+}
+
+class _StillListPosition extends ScrollPositionWithSingleContext {
+  _StillListPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    super.debugLabel,
+  });
+
+  static const _epsilon = 0.5;
+
+  /// How often one layout goes a page further for a row that was pushed out of it.
+  static const _mostLooks = 6;
+
+  RenderSliverMultiBoxAdaptor? _found;
+
+  /// The rows read as the last layout settled, and how far each was from the list's end.
+  List<(Object, double)> _read = const [];
+
+  /// Where the layout under way began, and what Flutter itself corrected in it.
+  double? _began;
+  double _corrected = 0;
+  int _looks = 0;
+
+  @override
+  void correctBy(double correction) {
+    _corrected += correction;
+    super.correctBy(correction);
+  }
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final settles = super.applyContentDimensions(
+      minScrollExtent,
+      maxScrollExtent,
+    );
+    if (!settles) return false;
+    final began = _began ??= pixels;
+    if (began > _epsilon && _read.isNotEmpty) {
+      final target = _stays(began);
+      if ((target - pixels).abs() > _epsilon) {
+        correctPixels(target);
+        return false;
+      }
+    }
+    _note();
+    return true;
+  }
+
+  /// The offset at which what was read is where it was, or one to look for it at.
+  double _stays(double began) {
+    final now = {for (final (id, offset) in _rows()) id: offset};
+    for (final (id, before) in _read) {
+      if (now[id] case final offset?) {
+        return (began + offset - before - _corrected).clamp(
+          minScrollExtent,
+          maxScrollExtent,
+        );
+      }
+    }
+    if (_looks++ >= _mostLooks) return began;
+    return (pixels + viewportDimension).clamp(minScrollExtent, maxScrollExtent);
+  }
+
+  void _note() {
+    _began = null;
+    _corrected = 0;
+    _looks = 0;
+    final rows = _rows().toList();
+    final first = rows.indexWhere((row) => row.$2 >= pixels);
+    // The lowest that is whole, or the one that fills the page.
+    _read = rows.sublist(
+      first < 0 ? (rows.isEmpty ? 0 : rows.length - 1) : first,
+    );
+  }
+
+  /// The rows laid out, the newest first, by how far each is from the list's end.
+  Iterable<(Object, double)> _rows() sync* {
+    final sliver = _sliver;
+    if (sliver == null) return;
+    for (
+      var child = sliver.firstChild;
+      child != null;
+      child = sliver.childAfter(child)
+    ) {
+      final offset = sliver.childScrollOffset(child);
+      if (offset == null) continue;
+      if (_idOf(child) case final id?) yield (id, offset);
+    }
+  }
+
+  static Object? _idOf(RenderObject? row) {
+    while (row != null && row is! _RenderRow) {
+      row = row is RenderObjectWithChildMixin ? row.child : null;
+    }
+    return (row as _RenderRow?)?.id;
+  }
+
+  RenderSliverMultiBoxAdaptor? get _sliver {
+    if (_found?.attached ?? false) return _found;
+    RenderSliverMultiBoxAdaptor? found;
+    void look(RenderObject object) {
+      if (found != null) return;
+      object is RenderSliverMultiBoxAdaptor
+          ? found = object
+          : object.visitChildren(look);
+    }
+
+    context.notificationContext?.findRenderObject()?.visitChildren(look);
+    return _found = found;
+  }
+}

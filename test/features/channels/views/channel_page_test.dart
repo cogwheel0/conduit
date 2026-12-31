@@ -25,6 +25,7 @@ import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import 'package:conduit/features/navigation/utils/chat_list_back.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -39,6 +40,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../channel_connection.dart';
 import '../../../support/attached_router.dart';
 
+part 'channel_page_stands_still_cases.dart';
+
 final _channelApiOwnerProvider =
     NotifierProvider<_MutableChannelApiOwner, ApiService?>(
       _MutableChannelApiOwner.new,
@@ -49,31 +52,7 @@ final _channelAuthEpochProvider =
     );
 
 void main() {
-  testWidgets('channel previews exclude the composer as its height changes', (
-    tester,
-  ) async {
-    final api = _ChannelApi(messages: [_messageJson('A folded paper sketch.')]);
-    final container = _appRigContainer(api);
-    addTearDown(container.dispose);
-    await _pumpChannelPage(tester, container);
-    await tester.pumpAndSettle();
-    final composer = find.byType(ModernChatInput).first;
-    for (final lines in [1, 7]) {
-      await tester.enterText(
-        find
-            .descendant(of: composer, matching: find.byType(EditableText))
-            .first,
-        List.filled(lines, 'Fold the next corner.').join('\n'),
-      );
-      await tester.pumpAndSettle();
-      final visible = NativeContextMenuViewport.boundsOf(
-        tester.element(find.byType(ConduitContextMenu).first),
-      );
-      expect(visible, isNotNull);
-      expect(visible!.bottom, closeTo(tester.getRect(composer).top, 0.01));
-      expect(visible.height, greaterThan(0));
-    }
-  });
+  _standsStill();
 
   testWidgets('days are separated, and the day read at the top sticks there', (
     tester,

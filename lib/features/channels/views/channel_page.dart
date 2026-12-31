@@ -65,8 +65,10 @@ import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
 import '../widgets/channel_message_reactions.dart';
 import '../widgets/channel_read_state.dart';
+import '../../../shared/widgets/still_list.dart';
 import '../../../shared/widgets/unsent_message.dart';
 import '../widgets/channel_send_state.dart';
+import '../widgets/channel_typing_line.dart';
 import '../widgets/thread_panel.dart';
 import 'shown_channel_report.dart';
 
@@ -103,7 +105,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     with ShownChannelReport {
   static const _reactionEmojis = ['👍', '❤️', '😂', '🎉', '🤔', '👀'];
 
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _scrollController = StillListScrollController();
   double _composerHeight = 0;
   bool _isSending = false;
   bool _isLoadingMore = false;
@@ -1593,27 +1595,30 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             final replies = repliesTo(message);
             return KeyedSubtree(
               key: ValueKey<String>(message.id),
-              child: TimelineDayRow(
-                place: days[index],
-                now: now,
-                child: replies.isEmpty
-                    ? bubble
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          bubble,
-                          for (final reply in replies)
-                            ChannelPrivateAppReply(
-                              key: ValueKey<String>(
-                                'channel-app-reply-${reply.key}',
+              child: StillListRow(
+                id: message.id,
+                child: TimelineDayRow(
+                  place: days[index],
+                  now: now,
+                  child: replies.isEmpty
+                      ? bubble
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            bubble,
+                            for (final reply in replies)
+                              ChannelPrivateAppReply(
+                                key: ValueKey<String>(
+                                  'channel-app-reply-${reply.key}',
+                                ),
+                                event: reply,
+                                onDismiss: () => ref
+                                    .read(appRepliesProvider.notifier)
+                                    .dismiss(reply.key),
                               ),
-                              event: reply,
-                              onDismiss: () => ref
-                                  .read(appRepliesProvider.notifier)
-                                  .dismiss(reply.key),
-                            ),
-                        ],
-                      ),
+                          ],
+                        ),
+                ),
               ),
             );
           },
@@ -1656,33 +1661,20 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(height: Spacing.xl),
-              Consumer(
-                builder: (context, ref, _) {
-                  final typingUsers = ref.watch(channelTypingUsersProvider);
-                  if (typingUsers.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  final l10n = AppLocalizations.of(context)!;
-                  final text = switch (typingUsers.values.toList()) {
-                    [final one] => l10n.channelTypingOne(one),
-                    [final a, final b] => l10n.channelTypingTwo(a, b),
-                    _ => l10n.channelTypingMany,
-                  };
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Spacing.md,
-                      vertical: Spacing.xxs,
+              // Over the page's last strip, which is there without it, too.
+              const SizedBox(
+                height: Spacing.xl,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: ChannelTypingLine(),
                     ),
-                    child: Text(
-                      text,
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: theme.textSecondary,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  );
-                },
+                  ],
+                ),
               ),
               ChannelComposer(
                 channelId: widget.channelId,

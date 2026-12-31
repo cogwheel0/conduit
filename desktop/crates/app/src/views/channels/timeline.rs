@@ -1216,7 +1216,10 @@ impl Render for ChannelTimeline {
                 )
                 .size_full()
                 .pt(px(8.))
-                .pb(px(8.)),
+                .pb(px(match self.source {
+                    Source::Channel => super::typing::STRIP,
+                    Source::Thread(_) => 8.,
+                })),
             )
             // Earlier messages slide under the toolbar through a fade.
             .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(
