@@ -47,6 +47,9 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
     ChatBackendNotReady.tailscaleNoRoute => _outOfReach(
       TailscaleRefusalReason.noRoute,
     ),
+    ChatBackendNotReady.tailscaleNotAllowed => _outOfReach(
+      TailscaleRefusalReason.notAllowed,
+    ),
     ChatBackendNotReady.savedServersUnread => _outOfReach(
       TailscaleRefusalReason.savedServersUnread,
     ),
@@ -156,6 +159,8 @@ ChatBackendNotReady? backendRefusalReason(RpcError error) =>
             ChatBackendNotReady.tailscaleNotInBuild,
           TailscaleRefusalReason.noRoute =>
             ChatBackendNotReady.tailscaleNoRoute,
+          TailscaleRefusalReason.notAllowed =>
+            ChatBackendNotReady.tailscaleNotAllowed,
           TailscaleRefusalReason.savedServersUnread =>
             ChatBackendNotReady.savedServersUnread,
           _ => ChatBackendNotReady.tailscaleNotConnected,

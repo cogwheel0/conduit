@@ -290,7 +290,7 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 	upstream, err := dial(dialCtx, "tcp", targetAddr)
 	cancel()
 	if err != nil {
-		http.Error(w, "Tailscale dial failed: "+err.Error(), http.StatusBadGateway)
+		refuseConnect(w, err)
 		return
 	}
 
@@ -350,10 +350,11 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request,
 	}})()
 	resp, err := transport.RoundTrip(outReq)
 	if err != nil {
-		http.Error(w, "Tailscale request failed: "+err.Error(), http.StatusBadGateway)
+		refuseRequest(w, "Tailscale request failed: ", err)
 		return
 	}
 	defer resp.Body.Close()
+	resp.Header.Del(notAllowedHeader)
 
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		p.handleProtocolUpgrade(w, resp, ordinary)

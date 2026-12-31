@@ -1027,7 +1027,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum ServerAddressChangeOutcome': 0x027c505b0b19,
   'enum ServerAddressCheckOutcome': 0x429edb4e4a1f,
   'enum ServerAddressConfirmation': 0x04ce5f581eea,
-  'enum ServerAddressProblemCode': 0x11fdfb5cd1d5,
+  'enum ServerAddressProblemCode': 0xbfab9e33081b,
   'enum ServerReachability': 0x70925fd4cc34,
   'enum ServerWrittenKind': 0xbebd540032cc,
   'enum SettingsKeyboard': 0xf014df815a68,

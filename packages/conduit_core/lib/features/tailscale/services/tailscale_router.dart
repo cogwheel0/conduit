@@ -5,6 +5,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_direct_connections.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_node_watch.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_not_allowed.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -121,6 +122,11 @@ final class TailscaleRouter {
   /// The hosts of servers set to Always the node last had no route to.
   Set<String> get hostsWithoutRoute => _routes.without;
 
+  late final _notAllowed = TailscaleNotAllowed(() => _changes.add(null));
+
+  /// The addresses whose device last turned this one away.
+  Set<String> get originsNotAllowed => _notAllowed.origins;
+
   /// Asks the node whether the tailnet reaches [uri].
   Future<TailscaleRouteAnswer> askForRoute(Uri uri) =>
       _routes.ask(uri.host, uri.port);
@@ -207,6 +213,7 @@ final class TailscaleRouter {
     _config = config;
     _status = status;
     _configLoaded = configLoaded;
+    if (!status.hasProxyReady) _notAllowed.clear();
     if (routesMayDiffer && status.hasProxyReady) {
       unawaited(_routes.askAgain());
     }
@@ -293,7 +300,7 @@ final class TailscaleRouter {
   /// Whether a server saved at [url] can be routed: it names a host, read
   /// as [setServerOverrides] reads it, which drops one that names none.
   static bool namesServerHost(String url) =>
-      switch (_parseServerUri(url)?.host) {
+      switch (tailscaleServerUri(url)?.host) {
         final host? => tailscaleHostKey(host).isNotEmpty,
         null => false,
       };
@@ -308,7 +315,7 @@ final class TailscaleRouter {
   /// what is saved, never by a draft. Holding tells no change: what applies
   /// the rule asks for it again.
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
-    final uri = _parseServerUri(url);
+    final uri = tailscaleServerUri(url);
     if (uri == null || uri.host.isEmpty) return () {};
     final hold = Object();
     final host = tailscaleHostKey(uri.host);
@@ -431,7 +438,7 @@ final class TailscaleRouter {
   /// Tailscale: beside one set to Always, those on Direct only. Where none is
   /// saved, 1 unless its host has one set to Always.
   int _directWays(Uri uri) {
-    final saved = _savedOrigins[_originKey(uri)];
+    final saved = _savedOrigins[tailscaleOriginKey(uri)];
     if (saved == null) return _isAlways(uri) ? 0 : 1;
     return _waysAmong(saved);
   }
@@ -444,7 +451,7 @@ final class TailscaleRouter {
   /// Whether a client made before change [since], naming the routing its
   /// server had then, may not go straight to [uri] any more: none there may.
   bool _isOutdated(Uri uri, int since) =>
-      (_lostDirect[_originKey(uri)] ?? 0) > since && _directWays(uri) == 0;
+      (_lostDirect[tailscaleOriginKey(uri)] ?? 0) > since && _directWays(uri) == 0;
 
   void _rebuild() {
     final direct = [
@@ -464,9 +471,9 @@ final class TailscaleRouter {
     _addressHosts.clear();
     _savedOrigins.clear();
     for (final entry in _saved) {
-      final uri = _parseServerUri(entry.url);
+      final uri = tailscaleServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
-      final originKey = _originKey(uri);
+      final originKey = tailscaleOriginKey(uri);
       (_savedOrigins[originKey] ??= []).add(entry.routing);
       if (entry.routing == ServerTailscaleRouting.auto) continue;
       // When connections saved for one origin disagree, Always wins
@@ -544,6 +551,7 @@ final class TailscaleRouter {
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
     _routes.clear();
+    _notAllowed.clear();
     _tellHosts();
     _routes.askNode = null;
     _tellTailnetOnly = null;
@@ -563,8 +571,10 @@ final class TailscaleRouter {
     explicitOverride: routing,
     waited: false,
   )) {
-    TailscaleRefusedRoute(:final reason, always: true, pending: false) =>
-      reason,
+    TailscaleRefusedRoute(:final reason, always: true, pending: false) ||
+    TailscaleRefusedRoute(
+      reason: TailscaleRefusalReason.notAllowed && final reason,
+    ) => reason,
     TailscaleRefusedRoute(always: false) when _overridesLoaded =>
       switch (decide(uri, explicitOverride: routing, waited: true)) {
         TailscaleRefusedRoute(
@@ -577,8 +587,8 @@ final class TailscaleRouter {
   };
 
   /// What [decide] says, but a server set to Always the node last had no
-  /// route to is refused: for what is told, or waits, without a request that
-  /// would ask the node now.
+  /// route to is refused, and one whose device last turned this one away: for
+  /// what is told, or waits, without a request that would ask the node now.
   TailscaleRouteDecision decideByLastAnswer(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
@@ -589,6 +599,8 @@ final class TailscaleRouter {
     waited: waited,
   )) {
     TailscaleProxyRoute(always: true) when _routes.lacks(uri.host) => _noRoute,
+    TailscaleProxyRoute(:final always) when _notAllowed.names(uri) =>
+      TailscaleRefusedRoute(TailscaleRefusalReason.notAllowed, always: always),
     final decision => decision,
   };
 
@@ -949,7 +961,7 @@ final class TailscaleRouter {
     bool covers(String domain) =>
         always.any((host) => webViewDomainNames(domain, host));
     final excluded = <String>{'localhost', '127.0.0.1', '::1'};
-    final controlUri = _parseServerUri(_config.controlUrl);
+    final controlUri = tailscaleServerUri(_config.controlUrl);
     if (controlUri != null && controlUri.host.isNotEmpty) {
       excluded.add(tailscaleHostKey(controlUri.host));
     } else {
@@ -997,13 +1009,13 @@ final class TailscaleRouter {
   /// empty when no server is. A saved server's routing, not one a client
   /// named when it was made, is what holds for it now.
   Set<ServerTailscaleRouting> savedRoutings(Uri uri) =>
-      Set.unmodifiable(_savedOrigins[_originKey(uri)] ?? const []);
+      Set.unmodifiable(_savedOrigins[tailscaleOriginKey(uri)] ?? const []);
 
   /// A saved server's own origin keeps its own routing, Automatic included;
   /// a port no saved server owns, on a host with a server saved as Always,
   /// is Always too.
   ServerTailscaleRouting _lookupServerOverride(Uri uri) {
-    final origin = _originKey(uri);
+    final origin = tailscaleOriginKey(uri);
     if (_originOverrides[origin] case final saved?) return saved;
     if (_savedOrigins.containsKey(origin)) return ServerTailscaleRouting.auto;
     return _hostsWithAlways.contains(tailscaleHostKey(uri.host))
@@ -1012,7 +1024,7 @@ final class TailscaleRouter {
   }
 
   bool _isControlPlaneHost(String host) {
-    final customControl = _parseServerUri(_config.controlUrl);
+    final customControl = tailscaleServerUri(_config.controlUrl);
     if (customControl != null && customControl.host.isNotEmpty) {
       return host == tailscaleHostKey(customControl.host);
     }
@@ -1255,7 +1267,13 @@ final class _NodeWaitingHttpClient implements HttpClient {
         await _hasNoRoute(url)) {
       zone[_noRouteZoneKey] = tailscaleHostKey(url.host);
     }
-    return zone.isEmpty ? open() : runZoned(open, zoneValues: zone);
+    Future<HttpClientRequest> opened() =>
+        zone.isEmpty ? open() : runZoned(open, zoneValues: zone);
+    final carried = runZoned(
+      () => _asks(url, _router._status.carries),
+      zoneValues: zone,
+    );
+    return carried ? _router._notAllowed.open(url, opened) : opened();
   }
 
   /// Whether [says] holds for where the rule sends [url].
@@ -1470,31 +1488,6 @@ final class _NodeWaitingHttpClient implements HttpClient {
   }
 }
 
-Uri? _parseServerUri(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return null;
-  var uri = Uri.tryParse(trimmed);
-  if (uri == null) return null;
-  if (!uri.hasScheme) {
-    uri = Uri.tryParse('https://$trimmed');
-  }
-  return uri;
-}
-
 /// A host a web view rule can name alone. One with an empty label, such as
 /// `.ts.net`, would name every host under it.
 final _plainHost = RegExp(r'^(?!\.|.*\.\.)[a-z0-9._:-]+$');
-
-String _originKey(Uri uri) {
-  final scheme = uri.scheme.toLowerCase();
-  final normalizedScheme = switch (scheme) {
-    'ws' => 'http',
-    'wss' => 'https',
-    _ => scheme,
-  };
-  final host = tailscaleHostKey(uri.host);
-  final port = uri.hasPort
-      ? uri.port
-      : (normalizedScheme == 'https' ? 443 : 80);
-  return '$normalizedScheme://$host:$port';
-}

@@ -45,6 +45,7 @@ void main() {
         (ChatBackendNotReady.tailscaleNotConnected, 'off'),
         (ChatBackendNotReady.tailscaleNotInBuild, 'notInBuild'),
         (ChatBackendNotReady.tailscaleNoRoute, 'noRoute'),
+        (ChatBackendNotReady.tailscaleNotAllowed, 'notAllowed'),
         (ChatBackendNotReady.savedServersUnread, 'savedServersUnread'),
       ]) {
         final error = backendRefusal(reason, model: 'direct:rig:tide');

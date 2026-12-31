@@ -3,15 +3,19 @@ import ConduitStrings
 
 /// A call refused because its server is set to Always use Tailscale while
 /// Tailscale isn't connected, isn't in this build, or has no route to it:
-/// the core's `net.tailscaleNotConnected` with `routing: always`; or because a
-/// list of saved servers couldn't be read (`reason: savedServersUnread`). A
+/// the core's `net.tailscaleNotConnected` with `routing: always`; because the
+/// server's device turned this one away on the tailnet (`reason: notAllowed`);
+/// or because a list of saved servers couldn't be read (`reason:
+/// savedServersUnread`). A
 /// screen says it in these words, as Flutter's screens and the Mac do,
 /// instead of its own failure line.
 public enum AlwaysRefusal: Equatable, CaseIterable, Sendable {
-  case notConnected, notInBuild, noRoute, listUnread
+  case notConnected, notInBuild, noRoute, notAllowed, listUnread
 
   /// The `reason` words the services name them with.
-  static let reasons: Set<String> = ["off", "notInBuild", "noRoute", "savedServersUnread"]
+  static let reasons: Set<String> = [
+    "off", "notInBuild", "noRoute", "notAllowed", "savedServersUnread",
+  ]
 
   /// Nil for any other error.
   public init?(_ error: Error?) {
@@ -23,7 +27,8 @@ public enum AlwaysRefusal: Equatable, CaseIterable, Sendable {
   /// `refusalArgs`).
   public init?(args: [String: String]) {
     let reason = args["reason"]
-    guard args["routing"] == "always" || reason == "savedServersUnread" else { return nil }
+    guard args["routing"] == "always" || reason == "notAllowed" || reason == "savedServersUnread"
+    else { return nil }
     self.init(naming: reason)
   }
 
@@ -46,6 +51,7 @@ public enum AlwaysRefusal: Equatable, CaseIterable, Sendable {
       switch reason {
       case "notInBuild": .notInBuild
       case "noRoute": .noRoute
+      case "notAllowed": .notAllowed
       case "savedServersUnread": .listUnread
       default: .notConnected
       }
@@ -56,6 +62,7 @@ public enum AlwaysRefusal: Equatable, CaseIterable, Sendable {
     case .notConnected: strings.tailscaleAlwaysNotConnected
     case .notInBuild: strings.tailscaleAlwaysNotInBuild
     case .noRoute: strings.tailscaleAlwaysNoRoute
+    case .notAllowed: strings.tailscaleNotAllowed
     case .listUnread: strings.savedServersUnread
     }
   }

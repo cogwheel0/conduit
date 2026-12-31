@@ -283,6 +283,7 @@ tetherRelayBusy
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute
+tailscaleNotAllowed
 savedServersUnread
 answerErrorServerSays
 answerErrorProvider

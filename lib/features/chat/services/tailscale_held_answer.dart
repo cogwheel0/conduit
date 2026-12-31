@@ -10,5 +10,6 @@ String? tailscaleHeldAnswerText(AppLocalizations l10n, Object error) =>
       notConnected: l10n.tailscaleAlwaysNotConnected,
       notInBuild: l10n.tailscaleAlwaysNotInBuild,
       noRoute: l10n.tailscaleAlwaysNoRoute,
+      notAllowed: l10n.tailscaleNotAllowed,
       listUnread: l10n.savedServersUnread,
     );
