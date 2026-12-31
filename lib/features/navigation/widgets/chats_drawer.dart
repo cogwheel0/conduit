@@ -540,13 +540,10 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
+  /// As every row does, the sidebar makes way also for the page there already.
   void _openFolderPage(String folderId) {
-    if (!showSidebarFolderPage(ref, folderId)) return;
-    ConduitHaptics.selectionClick();
-
-    if (mounted) {
-      closeSidebarDrawerIfOverlay(context);
-    }
+    if (showSidebarFolderPage(ref, folderId)) ConduitHaptics.selectionClick();
+    closeSidebarDrawerIfOverlay(context);
   }
 
   String? _normalizeParentId(String? parentId) {
