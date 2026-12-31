@@ -1137,6 +1137,10 @@ impl SidebarView {
         &self.scroll
     }
 
+    pub(crate) fn in_demo(&self, cx: &App) -> bool {
+        self.stores.session.read(cx).backend(cx) == Some(session::Backend::Demo)
+    }
+
     fn bulk_supported(&self, cx: &App) -> bool {
         self.stores.session.read(cx).capabilities().bulk_selection
     }
@@ -4069,7 +4073,8 @@ impl SidebarView {
         // Hovering shows "…" alone, in place of the date: the commands are
         // in its menu (the row's context menu), as Mail's and Notes' rows
         // keep them, so the title keeps its room.
-        let actions = if hovered && field.is_none() && !read_only {
+        let commands = hovered && !self.menu_items(chat, cx).is_empty();
+        let actions = if commands && field.is_none() && !read_only {
             let quoted = format!("\u{201c}{title}\u{201d}");
             let this = cx.entity().downgrade();
             let menu_id = id.clone();
@@ -5007,8 +5012,9 @@ impl SidebarView {
             .map(|kind| (kind.label(l), ChatCommand::Export(kind)))
             .collect();
         // Another user's chat is only read: pin, rename, move, archive and
-        // delete all fail on it, and the core's rule still offers Export.
-        if chat.read_only {
+        // delete all fail on it, and the core's rule still offers Export. So they
+        // do in the demo, whose chats nothing stores.
+        if chat.read_only || self.in_demo(cx) {
             return export;
         }
         let mut items = vec![

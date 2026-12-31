@@ -376,7 +376,7 @@ Future<void>? accountRightsForNewChat(
   final user = ref.read(currentUserProvider2) as User?;
   if (user == null ||
       user.role == 'admin' ||
-      ref.read(accountPermissionsProvider) != null ||
+      accountPermissionsSaid(ref.read) ||
       !(ref.read(userPermissionsProvider) as AsyncValue<Object?>).isLoading) {
     return null;
   }

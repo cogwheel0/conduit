@@ -79,7 +79,11 @@ impl ChatPane {
         };
         let first = FirstMessage {
             ticket: self.composer_store.read(cx).ticket(),
-            transcript: cx.new(|cx| Transcript::new(store.clone(), host, cx)),
+            transcript: cx.new(|cx| {
+                let mut transcript = Transcript::new(store.clone(), host, cx);
+                transcript.pin_sent(true, cx);
+                transcript
+            }),
             store,
             next: Next::default(),
         };

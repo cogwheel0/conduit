@@ -2423,10 +2423,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     // so raw lengths can grow while the actual answer shrinks — a mid-write
     // server body with a long reasoning block and a partial answer must not
     // replace a complete local answer.
-    final localComparableBody = stripRenderedSemanticDetails(
-      comparisonSnapshot.comparisonContent,
-    );
-    final serverComparableBody = stripRenderedSemanticDetails(content);
+    final localWords = assistantBodyWords(comparisonSnapshot.comparisonContent);
+    final serverWords = assistantBodyWords(content);
     // Equal bodies keep the local render: the server never stores timing
     // for provider-owned reasoning items, so its equal-length copy would
     // only strip the duration the client measured while streaming.
@@ -2457,7 +2455,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               comparisonSnapshot.comparisonContent,
               content,
             ) &&
-            serverComparableBody.length > localComparableBody.length);
+            serverWords.length > localWords.length);
     if (shouldAdoptContent) {
       DebugLogger.log(
         '$source: adopting server content (${content.length} chars)',
@@ -3374,13 +3372,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             // reasoning duration would otherwise defeat the prefix check),
             // and skip echoes that only differ by those wrappers or are a
             // strict prefix of the streamed body.
-            final currentBody = stripRenderedSemanticDetails(current.content);
-            final newBody = stripRenderedSemanticDetails(newContent);
-            if (newBody == currentBody) return current;
-            if (isStaleServerPrefix(
-              localBody: currentBody,
-              serverBody: newBody,
-            )) {
+            if (stripRenderedSemanticDetails(newContent) ==
+                    stripRenderedSemanticDetails(current.content) ||
+                serverBodyDropsLocalSemanticDetails(
+                  current.content,
+                  newContent,
+                ) ||
+                serverBodyTruncatesLocal(current.content, newContent)) {
               return current;
             }
             // Preserve original content before filter modification

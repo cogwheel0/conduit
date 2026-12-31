@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/testing/fake_librechat_server.dart';
 
 const _root = '00000000-0000-0000-0000-000000000000';
 

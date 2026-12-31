@@ -45,11 +45,11 @@ Object? _readOpenWebUiAuthSessionEpoch(dynamic ref) {
 
 /// Whose Open WebUI chats are on the page: the user, and the account the
 /// client in use sends to.
-typedef _OpenWebUiOwner = ({String? user, String? account});
+typedef OpenWebUiOwner = ({String? user, String? account});
 
 /// Between two clients there is none: the account is still that of [last],
 /// until a client says otherwise.
-_OpenWebUiOwner _readOpenWebUiOwner(dynamic ref, _OpenWebUiOwner last) {
+OpenWebUiOwner readOpenWebUiOwner(dynamic ref, OpenWebUiOwner last) {
   String? user;
   try {
     user = (ref.read(currentUserProvider2) as User?)?.id;

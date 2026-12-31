@@ -26,11 +26,24 @@ class ReviewerMode extends _$ReviewerMode {
 
   Future<void> setEnabled(bool enabled) async {
     _loadGeneration++;
+    final ends = state && !enabled;
     state = enabled;
+    // Its chats are nowhere else, and nobody's.
+    if (ends) ref.read(activeConversationProvider.notifier).clear();
     await _storage.setReviewerMode(enabled);
   }
 
   Future<void> toggle() => setEnabled(!state);
+}
+
+/// Whether the demo is on, by [read] or a `watch`. Not where nothing is stored that
+/// could say so.
+bool demoIsOn(Object? Function(ProviderListenable<Object?> provider) read) {
+  try {
+    return read(reviewerModeProvider) == true;
+  } catch (_) {
+    return false;
+  }
 }
 
 // User Settings providers

@@ -4078,7 +4078,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final transport = answer.metadata?['transport'];
     final clientOwned =
-        transport == kHermesTransport || transport == kDirectTransport;
+        transport == kHermesTransport ||
+        transport == kDirectTransport ||
+        _container.read(reviewerModeProvider);
     // The id the windows address the chat by. A direct or Hermes chat has
     // it as soon as the core has made the chat; an Open WebUI turn returns
     // once its send has, by which time a new chat has the server's id.

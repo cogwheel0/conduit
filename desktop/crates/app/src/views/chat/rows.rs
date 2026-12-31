@@ -2426,13 +2426,19 @@ impl AssistantRow {
             .map(|q| self.queued_banner(&key, &q, &t, cx));
         let ran_out =
             (item.question_ran_out && !stale).then(|| answer_lines::ran_out(&key, &t, &l10n));
-        let mut actions = if queued.is_some() { None } else { actions };
+        // Its buttons have their room while it is written: they come without moving it.
+        let written = item.last_answer && (item.streaming || item.turn_running);
+        let room = (written && !leaving && self.column_of.is_none() && waiting_slot.is_none())
+            .then(|| {
+                div()
+                    .mt(px(rhythm::ACTIONS_GAP - 10.))
+                    .h(px(rhythm::ACTIONS_HEIGHT))
+                    .into_any_element()
+            });
+        let actions = actions.map(IntoElement::into_any_element).or(room);
+        let mut actions = actions.filter(|_| queued.is_none());
         if let Some(layout) = compare_layout {
-            let in_column = if layout.0 {
-                None
-            } else {
-                actions.take().map(IntoElement::into_any_element)
-            };
+            let in_column = if layout.0 { None } else { actions.take() };
             let columns = self.columns(&item, layout, in_column, cx);
             body = vec![if dim < 1. {
                 div().opacity(dim).child(columns).into_any_element()

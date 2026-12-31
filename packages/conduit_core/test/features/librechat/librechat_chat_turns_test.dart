@@ -52,7 +52,6 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-import '../../support/scripted_librechat_chat.dart';
 import 'support/scripted_host.dart';
 
 const _root = '00000000-0000-0000-0000-000000000000';

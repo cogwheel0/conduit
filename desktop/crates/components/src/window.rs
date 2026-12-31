@@ -153,6 +153,8 @@ pub fn open_window_clear_root<V: Render>(
         options.app_id = cx.try_global::<WindowAppId>().map(|id| id.0.clone());
     }
     let shown = options.show;
+    #[cfg(target_os = "macos")]
+    let full_screen = options.is_resizable && options.kind == gpui_kit::WindowKind::Normal;
     let mut built = None;
     let window = cx.open_window(options, |window, cx| {
         // Keyboard focus moving into a scrolled list brings the control into
@@ -162,6 +164,10 @@ pub fn open_window_clear_root<V: Render>(
         built = Some(view.clone());
         cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(gpui_kit::transparent_black()))
     })?;
+    #[cfg(target_os = "macos")]
+    if full_screen {
+        let _ = window.update(cx, |_, window, _| macos::allow_full_screen(window));
+    }
     // Its content was centred in the work area: its frame stays inside it.
     if shown {
         let _ = window.update(cx, |_, window, cx| {
@@ -222,7 +228,7 @@ pub mod macos {
         NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
         NSAutoresizingMaskOptions, NSColor, NSColorSpace, NSView, NSVisualEffectBlendingMode,
         NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
-        NSWindowOrderingMode,
+        NSWindowCollectionBehavior, NSWindowOrderingMode,
     };
     use objc2_foundation::{NSPoint, NSRect, NSSize};
     use raw_window_handle::RawWindowHandle;
@@ -239,6 +245,17 @@ pub mod macos {
 
     pub fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
         ns_view(window)?.window()
+    }
+
+    /// AppKit lets any resizable window go full screen, but in an app without a
+    /// Dock icon only one that says so: there, neither ⌃⌘F nor the green button
+    /// does it otherwise.
+    pub(super) fn allow_full_screen(window: &Window) {
+        if let Some(w) = ns_window(window) {
+            w.setCollectionBehavior(
+                w.collectionBehavior() | NSWindowCollectionBehavior::FullScreenPrimary,
+            );
+        }
     }
 
     /// The CGWindowID, for in-process capture.
