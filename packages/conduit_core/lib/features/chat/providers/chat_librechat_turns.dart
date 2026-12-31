@@ -923,7 +923,12 @@ Future<void> _runLibreChatTurn(
     // use is another account's.
     if (conversationId != null &&
         runRef.read(activeLibreChatAccountProvider)?.id == run.accountId) {
-      unawaited(_pullLibreChatConversation(runRef, conversationId));
+      unawaited(
+        _pullLibreChatConversation(
+          runRef.read(libreChatSyncEngineProvider),
+          conversationId,
+        ),
+      );
     }
     if (error != null) {
       refuseAdmission(
@@ -1097,12 +1102,10 @@ Future<void> _listLibreChatChat(
 
 /// Fetches [conversationId] into the LibreChat database, after a turn ended.
 Future<void> _pullLibreChatConversation(
-  dynamic ref,
+  LibreChatSyncEngine? engine,
   String conversationId,
 ) async {
   try {
-    final engine =
-        ref.read(libreChatSyncEngineProvider) as LibreChatSyncEngine?;
     await engine?.pullChat(conversationId);
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -1174,6 +1177,9 @@ Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
 ) async {
   final sleep =
       ref.read(libreChatTurnSleepProvider) as Future<void> Function(Duration);
+  // Of the account [streams] is of: another can be in charge once it answers,
+  // and its server is told nothing of this chat.
+  final engine = ref.read(libreChatSyncEngineProvider) as LibreChatSyncEngine?;
   for (var tries = 1; ; tries++) {
     try {
       final status = await streams.status(chat.id);
@@ -1192,7 +1198,7 @@ Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
       tail != null &&
       (tail.role == 'user' ||
           tail.metadata?[kLibreChatUnfinishedReplyKey] == true);
-  if (half) await _pullLibreChatConversation(ref, chat.id);
+  if (half) await _pullLibreChatConversation(engine, chat.id);
   return (null, half);
 }
 
