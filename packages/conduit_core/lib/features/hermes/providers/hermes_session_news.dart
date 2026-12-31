@@ -95,6 +95,13 @@ void _readHermesSessionsAgain(ProviderContainer container) => container
   ..invalidate(hermesSessionsProvider)
   ..invalidate(hermesArchivedSessionsProvider);
 
+/// Whether a read of [service]'s list is out. One that isn't is not begun by
+/// asking.
+bool _isListOut(ProviderContainer container, HermesBackendService service) =>
+    _hermesSessionsAskedAt[service] != _hermesSessionsReadAt[service] &&
+    container.read(hermesSessionsProvider.exists) &&
+    container.read(hermesSessionsProvider).isLoading;
+
 /// Has the session lists read again as the gateway tells that sessions changed,
 /// also another client's, for as long as [ref] lives.
 void followHermesSessionNews(Ref ref, HermesDesktopApiService service) {
@@ -105,6 +112,12 @@ void followHermesSessionNews(Ref ref, HermesDesktopApiService service) {
   Set<String>? named = {};
   void read() {
     next = null;
+    if (_isListOut(container, service)) {
+      // Cut off by each change, one that takes long would never end. What it
+      // brings can be from before this one, which is read for after it.
+      next = Timer(const Duration(seconds: 1), read);
+      return;
+    }
     final told = named;
     named = {};
     if (container.read(appLifecycleProvider).current?.isBackground ?? false) {

@@ -31,6 +31,9 @@ final class _Sessions implements HttpClientAdapter {
   /// Holds the next answer, which has what was there as it was asked for.
   Completer<void>? hold;
 
+  /// How long each answer takes.
+  Duration takes = Duration.zero;
+
   @override
   void close({bool force = false}) {}
 
@@ -53,6 +56,7 @@ final class _Sessions implements HttpClientAdapter {
       final held = hold;
       hold = null;
       await held?.future;
+      if (takes > Duration.zero) await Future<void>.delayed(takes);
     }
     return ResponseBody.fromString(
       jsonEncode(
@@ -201,6 +205,29 @@ void main() {
         check(rest.reads).equals(4);
       });
     });
+
+    test(
+      'again and again while a read takes long: it ends, and one more follows',
+      () {
+        shown((async, gateway, rest, container) {
+          rest
+            ..takes = const Duration(seconds: 12)
+            ..ids = ['stored-2', 'stored-1'];
+          for (var i = 0; i < 10; i++) {
+            tell(gateway, changes(['stored-2']));
+            async.elapse(const Duration(seconds: 2));
+          }
+          check(listed(container)).deepEquals(['stored-2', 'stored-1']);
+          rest.ids = ['stored-3', 'stored-1'];
+          tell(gateway, changes(['stored-3']));
+          async.elapse(const Duration(seconds: 40));
+          check(listed(container)).deepEquals(['stored-3', 'stored-1']);
+          final reads = rest.reads;
+          async.elapse(const Duration(minutes: 5));
+          check(rest.reads).equals(reads);
+        });
+      },
+    );
 
     test('while the app is away: read as somebody comes back to the list', () {
       shown((async, gateway, rest, container) {

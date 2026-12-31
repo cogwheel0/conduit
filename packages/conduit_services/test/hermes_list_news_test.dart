@@ -30,7 +30,12 @@ void main() {
   late List<String> told;
   late HermesDesktopApiService service;
 
+  // One clock for all: a callback keeps the one it was made under.
+  var ahead = Duration.zero;
+  final time = Clock(() => DateTime.now().add(ahead));
+
   setUp(() async {
+    ahead = Duration.zero;
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
     gateway = await FakeHermesGateway.start();
@@ -68,7 +73,7 @@ void main() {
     final events = EventBus();
     told = [];
     addTearDown(events.tap((event, _, _) => told.add(event)));
-    hermes = HermesService(container, events: events);
+    hermes = withClock(time, () => HermesService(container, events: events));
     addTearDown(hermes.dispose);
   });
 
@@ -216,6 +221,50 @@ void main() {
     final later = DateTime.now().add(const Duration(minutes: 1));
     await withClock(Clock.fixed(later), hermes.sessions);
     check(listReads()).equals(before + 1);
+  });
+
+  test(
+    'a window that is told has the list just read, though that took long',
+    () async {
+      await withClock(time, () async {
+        await hermes.sessions();
+        await connected();
+        final before = listReads();
+        final held = (
+          matches: (Object? _) => true,
+          arrived: Completer<void>(),
+          release: Completer<void>(),
+        );
+        gateway.holds['GET /api/sessions'] = held;
+        rows = [
+          {...rows.single, 'title': 'Ferry timetable'},
+        ];
+        final over = tell();
+        await held.arrived.future;
+        ahead = const Duration(seconds: 8);
+        held.release.complete();
+        await over;
+        check((await hermes.sessions()).sessions.single.title)
+            .equals('Ferry timetable');
+        check(listReads()).equals(before + 1);
+      });
+    },
+  );
+
+  test('a read that has failed since is made again for the window', () async {
+    await hermes.sessions();
+    await connected();
+    rows = [
+      {...rows.single, 'title': 'Ferry timetable'},
+    ];
+    await tell();
+    final works = gateway.rest['GET /api/sessions']!;
+    gateway.rest['GET /api/sessions'] = (_, _) =>
+        (503, {'detail': 'Gateway away'});
+    container.invalidate(hermesSessionsProvider);
+    await check(container.read(hermesSessionsProvider.future)).throws<Object>();
+    gateway.rest['GET /api/sessions'] = works;
+    check((await hermes.sessions()).sessions).length.equals(1);
   });
 
   test('no window asked for the list: it is not read', () async {
