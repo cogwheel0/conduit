@@ -166,6 +166,8 @@ abstract interface class NotificationTapNavigator {
   /// the id the chat goes by now, or with null having said why it does not
   /// open. [wanted] says whether no other notification was tapped since: one
   /// that opened a channel changes no [chatChoice]. [account] is the chat's.
+  /// The page is named by [openingTitle], [chat]'s title being the
+  /// notification's.
   Future<void> openServerChat(
     ChatOpening chat, {
     required Future<String?> Function(ChatOpenAttempt page) ready,
@@ -247,7 +249,7 @@ class NotificationTapRouter {
     scope: tap.scope,
     sourceId: tap.sourceId,
     threadId: tap.thread,
-    title: '',
+    title: tap.title,
   );
 
   /// Opens [notification], as the "View" action of its in-app banner does.
@@ -273,9 +275,10 @@ class NotificationTapRouter {
     required NotificationKind kind,
     required String? scope,
     required String sourceId,
-    required String title,
+    required String? title,
     String? threadId,
   }) async {
+    final chatName = chatNameInNotification(kind, title);
     FrontRequest? asked;
     // Fire-and-forget from tap streams / cold launch — never let a navigation
     // failure surface as an uncaught async error.
@@ -298,7 +301,7 @@ class NotificationTapRouter {
       };
       if (chatKind != null) {
         await _navigator.openServerChat(
-          ChatOpening(kind: chatKind, id: sourceId, title: title),
+          ChatOpening(kind: chatKind, id: sourceId, title: chatName),
           account: switch (target.scope) {
             OpenWebUiNotificationScope(:final accountId) => PrimaryAccountRef(
               PrimaryAccountKind.openWebUi,
@@ -356,7 +359,7 @@ class NotificationTapRouter {
           if (asking?.sessionId == sourceId) {
             await _navigator.openDirectConversation(
               asking!.chatId,
-              title: title,
+              title: chatName,
             );
             return;
           }
@@ -364,7 +367,7 @@ class NotificationTapRouter {
             sourceId,
             connectionId:
                 (target.scope as HermesNotificationScope).connectionId,
-            title: title,
+            title: chatName,
           );
         case NotificationDestination.direct:
           // A chat kept on the device never has a `local:` id.
@@ -373,7 +376,7 @@ class NotificationTapRouter {
             _navigator.showChatGone(ChatGone.temporary);
             return;
           }
-          await _navigator.openDirectConversation(sourceId, title: title);
+          await _navigator.openDirectConversation(sourceId, title: chatName);
         case NotificationDestination.chat || NotificationDestination.libreChat:
           break;
       }
