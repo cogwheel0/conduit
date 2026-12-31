@@ -316,7 +316,8 @@ impl ComposerStore {
         let typed = self._draft.as_ref().and_then(|typing| typing.words.clone());
         let shown = typed.map_or(self.draft_saved.clone(), |(_, words)| words);
         let mut words = shown.clone();
-        self.with_left_behind(&key, &mut words, Some(now), cx);
+        // The words are in the box already: what was chosen for those is for them.
+        self.with_left_behind(&key, &mut words, Some(now), u64::MAX, cx);
         if words != shown {
             self._draft = None;
             self.draft_saved = words.clone();
@@ -326,12 +327,13 @@ impl ComposerStore {
     }
 
     /// `key`'s draft was read as `words`, one of those `kept_in`: what was left of it goes
-    /// in.
+    /// in. The read was `asked` for at that moment: a model chosen since is for all of it.
     pub(super) fn with_left_behind(
         &mut self,
         key: &DraftKey,
         words: &mut DraftWords,
         kept_in: Option<String>,
+        asked: u64,
         cx: &mut Context<Self>,
     ) {
         // It can't be told, or only that question itself says it ([`same_drafts`]): all
@@ -365,7 +367,7 @@ impl ComposerStore {
                 kept.onto(stored, now)
             });
         // First: the words are stored for it.
-        if key.chat_id.is_none() {
+        if key.chat_id.is_none() && !self.chosen_since(key, asked) {
             self.left_model_is_back(key, is_for, cx);
         }
         if whole != *words {

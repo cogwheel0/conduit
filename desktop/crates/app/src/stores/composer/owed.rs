@@ -926,7 +926,7 @@ impl ComposerStore {
                     s.save_now(&key, words.clone(), cx);
                 }
                 if let Ok(words) = &mut stored {
-                    s.with_left_behind(&key, words, kept_in, cx);
+                    s.with_left_behind(&key, words, kept_in, asked, cx);
                 }
                 if let Some((chat, words)) = &s.owed.saving
                     && key.chat_id.as_deref() == Some(chat)

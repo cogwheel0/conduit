@@ -379,8 +379,7 @@ final class DraftsService {
       return Draft(text: text ?? '', stored: false);
     }
     try {
-      // In line before what the draft held is looked at. The words don't stand in
-      // that line: their write names the messages itself.
+      // In line before what the draft held is looked at, and before the words.
       final has = returned == null
           ? null
           : store.hasReturned(context.scope, context.chatId, returned);

@@ -187,7 +187,7 @@ final class DraftItemsService {
       (database) =>
           identical(_container.read(_storeProvider(database)), draft.store),
     );
-    return database.trackComposerDraftWrite(
+    return draft.store!.inTurn(
       () => database.transaction(() async {
         if (returned.isNotEmpty) {
           await draft.store!.hasReturned(

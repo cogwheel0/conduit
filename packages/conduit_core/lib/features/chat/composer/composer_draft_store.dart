@@ -769,6 +769,10 @@ class ComposerDraftStore {
   Future<void> whileOpen(Future<void> Function() work) =>
       _database.trackComposerDraftWrite(work);
 
+  /// Runs [write] of a caller's own behind the writes asked for before it, and
+  /// before those asked for after.
+  Future<void> inTurn(Future<void> Function() write) => _queue(write);
+
   /// [saveItems] within [whileOpen], also when the storage waits to be closed.
   Future<void> putItems(String scope, String chatId, List<String> items) =>
       _inTurn(() => _replaceItems(scope, chatId, items));

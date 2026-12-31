@@ -281,7 +281,7 @@ impl ComposerStore {
     pub(super) fn box_fills(&mut self) {
         if !self.box_holds()
             && !self.draft_unknown
-            && self.models.is_some()
+            && self.list_answered()
             && self.unoffered().is_some()
         {
             let shown = self.selected_model().map(|model| OwnModel {
@@ -411,14 +411,15 @@ impl ComposerStore {
                 Some(own) if own.id == model.id => own.clone().told(&model.state),
                 _ => OwnModel::kept(model),
             }),
-            // A pick over a box that is still empty is no draft's yet, also under a
-            // text from outside.
-            None if !opened && !holds || outside => return,
+            // A pick over a box that is still empty is no draft's yet.
+            None if !opened && !holds => return,
             // Picked while the draft couldn't be read: it was never told.
             None if record.saved == Saved::Unread && record.words_for.model().is_some() => {
                 record.saved = Saved::Due;
                 return;
             }
+            // Nor is one under a text from outside.
+            None if outside && record.saved != Saved::Unread => return,
             None => WordsFor::Nobody,
         };
         record.saved = Saved::As(words_for.said().map(str::to_string), None);
@@ -578,6 +579,13 @@ impl ComposerStore {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Whether the person chose a model for `key`'s draft after that moment
+    /// ([`Self::models_now`]).
+    pub(super) fn chosen_since(&self, key: &DraftKey, asked: u64) -> bool {
+        let record = (self.kept_models.records).get(&Place::Draft(key.clone()));
+        record.is_some_and(|record| record.changed > asked && record.words_for.model().is_some())
     }
 
     /// `key`'s draft, just read, is `words_for`: that was left with its account.

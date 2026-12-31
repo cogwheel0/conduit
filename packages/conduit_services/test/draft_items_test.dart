@@ -409,6 +409,37 @@ void main() {
     }
   });
 
+  // The drafts' storage is still busy as the first is asked for.
+  test('the model of a new chat is the one saved last, by itself or with its '
+      'words', () async {
+    final (services, _) = run();
+    final drafts = services.drafts;
+    for (final (first, last, text) in [
+      (
+        const DraftSave(model: 'kite'),
+        const DraftSave(text: 'Any herons there?', model: 'owl'),
+        'Any herons there?',
+      ),
+      (
+        const DraftSave(text: 'Any terns?', model: 'kite'),
+        const DraftSave(model: 'owl'),
+        'Any terns?',
+      ),
+    ]) {
+      await drafts.save(const DraftSave(text: 'Any herons?', model: ''));
+      final free = Completer<void>();
+      final busy = (await drafts.contextFor(null, null)).store!.inTurn(
+        () => free.future,
+      );
+      final saves = [for (final save in [first, last]) drafts.save(save)];
+      await pumpEventQueue();
+      free.complete();
+      await Future.wait([busy, ...saves]);
+      final draft = await drafts.get(const DraftRef());
+      check((draft.text, draft.model?.id)).equals((text, 'owl'));
+    }
+  });
+
   test('gives out only the copies that the draft asked for names', () async {
     final (services, routes) = run();
     final kept = await keep(routes);

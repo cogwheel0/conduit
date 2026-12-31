@@ -888,3 +888,105 @@ fn words_under_a_folders_two_models_are_for_both(cx: &mut TestAppContext) {
     new_chat(&store, Some("boats"), "", cx);
     assert_eq!(goes_to(&store, cx), both(), "nobody's again");
 }
+
+/// A model picked under a shared text is stored at once, also where New Chat's draft
+/// was still read as the text came.
+#[gpui_kit::test]
+fn a_pick_under_a_shared_text_is_stored_at_once(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store) = disk.run(&["usual", "owl"], cx);
+    go_to(&store, "a", "", cx);
+    store.update(cx, |s, _| s.kept_models.forget());
+    let read = daemon.hold::<methods::DraftsGet>();
+    new_chat(&store, None, "", cx);
+    store.update(cx, |s, cx| {
+        s.begin_outside("", vec![], cx);
+        s.outside_landed("Shared");
+        s.draft_changed("Shared, and changed", vec![], cx);
+    });
+    cx.run_until_parked();
+    read.release();
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(400));
+    }
+    cx.run_until_parked();
+    let text = "Shared, and changed".to_string();
+    assert_eq!(disk.of("new"), (text.clone(), String::new()));
+    pick(&store, "owl", cx);
+    assert_eq!(disk.of("new"), (text, "owl".into()));
+}
+
+/// The first words after Temporary Chat is switched off, while the list shown is still
+/// the one without coding agents, are for the agent all the same.
+#[gpui_kit::test]
+fn the_last_chats_list_ends_no_choice(cx: &mut TestAppContext) {
+    let agent = "agent:owl";
+    let disk = Disk::default();
+    let (daemon, store) = disk.run(&["usual"], cx);
+    let list = move |selected: &str| ModelList {
+        models: vec![model("usual", "usual")],
+        agents: vec![model(agent, agent)],
+        selected_id: Some(selected.into()),
+        ..Default::default()
+    };
+    daemon.returns::<methods::ModelsList>(list("usual"));
+    daemon.on::<methods::ModelsSelect>(move |p| {
+        Ok(serde_json::to_value(list(p["id"].as_str().unwrap())).unwrap())
+    });
+    store.update(cx, |s, cx| s.models_changed(cx));
+    cx.run_until_parked();
+    pick(&store, agent, cx);
+    store.update(cx, |s, cx| s.set_temporary(true, cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx).as_deref(), Some("usual"));
+
+    let listed = daemon.hold::<methods::ModelsList>();
+    store.update(cx, |s, cx| s.set_temporary(false, cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert!(!s.list_answered() && s.draft_reading.is_none());
+        assert_eq!(s.own_model().map(|own| own.id.as_str()), Some(agent));
+    });
+    write(&store, "Tidy the tables", cx);
+    listed.release();
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx).as_deref(), Some(agent));
+    assert_eq!(disk.of("new"), ("Tidy the tables".into(), agent.into()));
+}
+
+/// A model picked while a draft is read is for all that the read brings, also for the
+/// words that were left with the account.
+#[gpui_kit::test]
+fn a_pick_during_the_read_counts_over_what_was_left(cx: &mut TestAppContext) {
+    for picks in [false, true] {
+        let disk = Disk::default();
+        let (daemon, store) = disk.run(&["usual", "kite", "owl"], cx);
+        let goes_to = |account: &str, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.reset(cx);
+                s.accounts.in_charge = Some(account.into());
+                s.switch_new_chat(None, false, false, "", cx);
+                s.take_up_left_behind(cx);
+            });
+            cx.run_until_parked();
+        };
+        store.update(cx, |s, _| s.accounts.in_charge = Some("a".into()));
+        disk.refuses(true);
+        store.update(cx, |s, cx| s.suggest_model("kite", cx));
+        write(&store, "One", cx);
+        disk.refuses(false);
+        goes_to("b", cx);
+
+        let read = daemon.hold::<methods::DraftsGet>();
+        goes_to("a", cx);
+        if picks {
+            pick(&store, "owl", cx);
+        }
+        read.release();
+        cx.run_until_parked();
+        let is_for = if picks { "owl" } else { "kite" };
+        assert_eq!(shown(&store, cx).as_deref(), Some(is_for));
+        assert_eq!(disk.of("new"), ("One".into(), is_for.into()));
+    }
+}
