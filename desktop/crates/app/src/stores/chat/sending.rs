@@ -9,7 +9,7 @@ use std::rc::Rc;
 use conduit_protocol::{ChatMessageDto, SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
-use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
+use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage, Row};
 use crate::stores::files::FileRef;
 use crate::stores::held_pictures;
 use crate::stores::rpc::Rpc;
@@ -204,6 +204,47 @@ impl ChatStore {
         if std::mem::take(&mut self.stop_requested) && accepted {
             self.stop(cx);
         }
+    }
+
+    /// The answer being written, or on its way, was asked for in this window.
+    pub fn asked_here(&self) -> bool {
+        self.awaiting
+            || self.live.as_ref().is_some_and(|live| {
+                live.asked_here
+                    || live.awaiting_id
+                    || self.asked.contains(&live.message_id)
+                    || self.retried_at.contains_key(&live.message_id)
+            })
+    }
+
+    /// The row of the answer being written, or on its way.
+    pub fn answer_written(&self) -> Option<String> {
+        if !self.is_streaming() {
+            return None;
+        }
+        let writes = |row: &Row| match row {
+            Row::Stored(at) => self.messages()[*at].streaming,
+            Row::Live | Row::Waiting | Row::Pending => true,
+        };
+        let row = self.rows().iter().rev().copied().find(writes);
+        row.or(self.rows().last().copied())
+            .map(|row| self.row_key(row))
+    }
+
+    /// An answer is being written, or the daemon says so of the chat: a turn runs in it, or
+    /// its server lists it as answering.
+    pub fn is_busy(&self) -> bool {
+        self.is_streaming() || (self.detail.as_ref()).is_some_and(|d| d.summary.answering)
+    }
+
+    /// The chat's last row is an answer with something in it, which isn't being written.
+    pub fn is_answered(&self) -> bool {
+        let Some(Row::Stored(at)) = self.rows().last() else {
+            return false;
+        };
+        let last = &self.messages()[*at];
+        let says = !last.content.trim().is_empty() || !last.blocks.is_empty();
+        last.role == "assistant" && !last.streaming && (says || last.error_code.is_some())
     }
 
     /// Sends a message in this chat. The message shows at once; the task

@@ -309,6 +309,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -434,6 +435,7 @@ part 'chat_direct_routing.dart';
 part 'chat_direct_send_checks.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
+part 'chat_answers_asked_here.dart';
 part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';

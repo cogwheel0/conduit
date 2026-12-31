@@ -143,7 +143,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatStreamClientProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
-    show libreChatListPullsProvider, libreChatSyncEngineProvider;
+    show libreChatListPullsBegunProvider, libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart'
     show LibreChatStreamClient;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -365,7 +365,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // As the window comes to the front, or the network is back: another
         // device can have had an open chat answered since.
         _container.listen<int>(
-          libreChatListPullsProvider,
+          libreChatListPullsBegunProvider,
           (_, _) => _followLibreChat(_events.watchedScopes),
         ),
       ],
@@ -400,6 +400,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// is told in, where one started since.
   final Set<String> _lookingElsewhere = <String>{};
   final Set<String> _startedMeanwhile = <String>{};
+
+  /// The LibreChat chats of those to look in once more: a look that began offline,
+  /// say, finds nothing.
+  final Set<String> _lookAgain = <String>{};
+
   StreamSubscription<String>? _startsElsewhere;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
@@ -3536,10 +3541,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final watch in _accountWatches) {
       watch.close();
     }
+    // Quitting is no Stop: Hermes goes on without us.
+    bool goesOn(_Turn turn) => turn.transport == kHermesTransport;
+    await leaveHermesAnswersRunning(_container, {
+      for (final session in _sessions)
+        if (session.turn case final turn?
+            when !turn.finished &&
+                !turn.elsewhere &&
+                !session.root &&
+                goesOn(turn)) ...[turn.messageId, ...turn.companions.keys],
+    });
     for (final session in List<_ChatSession>.of(_sessions)) {
       // The app's own answer runs on without these services.
       if (session.turn case final turn?
-          when !turn.finished && !turn.elsewhere && !session.root) {
+          when !turn.finished &&
+              !turn.elsewhere &&
+              !session.root &&
+              !goesOn(turn)) {
         await _stopChat(turn.chatId, AccountScope.capture(_container));
       }
       _close(session);

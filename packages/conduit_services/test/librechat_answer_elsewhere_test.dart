@@ -170,13 +170,15 @@ void main() {
         'And at spring tide?',
         'At one.',
       ]);
-      // Its server can say for a moment longer that it writes.
+      // Its server can say for a moment longer that it writes. One look finds out.
+      final sync = runtime.container.read(primarySyncProvider);
+      await sync.requestPull(reason: 'test');
+      await pumpEventQueue(times: 200);
       final before = asked('/chat/status/').length;
-      await runtime.container
-          .read(primarySyncProvider)
-          .requestPull(reason: 'test');
+      await sync.requestPull(reason: 'test');
       await until(() => asked('/chat/status/').length > before);
       await pumpEventQueue(times: 200);
+      check(asked('/chat/status/')).length.equals(before + 1);
       check(turns.isRunning(chatId)).isFalse();
       check(asked('/chat/stream/')).length.equals(1);
       check(heard(ConduitEvents.turnStarted)).length.equals(1);
@@ -191,6 +193,21 @@ void main() {
       await until(() => heard(ConduitEvents.chatsChanged).isNotEmpty);
       check((await shown()).last).equals('At one.');
       check(heard(ConduitEvents.turnStarted)).isEmpty();
+    });
+  }
+
+  for (final how in ['front', 'online']) {
+    test('the open chat is asked about while the list is still being read ($how)',
+        () async {
+      final list = Completer<FakeLibreChatResponse>();
+      libreChat.fake.on('GET', '/api/convos', (_, _) => list.future);
+      final before = asked('/chat/status/').length;
+      final back = comesBack(how);
+      await until(() => asked('/chat/status/').length > before);
+      list.complete(
+        FakeLibreChatResponse.json({'conversations': <Object>[]}),
+      );
+      await back;
     });
   }
 

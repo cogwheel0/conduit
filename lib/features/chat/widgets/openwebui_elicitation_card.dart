@@ -244,23 +244,18 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: AppTypography.standard.copyWith(
-              color: theme.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          ComposerPromptHeading(title),
           if (widget.prompt.message.trim().isNotEmpty) ...[
             const SizedBox(height: Spacing.xs),
-            Text(widget.prompt.message, style: secondary),
+            ComposerPromptQuestion(
+              child: Text(widget.prompt.message, style: secondary),
+            ),
           ],
           const SizedBox(height: Spacing.sm),
         ],
       ),
     );
     return ComposerPromptSurface(
-      semanticsLabel: title,
       surfaceKey: const ValueKey('openwebui-elicitation-card'),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: room),
@@ -320,22 +315,30 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                   ),
                   if (widget.reconnecting) ...[
                     const SizedBox(height: Spacing.sm),
-                    Text(
-                      AppLocalizations.of(context)!.computerReconnecting,
-                      key: const ValueKey('openwebui-elicitation-reconnecting'),
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: context.conduitTheme.textSecondary,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        AppLocalizations.of(context)!.computerReconnecting,
+                        key: const ValueKey(
+                          'openwebui-elicitation-reconnecting',
+                        ),
+                        style: AppTypography.bodySmallStyle.copyWith(
+                          color: context.conduitTheme.textSecondary,
+                        ),
                       ),
                     ),
                   ] else if (_invalid != null || _openFailed) ...[
                     const SizedBox(height: Spacing.sm),
-                    Text(
-                      _openFailed
-                          ? l10n.openWebUiElicitationOpenLinkFailed
-                          : l10n.openWebUiElicitationInvalidValue(_invalid!),
-                      key: const ValueKey('openwebui-elicitation-error'),
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: theme.error,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        _openFailed
+                            ? l10n.openWebUiElicitationOpenLinkFailed
+                            : l10n.openWebUiElicitationInvalidValue(_invalid!),
+                        key: const ValueKey('openwebui-elicitation-error'),
+                        style: AppTypography.bodySmallStyle.copyWith(
+                          color: theme.error,
+                        ),
                       ),
                     ),
                   ],

@@ -7,8 +7,8 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
-import 'package:conduit/features/chat/widgets/answer_words.dart'
-    show AnswerWholeNotification;
+import 'package:conduit/features/chat/widgets/answer_words.dart';
+import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -22,6 +22,10 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
+    show resendEditedUserMessage;
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
+    show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -44,6 +48,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
@@ -60,6 +65,7 @@ import '../../../support/native_database.dart';
 import '../../../support/temporary_folder.dart';
 
 part 'chat_page_formula_cases.dart';
+part 'chat_page_rest_cases.dart';
 
 class _Active extends ActiveConversationNotifier {
   _Active(this.initial);
@@ -347,9 +353,8 @@ void main() {
       check(offered('markAskedx tides?')).contains(l10n.delete);
       // It isn't in the chat yet.
       check(offered('And in winter?')).deepEquals([l10n.copy]);
-      const AnswerWholeNotification().dispatch(
-        tester.element(find.text('And in winter?')),
-      );
+      final asked = tester.element(find.text('And in winter?'));
+      AnswerWholeNotification(asked).dispatch(asked);
       await tester.pump();
       check(ended()).isFalse();
       turn.over();
@@ -358,6 +363,8 @@ void main() {
       await close();
     }
   });
+
+  _restsOrGoesAlong();
 
   // The way down ends at the buttons, whenever the suggestions come.
   for (final when in [

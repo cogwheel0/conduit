@@ -1,6 +1,6 @@
 /// A LibreChat chat that is open here while another device has its server answer in
-/// it: the answer goes on in its row once the chat list was pulled, as on coming to
-/// the front.
+/// it: the answer goes on in its row as the chat list is pulled, as on coming to the
+/// front.
 library;
 
 import 'dart:async';
@@ -13,6 +13,7 @@ import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -49,6 +50,7 @@ void main() {
   late FakeAppLifecycle lifecycle;
   late Map<String, Object?> status;
   var online = true;
+  final clock = _Clock();
 
   Iterable<FakeLibreChatRequest> askedStatus() => device.libreChat.requests.where(
     (request) => request.path.contains('/chat/status/'),
@@ -91,6 +93,7 @@ void main() {
       overrides: [
         appLifecycleProvider.overrideWithValue(lifecycle),
         isOnlineProvider.overrideWith((ref) => online),
+        syncClockProvider.overrideWithValue(clock),
       ],
     )).container;
     app.listen(chatMessagesProvider, (_, _) {});
@@ -133,6 +136,7 @@ void main() {
 
   /// The app comes to the front, or is online again.
   void comesBack(String how) {
+    clock.now += 60;
     if (how == 'front') {
       lifecycle
         ..emit(AppLifecyclePhase.paused)
@@ -207,6 +211,47 @@ void main() {
     await next;
   });
 
+  for (final how in ['front', 'online']) {
+    test('the open chat is asked about before the list is read, and only then '
+        '($how)', () async {
+      final before = device.libreChat.requests.length;
+      final pulls = app.read(libreChatListPullsProvider);
+      comesBack(how);
+      // The app can ask for more than one pull at once.
+      app.read(libreChatPrimarySyncProvider).requestPull(reason: 'test').ignore();
+      await _reaches(app, libreChatListPullsProvider, (now) => now >= pulls + 2);
+      await pumpEventQueue();
+      final paths = [
+        for (final request in device.libreChat.requests.skip(before))
+          request.path,
+      ];
+      check(paths.first).contains('/chat/status/');
+      check(paths.where((path) => path.contains('/chat/status/')))
+          .length
+          .equals(1);
+    });
+  }
+
+  test('the open chat is asked about though a pull hangs since before the app was '
+      'away', () async {
+    final list = Completer<FakeLibreChatResponse>();
+    final reached = Completer<void>();
+    device.libreChat.on('GET', '/api/convos', (_, _) {
+      if (!reached.isCompleted) reached.complete();
+      return list.future;
+    });
+    final before = askedStatus().length;
+    comesBack('front');
+    await reached.future;
+    comesBack('front');
+    while (askedStatus().length < before + 2) {
+      await pumpEventQueue();
+    }
+    list.complete(
+      FakeLibreChatResponse.json({'conversations': <Object>[]}),
+    );
+  });
+
   test('a chat in which nothing runs is asked about once each time, and is not '
       'read again', () async {
     final before = askedStatus().length;
@@ -233,6 +278,13 @@ void main() {
     await pumpEventQueue();
     check(askedStatus()).length.equals(before);
   });
+}
+
+class _Clock implements SyncClock {
+  int now = DateTime.utc(2026, 12, 1, 12).millisecondsSinceEpoch ~/ 1000;
+
+  @override
+  int nowEpochSeconds() => now;
 }
 
 bool _there(Object? value) => value != null;

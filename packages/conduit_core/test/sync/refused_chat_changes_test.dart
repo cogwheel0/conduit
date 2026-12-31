@@ -1375,7 +1375,10 @@ void main() {
           ..listen(activeConversationProvider, (_, _) => look());
         hold.complete();
         await back.future;
-        check(said).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+        final refused = what == 'a delete'
+            ? ChatRefusal.deleted
+            : ChatRefusal.changed;
+        check(said).deepEquals([(refused, 'About the heron')]);
       } finally {
         container.dispose();
         api.dispose();

@@ -272,22 +272,17 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
         : widget.card.argumentsText;
     final allowed = widget.card.allowed.toSet();
     return ComposerPromptSurface(
-      semanticsLabel: l10n.hermesApprovalRequired,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.hermesApprovalRequired,
-            style: AppTypography.standard.copyWith(
-              fontWeight: FontWeight.w600,
-              color: theme.textPrimary,
-            ),
-          ),
+          ComposerPromptHeading(l10n.hermesApprovalRequired),
           const SizedBox(height: Spacing.xs),
-          Text(
-            [widget.question, ?widget.description, ?arguments].join('\n\n'),
-            style: AppTypography.bodySmallStyle.copyWith(
-              color: theme.textSecondary,
+          ComposerPromptQuestion(
+            child: Text(
+              [widget.question, ?widget.description, ?arguments].join('\n\n'),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
             ),
           ),
           const SizedBox(height: Spacing.md),

@@ -1284,14 +1284,19 @@ impl StateInner {
                 _ => {}
             }
 
-            let mut layout_response = self.layout_items(
-                Some(bounds.size.width),
-                bounds.size.height,
-                &padding,
-                render_item,
-                window,
-                cx,
-            );
+            // Conduit patch 17: the items are laid out under the list's own
+            // bounds, as they are placed.
+            let mask = Some(ContentMask { bounds });
+            let mut layout_response = window.with_content_mask(mask, |window| {
+                self.layout_items(
+                    Some(bounds.size.width),
+                    bounds.size.height,
+                    &padding,
+                    render_item,
+                    window,
+                    cx,
+                )
+            });
 
             // Avoid honoring autoscroll requests from elements other than our children.
             window.take_autoscroll();
@@ -1305,7 +1310,11 @@ impl StateInner {
                         item.element.prepaint_at(item_origin, window, cx);
                     });
 
-                    if let Some(autoscroll_bounds) = window.take_autoscroll()
+                    let requested = window.take_autoscroll();
+                    if requested.is_some() && !autoscroll {
+                        window.reveal_focused_again();
+                    }
+                    if let Some(autoscroll_bounds) = requested
                         && autoscroll
                     {
                         // Conduit patch 3: a focused item outside the visible

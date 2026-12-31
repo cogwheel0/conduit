@@ -712,13 +712,17 @@ Future<void> dispatchHermesRun({
 
   String runId;
   try {
-    final announcedRunId = await service.createRunWithReasoning(
-      input: input,
-      sessionId: sessionId,
-      previousResponseId: previousResponseId,
-      conversationHistory: conversationHistory,
-      reasoningEffort: reasoningEffort,
-      cancelToken: runCancelToken,
+    final announcedRunId = await registry.requests.run(
+      runCancelToken,
+      (request) => service.createRunWithReasoning(
+        input: input,
+        sessionId: sessionId,
+        previousResponseId: previousResponseId,
+        conversationHistory: conversationHistory,
+        reasoningEffort: reasoningEffort,
+        cancelToken: request,
+      ),
+      wait: remoteStopTimeout,
     );
     runId =
         _validatedHermesOpaqueIdentifier(
@@ -760,12 +764,14 @@ Future<void> dispatchHermesRun({
       finishStreaming();
       completeStreamingUi();
     }
-    await _bestEffortStopRemote(
-      service,
-      runId,
-      timeout: remoteStopTimeout,
-      onFailure: reportStopFailure,
-    );
+    if (!hermesTurnIsLeft(runCancelToken)) {
+      await _bestEffortStopRemote(
+        service,
+        runId,
+        timeout: remoteStopTimeout,
+        onFailure: reportStopFailure,
+      );
+    }
     registry.complete(registryKey(), cancelToken: runCancelToken);
     return;
   }

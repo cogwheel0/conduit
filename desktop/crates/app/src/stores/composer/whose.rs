@@ -15,6 +15,8 @@ struct Account {
     signed_in: String,
     /// Its stored drafts, as one was last read (`Draft.kept_in`).
     kept_in: Option<String>,
+    /// Nobody had signed in to it as those were read: they are this computer's.
+    nobodys: bool,
     /// They were not read in this sign-in yet: they can be another person's.
     unsure: bool,
     /// How often it turned out to have others than before.
@@ -90,6 +92,9 @@ impl DraftsRead {
         if in_charge(&list) != Some(account) || list.in_charge != word {
             return Some(false);
         }
+        let nobodys = (list.accounts.iter())
+            .find(|one| one.id == account)
+            .is_some_and(|one| one.user.is_none() && !one.has_session);
         Some(cx.update(|cx| {
             let of = &mut cx.default_global::<Self>().of;
             let known = of.entry(account.into()).or_default();
@@ -98,7 +103,8 @@ impl DraftsRead {
             }
             known.unsure = false;
             let before = known.kept_in.replace(now.into());
-            if before.is_some_and(|before| before != now) {
+            let was_nobodys = std::mem::replace(&mut known.nobodys, nobodys);
+            if !was_nobodys && before.is_some_and(|before| before != now) {
                 Self::another_person(account, cx);
             }
             true

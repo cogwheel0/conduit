@@ -189,9 +189,7 @@ impl ComposerStore {
         }
         if self.accounts.in_charge.as_deref() == Some(id) {
             self.left_behind.kept_in.get_or_insert_default();
-            if !self.is_unsure_of_drafts() {
-                self.look_for_drafts(cx);
-            }
+            self.has_no_session(cx);
         }
     }
 
