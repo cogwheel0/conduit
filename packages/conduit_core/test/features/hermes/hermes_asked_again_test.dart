@@ -937,18 +937,33 @@ void main() {
         }
       });
 
-      test('comes back as it was where Stop is pressed before that', () async {
+      test('comes back at a Stop before Hermes has said its history, and can '
+          'be asked for again at once', () async {
         final chat = await _Chat.opened(authority: authority);
         final before = chat.messages;
         final held = chat.hermes.stored.hold = Completer<void>();
         final asked = regenerateHistoricalMessageById(chat.app, 'a2');
         await pumpEventQueue();
-        await chat.app.read(stopGenerationSettledProvider)();
-        held.complete();
-        await asked;
+        final stopped = chat.app.read(stopGenerationSettledProvider)();
+        await pumpEventQueue();
         check(chat.messages).deepEquals(before);
-        check(chat.hermes.gateway.calls('prompt.submit')).isEmpty();
-        check(chat.hermes.rows).length.equals(4);
+        check(
+          chat.app.read(activeConversationProvider)!.messages,
+        ).deepEquals(before);
+        await stopped;
+        await asked;
+
+        final again = regenerateHistoricalMessageById(chat.app, 'a2');
+        await pumpEventQueue();
+        // The first is told only now, and sends nothing.
+        held.complete();
+        await pumpEventQueue();
+        check(chat.hermes.gateway.calls('prompt.submit')).length.equals(1);
+        chat.hermes
+          ..says('Water.')
+          ..ends();
+        await again;
+        check(chat.page()).deepEquals([...before.take(3).map((it) => it.content), 'Water.']);
       });
     });
   }

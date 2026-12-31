@@ -466,6 +466,7 @@ Future<void> _askHermesAgain(
   // Whether only the session's history can say that it has it.
   var isOpen = false;
   EditPlace? cut;
+  var isWanted = true;
   /// The answer, while its chat is open and nothing came after it.
   ChatMessage? shown() {
     final current = ref.read(activeConversationProvider) as Conversation?;
@@ -518,7 +519,7 @@ Future<void> _askHermesAgain(
         throw refusal;
       }
     }
-    await ask(
+    final asking = ask(
       (
         answer: answer.id,
         since: answer.timestamp,
@@ -533,8 +534,30 @@ Future<void> _askHermesAgain(
           hasIt = !isOpen;
           if (hasIt) onTaken?.call();
         },
+        isWanted: () => isWanted,
       ),
     );
+    if (replaces == null) {
+      await asking;
+    } else {
+      // Hermes can take long to tell its history. A Stop doesn't wait for that.
+      final stopped = Completer<void>();
+      final watch = _shownIn(ref).listen(chatMessagesProvider, (_, _) {
+        final left = shown();
+        if (goesOut || stopped.isCompleted || left == null) return;
+        if (!left.isStreaming && left.error == null) stopped.complete();
+      });
+      try {
+        await Future.any([asking, stopped.future]);
+      } finally {
+        watch.close();
+      }
+      // What it still comes to is nobody's: the answer can be asked for again by now.
+      if (stopped.isCompleted && !goesOut) {
+        isWanted = false;
+        asking.ignore();
+      }
+    }
     final run = goesOut && !hasIt
         ? _hermesRunOf(ref, active, answer.id)
         : null;
