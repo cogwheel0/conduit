@@ -86,17 +86,21 @@ Future<void> _markAccountRead(
     throw StateError('No signed-in user for this account yet.');
   }
   final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-  final takeBack = await db.chatsDao.markAllReadAhead(boundary);
+  final ahead = await db.chatsDao.markAllReadAhead(boundary);
   try {
-    await turn;
-    await account.send((api) => api.markAllConversationsRead());
-  } catch (_) {
-    await account.store((_) => takeBack());
-    rethrow;
+    try {
+      await turn;
+      await account.send((api) => api.markAllConversationsRead());
+    } catch (_) {
+      await account.store((_) => ahead.takeBack());
+      rethrow;
+    }
+    if (!account.mayStore) return;
+    final read = await db.chatsDao.markAllRead(boundary);
+    _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
+  } finally {
+    ahead.end();
   }
-  if (!account.mayStore) return;
-  final read = await db.chatsDao.markAllRead(boundary);
-  _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
 }
 
 /// Whether Mark All as Read's [error] may pass if asked again: the server

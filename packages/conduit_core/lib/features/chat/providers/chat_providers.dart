@@ -77,7 +77,7 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
 import 'package:conduit_core/database/daos/chats_dao.dart'
-    show ChatsReadAhead;
+    show ChatsDaoReadAhead;
 import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 // Re-exported because it used to live in this library and a dozen callers

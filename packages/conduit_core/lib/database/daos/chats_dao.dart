@@ -358,7 +358,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   int get localReadStateClock => _readStateClock;
 
   bool _readStateChangedSince(String chatId, int since) =>
-      _unreadMarks.isUnderWay(chatId) ||
+      _unreadMarks.isUnanswered(chatId) ||
       (_readStateTouchedAt[chatId] ?? 0) > since;
 
   /// Whether a mark of unread of chat [chatId] is under way ([markUnread]
@@ -3860,7 +3860,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// request is sent, and returns the value it replaced. Every call must be
   /// followed by [finishUnread]; until then no chat list overrides it.
   Future<int?> markUnread(String chatId) async {
-    _unreadMarks.begin(chatId);
+    _unreadMarks.begin(chatId, at: _readStateTouchedAt[chatId]);
     _touchReadState(chatId);
     try {
       final previous = await transaction(() async {
@@ -3889,12 +3889,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   }) async {
     try {
       if (!refused) return;
-      await customUpdate(
-        'UPDATE chats SET last_read_at = ? '
-        'WHERE id = ? AND last_read_at = 0',
-        variables: [Variable<int>(previous), Variable.withString(chatId)],
-        updates: {chats},
-        updateKind: UpdateKind.update,
+      final before = _unreadMarks.takeBefore(chatId);
+      await _putBack(
+        chatId,
+        before ?? (lastReadAt: previous, heldUnread: false),
+        onlyUnread: true,
       );
       _readStateStored();
     } finally {
