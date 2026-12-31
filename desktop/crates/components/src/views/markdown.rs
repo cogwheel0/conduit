@@ -124,9 +124,10 @@ pub fn framed(
                 return;
             };
             // Inside it a line of the page's colour, for a picture as dark, or as light,
-            // as the frame.
-            let ground = cx.theme().background.alpha(color.a);
-            for (inset, width, color) in [(px(0.), px(3.), color), (px(3.), px(1.), ground)] {
+            // as the frame. There it alone tells the current match, the stronger colour.
+            let ground = cx.theme().background;
+            let line = if color.a > 0.5 { px(2.) } else { px(1.) };
+            for (inset, width, color) in [(px(0.), px(3.), color), (px(3.), line, ground)] {
                 window.paint_quad(quad(
                     bounds.inset(inset),
                     (radius - inset).max(px(0.)),
