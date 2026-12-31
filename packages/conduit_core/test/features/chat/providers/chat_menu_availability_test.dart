@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -62,6 +64,15 @@ Conversation _chat(String id, ChatStorageKind storage) =>
       storage,
     );
 
+final class _Session extends LibreChatSessionController {
+  _Session(this.opened);
+
+  final Future<LibreChatSessionState> opened;
+
+  @override
+  Future<LibreChatSessionState> build() => opened;
+}
+
 _Reads _account({
   bool sharedLinks = false,
   bool export = true,
@@ -70,9 +81,7 @@ _Reads _account({
 }) => _Reads(<Object, Object?>{
   currentUserProvider2: _quinn,
   apiServiceProvider: Object(),
-  libreChatCapabilitiesProvider: AsyncData<LibreChatCapabilities>(
-    LibreChatCapabilities(sharedLinks: sharedLinks),
-  ),
+  libreChatSharingOfferedProvider: sharedLinks,
   chatMarkUnreadSupportedProvider: true,
   openWebUiChatActionOfferedProvider('export'): export,
   openWebUiChatImportOfferedProvider: import,
@@ -153,6 +162,80 @@ void main() {
       }).deepEquals((row['enabled'] as List).cast<String>().toSet());
     });
   }
+
+  test('Share of a LibreChat chat is offered until its server said that the role '
+      'may not', () async {
+    var role = Completer<LibreChatCapabilities>();
+    var account = 'one';
+    final session = Completer<LibreChatSessionState>();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        currentUserProvider2.overrideWithValue(_quinn),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiChatPermissionsProvider.overrideWithValue(
+          kEveryChatPermission,
+        ),
+        activeLibreChatAccountProvider.overrideWith(
+          (_) => LibreChatAccount(
+            id: account,
+            server: LibreChatServer(baseUrl: 'https://chat.example.com'),
+            userId: account,
+          ),
+        ),
+        libreChatSessionProvider.overrideWith(() => _Session(session.future)),
+        // Without a session nothing is allowed, as the real one has it.
+        libreChatCapabilitiesProvider.overrideWith(
+          (ref) async => ref.watch(libreChatSessionProvider).isLoading
+              ? LibreChatCapabilities.minimal
+              : role.future,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final chat = _chat('c1', ChatStorageKind.libreChat);
+    final seen = <bool>[];
+    container.listen(libreChatSharingOfferedProvider, (_, offered) {
+      seen.add(offered);
+    });
+    Future<void> offers(bool share) async {
+      await pumpEventQueue();
+      check(chatMenuAvailability(container, chat).share).equals(share);
+      check(container.read(libreChatSharingOfferedProvider)).equals(share);
+    }
+
+    await offers(true);
+    session.complete(const LibreChatNoAccount());
+    await offers(true);
+    role.complete(const LibreChatCapabilities(sharedLinks: true));
+    await offers(true);
+    role = Completer();
+    container.invalidate(libreChatCapabilitiesProvider);
+    await offers(true);
+    role.completeError(StateError('500'));
+    await offers(true);
+    check(seen).isEmpty();
+    role = Completer()..complete(LibreChatCapabilities.minimal);
+    container.invalidate(libreChatCapabilitiesProvider);
+    await offers(false);
+    // The answer goes on counting while the same is asked again, and after
+    // that failed.
+    role = Completer();
+    container.invalidate(libreChatCapabilitiesProvider);
+    await offers(false);
+    role.completeError(StateError('500'));
+    await offers(false);
+    check(seen).deepEquals([false]);
+    // Of this account alone.
+    account = 'two';
+    container.invalidate(activeLibreChatAccountProvider);
+    await offers(true);
+    // A link there is can be copied all the same.
+    check(
+      chatMenuAvailability(container, chat.copyWith(shareId: 'web')).share,
+    ).isTrue();
+  });
 
   test('what the account may not do is left out of its own chats only', () async {
     const nothing = (
@@ -318,7 +401,7 @@ void main() {
         libreChat,
       ).then((actions) => opened = actions);
       await pumpEventQueue();
-      check(opened).isNotNull().has((a) => a.share, 'share').isFalse();
+      check(opened).isNotNull().has((a) => a.share, 'share').isTrue();
       capabilities.complete(const LibreChatCapabilities(sharedLinks: true));
       await opening;
       await container.read(libreChatCapabilitiesProvider.future);

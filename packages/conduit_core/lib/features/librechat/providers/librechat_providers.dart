@@ -454,15 +454,33 @@ final libreChatCapabilitiesProvider = FutureProvider<LibreChatCapabilities>((
 });
 
 /// Whether the LibreChat account may make links to its chats, as far as its
-/// server said: while it is asked, or can't be, nothing is off, and the server
-/// refuses what the role may not.
-final libreChatSharingOfferedProvider = Provider<bool>(
-  (ref) =>
-      lastServerAnswerWhileRefreshed(
-        ref.watch(libreChatCapabilitiesProvider),
-      )?.sharedLinks ??
-      true,
-);
+/// server said: until it has, nothing is off, and what it said last holds while
+/// it can't be asked again. The press asks for what isn't known.
+final libreChatSharingOfferedProvider =
+    NotifierProvider<LibreChatSharingOffered, bool>(
+      LibreChatSharingOffered.new,
+    );
+
+class LibreChatSharingOffered extends Notifier<bool> {
+  ({String? accountId, bool offered})? _said;
+
+  @override
+  bool build() {
+    final accountId = ref.watch(
+      activeLibreChatAccountProvider.select((account) => account?.id),
+    );
+    // Without a session the rights read as none; one still being opened says
+    // nothing of the account.
+    final now = ref.watch(libreChatSessionProvider).isLoading
+        ? null
+        : lastServerAnswerWhileRefreshed(
+            ref.watch(libreChatCapabilitiesProvider),
+          )?.sharedLinks;
+    if (now != null) _said = (accountId: accountId, offered: now);
+    final said = _said;
+    return said == null || said.accountId != accountId || said.offered;
+  }
+}
 
 /// The file a LibreChat account's local database lives in:
 /// `librechat_<base64url of the account id>`, apart from the `server_*`
