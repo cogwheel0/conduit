@@ -2,7 +2,7 @@
 //! does): the old one until the new answer is synced, which can say just the same.
 
 use super::*;
-use conduit_protocol::AnswerPresentationDto;
+use conduit_protocol::{AnswerPresentationDto, ChatMessageVersionDto};
 
 /// What the stored copy of such an answer was before it.
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +131,60 @@ fn stand_in(id: &str, role: &str, timestamp_ms: i64) -> Option<ChatMessageDto> {
     serde_json::from_value(message).ok()
 }
 
+/// What is known of an answer by its name: what can be done with it, the stored copy says.
+fn named(display_name: Option<String>) -> AnswerPresentationDto {
+    AnswerPresentationDto {
+        display_name,
+        matched_model_id: None,
+        can_regenerate: false,
+        footer_actions: vec![],
+        inline_action_ids: None,
+        more_action_ids: None,
+    }
+}
+
+/// The answer `id`, written anew in the place of `old`, without its words: a new message with
+/// that one among its versions, and in the column of that one.
+fn in_place_of(old: &ChatMessageDto, id: &str) -> Option<ChatMessageDto> {
+    let mut new = stand_in(id, "assistant", old.timestamp_ms)?;
+    new.parent_id = old.parent_id.clone();
+    new.slot = old.slot;
+    new.model = old.model.clone();
+    new.answer = Some(named(answer_name(old)));
+    new.versions = old.versions.clone();
+    new.versions.push(ChatMessageVersionDto {
+        id: old.id.clone(),
+        content: old.content.clone(),
+        shown_text: old.shown_text.clone(),
+        timestamp_ms: old.timestamp_ms,
+        model: old.model.clone(),
+        model_name: old.model_name.clone(),
+        display_name: answer_name(old),
+        sources: old.sources.clone(),
+        usage: old.usage.clone(),
+        blocks: old.blocks.clone(),
+        artifacts: old.artifacts.clone(),
+        slot: old.slot,
+        merged: old.merged.clone(),
+        streaming: false,
+        error_code: old.error_code.clone(),
+        open_web_ui_links: old.open_web_ui_links,
+    });
+    new.comparison = old.comparison.clone();
+    // Under its old id the order says nothing: the versions are counted then.
+    if id != old.id {
+        for slot in &mut new.comparison {
+            if slot.answer_ids.contains(&old.id) {
+                slot.answer_ids.push(id.to_string());
+            }
+        }
+        if !old.sibling_ids.is_empty() {
+            new.sibling_ids = [old.sibling_ids.as_slice(), &[id.to_string()]].concat();
+        }
+    }
+    Some(new)
+}
+
 impl ChatStore {
     /// Another answer takes the overlay. The one that has just ended stays as it is until
     /// the stored copy has it, which may be empty yet, or without the whole turn.
@@ -197,23 +251,24 @@ impl ChatStore {
         let Some(m) = messages.get_mut(at) else {
             return;
         };
+        if anew && let Some(new) = in_place_of(m, &answer.message_id) {
+            *m = new;
+        }
         m.id = answer.message_id.clone();
         m.streaming = false;
-        m.model = answer.model.clone().or(m.model.take());
-        if let Some(name) = &answer.model_name {
-            // What can be done with it, the stored copy says.
-            let unknown = || AnswerPresentationDto {
-                display_name: None,
-                matched_model_id: None,
-                can_regenerate: false,
-                footer_actions: vec![],
-                inline_action_ids: None,
-                more_action_ids: None,
-            };
-            m.answer.get_or_insert_with(unknown).display_name = Some(name.clone());
+        if answer.model.is_some() {
+            m.model = answer.model.clone();
+            m.answer.get_or_insert_with(|| named(None)).display_name = answer.model_name.clone();
         }
         m.content = answer.text.clone();
         m.blocks = answer.display_blocks();
+        let sources = m
+            .blocks
+            .iter()
+            .find(|b| b.kind == MessageBlockKind::Sources);
+        if let Some(sources) = sources.and_then(|block| block.sources.clone()) {
+            m.sources = sources;
+        }
         m.artifacts = answer.artifacts.clone();
         m.open_web_ui_links = answer.open_web_ui_links;
         if let LivePhase::Failed { code, .. } = &answer.phase {

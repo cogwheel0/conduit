@@ -333,3 +333,94 @@ fn a_turn_that_was_taken_back_stays_away(cx: &mut TestAppContext) {
     assert_eq!(read(&store, cx), ["a2"]);
     assert_eq!(read(&store, cx), ["u0", "a0", "a2"]);
 }
+
+/// What stands in for an answer written anew is a new answer: nothing that belonged to the
+/// one before is left on it, and that one is a version of it, in its column where models are
+/// compared. It is as the answer was while it had the overlay.
+#[gpui_kit::test]
+fn what_stands_in_for_an_answer_written_anew_is_a_new_one(cx: &mut TestAppContext) {
+    let source = |label: &str| serde_json::json!({"label": label, "url": "https://tide.example/"});
+    for (new_id, compared) in [("a2", false), ("a1", false), ("a2", true)] {
+        let daemon = FakeDaemon::new();
+        let mut old = message("a1", "assistant", "At six.");
+        old.sources = serde_json::from_value(serde_json::json!([source("Old table")])).unwrap();
+        old.usage = serde_json::from_value(serde_json::json!({"generationTokens": 7})).unwrap();
+        old.rating = Some(1);
+        old.merged = Some("At six, all say.".into());
+        old.error_code = Some("net.serverError".into());
+        old.parent_id = Some("u1".into());
+        if compared {
+            let other = serde_json::json!([{"id": "b1", "content": "At seven.", "timestampMs": 1}]);
+            old.versions = serde_json::from_value(other).unwrap();
+            old.sibling_ids = vec!["a1".into(), "b1".into()];
+            let slots = serde_json::json!([
+                {"index": 0, "answerIds": ["a1"]}, {"index": 1, "answerIds": ["b1"]}
+            ]);
+            old.comparison = serde_json::from_value(slots).unwrap();
+        }
+        let turns = vec![message("u1", "user", "High water?"), old];
+        daemon.returns::<methods::ChatsGet>(chat("c1", turns));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: new_id.into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        let mut sources = empty_block(MessageBlockKind::Sources);
+        sources.sources =
+            Some(serde_json::from_value(serde_json::json!([source("New table")])).unwrap());
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started(new_id, &[]), cx);
+            let words = vec![text_block("At noon."), sources];
+            s.on_event(&blocks("c1", new_id, words), cx);
+            s.on_event(
+                &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: new_id.into(),
+                    text: "At noon.".into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            );
+        });
+        let shown = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                let item = s.item(s.rows()[1]).expect("the answer");
+                let columns: Vec<_> = (item.columns.iter())
+                    .map(|c| (c.answer_id.clone(), c.text.clone()))
+                    .collect();
+                let labels: Vec<_> = item.sources.iter().map(|s| s.label.clone()).collect();
+                (
+                    item.text,
+                    item.version,
+                    labels,
+                    columns,
+                    item.usage,
+                    item.rating,
+                )
+            })
+        };
+        let written = shown(cx);
+        assert_eq!(written.0, "At noon.", "the premise");
+        assert_eq!(
+            written.1,
+            Some((2 + usize::from(compared), 2 + usize::from(compared)))
+        );
+        store.update(cx, |s, cx| s.on_event(&turn_started("a3", &[]), cx));
+        let mut stands = shown(cx);
+        if compared {
+            // Its columns have the pages.
+            assert_eq!(stands.1.take(), None);
+            stands.1 = written.1;
+        }
+        assert_eq!(stands, written, "{new_id} {compared}");
+        store.read_with(cx, |s, _| {
+            let m = &s.messages()[1];
+            assert_eq!((&m.error_code, &m.merged), (&None, &None));
+            assert_eq!(m.parent_id.as_deref(), Some("u1"));
+        });
+    }
+}
