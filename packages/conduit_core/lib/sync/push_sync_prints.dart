@@ -182,6 +182,18 @@ void _nameOnly(
     };
 }
 
+/// Whether a save of [blob] would change nothing: it names no message and nothing
+/// of the chat.
+bool _saysNothing(Map<String, dynamic> blob) => switch (blob) {
+  {'history': final Map history} when blob.length == 1 =>
+    history.length == 1 &&
+        switch (history['messages']) {
+          final Map messages => messages.isEmpty,
+          _ => false,
+        },
+  _ => blob.isEmpty,
+};
+
 String _printOf(Map<String, dynamic> message) =>
     messagePrint(message, switch (message['parentId']) {
       final String parent => parent,

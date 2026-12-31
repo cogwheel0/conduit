@@ -6,17 +6,21 @@ import 'package:drift/drift.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show KeepsCause;
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/outbox_wake.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart' show ChatRefusal;
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -54,8 +58,10 @@ final class LibreChatSyncEngine {
     Future<void> Function()? testGate,
     this.reconcileInterval = const Duration(minutes: 15),
     void Function(String chatId)? onPurged,
+    void Function(ChatRefusal refusal, String chatId, String title)? onRefused,
     this.serverTitle,
   }) : _onPurged = onPurged,
+       _onRefused = onRefused,
        locks = locks ?? ChatLocks(),
        _clock = clock ?? SystemSyncClock(),
        _isOnline = isOnline ?? _alwaysOnline,
@@ -97,6 +103,11 @@ final class LibreChatSyncEngine {
   /// Told of each conversation removed here because its server no longer
   /// has it.
   final void Function(String chatId)? _onPurged;
+
+  /// Told of each change of a conversation that its server refused for good,
+  /// once the conversation is as the server has it again.
+  final void Function(ChatRefusal refusal, String chatId, String title)?
+  _onRefused;
 
   /// What the person calls the server, for the errors stored with a chat.
   final String? serverTitle;
@@ -767,7 +778,8 @@ final class LibreChatSyncEngine {
 
 /// The LibreChat side of the shared pull driver and outbox: conversations
 /// listed by cursor, each fetched with its messages and stored whole.
-final class LibreChatChatAdapter implements SyncEntityAdapter {
+final class LibreChatChatAdapter
+    implements SyncEntityAdapter, ParkedOpRecovery {
   LibreChatChatAdapter(this._engine, {this.archived = false});
 
   final LibreChatSyncEngine _engine;
@@ -893,10 +905,9 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
   /// now, in which case it is fetched again once that work is done. Returns
   /// whether local work is still owed to the server.
   ///
-  /// A chat with a local envelope edit the server has not taken (one still
-  /// queued, or one it refused) takes the server's messages and the fields
-  /// the user did not change, but keeps the ones they did, so the edit can
-  /// still be pushed or retried.
+  /// A chat with a local envelope edit the server has not taken yet takes the
+  /// server's messages and the fields the user did not change, but keeps the
+  /// ones they did, so the edit can still be pushed.
   ///
   /// [pushesSeen] is how many pushes of the chat had ended when
   /// [conversation] was read from the server. A copy read before one more
@@ -991,13 +1002,35 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     T local,
   ) => previous[field] == local ? Value<T>.absent() : Value<T>(local);
 
+  /// Nothing is parked here any more: a change the server refuses is put back.
+  /// Earlier versions set one aside and told nobody. It goes once more, and is
+  /// taken or put back.
+  @override
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
+    for (final kind in OutboxKind.values.where(ownsKind)) {
+      for (final op in await _db.outboxDao.parkedOfKind(kind)) {
+        await _db.outboxDao.requeueParked(
+          op.seq,
+          nowEpochSeconds: nowEpochSeconds,
+        );
+      }
+    }
+    return false;
+  }
+
   @override
   Future<void> pushOp(OutboxOp op) async {
     final id = op.chatId;
     if (id == null) return;
     switch (OutboxKind.fromName(op.kind)) {
       case OutboxKind.deleteChat:
-        await _engine.api.deleteConversation(id);
+        try {
+          await _engine.api.deleteConversation(id);
+        } on LibreChatApiException catch (refused) {
+          if (await _serverCopy(id, refused) case final server?) {
+            return _bringBack(id, op, server);
+          }
+        }
         await _engine.locks.runExclusive(id, () async {
           await _db.chatsDao.purgeReconciledChat(id);
           _engine._deletedOnServer.add(id);
@@ -1033,22 +1066,79 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     final baseline = Map<String, dynamic>.from(
       meta[kLibreChatEnvelopeBaselineKey] as Map? ?? const {},
     );
-    if (edits.title && baseline['title'] != row.title) {
-      final renamed = await _engine.api.renameConversation(id, row.title);
-      await _recordBaseline(id, 'title', row.title);
-      await _keepReadThroughRename(id, renamed);
+    // What the chat has once this is through, where nobody changes it meanwhile.
+    var (title, pinned, archived) = (row.title, row.pinned, row.archived);
+    LibreChatConversation? server;
+    // Whether the server has it, taken from here or, by [has], from elsewhere: then
+    // [landed] runs. Null once the chat turned out to be gone.
+    Future<bool?> taken(
+      Future<void> Function() push, {
+      required bool Function(LibreChatConversation server) has,
+      required Future<void> Function() landed,
+    }) async {
+      try {
+        await push();
+      } on LibreChatApiException catch (refused) {
+        final copy = server = await _serverCopy(id, refused);
+        if (copy == null) return null;
+        if (!has(copy)) return false;
+      }
+      await landed();
+      return true;
     }
-    if (edits.pin && baseline['pinned'] != row.pinned) {
-      await _engine.api.setPinned(id, row.pinned);
-      await _recordBaseline(id, 'pinned', row.pinned);
-    }
-    if (edits.archive && baseline['archived'] != row.archived) {
-      await _engine.api.setArchived(id, row.archived);
-      await _recordBaseline(id, 'archived', row.archived);
-      // Moving between the lists can leave it behind the new list's
-      // watermark, with messages the server gained before the move never
-      // pulled: fetched whole by the next pull.
-      await _engine._defer(id);
+
+    var refused = false;
+    try {
+      if (edits.title && baseline['title'] != title) {
+        LibreChatConversation? renamed;
+        final took = await taken(
+          () async =>
+              renamed = await _engine.api.renameConversation(id, title),
+          has: (server) => server.title == title,
+          landed: () async {
+            await _recordBaseline(id, 'title', title);
+            await _keepReadThroughRename(id, renamed);
+          },
+        );
+        if (took == null) return await _letGo(id);
+        if (!took) {
+          title = server!.title;
+          refused |= await _putBack(id, title: (row.title, title));
+        }
+      }
+      if (edits.pin && baseline['pinned'] != pinned) {
+        final took = await taken(
+          () => _engine.api.setPinned(id, pinned),
+          has: (server) => server.pinned == pinned,
+          landed: () => _recordBaseline(id, 'pinned', pinned),
+        );
+        if (took == null) return await _letGo(id);
+        if (!took) {
+          pinned = server!.pinned;
+          refused |= await _putBack(id, pinned: (row.pinned, pinned));
+        }
+      }
+      if (edits.archive && baseline['archived'] != archived) {
+        final took = await taken(
+          () => _engine.api.setArchived(id, archived),
+          has: (server) => server.isArchived == archived,
+          landed: () async {
+            await _recordBaseline(id, 'archived', archived);
+            // Moving between the lists can leave it behind the new list's
+            // watermark, with messages the server gained before the move never
+            // pulled: fetched whole by the next pull.
+            await _engine._defer(id);
+          },
+        );
+        if (took == null) return await _letGo(id);
+        if (!took) {
+          archived = server!.isArchived;
+          refused |= await _putBack(id, archived: (row.archived, archived));
+        }
+      }
+    } finally {
+      // Also where a later field of the same change has to wait.
+      if (refused) _engine._onRefused?.call(ChatRefusal.changed, id, row.title);
     }
     await _engine.locks.runExclusive(id, () async {
       final current = await _db.chatsDao.getChat(id);
@@ -1056,9 +1146,9 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       // Still dirty if the user changed it again while this push ran; the
       // next updateChat op pushes that.
       final unchanged =
-          current.title == row.title &&
-          current.pinned == row.pinned &&
-          current.archived == row.archived &&
+          current.title == title &&
+          current.pinned == pinned &&
+          current.archived == archived &&
           !await _db.outboxDao.hasUnconfirmedUpdate(id, exceptSeq: op.seq);
       await (_db.update(_db.chats)..where((t) => t.id.equals(id))).write(
         ChatsCompanion(
@@ -1066,6 +1156,108 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
         ),
       );
     });
+  }
+
+  /// Conversation [id] as the server has it, which [refused] a change of it for
+  /// good; null when it is gone. Any other failure is rethrown. While the
+  /// conversation can't be read, nothing tells whether it was LibreChat that
+  /// refused: a proxy or a ban does alike, and the change waits.
+  Future<LibreChatConversation?> _serverCopy(
+    String id,
+    LibreChatApiException refused,
+  ) async {
+    if (LibreChatSyncEngine._terminalStatus(refused) == null) throw refused;
+    // LibreChat says it of a conversation in its JSON. A proxy whose server is
+    // away can say it of every address, the read's included.
+    if (refused.statusCode == 404 && !refused.inItsJson) {
+      throw _RefusalUnread(refused, refused);
+    }
+    try {
+      return await _engine.api.conversation(id);
+    } on LibreChatApiException catch (error) {
+      throw _RefusalUnread(refused, error);
+    }
+  }
+
+  /// The server refused a change: each field that is given goes from what was
+  /// sent back to what the server has. One that is something else by now stays,
+  /// and is sent as a change of that. False for a conversation deleted here since,
+  /// of which nothing is said any more.
+  Future<bool> _putBack(
+    String id, {
+    (String sent, String server)? title,
+    (bool sent, bool server)? pinned,
+    (bool sent, bool server)? archived,
+  }) => _engine.locks.runExclusive(
+    id,
+    () => _db.transaction(() async {
+      final row = await _db.chatsDao.getChat(id);
+      if (row == null || row.deleted) return false;
+      T stays<T>(T here, (T, T)? change) =>
+          change == null || here != change.$1 ? here : change.$2;
+      final (name, pin, archive) = (
+        stays(row.title, title),
+        stays(row.pinned, pinned),
+        stays(row.archived, archived),
+      );
+      await _engine._writeEnvelope(
+        id,
+        title: title?.$2,
+        pinned: pinned?.$2,
+        archived: archived?.$2,
+      );
+      await (_db.update(_db.chats)..where((t) => t.id.equals(id))).write(
+        ChatsCompanion(
+          title: Value(name),
+          pinned: Value(pin),
+          archived: Value(archive),
+        ),
+      );
+      return true;
+    }),
+  );
+
+  /// The server refused to delete [id], which it has as [server]: it is back, as
+  /// it is there. What waited to be sent of its name, pin and archive went with
+  /// the delete.
+  Future<void> _bringBack(
+    String id,
+    OutboxOp op,
+    LibreChatConversation server,
+  ) async {
+    final title = await _engine.locks.runExclusive(
+      id,
+      () => _db.transaction(() async {
+        final row = await _db.chatsDao.getChat(id);
+        if (row == null) return null;
+        await _db.chatsDao.bringBack(id, refusedSeq: op.seq);
+        await _engine._writeEnvelope(
+          id,
+          title: server.title,
+          pinned: server.pinned,
+          archived: server.isArchived,
+        );
+        return row.title;
+      }),
+    );
+    if (title != null) {
+      _engine._onRefused?.call(ChatRefusal.deleted, id, title);
+    }
+  }
+
+  /// The server no longer has [id]: it goes here, with what waits in it.
+  Future<void> _letGo(String id) async {
+    final row = await _engine.locks.runExclusive(id, () async {
+      final row = await _db.chatsDao.getChat(id);
+      if (row != null) await _db.chatsDao.purgeReconciledChat(id);
+      _engine._deletedOnServer.add(id);
+      return row;
+    });
+    if (row == null) return;
+    _engine._onPurged?.call(id);
+    if (!row.deleted) {
+      _engine._onRefused?.call(ChatRefusal.gone, id, row.title);
+    }
   }
 
   /// LibreChat dates a conversation it renames, and answers with it
@@ -1109,6 +1301,20 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
           ChatsCompanion(meta: Value(jsonEncode(meta))),
         );
       });
+}
+
+/// The server refused a change, and the conversation could not be read after
+/// that: the change is tried again after the usual pause.
+final class _RefusalUnread implements KeepsCause, Exception {
+  const _RefusalUnread(this.refused, this.cause);
+
+  final LibreChatApiException refused;
+
+  @override
+  final Object cause;
+
+  @override
+  String toString() => 'Waits, refused: $refused';
 }
 
 /// Stands in when no runner was given. A queued send that reaches it fails,

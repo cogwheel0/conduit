@@ -12,6 +12,7 @@ final class HermesResponseStream {
     this.sessionId,
     this.promptAccepted,
     this.promptUnsure,
+    this.transcriptCut,
     this.newestRowBefore,
   });
 
@@ -25,6 +26,10 @@ final class HermesResponseStream {
   /// Whether the prompt was sent, with no answer that says whether Hermes has
   /// it; never while it is accepted.
   final bool Function()? promptUnsure;
+
+  /// Whether the session's transcript was cut for the prompt, or may have been: what
+  /// comes after the cut is gone there, also where the prompt was refused then.
+  final bool Function()? transcriptCut;
 
   /// The newest row the session held as the turn went out, 0 for none. What it
   /// names is another turn's, also one that this device never read. Null where

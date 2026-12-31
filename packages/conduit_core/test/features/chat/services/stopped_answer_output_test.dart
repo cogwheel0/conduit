@@ -115,12 +115,13 @@ void main() {
 
       // Storing it asked for a drain already.
       await db.select(db.outboxOps).watch().firstWhere((ops) => ops.isEmpty);
-      check(client.updates).isNotEmpty();
       final onServer =
           (((server.getChatById('c1')!['chat'] as Map)['history']
                       as Map)['messages']
                   as Map)['a1']
               as Map;
+      // Of one that says the same there nothing is saved.
+      check(client.updates.isEmpty).equals(kept);
       check(onServer['content']).equals(shown);
       check(onServer['output'] as List).deepEquals(kept ? output : const []);
     });

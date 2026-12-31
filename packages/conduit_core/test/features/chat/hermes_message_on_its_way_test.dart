@@ -456,7 +456,11 @@ void main() {
         return box();
       }
 
-      Future<void> edit(String text, {bool Function()? isCancelled}) {
+      Future<void> edit(
+        String text, {
+        bool Function()? isCancelled,
+        void Function(String question, String answer)? onShown,
+      }) {
         hermes
           ..asked = Completer<void>()
           ..answer = Completer<void>();
@@ -465,8 +469,24 @@ void main() {
           messageId: app.read(chatMessagesProvider).first.id,
           newText: text,
           isCancelled: isCancelled,
+          onShown: onShown,
         ).then<void>((_) {}, onError: (Object _) {});
       }
+
+      test('an edit says so once it and its answer are shown', () async {
+        await asked();
+        final shown = <String>[];
+        edit(
+          'And when is it high?',
+          onShown: (question, answer) {
+            shown.addAll([question, answer]);
+            check([for (final it in app.read(chatMessagesProvider)) it.id])
+                .deepEquals(shown);
+          },
+        ).ignore();
+        await hermes.asked.future;
+        check(shown).length.equals(2);
+      });
 
       test('an edit that Hermes has not got is behind what is in the message box',
           () async {
@@ -581,8 +601,15 @@ void main() {
         });
       }
 
-      // Refused, it stands in its chat as failed, and has a Retry there.
-      for (final how in ['taken', 'refused', 'sent again', 'cancelled']) {
+      // Refused, its editor has the words, but only until the app ends. The API
+      // server may have it all the same: it stands in its chat then, with a Retry.
+      for (final how in [
+        'taken',
+        'refused',
+        'refused and given up',
+        'sent again',
+        'cancelled',
+      ]) {
         test('an edit that was $how is ${how == 'refused' ? 'there again' : 'not '
                       'there'}', () async {
           final from = await asked();
@@ -594,17 +621,29 @@ void main() {
           );
           if (how != 'cancelled') await hermes.asked.future;
           if (how == 'taken') hermes.answer.complete();
-          if (how == 'refused' || how == 'sent again') {
+          if (how.startsWith('refused') || how == 'sent again') {
             hermes.answer.completeError(StateError('Signed out.'));
           }
           await editing;
-          if (how == 'sent again') {
+          final last = app.read(chatMessagesProvider).last;
+          if (how == 'sent again' && last.error != null) {
             hermes
               ..asked = Completer<void>()
               ..answer = (Completer<void>()..complete());
-            await regenerateHistoricalMessageById(
+            await regenerateHistoricalMessageById(app, last.id);
+          } else if (how == 'sent again') {
+            final again = edit('And when is it high?');
+            await hermes.asked.future;
+            hermes.answer.complete();
+            await again;
+          }
+          if (how == 'refused and given up') {
+            giveUpRefusedEdit(
               app,
-              app.read(chatMessagesProvider).last.id,
+              app
+                  .read(chatMessagesProvider)
+                  .lastWhere((message) => message.role == 'user')
+                  .id,
             );
           }
           await from.store!.flush();

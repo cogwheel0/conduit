@@ -1,13 +1,14 @@
 part of 'settings_account_pages_test.dart';
 
-/// Hermes connections 'Harbour' and 'Orchard', the first in use.
+/// Hermes connections 'Harbour', 'Orchard' and 'Quay', the first in use.
 final class _Hermes extends HermesConfigController {
   /// The switch asked for waits for this.
   final mayEnd = Completer<void>();
+  final switchedTo = <String>[];
 
   @override
   List<HermesConnectionProfile> get connections => [
-    for (final name in ['Harbour', 'Orchard'])
+    for (final name in ['Harbour', 'Orchard', 'Quay'])
       HermesConnectionProfile(
         id: name,
         name: name,
@@ -30,6 +31,8 @@ final class _Hermes extends HermesConfigController {
     bool Function()? wanted,
   }) async {
     await mayEnd.future;
+    if (!(wanted?.call() ?? true)) return;
+    switchedTo.add(connectionId);
     state = state.copyWith(connectionId: connectionId);
   }
 }
@@ -76,9 +79,53 @@ void _hermesAccountCases() {
       check(rig.container.read(hermesActiveConnectionIdProvider))
           .equals('Harbour');
       check(because: 'on its way', rig.ticked()).deepEquals(['Orchard']);
+      // As the card atop Settings names it.
+      final card = readNativeAccountCard(
+        rig.container.read,
+        _l10n,
+        account: null,
+      );
+      check(card.title).equals('Orchard');
       hermes.mayEnd.complete();
       await tester.pumpAndSettle();
       check(because: 'done', rig.ticked()).deepEquals(['Orchard']);
+    });
+
+    testWidgets('goes by the last of two pressed before the first is through', (
+      tester,
+    ) async {
+      await open(tester);
+      await press(tester, 'Orchard');
+      await press(tester, 'Harbour');
+      check(because: 'on its way', rig.ticked()).deepEquals(['Harbour']);
+      hermes.mayEnd.complete();
+      await tester.pumpAndSettle();
+      check(because: 'done', rig.ticked()).deepEquals(['Harbour']);
+      check(rig.container.read(hermesActiveConnectionIdProvider))
+          .equals('Harbour');
+    });
+
+    testWidgets('one that waits its turn is not sent once another was pressed '
+        'elsewhere', (tester) async {
+      await open(tester);
+      final context = tester.element(find.text('Quay'));
+      await press(tester, 'Orchard');
+      await press(tester, 'Quay');
+      check(because: 'waits', rig.ticked()).deepEquals(['Quay']);
+      // As the header's picker does.
+      final read = rig.container.read;
+      final picked = read(hermesConnectionPressedProvider.notifier).during(
+        'Harbour',
+        (press) => switchHermesConnectionFor(context, read, press),
+      );
+      await tester.pumpAndSettle();
+      check(rig.ticked()).deepEquals(['Harbour']);
+      hermes.mayEnd.complete();
+      check(await picked).isTrue();
+      await tester.pumpAndSettle();
+      check(rig.ticked()).deepEquals(['Harbour']);
+      check(hermes.switchedTo).deepEquals(['Harbour']);
+      check(read(hermesActiveConnectionIdProvider)).equals('Harbour');
     });
 
     testWidgets('ticks the one still in use again once a switch fails', (

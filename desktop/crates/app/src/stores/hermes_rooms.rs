@@ -27,6 +27,7 @@ use super::connection::ConnectionEvent;
 use super::navigation::{AreaItem, NavigationEvent, Selection};
 use super::rpc::Rpc;
 use super::session::Route;
+use super::session::coming_back::Following;
 
 /// The window's bots and rooms, for views far from the stores (a reply in a
 /// Bot Chat draws its bot's face).
@@ -901,21 +902,14 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         })
         .detach();
     }
-    let last_account: std::rc::Rc<std::cell::RefCell<Option<Option<String>>>> = Default::default();
+    let following = std::cell::RefCell::<Following>::default();
     let check = {
         let s = stores.clone();
         move |cx: &mut App| {
-            let account = s
-                .accounts
-                .read(cx)
-                .list
-                .as_ref()
-                .and_then(|l| l.active_account_id.clone());
-            let changed = last_account
-                .borrow()
-                .as_ref()
-                .is_some_and(|last| *last != account);
-            *last_account.borrow_mut() = Some(account.clone());
+            let Some(now) = following.borrow_mut().now(&s, cx) else {
+                return;
+            };
+            let (account, changed) = (now.account, now.changed);
             s.hermes_rooms.update(cx, |h, _| h.set_account(account));
             if changed {
                 s.hermes_rooms.update(cx, |h, cx| h.reset(cx));
@@ -931,7 +925,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             s.hermes_rooms.update(cx, |h, cx| {
                 h.set_gateway(gateway);
                 h.set_wanted(wanted, cx);
-                if changed && wanted {
+                if (changed || now.again) && wanted {
                     h.refresh(cx);
                 }
             });

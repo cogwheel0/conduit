@@ -21,6 +21,16 @@ class HermesToolset {
   final bool enabled;
   final List<String> tools;
 
+  HermesToolset turned(bool on) => on == enabled
+      ? this
+      : HermesToolset(
+          name: name,
+          label: label,
+          description: description,
+          enabled: on,
+          tools: tools,
+        );
+
   static HermesToolset? fromJson(Map<String, dynamic> json) {
     final name =
         validateHermesOpaqueIdentifier(json['name']) ??

@@ -4,10 +4,15 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider, withChatStorageProvenance;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -171,6 +176,77 @@ void main() {
           ..has((it) => it.user, 'user').isNull();
         check(await device.storage.getLocalUser()).isNull();
         check(await device.storage.getLocalModels()).isEmpty();
+      });
+    });
+  }
+
+  // As somebody asks for it from a push account whose server refused it.
+  for (final (what, password, id, offline, works, person) in [
+    ('the saved password renews', 'invented-password-a', 'user-a', false, true, 'user-a'),
+    ('no answer from the server keeps', 'invented-password-a', 'user-a', true, false, 'user-a'),
+    ('a saved password that is no longer right ends', 'another', 'user-a', false, false, null),
+    ('no saved password ends', null, 'user-a', false, false, null),
+    ('another person with that password ends', 'invented-password-a', 'user-b', false, false, 'user-b'),
+  ]) {
+    final stays = person == 'user-a';
+    test('a session found refused in use: $what it'
+        '${stays ? ', and at no moment is nobody signed in' : ''}', () {
+      onFakeTime(() async {
+        await device.storage.saveServerConfigs([account]);
+        await device.storage.setActiveServerId(account.id);
+        final process = await device.start(openWebUi: server);
+        check(
+          await process.auth.login(
+            email,
+            'invented-password-a',
+            rememberCredentials: password != null,
+          ),
+        ).isTrue();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final container = process.container
+          ..listen(activeConversationProvider, (_, _) {});
+        final chat = withChatStorageProvenance(
+          Conversation(
+            id: 'garden',
+            title: 'Garden plan',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            messages: const [],
+          ),
+          ChatStorageKind.openWebUi,
+        );
+        container.read(activeConversationProvider.notifier).set(chat);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(container.read(activeConversationProvider)?.id).equals('garden');
+
+        server
+          ..users[email] = (id: id, password: password ?? 'another')
+          ..expireAccessTokens()
+          ..offline = offline;
+        final refused = process.current.token!;
+        final seen = <AuthState>[];
+        container.listen<AsyncValue<AuthState>>(authStateManagerProvider, (
+          _,
+          next,
+        ) {
+          if (next.value case final state?) seen.add(state);
+        });
+        check(await process.auth.answerRefusedSession(refused)).equals(works);
+        await Future<void>.delayed(const Duration(seconds: 20));
+
+        check(process.current)
+          ..has((it) => it.user?.id, 'user').equals(person)
+          ..has((it) => it.token == refused, 'token stays').equals(offline);
+        if (stays) neverWithoutUser(seen);
+        if (offline) {
+          check(process.current.status).equals(AuthStatus.error);
+          check(process.current.hasValidToken).isTrue();
+        }
+        if (person != null) {
+          check(
+            container.read(activeConversationProvider)?.id,
+          ).equals(stays ? 'garden' : null);
+        }
       });
     });
   }

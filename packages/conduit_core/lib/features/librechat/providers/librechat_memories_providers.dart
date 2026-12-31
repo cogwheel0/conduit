@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/providers/held_for_account.dart';
+import 'package:conduit_core/providers/unanswered_switches.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -31,10 +32,19 @@ final libreChatMemoriesProvider =
 /// read back from the server, which owns the token budget and the keys.
 class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     with HeldForAccount<LibreChatMemoryState> {
+  /// The one switch there is, on [_switchOf]'s server.
+  static const _own = 'memories';
+  var _switch = UnansweredSwitches<String>();
+  LibreChatApiService? _switchOf;
+
   @override
   Future<LibreChatMemoryState> build() async {
     startForAccount();
     final api = ref.watch(libreChatApiServiceProvider);
+    if (!identical(api, _switchOf)) {
+      _switchOf = api;
+      _switch = UnansweredSwitches();
+    }
     if (api == null) {
       return const LibreChatMemoryState(
         memories: LibreChatMemories(),
@@ -49,7 +59,10 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
         (results[1]! as LibreChatUser).raw['personalization'];
     return LibreChatMemoryState(
       memories: LibreChatMemories.fromJson(results[0]! as Map<String, dynamic>),
-      enabled: personalization is! Map || personalization['memories'] != false,
+      enabled: _switch.shown(
+        _own,
+        personalization is! Map || personalization['memories'] != false,
+      ),
     );
   }
 
@@ -81,17 +94,34 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     await _reload();
   }
 
-  Future<void> setEnabled(bool enabled) async {
-    await _requireApi().setMemoriesEnabled(enabled);
-    final current = state.asData?.value;
-    if (current != null) {
-      state = AsyncData(
-        LibreChatMemoryState(memories: current.memories, enabled: enabled),
+  /// Shown at once, and as it was again where that is refused, which throws. Answers
+  /// whether it was not turned once more since.
+  Future<bool> setEnabled(bool enabled) async {
+    final api = _requireApi();
+    final switches = _switch;
+    bool still() => ref.mounted && identical(switches, _switch);
+    try {
+      return await switches.press(
+        _own,
+        enabled,
+        said: state.value?.enabled ?? !enabled,
+        send: (on) async {
+          await api.setMemoriesEnabled(on);
+          return on;
+        },
+        shows: (on) {
+          final current = state.value;
+          if (!still() || current == null) return;
+          state = AsyncData(
+            LibreChatMemoryState(memories: current.memories, enabled: on),
+          );
+        },
       );
+    } finally {
+      // A read a save or delete started before this may still be on its way
+      // with the old setting: read again, after the change, in its place.
+      if (still()) await _reload();
     }
-    // A read a save or delete started before this may still be on its way
-    // with the old setting: read again, after the change, in its place.
-    await _reload();
   }
 
   /// Reads the list again after a write the server accepted, without

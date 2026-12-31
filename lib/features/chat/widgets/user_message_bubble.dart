@@ -20,6 +20,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSendNotSent,
         ChatSendOwner,
+        HermesEditRefused,
         LibreChatReplyRunningException,
         captureChatSendOwner,
         chatMessagesProvider,
@@ -48,6 +49,7 @@ import 'package:conduit_core/models/chat_message.dart';
 
 import '../providers/unsent_edits_provider.dart';
 import '../../notes/utils/note_from_chat.dart';
+import 'assistant_error_text.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_send_flight.dart';
 import 'earlier_messages_question.dart';
@@ -105,6 +107,10 @@ class UserMessageBubble extends ConsumerStatefulWidget {
   final bool allowsEdit;
   final VoidCallback? onEdit;
   final VoidCallback? onRegenerate;
+
+  /// The message was edited and is asked again: the ids of the question and
+  /// its answer, both in the transcript.
+  final void Function(String question, String answer)? onAskedAgain;
   final VoidCallback? onLike;
   final VoidCallback? onDislike;
 
@@ -118,6 +124,7 @@ class UserMessageBubble extends ConsumerStatefulWidget {
     this.onDelete,
     this.onEdit,
     this.onRegenerate,
+    this.onAskedAgain,
     this.onLike,
     this.onDislike,
     this.readOnly = false,
@@ -181,7 +188,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       final held = ref.read(unsentEditProvider(_messageId));
       final editedIn = _editedIn;
       if (_isEditing &&
-          (_shown != null && held?.edit != _shown ||
+          (_shown != null &&
+                  (held?.edit != _shown || (held?.shown ?? false)) ||
               editedIn != null && !chatSendChatIsOpen(ref, editedIn))) {
         setState(() {
           _shown = null;
@@ -194,7 +202,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       final edit = held.edit;
       if (_shown == null) {
         _shown = edit;
-        _openEditor(edit.words, focus: !edit.told);
+        // One opened since the edit was shown keeps what is typed in it.
+        if (!_isEditing) _openEditor(edit.words, focus: !edit.told);
       }
       if (edit.told) return;
       edit.told = true;
@@ -223,6 +232,20 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         break;
       case ChatBackendNotReadyException():
         showChatBackendNotReady(context, refusal.reason);
+      case HermesEditRefused(:final error?):
+        AdaptiveSnackBar.show(
+          context,
+          message: assistantErrorText(l10n, error),
+          maxLines: AdaptiveSnackBar.foreignWordLines,
+          ownFirst: true,
+          whileMeant: whileChatShown(context),
+        );
+      case HermesEditRefused():
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.chatDataControlsResponseRunning,
+          whileMeant: whileChatShown(context),
+        );
       case HermesFilesRefusedException():
         showHermesFilesRefused(context, refusal.reason);
       case LibreChatReplyRunningException():
@@ -230,6 +253,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           context,
           message: l10n.chatDataControlsResponseRunning,
           whileMeant: whileChatShown(context),
+          type: AdaptiveSnackBarType.error,
         );
       case FileRefusalException(refusal: final file):
         showSendFileRefused(context, file);
@@ -245,12 +269,14 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           maxLines: AdaptiveSnackBar.foreignWordLines,
           ownFirst: true,
           whileMeant: whileChatShown(context),
+          type: AdaptiveSnackBarType.error,
         );
       default:
         AdaptiveSnackBar.show(
           context,
           message: l10n.errorMessage,
           whileMeant: whileChatShown(context),
+          type: AdaptiveSnackBarType.error,
         );
     }
   }
@@ -1354,7 +1380,9 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
   void _startInlineEdit() {
     if (_isEditing) return;
-    _shown = ref.read(unsentEditProvider(_messageId))?.edit;
+    // Once shown, an edit is the message itself, and this editor another one's.
+    final held = ref.read(unsentEditProvider(_messageId));
+    _shown = held == null || held.shown ? null : held.edit;
     _openEditor(_shown?.words ?? widget.message.content ?? '');
   }
 
@@ -1394,6 +1422,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     if (begun == null) return;
     var edit = begun;
     _shown = edit;
+    final onAskedAgain = widget.onAskedAgain;
 
     try {
       // Core re-sends the edit: Hermes replays it, anything else truncates
@@ -1409,6 +1438,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             newText: newText,
             isCancelled: () => edit.cancelled,
             onTaken: () => edits.done(edit),
+            onShown: (question, answer) {
+              edits.show(edit);
+              onAskedAgain?.call(question, answer);
+            },
           );
           if (!taken) {
             throw ChatSendNotSent('Not sent: its message is not here.');

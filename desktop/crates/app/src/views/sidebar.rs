@@ -726,7 +726,7 @@ pub fn footer_account(stores: &Stores, cx: &App) -> Account {
         // Hermes alone: the row is the connection switcher, named for the
         // connection in use (before the saved connections are read, as
         // before: Hermes Agent over the host).
-        Some(session::Backend::Hermes) => match stores.hermes_admin.read(cx).active() {
+        Some(session::Backend::Hermes) => match stores.hermes_admin.read(cx).marked() {
             Some(active) => (
                 active.name.clone(),
                 Backend::Hermes,
@@ -1187,7 +1187,7 @@ impl SidebarView {
     /// allow, once the main frame is up.
     pub fn areas(&self, cx: &App) -> Vec<Area> {
         let session = self.stores.session.read(cx);
-        if session.route(cx) != session::Route::Main {
+        if session.shown_route(cx) != session::Route::Main {
             return vec![Area::Chats];
         }
         visible_areas(&session.capabilities())
@@ -1531,7 +1531,7 @@ impl SidebarView {
             failed.retain(|&area| area != Area::Hermes || !lists.hermes_asked());
             let hermes_rooms = self.stores.hermes_rooms.read(cx);
             let admin = self.stores.hermes_admin.read(cx);
-            let connection = admin.active().map(|c| c.name.clone());
+            let connection = admin.marked().map(|c| c.name.clone());
             let connections = admin
                 .connections
                 .as_ref()
@@ -3387,7 +3387,7 @@ impl SidebarView {
         for c in &list.connections {
             menu = menu.menu_with_check(
                 c.name.clone(),
-                c.active,
+                admin.is_marked(&c.id),
                 Box::new(crate::actions::HermesSwitchConnection {
                     connection_id: c.id.clone(),
                 }),

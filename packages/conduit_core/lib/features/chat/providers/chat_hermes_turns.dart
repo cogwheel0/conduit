@@ -1090,6 +1090,9 @@ Future<void> _dispatchHermesRunFromChat(
   /// history read) and goes to its run.
   void Function()? onRunStarting,
 
+  /// Hermes has the prompt, or may have it, or its session was cut for it.
+  void Function()? onSessionTaken,
+
   /// Cuts a Desktop session's transcript before this user row first (an
   /// edit or a regenerate sent into the session it replaces), if the session
   /// still ends at [truncateSeenThroughRowId], as it did when it was chosen.
@@ -1166,6 +1169,7 @@ Future<void> _dispatchHermesRunFromChat(
         voiceContext: voiceContext,
         voiceCall: voiceCall,
         onRunStarting: onRunStarting,
+        onSessionTaken: onSessionTaken,
         truncateBeforeRowId: truncateBeforeRowId,
         truncateSeenThroughRowId: truncateSeenThroughRowId,
         replaysStoredPrompt: replaysStoredPrompt,
@@ -1205,6 +1209,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required String? voiceContext,
   required bool voiceCall,
   required void Function()? onRunStarting,
+  required void Function()? onSessionTaken,
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
   required bool replaysStoredPrompt,
@@ -1324,8 +1329,8 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       projection,
       approvalPersistenceCoordinator.schedule,
     );
-    projection.keepOpen(ref, owner, projectionStore, persistenceContext);
   }
+  projection.keepOpen(ref, owner, projectionStore, persistenceContext);
 
   StreamSubscription<RemapEvent>? remapSubscription;
   ProviderSubscription<_HermesOpenWebUiBackendContext>?
@@ -1447,6 +1452,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       voiceContext: voiceContext,
       voiceCall: voiceCall,
       onRunStarting: onRunStarting,
+      onSessionTaken: onSessionTaken,
       truncateBeforeRowId: truncateBeforeRowId,
       truncateSeenThroughRowId: truncateSeenThroughRowId,
       replaysStoredPrompt: replaysStoredPrompt,
@@ -1583,6 +1589,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required String? voiceContext,
   required bool voiceCall,
   required void Function()? onRunStarting,
+  required void Function()? onSessionTaken,
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
   required bool replaysStoredPrompt,
@@ -2406,12 +2413,11 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         }
         markPromptAccepted();
       },
-      onMayHaveTurn: () => _markToldToHermes(
-        ref,
-        owner._conversationSnapshot,
-        assistantMessageId,
-        told,
-      ),
+      onMayHaveTurn: () {
+        onSessionTaken?.call();
+        _tellsHermes(ref, owner, assistantMessageId, told);
+      },
+      onTranscriptCut: onSessionTaken,
       onPromptStored: (stored) {
         final rowId = stored.rowId;
         projection.turnStoredIn(stored.turnRowIds);
@@ -2553,12 +2559,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     appendStatus: appendProjectedStatus,
     updateMessage: updateProjectedMessage,
     reportStopError: reportTerminalCleanupError,
-    onMayHaveTurn: () => _markToldToHermes(
-      ref,
-      owner._conversationSnapshot,
-      assistantMessageId,
-      told,
-    ),
+    onMayHaveTurn: () {
+      onSessionTaken?.call();
+      _tellsHermes(ref, owner, assistantMessageId, told);
+    },
     onTurnAccepted: markPromptAccepted,
     reach: _hermesReachWait(ref, owner),
     onSessionRefused: markSessionRefused,

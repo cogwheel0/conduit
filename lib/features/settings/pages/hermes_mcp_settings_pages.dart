@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_switches.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -666,8 +667,15 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       detailId.startsWith(hermesMcpCatalogEntryPagePrefix) ||
       detailId.startsWith(hermesMcpKeyPagePrefix);
 
+  List<HermesMcpServer>? get _shownServers {
+    final switches = _ref.read(hermesSwitchesProvider).mcpServers;
+    return _servers
+        ?.map((it) => it.turned(switches.shown(it.name, it.enabled)))
+        .toList(growable: false);
+  }
+
   HermesMcpState _state() => HermesMcpState(
-    servers: _servers,
+    servers: _shownServers,
     failed: _failed,
     testResults: Map.of(_testResults),
     testing: Set.of(_testing),
@@ -1037,11 +1045,47 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         await _readAfter(l10n, service);
       });
 
-  Future<void> _setEnabled(AppLocalizations l10n, String name, bool enabled) =>
-      _run(l10n, name, _busy, (service) async {
-        await service.setMcpServerEnabled(name, enabled);
-        await _readAfter(l10n, service);
-      });
+  /// The pages show it at once, and wait for nothing.
+  Future<void> _setEnabled(
+    AppLocalizations l10n,
+    String name,
+    bool enabled,
+  ) async {
+    final service = _service;
+    if (service == null) return;
+    final connection = _ref.read(hermesActiveConnectionIdProvider);
+    bool current() => _ref.read(hermesActiveConnectionIdProvider) == connection;
+    _notice = null;
+    String? failed;
+    try {
+      final (:last, :reloaded) = await _ref
+          .read(hermesSwitchesProvider)
+          .setMcpServer(
+            service,
+            name,
+            enabled,
+            shows: () => unawaited(_applyAll(l10n, name)),
+          );
+      if (!last || !current()) return;
+      // Made, whatever the read after it says.
+      _servers = [
+        for (final server in _servers ?? const <HermesMcpServer>[])
+          server.name == name ? server.turned(enabled) : server,
+      ];
+      if (!reloaded) failed = l10n.hermesMcpNotReloaded;
+      await _readAfter(l10n, service);
+    } catch (error) {
+      DebugLogger.warning(
+        'mcp-action-failed',
+        scope: 'settings/hermes-mcp',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      failed = l10n.hermesMcpActionFailed;
+    }
+    if (!current()) return;
+    if (failed != null) _notice = failed;
+    await _applyAll(l10n, name);
+  }
 
   Future<void> _remove(AppLocalizations l10n, String name) async {
     final connection = _readFor;
@@ -1338,7 +1382,8 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       case 'oauth':
         await _oauth(l10n, argument);
       case 'enabled' when value is bool:
-        await _setEnabled(l10n, argument, value);
+        // Not awaited: Settings hands over the next press once this is done.
+        unawaited(_setEnabled(l10n, argument, value));
       case 'remove':
         await _remove(l10n, argument);
       case 'add-name' ||

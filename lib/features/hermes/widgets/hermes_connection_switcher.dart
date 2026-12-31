@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
@@ -81,59 +82,111 @@ Future<bool> confirmHermesConnectionSwitch(
   );
 }
 
-/// The Hermes connection pressed on Accounts, until the switch to it has ended:
-/// the page marks it at once.
+/// One press on a Hermes connection, wherever it was made.
+final class HermesConnectionPress {
+  HermesConnectionPress._(this.connectionId);
+
+  final String connectionId;
+}
+
+/// The Hermes connection pressed last, until that press is over: Accounts, the
+/// header and its picker mark or name it at once.
 final hermesConnectionPressedProvider =
     NotifierProvider<HermesConnectionPressed, String?>(
       HermesConnectionPressed.new,
     );
 
+/// The one rule for all of them: the newest press is what the user wants, from the
+/// press on, though it may wait its turn. One it overtook isn't sent any more.
 final class HermesConnectionPressed extends Notifier<String?> {
+  /// Also once it is over: an older one still waiting stays overtaken.
+  HermesConnectionPress? _newest;
+  final _open = <HermesConnectionPress>{};
+
   @override
   String? build() => null;
 
-  /// Marks [connectionId] while [use] runs, or until another is pressed.
-  Future<T> during<T>(String connectionId, Future<T> Function() use) async {
+  HermesConnectionPress press(String connectionId) {
+    final press = _newest = HermesConnectionPress._(connectionId);
+    _open.add(press);
     state = connectionId;
+    return press;
+  }
+
+  bool isNewest(HermesConnectionPress press) => identical(press, _newest);
+
+  /// [press] has come through, failed, or wasn't sent.
+  void over(HermesConnectionPress press) {
+    _open.remove(press);
+    if (ref.mounted && isNewest(press)) state = null;
+  }
+
+  /// Whether a press on another than [connectionId] is on its way.
+  bool switchesAwayFrom(String connectionId) =>
+      _open.any((press) => press.connectionId != connectionId);
+
+  /// A press on [connectionId] that lasts while [use] runs.
+  Future<T> during<T>(
+    String connectionId,
+    Future<T> Function(HermesConnectionPress press) use,
+  ) async {
+    final made = press(connectionId);
     try {
-      return await use();
+      return await use(made);
     } finally {
-      if (ref.mounted && state == connectionId) state = null;
+      over(made);
     }
   }
 }
 
-/// Makes [connectionId] the active Hermes connection, reporting a failure to
-/// the user. Returns whether the switch happened.
+/// The connection to mark as the active one: the one picked last until the switch to
+/// it has ended, then the one that is.
+final hermesMarkedConnectionIdProvider = Provider<String?>(
+  (ref) =>
+      ref.watch(hermesConnectionPressedProvider) ??
+      ref.watch(hermesActiveConnectionIdProvider),
+);
+
+/// [hermesMarkedConnectionIdProvider]'s name.
+final hermesMarkedConnectionNameProvider = Provider<String?>((ref) {
+  final picked = ref.watch(hermesConnectionPressedProvider);
+  final active = ref.watch(hermesActiveConnectionNameProvider);
+  if (picked == null) return active;
+  final saved = ref.watch(hermesConnectionsProvider);
+  return saved.where((c) => c.id == picked).firstOrNull?.name ?? active;
+});
+
+/// Makes [connectionId] the active Hermes connection, marked at once, reporting a
+/// failure to the user. Returns whether it is the active one, and still wanted.
 Future<bool> switchHermesConnection(
   BuildContext context,
   WidgetRef ref,
   String connectionId,
-) => switchHermesConnectionOf(
-  context,
-  ref.read(hermesConfigProvider.notifier),
-  connectionId,
-);
+) => ref
+    .read(hermesConnectionPressedProvider.notifier)
+    .during(
+      connectionId,
+      (press) => switchHermesConnectionFor(context, ref.read, press),
+    );
 
-/// [switchHermesConnection] through [config], for a caller with no widget
-/// ref, such as a tapped notification.
-Future<bool> switchHermesConnectionOf(
+/// [switchHermesConnection] for a [press] made already.
+Future<bool> switchHermesConnectionFor(
   BuildContext context,
-  HermesConfigController config,
-  String connectionId,
+  T Function<T>(ProviderListenable<T> provider) read,
+  HermesConnectionPress press,
 ) async {
   final failureMessage = AppLocalizations.of(context)!
       .hermesSwitchConnectionFailed;
+  final pressed = read(hermesConnectionPressedProvider.notifier);
   try {
-    await config.setActiveConnection(connectionId);
-    return true;
+    return await activatePressedHermesConnection(read, press);
   } catch (error) {
     DebugLogger.warning(
       'connection-switch-failed',
       scope: 'hermes/connections',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (context.mounted) {
+    if (context.mounted && pressed.isNewest(press)) {
       AdaptiveSnackBar.show(
         context,
         message: failureMessage,
@@ -144,12 +197,37 @@ Future<bool> switchHermesConnectionOf(
   }
 }
 
-// A connection can change or disappear while either picker is open.
-bool _canSwitchTo(WidgetRef ref, String picked) => canSwitchHermesConnection(
-  picked: picked,
-  active: ref.read(hermesActiveConnectionIdProvider),
-  saved: ref.read(hermesConnectionsProvider).map((connection) => connection.id),
-);
+/// Sends [press], unless a newer one has overtaken it, by the time its turn comes
+/// too. Returns whether it came through as the newest.
+Future<bool> activatePressedHermesConnection(
+  T Function<T>(ProviderListenable<T> provider) read,
+  HermesConnectionPress press,
+) async {
+  final pressed = read(hermesConnectionPressedProvider.notifier);
+  if (!pressed.isNewest(press)) return false;
+  await read(hermesConfigProvider.notifier).setActiveConnection(
+    press.connectionId,
+    wanted: () => pressed.isNewest(press),
+  );
+  return pressed.isNewest(press);
+}
+
+/// Switches to [picked] in either picker. A connection can change or disappear while
+/// a picker is open.
+Future<void> _switchToPicked(
+  BuildContext context,
+  WidgetRef ref,
+  String? picked,
+) async {
+  if (picked == null) return;
+  final canSwitch = canSwitchHermesConnection(
+    picked: picked,
+    active: ref.read(hermesMarkedConnectionIdProvider),
+    saved: ref.read(hermesConnectionsProvider).map((c) => c.id),
+  );
+  if (!canSwitch) return;
+  await switchHermesConnection(context, ref, picked);
+}
 
 /// Lists the saved connections with the active one checked; picking another
 /// switches to it.
@@ -158,7 +236,6 @@ Future<void> showHermesConnectionPicker(
   WidgetRef ref,
 ) async {
   final connections = ref.read(hermesConnectionsProvider);
-  final activeId = ref.read(hermesActiveConnectionIdProvider);
   final l10n = AppLocalizations.of(context)!;
   final picked = await showAdaptiveSelectionSheet<String>(
     context: context,
@@ -170,19 +247,21 @@ Future<void> showHermesConnectionPicker(
       maxChildSize: 0.75,
       itemBuilder: (context, index) {
         final connection = connections[index];
-        return AdaptiveSelectionTile(
-          key: ValueKey<String>('hermes-connection-option-${connection.id}'),
-          title: connection.name,
-          subtitle: hermesConnectionSummary(connection, l10n),
-          selected: connection.id == activeId,
-          onTap: () => Navigator.of(sheetContext).pop(connection.id),
+        // Read as it changes: a switch on its way can fail meanwhile.
+        return Consumer(
+          builder: (context, ref, _) => AdaptiveSelectionTile(
+            key: ValueKey<String>('hermes-connection-option-${connection.id}'),
+            title: connection.name,
+            subtitle: hermesConnectionSummary(connection, l10n),
+            selected:
+                connection.id == ref.watch(hermesMarkedConnectionIdProvider),
+            onTap: () => Navigator.of(sheetContext).pop(connection.id),
+          ),
         );
       },
     ),
   );
-  if (picked == null || !context.mounted) return;
-  if (!_canSwitchTo(ref, picked)) return;
-  await switchHermesConnection(context, ref, picked);
+  if (context.mounted) await _switchToPicked(context, ref, picked);
 }
 
 /// Opens the saved connections as a native menu under [anchor], with the
@@ -198,7 +277,7 @@ Future<void> showHermesConnectionMenu(
     return showHermesConnectionPicker(anchor, ref);
   }
   final connections = ref.read(hermesConnectionsProvider);
-  final activeId = ref.read(hermesActiveConnectionIdProvider);
+  final markedId = ref.read(hermesMarkedConnectionIdProvider);
   final l10n = AppLocalizations.of(anchor)!;
   final picked = await AdaptiveAnchoredMenu.show(
     anchorContext: anchor,
@@ -208,13 +287,11 @@ Future<void> showHermesConnectionMenu(
           id: connection.id,
           label: connection.name,
           subtitle: hermesConnectionSummary(connection, l10n),
-          checked: connection.id == activeId,
+          checked: connection.id == markedId,
         ),
     ],
   );
-  if (picked == null || !anchor.mounted) return;
-  if (!_canSwitchTo(ref, picked)) return;
-  await switchHermesConnection(anchor, ref, picked);
+  if (anchor.mounted) await _switchToPicked(anchor, ref, picked);
 }
 
 /// The Hermes sidebar header's centre: the active connection's name in the
@@ -227,7 +304,7 @@ class HermesConnectionHeaderSwitcher extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final name = ref.watch(hermesActiveConnectionNameProvider);
+    final name = ref.watch(hermesMarkedConnectionNameProvider);
     final count = ref.watch(hermesConnectionsProvider).length;
     if (name == null || count < 2) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;

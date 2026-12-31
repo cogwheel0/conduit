@@ -7348,6 +7348,7 @@
     }
   },
   "hermesMcpActionFailed": "Akcia MCP v Hermes zlyhala.",
+  "hermesMcpNotReloaded": "Uložené. Otvorené chaty Hermes zmenu možno ešte nemajú.",
   "hermesMcpKeepsValues": "Hermes uloží každú hodnotu pre {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

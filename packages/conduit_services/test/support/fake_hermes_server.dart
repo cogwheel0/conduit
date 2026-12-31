@@ -436,7 +436,21 @@ final class FakeHermesServer {
         return _stream(runId, run, response);
       }
       if (segments.length == 3) {
-        return json(<String, dynamic>{'run_id': runId, 'status': 'completed'});
+        final held = RegExp(r'^hold:(\S+)').firstMatch('${run['input']}')?[1];
+        final goesOn =
+            held != null &&
+            !stopped.contains(runId) &&
+            !(_holds[held]?.isCompleted ?? false);
+        return json(<String, dynamic>{
+          'run_id': runId,
+          'status': goesOn
+              ? 'running'
+              : stopped.contains(runId)
+              ? 'cancelled'
+              : 'completed',
+          if (held != null && !goesOn)
+            'output': '${run['input']}'.substring('hold:$held '.length),
+        });
       }
     }
     if (segments.length >= 3 && segments[0] == 'api' && segments[1] == 'jobs') {

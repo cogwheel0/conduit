@@ -51,7 +51,7 @@ Future<void> editSettingsProfileField(
   final session = profiles.session;
   final profile = _profileHeld(ref);
   if (profile == null) {
-    UiUtils.showMessage(context, l10n.unableToLoadProfile);
+    UiUtils.showMessage(context, l10n.unableToLoadProfile, isError: true);
     return;
   }
   final edit = switch (rowId) {
@@ -65,7 +65,7 @@ Future<void> editSettingsProfileField(
   if (change == null || !_differs(change, profile) || !context.mounted) return;
   // The edit is for the sign-in the editor opened in, or for none.
   if (session != profiles.session) {
-    UiUtils.showMessage(context, l10n.unableToLoadProfile);
+    UiUtils.showMessage(context, l10n.unableToLoadProfile, isError: true);
     return;
   }
   try {
@@ -96,7 +96,7 @@ Future<void> editSettingsProfileField(
       stackTrace: stackTrace,
     );
     if (!context.mounted) return;
-    UiUtils.showMessage(context, l10n.artifactSaveFailed);
+    UiUtils.showMessage(context, l10n.artifactSaveFailed, isError: true);
     if (session != profiles.session) return;
     // What the server still has.
     await ref
@@ -287,13 +287,19 @@ Future<AccountProfileChange?> _editPhoto(
     }
     if (dataUrl == null || dataUrl.isEmpty) {
       if (context.mounted) {
-        UiUtils.showMessage(context, l10n.avatarUploadFailed);
+        UiUtils.showMessage(context, l10n.avatarUploadFailed, isError: true);
       }
       return null;
     }
     return AccountProfileChange(profileImageUrl: dataUrl);
   } catch (_) {
-    if (context.mounted) UiUtils.showMessage(context, l10n.avatarUploadFailed);
+    if (context.mounted) {
+      UiUtils.showMessage(
+        context,
+        l10n.avatarUploadFailed,
+        isError: true,
+      );
+    }
     return null;
   }
 }

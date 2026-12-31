@@ -34,6 +34,7 @@ use super::Stores;
 use super::connection::ConnectionEvent;
 use super::navigation::Area;
 use super::rpc::Rpc;
+use super::session::coming_back::Following;
 use super::session::{Backend, Route};
 
 mod hermes_connection;
@@ -608,22 +609,14 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         })
         .detach();
     }
-    let last_account: std::rc::Rc<std::cell::RefCell<Option<Option<String>>>> = Default::default();
+    let following = std::cell::RefCell::<Following>::default();
     let check = {
         let s = stores.clone();
         move |cx: &mut App| {
-            let account = s
-                .accounts
-                .read(cx)
-                .list
-                .as_ref()
-                .and_then(|l| l.active_account_id.clone());
-            let changed = last_account
-                .borrow()
-                .as_ref()
-                .is_some_and(|last| *last != account);
-            *last_account.borrow_mut() = Some(account);
-            if changed {
+            let Some(now) = following.borrow_mut().now(&s, cx) else {
+                return;
+            };
+            if now.changed {
                 s.areas.update(cx, |a, cx| a.reset(cx));
             }
             let session = s.session.read(cx);
@@ -639,7 +632,13 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             } else {
                 vec![]
             };
-            s.areas.update(cx, |a, cx| a.set_wanted(&wanted, cx));
+            s.areas.update(cx, |a, cx| {
+                let kept = a.wanted.clone();
+                a.set_wanted(&wanted, cx);
+                for area in kept.into_iter().filter(|a| now.again && wanted.contains(a)) {
+                    a.refresh(area, cx);
+                }
+            });
         }
     };
     let check = std::rc::Rc::new(check);

@@ -346,19 +346,23 @@ final class ChannelsService {
       _sameAccount(session);
     } else {
       final api = _api();
-      // Mobile's Edit Channel changes the name and the description only.
-      final json = await editChannel(
-        api,
-        edit.id!,
-        shown: _listed(edit.id!),
-        name: name,
-        // The Mac leaves out a description it cleared.
-        description: description ?? '',
-      );
+      final open = _container.read(activeChannelProvider);
+      // One without a row is edited from its pane.
+      final shown =
+          _listed(edit.id!) ??
+          (open?.id == edit.id ? open! : null) ??
+          Channel.fromJson(await api.getChannel(edit.id!));
       _sameAccount(session);
-      _container
+      // Mobile's Edit Channel changes the name and the description only.
+      await _container
           .read(channelsListProvider.notifier)
-          .applyEditResponse(Channel.fromJson(json));
+          .edit(
+            shown,
+            name: name,
+            // The Mac leaves out a description it cleared.
+            description: description ?? '',
+          );
+      _sameAccount(session);
     }
     return list();
   }
@@ -398,8 +402,9 @@ final class ChannelsService {
     final api = _api();
     final session = _session();
     _watchRefusal(id);
-    final channel = await _ownDetails(session, api, id);
-    _container.read(activeChannelProvider.notifier).set(channel);
+    final channel = _container
+        .read(channelsListProvider.notifier)
+        .opened(await _ownDetails(session, api, id));
     _subscribe(id);
     _read(id);
     final user = _container.read(currentUserProvider2);
@@ -723,7 +728,7 @@ final class ChannelsService {
     if (_container.read(activeChannelProvider)?.id != channelId) {
       final channel = Channel.fromJson(await _api().getChannel(channelId));
       _sameAccount(session);
-      _container.read(activeChannelProvider.notifier).set(channel);
+      _container.read(channelsListProvider.notifier).opened(channel);
     }
     await _permissions();
     _sameAccount(session);
@@ -819,7 +824,7 @@ final class ChannelsService {
       final channel = Channel.fromJson(await _api().getChannel(channelId));
       _sameAccount(session);
       if (_container.read(activeChannelProvider)?.id == channelId) {
-        _container.read(activeChannelProvider.notifier).set(channel);
+        _container.read(channelsListProvider.notifier).opened(channel);
       }
       _container
           .read(channelsListProvider.notifier)

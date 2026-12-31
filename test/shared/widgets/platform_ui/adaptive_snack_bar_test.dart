@@ -57,10 +57,49 @@ void main() {
     );
     await tester.pumpAndSettle();
     check(find.text('Draft not saved').evaluate()).isNotEmpty();
+    check(find.byTooltip('Close').evaluate()).isEmpty();
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     check(find.text('Draft not saved').evaluate()).isEmpty();
+  });
+
+  testWidgets('with a screen reader, an Android notice with an action stays until '
+      'its Close is pressed, which leaves what it covered', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final dispatcher = tester.platformDispatcher
+      ..accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        accessibleNavigation: true,
+      )
+      ..textScaleFactorTestValue = 2;
+    addTearDown(dispatcher.clearAllTestValues);
+    var sent = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: TextButton(onPressed: () => sent++, child: const Text('Send')),
+          ),
+        ),
+      ),
+    );
+    final page = tester.element(find.text('Send'));
+    AdaptiveSnackBar.show(page, message: 'The answer is ready.', action: 'View');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 1));
+    check(find.text('The answer is ready.').evaluate()).isNotEmpty();
+    check(find.text('Send').hitTestable().evaluate()).isEmpty();
+    check(find.text('View').hitTestable().evaluate()).isNotEmpty();
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    check(find.text('The answer is ready.').evaluate()).isEmpty();
+    await tester.tap(find.text('Send'));
+    check(sent).equals(1);
   });
 
   for (final (platform, sheet) in [
@@ -549,11 +588,14 @@ void main() {
       check(shown()).isEmpty();
     });
 
-    for (final (whose, asked) in [
-      ('the sheet\'s', () => popup!),
-      ('the page\'s', () => page),
+    for (final (whose, asked, pressed) in [
+      for (final pressed in [false, true]) ...[
+        ('the sheet\'s', () => popup!, pressed),
+        ('the page\'s', () => page, pressed),
+      ],
     ]) {
-      testWidgets('$whose with an action goes when TalkBack dismisses it, and '
+      testWidgets('with a screen reader, $whose with an action goes when '
+          '${pressed ? 'its Close is pressed' : 'TalkBack dismisses it'}, and '
           'the next comes', (tester) async {
         tester.platformDispatcher.accessibilityFeaturesTestValue =
             const FakeAccessibilityFeatures(accessibleNavigation: true);
@@ -568,13 +610,24 @@ void main() {
         await tester.pump(const Duration(seconds: 30));
         check(seen.evaluate()).isNotEmpty();
 
-        tester.semantics.performAction(
-          find.semantics.byAction(SemanticsAction.dismiss).last,
-          SemanticsAction.dismiss,
-        );
+        if (pressed) {
+          final close = find.byTooltip('Close').hitTestable();
+          expect(
+            tester.getSemantics(close),
+            isSemantics(tooltip: 'Close', isButton: true, hasTapAction: true),
+          );
+          await tester.tap(close);
+        } else {
+          tester.semantics.performAction(
+            find.semantics.byAction(SemanticsAction.dismiss).last,
+            SemanticsAction.dismiss,
+          );
+        }
         await tester.pumpAndSettle();
         check(find.text('Not shared').evaluate()).isEmpty();
         check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+        // It goes by itself.
+        check(find.byTooltip('Close').evaluate()).isEmpty();
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
         check(find.text('Copied').evaluate()).isEmpty();
@@ -620,6 +673,42 @@ void main() {
           await tester.pump(const Duration(seconds: 5));
           await tester.pumpAndSettle();
         }
+      },
+    );
+
+    testWidgets(
+      'one of the page that came over a sheet and went takes no later '
+      'one along',
+      (tester) async {
+        await open(tester);
+        Navigator.of(popup!).pop();
+        await tester.pumpAndSettle();
+        AdaptiveSnackBar.show(page, message: 'Saved');
+        final waited = AdaptiveSnackBar.show(page, message: 'Shared');
+        await tester.pumpAndSettle();
+        showModalBottomSheet<void>(
+          context: page,
+          builder: (_) => const SizedBox(height: 300),
+        ).ignore();
+        await tester.pumpAndSettle();
+        AdaptiveSnackBar.show(page, message: 'Not shared');
+        await tester.pumpAndSettle();
+        check(find.text('Shared').hitTestable().evaluate()).isNotEmpty();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        Navigator.of(page).pop();
+        await tester.pumpAndSettle();
+        check(waited.isThere).isFalse();
+
+        AdaptiveSnackBar.show(page, message: 'Copied');
+        await tester.pumpAndSettle();
+        waited();
+        await tester.pumpAndSettle();
+        check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
       },
     );
 
