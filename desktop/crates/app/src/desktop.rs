@@ -1767,7 +1767,8 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
 
 /// A notification was clicked: the main window on that chat.
 #[cfg(target_os = "macos")]
-fn on_notification_click(identifier: String, cx: &mut App) {
+fn on_notification_click(click: crate::shell::notifications::Click, cx: &mut App) {
+    let identifier = click.id;
     // A channel's: the main window on that channel.
     if let Some(channel_id) = notify::channel_for(&identifier) {
         #[cfg(target_os = "macos")]
@@ -1799,6 +1800,9 @@ fn on_notification_click(identifier: String, cx: &mut App) {
         n.remove(&identifier);
     }
     log::info!("notification click: opening its chat");
+    if let Some(name) = click.chat_name {
+        crate::views::chat_pane::not_loaded::told_name(chat_id.clone(), name, cx);
+    }
     if let Some(shell) = shell(cx) {
         shell.update(cx, |s, cx| s.push(OpenRequest::Chat { id: chat_id }, cx));
     }
@@ -2316,14 +2320,18 @@ fn attach_staged_import(staged: StagedImport, cx: &mut App) {
 
 #[cfg(target_os = "macos")]
 fn install_platform(cx: &mut App) {
-    use crate::shell::{hotkey::Hotkey, notifications::Notifier, tray::TrayCommand};
+    use crate::shell::{
+        hotkey::Hotkey,
+        notifications::{Click, Notifier},
+        tray::TrayCommand,
+    };
 
     // Notification clicks.
-    let (clicks_tx, mut clicks) = mpsc::unbounded::<String>();
+    let (clicks_tx, mut clicks) = mpsc::unbounded::<Click>();
     let notifier = Notifier::new(clicks_tx);
     cx.spawn(async move |cx| {
-        while let Some(id) = clicks.next().await {
-            cx.update(|cx| on_notification_click(id, cx));
+        while let Some(click) = clicks.next().await {
+            cx.update(|cx| on_notification_click(click, cx));
         }
     })
     .detach();

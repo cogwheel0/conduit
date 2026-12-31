@@ -265,7 +265,7 @@ pub mod earlier;
 mod first_message;
 pub mod more_items;
 pub mod new_chat_folder;
-mod not_loaded;
+pub(crate) mod not_loaded;
 mod queue;
 mod send_here;
 pub mod send_refusal;
