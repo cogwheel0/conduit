@@ -90,6 +90,8 @@ pub struct FolderSettingsSheet {
     picker: Option<(Entity<KnowledgePicker>, Subscription)>,
     saving: bool,
     pub failure: Option<String>,
+    /// Another folder has the name: said under its field.
+    name_taken: Option<String>,
     /// What Open WebUI's folder page shows beside the settings: the
     /// folder's scheduled tasks, the people in its chats and its tags.
     pub overview: Option<FolderOverview>,
@@ -123,6 +125,7 @@ impl FolderSettingsSheet {
                     InputEvent::Change => {
                         this.edit.name = state.read(cx).value().to_string();
                         this.failure = None;
+                        this.name_taken = None;
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } => this.save(window, cx),
@@ -152,6 +155,7 @@ impl FolderSettingsSheet {
             picker: None,
             saving: false,
             failure: None,
+            name_taken: None,
             overview: None,
             _subscriptions: subscriptions,
             _load: None,
@@ -384,11 +388,12 @@ impl FolderSettingsSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_save() || self.renames(cx) {
+        if !self.can_save() || self.renames(window, cx) {
             return;
         }
         self.saving = true;
         self.failure = None;
+        self.name_taken = None;
         cx.notify();
         let sent = self.edit.clone();
         let call = self
@@ -421,7 +426,11 @@ impl FolderSettingsSheet {
                         }
                         Err(e) => {
                             log::warn!("folders.update: {e}");
-                            s.failure = Some(failure_text(&e, &l10n));
+                            if e.code.as_str() == "resource.conflict" {
+                                s.name_is_taken(window, cx);
+                            } else {
+                                s.failure = Some(failure_text(&e, &l10n));
+                            }
                         }
                     }
                     cx.notify();
@@ -952,7 +961,6 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
         Some("readOnly") => l10n.folder_project_read_only(),
         Some("ownerChanged") => l10n.folder_project_owner_changed(),
         Some("unavailable") => l10n.folder_project_gone(),
-        _ if e.code.as_str() == "resource.conflict" => l10n.desktop_folder_name_taken_message(),
         _ if e.code.as_str() == "resource.notFound" => l10n.folder_project_gone(),
         _ => crate::views::words::failed_or_not_reached(e, l10n.error_message(), l10n),
     }
@@ -1108,8 +1116,15 @@ impl Render for FolderSettingsSheet {
                 grouped_section(
                     None,
                     vec![
-                        forms::field(l10n.folder_name(), &self.name, None, None, window, cx)
-                            .into_any_element(),
+                        forms::field(
+                            l10n.folder_name(),
+                            &self.name,
+                            None,
+                            self.name_taken.clone().map(Into::into),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
                         self.icon_row(&settings, &l10n, cx),
                     ],
                     None,

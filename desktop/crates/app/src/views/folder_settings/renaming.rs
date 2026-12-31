@@ -13,7 +13,7 @@ pub(super) type Chosen = (String, Option<String>);
 impl FolderSettingsSheet {
     /// Whether the name and the icon were all there was to save. The sheet is gone then,
     /// unless another folder has the name.
-    pub(super) fn renames(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn renames(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let chosen = (self.edit.name.clone(), self.edit.icon.clone());
         let rest = FolderEdit {
             name: self.initial.name.clone(),
@@ -32,15 +32,21 @@ impl FolderSettingsSheet {
         if name != self.initial.name.trim()
             && list.folder_name_taken(name, parent.as_deref(), Some(&self.folder_id))
         {
-            let taken = cx.l10n().folder_name_taken(name);
-            self.failure = Some(taken);
-            cx.notify();
+            self.name_is_taken(window, cx);
             return true;
         }
         let (stores, before) = (self.stores.clone(), self.initial.name.clone());
         send(stores, before, chosen, self.update_request(), cx);
         sheet::dismiss(cx);
         true
+    }
+
+    /// Says that another folder has the name, under its field, and brings that into view.
+    pub(super) fn name_is_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.name_taken = Some(cx.l10n().folder_name_taken(self.edit.name.trim()));
+        forms::focus_invalid(&self.name, window, cx);
+        sheet::scroll_to(0., cx);
+        cx.notify();
     }
 
     /// What was chosen before, over the settings as they are now.
@@ -169,8 +175,8 @@ mod tests {
         });
     }
 
-    /// A name another folder has is said in the sheet, which stays with what was typed, and
-    /// nothing is sent.
+    /// A name another folder has is said under its field, also to who scrolled away from
+    /// it, in the sheet, which stays with what was typed, and nothing is sent.
     #[gpui_kit::test]
     fn a_name_that_is_taken_keeps_the_sheet(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
@@ -192,7 +198,19 @@ mod tests {
             vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
         };
         let settings = open(vcx).expect("Folder Settings");
-        settings.update_in(vcx, |s, window, cx| {
+        let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        let low = &mut VisualTestContext::from_window(window, vcx);
+        low.simulate_resize(gpui_kit::size(px(WIDTH), px(300.)));
+        // Laid out, scrolled as asked for, and laid out there.
+        let name_at = |low: &mut VisualTestContext| {
+            for _ in 0..3 {
+                low.update(|window, cx| window.draw(cx).clear(cx));
+            }
+            low.debug_bounds("form-field-box").unwrap().top()
+        };
+        low.update(|_, cx| sheet::scroll_to(1., cx));
+        assert!(name_at(low) < px(0.), "the premise");
+        settings.update_in(low, |s, window, cx| {
             s.name
                 .update(cx, |n, cx| n.set_value("recipes", window, cx));
             s.edit.name = "recipes".into();
@@ -200,8 +218,9 @@ mod tests {
         });
         vcx.run_until_parked();
         assert!(open(vcx).is_some(), "it went");
+        assert!(name_at(low) > px(0.), "it is out of sight");
         settings.read_with(vcx, |s, _| {
-            assert!(s.failure.as_ref().unwrap().contains("recipes"));
+            assert!(s.name_taken.as_ref().unwrap().contains("recipes"));
             assert_eq!(s.edit.name, "recipes");
         });
         assert!(daemon.calls::<methods::FoldersUpdate>().is_empty());
