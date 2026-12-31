@@ -1078,11 +1078,15 @@ void main() {
       watch = HermesPromptWatch(
         container,
         connectionId: 'conn-1',
-        fallbackSessionId: 'session-9',
         waits: (waiting) {
           if (waits.lastOrNull != waiting) waits.add(waiting);
         },
-        title: (_) => 'Garden irrigation',
+        chat: (_) => (
+          scope: const NotificationScope.hermes('conn-1'),
+          chatId: 'session-9',
+          group: 'hermes:session-9',
+          title: 'Garden irrigation',
+        ),
       );
     });
 
@@ -1178,15 +1182,14 @@ void main() {
       check(changes).length.equals(2);
     });
 
-    test('a turn in an Open WebUI chat says that it waits, and opens no '
-        'prompt', () {
+    test('a turn whose chat no alert can name says that it waits, and opens '
+        'no prompt', () {
       final said = <bool>[];
       final watch = HermesPromptWatch(
         container,
-        connectionId: null,
-        fallbackSessionId: 'session-9',
+        connectionId: 'conn-1',
         waits: said.add,
-        title: (_) => null,
+        chat: (_) => null,
       );
       void approval(String state) => watch.observe(
         answer({

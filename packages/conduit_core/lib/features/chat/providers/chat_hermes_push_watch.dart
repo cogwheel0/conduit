@@ -7,8 +7,8 @@ const Duration kHermesFirstWatchWait = Duration(seconds: 2);
 /// so it pushes when the reply finishes, on any connection: a session
 /// authority runs a desktop-mode chat as a `local` session like Hermes
 /// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
-/// an Open WebUI chat is never watched: that chat's server notifies about
-/// it, and it is not announced here either. A voice call's turn
+/// an Open WebUI chat is never watched: its push would name the session, and
+/// open that. The app itself tells of it, in its chat ([_openWebUiPlace]). A voice call's turn
 /// ([voiceCall]) ends the session's watch instead, once any reply before it
 /// has ended: its reply is heard in the call. Every turn of a call sends
 /// that, and the next typed turn watches again. A plugin older than 1.2.0
@@ -106,6 +106,33 @@ void _noteHermesRunStart(
         ) ??
         false,
   );
+}
+
+/// Whether the push plugin of [connectionId] tells this device of every [event],
+/// also of a chat it was never asked to watch: on a dashboard without a session
+/// authority, once push is on and asks for it.
+bool _hermesPushesEvery(dynamic ref, String event, String? connectionId) {
+  if (connectionId == null || connectionId.isEmpty) return false;
+  final PushState? push = ref.read(pushStateIfUsedProvider);
+  final target = push?.targets[PushTarget.hermesScope(connectionId)];
+  if (push?.enabled != true ||
+      target == null ||
+      target.optedOut ||
+      !const {PushStatus.on, PushStatus.updateAvailable}.contains(
+        target.status,
+      ) ||
+      !target.events.contains(event)) {
+    return false;
+  }
+  final HermesPushWatches watches = ref.read(hermesPushWatchesProvider);
+  return watches.sessionAuthority(
+        connectionId,
+        live: hermesDashboardSessionAuthority(
+          ref.read(hermesApiServiceProvider) as HermesBackendService?,
+          connectionId,
+        ),
+      ) ==
+      false;
 }
 
 /// Sends a watch or an unwatch ([send]) and, for a turn about to start its

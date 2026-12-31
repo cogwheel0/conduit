@@ -12,6 +12,8 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/providers/kept_only_here.dart'
+    show keptOnlyHereLimitProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeReplyGuardProvider;
 import 'package:conduit_core/testing.dart';
@@ -57,6 +59,8 @@ void main() {
       overrides: [
         libreChatHttpAdapterProvider.overrideWithValue(fake),
         accountChangeReplyGuardProvider.overrideWithValue(() => replying),
+        // The databases are real, and a busy machine may take its time.
+        keptOnlyHereLimitProvider.overrideWithValue(const Duration(days: 1)),
       ],
     );
     addTearDown(runtime.dispose);

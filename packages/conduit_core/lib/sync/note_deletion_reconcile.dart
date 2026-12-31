@@ -19,6 +19,7 @@ import 'package:conduit_core/sync/deletion_reconcile.dart'
         reconcileValveSample;
 import 'package:conduit_core/sync/missing_chat_bodies.dart'
     show isFailureOfAll, kMostUnreadable;
+import 'package:conduit_core/sync/sends_ahead.dart' show forLocked;
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
@@ -209,10 +210,11 @@ class NoteDeletionReconcile {
         skipped++;
         continue;
       }
+      final client = await forLocked(_client);
       await _locks.runExclusive(id, () async {
         bool gone;
         try {
-          gone = (await _client.getNoteRaw(id)) == null;
+          gone = (await client.getNoteRaw(id)) == null;
         } on SyncTerminalException catch (error, stackTrace) {
           if (error.statusCode == 403) {
             DebugLogger.log(

@@ -594,9 +594,9 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       );
       return receipt is Map ? receipt['status']?.toString() : null;
     } on HermesDesktopRpcException catch (error) {
-      // The socket dropped under it: the caller reconciles again, as for a
-      // drop anywhere else, rather than read it as no answer.
-      if (error.disconnected) rethrow;
+      // It was not reached: the caller reconciles again, as for a drop
+      // anywhere else, rather than read it as no answer.
+      if (hermesOutOfReach(error)) rethrow;
       return null;
     }
   }

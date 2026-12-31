@@ -278,6 +278,7 @@ impl ComposerStore {
             return;
         };
         self.left_behind.kept_in = Some(now.clone());
+        self.drafts_were_read(&now, cx);
         let Some(account) = &self.accounts.in_charge else {
             return;
         };

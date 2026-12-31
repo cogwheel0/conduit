@@ -164,9 +164,12 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         keptByHermes,
         toldConnectionOf,
         toldThroughAccount;
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
+import 'package:conduit_core/utils/read_settled.dart'
+    show forgetFailure, readFirstAnswer;
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -188,6 +191,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
         TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
@@ -276,7 +280,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
 import 'package:conduit_core/features/push/models/push_status.dart'
-    show PushState;
+    show PushState, PushStatus;
 import 'package:conduit_core/features/push/models/push_target.dart'
     show PushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
@@ -298,6 +302,7 @@ import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
+import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -338,6 +343,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/navigation/providers/listed_chat_name.dart'
+    show listedChatName;
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
@@ -385,6 +392,8 @@ import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef;
 import 'package:conduit_core/features/chat/services/reviewer_mode_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads, notificationsDeliveredNow;
@@ -459,6 +468,7 @@ part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
+part 'chat_share_publishing.dart';
 part 'chat_shared_links.dart';
 part 'chat_shared_replies.dart';
 part 'chat_shown_message_ids.dart';

@@ -67,13 +67,20 @@ AppNotification? appNotificationForDirectRun(DirectRunCompletion completion) {
 /// leaves it to the push when one is sure to come: push is verified for the
 /// connection, and the plugin pushes the session (a dashboard session, or
 /// one this app had it watch; see `HermesPushWatches`).
+///
+/// One in an Open WebUI chat is that chat's, as a Direct reply there is. Its
+/// server only stores it, and says nothing of its end.
 AppNotification? appNotificationForHermesTurn(
   HermesTurnCompletion completion,
 ) {
   final connectionId = completion.connectionId;
   final sessionId = completion.sessionId;
-  if (connectionId.isEmpty || sessionId.isEmpty) return null;
-  final scope = NotificationScope.hermes(connectionId);
+  final chat = completion.openWebUiChat;
+  if (chat == null && (connectionId.isEmpty || sessionId.isEmpty)) return null;
+  final scope = chat == null
+      ? NotificationScope.hermes(connectionId)
+      : NotificationScope.openWebUi(chat.accountId);
+  final sourceId = chat?.chatId ?? sessionId;
   final failed = completion.failed;
   return AppNotification(
     kind: failed
@@ -84,12 +91,16 @@ AppNotification? appNotificationForHermesTurn(
     body: failed
         ? ''
         : notificationPreviewText(
-            withWordsAlone(completion.message, '$kHermesSessionConversationIdPrefix$sessionId').content,
+            withWordsAlone(
+              completion.message,
+              chat?.chatId ?? '$kHermesSessionConversationIdPrefix$sessionId',
+            ).content,
           ),
-    sourceId: sessionId,
-    dedupKey: scope.dedupKey('hermes:$sessionId:${completion.turnKey}'),
-    group: 'hermes:$sessionId',
-    sharesPushDedupKey: false,
+    sourceId: sourceId,
+    dedupKey: scope.dedupKey('hermes:$sourceId:${completion.turnKey}'),
+    group: '${chat == null ? 'hermes' : 'chat'}:$sourceId',
+    // No push comes for one in an Open WebUI chat, so none is left to tell it.
+    sharesPushDedupKey: chat != null,
   );
 }
 
