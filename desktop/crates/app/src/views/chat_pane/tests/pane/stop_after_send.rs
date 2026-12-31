@@ -25,6 +25,7 @@ fn answers(id: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
             companion_ids: vec![],
             over: vec![],
             display_names: Default::default(),
+            queued_here: false,
         };
         let store = p.chat.as_ref().expect("a chat is shown").store.clone();
         store.update(cx, |s, cx| s.on_event(&Event::TurnStarted(started), cx));

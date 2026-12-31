@@ -182,6 +182,8 @@ pub struct LiveTurn {
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
     began_ms: i64,
+    /// To a message that waited in Hermes's queue, put there from here.
+    pub queued_here: bool,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
@@ -211,6 +213,7 @@ impl LiveTurn {
             heard: false,
             asked_here: false,
             began_ms: chrono::Local::now().timestamp_millis(),
+            queued_here: false,
             since: 0,
             missed: false,
             before: None,
@@ -2020,7 +2023,8 @@ impl ChatStore {
                     live.before = before;
                 }
                 live.heard = true;
-                live.asked_here |= asked;
+                live.asked_here |= asked || e.queued_here;
+                live.queued_here = e.queued_here;
                 live.missed = false;
                 live.model = Some(e.model.clone());
                 live.model_name = e.display_names.get(&e.message_id).cloned();
@@ -6227,6 +6231,7 @@ mod tests {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
                     display_names: Default::default(),
+                    queued_here: false,
                     over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
@@ -6850,6 +6855,7 @@ mod tests {
     fn turn_started(id: &str, companions: &[&str]) -> Event {
         Event::TurnStarted(TurnStarted {
             display_names: Default::default(),
+            queued_here: false,
             over: vec![],
             companion_ids: companions.iter().map(|c| c.to_string()).collect(),
             chat_id: "c1".into(),
@@ -7988,6 +7994,7 @@ mod tests {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
                     display_names: Default::default(),
+                    queued_here: false,
                     over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
@@ -9025,17 +9032,7 @@ mod tests {
         daemon.returns::<methods::ChatsGet>(queued_answer());
         let (store, _) = open(&daemon, "c1", cx);
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec![],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a9", &[]), cx);
             s.fetch(cx);
         });
         cx.run_until_parked();
@@ -9168,17 +9165,7 @@ mod tests {
         let (store, _) = open(&daemon, "c1", cx);
         daemon.returns::<methods::ChatsGet>(held_question());
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec!["a9".into(), "b9".into()],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a9", &["a9", "b9"]), cx);
             assert_eq!(s.companions.len(), 1);
             s.on_event(&held("a9"), cx);
         });
@@ -9203,17 +9190,7 @@ mod tests {
         ));
         let (store, _) = open(&daemon, "c1", cx);
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec![],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a9", &[]), cx);
         });
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.is_streaming()));
@@ -9242,17 +9219,7 @@ mod tests {
         // The held question is answered, and the next turn starts before
         // that copy comes back.
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a10".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec!["a10".into(), "b10".into()],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a10", &["a10", "b10"]), cx);
         });
         reply.release();
         cx.run_until_parked();

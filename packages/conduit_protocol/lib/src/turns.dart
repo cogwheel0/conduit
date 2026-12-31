@@ -330,6 +330,10 @@ abstract class TurnStarted with _$TurnStarted {
     /// The name each of its answers shows, by id, as
     /// `AnswerPresentationDto.displayName`: once stored, it is the same.
     @Default(<String, String>{}) Map<String, String> displayNames,
+
+    /// A message queued here (Hermes's Send Next), whose turn Hermes began by itself:
+    /// a page shows it as one that is sent. False for another device's.
+    @Default(false) bool queuedHere,
   }) = _TurnStarted;
 
   factory TurnStarted.fromJson(Map<String, dynamic> json) =>

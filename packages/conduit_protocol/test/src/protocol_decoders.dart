@@ -899,6 +899,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'mergeProgress': MergeProgress.fromJson,
       'mergeProgressFailed': MergeProgress.fromJson,
       'regenerateWithoutEffort': RegenerateTurn.fromJson,
+      'turnStartedQueuedHere': TurnStarted.fromJson,
       'turnStartedCompared': TurnStarted.fromJson,
       'handoffRequest': HandoffRequest.fromJson,
       'handoffAnswer': HandoffAnswer.fromJson,

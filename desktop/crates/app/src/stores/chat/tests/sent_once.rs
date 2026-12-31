@@ -422,6 +422,7 @@ fn a_regenerated_answer_that_is_over_stays_so_at_the_late_reply(cx: &mut TestApp
                 companion_ids: vec![],
                 over: vec![],
                 display_names: Default::default(),
+                queued_here: false,
             }),
             Event::TurnCompleted(TurnCompleted {
                 chat_id: "c1".into(),

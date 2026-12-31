@@ -323,14 +323,16 @@ fn a_refused_message_leaves_the_page_at_the_end(cx: &mut TestAppContext) {
     });
 }
 
-/// A message that comes out of the queue goes to the top, but not where that takes
-/// somebody away from what they read; nor does another device's.
+/// A message that comes out of the queue goes to the top, of Conduit's own or of Hermes's,
+/// but not where that takes somebody away from what they read; nor does another device's.
 #[gpui_kit::test]
 fn a_queued_message_is_pinned_where_nobody_reads_further_up(cx: &mut TestAppContext) {
-    for (queued, reads_up, pins) in [
-        (true, false, true),
-        (true, true, false),
-        (false, false, false),
+    for (queued, at_hermes, reads_up, pins) in [
+        (true, false, false, true),
+        (true, false, true, false),
+        (false, true, false, true),
+        (false, true, true, false),
+        (false, false, false, false),
     ] {
         let (page, cx) = Page::open(long_chat(), cx);
         if reads_up {
@@ -344,8 +346,11 @@ fn a_queued_message_is_pinned_where_nobody_reads_further_up(cx: &mut TestAppCont
             });
             cx.run_until_parked();
         }
-        page.store
-            .update(cx, |s, cx| s.on_event(&started("a1"), cx));
+        let mut began = started("a1");
+        if let Event::TurnStarted(e) = &mut began {
+            e.queued_here = at_hermes;
+        }
+        page.store.update(cx, |s, cx| s.on_event(&began, cx));
         let mut messages = long_chat();
         messages.extend([
             message("q", "user", "And on Mars?"),
@@ -356,7 +361,11 @@ fn a_queued_message_is_pinned_where_nobody_reads_further_up(cx: &mut TestAppCont
         page.store.update(cx, |s, cx| s.fetch(cx));
         cx.run_until_parked();
         page.frames(60, cx);
-        assert_eq!(page.top("q", cx) == Some(0.), pins, "{queued} {reads_up}");
+        assert_eq!(
+            page.top("q", cx) == Some(0.),
+            pins,
+            "{queued} {at_hermes} {reads_up}"
+        );
         if reads_up {
             let now = page.transcript.read_with(cx, |t, _| t.scroll_offset());
             assert_eq!(now, read, "it moved away");

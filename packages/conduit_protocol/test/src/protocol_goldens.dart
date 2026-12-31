@@ -1403,7 +1403,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "gpt-4o",
   "companionIds": [],
   "over": [],
-  "displayNames": {}
+  "displayNames": {},
+  "queuedHere": false
 }''',
 
   'turnDelta': r'''
@@ -12288,6 +12289,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "withoutReasoningEffort": true
 }''',
 
+  'turnStartedQueuedHere': r'''
+{
+  "chatId": "local:hermes_tides",
+  "messageId": "msg-a2",
+  "model": "hermes-agent",
+  "companionIds": [],
+  "over": [],
+  "displayNames": {},
+  "queuedHere": true
+}''',
+
   'turnStartedCompared': r'''
 {
   "chatId": "chat-9a2e4d1b",
@@ -12300,7 +12312,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "displayNames": {
     "msg-a1": "Fake",
     "msg-b1": "Fake B"
-  }
+  },
+  "queuedHere": false
 }''',
 
   'handoffRequest': r'''
