@@ -1,5 +1,15 @@
 part of 'folder_page_test.dart';
 
+/// One whose server is asked for as the account changes.
+final class _NamedFolderApi extends _FakeFolderApiService {
+  @override
+  ServerConfig get serverConfig => const ServerConfig(
+    id: 'server-a',
+    name: 'Server A',
+    url: 'https://server-a.example.test',
+  );
+}
+
 void _editIconTests() {
   testWidgets('a folder edited without a look at its icon keeps it', (
     tester,
@@ -27,7 +37,7 @@ void _editIconTests() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(api.lastUpdatedName, 'Renamed Work');
-    expect(api.lastUpdatedMeta?['icon'], 'briefcase');
+    expect(api.lastUpdatedMeta, isNull);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -72,6 +82,97 @@ void _editIconTests() {
     await tester.pumpAndSettle();
     expect(api.lastUpdatedName, 'Renamed Work');
     expect(api.lastUpdatedMeta?['icon'], 'fire');
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a new icon alone sends no name, whatever the folder is called by '
+      'then', (tester) async {
+    // Read by the form as Server Work; the list has another device's name.
+    final api = _FakeFolderApiService();
+    await tester.pumpWidget(
+      _buildHarness(
+        api: api,
+        folders: const [Folder(id: 'work', name: 'Field')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(overflow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'Server Work');
+    final emoji = find.byKey(const ValueKey<String>('folder-emoji-field'));
+    await tester.ensureVisible(emoji);
+    await tester.enterText(emoji, '🔥');
+    api.away = true;
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // Refused, the form has the icon chosen over the folder as it is now.
+    api.away = false;
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'Field');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.lastUpdatedMeta?['icon'], 'fire');
+    expect(api.lastUpdatedName, isNull);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a folder edit on its way covers no page, and refused after the '
+      'page has gone it is told of all the same', (tester) async {
+    final held = Completer<void>();
+    final api = _NamedFolderApi()
+      ..away = true
+      ..held = held;
+    await tester.pumpWidget(
+      _buildHarness(
+        api: api,
+        folders: const [Folder(id: 'work', name: 'Work')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(overflow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(name, 'Renamed Work');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(name, findsNothing);
+    var uncovered = false;
+    final page = tester.state(find.byType(FolderPage)) as UncoveredPage;
+    unawaited(page.untilUncovered().then((_) => uncovered = true));
+    await tester.pump();
+    expect(uncovered, isTrue);
+    final container = ProviderScope.containerOf(page.context);
+
+    NavigationService.router.go('/elsewhere');
+    await tester.pumpAndSettle();
+    expect(find.byType(FolderPage), findsNothing);
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unable to connect to server'), findsOneWidget);
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'Renamed Work');
+
+    // Sent again, and another account signs in before the answer: nothing for it.
+    await tester.pump(const Duration(seconds: 10));
+    final next = api.held = Completer<void>();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    next.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unable to connect to server'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox.shrink());
   });

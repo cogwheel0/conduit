@@ -1,20 +1,63 @@
 //! A folder's new name and icon, when Folder Settings changed nothing else: the daemon
 //! lists them at once, so the sheet goes. Refused, a notice opens it again with what was
-//! chosen.
+//! chosen. Quit waits for the answer; refused then, the sheet is back at once and keeps
+//! the app.
 
 use conduit_protocol::NoticeLevel;
+use futures::FutureExt as _;
+use futures::channel::oneshot;
+use futures::future::{LocalBoxFuture, Shared};
+use gpui_kit::Global;
 
 use super::*;
 use crate::stores::toasts::Retry;
 
-/// The name and the icon chosen before.
-pub(super) type Chosen = (String, Option<String>);
+/// The name and the icon chosen before, each only where it was changed.
+#[derive(Clone)]
+pub(super) struct Chosen {
+    name: Option<String>,
+    icon: Option<Option<String>>,
+}
+
+/// The edits not answered yet, for Quit to wait for.
+#[derive(Default)]
+struct OnTheirWay {
+    edits: Vec<Shared<oneshot::Receiver<()>>>,
+    quits: bool,
+}
+
+impl Global for OnTheirWay {}
+
+/// Has Quit wait until what is returned is dropped.
+fn before_quit(cx: &mut App) -> oneshot::Sender<()> {
+    if cx.try_global::<OnTheirWay>().is_none() {
+        sheet::save_before_quit(cx, |cx| {
+            let on_their_way = cx.global_mut::<OnTheirWay>();
+            on_their_way
+                .edits
+                .retain(|edit| edit.clone().now_or_never().is_none());
+            on_their_way.quits = !on_their_way.edits.is_empty();
+            let edits = on_their_way.edits.clone();
+            on_their_way.quits.then(|| {
+                Box::pin(async move {
+                    futures::future::join_all(edits).await;
+                }) as LocalBoxFuture<'static, ()>
+            })
+        });
+    }
+    let (answered, answer) = oneshot::channel();
+    let on_their_way = cx.default_global::<OnTheirWay>();
+    on_their_way
+        .edits
+        .retain(|edit| edit.clone().now_or_never().is_none());
+    on_their_way.edits.push(answer.shared());
+    answered
+}
 
 impl FolderSettingsSheet {
     /// Whether the name and the icon were all there was to save. The sheet is gone then,
     /// unless another folder has the name.
     pub(super) fn renames(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let chosen = (self.edit.name.clone(), self.edit.icon.clone());
         let rest = FolderEdit {
             name: self.initial.name.clone(),
             icon: self.initial.icon.clone(),
@@ -25,11 +68,15 @@ impl FolderSettingsSheet {
         }
         // What is refused here already keeps the sheet, and what is in it.
         let name = self.edit.name.trim();
+        let chosen = Chosen {
+            name: (name != self.initial.name.trim()).then(|| self.edit.name.clone()),
+            icon: (self.edit.icon != self.initial.icon).then(|| self.edit.icon.clone()),
+        };
         let list = self.stores.chat_list.read(cx);
         let parent = list
             .folder(&self.folder_id)
             .and_then(|f| f.parent_id.clone());
-        if name != self.initial.name.trim()
+        if chosen.name.is_some()
             && list.folder_name_taken(name, parent.as_deref(), Some(&self.folder_id))
         {
             self.name_is_taken(window, cx);
@@ -51,13 +98,18 @@ impl FolderSettingsSheet {
 
     /// What was chosen before, over the settings as they are now.
     pub(super) fn fill_in_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((name, icon)) = self.chosen.take() {
+        let Some(Chosen { name, icon }) = self.chosen.take() else {
+            return;
+        };
+        if let Some(name) = name {
             self.name
                 .update(cx, |s, cx| s.set_value(name.clone(), window, cx));
             self.edit.name = name;
-            self.edit.icon = icon;
-            cx.notify();
         }
+        if let Some(icon) = icon {
+            self.edit.icon = icon;
+        }
+        cx.notify();
     }
 }
 
@@ -68,6 +120,7 @@ fn account(stores: &Stores, cx: &App) -> Option<String> {
 fn send(stores: Stores, before: String, chosen: Chosen, update: FolderUpdate, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
     let asked = account(&stores, cx);
+    let answered = before_quit(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = rpc.call::<methods::FoldersUpdate>(&update).await;
         cx.update(|cx| {
@@ -78,6 +131,7 @@ fn send(stores: Stores, before: String, chosen: Chosen, update: FolderUpdate, cx
                 offer_again(stores, &before, chosen, update.id, asked, cx);
             }
         });
+        drop(answered);
     })
     .detach();
 }
@@ -100,7 +154,9 @@ fn offer_again(
         let (chosen, asked) = (chosen.clone(), asked.clone());
         cx.defer(move |cx| {
             let same = account(&stores, cx) == asked;
-            let Some(window) = cx.active_window().filter(|_| same) else {
+            let main = |cx: &App| cx.try_global::<crate::AppState>()?.main_window;
+            let window = cx.active_window().or_else(|| main(cx));
+            let Some(window) = window.filter(|_| same) else {
                 return;
             };
             let _ = window.update(cx, |_, window, cx| {
@@ -112,6 +168,10 @@ fn offer_again(
             });
         })
     });
+    // Nobody would see a notice of an app that is quitting.
+    if std::mem::take(&mut cx.default_global::<OnTheirWay>().quits) {
+        return (run.0)(cx);
+    }
     toasts.update(cx, |t, cx| {
         t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
     });
@@ -173,6 +233,62 @@ mod tests {
             assert_eq!(s.edit.name, "Trips");
             assert!(s.is_dirty());
         });
+    }
+
+    /// Quit waits for an edit on its way. Refused then, the sheet is there again with what
+    /// was chosen, over the folder as it is by now, and the app stays.
+    #[gpui_kit::test]
+    fn quit_waits_for_an_edit_and_a_refusal_keeps_the_app(cx: &mut gpui_kit::TestAppContext) {
+        use std::cell::Cell;
+        let (daemon, stores, vcx) = bench(cx);
+        let folder = |name: &str| {
+            serde_json::from_value(serde_json::json!({
+                "id": "f1", "name": name, "canRename": true, "canWrite": true
+            }))
+            .unwrap()
+        };
+        let quits = Rc::new(Cell::new(0));
+        vcx.update(|window, _| window.activate_window());
+        for refused in [false, true] {
+            daemon.returns::<methods::FoldersGet>(folder("Trips"));
+            vcx.update(|window, cx| super::super::open(stores.clone(), "f1", window, cx));
+            vcx.run_until_parked();
+            let open = |vcx: &mut VisualTestContext| {
+                vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
+            };
+            if !refused {
+                daemon.once::<methods::FoldersUpdate>(Ok(folder("Trips")));
+            }
+            let held = daemon.hold::<methods::FoldersUpdate>();
+            open(vcx)
+                .expect("Folder Settings")
+                .update_in(vcx, |s, window, cx| {
+                    s.set_icon(Some("rocket".into()), cx);
+                    s.save(window, cx);
+                });
+            vcx.run_until_parked();
+            quits.set(0);
+            let counted = quits.clone();
+            vcx.update(|_, cx| {
+                sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1)))
+            });
+            vcx.run_until_parked();
+            assert_eq!(quits.get(), 0, "it didn't wait");
+            // Another device renamed it meanwhile.
+            daemon.returns::<methods::FoldersGet>(folder("Holidays"));
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(quits.get(), usize::from(!refused));
+            let Some(settings) = open(vcx) else {
+                assert!(!refused, "the sheet is not back");
+                continue;
+            };
+            settings.read_with(vcx, |s, _| {
+                assert_eq!(s.edit.name, "Holidays");
+                let update = s.update_request();
+                assert_eq!((update.name, update.icon), (None, Some("rocket".into())));
+            });
+        }
     }
 
     /// A name another folder has is said under its field, also to who scrolled away from

@@ -104,6 +104,8 @@ import '../widgets/folder_emoji_field.dart';
 import '../widgets/folder_icon.dart';
 import '../widgets/folder_project_settings_sheet.dart';
 
+part 'folder_page_edit.dart';
+
 typedef FolderPastedAttachmentUploader = Future<void> Function(
   LocalAttachment attachment,
   int fileSize,
@@ -439,7 +441,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       case newChatFolderAction:
         unawaited(switchNewChatFolder(ref, folder.id));
       case 'edit-folder':
-        unawaited(covering(_showEditFolderSheet(folder)));
+        unawaited(_FolderEditing(this, folder).open());
         return;
       case 'system-prompt':
         unawaited(covering(_showSystemPromptSheet(folder)));
@@ -1265,128 +1267,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     );
   }
 
-  /// [typed]: what was filled in before, and [problem], why it was not taken.
-  Future<void> _showEditFolderSheet(
-    Folder folder, {
-    _FolderEdit? typed,
-    String? problem,
-  }) async {
-    if (Platform.isIOS) {
-      final l10n = AppLocalizations.of(context)!;
-      final api = ref.read(apiServiceProvider);
-      var latestFolder = folder;
-      if (api != null) {
-        try {
-          final detail = await api.getFolderById(folder.id);
-          if (detail != null) {
-            latestFolder = Folder.fromJson(detail);
-          }
-        } catch (_) {}
-      }
-
-      final currentIconAlias = normalizeFolderIconAlias(
-        typed?.icon ?? latestFolder.meta?['icon']?.toString(),
-      );
-      try {
-        final result = await NativeSheetBridge.instance.presentSheet(
-          root: NativeSheetDetailConfig(
-            id: 'folder-edit-sheet',
-            title: l10n.editFolder,
-            subtitle: problem ?? l10n.editFolderDescription,
-            confirmActionId: 'save-folder',
-            items: [
-              NativeSheetItemConfig(
-                id: 'folder-name',
-                title: l10n.folderName,
-                sfSymbol: 'folder',
-                kind: NativeSheetItemKind.textField,
-                value: typed?.name ?? latestFolder.name,
-                placeholder: l10n.folderName,
-              ),
-              ...folderIconSheetItems(l10n, currentIconAlias),
-            ],
-          ),
-          rethrowErrors: true,
-        );
-        if (result?.actionId != 'save-folder') {
-          return;
-        }
-        if (!mounted) {
-          return;
-        }
-        if (api == null) {
-          UiUtils.showMessage(
-            context,
-            l10n.unableToConnectServer,
-            isError: true,
-          );
-          return;
-        }
-        final trimmedName = (result?.values['folder-name'] as String? ?? '')
-            .trim();
-        if (trimmedName.isEmpty) {
-          UiUtils.showMessage(context, l10n.validationMissingRequired);
-          return;
-        }
-        final edit = (
-          name: trimmedName,
-          icon: folderIconFromSheet(result?.values),
-        );
-        // The sheet closes with its Save: it opens again as it was.
-        if (ref.read(foldersProvider.notifier).nameIsTaken(folder.id, edit.name)) {
-          return await _showEditFolderSheet(
-            folder,
-            typed: edit,
-            problem: l10n.folderNameTaken(edit.name),
-          );
-        }
-        await _saveEdit(folder, edit);
-        return;
-      } catch (_) {
-        if (!mounted) {
-          return;
-        }
-      }
-    }
-
-    if (!mounted) {
-      return;
-    }
-
-    final edit = await ThemedSheets.showCustom<_FolderEdit>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => _FolderEditSheet(folder: folder, typed: typed),
-    );
-    if (edit != null && mounted) await _saveEdit(folder, edit);
-  }
-
-  /// Shows at once, and as it was again when the server refuses: the notice of
-  /// that opens the form with what was typed.
-  Future<void> _saveEdit(Folder folder, _FolderEdit edit) async {
-    final l10n = AppLocalizations.of(context)!;
-    try {
-      await ref
-          .read(foldersProvider.notifier)
-          .editFolder(folder.id, name: edit.name, icon: edit.icon);
-      if (mounted) UiUtils.showMessage(context, l10n.saved);
-    } catch (error) {
-      if (!mounted) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: failedOrNotReached(l10n, error, l10n.errorMessage),
-        type: AdaptiveSnackBarType.error,
-        duration: const Duration(seconds: 8),
-        action: l10n.editFolder,
-        onActionPressed: () {
-          if (mounted) {
-            unawaited(covering(_showEditFolderSheet(folder, typed: edit)));
-          }
-        },
-      );
-    }
-  }
-
   Future<void> _showSystemPromptSheet(Folder folder) async {
     if (Platform.isIOS) {
       final l10n = AppLocalizations.of(context)!;
@@ -2024,14 +1904,12 @@ class _FolderSheetFrame extends StatelessWidget {
   }
 }
 
-typedef _FolderEdit = ({String name, String icon});
-
 class _FolderEditSheet extends ConsumerStatefulWidget {
   const _FolderEditSheet({required this.folder, this.typed});
 
   final Folder folder;
 
-  /// Filled in before.
+  /// Chosen before.
   final _FolderEdit? typed;
 
   @override
@@ -2112,13 +1990,11 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
       );
       return;
     }
-    if (ref
-        .read(foldersProvider.notifier)
-        .nameIsTaken(widget.folder.id, name)) {
+    final edit = _changedIn(_folder, name, _selectedIconAlias ?? '');
+    if (_isTaken(ref.container, _folder, edit)) {
       setState(() => _taken = name);
       return;
     }
-    final _FolderEdit edit = (name: name, icon: _selectedIconAlias ?? '');
     Navigator.of(context).pop(edit);
   }
 

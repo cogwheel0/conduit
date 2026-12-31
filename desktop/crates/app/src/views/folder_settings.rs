@@ -972,8 +972,9 @@ impl SheetBody for FolderSettingsSheet {
         self.on_choice(choice, cx);
     }
 
+    /// Also until what was chosen before is filled in: it is not to be lost to a Quit.
     fn busy(&self, _: &App) -> bool {
-        self.saving
+        self.saving || (self.chosen.is_some() && self.failure.is_none())
     }
 
     fn unsaved(&self, _: &App) -> bool {
