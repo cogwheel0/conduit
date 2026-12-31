@@ -197,6 +197,7 @@ impl QuickAskView {
                 this.report_shown(cx);
             }),
             cx.observe(&stores.connection, |this, _, cx| this.sync_offline(cx)),
+            crate::views::status::on_coming_back(&stores, cx, Self::sync_offline),
             // The call button: ready while no call is on and a model is
             // chosen.
             cx.observe(&stores.call, |this, _, cx| this.sync_call(cx)),
@@ -598,13 +599,12 @@ impl QuickAskView {
     }
 
     fn sync_offline(&mut self, cx: &mut Context<Self>) {
-        let connection = self.stores.connection.read(cx);
-        let offline = !connection.is_connected() || connection.online() == Some(false);
-        let status = connection.status(true, None);
+        let waits = crate::views::status::send_waits_for(&self.stores, cx);
+        let offline = waits.is_some();
         // No pill over Quick Ask: the banner's word stays beside Send, and
         // its tooltip says why.
-        let word = offline.then(|| crate::views::status::send_state(&status, cx.l10n()));
-        let reason = offline.then(|| crate::views::status::send_waits(&status, cx.l10n()));
+        let word = (waits.as_ref()).map(|s| crate::views::status::send_state(s, cx.l10n()));
+        let reason = (waits.as_ref()).map(|s| crate::views::status::send_waits(s, cx.l10n()));
         self.composer.update(cx, |c, cx| {
             if c.offline != offline || c.offline_word != word || c.offline_reason != reason {
                 c.offline = offline;
@@ -795,6 +795,7 @@ impl QuickAskView {
         // the field instead.
         let composer = self.composer_store.read(cx);
         if (self.chat.is_none() && self.first.is_some())
+            || self.stores.session.read(cx).is_coming_back(cx)
             || composer.uploading()
             || !composer.can_name_model()
         {
