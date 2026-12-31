@@ -17,7 +17,7 @@ import '../models/chat_comparison.dart'
         kStoppedHereMetadataKey,
         kWrittenHereMetadataKey;
 import '../services/answer_copies.dart'
-    show storedAnswerHoldsMoreThan, storedAnswerShows;
+    show answerParts, storedAnswerHoldsMoreThan, storedAnswerShows;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
 import 'refused_answers.dart';
@@ -467,18 +467,21 @@ bool _isLeftEmpty(MessageRowData server) =>
     server.content.trim().isEmpty &&
     server.payload['originalContent'] == null &&
     server.payload['error'] == null &&
-    ![
-      for (final key in const ['output', 'files', 'embeds'])
-        server.payload[key],
-    ].any((part) => part is List && part.isNotEmpty);
+    !answerParts.any((part) => _hasPart(server, part));
 
 /// Whether [row]'s answer has anything to show: its text, which can be in its output
-/// alone, or a file.
+/// alone, why it failed, or another of its parts. Why it ended is a guess where the
+/// end isn't known.
 bool _showsSomething(MessageRowData row) =>
     storedAnswerShows(row.content, _outputOf(row)).trim().isNotEmpty ||
-    [row.payload['files'], row.payload['embeds']].any(
-      (part) => part is List && part.isNotEmpty,
-    );
+    row.payload['error'] != null && !_isMarked(row, kEndUnknownMetadataKey) ||
+    answerParts.any((part) => part != 'output' && _hasPart(row, part));
+
+bool _hasPart(MessageRowData row, String part) =>
+    switch (row.payload[part]) {
+      final List items => items.isNotEmpty,
+      _ => false,
+    };
 
 bool _holdsMore(MessageRowData server, MessageRowData local) =>
     storedAnswerHoldsMoreThan(

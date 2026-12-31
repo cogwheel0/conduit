@@ -26,7 +26,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
 import 'package:conduit_core/models/unlisted_chat.dart';
-import 'package:conduit_core/sync/empty_answers.dart' show answerParts;
+import 'package:conduit_core/services/answer_copies.dart' show answerParts;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';

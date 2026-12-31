@@ -61,6 +61,16 @@ int answerBlockTextLength(String content) =>
     withoutBlocks(content, _detailsMarkup).replaceAll(_whitespace, '').length -
     comparableAssistantBody(content).replaceAll(_whitespace, '').length;
 
+/// What makes an answer of a message besides its text.
+const answerParts = [
+  'output',
+  'files',
+  'embeds',
+  'sources',
+  'code_executions',
+  'followUps',
+];
+
 /// What [output] shows of itself, rendered as the chat's parser and Open
 /// WebUI's web client take it. Null when it shows nothing: there is none, or
 /// it is a Direct answer's, kept only to be replayed to its provider.

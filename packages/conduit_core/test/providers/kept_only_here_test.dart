@@ -135,15 +135,16 @@ void main() {
   });
 
   test('an answer that takes too long is not known', () {
+    const limit = Duration(seconds: 7);
     fakeAsync((async) {
       final slow = ProviderContainer(
         overrides: [
           deviceChatsExistProvider.overrideWithValue(
             () => Completer<bool>().future,
           ),
+          keptOnlyHereLimitProvider.overrideWithValue(limit),
         ],
       );
-      final limit = slow.read(keptOnlyHereLimitProvider);
       KeptOnlyHere? answer;
       unawaited(
         slow.read(keptOnlyHereProvider.notifier).read().then((it) => answer = it),

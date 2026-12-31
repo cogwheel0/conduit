@@ -66,9 +66,11 @@ final RegExp _pushedLineMarker = RegExp(
   multiLine: true,
 );
 final RegExp _lineBreak = RegExp(r'<br[ \t]*/?>', caseSensitive: false);
-// A line across the text, or the one under a heading.
+// A line across the text, or the one under a heading, which can be short.
 final RegExp _rule = RegExp(
-  r'^[ \t]*(?:([-*_])(?:[ \t]*\1){2,}|={3,})[ \t\r]*$',
+  r'^[ \t]*(?:>[ \t]*)*'
+  r'(?:([-*_])(?:[ \t]*\1){2,}|={3,}|(?<=[^\s>][ \t\r]*\n[ \t>]*)(?:==?|--?))'
+  r'[ \t\r]*$',
   multiLine: true,
 );
 final RegExp _lineMarker = RegExp(

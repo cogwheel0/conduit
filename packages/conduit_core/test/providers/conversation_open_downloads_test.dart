@@ -798,6 +798,7 @@ void main() {
       final answer = await shown('theirs');
       check(answer.isStreaming).isFalse();
       check(answer.content).equals('The top');
+      check(answer.error).isNull();
       check(await db.outboxDao.activeForChat('theirs')).isEmpty();
       // The server's copy, the same still, does not have it run again.
       await storeWriting(
@@ -806,6 +807,15 @@ void main() {
         updatedAt: now() + 1,
       );
       check((await shown('theirs')).isStreaming).isFalse();
+
+      // One without a word says why there is none.
+      await storeWriting(
+        'wordless',
+        content: '',
+        writtenAt: now() - kDirectAnswerLongest.inSeconds,
+        updatedAt: now(),
+      );
+      check((await shown('wordless')).error).isNotNull();
     });
 
     test('a large chat with unsent local edits is pulled directly', () async {

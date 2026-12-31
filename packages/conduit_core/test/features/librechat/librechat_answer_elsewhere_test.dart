@@ -304,16 +304,26 @@ void main() {
       comesBack('front');
       await looked;
       await _reaches(app, libreChatListPullsProvider, (now) => now > pulls);
-      await pumpEventQueue(times: 100);
+      await pumpEventQueue();
     }
 
     await looks();
     await shows('When is low tide? | At noon. | And at spring tide? | At');
+    // Ends once the chat was read again, and that is noted.
+    Future<LibreChatReplyLook> look() => lookAtLibreChatReply(
+      app,
+      _chat,
+      Future.value(
+        app
+            .read(activeConversationProvider)!
+            .copyWith(messages: app.read(chatMessagesProvider)),
+      ),
+    );
+    check(await look()).equals(LibreChatReplyLook.readAgain);
     final before = read().length;
-    for (var i = 0; i < 3; i++) {
-      await looks();
-    }
-    check(read()).length.equals(before + 1);
+    check(await look()).equals(LibreChatReplyLook.nothing);
+    await looks();
+    check(read()).length.equals(before);
   });
 
   test('nobody is asked about a chat that is no LibreChat chat of the account',
