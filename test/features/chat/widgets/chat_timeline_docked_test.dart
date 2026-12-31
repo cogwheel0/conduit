@@ -294,9 +294,11 @@ void main() {
     }
   }
 
-  for (final (what, over, stays) in [
-    ('is held as the answer below gets shorter', false, true),
-    ('is not held any more once nothing was to get shorter', true, false),
+  for (final (what, others, over, stays) in [
+    ('is held as the answer below gets shorter', 0, null, true),
+    ('is not held any more once nothing was to get shorter', 0, 0, false),
+    ('is held though a later one was given up', 1, 1, true),
+    ('is held though an earlier one was given up', 1, 0, true),
   ]) {
     testWidgets('a place above an answer that is asked for again $what', (
       tester,
@@ -308,15 +310,21 @@ void main() {
       answer.value = 500;
       await show(tester, follows: false, atEnd: false);
       final before = top(tester);
-      final held = list.holdPlaceAbove('message-11');
-      if (over) {
-        held();
+      final holds = [
+        for (var i = 0; i <= others; i++) list.holdPlaceAbove('message-11'),
+      ];
+      if (over != null) {
+        // The second time says nothing of another one.
+        holds[over]();
+        holds[over]();
         await tester.pump();
       }
       answer.value = 200;
       await tester.pumpAndSettle();
       check(top(tester)).equals(stays ? before : 914 - _box - 200);
-      held();
+      for (final held in holds) {
+        held();
+      }
       await tester.pumpAndSettle();
       check(top(tester)).equals(stays ? before : 914 - _box - 200);
     });

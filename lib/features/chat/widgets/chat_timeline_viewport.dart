@@ -571,9 +571,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// that lay over it. A growing answer fills that room, and scrolling up closes it.
   bool _holdsRoom = false;
 
-  /// What is below is still to get shorter: [_holdsRoom] waits for that.
-  bool _awaitsRoom = false;
-  int _awaited = 0;
+  /// Who still waits for what is below to get shorter ([_holdPlaceAbove]):
+  /// [_holdsRoom] stays until then.
+  final _awaited = <Object>{};
 
   double get _pinReserve =>
       widget.pinnedUserMessageId == null ? 0 : (_reserve?.reserved ?? 0);
@@ -839,27 +839,29 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _docked = widget.dockedHeight;
     _endBefore = _end;
     if (position.pixels > _end + _geometryEpsilon) {
-      _awaitsRoom = false;
-    } else if (!_awaitsRoom) {
+      _awaited.clear();
+    } else if (_awaited.isEmpty) {
       _holdsRoom = false;
     }
   }
 
-  int? _holdPlaceAbove(String id) {
+  Object? _holdPlaceAbove(String id) {
     if (!widget.maintainVisibleAnchor) return null;
     final read = _messageIndexById[_captureVisibleMaintenanceAnchor()?.messageId];
     final row = _messageIndexById[id];
     if (read == null || row == null || read >= row) return null;
-    _holdsRoom = _awaitsRoom = true;
-    return ++_awaited;
+    _holdsRoom = true;
+    final awaited = Object();
+    _awaited.add(awaited);
+    return awaited;
   }
 
-  void _awaitsNoLonger(int awaited) {
+  void _awaitsNoLonger(Object awaited) {
     // What changed last is laid out first, and nothing that changes after it.
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
-        if (!mounted || !_awaitsRoom || awaited != _awaited) return;
-        _awaitsRoom = _holdsRoom = false;
+        if (!mounted || !_awaited.remove(awaited)) return;
+        if (_awaited.isEmpty) _holdsRoom = false;
       })
       ..scheduleFrame();
   }
@@ -2039,7 +2041,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// The page is taken to another place: neither what is held nor a remembered
   /// place still waited for counts any more.
   void _goesElsewhere() {
-    _awaitsRoom = false;
+    _awaited.clear();
     _pressed = null;
     _awaitedPlace = null;
     _freeAnchor = null;
