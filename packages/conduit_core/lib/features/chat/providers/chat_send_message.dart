@@ -570,6 +570,15 @@ Future<void> _sendMessageInternal(
       'The selected direct connection changed while preparing the message.',
     );
   }
+  final noteOnDevice =
+      directRoute == null && !usesHermes ||
+          !isKeptInOpenWebUi(currentConversation) ||
+          _isAnotherPersonsChat(ref, currentConversation)
+      ? null
+      : answererToNote(ref, [selectedModel]);
+  final notesDatabase = noteOnDevice == null
+      ? null
+      : ref.read(appDatabaseProvider) as AppDatabase?;
   final directStopIndex = directRoute == null
       ? null
       : ref.read(_directRunStopIndexProvider);
@@ -670,6 +679,7 @@ Future<void> _sendMessageInternal(
           sendHandle: sendHandle,
         );
         hermesDatabaseLease = committedTurnStart?.databaseLease;
+        noteOnDevice?.call(currentConversation, notesDatabase);
         if (!pendingRunIsCurrent()) {
           await cancelPendingRunAndSettleCommittedTurn();
           return;
@@ -829,6 +839,7 @@ Future<void> _sendMessageInternal(
         bindOwner: (resolvedOwner) {
           // Its rows are committed by now, or its chat holds them in memory.
           sendHandle.accepted = true;
+          noteOnDevice?.call(currentConversation!, notesDatabase);
           resolvedOwner.onAnswerStored = sendHandle._noteAnswerStored;
           final nextKey = _directRunKeyForOwner(
             resolvedOwner.scopedConversationId,

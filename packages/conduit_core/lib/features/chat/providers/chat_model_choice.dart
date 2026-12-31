@@ -25,6 +25,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         folderModelToCome,
         isChatStreamingProvider,
         maxModelQuestions,
+        noteModelPicked,
         offeredNow,
         savedModelOwner;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -283,14 +284,16 @@ bool applyChatModelPick(
 /// list is stored with the local chat and sent as the chat's only changed
 /// key, which every supported server merges without touching the chat's
 /// date. Only a saved Open WebUI chat this account owns is changed, and only
-/// to a model of that server; a new or temporary chat, someone else's chat,
-/// and a Direct or Hermes model are left alone.
+/// to a model of that server; a new or temporary chat and someone else's chat
+/// are left alone. A Direct or Hermes model is only noted on this device
+/// ([ChatConnectionNote.onDevice]).
 ///
 /// [ref] is a `Ref` or `WidgetRef`, read only before the first await.
 /// Failures are logged and otherwise ignored: the pick still applies to what
 /// is sent next.
 Future<void> saveChatModelChoice(dynamic ref, Model model) async {
   final conversation = ref.read(activeConversationProvider) as Conversation?;
+  noteModelPicked(ref, conversation, model);
   if (conversation == null ||
       !chatModelPickPersists(
         conversation,

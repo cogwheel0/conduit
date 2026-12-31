@@ -452,6 +452,73 @@ void main() {
     check(await models.modelFor('chat')).equals('shared');
   });
 
+  test('a Direct model picked in a window\'s chat of the account is its model '
+      'after a restart, until the server\'s is picked there', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const own = core.Model(id: 'shared', name: 'Shared');
+    final profile = DirectConnectionProfile(
+      id: 'local',
+      name: 'local',
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: 'http://local.example',
+    );
+    Future<(ModelsService, String)> start() async {
+      final registry = DirectModelRegistry();
+      final direct = registry.replaceProfileModels(profile, [
+        DirectRemoteModel(id: 'shared'),
+      ]).single;
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(_AgentApi()),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          appDatabaseProvider.overrideWithValue(db),
+          openWebUiAccountAvailableProvider.overrideWithValue(true),
+          modelsProvider.overrideWith(() => _Listed([own, direct])),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery([direct])),
+          directConnectionProfilesProvider.overrideWithBuild(
+            (_, _) => [profile],
+          ),
+          defaultModelProvider.overrideWith((ref) async => own),
+          loadConversationProvider.overrideWith(
+            (ref, id) async => withChatStorageProvenance(
+              Conversation(
+                id: id,
+                title: 'Harbour',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                model: 'shared',
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          ),
+        ],
+        retry: (_, _) => null,
+      );
+      container.listen(modelsProvider, (_, _) {});
+      final models = ModelsService(container);
+      addTearDown(container.dispose);
+      addTearDown(models.dispose);
+      return (models, direct.id);
+    }
+
+    final (first, direct) = await start();
+    check(await first.modelFor('chat')).equals('shared');
+    await first.select(direct, chatId: 'chat');
+    await pumpEventQueue();
+
+    final (second, _) = await start();
+    check(await second.modelFor('chat')).equals(direct);
+    check(await second.modelFor('other')).equals('shared');
+    await second.select('shared', chatId: 'chat');
+    await pumpEventQueue();
+
+    final (third, _) = await start();
+    check(await third.modelFor('chat')).equals('shared');
+  });
+
   test(
     'a Direct model picked in one window\'s chat and gone since stands in no '
     'other chat\'s way',
