@@ -322,7 +322,10 @@ class _StreamingMarkdownWidgetState
     _queueSettledSnapshot(content, generation: _snapshotGeneration);
   }
 
-  static final _formulaOpens = RegExp(r'\$\$|\\[(\[]|\\begin\{');
+  /// After one `$` a command or a single letter: no price, and no `$NAME`.
+  static final _formulaOpens = RegExp(
+    r'\$\$|\\[(\[]|\\begin\{|(?<!\\)\$(?:\\[A-Za-z]|[A-Za-z][^A-Za-z])',
+  );
 
   /// Starts the engine as a formula opens in the stream: it takes longer than
   /// the formula does to be written.
