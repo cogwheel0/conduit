@@ -170,7 +170,7 @@ impl AreasStore {
     pub fn adopt_hermes(&mut self, mut sessions: HermesSessions, cx: &mut Context<Self>) {
         self.hold_marking(&mut sessions);
         self.hermes = Some(sessions);
-        self.hermes_whose.listed();
+        self.hermes_whose.listed(cx.background_executor().now());
         self.failed.remove(&Area::Hermes);
         self.changed(cx);
     }
@@ -500,7 +500,7 @@ impl AreasStore {
                                 Ok(mut sessions) => {
                                     s.hold_marking(&mut sessions);
                                     s.hermes = Some(sessions);
-                                    s.hermes_whose.listed();
+                                    s.hermes_whose.listed(cx.background_executor().now());
                                     s.failed.remove(&Area::Hermes);
                                 }
                                 Err(e) => {

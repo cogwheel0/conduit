@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_session_news.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/database/daos/sync_meta_dao.dart';
@@ -2414,6 +2415,7 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
     );
     desktopService.startLifecycleObservation(ref.read(appLifecycleProvider));
     followHermesSessionTitles(ref, desktopService);
+    followHermesSessionNews(ref, desktopService);
     service = desktopService;
   } else {
     service = HermesApiService(config: config);
