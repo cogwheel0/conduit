@@ -47,14 +47,19 @@ class ShownTurns {
   /// The rows that came under a page at rest: turns asked elsewhere.
   Set<String> _under = const {};
 
+  /// A turn begun here came finished: the page goes to it, and then rests.
+  bool _shows = false;
+
   /// The answer being written, and the last one the page went along with.
   String? _running;
   String? _along;
 
   bool get passesAnswer => _under.isNotEmpty || _rest && _running != null;
 
-  /// The page was taken to the end: it goes along with an answer there, too.
+  /// The page was taken to the end: it goes along with an answer there, too, and
+  /// rests where none is being written.
   void goAlong() {
+    if (_running == null) _rest = true;
     _along = _running ?? (_under.isEmpty ? _along : _rows.lastOrNull);
     _under = const {};
   }
@@ -64,11 +69,12 @@ class ShownTurns {
     _rows = const [];
     _under = const {};
     _running = _along = _openedAt = _coming = null;
+    _shows = false;
   }
 
   /// [rows] are shown, [running] being the one whose answer is written, and
-  /// [askedHere] whether that was begun in this app. [unfinished]: the last
-  /// answer is not known to have ended.
+  /// [askedHere] whether that, or with none the last one, was begun in this
+  /// app. [unfinished]: the last answer is not known to have ended.
   ///
   /// The page goes along with an answer asked here, one it went along with
   /// before, and one that was running as the chat was opened. The news of a turn
@@ -82,6 +88,8 @@ class ShownTurns {
     required bool unfinished,
     required ChatTimelineScrollMode mode,
   }) {
+    if (_shows) _rest = true;
+    _shows = false;
     final shown = _rows;
     _rows = rows;
     _running = running;
@@ -99,6 +107,11 @@ class ShownTurns {
           rows.length >= known.length &&
           listEquals(rows.sublist(0, known.length), known)) {
         _under = {...rows.skip(known.length)};
+        if (running == null && askedHere) {
+          _rest = false;
+          _shows = true;
+          _under = const {};
+        }
       } else {
         _rest = false;
         _under = const {};

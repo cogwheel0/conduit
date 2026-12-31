@@ -78,6 +78,22 @@ void main() {
     check(turns.rest).isFalse();
   });
 
+  test('a page that is scrolled up as a finished turn comes rests again at the '
+      'end', () {
+    show((_new, null, false), mode: ChatTimelineScrollMode.freeScrolling);
+    turns.goAlong();
+    show(([..._new, 'q3', 'a3'], 'a3', false));
+    check(turns.rest).isTrue();
+  });
+
+  test('a page shows a turn begun here that comes finished, and rests', () {
+    show((['q1', 'a1', 'q2'], null, false));
+    show((_new, null, true));
+    check(because: 'it comes', turns.rest).isFalse();
+    show(([..._new, 'q3', 'a3'], 'a3', false));
+    check(because: 'the next one', turns.rest).isTrue();
+  });
+
   for (final (what, rows, running) in [
     ('written on in its row', _old, 'a1'),
     ('in place of the old one', ['q1', 'a1b'], 'a1b'),

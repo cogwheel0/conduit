@@ -2728,7 +2728,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (!_initialPositionResolved ||
         !widget.maintainVisibleAnchor ||
         // The last words on screen are held as they are laid out.
-        widget.restsAtEnd ||
+        (widget.restsAtEnd && _freeAnchor?.line != null) ||
         _programmaticNavigationActive) {
       return;
     }

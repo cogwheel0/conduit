@@ -668,6 +668,83 @@ void main() {
     });
   }
 
+  testWidgets('at rest at the end, what shows no words stays while an app above '
+      'it in its row grows', (tester) async {
+    final height = ValueNotifier(160.0);
+    addTearDown(height.dispose);
+    late BuildContext app;
+    const picture = ValueKey('picture');
+    await _openRows(
+      tester,
+      24,
+      (index) => index != 23
+          ? _short(index)
+          : Column(
+              children: [
+                ValueListenableBuilder(
+                  valueListenable: height,
+                  builder: (context, height, _) {
+                    app = context;
+                    return SizedBox(height: height, width: 300);
+                  },
+                ),
+                const SizedBox(key: picture, height: 1200, width: 300),
+              ],
+            ),
+      restsAtEnd: true,
+    );
+    final before = tester.getRect(find.byKey(picture));
+    check(before.top).isLessThan(60);
+
+    ChatTimelineViewport.preserveMcpAppScrollPosition(app, 480);
+    height.value = 640;
+    await tester.pump();
+    check(tester.getRect(find.byKey(picture))).equals(before);
+  });
+
+  for (final (what, before) in [('', 1), (' that begins above it', 24)]) {
+    testWidgets('at rest at the end, the last line stays while a formula in its '
+        'paragraph$what changes its height', (tester) async {
+      final height = ValueNotifier(20.0);
+      addTearDown(height.dispose);
+      const formula = ValueKey('formula');
+      await _openRows(
+        tester,
+        2,
+        (index) => index == 0
+            ? _below()
+            : Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: 'a line\n' * before),
+                    WidgetSpan(
+                      child: ValueListenableBuilder(
+                        valueListenable: height,
+                        builder: (_, height, _) => SizedBox(
+                          key: formula,
+                          height: height,
+                          width: 40,
+                        ),
+                      ),
+                    ),
+                    const TextSpan(text: '\nmore\nthe last words'),
+                  ],
+                  style: const TextStyle(fontSize: 40, height: 1.5),
+                ),
+              ),
+        restsAtEnd: true,
+      );
+      double lastLine() => tester.getBottomLeft(find.byType(RichText).last).dy;
+      final end = lastLine();
+      check(tester.getTopLeft(find.byKey(formula)).dy).isGreaterThan(60);
+
+      height.value = 160;
+      await tester.pump();
+      check(tester.getSize(find.byKey(formula)).height).equals(160);
+      check(lastLine()).equals(end);
+    });
+  }
+
   testWidgets('a fling passes from below into the last line and goes on', (
     tester,
   ) async {

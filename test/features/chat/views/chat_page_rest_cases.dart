@@ -273,6 +273,29 @@ void _restsOrGoesAlong() {
       }
     });
 
+    testWidgets('shows what was said to the voice and its reply', (
+      tester,
+    ) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        await opened(tester, app, [asked, answered]);
+        final reply = said('a2', 'assistant', 'markReplyx At six.');
+        chat
+          ..answersAskedHere.add(reply.copyWith(isStreaming: true))
+          ..addMessages([later, reply]);
+        await _settle(tester);
+        check(_lines(tester)).containsKey('markReplyx');
+
+        final before = _lines(tester);
+        chat.addMessage(said('q3', 'user', 'And then?'));
+        await _settle(tester);
+        check(_lines(tester)['markReplyx']).equals(before['markReplyx']);
+      } finally {
+        await close();
+      }
+    });
+
     testWidgets('goes along with an answer that is being written as it opens', (
       tester,
     ) async {

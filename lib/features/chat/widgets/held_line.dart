@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:flutter/rendering.dart';
 
 /// How far below [ancestor]'s top [box] is laid out. By the plain offsets: a
@@ -68,8 +70,8 @@ class HeldLine {
   static double _lineTop(RenderParagraph text, TextPosition? line) =>
       line == null ? 0 : text.getOffsetForCaret(line, Rect.zero).dy;
 
-  /// The last text of [row] that begins between [from] and [to], and those
-  /// before it.
+  /// The last text of [row] on screen between [from] and [to], by its last line
+  /// there, and those before it.
   static HeldLine? lastOf(
     RenderObject row, {
     required double from,
@@ -78,7 +80,7 @@ class HeldLine {
     final found = <_Text>[];
     _visitTexts(row, 0, (text, top) {
       if (top >= to) return false;
-      if (top >= from) {
+      if (top + text.textSize.height > from) {
         found.add((
           box: text,
           words: text.text.toPlainText(),
@@ -89,7 +91,15 @@ class HeldLine {
       }
       return true;
     });
-    return found.isEmpty ? null : HeldLine._(found.reversed.toList());
+    if (found.isEmpty) return null;
+    // What changes its height within the text can stand above that line.
+    final (:box, :words, line: _, :top) = found.removeLast();
+    final end = min(to - top, box.textSize.height);
+    final line = box.getPositionForOffset(Offset(box.textSize.width, end - 1));
+    return HeldLine._([
+      (box: box, words: words, line: line, top: top + _lineTop(box, line)),
+      ...found.reversed,
+    ]);
   }
 
   /// One of them may be the very text that changes.

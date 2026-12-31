@@ -3898,9 +3898,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _turns.show(
       rowIds,
       running: running == null ? null : _rowId(running),
-      askedHere:
-          running != null &&
-          ref.read(chatMessagesProvider.notifier).wasAskedHere(running),
+      askedHere: ref
+          .read(chatMessagesProvider.notifier)
+          .wasAskedHere(running ?? messages.lastOrNull?.id ?? ''),
       unfinished: isUnfinishedAnswer(messages.lastOrNull),
       mode: _timelineScrollMode,
     );

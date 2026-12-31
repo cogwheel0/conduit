@@ -1,7 +1,7 @@
 part of 'chat_providers.dart';
 
 /// The answers of the open chat whose writing began in this app: by a question,
-/// or by asking for one again or to go on. One that a copy of the chat or a
+/// typed or said, or by asking for one again or to go on. One that a copy of the chat or a
 /// followed turn shows running isn't among them.
 final class AnswersAskedHere {
   final Set<String> _ids = {};
