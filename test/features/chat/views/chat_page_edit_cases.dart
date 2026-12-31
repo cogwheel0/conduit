@@ -1,0 +1,211 @@
+part of 'chat_page_answer_end_test.dart';
+
+/// Where a question stands from the press on Save.
+void _edits() {
+  for (final (what, hermes, refused) in [
+    ('Open WebUI', false, false),
+    ('Hermes', true, false),
+    ('Hermes, which refuses it', true, true),
+  ]) {
+    testWidgets('a question that is edited near the end only goes up: $what', (
+      tester,
+    ) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = hermes ? _HeldGateway() : null;
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        hermes: gateway,
+      );
+      final chat = app.read(chatMessagesProvider.notifier);
+      final server = _WritingServer();
+      app.read(_client).dio
+        ..httpClientAdapter = server
+        ..interceptors.clear();
+      // No date comes between what is there and what is asked now.
+      final now = DateTime.now();
+      ChatMessage said(String id, String role, String content) => ChatMessage(
+        id: id,
+        role: role,
+        content: content,
+        timestamp: now,
+        metadata: {if (hermes && role == 'assistant') 'transport': 'hermes'},
+      );
+      final before = [
+        said('q0', 'user', 'And before?'),
+        said('a0', 'assistant', _answer(9)),
+        said('q', 'user', 'markAskedx tides?'),
+        said('a', 'assistant', 'markOldx At noon.'),
+        said('q2', 'user', 'And tomorrow?'),
+        said('a2', 'assistant', 'markLaterx At one.'),
+      ];
+      final list = find.byType(ChatTimelineViewport);
+      double top() => tester
+          .getTopLeft(
+            find.byWidgetPredicate(
+              (it) =>
+                  it is UserMessageBubble &&
+                  (it.message.id == 'q' ||
+                      it.message.content == 'markEditedx and in winter?'),
+            ),
+          )
+          .dy;
+      try {
+        final open = _chat('stored').copyWith(messages: before);
+        app
+            .read(activeConversationProvider.notifier)
+            .set(
+              hermes
+                  ? markNativeHermesConversation(
+                      open.copyWith(
+                        id: 'local:hermes_session',
+                        metadata: const {
+                          'backend': 'hermes',
+                          'hermesSessionId': 'session',
+                        },
+                      ),
+                    )
+                  : open,
+            );
+        await _settle(tester);
+        await tester
+            .widget<ConduitContextMenu>(
+              find
+                  .ancestor(
+                    of: find.text('markAskedx tides?'),
+                    matching: find.byType(ConduitContextMenu),
+                  )
+                  .first,
+            )
+            .actions
+            .singleWhere((it) => it.label == AppLocalizationsEn().edit)
+            .onSelected();
+        await _settle(tester);
+        await tester.enterText(
+          find.descendant(of: list, matching: find.byType(TextField)),
+          'markEditedx and in winter?',
+        );
+        await tester.pump();
+        final pressed = top();
+        final tops = [pressed];
+        await tester.tap(find.text(AppLocalizationsEn().save));
+        Future<void> frames() async {
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            tops.add(top());
+          }
+        }
+
+        await frames();
+        for (final (i, now) in tops.indexed.skip(1)) {
+          check(because: 'frame $i', now).isLessOrEqual(tops[i - 1] + .5);
+        }
+        check(top()).isLessThan(pressed - 100);
+        check(chat.state.last.isStreaming).isTrue();
+        check(find.text('markEditedx and in winter?').evaluate()).isNotEmpty();
+
+        if (refused) {
+          gateway!.read.completeError(StateError('No.'));
+          await frames();
+          check(
+            chat.state.map((it) => it.content),
+          ).deepEquals(before.map((it) => it.content));
+          check(_lines(tester)).containsKey('markOldx');
+          check(
+            tester
+                .widget<EditableText>(
+                  find.descendant(of: list, matching: find.byType(EditableText)),
+                )
+                .controller
+                .text,
+          ).equals('markEditedx and in winter?');
+        } else {
+          final place = top();
+          gateway?.read.complete();
+          await frames();
+          check(chat.state.last.isStreaming).isTrue();
+          check(top()).isCloseTo(place, .5);
+        }
+      } finally {
+        server.end();
+        await _settle(tester);
+        chat.finishStreaming();
+        await _settle(tester);
+        await close();
+      }
+    });
+  }
+}
+
+class _HermesModel extends SelectedModel {
+  @override
+  Model? build() => hermesSyntheticModel();
+}
+
+const _hermesConfig = HermesConfig(
+  enabled: true,
+  baseUrl: 'https://hermes.example.test',
+  apiKey: 'key',
+);
+
+class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => _hermesConfig;
+
+  @override
+  Future<void> waitForSecretsHydration() async {}
+
+  @override
+  Future<String> ensureSessionKey() async => 'memory';
+
+  @override
+  String documentTrustPrincipalId() => 'principal';
+}
+
+/// Hermes over its Desktop Gateway, whose history is there once [read]
+/// completes. It never takes a turn.
+class _HeldGateway extends HermesApiService
+    implements HermesDesktopTurnService {
+  _HeldGateway() : super(config: _hermesConfig);
+
+  final read = Completer<void>();
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    await read.future;
+    return [
+      {'id': 1, 'role': 'user', 'content': 'And before?'},
+      {'id': 2, 'role': 'assistant', 'content': _answer(9)},
+      {'id': 3, 'role': 'user', 'content': 'markAskedx tides?'},
+      {'id': 4, 'role': 'assistant', 'content': 'markOldx At noon.'},
+      {'id': 5, 'role': 'user', 'content': 'And tomorrow?'},
+      {'id': 6, 'role': 'assistant', 'content': 'markLaterx At one.'},
+    ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
+      getSessionMessages(id);
+
+  @override
+  Future<String> createDesktopSession({
+    String? title,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+  }) => throw StateError('The edit stays in its session.');
+
+  @override
+  Future<HermesResponseStream> streamDesktopResponse(
+    HermesChatInput input, {
+    String? sessionId,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+    String? voiceContext,
+    int? truncateBeforeRowId,
+    int? truncateSeenThroughRowId,
+  }) => Completer<HermesResponseStream>().future;
+}
