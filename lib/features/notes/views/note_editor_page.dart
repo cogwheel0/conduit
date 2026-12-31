@@ -221,14 +221,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// several; every other note has only its main page.
   String _pageId = kNoteMainPageId;
 
-  /// Height of the bars at the foot of the page with the iOS 26 toolbar.
-  /// While the body is edited that is the formatting bar, and the text is
-  /// laid out above it, so it never hides the caret.
+  /// Height of what is docked at the foot of the page. With the iOS 26 toolbar the text
+  /// is laid out above the formatting bar while it is edited, so that never hides the
+  /// caret.
   double _bottomBarsHeight = 0;
 
-  /// Whether the note was shown without a notice: one that comes after that lies over
-  /// the page's lower edge, where it moves no line from under the finger.
-  bool _shownWithoutNotice = false;
+  /// Whether a notice lies over the page's lower edge, where it moves no line from under
+  /// the finger. Decided as the note is first shown, whatever a notice says later: above
+  /// the text is only one that was there then and asked nothing.
+  bool? _noticeLow;
 
   /// How high that notice was at most. The text's end keeps the room for it once it is
   /// gone, or a page at its end would move.
@@ -828,7 +829,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         ref.invalidate(noteByIdProvider(widget.noteId));
       }
       final note = await _readNoteById(widget.noteId);
-
+      if (mounted && note != null) await _readStanding(note.id);
       if (mounted) {
         // The provider may have rebuilt for another account while loading; its
         // note is not this page's to show.
@@ -865,6 +866,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         });
       }
     }
+  }
+
+  /// Read before the note is shown: what is said of it has its place then.
+  Future<void> _readStanding(String id) async {
+    final standing = storedNoteStandingProvider(id);
+    _standingSub?.close();
+    _standingSub = ref.listenManual(standing, (_, _) {});
+    try {
+      await ref.read(standing.future);
+    } catch (_) {}
   }
 
   void _showNote(Note note) {
@@ -1698,30 +1709,30 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                 ),
               ),
             if (_usesNativeToolbar && !_isLoading && _note != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _buildNativeBottomBars(context),
-              ),
+              _docked(_buildNativeBottomBars(context)),
             if (!_usesNativeToolbar &&
                 !_isLoading &&
                 _note != null &&
                 !_readOnly &&
                 !_contentFocusNode.hasFocus)
-              Positioned(
-                left: Spacing.md,
-                right: Spacing.md,
-                bottom: Spacing.md + MediaQuery.of(context).padding.bottom,
-                child: NoteFloatingActions(
-                  isRecording: _isRecording,
-                  isUploadingAudio: _attachments.isUploading,
-                  isEnhancing: _isEnhancing,
-                  onVoicePressed: _isRecording
-                      ? _toggleDictation
-                      : _showRecordingOptions,
-                  onEnhance: _enhanceContent,
-                  onGenerateTitle: _generateTitle,
+              _docked(
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    Spacing.md,
+                    0,
+                    Spacing.md,
+                    Spacing.md + MediaQuery.paddingOf(context).bottom,
+                  ),
+                  child: NoteFloatingActions(
+                    isRecording: _isRecording,
+                    isUploadingAudio: _attachments.isUploading,
+                    isEnhancing: _isEnhancing,
+                    onVoicePressed: _isRecording
+                        ? _toggleDictation
+                        : _showRecordingOptions,
+                    onEnhance: _enhanceContent,
+                    onGenerateTitle: _generateTitle,
+                  ),
                 ),
               ),
             // Formatting toolbar — shown above the keyboard while the content
@@ -1735,18 +1746,28 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                 _note != null &&
                 !_readOnly &&
                 _contentFocusNode.hasFocus)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _buildFormattingToolbar(context),
-              ),
+              _docked(_buildFormattingToolbar(context)),
             ?_noticeBelow(context),
           ],
         ),
       ),
     );
   }
+
+  /// [bars] at the foot of the page, measured.
+  Widget _docked(Widget bars) => Positioned(
+    left: 0,
+    right: 0,
+    bottom: 0,
+    child: MeasureSize(
+      onChange: (size) {
+        if (mounted && size.height != _bottomBarsHeight) {
+          setState(() => _bottomBarsHeight = size.height);
+        }
+      },
+      child: bars,
+    ),
+  );
 
   /// The iOS 26 toolbar at the foot of the page. While the keyboard is up it
   /// gives way: to the formatting bar when the body is edited, to nothing
@@ -1777,28 +1798,21 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
               onAction: _handleNoteToolbarAction,
             ),
           );
-    return MeasureSize(
-      onChange: (size) {
-        if (mounted && size.height != _bottomBarsHeight) {
-          setState(() => _bottomBarsHeight = size.height);
-        }
-      },
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Offstage(
-            offstage: _editingWithKeyboard,
-            child: SafeArea(
-              top: false,
-              // Off the edge on a phone without a home indicator.
-              minimum: const EdgeInsets.only(bottom: Spacing.sm),
-              child: toolbar,
-            ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Offstage(
+          offstage: _editingWithKeyboard,
+          child: SafeArea(
+            top: false,
+            // Off the edge on a phone without a home indicator.
+            minimum: const EdgeInsets.only(bottom: Spacing.sm),
+            child: toolbar,
           ),
-          if (_editingContent) _buildFormattingToolbar(context),
-        ],
-      ),
+        ),
+        if (_editingContent) _buildFormattingToolbar(context),
+      ],
     );
   }
 
@@ -2377,50 +2391,37 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     return _buildEditor(context);
   }
 
-  /// The notice above the text: one that says no more than that the note can only be
-  /// read, there from the opening on.
-  Widget? _noticeAbove(AppLocalizations l10n) {
-    final notice = _accessNotice(l10n);
-    if (notice == null) _shownWithoutNotice = true;
-    return notice == null || _shownWithoutNotice || _offersDraft
-        ? null
-        : _buildAccessNotice(notice);
+  /// The notice, where it has its place: over the page's lower edge or above the text.
+  String? _noticeAt(BuildContext context, {required bool low}) {
+    if (_isLoading || _note == null) return null;
+    final notice = _accessNotice(AppLocalizations.of(context)!);
+    if (notice == null) _noticeLow = true;
+    return (_noticeLow ??= _offersDraft) == low ? notice : null;
   }
 
-  /// How far a notice over the lower edge is above it.
+  /// How far a notice over the lower edge is above it: clear of what is docked there.
   double _noticeInset(BuildContext context) =>
       Spacing.sm +
-      (_usesNativeToolbar
-          ? _bottomBarsHeight
-          : MediaQuery.paddingOf(context).bottom);
+      math.max(
+        MediaQuery.paddingOf(context).bottom,
+        _usesNativeToolbar || !_readOnly ? _bottomBarsHeight : 0,
+      );
 
-  /// Any other, over the lower edge.
+  double _noticeRoom(BuildContext context) => _noticeHeight == 0
+      ? 0
+      : _noticeHeight + _noticeInset(context) + Spacing.md;
+
   Widget? _noticeBelow(BuildContext context) {
-    final notice = _isLoading
-        ? null
-        : _accessNotice(AppLocalizations.of(context)!);
-    if (notice == null || !_shownWithoutNotice && !_offersDraft) return null;
-    return Positioned(
-      left: Spacing.inputPadding,
-      right: Spacing.inputPadding,
-      bottom: _noticeInset(context),
-      child: MeasureSize(
-        onChange: (size) {
-          if (mounted && size.height > _noticeHeight) {
-            setState(() => _noticeHeight = size.height);
-          }
-        },
-        child: Semantics(
-          liveRegion: true,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppBorderRadius.small),
-              boxShadow: ConduitShadows.high(context),
-            ),
-            child: _buildAccessNotice(notice),
-          ),
-        ),
-      ),
+    final notice = _noticeAt(context, low: true);
+    if (notice == null) return null;
+    return NoteLowNotice(
+      above: _noticeInset(context),
+      onHeight: (height) {
+        if (mounted && height > _noticeHeight) {
+          setState(() => _noticeHeight = height);
+        }
+      },
+      child: _buildAccessNotice(notice),
     );
   }
 
@@ -2467,15 +2468,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                 Spacing.sm, // Space for floating app bar
             Spacing.inputPadding,
             // For the floating buttons, or a notice in their place.
-            math.max(120, _noticeHeight + _noticeInset(context) + Spacing.md),
+            math.max(120, _noticeRoom(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_noticeAbove(AppLocalizations.of(context)!) case final notice?)
+              if (_noticeAt(context, low: false) case final notice?)
                 Padding(
                   padding: const EdgeInsets.only(bottom: Spacing.md),
-                  child: notice,
+                  child: _buildAccessNotice(notice),
                 ),
               // File attachments section (including durable pending audio).
               if (files.isNotEmpty || _attachments.pending.isNotEmpty) ...[

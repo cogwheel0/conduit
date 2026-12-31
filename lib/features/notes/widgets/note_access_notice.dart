@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/measure_size.dart';
 
 /// Why a note can't be edited, or that it is gone.
 class NoteAccessNotice extends StatelessWidget {
@@ -93,4 +94,38 @@ class NoteAccessNotice extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A notice over the lower edge of the page's [Stack], [above] what is docked there.
+class NoteLowNotice extends StatelessWidget {
+  const NoteLowNotice({
+    super.key,
+    required this.above,
+    required this.onHeight,
+    required this.child,
+  });
+
+  final double above;
+  final ValueChanged<double> onHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: Spacing.inputPadding,
+    right: Spacing.inputPadding,
+    bottom: above,
+    child: MeasureSize(
+      onChange: (size) => onHeight(size.height),
+      child: Semantics(
+        liveRegion: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppBorderRadius.small),
+            boxShadow: ConduitShadows.high(context),
+          ),
+          child: child,
+        ),
+      ),
+    ),
+  );
 }

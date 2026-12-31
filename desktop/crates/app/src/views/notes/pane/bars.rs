@@ -9,9 +9,10 @@ use super::*;
 /// What keeps the text in its place as a banner comes and goes.
 #[derive(Default)]
 pub(super) struct Still {
-    /// The note was shown without one: any that comes after lies over the text's lower
-    /// edge.
-    without: bool,
+    /// Whether one lies over the text's lower edge. Decided as the note is first shown,
+    /// whatever a banner says later: above the text is only one that was there then and
+    /// asked nothing.
+    low: Option<bool>,
     /// The room at the text's end for the highest of those. It stays once that is gone,
     /// or a note at its end would move.
     pub(super) room: Rc<Cell<Pixels>>,
@@ -111,8 +112,7 @@ impl NotePane {
             .children(banner)
     }
 
-    /// The banner, where it lies [low], over the text, or stands above it: only one that
-    /// says no more than that the note can be read, there from the opening on.
+    /// The banner, where it has its place: [low], over the text, or above it.
     pub(super) fn banner(
         &mut self,
         t: &ConduitTheme,
@@ -190,10 +190,10 @@ impl NotePane {
             };
             (text, vec![])
         } else {
-            self.still.without = true;
+            self.still.low = Some(true);
             return None;
         };
-        if low != (self.still.without || !actions.is_empty()) {
+        if low != *self.still.low.get_or_insert(!actions.is_empty()) {
             return None;
         }
         Some(

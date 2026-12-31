@@ -6,13 +6,15 @@ use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext, point};
 use super::*;
 use crate::stores::rpc::fake::FakeDaemon;
 
-/// The note is long, and `can_edit` as said.
-fn long_note(daemon: &FakeDaemon, can_edit: bool) {
+/// The note is long; whether it can be edited, and holds words that its server refused, is
+/// as said.
+fn long_note(daemon: &FakeDaemon, (can_edit, unsent): (bool, bool)) {
     daemon.on::<methods::NotesGet>(move |p| {
         let id = p["id"].as_str().unwrap_or("n1");
         let text: Vec<_> = (0..80).map(|i| format!("Line {i} of the walk")).collect();
         let mut note = bench::detail(id, "main", &text.join("\n"));
         note.summary.can_edit = can_edit;
+        note.unsent_draft = unsent;
         Ok(serde_json::to_value(NoteResult { note: Some(note) }).unwrap())
     });
 }
@@ -40,11 +42,11 @@ fn opened_again(
     daemon: &FakeDaemon,
     stores: &Stores,
     area: &Entity<crate::views::notes::area::NotesArea>,
-    can_edit: bool,
+    how: (bool, bool),
     vcx: &mut VisualTestContext,
 ) -> Entity<NotePane> {
     use crate::stores::navigation::AreaItem;
-    long_note(daemon, can_edit);
+    long_note(daemon, how);
     for item in [AreaItem::AllNotes, AreaItem::Note("n1".into())] {
         stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
         vcx.run_until_parked();
@@ -56,7 +58,7 @@ fn opened_again(
 fn why_a_change_was_refused_lies_over_the_text(cx: &mut TestAppContext) {
     let (daemon, stores, area, vcx) = bench::open(cx);
     for by in [0., 200.] {
-        let pane = opened_again(&daemon, &stores, &area, true, vcx);
+        let pane = opened_again(&daemon, &stores, &area, (true, false), vcx);
         scrolled(&pane, by, vcx);
         let before = title(vcx);
         assert!(banner(vcx).is_none());
@@ -91,10 +93,26 @@ fn why_a_change_was_refused_lies_over_the_text(cx: &mut TestAppContext) {
     }
 }
 
+/// Opened with words that its server refused: the text stays where it first shows, also
+/// once they are answered and it says only that the note can be read.
+#[gpui_kit::test]
+fn the_text_stays_as_words_refused_before_are_answered(cx: &mut TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = opened_again(&daemon, &stores, &area, (false, true), vcx);
+    let before = title(vcx);
+    assert!(banner(vcx).unwrap().top() > before.bottom());
+    pane.update(vcx, |p, cx| {
+        p.refused = None;
+        cx.notify();
+    });
+    assert!(banner(vcx).unwrap().top() > before.bottom());
+    assert_eq!(title(vcx), before);
+}
+
 #[gpui_kit::test]
 fn a_kept_text_and_a_kept_copy_are_said_over_the_text(cx: &mut TestAppContext) {
     let (daemon, stores, area, vcx) = bench::open(cx);
-    let pane = opened_again(&daemon, &stores, &area, true, vcx);
+    let pane = opened_again(&daemon, &stores, &area, (true, false), vcx);
     let before = title(vcx);
     pane.update(vcx, |p, cx| {
         p.recovered = true;
@@ -108,7 +126,7 @@ fn a_kept_text_and_a_kept_copy_are_said_over_the_text(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_text_stays_while_it_is_enhanced(cx: &mut TestAppContext) {
     let (daemon, stores, area, vcx) = bench::open(cx);
-    let pane = opened_again(&daemon, &stores, &area, true, vcx);
+    let pane = opened_again(&daemon, &stores, &area, (true, false), vcx);
     let before = title(vcx);
     for ai in [Some(AiAction::Enhance), None] {
         pane.update(vcx, |p, cx| {
@@ -122,6 +140,6 @@ fn the_text_stays_while_it_is_enhanced(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_note_that_can_only_be_read_says_so_above(cx: &mut TestAppContext) {
     let (daemon, stores, area, vcx) = bench::open(cx);
-    opened_again(&daemon, &stores, &area, false, vcx);
+    opened_again(&daemon, &stores, &area, (false, false), vcx);
     assert!(banner(vcx).unwrap().bottom() <= title(vcx).top());
 }

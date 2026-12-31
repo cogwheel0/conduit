@@ -4,7 +4,12 @@ part of 'note_editor_permissions_test.dart';
 void _stillCases({
   required AppDatabase Function() db,
   required Future<void> Function(Map<String, dynamic> note) store,
-  required Future<Object?> Function(WidgetTester tester, _DetailApi api) pump,
+  required Future<Object?> Function(
+    WidgetTester tester,
+    _DetailApi api, {
+    bool nativeIOS26,
+  })
+  pump,
 }) {
   final md = [for (var i = 0; i < 40; i++) 'Line $i of the walk'].join('\n\n');
   final notice = find.byKey(const ValueKey<String>('note-access-notice'));
@@ -54,6 +59,81 @@ void _stillCases({
       expect(discard, findsNothing);
       expect(tester.getRect(text), end);
     });
+  }
+
+  testWidgets('a note that opens with words its server refused keeps its text '
+      'where it first shows, also once they are discarded', (tester) async {
+    final detail = _noteJson(writeAccess: false, md: md);
+    await store(detail);
+    await db().update(db().notes).write(
+      const NotesCompanion(dirtyData: Value(true)),
+    );
+    final tops = <double>{};
+    void look() {
+      if (text.evaluate().isNotEmpty) tops.add(tester.getTopLeft(text).dy);
+    }
+
+    tester.binding.addPersistentFrameCallback((_) => scheduleMicrotask(look));
+    await pump(tester, _DetailApi(detail: detail));
+    final discard = find.byKey(const ValueKey<String>('note-discard-draft'));
+    expect(discard.hitTestable(), findsOneWidget);
+    await tester.tap(discard);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(discard, findsNothing);
+    expect(notice, findsOneWidget);
+    expect(tester.getTopLeft(text).dy, greaterThan(0));
+    expect(tops, hasLength(1));
+  });
+
+  for (final (what, native, focus) in [
+    ('the buttons', false, null),
+    ('the formatting bar', false, text),
+    (
+      'the edge, with only the title being written on iOS 26',
+      true,
+      find.text('Shared note'),
+    ),
+  ]) {
+    testWidgets('that a note is gone is said above $what', (tester) async {
+      if (native) {
+        stubNativePlatformViews();
+        PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+        PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
+        PlatformUiCapabilities.debugNativeIOS26Override = true;
+        addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      }
+      const edge = 34.0;
+      tester.view.padding = FakeViewPadding(
+        bottom: edge * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetPadding);
+      final note = _noteJson(writeAccess: true, owner: 'alice', md: md);
+      await store(note);
+      await pump(tester, _DetailApi(detail: note), nativeIOS26: native);
+      if (focus != null) {
+        native
+            ? await tester.tap(focus.first)
+            : await tester.tapAt(const Offset(400, 300));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      await db().notesDao.letGoneNoteGo('note-1', accountId: 'alice');
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final docked = switch (focus) {
+        null => tester.getRect(find.byType(NoteFloatingActions)).top,
+        _ when native =>
+          tester.getSize(find.byType(NoteEditorPage)).height - edge,
+        _ => tester.getRect(find.byType(FleatherToolbar)).top,
+      };
+      expect(tester.getRect(notice).bottom, lessThanOrEqualTo(docked));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 10));
+    }, variant: TargetPlatformVariant.only(
+      native ? TargetPlatform.iOS : TargetPlatform.android,
+    ));
   }
 
   testWidgets('that a note can only be read is above it from the opening on', (
