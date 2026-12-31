@@ -119,17 +119,22 @@ pub fn framed(
         let at = at.clone();
         // Behind words a colour is easier to see than as a line.
         let color = color.alpha((color.a * 2.).min(1.));
-        move |_, _, window, _| {
-            if let Some(bounds) = at.get() {
-                let line = quad(
-                    bounds,
-                    radius,
+        move |_, _, window, cx| {
+            let Some(bounds) = at.get() else {
+                return;
+            };
+            // Inside it a line of the page's colour, for a picture as dark, or as light,
+            // as the frame.
+            let ground = cx.theme().background.alpha(color.a);
+            for (inset, width, color) in [(px(0.), px(3.), color), (px(3.), px(1.), ground)] {
+                window.paint_quad(quad(
+                    bounds.inset(inset),
+                    (radius - inset).max(px(0.)),
                     transparent_black(),
-                    Edges::all(px(3.)),
+                    Edges::all(width),
                     color,
                     BorderStyle::Solid,
-                );
-                window.paint_quad(line);
+                ));
             }
         }
     });
