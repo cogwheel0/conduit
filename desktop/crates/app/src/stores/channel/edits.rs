@@ -42,11 +42,15 @@ impl ChannelStore {
         }
     }
 
-    pub(super) fn edit_refused(&mut self, save: EditSave, cx: &mut Context<Self>) {
-        if self.edits.saves.get(&save.edit.id) == Some(&save.number) {
+    /// Keeps the words of a refused save. False for one that a later save of the
+    /// message has replaced: nothing of it is told.
+    pub(super) fn edit_refused(&mut self, save: EditSave, cx: &mut Context<Self>) -> bool {
+        let latest = self.edits.saves.get(&save.edit.id) == Some(&save.number);
+        if latest {
             self.edits.waiting.push(save.edit);
             self.changed(cx);
         }
+        latest
     }
 
     pub fn waiting_edits(&self) -> Vec<WaitingEdit> {

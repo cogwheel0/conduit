@@ -758,8 +758,9 @@ impl ChannelStore {
                     log::warn!("channels.editMessage: {e}");
                     // The words typed stay: the editor opens on the message
                     // again with them, once no other is open.
-                    s.edit_refused(save, cx);
-                    cx.emit(ChannelStoreEvent::Failed(Failure::Edit));
+                    if s.edit_refused(save, cx) {
+                        cx.emit(ChannelStoreEvent::Failed(Failure::Edit));
+                    }
                 }
             });
         });

@@ -210,8 +210,8 @@ fn a_refused_edit_waits_for_the_one_that_is_open(cx: &mut TestAppContext) {
     assert_eq!(fields(&pane, vcx), [at("m1", "beansa"), None]);
 }
 
-/// Of two saves of one message, the words of the later one count, whichever is refused
-/// first.
+/// Of two saves of one message, only the later one is told of as it is refused, and
+/// its words count.
 #[gpui_kit::test]
 fn an_edit_saved_again_does_not_come_back_with_its_old_words(cx: &mut TestAppContext) {
     let (daemon, pane, vcx) = with_a_thread(cx);
@@ -223,9 +223,20 @@ fn an_edit_saved_again_does_not_come_back_with_its_old_words(cx: &mut TestAppCon
             s.save_edit("m1", text.into(), cx);
         }
     });
+    let told = std::rc::Rc::new(std::cell::Cell::new(0));
+    let _told = vcx.update(|_, cx| {
+        let told = told.clone();
+        cx.subscribe(&store, move |_, event: &ChannelStoreEvent, _| {
+            if let ChannelStoreEvent::Failed(Failure::Edit) = event {
+                told.set(told.get() + 1);
+            }
+        })
+    });
     vcx.run_until_parked();
     slow.release_one();
     assert_eq!(fields(&pane, vcx), [None, None]);
+    assert_eq!(told.get(), 0);
     slow.release();
     assert_eq!(fields(&pane, vcx), [at("m1", "two rows of beans"), None]);
+    assert_eq!(told.get(), 1);
 }
