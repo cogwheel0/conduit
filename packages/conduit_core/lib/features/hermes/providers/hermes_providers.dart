@@ -3200,10 +3200,9 @@ class HermesSessionsController
             source: session.source,
           );
     if (record != null) await HermesSetAsideSessionStore.remember(record);
-    // A failed change keeps the record: Hermes may have applied it before
-    // its answer was lost. Its lookup reads the chat's flags and keeps,
-    // moves or drops the record to match, once no change is under way.
-    await HermesSetAsideSessionStore.whileChanging(
+    await _changeSetAside(
+      previous: previous,
+      record: record,
       scope: scope,
       sessionId: session.id,
       change: () => service.setSessionFlags(
