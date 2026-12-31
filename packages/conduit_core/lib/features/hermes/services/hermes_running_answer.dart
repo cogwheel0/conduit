@@ -1,29 +1,103 @@
 import 'package:uuid/uuid.dart';
 
 import '../../../models/chat_message.dart';
+import '../models/hermes_queued_turn.dart';
 import 'hermes_decision_projection.dart';
 import 'hermes_kept_turn.dart' show hermesRowsEndInWords;
 import 'hermes_message_mapper.dart';
 import 'hermes_pending_decision_store.dart';
 import 'hermes_run_transport.dart';
 
-/// [messages], a gateway's session [sessionId] as it is stored, with the turn it runs
-/// [after] a row of them as one answer that is being written, and on it what it
-/// [waits] for the person on. No device of ours has that turn: something else began it.
+/// Where a turn that a gateway runs stands in its session's transcript: its [key] there,
+/// the row it comes [after], and its question's words while that isn't stored yet.
+typedef HermesTurnPlace = ({String key, int after, String? unstored});
+
+/// The place in [messages], a session's transcript, of the turn that its gateway says is
+/// [running]. An older one names none: then it is the turn of the last question.
+HermesTurnPlace hermesTurnPlace(
+  List<ChatMessage> messages,
+  HermesQueuedTurn? running,
+) {
+  final asked = messages.lastIndexWhere((message) => message.role == 'user');
+  final question = asked < 0 ? 0 : hermesChatMessageRowId(messages[asked]) ?? 0;
+  final words = running?.text.trim() ?? '';
+  final isOver = messages.isEmpty || hermesRowsEndInWords(messages);
+  final isAnother =
+      words.isNotEmpty &&
+      (asked < 0 ||
+          !hermesSameQuestion(
+            messages[asked],
+            ChatMessage(
+              id: '',
+              role: 'user',
+              content: words,
+              timestamp: messages[asked].timestamp,
+              // It can have been sent with files.
+              attachmentIds: const [''],
+            ),
+          ));
+  final after = switch (running) {
+    // Its question is still to be stored, or is none that is shown: it comes after all
+    // that is there and whole.
+    _? when isOver && (isAnother || words.isEmpty) => _newestRow(messages),
+    _ => question,
+  };
+  return (
+    key: running?.id ?? 'after-$after',
+    after: after,
+    unstored: isOver && isAnother ? words : null,
+  );
+}
+
+int _newestRow(List<ChatMessage> messages) =>
+    messages.map(hermesChatMessageRowId).nonNulls.lastOrNull ?? 0;
+
+/// [place] in [messages], the transcript read again: its question can be stored by now.
+HermesTurnPlace hermesTurnPlaceNow(
+  List<ChatMessage> messages,
+  HermesTurnPlace place,
+) {
+  if (place.unstored == null) return place;
+  final question = messages
+      .where((message) => message.role == 'user')
+      .map(hermesChatMessageRowId)
+      .nonNulls
+      .where((row) => row > place.after)
+      .firstOrNull;
+  return question == null
+      ? place
+      : (key: place.key, after: question, unstored: null);
+}
+
+/// Whether [messages] still have the turn at [place], which was over: an undo or a
+/// checkpoint takes it off, and a page can begin after it.
+bool hasHermesTurn(List<ChatMessage> messages, HermesTurnPlace place) {
+  final at = messages.indexWhere(
+    (message) => hermesChatMessageRowId(message) == place.after,
+  );
+  final next = messages.elementAtOrNull(at + 1);
+  return (at >= 0 || place.after == 0) && next != null && next.role != 'user';
+}
+
+/// [messages], a gateway's session [sessionId] as it is stored, with the turn at [place]
+/// as one answer that is being written, and on it what it [waits] for the person on. No
+/// device of ours has that turn: something else began it.
 ///
 /// Hermes stores a row for each step of a turn. The answer keeps one id across them,
-/// so that whoever shows it goes on with the same one. It is whole once the session
-/// isn't [running], or the next question is there.
+/// so that whoever shows it goes on with the same one. It is whole once the turn isn't
+/// [running], or the next question is there.
 List<ChatMessage> withHermesRunningAnswer(
   List<ChatMessage> messages, {
   required String sessionId,
   required String modelId,
-  required int after,
+  required HermesTurnPlace place,
   required bool running,
   List<HermesPendingDesktopDecision> waits = const [],
 }) {
   final before = messages
-      .takeWhile((message) => (hermesChatMessageRowId(message) ?? 0) <= after)
+      .takeWhile(
+        (message) => (hermesChatMessageRowId(message) ?? 0) <= place.after,
+      )
       .toList();
   final steps = messages
       .skip(before.length)
@@ -37,13 +111,22 @@ List<ChatMessage> withHermesRunningAnswer(
           modelId: modelId,
         ).firstOrNull?.metadata
       : null;
+  String idOf(String what) => const Uuid().v5(
+    Namespace.url.value,
+    'conduit:hermes-desktop:$sessionId:$what:${place.key}',
+  );
   return [
     ...before,
-    ChatMessage(
-      id: const Uuid().v5(
-        Namespace.url.value,
-        'conduit:hermes-desktop:$sessionId:running:$after',
+    if (place.unstored case final words? when running)
+      ChatMessage(
+        id: idOf('question'),
+        role: 'user',
+        content: words,
+        timestamp: DateTime.now(),
+        model: modelId,
       ),
+    ChatMessage(
+      id: idOf('running'),
       role: 'assistant',
       content: [
         for (final step in steps)
@@ -80,17 +163,3 @@ ChatMessage hermesRunningAnswerLeft(ChatMessage answer) => answer.copyWith(
     ..remove(kHermesApprovalMeta)
     ..remove(kHermesDecisionMeta),
 );
-
-/// The row of [messages], a session's transcript, after which the turn that it runs
-/// begins: the last question, or an answer that was whole before. 0 for none.
-int hermesRunningTurnAfter(List<ChatMessage> messages) {
-  var from = messages.length;
-  while (from > 0 && messages[from - 1].role != 'user') {
-    if (from < messages.length &&
-        hermesRowsEndInWords(messages.sublist(from - 1, from))) {
-      break;
-    }
-    from--;
-  }
-  return from == 0 ? 0 : hermesChatMessageRowId(messages[from - 1]) ?? 0;
-}

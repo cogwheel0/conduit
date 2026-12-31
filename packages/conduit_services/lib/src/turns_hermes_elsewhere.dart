@@ -29,52 +29,88 @@ extension _HermesElsewhere on TurnsService {
         !_disposed &&
         account.isCurrent &&
         identical(_container.read(hermesApiServiceProvider), service);
-    int? after;
+    // Heard from before the first read on: what comes during it is read again.
+    final news = _HermesNews(service, sessionId);
+    HermesTurnPlace? place;
+    var ran = false;
     // Null where there is nothing to show of it.
     Future<List<ChatMessage>?> read({required bool atEnd}) async {
       // Asked first: that is what attaches the session, and has its state.
       final waits = await service.pendingDecisionsForSession(sessionId);
       if (!stands() || !atEnd && !_hermesRuns(service, sessionId)) return null;
+      ran = true;
+      final began = service.runningTurnFor(sessionId);
       final rows = await hermes.transcript(sessionId, reload: true);
-      final running = _hermesRuns(service, sessionId);
-      if (!stands() || !atEnd && !running) return null;
-      final from = after ??= hermesRunningTurnAfter(rows);
-      List<ChatMessage> answered(List<ChatMessage> messages, int after) =>
-          withHermesRunningAnswer(
-            messages,
-            sessionId: sessionId,
-            modelId: kHermesDefaultModelId,
-            after: after,
-            running: running && after == from,
-            waits: waits,
-          );
-      return {
-        ...?_sessionOf(chatId)?.hermesTurns,
-        from,
-      }.fold<List<ChatMessage>>(rows, answered);
+      if (!stands()) return null;
+      final now = service.runningTurnFor(sessionId);
+      final here = place = hermesTurnPlaceNow(
+        rows,
+        place ?? hermesTurnPlace(rows, began),
+      );
+      final running =
+          _hermesRuns(service, sessionId) &&
+          (now == null || began == null || now.id == here.key);
+      if (!atEnd && !running) return null;
+      final turns = _sessionOf(chatId)?.hermesTurns.values ?? const [];
+      return [
+        for (final turn in turns)
+          if (turn.key != here.key && hasHermesTurn(rows, turn)) turn,
+        here,
+      ].fold<List<ChatMessage>>(
+        rows,
+        (messages, turn) => withHermesRunningAnswer(
+          messages,
+          sessionId: sessionId,
+          modelId: kHermesDefaultModelId,
+          place: turn,
+          running: running && turn == here,
+          waits: waits,
+        ),
+      );
     }
 
-    final messages = await read(atEnd: false);
-    if (messages == null ||
-        isRunning(chatId) ||
-        _sessionOf(chatId)?.hermesTurnStopped == after) {
-      return;
-    }
-    final session = await _sessionFor(chatId, account: account, follow: false);
+    var followed = false;
     try {
-      if (TurnsService._busy(session) || !_events.watches(chatId)) return;
-      session.followsElsewhere = true;
-      session.hermesTurns.add(after!);
-      _showHermesSession(session, messages);
-      final turn = session.turn;
-      if (!TurnsService._busy(session) || turn == null) {
-        session.followsElsewhere = false;
+      final messages = await read(atEnd: false);
+      if (messages == null) {
+        // It ended as it was read: what is there of it can be the half.
+        if (ran && stands() && !isRunning(chatId)) {
+          await hermes.transcript(sessionId, reload: true);
+          _announce(chatId);
+        }
         return;
       }
-      _announce(chatId);
-      _followHermesSession(session, turn, service, sessionId, read);
+      if (isRunning(chatId) ||
+          _sessionOf(chatId)?.hermesTurnStopped == place!.key) {
+        return;
+      }
+      final session = await _sessionFor(
+        chatId,
+        account: account,
+        follow: false,
+      );
+      try {
+        if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+        session.followsElsewhere = true;
+        session.hermesTurns[place!.key] = place!;
+        _showHermesSession(session, messages);
+        final turn = session.turn;
+        if (!TurnsService._busy(session) || turn == null) {
+          session.followsElsewhere = false;
+          return;
+        }
+        _announce(chatId);
+        followed = true;
+        _followHermesSession(session, turn, news, () async {
+          final messages = await read(atEnd: true);
+          if (messages != null) session.hermesTurns[place!.key] = place!;
+          return messages;
+        });
+      } finally {
+        _release(session);
+      }
     } finally {
-      _release(session);
+      if (!followed) news.close();
     }
   }
 
@@ -92,9 +128,8 @@ extension _HermesElsewhere on TurnsService {
   void _followHermesSession(
     _ChatSession session,
     _Turn turn,
-    HermesDesktopApiService service,
-    String sessionId,
-    Future<List<ChatMessage>?> Function({required bool atEnd}) read,
+    _HermesNews news,
+    Future<List<ChatMessage>?> Function() read,
   ) {
     bool over() => turn.finished || turn.stopped || session.scope.isDisposed;
     var reading = false;
@@ -106,7 +141,7 @@ extension _HermesElsewhere on TurnsService {
       try {
         while (again && !over()) {
           again = false;
-          final messages = await read(atEnd: true);
+          final messages = await read();
           if (messages != null && !over()) {
             _showHermesSession(session, messages);
           }
@@ -123,27 +158,25 @@ extension _HermesElsewhere on TurnsService {
       }
     }
 
-    final changes = service.sessionNews
-        .where((id) => id == sessionId)
-        .listen(
-          (_) => unawaited(readAgain()),
-          // Another connection is in use: nothing tells of this one any more.
-          onDone: () {
-            if (over()) return;
-            _showHermesSession(session, [
-              for (final message in session.scope.messages)
-                message.id == turn.messageId
-                    ? hermesRunningAnswerLeft(message)
-                    : message,
-            ]);
-          },
-        );
+    news.tell(
+      () => unawaited(readAgain()),
+      // Another connection is in use: nothing tells of this one any more.
+      gone: () {
+        if (over()) return;
+        _showHermesSession(session, [
+          for (final message in session.scope.messages)
+            message.id == turn.messageId
+                ? hermesRunningAnswerLeft(message)
+                : message,
+        ]);
+      },
+    );
     unawaited(
       turn.ended.future.whenComplete(() {
-        unawaited(changes.cancel());
+        news.close();
         // The next one can have begun by then.
         if (turn.stopped) {
-          session.hermesTurnStopped = session.hermesTurns.last;
+          session.hermesTurnStopped = session.hermesTurns.keys.last;
         } else {
           _followHermes([turn.chatId]);
         }
@@ -170,4 +203,34 @@ extension _HermesElsewhere on TurnsService {
     }
     gone.complete();
   }
+}
+
+/// The news of one session, kept from the start until somebody listens to them.
+final class _HermesNews {
+  _HermesNews(HermesDesktopApiService service, String sessionId) {
+    _heard = service.sessionNews
+        .where((id) => id == sessionId)
+        .listen(
+          (_) => _tell == null ? _came = true : _tell!(),
+          onDone: () => _gone == null ? _ended = true : _gone!(),
+        );
+  }
+
+  late final StreamSubscription<String> _heard;
+  void Function()? _tell;
+  void Function()? _gone;
+  bool _came = false;
+  bool _ended = false;
+
+  void tell(void Function() tell, {required void Function() gone}) {
+    _tell = tell;
+    _gone = gone;
+    if (_ended) {
+      gone();
+    } else if (_came) {
+      tell();
+    }
+  }
+
+  void close() => unawaited(_heard.cancel());
 }

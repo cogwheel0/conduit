@@ -26,12 +26,12 @@ final class _ChatSession {
   /// device's ([_AnswersElsewhere]).
   bool followsElsewhere = false;
 
-  /// The rows after which the turns began that were followed in this Hermes chat, each
-  /// one answer here still ([withHermesRunningAnswer]).
-  final Set<int> hermesTurns = {};
+  /// The turns that were followed in this Hermes chat, by their key: each is one answer
+  /// here still ([withHermesRunningAnswer]), for as long as Hermes has it.
+  final Map<String, HermesTurnPlace> hermesTurns = {};
 
   /// The last of them, if Stop ended it here: Hermes can say for a moment that it runs.
-  int? hermesTurnStopped;
+  String? hermesTurnStopped;
 
   _PendingTurn? pending;
   _Turn? turn;

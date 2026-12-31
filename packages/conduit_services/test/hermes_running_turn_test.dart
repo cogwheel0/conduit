@@ -33,6 +33,10 @@ void main() {
   late bool running;
   late List<Map<String, Object?>> rows;
   late List<Map<String, Object?>> prompts;
+
+  /// What the gateway lists as running, and what it does as the messages are read.
+  late List<Map<String, Object?>> pending;
+  void Function()? asRead;
   late List<EventEnvelope> told;
   late StreamController<EventEnvelope> arrivals;
 
@@ -94,6 +98,17 @@ void main() {
       (message.role, message.content, message.streaming),
   ];
 
+  Map<String, Object?> startedRow(String admission, String text) => {
+    'admission_id': admission,
+    'sequence': 1,
+    'status': 'started',
+    'outcome': null,
+    'input_id': 'sub-$admission',
+    'text': text,
+    'controls': const <String>[],
+    'steering': false,
+  };
+
   /// A window opens the chat.
   Future<void> open() async {
     subscribeWindow(events, turns, 'window', [_chat]);
@@ -103,6 +118,7 @@ void main() {
 
   void begins({List<Map<String, Object?>> waits = const []}) {
     running = true;
+    pending = [startedRow('adm-1', 'Tidy the boat shed list.')];
     rows.addAll([
       row(13, 'user', 'Tidy the boat shed list.'),
       row(14, 'assistant', 'I will look at it first.'),
@@ -112,6 +128,7 @@ void main() {
 
   void ends() {
     running = false;
+    pending = [];
     prompts.clear();
     rows.add(row(15, 'assistant', 'The list is tidy.'));
     frame('message.complete', {'text': 'The list is tidy.'});
@@ -125,6 +142,8 @@ void main() {
       row(12, 'assistant', 'All but one.'),
     ];
     prompts = [];
+    pending = [];
+    asRead = null;
     told = [];
     arrivals = StreamController.broadcast();
     addTearDown(arrivals.close);
@@ -138,16 +157,22 @@ void main() {
     gateway = await FakeHermesGateway.start();
     addTearDown(gateway.close);
     gateway.ready = {'session_authority': true};
-    gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) => (
-      200,
-      {
-        'messages': [
-          if ((uri.queryParameters['offset'] ?? '0') == '0') ...rows,
-        ],
-        if (uri.queryParameters['order'] == 'latest')
-          'pagination': {'order': 'latest'},
-      },
-    );
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) {
+      final now = [...rows];
+      final then = asRead;
+      asRead = null;
+      then?.call();
+      return (
+        200,
+        {
+          'messages': [
+            if ((uri.queryParameters['offset'] ?? '0') == '0') ...now,
+          ],
+          if (uri.queryParameters['order'] == 'latest')
+            'pagination': {'order': 'latest'},
+        },
+      );
+    };
     gateway.answers['session.resume'] = (_) => {
       'session_id': 'stored-1',
       'stored_session_id': 'stored-1',
@@ -160,7 +185,7 @@ void main() {
       'subscription_id': 'sub-1',
       'revision': 3,
       'execution_generation': 2,
-      'pending': const <Object?>[],
+      'pending': pending,
       'prompts': prompts,
       'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
     };
@@ -240,7 +265,7 @@ void main() {
       if (opened) {
         await open();
         begins();
-        frame('session.info', {'running': true, 'pending': <Object?>[]});
+        frame('session.info', {'running': true, 'pending': pending});
         await event(ConduitEvents.turnStarted);
         prompts.add(approval);
         frame('approval.request', approval);
@@ -325,12 +350,93 @@ void main() {
     };
     prompts.clear();
     frame('approval.settled', {'prompt_id': 'prompt-1', 'choice': 'deny'});
-    frame('session.info', {'running': true, 'pending': <Object?>[]});
+    frame('session.info', {'running': true, 'pending': pending});
     await read.future;
     await pumpEventQueue(times: 200);
     check(turns.isRunning(_chat)).isFalse();
     check(of(ConduitEvents.turnStarted)).length.equals(1);
     check(stops()).deepEquals(['session.interrupt']);
+  });
+
+  test('is one answer where several of its steps are stored already', () async {
+    begins();
+    rows.add(row(15, 'assistant', 'Now the ropes.'));
+    await open();
+    await event(ConduitEvents.turnStarted);
+    check((await shown()).skip(2)).deepEquals([
+      ('user', 'Tidy the boat shed list.', false),
+      ('assistant', 'I will look at it first.\n\nNow the ropes.', true),
+    ]);
+  });
+
+  test('leaves the answer before it alone where its question is not stored yet',
+      () async {
+    running = true;
+    pending = [startedRow('adm-1', 'Tidy the boat shed list.')];
+    await open();
+    final started = await event(ConduitEvents.turnStarted);
+    check(await shown()).deepEquals([
+      ('user', 'Which boats are in?', false),
+      ('assistant', 'All but one.', false),
+      ('user', 'Tidy the boat shed list.', false),
+      ('assistant', '', true),
+    ]);
+    rows.addAll([
+      row(13, 'user', 'Tidy the boat shed list.'),
+      row(14, 'assistant', 'I will look at it first.'),
+    ]);
+    ends();
+    final finished = await event(ConduitEvents.turnFinished);
+    check(finished.payload['messageId']).equals(started.payload['messageId']);
+    check((await shown()).skip(2)).deepEquals([
+      ('user', 'Tidy the boat shed list.', false),
+      ('assistant', 'I will look at it first.\n\nThe list is tidy.', false),
+    ]);
+  });
+
+  test('that was undone leaves nothing behind as the next one begins', () async {
+    begins();
+    await open();
+    await event(ConduitEvents.turnStarted);
+    ends();
+    await event(ConduitEvents.turnFinished);
+    rows.removeWhere((row) => (row['id']! as int) > 12);
+    told.clear();
+    running = true;
+    pending = [startedRow('adm-2', 'And the ropes?')];
+    rows.add(row(21, 'user', 'And the ropes?'));
+    frame('session.info', {'running': true, 'pending': pending});
+    await event(ConduitEvents.turnStarted);
+    check(await shown()).deepEquals([
+      ('user', 'Which boats are in?', false),
+      ('assistant', 'All but one.', false),
+      ('user', 'And the ropes?', false),
+      ('assistant', '', true),
+    ]);
+  });
+
+  test('has its card where the approval is asked for as the chat is read', () async {
+    begins();
+    asRead = () {
+      prompts.add(approval);
+      frame('approval.request', approval);
+    };
+    subscribeWindow(events, turns, 'window', [_chat]);
+    final card = await event(ConduitEvents.uiRequest);
+    check(UiRequest.fromJson(card.payload).messageCode).equals('hermes.approval');
+    check(turns.isRunning(_chat)).isTrue();
+  });
+
+  test('is whole where it ends as the chat is read', () async {
+    begins();
+    await chats.get(_chat);
+    asRead = ends;
+    subscribeWindow(events, turns, 'window', [_chat]);
+    await event(ConduitEvents.chatsChanged, (it) => it['chatId'] == _chat);
+    await pumpEventQueue(times: 200);
+    check(turns.isRunning(_chat)).isFalse();
+    check((await shown()).last.$2).endsWith('The list is tidy.');
+    check((await shown()).last.$3).isFalse();
   });
 
   test('goes on as the window leaves, and as the app quits', () async {
@@ -377,8 +483,9 @@ void main() {
     await event(ConduitEvents.turnFinished);
     told.clear();
     running = true;
+    pending = [startedRow('adm-2', 'And the ropes?')];
     rows.add(row(16, 'user', 'And the ropes?'));
-    frame('session.info', {'running': true, 'pending': <Object?>[]});
+    frame('session.info', {'running': true, 'pending': pending});
     await event(ConduitEvents.turnStarted);
     check(
       (await shown()).skip(4),

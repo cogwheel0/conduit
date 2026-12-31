@@ -28,6 +28,7 @@ final class _HermesQueueListing {
     required this.turns,
     this.own,
     this.asked = const {},
+    this.running,
   });
 
   final int socket;
@@ -48,12 +49,17 @@ final class _HermesQueueListing {
   /// automation's.
   final Set<String> asked;
 
+  /// The turn that the gateway runs, whoever's it is. Without words where no client
+  /// shows them as a question.
+  final HermesQueuedTurn? running;
+
   _HermesQueueListing without(String turnId) => _HermesQueueListing(
     socket: socket,
     epoch: epoch,
     sequence: sequence,
     own: own,
     asked: asked,
+    running: turns.where((turn) => turn.id == turnId).firstOrNull ?? running,
     turns: List.unmodifiable(turns.where((turn) => turn.id != turnId)),
   );
 
@@ -381,6 +387,22 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       sequence: sequence,
       turns: List.unmodifiable(turns),
       own: own,
+      running: rows.reversed
+          .where((row) => row['status'] == 'started' && row['steering'] != true)
+          .map(
+            (row) => switch (validateHermesOpaqueIdentifier(row['admission_id'])) {
+              final id? => HermesQueuedTurn(
+                id: id,
+                text: switch (row['text']) {
+                  final String text when row['display_kind'] == null => text,
+                  _ => '',
+                },
+              ),
+              null => null,
+            },
+          )
+          .nonNulls
+          .firstOrNull,
       asked: {
         for (final row in rows)
           if (row['automation'] != true &&
@@ -482,6 +504,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         turns: List.unmodifiable([own, ...listing.turns]),
         // Its own question is in its chat already.
         asked: listing.asked.difference({own.id}),
+        running: listing.running,
       );
       _queueChanges.add(_storedIdForRuntime(runtime) ?? runtime);
     }
@@ -575,19 +598,26 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   /// socket, and those on their way there; null when not read on it yet (read
   /// it with [readQueue]).
   List<HermesQueuedTurn>? queuedTurnsFor(String storedId) {
-    final runtime = _bindings[storedId]?.runtimeId;
-    final listing = runtime == null ? null : _queues[runtime];
-    if (listing == null ||
-        !_rpc.isReady ||
-        listing.socket != _rpc.socketGeneration) {
-      return null;
-    }
+    final listing = _listingFor(storedId);
     final sent = _queues.sent[_queueOf(storedId)];
-    if (sent == null) return listing.turns;
+    if (listing == null || sent == null) return listing?.turns;
     return List.unmodifiable([
       ...listing.turns,
       for (final sent in sent) sent.turn,
     ]);
+  }
+
+  /// The turn that session [storedId] runs, as its gateway last listed it: its id, and
+  /// the words of its question where that is one that is shown.
+  HermesQueuedTurn? runningTurnFor(String storedId) =>
+      _listingFor(storedId)?.running;
+
+  _HermesQueueListing? _listingFor(String storedId) {
+    final runtime = _bindings[storedId]?.runtimeId;
+    final listing = runtime == null ? null : _queues[runtime];
+    return _rpc.isReady && listing?.socket == _rpc.socketGeneration
+        ? listing
+        : null;
   }
 
   /// Ids of chats (stored or runtime) whose queue changed, or must be read
