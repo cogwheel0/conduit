@@ -342,6 +342,17 @@ Future<void> _regenerateHermesMessage(
   // placeholder; its previous content remains available through [versions].
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
+  // Hermes stores the question anew: the time line is above it, not above its
+  // answer.
+  if (replayedUser != null) {
+    notifier.updateMessageById(
+      replayedUser.id,
+      (ChatMessage question) => question.copyWith(
+        timestamp: assistant.timestamp,
+        timeUnknown: false,
+      ),
+    );
+  }
   shown?.goesOut();
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
   await _dispatchHermesRunFromChat(
