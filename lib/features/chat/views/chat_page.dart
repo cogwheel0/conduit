@@ -2119,7 +2119,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             _releaseMessageSendAdmission(sendOwner);
             pendingSend = handle;
             onSendPrepared?.call(handle);
-            if (ahead != null) return;
+            if (ahead?.userMessageId == handle.userMessageId) return;
             _activatePinToTopAnchor(
               handle.userMessageId,
               handle.assistantMessageId,
@@ -4279,6 +4279,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             return ContextCompactionLine.above(latestMessage, serverRows);
           }
           final undecided = rowRef.watch(replyMayHaveArrivedProvider(messageId));
+          // Not in the chat yet: there is nothing to edit or delete.
+          final coming = rowRef.watch(
+            turnOnItsWayProvider.select(
+              (turn) => turn?.userMessageId == messageId,
+            ),
+          );
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
@@ -4302,11 +4308,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 );
               }
             },
-            onDelete: undecided || _messagesDeletable(rowRef)
+            onDelete: !coming && (undecided || _messagesDeletable(rowRef))
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
             allowsEdit:
+                !coming &&
                 !undecided &&
                 rowRef.watch(activeChatPermissionsProvider).edit &&
                 chatMessagesEditable(

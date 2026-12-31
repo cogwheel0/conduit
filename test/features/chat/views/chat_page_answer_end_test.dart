@@ -15,6 +15,7 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -318,6 +319,25 @@ void main() {
       )!;
       await tester.pump();
       check(ended()).isFalse();
+      List<String> offered(String text) => [
+        for (final action
+            in tester
+                .widget<ConduitContextMenu>(
+                  find
+                      .ancestor(
+                        of: find.text(text),
+                        matching: find.byType(ConduitContextMenu),
+                      )
+                      .first,
+                )
+                .actions)
+          action.label,
+      ];
+      final l10n = AppLocalizationsEn();
+      check(offered('markAskedx tides?')).contains(l10n.edit);
+      check(offered('markAskedx tides?')).contains(l10n.delete);
+      // It isn't in the chat yet.
+      check(offered('And in winter?')).deepEquals([l10n.copy]);
       const AnswerWholeNotification().dispatch(
         tester.element(find.text('And in winter?')),
       );

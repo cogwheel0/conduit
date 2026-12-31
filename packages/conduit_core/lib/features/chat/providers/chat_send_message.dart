@@ -89,6 +89,7 @@ Future<void> _sendMessageInternal(
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
       temporary: asked.temporary,
       states: attachmentStates ?? ref.read(attachedFilesProvider),
+      ahead: ahead,
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
