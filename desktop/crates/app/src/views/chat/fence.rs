@@ -300,6 +300,23 @@ fn list_marker(text: &str) -> Option<(usize, bool)> {
     ends.then_some((marker, digits == 0 || &text[..digits] == "1"))
 }
 
+/// Whether a block's source ends with its closing fence: with a line of the
+/// fence's marks that the parser didn't take for one of its `code`. So nothing
+/// has to be told from what is before it on the line: that can be the marks of a
+/// quote or code that looks like them.
+pub fn fence_closed(source: &str, code: &str) -> bool {
+    let source = source.trim_end_matches(['\n', '\r']);
+    let Some(mark) = source.chars().next().filter(|c| matches!(c, '`' | '~')) else {
+        // An indented block: complete as it stands.
+        return true;
+    };
+    let run = source.chars().take_while(|c| *c == mark).count();
+    let last = source.lines().next_back().unwrap_or_default().trim_end();
+    let marks = last.chars().rev().take_while(|c| *c == mark).count();
+    let code_lines = code.split('\n').count() * usize::from(!code.is_empty());
+    marks >= run && source.lines().count() > code_lines + 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

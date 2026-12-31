@@ -20,9 +20,9 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla, Image,
-    ImageFormat, RenderImage, Rgba, Role, SharedString, StyledText, SvgRenderer, Window, div, img,
-    px, relative,
+    AnyElement, App, BorderStyle, ClipboardItem, Div, Edges, ElementId, Entity, FontWeight,
+    HighlightStyle, Hsla, Image, ImageFormat, Pixels, RenderImage, Rgba, Role, SharedString,
+    StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative, transparent_black,
 };
 
 use ratex_parser::macro_expander::{FnMacroHandler, MacroDefinition};
@@ -41,7 +41,7 @@ pub const CITE_SCHEME: &str = "conduit-cite:";
 pub fn text_view(state: &Entity<TextViewState>) -> TextView {
     TextView::new(state)
         .plugin(InlineMath::default())
-        .plugin(BlockMath)
+        .plugin(BlockMath::default())
         .plugin(CodeBlockPlugin::default())
         .plugin(CitationPlugin)
 }
@@ -100,6 +100,50 @@ pub fn placed(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
         .flex_none()
         .debug_selector(move || format!("fill-{:.2}", color.a))
         .child(element)
+        .into_any_element()
+}
+
+/// `element` in `holder`, framed in its `fill`'s colour: a picture, or a card, covers
+/// what is behind it. It takes the same room with a frame as without.
+pub fn framed(
+    holder: Div,
+    element: impl IntoElement,
+    fill: Option<Fill>,
+    radius: Pixels,
+) -> AnyElement {
+    let Some(Fill { color, place }) = fill else {
+        return holder.child(element).into_any_element();
+    };
+    let at = Place::default();
+    let frame = canvas(|_, _, _| {}, {
+        let at = at.clone();
+        // Behind words a colour is easier to see than as a line.
+        let color = color.alpha((color.a * 2.).min(1.));
+        move |_, _, window, _| {
+            if let Some(bounds) = at.get() {
+                let line = quad(
+                    bounds,
+                    radius,
+                    transparent_black(),
+                    Edges::all(px(3.)),
+                    color,
+                    BorderStyle::Solid,
+                );
+                window.paint_quad(line);
+            }
+        }
+    });
+    holder
+        .relative()
+        .on_children_prepainted(move |bounds, _, _| {
+            at.set(bounds.first().copied());
+            if let Some(place) = &place {
+                place.set(at.get());
+            }
+        })
+        .debug_selector(move || format!("fill-{:.2}", color.a))
+        .child(element)
+        .child(frame.absolute().size_full())
         .into_any_element()
 }
 
@@ -330,7 +374,10 @@ struct DisplayMath {
 }
 
 /// `$$…$$`, through RaTeX.
-pub struct BlockMath;
+#[derive(Default)]
+pub struct BlockMath {
+    pub fill: Option<FillOf>,
+}
 
 impl MarkdownPlugin for BlockMath {
     fn is_block(&self) -> bool {
@@ -367,14 +414,29 @@ impl MarkdownPlugin for BlockMath {
         let color = cx.theme().foreground;
         let size = cx.conduit().metrics.body * 1.3;
         let images = cx.svg_renderer();
+        let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
+        let ground = fill.as_ref().map(|fill| fill.color);
         let body = match render_math(&latex, size, window.scale_factor(), color, images) {
-            Some((image, w, h, _)) => img(image).w(px(w)).h(px(h)).into_any_element(),
+            Some((image, w, h, _)) => img(image)
+                .w(px(w))
+                .h(px(h))
+                .when_some(ground, |d, color| d.rounded(px(3.)).bg(color))
+                .into_any_element(),
             None => div()
                 .font_family(mono_font())
+                .when_some(ground, |d, color| d.rounded(px(3.)).bg(color))
                 .child(SharedString::from(latex.clone()))
                 .into_any_element(),
         };
         div()
+            .when_some(fill, |d, Fill { color, place }| {
+                d.debug_selector(move || format!("fill-{:.2}", color.a))
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(place) = &place {
+                            place.set(bounds.first().copied());
+                        }
+                    })
+            })
             .id(ElementId::NamedInteger("math".into(), at as u64))
             .role(Role::Math)
             .aria_label(format!("math: {latex}"))

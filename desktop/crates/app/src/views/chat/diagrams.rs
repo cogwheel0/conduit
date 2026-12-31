@@ -47,7 +47,7 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, mono_font, with_alpha};
 use conduit_components::views::code_marks::CodeMarks;
 use conduit_components::views::focus::{ControlExt as _, Ring};
-use conduit_components::views::markdown::{CodeBlock, code_lines, language_name};
+use conduit_components::views::markdown::{CodeBlock, code_lines, framed, language_name};
 use gpui_kit::base::text::{
     MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast as mdast,
 };
@@ -58,6 +58,7 @@ use gpui_kit::{
     relative,
 };
 
+use super::fence::fence_closed;
 use super::inline_web::InlineWebView;
 use super::preview::{self, PreviewTheme};
 use crate::l10n::ActiveL10n as _;
@@ -131,23 +132,6 @@ pub(super) fn code_blocks(markdown: &str) -> Vec<(String, &str)> {
     out
 }
 
-/// Whether a block's source ends with its closing fence: with a line of the
-/// fence's marks that the parser didn't take for one of its `code`. So nothing
-/// has to be told from what is before it on the line: that can be the marks of a
-/// quote or code that looks like them.
-pub fn fence_closed(source: &str, code: &str) -> bool {
-    let source = source.trim_end_matches(['\n', '\r']);
-    let Some(mark) = source.chars().next().filter(|c| matches!(c, '`' | '~')) else {
-        // An indented block: complete as it stands.
-        return true;
-    };
-    let run = source.chars().take_while(|c| *c == mark).count();
-    let last = source.lines().next_back().unwrap_or_default().trim_end();
-    let marks = last.chars().rev().take_while(|c| *c == mark).count();
-    let code_lines = code.split('\n').count() * usize::from(!code.is_empty());
-    marks >= run && source.lines().count() > code_lines + 1
-}
-
 /// Fenced code in a message: Mermaid and charts drawn inline once complete
 /// (see the module notes), everything else a code block with Copy and,
 /// for HTML, Preview.
@@ -203,17 +187,26 @@ impl MarkdownPlugin for ChatCodePlugin {
             at: 0,
         });
         let kind = data.lang.as_deref().and_then(diagram_kind);
+        let marks = super::found::in_block(self.text, node, cx);
         match kind {
-            Some(kind) if data.closed || !self.streaming => diagram_block(
-                &self.key,
-                data.at,
-                kind,
-                &data.code,
-                self.in_bubble,
-                window,
-                cx,
-            ),
-            _ => self.code_block(data, super::found::in_code(self.text, node, cx), cx),
+            Some(kind) if data.closed || !self.streaming => {
+                let fill = super::found::fill_in(&marks, 0..data.code.len());
+                let diagram = diagram_block(
+                    &self.key,
+                    data.at,
+                    kind,
+                    &data.code,
+                    self.in_bubble,
+                    window,
+                    cx,
+                );
+                let radius = px(cx.conduit().radii().code);
+                match fill {
+                    Some(_) => framed(div().w_full().flex().flex_col(), diagram, fill, radius),
+                    None => diagram,
+                }
+            }
+            _ => self.code_block(data, marks, cx),
         }
     }
 }

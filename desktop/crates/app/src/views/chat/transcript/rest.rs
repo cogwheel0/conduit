@@ -45,7 +45,7 @@ impl Transcript {
 
     /// The view is at the answer's end, and stays there.
     pub(super) fn settle_at_answers_end(&mut self, cx: &App) {
-        let end = self.reachable_end().unwrap_or_default() - self.below_answer(cx);
+        let end = self.followed_end().unwrap_or_default() - self.below_answer(cx);
         let by = end.max(0.) - self.scroll_offset();
         self.list.set_follow_mode(FollowMode::Normal);
         if by.abs() > 0.5 {
@@ -55,7 +55,9 @@ impl Transcript {
     }
 
     fn room(&self) -> f32 {
-        f32::from(self.list.viewport_bounds().size.height) - self.bottom_inset()
+        let all = self.dock.all.get();
+        let message_box = self.dock.message_box.get().unwrap_or(all);
+        f32::from(self.list.viewport_bounds().size.height) - message_box
     }
 
     pub(super) fn keep_place(&mut self) {

@@ -5355,6 +5355,7 @@ impl Render for ChatPane {
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
         let transcript = self.shown_transcript(cx);
         let room_probe = transcript.as_ref().map(|t| composer_room_probe(t, cx));
+        let dock = transcript.as_ref().map(|t| t.read(cx).dock().clone());
         let body: AnyElement = match transcript {
             // The phone's new chat: the greeting in the middle of the page,
             // the composer at the bottom where every chat has it.
@@ -5408,6 +5409,7 @@ impl Render for ChatPane {
                             .take()
                             .unwrap_or_else(|| self.composer.clone().into_any_element()),
                         column,
+                        None,
                     )),
                 )
                 .into_any_element(),
@@ -5483,6 +5485,7 @@ impl Render for ChatPane {
                                     .unwrap_or_else(|| self.composer.clone().into_any_element())
                             },
                             column,
+                            dock.as_ref(),
                         )),
                 )
                 .into_any_element(),
@@ -5986,8 +5989,6 @@ struct Waiting {
     text: String,
 }
 
-/// The composer's place at the bottom of the chat column, with toasts and
-/// a card (an approval) docked above it.
 /// Measures the floating composer (and what docks on it) as laid out and
 /// gives its height to the transcript, which keeps its end that far up;
 /// a change asks for the next frame, which redraws the transcript.
@@ -6027,13 +6028,52 @@ fn empty_chat_words(text: String, t: &conduit_components::theme::ConduitTheme) -
 /// How much wider than the transcript's column the composer capsule is
 /// (SPEC: 728 against 720).
 const COMPOSER_OVERHANG: f32 = 8.;
+/// Under the capsule.
+const DOCK_BOTTOM: f32 = 16.;
 
+/// Tells `height` how high what it is laid over is.
+fn height_probe(height: impl Fn(f32) + 'static) -> AnyElement {
+    gpui_kit::canvas(
+        move |bounds, _, _| height(f32::from(bounds.size.height)),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// The composer's place at the bottom of the chat column, with toasts and
+/// a card (an approval) docked above it. `over` the chat's page, which learns how high
+/// each is; else at the end of an empty one, where the toasts lie over the words above.
 fn composer_dock(
     toasts: Option<AnyElement>,
     docked: Option<AnyElement>,
     composer: AnyElement,
     column: f32,
+    over: Option<&crate::views::chat::transcript::Dock>,
 ) -> impl IntoElement {
+    let toasts = match over {
+        Some(dock) => {
+            let notices = dock.notices.clone();
+            let probe = height_probe(move |height| notices.set(height));
+            div().relative().child(probe).children(toasts)
+        }
+        None => {
+            let toasts = div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .children(toasts);
+            div().relative().child(toasts)
+        }
+    };
+    let probe = over.map(|dock| {
+        let message_box = dock.message_box.clone();
+        height_probe(move |height| message_box.set(Some(height + DOCK_BOTTOM)))
+    });
     div()
         .relative()
         .flex_none()
@@ -6041,7 +6081,7 @@ fn composer_dock(
         .flex_col()
         .items_center()
         .px(px(32.))
-        .pb(px(16.))
+        .pb(px(DOCK_BOTTOM))
         .child(
             div()
                 .w_full()
@@ -6052,9 +6092,9 @@ fn composer_dock(
                 .flex_col()
                 // The card brings its own gap (it opens and closes with it),
                 // as each toast does.
-                .children(toasts)
+                .child(toasts)
                 .children(docked)
-                .child(composer),
+                .child(div().relative().children(probe).child(composer)),
         )
 }
 
@@ -6286,6 +6326,7 @@ mod tests {
         mod auto_playback;
         mod behind_the_box;
         mod chat_menu;
+        mod docked_over;
         mod draft_read;
         mod greeting;
         mod hermes_sign_in;

@@ -929,6 +929,94 @@ void main() {
 
       // From the send to the answer, in a chat that names no session.
       if (account) {
+        /// A turn in the chat, until Hermes asks [method]; [submitted] hears each
+        /// message Hermes gets.
+        Future<UiRequest> asksInATurn(
+          String method, {
+          void Function()? submitted,
+        }) async {
+          gateway.answers['config.get'] = (_) => {'value': 'medium'};
+          gateway.answers['session.create'] = (_) => {
+            'session_id': 'rt-stored-9',
+            'stored_session_id': 'stored-9',
+            'info': {'desktop_contract': gateway.contract},
+          };
+          final began = Completer<void>();
+          gateway.answers['prompt.submit'] = (_) {
+            began.isCompleted ? submitted?.call() : began.complete();
+            return {'status': 'streaming'};
+          };
+          runtime.container
+              .read(selectedModelProvider.notifier)
+              .set(hermesSyntheticModel());
+          subscribeWindow(events, turns, 'window', <String>[chat.id]);
+          unawaited(
+            turns
+                .send(
+                  SendTurn(
+                    chatId: chat.id,
+                    model: kHermesDefaultModelId,
+                    text: 'Tidy the shed',
+                  ),
+                )
+                .then((_) {}),
+          );
+          await began.future;
+          await pumpEventQueue();
+          gateway
+            ..event('rt-stored-9', 'message.start', const {})
+            ..serverRequest('srq-9', method, const {
+              'session_id': 'rt-stored-9',
+              'command': 'Clear the top shelf',
+            });
+          await hears((e) => requests(e, 1));
+          return asked().single;
+        }
+
+        void endTurn(String words) => gateway
+          ..event('rt-stored-9', 'message.complete', {'text': words})
+          ..event('rt-stored-9', 'session.info', {'running': false});
+
+        test('a message typed while Hermes asks is queued, and goes to it once '
+            'the turn has ended', () async {
+          final again = Completer<void>();
+          final put = await asksInATurn('sudo', submitted: again.complete);
+          gateway.answers['request.answer'] = (_) => {'status': 'ok'};
+
+          final queued = await turns.queueAddStored(
+            QueueAdd(chatId: chat.id, text: 'And the lower one?'),
+          );
+          check(queued.drafts.map((d) => d.text))
+              .deepEquals(['And the lower one?']);
+          check(queued.hermes).equals(QueueHermes.none);
+          await cards.answer(
+            HermesDecisionAnswer(
+              requestId: put.requestId,
+              value: 'demo-pass-41',
+            ),
+          );
+          await pumpEventQueue();
+          check(gateway.paramsOf('prompt.submit')).length.equals(1);
+
+          endTurn('Cleared.');
+          await again.future;
+          final [first, second] = gateway.paramsOf('prompt.submit');
+          check(jsonEncode(first)).contains('Tidy the shed');
+          check(jsonEncode(second)).contains('And the lower one?');
+          check(gateway.paramsOf('session.create')).length.equals(1);
+          await pumpEventQueue();
+          check(turns.queueGet(chat.id).drafts).isEmpty();
+          gateway.event('rt-stored-9', 'message.start', const {});
+          endTurn('That too.');
+          await hears(
+            (_) =>
+                heard
+                    .where((e) => e.event == ConduitEvents.turnFinished)
+                    .length ==
+                2,
+          );
+        });
+
         for (final (method, choice, result) in [
           ('sudo', 'demo-pass-41', {'value': 'demo-pass-41'}),
           ('approval', 'once', {'choice': 'once'}),
@@ -937,47 +1025,12 @@ void main() {
           test(
             'what a running turn asks reaches Hermes: $method, $choice',
             () async {
-              gateway.answers['config.get'] = (_) => {'value': 'medium'};
-              gateway.answers['session.create'] = (_) => {
-                'session_id': 'rt-stored-9',
-                'stored_session_id': 'stored-9',
-                'info': {'desktop_contract': gateway.contract},
-              };
-              final submitted = Completer<void>();
-              gateway.answers['prompt.submit'] = (_) {
-                if (!submitted.isCompleted) submitted.complete();
-                return {'status': 'streaming'};
-              };
+              final put = await asksInATurn(method);
               final answered = Completer<void>();
               gateway.answers['request.answer'] = (_) {
                 answered.complete();
                 return {'status': 'ok'};
               };
-              runtime.container
-                  .read(selectedModelProvider.notifier)
-                  .set(hermesSyntheticModel());
-              subscribeWindow(events, turns, 'window', <String>[chat.id]);
-              unawaited(
-                turns
-                    .send(
-                      SendTurn(
-                        chatId: chat.id,
-                        model: kHermesDefaultModelId,
-                        text: 'Tidy the shed',
-                      ),
-                    )
-                    .then((_) {}),
-              );
-              await submitted.future;
-              await pumpEventQueue();
-              gateway
-                ..event('rt-stored-9', 'message.start', const {})
-                ..serverRequest('srq-9', method, const {
-                  'session_id': 'rt-stored-9',
-                  'command': 'Clear the top shelf',
-                });
-              await hears((e) => requests(e, 1));
-              final put = asked().single;
               if (method == 'approval') {
                 ui.respond(
                   UiResponse(requestId: put.requestId, choice: choice),
@@ -993,9 +1046,7 @@ void main() {
               check(answersSent().single['result'])
                   .isA<Map<Object?, Object?>>()
                   .deepEquals(result);
-              gateway
-                ..event('rt-stored-9', 'message.complete', {'text': 'Cleared.'})
-                ..event('rt-stored-9', 'session.info', {'running': false});
+              endTurn('Cleared.');
               await hears((e) => e.event == ConduitEvents.turnFinished);
             },
           );
