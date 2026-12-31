@@ -186,7 +186,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       final held = ref.read(unsentEditProvider(_messageId));
       final editedIn = _editedIn;
       if (_isEditing &&
-          (_shown != null && held?.edit != _shown ||
+          (_shown != null &&
+                  (held?.edit != _shown || (held?.shown ?? false)) ||
               editedIn != null && !chatSendChatIsOpen(ref, editedIn))) {
         setState(() {
           _shown = null;
@@ -1415,7 +1416,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             newText: newText,
             isCancelled: () => edit.cancelled,
             onTaken: () => edits.done(edit),
-            onShown: onAskedAgain,
+            onShown: (question, answer) {
+              edits.show(edit);
+              onAskedAgain?.call(question, answer);
+            },
           );
           if (!taken) {
             throw ChatSendNotSent('Not sent: its message is not here.');

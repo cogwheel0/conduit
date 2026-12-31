@@ -53,6 +53,7 @@ Future<void> regenerateEditedHermesUserMessage(
   HermesHistoryQuestion? question,
   SentMessage? kept,
   void Function(String answer)? onShown,
+  void Function()? onTaken,
 }) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (!isNativeHermesConversation(active)) {
@@ -112,6 +113,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesKept: kept,
       requireWanted: requireWanted,
       onHermesShown: onShown,
+      onHermesTaken: onTaken,
     );
     requireEditTaken(ref, optimisticMessages);
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);

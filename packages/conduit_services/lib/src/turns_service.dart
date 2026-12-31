@@ -2418,8 +2418,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         refuseIfBusy: true,
         modelId: model.id,
         userMessageId: null,
-        // A Hermes session keeps the chat, and the core reports its edit
-        // only once the answer has ended: that one starts as it shows.
+        // A Hermes session keeps the chat, and an answer it refuses stands in
+        // it as one that failed: that one starts as it shows.
         startsOnceTaken: hermesSessionOf(request.chatId) == null,
         start: (_) async {
           final pending = session.pending;

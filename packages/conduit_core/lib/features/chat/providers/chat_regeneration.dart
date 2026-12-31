@@ -187,6 +187,7 @@ Future<void> _regenerateHermesMessage(
   /// The edit this sends, as it is kept. What is asked again may be one, too.
   SentMessage? kept,
   void Function(String answer)? onShown,
+  void Function()? onTaken,
 }) async {
   final reasoningEffort = _reasoningEffortOf(ref, selectedModel);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
@@ -336,6 +337,7 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
+    onRunStarting: onTaken,
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -971,6 +973,7 @@ Future<void> regenerateMessage(
   bool hermesPromptNeverSent = false,
   SentMessage? hermesKept,
   void Function(String answer)? onHermesShown,
+  void Function()? onHermesTaken,
 
   /// What was asked about its Hermes chat before; null when nothing was.
   HermesHistoryQuestion? hermesQuestion,
@@ -1133,6 +1136,7 @@ Future<void> regenerateMessage(
       requireWanted: requireWanted,
       kept: hermesKept,
       onShown: onHermesShown,
+      onTaken: onHermesTaken,
     );
     return;
   }

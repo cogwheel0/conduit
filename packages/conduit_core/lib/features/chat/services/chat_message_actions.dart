@@ -338,7 +338,6 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// in a chat kept nowhere but on its page, it is shown. Until then the words
 /// are only the host's, which keeps them. A send that ends without that has
 /// failed and leaves the chat as it was; a failure after it is the answer's.
-/// A native Hermes chat's edit is reported once its send ends.
 ///
 /// [onShown] is told the ids of the edited question and its answer, once both
 /// are in the transcript.
@@ -503,6 +502,7 @@ Future<bool> _resendEdited(
         requireWanted: requireWanted,
         question: asked.question,
         onShown: (answer) => onShown?.call(messageId, answer),
+        onTaken: taken,
       );
       taken();
       return true;
