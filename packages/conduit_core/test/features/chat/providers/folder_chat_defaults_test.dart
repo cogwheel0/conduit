@@ -257,7 +257,8 @@ void main() {
       modelsGate.completeError(StateError('models unavailable'));
       await started;
 
-      check(c.read(selectedModelProvider)).identicalTo(_previous);
+      // Nor is the chat before's taken for it.
+      check(c.read(selectedModelProvider)).isNull();
       check(c.read(folderDraftModelNoticeProvider)).isNull();
     });
 
@@ -669,7 +670,7 @@ void main() {
   // resolution. The user default is the real [defaultModelProvider], so its
   // late application is what is being fenced, not a stand-in for it.
   group('nothing is applied to a draft that has moved on', () {
-    final scenarios = <(String, void Function(ProviderContainer), Model)>[
+    final scenarios = <(String, void Function(ProviderContainer), Model?)>[
       (
         'a model the person picked',
         (c) {
@@ -690,17 +691,17 @@ void main() {
                 updatedAt: DateTime.utc(2026, 7, 13),
               ),
             ),
-        _previous,
+        null,
       ),
       (
         "another folder's draft",
         (c) => c.read(pendingFolderIdProvider.notifier).set('f-2'),
-        _previous,
+        null,
       ),
       (
         'a different account signing in',
         (c) => c.read(_epochProvider.notifier).rotate(),
-        _previous,
+        null,
       ),
     ];
 

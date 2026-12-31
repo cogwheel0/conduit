@@ -687,6 +687,8 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
 
     // Reset manual selection flag when default model setting changes
     ref.read(isManualModelSelectionProvider.notifier).set(false);
+    // This one was chosen just now: the chat there takes it, words or not.
+    ref.read(_givenModelProvider)._id = null;
 
     final desired = next.defaultModel;
 

@@ -442,6 +442,7 @@ void main() {
                   );
           }),
           optimizedStorageServiceProvider.overrideWithValue(storage),
+          reviewerModeProvider.overrideWithValue(false),
           defaultModelProvider.overrideWith((ref) async {
             defaultResolved++;
             return null;

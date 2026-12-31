@@ -135,8 +135,10 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        ChatModelRead,
         ChatMutationOwnerToken,
         captureChatMutationOwner,
+        chatMessagesProvider,
         chatMutationTokenStillActive,
         chatOwnsSelection,
         folderModelLookupProvider,
@@ -231,6 +233,7 @@ part 'app_providers_feature_availability.dart';
 part 'app_providers_folder_changes.dart';
 part 'app_providers_folder_conversations.dart';
 part 'app_providers_mark_read.dart';
+part 'app_providers_known_default.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
 part 'app_providers_new_chat_folder.dart';

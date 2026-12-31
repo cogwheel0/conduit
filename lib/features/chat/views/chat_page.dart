@@ -5695,9 +5695,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final active = ref.read(activeConversationProvider);
       // The selected terminal's coding agents follow the account's models;
       // none are offered where an agent cannot answer.
-      final agents = await readTerminalAgentModelsForPicker(ref);
+      final others = chatPickerModels(active, loaded);
+      // The iPhone's list can't take them later, as this app's own does, and
+      // there is none to open yet without another model.
+      final waits = Platform.isIOS || others.isEmpty;
+      final agents = await readTerminalAgentModelsForPicker(
+        ref,
+        timeout: Duration(milliseconds: waits ? 3000 : 250),
+      );
       if (!mounted || !context.mounted) return;
-      final models = [...chatPickerModels(active, loaded), ...agents];
+      final models = [...others, ...agents];
       if (models.isEmpty) {
         // The native picker opens on nothing: say why there is no list.
         AdaptiveSnackBar.show(
@@ -6492,7 +6499,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       context: context,
       routeSettings: const ClosesForChat(),
       isScrollControlled: true,
-      builder: (context) => ModelSelectorSheet(models: models),
+      builder: (context) => ModelSelectorSheet(
+        models: models,
+        joinedByAgents: true,
+      ),
     );
     await restoreFocusIfNeeded();
   }
