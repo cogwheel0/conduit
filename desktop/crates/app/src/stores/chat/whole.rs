@@ -15,6 +15,17 @@ impl ChatStore {
         self.whole_until = Some(cx.background_executor().now() + WHOLE_FOR);
     }
 
+    /// Whether a read that failed is made again: the answer on the page may be older than the
+    /// one there is, and nothing else may have it read.
+    pub(super) fn still_comes_back(&self, cx: &App) -> bool {
+        let now = cx.background_executor().now();
+        self.whole_until.is_some_and(|until| now < until)
+            && self
+                .messages()
+                .last()
+                .is_some_and(|m| m.role == "assistant")
+    }
+
     /// Keeps the last answer as it is shown where `detail` has only its beginning, and
     /// says so: the chat is asked for again then. The first copy that has more ends this,
     /// and so does the time.
@@ -177,6 +188,68 @@ mod tests {
             assert_eq!(s.messages()[1].content, "High at six, low at noon.");
             assert_eq!(s.live.as_ref().map(|l| l.behind), Some(0));
         });
+    }
+
+    /// A read that fails in that time is no answer: the chat is read again, without a word
+    /// more about it, until the time is over.
+    #[gpui_kit::test]
+    fn a_read_that_fails_as_the_daemon_comes_back_is_tried_again(cx: &mut TestAppContext) {
+        for first in [false, true] {
+            let daemon = FakeDaemon::new();
+            let stores = |answer: &str| stores(&daemon, answer);
+            let fails = || {
+                daemon.on::<methods::ChatsGet>(|_| Err(RpcError::internal("starting")));
+            };
+            let whole = "High at six, low at noon.";
+            stores(whole);
+            let (store, _) = open(&daemon, "c1", cx);
+            cx.run_until_parked();
+            let told = std::rc::Rc::new(std::cell::Cell::new(0));
+            let _telling = cx.update(|cx| {
+                let told = told.clone();
+                cx.subscribe(&store, move |_, event: &ChatStoreEvent, _| {
+                    if matches!(event, ChatStoreEvent::Failed { .. }) {
+                        told.set(told.get() + 1);
+                    }
+                })
+            });
+            let shown = |cx: &mut TestAppContext| {
+                cx.run_until_parked();
+                store.read_with(cx, |s, _| s.messages()[1].content.clone())
+            };
+            // Half of it comes first, or nothing.
+            if !first {
+                stores("High at six,");
+            } else {
+                fails();
+            }
+            store.update(cx, |s, cx| s.on_reconnected(cx));
+            assert_eq!(shown(cx), whole);
+            fails();
+            for _ in 0..3 {
+                cx.executor().advance_clock(BEHIND_RETRY);
+                assert_eq!(shown(cx), whole);
+            }
+            assert_eq!(told.get(), 1, "{first}");
+            stores("High at six, low at noon. Then again.");
+            cx.executor().advance_clock(BEHIND_RETRY);
+            assert_eq!(shown(cx), "High at six, low at noon. Then again.");
+
+            // Not for good: once the time is over nobody asks any more.
+            fails();
+            store.update(cx, |s, cx| s.on_reconnected(cx));
+            let asked = |cx: &mut TestAppContext| {
+                cx.run_until_parked();
+                daemon.calls::<methods::ChatsGet>().len()
+            };
+            for _ in 0..WHOLE_FOR.as_millis() / BEHIND_RETRY.as_millis() + 1 {
+                asked(cx);
+                cx.executor().advance_clock(BEHIND_RETRY);
+            }
+            let before = asked(cx);
+            cx.executor().advance_clock(WHOLE_FOR);
+            assert_eq!(asked(cx), before, "{first}");
+        }
     }
 
     /// The return is over after its time, also where nothing answered in it.

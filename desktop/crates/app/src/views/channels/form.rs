@@ -193,14 +193,14 @@ fn save_edit(stores: Stores, channel: ChannelSummary, edit: ChannelEdit, cx: &mu
     let pane = super::current_pane(cx).filter(|p| p.read(cx).channel_id == channel.id);
     let open = pane.map(|p| p.read(cx).store.clone());
     let named = (edit.name.clone(), edit.description.clone());
-    let before = open
-        .as_ref()
-        .and_then(|open| open.update(cx, |s, cx| s.name(named.clone(), cx)));
+    if let Some(open) = &open {
+        open.update(cx, |s, cx| s.name(named.clone(), cx));
+    }
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = rpc.call::<methods::ChannelsSave>(&edit).await;
         cx.update(|cx| {
-            if let (Err(_), Some(open), Some(before)) = (&result, open, before) {
-                open.update(cx, |s, cx| s.unname(&named, before, cx));
+            if let Some(open) = open {
+                open.update(cx, |s, cx| s.named(&named, result.is_ok(), cx));
             }
             stores
                 .areas
