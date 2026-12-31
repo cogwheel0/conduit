@@ -103,7 +103,8 @@ final class LibreChatApiService {
         cancelToken: cancelToken,
       );
     } on LibreChatApiException catch (error) {
-      if (error.statusCode == 404) return null;
+      // LibreChat's own has no body.
+      if (error.statusCode == 404 && !error.inOtherWords) return null;
       rethrow;
     }
     // Null is for one that is gone: a page a proxy put here says nothing of it.

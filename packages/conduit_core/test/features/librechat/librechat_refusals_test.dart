@@ -213,6 +213,24 @@ void main() {
     check(await chat()).isNull();
   });
 
+  test('a chat the lists leave out goes on LibreChat\'s word alone', () async {
+    fake.conversations.remove('c1');
+    var proxy = true;
+    fake.on(
+      'GET',
+      '/api/convos/c1',
+      (_, _) => proxy
+          ? FakeLibreChatResponse.text('page not found', statusCode: 404)
+          : FakeLibreChatResponse(404),
+    );
+    await engine.pull(forceReconcile: true);
+    check(await chat()).isNotNull();
+
+    proxy = false;
+    await engine.pull(forceReconcile: true);
+    check(await chat()).isNull();
+  });
+
   test('a chat is not gone because a proxy knows no address now', () async {
     for (final (method, path) in [
       ('POST', '/api/convos/pin'),
@@ -263,6 +281,10 @@ void main() {
     ('is refused', FakeLibreChatResponse.json({'error': 'No'}, statusCode: 403)),
     ('fails', FakeLibreChatResponse.json({'error': 'Down'}, statusCode: 502)),
     ('is a page of a proxy', FakeLibreChatResponse(200, body: '<html></html>')),
+    (
+      'finds no address behind a proxy',
+      FakeLibreChatResponse.text('page not found', statusCode: 404),
+    ),
   ]) {
     test('while the read of the chat $name, nothing is told or undone',
         () async {
