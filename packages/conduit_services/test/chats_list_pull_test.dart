@@ -20,11 +20,6 @@ import 'package:conduit_core/features/librechat/models/librechat_capabilities.da
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart'
     show libreChatAwaitingApprovalProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
-import 'package:conduit_core/features/librechat/models/librechat_account.dart';
-import 'package:conduit_core/features/librechat/models/librechat_server.dart';
-import 'package:conduit_core/features/librechat/models/librechat_session.dart';
-import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
-import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatActiveGenerationsProvider;
 import 'package:conduit_core/models/conversation.dart';
@@ -234,21 +229,7 @@ void main() {
           overrides: [
             activeLibreChatAccountProvider.overrideWithValue(null),
             libreChatSessionProvider.overrideWithBuild(
-              (_, _) => LibreChatSignedInState(
-                LibreChatAccount(
-                  id: 'one',
-                  server: LibreChatServer(baseUrl: 'https://chat.example.com'),
-                  userId: 'one',
-                ),
-                LibreChatSessionHandle(
-                  session: const LibreChatSession(
-                    accessToken: 'synthetic',
-                    user: LibreChatUser(id: 'one', name: 'one'),
-                  ),
-                  store: InMemoryLibreChatSessionStore(),
-                  renew: (session) async => session,
-                ),
-              ),
+              (_, _) => signedInToLibreChat(),
             ),
             libreChatSharingOfferedProvider.overrideWith(
               LibreChatSharingOffered.new,

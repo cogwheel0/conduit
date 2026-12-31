@@ -12,7 +12,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
+import 'package:conduit_core/testing.dart'
+    show openWebUiStorageOpenOverrides, signedInToLibreChat;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -374,6 +375,9 @@ void main() {
           overrides: [
             apiServiceProvider.overrideWithValue(null),
             conversationsProvider.overrideWith(_TestConversations.new),
+            libreChatSessionProvider.overrideWithBuild(
+              (_, _) => signedInToLibreChat(),
+            ),
             libreChatCapabilitiesProvider.overrideWith(
               (ref) async =>
                   await capabilities ??
@@ -760,8 +764,12 @@ void main() {
           ProviderScope(
             overrides: [
               ..._signedInOverrides(api, shares: false),
-              if (libreChat != null)
+              if (libreChat != null) ...[
+                libreChatSessionProvider.overrideWithBuild(
+                  (_, _) => signedInToLibreChat(),
+                ),
                 libreChatCapabilitiesProvider.overrideWith((_) => libreChat),
+              ],
             ],
             child: MaterialApp(
               theme: AppTheme.light(TweakcnThemes.t3Chat),
