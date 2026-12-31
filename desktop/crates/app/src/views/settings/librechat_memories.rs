@@ -191,6 +191,10 @@ impl LibreChatMemoriesView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
+                // An older press's answer, too, says where the server is.
+                if let Ok(list) = &result {
+                    s.pressed.shown(OWN, list.enabled);
+                }
                 let Some(said) = s.pressed.answered(OWN, number) else {
                     return;
                 };
@@ -652,6 +656,17 @@ mod tests {
             let refused = v.refused.as_deref().unwrap_or_default();
             assert!(refused.contains("Not for this role."), "{refused}");
         });
+
+        // On is taken and the off after it refused: it is on.
+        daemon.once::<methods::LibrechatMemoriesSetEnabled>(Ok(list(true)));
+        daemon.once::<methods::LibrechatMemoriesSetEnabled>(Err(RpcError::new(
+            conduit_daemon::protocol::ErrorCode::ServerError,
+        )));
+        press(true, vcx);
+        press(false, vcx);
+        assert_eq!(shown(vcx), Some(false));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Some(true));
     }
 
     /// Words typed while a Save is out stay: the answer closes the editor
