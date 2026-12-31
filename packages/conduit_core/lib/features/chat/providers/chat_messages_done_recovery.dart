@@ -36,6 +36,10 @@ Future<void> followAnswerIn(
   await page._detectActiveOnOpen(copy);
 }
 
+/// A server's copy of a followed answer that was read this often in a row as it is,
+/// beside the same text here, is not being written any more.
+const _stillCopyReads = 3;
+
 /// How the open chat finishes an answer whose end it did not see: one the
 /// server stopped in the middle of, or one still running when the chat was
 /// opened again.
@@ -1055,7 +1059,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (!live &&
         !cutOff &&
         authoritativeServerTail.error == null &&
-        _sameCopyReads < ChatMessagesNotifier._stillCopyReads &&
+        _sameCopyReads < _stillCopyReads &&
         (onlyOnceStill ||
             authoritativeServerTail.content.trim().isEmpty ||
             keepsLocalText)) {
