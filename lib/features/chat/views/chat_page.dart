@@ -29,6 +29,7 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 import 'dart:async';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/features/chat/attachments/known_files.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
     show answerGoesAgain;
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
@@ -5196,6 +5197,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     ref.watch(modelLogoCatalogRevisionProvider);
+    ref.watch(knownFilesProvider);
     final selectedModel = ref.watch(
       selectedModelProvider.select((model) => model),
     );

@@ -46,6 +46,7 @@ class EnhancedVideoAttachment extends ConsumerStatefulWidget {
     this.filenameHint,
     this.contentType,
     this.sizeBytes,
+    this.sizeComes = false,
     this.transport,
     this.alternativeSources = const <String>[],
   });
@@ -58,6 +59,9 @@ class EnhancedVideoAttachment extends ConsumerStatefulWidget {
 
   /// Shown on the placeholder card when known.
   final int? sizeBytes;
+
+  /// Whether the size is still to come: its line keeps its room.
+  final bool sizeComes;
 
   /// Fetches the video in place of the account's API client, for an address
   /// that client must not answer for.
@@ -624,9 +628,11 @@ class _EnhancedVideoAttachmentState
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: theme.textPrimary),
                     ),
-                    if (size != null && size > 0)
+                    if (widget.sizeComes || size != null && size > 0)
                       Text(
-                        LocaleDisplayFormatters.bytes(context, size),
+                        size == null
+                            ? ''
+                            : LocaleDisplayFormatters.bytes(context, size),
                         style: AppTypography.labelMediumStyle.copyWith(
                           color: theme.textSecondary,
                         ),

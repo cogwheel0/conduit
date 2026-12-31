@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/utils/server_file_share.dart';
 import '../../../shared/widgets/skeleton_loader.dart';
 
+import 'package:conduit_core/features/chat/attachments/known_files.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
     show isDeviceDocumentId;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -45,6 +48,9 @@ class EnhancedAttachment extends ConsumerStatefulWidget {
 class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
   /// The server's answer.
   Map<String, dynamic>? _fileInfo;
+
+  /// What an earlier one said the file is.
+  KnownFile? _knownAs;
   bool _isLoading = true;
   bool _failed = false;
 
@@ -115,6 +121,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
         return;
       }
 
+      final known = ref.read(knownFilesProvider);
+      _knownAs = known[widget.attachmentId];
       final info = Map<String, dynamic>.from(
         await api.getFileInfo(widget.attachmentId),
       );
@@ -123,6 +131,7 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
         _fileInfo = info;
         _isLoading = false;
       });
+      unawaited(known.note(widget.attachmentId, _kindOf(info)));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -145,6 +154,20 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
   bool _isVideoFile(Map<String, dynamic>? info) {
     if (info == null) return false;
     return isVideoFile({...info, 'content_type': _contentTypeOf(info)});
+  }
+
+  /// What the file is by the server's answer, once that is [_fileInfo].
+  KnownFile _kindOf(Map<String, dynamic> info) {
+    // A declared video type wins over an image extension.
+    if (isImageFileRecord(info)) return KnownFile.picture;
+    if (_isVideoFile(info)) {
+      return (_sizeOf(info) ?? 0) > 0
+          ? KnownFile.videoWithDetails
+          : KnownFile.video;
+    }
+    return _size != null || (_name ?? '').contains('.')
+        ? KnownFile.fileWithDetails
+        : KnownFile.file;
   }
 
   int? _sizeOf(Map<dynamic, dynamic> info) {
@@ -238,7 +261,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading && !_namedAlready) {
+    final kind = _fileInfo == null ? _knownAs : _kindOf(_fileInfo!);
+    if (_isLoading && kind == null && !_namedAlready) {
       return _buildLoadingState(context);
     }
 
@@ -269,9 +293,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
       );
     }
 
-    // Image: delegate to existing image widget for consistency. A declared
-    // video type wins over an image extension.
-    if (_fileInfo case final info? when isImageFileRecord(info)) {
+    // Image: delegate to existing image widget for consistency.
+    if (kind == KnownFile.picture) {
       return EnhancedImageAttachment(
         attachmentId: widget.attachmentId,
         isMarkdownFormat: widget.isMarkdownFormat,
@@ -282,15 +305,18 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     }
 
     // Video: play inline instead of showing a download-only card.
-    if (_isVideoFile(_fileInfo)) {
+    if (kind == KnownFile.video || kind == KnownFile.videoWithDetails) {
       return EnhancedVideoAttachment(
         key: ValueKey('att_video_${widget.attachmentId}'),
         attachmentId: widget.attachmentId,
         constraints: widget.constraints,
-        filenameHint: (_fileInfo?['filename'] ?? _fileInfo?['name'])
-            ?.toString(),
+        filenameHint:
+            (_fileInfo?['filename'] ?? _fileInfo?['name'])?.toString() ??
+            name ??
+            l10n.file,
         contentType: _contentTypeOf(_fileInfo),
         sizeBytes: _sizeOf(_fileInfo ?? const {}),
+        sizeComes: _isLoading && kind == KnownFile.videoWithDetails,
       );
     }
 
@@ -353,7 +379,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
                       color: context.conduitTheme.error,
                     ),
                   )
-                else if (metaLabel.isNotEmpty)
+                else if (metaLabel.isNotEmpty ||
+                    _isLoading && kind == KnownFile.fileWithDetails)
                   Text(
                     metaLabel,
                     style: AppTypography.labelMediumStyle.copyWith(
