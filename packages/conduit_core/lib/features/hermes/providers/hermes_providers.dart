@@ -4799,6 +4799,14 @@ class HermesRunRegistry {
     }
   }
 
+  /// Ends the run of [cancelToken] here alone ([kHermesTurnLeft]).
+  void leave(CancelToken cancelToken) {
+    for (final run in _runs.values) {
+      if (identical(run.cancelToken, cancelToken)) run.stopRemote = null;
+    }
+    cancelToken.cancel(kHermesTurnLeft);
+  }
+
   List<Future<void>> cancelAll() => cancelWhere((_) => true);
 
   List<Future<void>> cancelWhere(bool Function(HermesRunKey key) test) {

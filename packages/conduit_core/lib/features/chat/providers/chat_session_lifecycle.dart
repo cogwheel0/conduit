@@ -14,6 +14,25 @@ void resetHermesForNewChat(dynamic ref) {
   ref.read(hermesActiveSessionProvider.notifier).set(null);
 }
 
+/// Lets go of the Hermes [answers] that run, by their ids, as the app ends. Hermes
+/// goes on with each: what it has said is stored, with what finds its turn at the next
+/// start, and nothing that ends here from now on counts as its end.
+Future<void> leaveHermesAnswersRunning(dynamic ref, Set<String> answers) async {
+  final store =
+      ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
+  try {
+    await store.storeRunning().timeout(const Duration(seconds: 2));
+  } catch (error) {
+    DebugLogger.warning(
+      'running-answers-not-stored',
+      scope: 'hermes/transport',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+  final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
+  store.leave(answers).forEach(registry.leave);
+}
+
 void resetDirectRunsForNewChat(dynamic ref) {
   final DirectRunRegistry registry = ref.read(directRunRegistryProvider);
   final unstored = registry.cancelWhere(

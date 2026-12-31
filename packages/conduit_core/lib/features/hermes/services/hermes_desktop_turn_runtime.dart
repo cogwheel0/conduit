@@ -645,6 +645,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       reconcileAfterDisconnect();
     });
     Future<void> interruptTurn() async {
+      if (hermesTurnIsLeft(cancelToken)) return;
       try {
         if (canonical) {
           await _canonicalInterrupt(binding, admissionId: admissionId);
@@ -719,7 +720,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       // by generation would stop whichever turn runs (another device's),
       // and the code after the submit cancels by admission instead.
       if (!canonical || promptAcknowledged) await interruptTurn();
-      if (!promptAcknowledged) {
+      if (!promptAcknowledged && !hermesTurnIsLeft(cancelToken)) {
         await _detachStaged(binding.runtimeId, stagedPaths);
       }
       finish();

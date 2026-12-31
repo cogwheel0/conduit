@@ -3530,10 +3530,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final watch in _accountWatches) {
       watch.close();
     }
+    // Quitting is no Stop: Hermes goes on without us.
+    bool goesOn(_Turn turn) => turn.transport == kHermesTransport;
+    await leaveHermesAnswersRunning(_container, {
+      for (final session in _sessions)
+        if (session.turn case final turn?
+            when !turn.finished &&
+                !turn.elsewhere &&
+                !session.root &&
+                goesOn(turn)) ...[turn.messageId, ...turn.companions.keys],
+    });
     for (final session in List<_ChatSession>.of(_sessions)) {
       // The app's own answer runs on without these services.
       if (session.turn case final turn?
-          when !turn.finished && !turn.elsewhere && !session.root) {
+          when !turn.finished &&
+              !turn.elsewhere &&
+              !session.root &&
+              !goesOn(turn)) {
         await _stopChat(turn.chatId, AccountScope.capture(_container));
       }
       _close(session);
