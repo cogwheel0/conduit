@@ -1091,7 +1091,7 @@ final class LibreChatChatAdapter
         if (took == null) return await _letGo(id);
         if (!took) {
           title = server!.title;
-          refused |= await _putBack(id, op, title: (row.title, title));
+          refused |= await _putBack(id, title: (row.title, title));
         }
       }
       if (edits.pin && baseline['pinned'] != pinned) {
@@ -1102,7 +1102,7 @@ final class LibreChatChatAdapter
         if (took == null) return await _letGo(id);
         if (!took) {
           pinned = server!.pinned;
-          refused |= await _putBack(id, op, pinned: (row.pinned, pinned));
+          refused |= await _putBack(id, pinned: (row.pinned, pinned));
         }
       }
       if (edits.archive && baseline['archived'] != archived) {
@@ -1117,11 +1117,7 @@ final class LibreChatChatAdapter
         if (took == null) return await _letGo(id);
         if (!took) {
           archived = server!.isArchived;
-          refused |= await _putBack(
-            id,
-            op,
-            archived: (row.archived, archived),
-          );
+          refused |= await _putBack(id, archived: (row.archived, archived));
         }
       }
     } finally {
@@ -1155,6 +1151,11 @@ final class LibreChatChatAdapter
     LibreChatApiException refused,
   ) async {
     if (LibreChatSyncEngine._terminalStatus(refused) == null) throw refused;
+    // LibreChat says it of a conversation in its JSON. A proxy whose server is
+    // away can say it of every address, the read's included.
+    if (refused.statusCode == 404 && !refused.inItsJson) {
+      throw _RefusalUnread(refused, refused);
+    }
     try {
       return await _engine.api.conversation(id);
     } on LibreChatApiException catch (error) {
@@ -1162,13 +1163,12 @@ final class LibreChatChatAdapter
     }
   }
 
-  /// The server refused what [op] changed: each field that is given goes from
-  /// what was sent back to what the server has. One changed again since stays,
+  /// The server refused a change: each field that is given goes from what was
+  /// sent back to what the server has. One that is something else by now stays,
   /// and is sent as a change of that. False for a conversation deleted here since,
   /// of which nothing is said any more.
   Future<bool> _putBack(
-    String id,
-    OutboxOp op, {
+    String id, {
     (String sent, String server)? title,
     (bool sent, bool server)? pinned,
     (bool sent, bool server)? archived,
@@ -1177,18 +1177,12 @@ final class LibreChatChatAdapter
     () => _db.transaction(() async {
       final row = await _db.chatsDao.getChat(id);
       if (row == null || row.deleted) return false;
-      final later = await _db.outboxDao.pendingChatEdits(
-        id,
-        exceptSeq: op.seq,
-      );
-      T stays<T>(T here, (T, T) change, bool changedSince) =>
-          changedSince || here != change.$1 ? here : change.$2;
+      T stays<T>(T here, (T, T)? change) =>
+          change == null || here != change.$1 ? here : change.$2;
       final (name, pin, archive) = (
-        title == null ? row.title : stays(row.title, title, later.title),
-        pinned == null ? row.pinned : stays(row.pinned, pinned, later.pin),
-        archived == null
-            ? row.archived
-            : stays(row.archived, archived, later.archive),
+        stays(row.title, title),
+        stays(row.pinned, pinned),
+        stays(row.archived, archived),
       );
       await _engine._writeEnvelope(
         id,
@@ -1240,6 +1234,7 @@ final class LibreChatChatAdapter
     final row = await _engine.locks.runExclusive(id, () async {
       final row = await _db.chatsDao.getChat(id);
       if (row != null) await _db.chatsDao.purgeReconciledChat(id);
+      _engine._deletedOnServer.add(id);
       return row;
     });
     if (row == null) return;

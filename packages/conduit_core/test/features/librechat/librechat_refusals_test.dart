@@ -179,6 +179,59 @@ void main() {
     check(fake.conversations['c1']!['pinned']).equals(true);
   });
 
+  test('the same name given again meanwhile is not sent a second time', () async {
+    var first = true;
+    refuses(
+      '/api/convos/update',
+      400,
+      first: () async {
+        if (!first) return;
+        first = false;
+        await change(title: 'Peas');
+        await change(title: 'Beans');
+      },
+    );
+    await change(title: 'Beans');
+    await engine.drain();
+
+    check(told).deepEquals([(ChatRefusal.changed, 'Beans')]);
+    await isBack();
+    check(asked('/api/convos/update')).length.equals(1);
+  });
+
+  test('a copy read before the server lost the chat does not bring it back',
+      () async {
+    final copy = (await api.conversation('c1'))!;
+    final messages = await api.messages('c1');
+    await change(pinned: true);
+    fake.conversations.remove('c1');
+    refuses('/api/convos/pin', 404);
+    await engine.drain();
+    check(await chat()).isNull();
+
+    await engine.storeFetched(copy, messages);
+    check(await chat()).isNull();
+  });
+
+  test('a chat is not gone because a proxy knows no address now', () async {
+    for (final (method, path) in [
+      ('POST', '/api/convos/pin'),
+      ('GET', '/api/convos/c1'),
+    ]) {
+      fake.on(
+        method,
+        path,
+        (_, _) => FakeLibreChatResponse.text('page not found', statusCode: 404),
+      );
+    }
+    await change(pinned: true);
+    await engine.drain();
+
+    check(told).isEmpty();
+    check((await chat())!.pinned).isTrue();
+    check((await queued()).single.status).equals(OutboxStatus.pending);
+  });
+
   test('nothing is said of a chat that is deleted here since', () async {
     refuses(
       '/api/convos/update',
