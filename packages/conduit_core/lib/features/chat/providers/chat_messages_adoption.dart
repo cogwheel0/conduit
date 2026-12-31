@@ -1188,7 +1188,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     final assistant = messages.lastOrNull;
     if (assistant?.role != 'assistant' ||
         assistant!.metadata?['transport'] == kDirectTransport ||
-        _ref.read(_hermesRunProjectionStoreProvider).writes(assistant.id)) {
+        _writesHermesAnswer(_ref, activeId, assistant.id)) {
       return;
     }
     final trailingUser = _trailingUserMessage(messages);

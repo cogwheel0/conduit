@@ -618,13 +618,14 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
           );
           continue;
         }
-        if (service == null ||
-            turn.connection != inUse ||
-            ref.read(_hermesRunProjectionStoreProvider).writes(kept.answerId)) {
-          continue;
-        }
+        if (service == null || turn.connection != inUse) continue;
         final chatId = await _resolveDurableChatOwner(database, kept.chatId);
         if (!ref.mounted) return;
+        if (ref
+            .read(_hermesRunProjectionStoreProvider)
+            .writes(kept.answerId, chat: {kept.chatId, ?chatId})) {
+          continue;
+        }
         unawaited(
           asks
               .ask(
