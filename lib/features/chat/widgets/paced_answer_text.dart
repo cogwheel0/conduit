@@ -37,8 +37,13 @@ class PacedAnswerText extends ConsumerStatefulWidget {
   final bool awaitsFollowUps;
   final AnswerKeeper keeper;
 
-  /// Draws the text so far, and whether more of it comes.
-  final Widget Function(String text, bool isStreaming) builder;
+  /// Draws the text so far. More of it may come, and its words may fade in.
+  final Widget Function(
+    String text, {
+    required bool isStreaming,
+    required bool fades,
+  })
+  builder;
 
   @override
   ConsumerState<PacedAnswerText> createState() => _PacedAnswerTextState();
@@ -184,8 +189,10 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
     });
     final pace = _pace;
     _drawn = pace == null ? widget.text.length : _from + pace.shown;
-    return pace == null
-        ? widget.builder(widget.text, widget.isStreaming)
-        : widget.builder(widget.text.substring(0, _drawn), true);
+    return widget.builder(
+      widget.text.substring(0, _drawn),
+      isStreaming: widget.isStreaming || pace != null,
+      fades: _isPaced && !_stopped,
+    );
   }
 }

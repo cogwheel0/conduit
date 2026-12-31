@@ -483,6 +483,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final messageChanged = !sameAnswer;
 
     if (messageChanged) {
+      comesOnScreen(another: true);
       _lastStreamingContent = null;
       _displayedContent = '';
       _displayedContentListenable.value = '';
@@ -1940,10 +1941,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         awaitsFollowUps:
             widget.showFollowUps && !widget.readOnly && _resolveActiveFollowUps().isEmpty,
         keeper: answerKeeper,
-        builder: (text, isStreaming) => StreamingMarkdownWidget(
+        builder: (text, {required isStreaming, required fades}) =>
+            StreamingMarkdownWidget(
           content: text,
           isStreaming: isStreaming,
-          enableStreamingTextFade: false,
+          enableStreamingTextFade: fades,
           askConduitComposerTargetId: chatComposerTextInsertionTargetId,
           stateScopeId: scopeId,
           answerId: _messageId,

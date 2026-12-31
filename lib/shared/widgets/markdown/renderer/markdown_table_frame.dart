@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../theme/theme_extensions.dart';
 import '../../horizontal_gesture_ownership.dart';
+import 'fading_words.dart';
 import 'horizontal_overflow_fade.dart';
 import 'markdown_style.dart';
 
@@ -424,7 +425,7 @@ class _MarkdownTableFrameState extends State<MarkdownTableFrame> {
                           ),
                           child: _RowGeometryReporter(
                             geometry: _geometry,
-                            child: table,
+                            child: FadingWordsSpot(child: table),
                           ),
                         ),
                       ),

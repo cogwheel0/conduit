@@ -708,7 +708,6 @@ void main() {
     await tester.pump();
 
     expect(contentBuilds, contentBuildsAfterFirstContent + 1);
-    // The words are let out over the next frames, by their text alone.
     await tester.pumpAndSettle();
     expect(shellBuilds, shellBuildsAfterFirstContent);
     expect(contentBuilds, contentBuildsAfterFirstContent + 1);

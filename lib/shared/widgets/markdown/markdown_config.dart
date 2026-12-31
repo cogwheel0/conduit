@@ -25,6 +25,7 @@ import '../themed_sheets.dart';
 import '../../theme/color_tokens.dart';
 import '../../theme/theme_extensions.dart';
 import 'renderer/code_syntax_theme.dart';
+import 'renderer/fading_words.dart';
 import 'renderer/horizontal_overflow_fade.dart';
 import 'mermaid_picture.dart';
 import 'renderer/markdown_style.dart';
@@ -1640,15 +1641,17 @@ class _CodeBlockBodyState extends State<_CodeBlockBody> {
       displayedLength: displayCode.length,
     );
 
-    final highlighted = _HighlightedCodeText(
-      source: displayCode,
-      language: widget.highlightLanguage,
-      theme: widget.highlightTheme,
-      textStyle: widget.codeStyle,
-      plainText: renderPlainPreview,
-      softWrap: widget.softWrap,
-      // A line that wraps is one that would run past the card unwrapped.
-      onWrapsChanged: widget.softWrap ? widget.onOverflowChanged : null,
+    final highlighted = FadingWordsSpot(
+      child: _HighlightedCodeText(
+        source: displayCode,
+        language: widget.highlightLanguage,
+        theme: widget.highlightTheme,
+        textStyle: widget.codeStyle,
+        plainText: renderPlainPreview,
+        softWrap: widget.softWrap,
+        // A line that wraps is one that would run past the card unwrapped.
+        onWrapsChanged: widget.softWrap ? widget.onOverflowChanged : null,
+      ),
     );
 
     return Column(
