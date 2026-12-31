@@ -455,6 +455,7 @@ class PullSync {
     // Before any list page is requested; see applyServerReadStates.
     final readStateSince = _db.chatsDao.localReadStateClock;
     // The same for the titles; see applyListedTitles.
+    final listedSince = _db.chatsDao.localTitleClock;
     final heldBefore = await _db.chatsDao.allServerChatReconcileEntries();
     final listedTitles = <String, String>{};
 
@@ -531,6 +532,10 @@ class PullSync {
         for (final item in items) {
           final parsed = _parseListItem(item);
           if (parsed == null) continue;
+          if (parsed.title case final title?) {
+            listedTitles.putIfAbsent(parsed.id, () => title);
+          }
+          if (stop) continue;
           if (parsed.updatedAt > threshold) {
             if (!changed.containsKey(parsed.id) &&
                 archivedChangedIds.add(parsed.id)) {
@@ -539,7 +544,6 @@ class PullSync {
             maxSeen = math.max(maxSeen, parsed.updatedAt);
           } else {
             stop = true;
-            break;
           }
         }
         if (stop || items.length < kOpenWebUiChatListPageSize) break;
@@ -628,6 +632,7 @@ class PullSync {
       locks: _locks,
       listed: listedTitles,
       before: heldBefore,
+      since: listedSince,
       show: _onListedTitle,
     );
 
@@ -1168,7 +1173,7 @@ class PullSync {
             (turnsAtFetch != null &&
                 turnsAtFetch != _db.chatsDao.localTurnVersion(id)) ||
             (titlesAtFetch != null &&
-                _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
+                _db.chatsDao.titleNewerThanRead(id, titlesAtFetch)),
       );
       if (write.stored) {
         await _db.messagesDao.notePulledCopy(

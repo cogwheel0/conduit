@@ -32,10 +32,14 @@ void main() {
     pull = PullSync(client: client, db: db, locks: locks);
   });
 
-  void seed({bool archived = false, int updatedAt = 100}) => server.seedChat(
+  void seed({
+    bool archived = false,
+    int updatedAt = 100,
+    String title = 'Kite festival',
+  }) => server.seedChat(
     id: 'chat-kite',
     blob: {
-      'title': 'Kite festival',
+      'title': title,
       'history': {
         'currentId': 'q1',
         'messages': {
@@ -79,6 +83,58 @@ void main() {
     );
     await check.run(ReconcileReason.manualRefresh);
   }
+
+  test('a pull of a chat that was read before the list told its new title '
+      'keeps that title', () async {
+    seed();
+    server.seedChat(
+      id: 'chat-later',
+      blob: {'title': 'Lanterns'},
+      createdAt: 100000,
+      updatedAt: 100000,
+    );
+    await pull.run();
+    final held = client.holdChat();
+    final pulling = pull.pullChat('chat-kite');
+    await held.taken;
+
+    seed(title: 'Kites');
+    final reads = client.chatFetchStarts.length;
+    await pull.run();
+    // The list alone told of it.
+    check(client.chatFetchStarts.skip(reads)).not(
+      (it) => it.contains('chat-kite'),
+    );
+    check((await db.chatsDao.getChat('chat-kite'))!.title).equals('Kites');
+    held.release();
+    await pulling;
+
+    check((await db.chatsDao.getChat('chat-kite'))!.title).equals('Kites');
+  });
+
+  test('an archived chat older than the last pull has the title the list '
+      'tells', () async {
+    seed(archived: true);
+    server.seedChat(
+      id: 'chat-later',
+      blob: {'title': 'Lanterns'},
+      archived: true,
+      createdAt: 100000,
+      updatedAt: 100000,
+    );
+    server.seedChat(
+      id: 'chat-between',
+      blob: {'title': 'Drums'},
+      archived: true,
+      createdAt: 200,
+      updatedAt: 200,
+    );
+    await pull.run();
+    seed(archived: true, title: 'Kites');
+    await pull.run();
+
+    check((await db.chatsDao.getChat('chat-kite'))!.title).equals('Kites');
+  });
 
   for (final (how, fetch) in <(String, Future<void> Function())>[
     ('a pull of the chat', () => pull.pullChat('chat-kite')),

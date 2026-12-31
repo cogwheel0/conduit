@@ -677,11 +677,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       onAnswered: () => _drainOutbox(freed: true).ignore(),
       fetchMemo: _pullFetchMemo,
       onListedReads: repliesReadElsewhereClearer(ref),
-      onListedTitle: (id, title) {
-        if (ref.mounted && boundSessionEpoch == _sessionEpoch) {
-          ref.read(conversationsProvider.notifier).showTitle(id, title);
-        }
-      },
+      onListedTitle: _showListedTitle(ref),
       readerAccountId: () =>
           ref.mounted &&
               boundSessionEpoch == _sessionEpoch &&

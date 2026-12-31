@@ -97,6 +97,21 @@ void main() {
           'My tides',
         ),
         (
+          'keeps its name where that was confirmed here while the list was '
+              'read',
+          'Tides',
+          null,
+          (db, locks) => locks.runExclusive('c1', () async {
+            await db.chatsDao.updateServerGeneratedTitle(
+              'c1',
+              'When is low tide at the',
+              renamedHere: true,
+            );
+            db.chatsDao.noteTitleWritten('c1', 'When is low tide at the');
+          }),
+          'When is low tide at the',
+        ),
+        (
           'keeps the name an event told while an older list was read',
           'Tid',
           null,

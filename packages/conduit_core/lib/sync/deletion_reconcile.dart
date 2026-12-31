@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/daos/chats_dao.dart';
 import 'package:conduit_core/database/daos/missing_chats.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -12,6 +11,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
+
+import 'package:conduit_core/sync/listed_titles.dart';
 
 import 'package:conduit_core/sync/pull_sync.dart'
     show kOpenWebUiChatListPageSize, kPullOverlapSeconds;
@@ -122,13 +123,15 @@ class DeletionReconcile {
     void Function(String chatId)? onPurged,
     bool Function(String chatId)? boxHolds,
     void Function(String title)? onChangeLost,
+    void Function(String id, String title)? onListedTitle,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
        _onPurged = onPurged,
        _boxHolds = boxHolds,
-       _onChangeLost = onChangeLost;
+       _onChangeLost = onChangeLost,
+       _onListedTitle = onListedTitle;
 
   /// Told of each chat purged, for what else holds something of it.
   final void Function(String chatId)? _onPurged;
@@ -140,6 +143,9 @@ class DeletionReconcile {
   /// Told the title of each chat let go with a change that was still to be
   /// sent.
   final void Function(String title)? _onChangeLost;
+
+  /// Told of each title taken from the list, in the chat's lock.
+  final void Function(String id, String title)? _onListedTitle;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -165,8 +171,9 @@ class DeletionReconcile {
 
     // Before any list page is requested; see applyServerReadStates.
     final readStateSince = _db.chatsDao.localReadStateClock;
-    // And a chat renamed here meanwhile keeps its new title.
+    // The same for the titles; see applyListedTitles.
     final titleSince = _db.chatsDao.localTitleClock;
+    final heldBefore = await _db.chatsDao.allServerChatReconcileEntries();
 
     // Before the lists, whose chats may be deleted here while they are read.
     final readAt = _db.chatsDao.beginServerRead();
@@ -199,17 +206,15 @@ class DeletionReconcile {
     final stored = await _storeMissing(listed, readAt, generation);
     if (stored == null) return const ReconcileResult(ran: false);
 
-    // Open WebUI title generation updates the row title and chat blob without
-    // advancing `updated_at`. A watermark pull therefore cannot recover a
-    // missed `chat:title` socket event. This full-list pass is authoritative
-    // for clean local envelopes and repairs those stale titles while the same
-    // pages are already in memory for deletion reconciliation.
     // 2. Diff against local server-keyed, non-tombstoned chats.
     final localServerChats = await _db.chatsDao.allServerChatReconcileEntries();
-    final reconciledTitles = await _reconcileServerTitles(
-      completeServerChats,
-      localServerChats,
-      titleSince: titleSince,
+    final reconciledTitles = await applyListedTitles(
+      db: _db,
+      locks: _locks,
+      listed: completeServerChats,
+      before: heldBefore,
+      since: titleSince,
+      show: _onListedTitle,
     );
     // Reads and unreads on another device also leave `updated_at` alone.
     final reconciledReadStates = await applyServerReadStates(
@@ -583,49 +588,6 @@ class DeletionReconcile {
       if (into.length == idsBefore) break;
       page++;
     }
-  }
-
-  Future<int> _reconcileServerTitles(
-    Map<String, String> serverChats,
-    List<ServerChatReconcileEntry> localChats, {
-    required int titleSince,
-  }) async {
-    var updated = 0;
-    for (final local in localChats) {
-      final serverTitle = serverChats[local.id];
-      if (serverTitle == null ||
-          serverTitle.trim().isEmpty ||
-          local.dirty ||
-          local.title == serverTitle) {
-        continue;
-      }
-      try {
-        final changed = await _locks.runInBackground(local.id, () async {
-          final current = await _db.chatsDao.getChat(local.id);
-          if (current == null ||
-              current.dirty ||
-              current.title == serverTitle ||
-              _db.chatsDao.titleWrittenSince(local.id, titleSince)) {
-            return false;
-          }
-          final persisted = await _db.chatsDao.updateServerGeneratedTitle(
-            local.id,
-            serverTitle,
-          );
-          return persisted == serverTitle;
-        });
-        if (changed) updated++;
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'reconcile-title-failed',
-          scope: 'sync/reconcile',
-          error: error,
-          stackTrace: stackTrace,
-          data: {'chatId': local.id},
-        );
-      }
-    }
-    return updated;
   }
 
   bool _isTerminalProbeError(Object error) {
