@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -1006,6 +1007,73 @@ void main() {
       latest = 1;
       await room.refresh();
       check(sub.read().events.map((e) => e.seq).toList()).deepEquals([1]);
+    });
+
+    test('a new name shows at once in the room and in the list, also over a '
+        'read, and a refusal takes back its own', () async {
+      var stored = 'Standup';
+      final asked = <(String, Completer<bool>)>[];
+      final gateway = SocketGateway((method, params) async {
+        switch (method) {
+          case 'groups.state':
+            return {
+              'room': {..._roomJson(), 'name': stored},
+            };
+          case 'groups.list':
+            return {
+              'rooms': [
+                {..._roomJson(), 'name': stored},
+              ],
+            };
+          case 'groups.rename':
+            final taken = Completer<bool>();
+            asked.add((params['name'] as String, taken));
+            if (!await taken.future) {
+              return {
+                'error': {'code': 5000, 'message': 'busy'},
+              };
+            }
+            stored = params['name'] as String;
+        }
+        return null;
+      });
+      final container = containerFor(socketHermes(gateway));
+      final sub = container.listen(hermesRoomProvider('standup'), (_, _) {});
+      addTearDown(sub.close);
+      final room = container.read(hermesRoomProvider('standup').notifier);
+      await room.refresh();
+      await container.read(hermesRoomsProvider.future);
+      List<String> names() => [
+        sub.read().room!.name,
+        for (final room in container.read(hermesRoomsProvider).requireValue)
+          hermesRoomNamed(room, container.read(hermesRoomNamesProvider)).name,
+      ];
+
+      final first = room.rename('Weekly');
+      check(names()).deepEquals(['Weekly', 'Weekly']);
+      await room.refresh();
+      check(names()).deepEquals(['Weekly', 'Weekly']);
+      final second = check(
+        room.rename('Monthly'),
+      ).throws<HermesDesktopRpcException>();
+      check(names()).deepEquals(['Monthly', 'Monthly']);
+      await pumpEventQueue();
+      check(asked.map((one) => one.$1)).deepEquals(['Weekly']);
+      asked[0].$2.complete(true);
+      await pumpEventQueue();
+      check(names()).deepEquals(['Monthly', 'Monthly']);
+      asked[1].$2.complete(false);
+      await second;
+      check(names()).deepEquals(['Weekly', 'Weekly']);
+      await first;
+      await pumpEventQueue();
+
+      // Named back elsewhere since.
+      stored = 'Standup';
+      container.invalidate(hermesRoomsProvider);
+      await container.read(hermesRoomsProvider.future);
+      await room.refresh();
+      check(names()).deepEquals(['Standup', 'Standup']);
     });
 
     test('a save shows what Hermes saved, not a read from before', () async {

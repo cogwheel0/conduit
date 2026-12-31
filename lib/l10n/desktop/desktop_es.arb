@@ -1932,6 +1932,7 @@
   "desktopMarkAllRead": "Marcar todo como leído",
   "desktopMenuHermesShowArchived": "Mostrar chats de Hermes archivados",
   "desktopHermesRoomInfoMenu": "Información de la sala…",
+  "desktopHermesRoomRenameRefused": "Conduit no pudo cambiar el nombre de «{room}». Inténtalo de nuevo.",
   "desktopHermesDisbandRoomMenu": "Disolver sala…",
   "desktopHermesOpenBotChat": "Abrir el chat del bot",
   "desktopHermesShowChanges": "Mostrar cambios",

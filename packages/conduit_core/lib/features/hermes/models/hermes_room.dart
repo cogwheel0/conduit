@@ -117,6 +117,17 @@ class HermesRoom {
   /// starts the log again.
   final int? authorityEpoch;
 
+  HermesRoom named(String name) => HermesRoom(
+    id: id,
+    name: name,
+    memberProfiles: memberProfiles,
+    members: members,
+    updatedAt: updatedAt,
+    disbanded: disbanded,
+    latestSeq: latestSeq,
+    authorityEpoch: authorityEpoch,
+  );
+
   HermesRoomMember? member(String? memberId) {
     if (memberId == null) return null;
     for (final member in members) {
