@@ -127,8 +127,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // the new one for what came after [lastSeq], when the epoch is the same;
     // on a session authority its admission says whether it is over.
     var replayEpoch = _replayEpochOf(_rpc.readyPayload);
-    (String, String?)? seqDomain;
-    int? lastSeq;
+    var (seqDomain, lastSeq) = _knownPlace(activeRuntimeId);
     final seenSeqs = <int>{};
     final seenSeqOrder = Queue<int>();
     // Whether [event] is shown for the first time in its domain; notes it.

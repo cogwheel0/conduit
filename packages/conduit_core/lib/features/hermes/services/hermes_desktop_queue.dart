@@ -175,6 +175,37 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     return sent == null ? turnId : await sent.admitted.future;
   }
 
+  /// How far session [runtimeId]'s events had come when a session authority last
+  /// told its queue on this socket: their domain (the session and its epoch) and
+  /// the newest number. What comes after belongs to a turn sent now.
+  ((String, String?)?, int?) _knownPlace(String runtimeId) {
+    final listing = _queues[runtimeId];
+    return listing == null
+        ? (null, null)
+        : ((runtimeId, listing.epoch), listing.sequence);
+  }
+
+  /// Takes the queue of a snapshot that [socket] answered. Before any wait: a
+  /// list another socket answered is never stamped as the current one's.
+  void _adoptSnapshotQueue(
+    String runtimeId,
+    Map<String, dynamic> snapshot, {
+    required String storedId,
+    required int socket,
+    String from = 'resume',
+  }) {
+    if (!_canonical || socket != _rpc.socketGeneration) return;
+    final lastSequence = snapshot['last_sequence'];
+    _adoptQueue(
+      runtimeId,
+      snapshot['pending'],
+      storedId: storedId,
+      from: from,
+      epoch: snapshot['replay_epoch']?.toString(),
+      sequence: lastSequence is int ? lastSequence : null,
+    );
+  }
+
   /// Takes a session's `pending` list (a resume's snapshot, a
   /// `session.info` event) as its queue. Rows the gateway already runs
   /// (`started`, a steer handed to the running turn, `unknown`) are not

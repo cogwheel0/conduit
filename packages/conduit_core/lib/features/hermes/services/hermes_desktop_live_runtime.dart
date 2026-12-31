@@ -386,19 +386,12 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       throw const FormatException('Hermes returned invalid session IDs.');
     }
     final info = _object(result['info']);
-    // Taken as the socket that answered lists it, before any wait: a list
-    // another socket answered is never stamped as the current one's.
-    if (_canonical && socket == _rpc.socketGeneration) {
-      final lastSequence = result['last_sequence'];
-      _adoptQueue(
-        runtime,
-        result['pending'],
-        storedId: stored,
-        from: 'resume',
-        epoch: result['replay_epoch']?.toString(),
-        sequence: lastSequence is int ? lastSequence : null,
-      );
-    }
+    _adoptSnapshotQueue(
+      runtime,
+      result,
+      storedId: stored,
+      socket: socket,
+    );
     final running = result['running'] ?? info['running'];
     _recordDesktopContract(info);
     final binding = HermesSessionBinding(storedId: stored, runtimeId: runtime);
@@ -519,6 +512,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       };
     }
     final Map<String, dynamic> result;
+    final socket = _rpc.socketGeneration;
     try {
       result = _object(
         await _rpc.request<Object?>('session.create', params: params),
@@ -549,6 +543,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _appliedSessionOptions[stored] = normalized.fingerprint;
     _recordAppliedModel(stored, selection);
     final info = _object(result['info']);
+    _adoptSnapshotQueue(
+      runtime,
+      result,
+      storedId: stored,
+      socket: socket,
+      from: 'create',
+    );
     _recordDesktopContract(info);
     _adoptWorkingDirectory(stored, info['cwd']);
     _adoptSessionTitle(stored, info['title']);

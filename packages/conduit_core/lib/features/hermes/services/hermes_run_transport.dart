@@ -167,6 +167,11 @@ String? hermesUnstreamedReasoning(String streamed, String terminal) {
   return terminal.substring(i);
 }
 
+/// How often, and how far apart, a run or a response that outlives the quick
+/// reads is looked at while Hermes says that it works on it.
+const int _kExtendedHermesPolls = 300;
+const Duration _kExtendedHermesPollInterval = Duration(seconds: 5);
+
 HermesResponseRecoverer hermesResponseRecoverer(
   HermesApiService service, [
   HermesReachWait? reach,
@@ -178,6 +183,7 @@ HermesResponseRecoverer hermesResponseRecoverer(
       cancelToken: cancelToken,
       maxPolls: maxPolls,
       pollInterval: pollInterval,
+      maxExtendedPolls: _kExtendedHermesPolls,
     ).whenComplete(() => reach?.close());
 
 Future<bool> dispatchHermesTurn({
@@ -648,8 +654,8 @@ Future<void> dispatchHermesRun({
   Duration queuedPollInterval = const Duration(seconds: 10),
   int maxStreamResumes = 3,
   Duration streamResumeDelay = const Duration(seconds: 1),
-  int maxExtendedRecoveryPolls = 300,
-  Duration extendedRecoveryPollInterval = const Duration(seconds: 5),
+  int maxExtendedRecoveryPolls = _kExtendedHermesPolls,
+  Duration extendedRecoveryPollInterval = _kExtendedHermesPollInterval,
   required void Function(String content) appendContent,
   void Function(String content)? replaceContent,
   required void Function(ChatStatusUpdate update) appendStatus,
@@ -1321,8 +1327,9 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
       service,
       safeResponseId,
       cancelToken: cancelToken,
-      maxPolls: maxPolls + maxExtendedPolls,
+      maxPolls: maxPolls,
       pollInterval: pollInterval,
+      maxExtendedPolls: maxExtendedPolls,
       reach: reach,
     );
   }
@@ -1353,7 +1360,7 @@ Future<({String text, String status})?> _recoverRunOutput(
   required Duration pollInterval,
   int maxConsecutiveErrors = 3,
   int maxExtendedPolls = 0,
-  Duration extendedPollInterval = const Duration(seconds: 5),
+  Duration extendedPollInterval = _kExtendedHermesPollInterval,
   HermesReachWait? reach,
   bool outlastsReach = false,
   void Function(List<HermesRunEvent> events)? onPendingControls,
@@ -1767,6 +1774,7 @@ Future<({String text, String status})?> _recoverResponseOutput(
   required CancelToken cancelToken,
   required int maxPolls,
   required Duration pollInterval,
+  int maxExtendedPolls = 0,
   HermesReachWait? reach,
 }) async {
   if (maxPolls <= 0) {
@@ -1774,10 +1782,19 @@ Future<({String text, String status})?> _recoverResponseOutput(
   }
   var consecutiveErrors = 0;
   var polls = 0;
+  var active = false;
+  Future<void> untilNext() {
+    final slower =
+        polls >= maxPolls && pollInterval < _kExtendedHermesPollInterval;
+    return Future<void>.delayed(
+      slower ? _kExtendedHermesPollInterval : pollInterval,
+    );
+  }
+
   while (!cancelToken.isCancelled) {
-    if (polls >= maxPolls) {
+    if (polls >= maxPolls + (active ? maxExtendedPolls : 0)) {
       throw TimeoutException(
-        'Hermes response remained pending after $maxPolls polls',
+        'Hermes response remained pending after $polls polls',
       );
     }
     polls++;
@@ -1805,7 +1822,7 @@ Future<({String text, String status})?> _recoverResponseOutput(
       }
       consecutiveErrors++;
       if (consecutiveErrors >= 3) rethrow;
-      await Future<void>.delayed(pollInterval);
+      await untilNext();
       continue;
     }
     String status;
@@ -1834,7 +1851,8 @@ Future<({String text, String status})?> _recoverResponseOutput(
     if (status != 'queued' && status != 'in_progress') {
       return (text: text, status: status);
     }
-    await Future<void>.delayed(pollInterval);
+    active = true;
+    if (polls < maxPolls + maxExtendedPolls) await untilNext();
   }
   return null;
 }

@@ -165,6 +165,8 @@ final class _Gateway {
             'execution_generation': 2,
             'subscription_id': 'sub-1',
             'replay_epoch': ?epoch,
+            'last_sequence': _seq,
+            'pending': const <Object?>[],
           },
         },
         'prompt.submit' =>
@@ -1064,6 +1066,64 @@ void main() {
             .deepEquals([if (lost) 'stored-1']);
       }
     });
+
+    /// Ordering: the socket drops between the prompt's admission and the first
+    /// event of its turn; the turn runs on. The session's earlier events, up to
+    /// the place that Hermes told with the session, are not asked for.
+    for (final opened in ['session.resume', 'session.create']) {
+      test('a session authority is asked for a turn whose first words were '
+          'missed, after $opened', () async {
+        final gateway = _Gateway(authority: true, epoch: 'ep-1')
+          ..running = true;
+        for (final type in ['message.start', 'message.complete']) {
+          gateway.numbered(type, {'text': 'An earlier answer.'});
+        }
+        final service = _service(gateway);
+        final changes = <String>[];
+        service.transcriptChanges.listen(changes.add);
+        if (opened == 'session.create') {
+          gateway.handler = (method, _) => method == opened
+              ? gateway._answer('session.resume', {'session_id': 'stored-1'})
+              : null;
+          await service.createDesktopSession(
+            options: const HermesDesktopSessionOptions(),
+          );
+        }
+        final turn = await _send(service, gateway);
+        await turn.acknowledged;
+        check([
+          for (final (method, _) in gateway.sent)
+            if (method == 'session.resume' || method == 'session.create')
+              method,
+        ]).deepEquals([opened]);
+        gateway.handler = (method, params) {
+          if (method == 'prompt.receipt') {
+            gateway
+              ..send(gateway.numbered('message.delta', {'text': 'posted.'}))
+              ..send(gateway.numbered('session.info', {'running': false}));
+            return {'status': 'running'};
+          }
+          if (method != 'session.events.since') return null;
+          return {
+            'events': [
+              gateway.numbered('message.start', {}),
+              gateway.numbered('message.delta', {'text': 'Tide tables are '}),
+            ],
+            'latest_seq': 4,
+            'truncated': false,
+            'epoch': 'ep-1',
+            'replay_epoch': 'ep-1',
+          };
+        };
+        await gateway.drop();
+
+        check(_text(await turn.events)).equals('Tide tables are posted.');
+        final asked = gateway.calls('session.events.since').single;
+        check(asked['last_sequence']).equals(2);
+        check(asked['replay_epoch']).equals('ep-1');
+        check(changes).isEmpty();
+      });
+    }
 
     /// Ordering: the socket drops after "Tide "; the replay of "tables
     /// are " is out when the new socket's live "posted.", completion and
