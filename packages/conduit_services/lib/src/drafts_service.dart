@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart' show ListEquality;
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart'
+    show openWebUiAccountOwnerMarkerStoreProvider;
+import 'package:conduit_core/auth/openwebui_account_summaries.dart'
+    show openWebUiAccountSummariesProvider;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
@@ -534,6 +538,19 @@ final class DraftsService {
     );
   }
 
+  /// Whether nobody ever signed in to [account]. It has no words then, and a new
+  /// chat's are this device's, where its messages go too. The sign-in's own state
+  /// is the same for an account whose session ran out.
+  bool _nobodysYet(_Account account) {
+    final id = account.id;
+    return id != null &&
+        account.kind == PrimaryAccountKind.openWebUi &&
+        _container.read(openWebUiAccountSummariesProvider)[id]?.name == null &&
+        // Older versions left this one only.
+        _container.read(openWebUiAccountOwnerMarkerStoreProvider).read(id) ==
+            null;
+  }
+
   static final _notOpenYet = TimeoutException(
     "the account's storage is not open yet",
   );
@@ -566,7 +583,7 @@ final class DraftsService {
       account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
       if (draft.store == null && _storageToCome()) throw _notOpenYet;
-      _checkStorage(account);
+      if (!_nobodysYet(account)) _checkStorage(account);
       return (draft: draft, account: account);
     });
   }
