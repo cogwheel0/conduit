@@ -350,6 +350,13 @@ impl Handoff {
     }
 }
 
+/// The daemon's word for the sign-in that is in charge. None for a LibreChat account: that
+/// is one person's.
+fn sign_in_word(accounts: &crate::stores::accounts::AccountsStore) -> String {
+    let list = (accounts.list.as_ref()).filter(|_| !accounts.libre_chat_in_charge());
+    list.map_or_else(String::new, |l| l.in_charge.clone())
+}
+
 impl ChatPane {
     /// Whether its chat is on screen (not kept behind another area's item
     /// or in a hidden window): the side pane opens by itself only then.
@@ -394,8 +401,10 @@ impl ChatPane {
         // Settings › Chat's choices, before the composer first draws.
         let prefs = ComposerPrefs::from_settings(stores.app_settings.read(cx).settings());
         let accounts = UploadAccounts::now(stores.accounts.read(cx));
+        let word = sign_in_word(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
+            c.starts_in(&word);
             c.keep_items(draft_copies::daemon_copies(), cx);
             c.set_prefs(prefs, cx)
         });
@@ -499,12 +508,13 @@ impl ChatPane {
                 if active != this.account {
                     this.start_over_for(active, cx);
                 }
-                let all = this.stores.accounts.read(cx).accounts();
-                let ended = all.iter().filter(|a| !a.has_session);
+                let accounts = this.stores.accounts.read(cx);
+                let ended = accounts.accounts().iter().filter(|a| !a.has_session);
                 let ended: Vec<_> = ended.map(|a| a.id.clone()).collect();
+                let word = sign_in_word(accounts);
                 this.composer_store.update(cx, |c, cx| {
                     ended.iter().for_each(|id| c.session_ended(id, cx));
-                    c.sessions_are(&ended, cx);
+                    c.sessions_are(&ended, &word, cx);
                 });
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
@@ -1492,9 +1502,11 @@ impl ChatPane {
         crate::stores::chat::forget_held_edits(cx);
         self.account = active;
         let accounts = UploadAccounts::now(self.stores.accounts.read(cx));
+        let word = sign_in_word(self.stores.accounts.read(cx));
         self.composer_store.update(cx, |c, cx| {
             c.reset(cx);
             c.accounts = accounts;
+            c.starts_in(&word);
         });
         self.composer.update(cx, |c, cx| c.forget_account(cx));
         // A first send of the last account's no longer holds

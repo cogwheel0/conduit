@@ -1,3 +1,4 @@
+import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -48,7 +49,7 @@ class FileAttachmentWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final attachedFiles = ref.watch(attachedFilesProvider);
+    final attachedFiles = ref.watch(boxFilesProvider);
     final importStatus = ref.watch(sharedAttachmentImportStatusProvider);
     final placeholderCount = importStatus.hasPlaceholders
         ? (importStatus.expectedFileCount - attachedFiles.length)

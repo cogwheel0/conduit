@@ -41,6 +41,7 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, Weak
 mod kept_folders;
 mod new_chat_folders;
 mod search;
+mod start_over;
 
 pub use search::SideSearch;
 use search::{connections_of, merged_search};
@@ -1800,8 +1801,13 @@ pub fn scope_change(last: Option<&Scope>, next: &Scope) -> ScopeChange {
     }
 }
 
+#[cfg(test)]
+pub use start_over::another_person;
+pub use start_over::{follow_person, start_over};
+
 /// Wires the list to the daemon's events and to account and route changes.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    follow_person(stores, cx);
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "chat-list",
@@ -1819,11 +1825,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         let s = stores.clone();
         cx.subscribe(&stores.connection, move |_, event, cx| match event {
             ConnectionEvent::Connected { .. } | ConnectionEvent::Gap if main(&s, cx) => {
-                s.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                    c.refresh_pinned_models(cx);
-                });
+                s.chat_list.update(cx, |c, cx| c.refresh_all(cx));
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
                 Event::ModelsChanged if main(&s, cx) => {
@@ -1869,11 +1871,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| c.reset(cx));
             }
             if change.refresh {
-                s.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                    c.refresh_pinned_models(cx);
-                });
+                s.chat_list.update(cx, |c, cx| c.refresh_all(cx));
             }
         }
     };

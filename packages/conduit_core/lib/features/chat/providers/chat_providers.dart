@@ -164,9 +164,12 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         keptByHermes,
         toldConnectionOf,
         toldThroughAccount;
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
+import 'package:conduit_core/utils/read_settled.dart'
+    show forgetFailure, readFirstAnswer;
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -188,6 +191,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
         TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
@@ -460,6 +464,7 @@ part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
+part 'chat_share_publishing.dart';
 part 'chat_shared_links.dart';
 part 'chat_shared_replies.dart';
 part 'chat_shown_message_ids.dart';

@@ -19,11 +19,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart'
     show libreChatAwaitingApprovalProvider;
-import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show
-        activeLibreChatAccountProvider,
-        libreChatCapabilitiesProvider,
-        libreChatDatabaseProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatActiveGenerationsProvider;
 import 'package:conduit_core/models/conversation.dart';
@@ -231,6 +227,13 @@ void main() {
           parent: scoped,
           retry: daemonProviderRetry,
           overrides: [
+            activeLibreChatAccountProvider.overrideWithValue(null),
+            libreChatSessionProvider.overrideWithBuild(
+              (_, _) => signedInToLibreChat(),
+            ),
+            libreChatSharingOfferedProvider.overrideWith(
+              LibreChatSharingOffered.new,
+            ),
             libreChatCapabilitiesProvider.overrideWith((ref) async {
               reads++;
               if (away) throw const SocketException('No route to host');
