@@ -3109,11 +3109,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Once [turn]'s send has settled, or [_clientStopSettles] has passed:
   /// a run that never lets go must not hold a stop, an account change or a
   /// quit.
-  Future<void> _sendSettled(_Turn turn) async {
+  Future<void> _sendSettled(
+    _Turn turn, {
+    Duration within = _clientStopSettles,
+  }) async {
     final sending = turn.pending?.sending;
     if (sending == null) return;
     try {
-      await sending.timeout(_clientStopSettles);
+      await sending.timeout(within);
     } on TimeoutException {
       DebugLogger.warning(
         'turn-stop-unsettled',
@@ -3554,11 +3557,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final session in List<_ChatSession>.of(_sessions)) {
       // The app's own answer runs on without these services.
       if (session.turn case final turn?
-          when !turn.finished &&
-              !turn.elsewhere &&
-              !session.root &&
-              !goesOn(turn)) {
-        await _stopChat(turn.chatId, AccountScope.capture(_container));
+          when !turn.finished && !turn.elsewhere && !session.root) {
+        // One that goes on has ended here, and still says so in its chat.
+        await (goesOn(turn)
+            ? _sendSettled(turn, within: const Duration(seconds: 1))
+            : _stopChat(turn.chatId, AccountScope.capture(_container)));
       }
       _close(session);
     }

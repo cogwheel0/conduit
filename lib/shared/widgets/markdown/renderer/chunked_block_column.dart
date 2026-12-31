@@ -8,6 +8,21 @@ import '../markdown_render_gate.dart';
 /// parts) inflate across frames instead of in one.
 const int markdownChunkedPartInflationThreshold = 128;
 
+/// Says whether a [ChunkedBlockColumn] built under it is read from its end: in
+/// a page that rests there its last blocks come first, and the others above.
+class BlocksFromTheEnd extends InheritedWidget {
+  const BlocksFromTheEnd({required this.when, required super.child, super.key});
+
+  final bool Function() when;
+
+  static bool _at(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<BlocksFromTheEnd>()?.when() ??
+      false;
+
+  @override
+  bool updateShouldNotify(BlocksFromTheEnd oldWidget) => false;
+}
+
 /// A column of markdown block widgets that inflates in bounded batches.
 ///
 /// Attribution profiling of the multi-second freeze when opening a
@@ -58,6 +73,7 @@ class ChunkedBlockColumn extends StatefulWidget {
 
 class _ChunkedBlockColumnState extends State<ChunkedBlockColumn> {
   late int _revealed;
+  late final bool _fromTheEnd;
   bool _revealScheduled = false;
   MarkdownRenderGate? _gate;
   bool _holdingGate = false;
@@ -65,6 +81,7 @@ class _ChunkedBlockColumnState extends State<ChunkedBlockColumn> {
   @override
   void initState() {
     super.initState();
+    _fromTheEnd = BlocksFromTheEnd._at(context);
     _revealed =
         widget.revealImmediately ||
             widget.children.length <= widget.initialChunk
@@ -154,9 +171,16 @@ class _ChunkedBlockColumnState extends State<ChunkedBlockColumn> {
 
   @override
   Widget build(BuildContext context) {
-    final children = _isComplete
-        ? widget.children
-        : widget.children.sublist(0, _revealed);
+    final all = widget.children;
+    final children = _fromTheEnd
+        ? [
+            // By their place in the text: those above come in before them.
+            for (var i = all.length - _revealed; i < all.length; i++)
+              KeyedSubtree(key: ValueKey(i), child: all[i]),
+          ]
+        : _isComplete
+        ? all
+        : all.sublist(0, _revealed);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
