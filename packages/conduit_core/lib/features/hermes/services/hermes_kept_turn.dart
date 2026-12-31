@@ -545,7 +545,7 @@ List<ChatMessage> _withKept(
             ? withHermesThoughts(answer.metadata, const [])
             : answer.metadata,
         ...?last.metadata,
-      },
+      }..remove(kHermesRestoredDesktopRunningMetadataKey),
       error: last.error ?? (failure ? answer.error : null),
     ),
   ];
