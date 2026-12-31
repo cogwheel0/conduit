@@ -187,20 +187,22 @@ HermesPromptChat? _hermesPromptChat(
 /// [owner]'s chat, in the Open WebUI account that keeps it. That server only
 /// stores what Hermes answers, so only this device can tell of a prompt or an
 /// end there. None for a temporary chat, which a tap could not open again, nor
-/// where Hermes's own push tells of [event].
+/// where Hermes's own push tells of [event], as it does of a turn that Hermes
+/// [took].
 ({String accountId, String chatId, String? title})? _openWebUiPlace(
   dynamic ref,
   _HermesConversationOwner owner,
   String event,
-  String? connectionId,
-) {
+  String? connectionId, {
+  bool took = true,
+}) {
   final database = owner._mutationOwner.openWebUiDatabase;
   final chatId = owner._conversationId;
   final began = owner._conversationSnapshot;
   if (database == null ||
       chatId == null ||
       isUnstoredChat(began) ||
-      _hermesPushesEvery(ref, event, connectionId)) {
+      took && _hermesPushesEvery(ref, event, connectionId)) {
     return null;
   }
   final accountId = (ref.read(databaseManagerProvider) as DatabaseManager)
@@ -216,13 +218,14 @@ HermesPromptChat? _hermesPromptChat(
 }
 
 /// What to tell of the end of [owner]'s turn, answered by [message] in run
-/// [runId]; the rest as for [_hermesPromptChat]. Null when no chat can be named,
+/// [runId], which Hermes [took] or not; the rest as for [_hermesPromptChat]. Null when no chat can be named,
 /// or another way tells of it.
 HermesTurnCompletion? _hermesTurnCompletion(
   dynamic ref,
   _HermesConversationOwner owner,
   ChatMessage message, {
   required String runId,
+  required bool took,
   required String? connectionId,
   required String? fallbackSessionId,
   required String? Function(String sessionId) knownTitle,
@@ -231,7 +234,13 @@ HermesTurnCompletion? _hermesTurnCompletion(
   final sessionId = named is String ? named : '';
   if (owner.usesOpenWebUiBackend) {
     final event = message.error == null ? 'reply' : 'reply_failed';
-    final place = _openWebUiPlace(ref, owner, event, connectionId);
+    final place = _openWebUiPlace(
+      ref,
+      owner,
+      event,
+      connectionId,
+      took: took,
+    );
     if (place == null) return null;
     return HermesTurnCompletion(
       connectionId: connectionId ?? '',

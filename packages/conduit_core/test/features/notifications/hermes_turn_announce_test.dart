@@ -111,6 +111,8 @@ final class _ScriptedHermesApi extends HermesApiService {
     CancelToken? cancelToken,
   }) async => 'session-new';
 
+  bool refusesRuns = false;
+
   @override
   Future<String> createRun({
     required String input,
@@ -120,6 +122,7 @@ final class _ScriptedHermesApi extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
   }) async {
+    if (refusesRuns) throw StateError('run refused');
     if (!started.isCompleted) started.complete();
     return 'run-1';
   }
@@ -1276,25 +1279,51 @@ void main() {
     });
   }
 
-  test('a Hermes answer in an Open WebUI chat that fails is told as failed, and '
-      'one that is stopped not at all', () async {
-    for (final stops in [false, true]) {
-      final service = _ScriptedHermesApi(null);
-      final container = _container(service, databases: _accountDatabases());
+  for (final (what, service, stops, pushed, told)
+      in <(String, HermesBackendService Function(), bool, bool, bool)>[
+    ('that fails', () => _ScriptedHermesApi(null), false, false, true),
+    (
+      'that fails, with push for that,',
+      () => _ScriptedHermesApi(null),
+      false,
+      true,
+      false,
+    ),
+    // Hermes never took these two, and has nothing to push.
+    ('without a session, with push for that,', _DesktopTurns.new, false, true, true),
+    (
+      'whose run is refused, with push for that,',
+      () => _ScriptedHermesApi(null)..refusesRuns = true,
+      false,
+      true,
+      true,
+    ),
+    ('that is stopped', () => _ScriptedHermesApi(null), true, false, false),
+  ]) {
+    test('a Hermes answer in an Open WebUI chat $what is '
+        '${told ? 'told as failed' : 'not told'} by the app', () async {
+      final hermes = service();
+      final container = _container(
+        hermes,
+        databases: _accountDatabases(),
+        watches: HermesPushWatches()..sessionAuthority('conn-1', live: false),
+        push: pushed ? _pushOf(['reply_failed']) : null,
+      );
       addTearDown(container.dispose);
       final announced = await _runTurn(
         container,
         inOpenWebUiChat: true,
         whileRunning: (registry) async {
-          final live = await service.streaming.future;
+          if (hermes is! _ScriptedHermesApi || hermes.refusesRuns) return;
+          final live = await hermes.streaming.future;
           if (stops) return Future.wait(registry.cancelAll()).then((_) {});
           live.add(const HermesRunError('model overloaded'));
           await live.close();
         },
       );
-      check(announced.map((turn) => turn.failed)).deepEquals([if (!stops) true]);
-    }
-  });
+      check(announced.map((turn) => turn.failed)).deepEquals([if (told) true]);
+    });
+  }
 
   test('neither a prompt nor the end of a Hermes answer in a temporary chat of '
       'an account is told: a tap could not open it again', () async {

@@ -1740,9 +1740,13 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
   }
 
+  // Whether Hermes has the turn: what fails before, only this app can tell.
+  var taken = false;
+
   // A prompt kept off a model switch counts as sent once Hermes took it,
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
+    taken = true;
     // Its own record: a newer edit of the question can have its id by now.
     kept?.safe().ignore();
     ChatMessage accepted(ChatMessage message) =>
@@ -1796,6 +1800,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         owner,
         projection.message,
         runId: turnRunId,
+        took: taken,
         connectionId: runConnectionId,
         fallbackSessionId: capturedSessionId,
         knownTitle: (sessionId) => knownTitles?[sessionId],
