@@ -19,6 +19,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
     show regenerateHistoricalMessageById;
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/model.dart';
@@ -1557,8 +1558,10 @@ void main() {
           message.id == 'k1' ? message.copyWith(content: 'And ice?') : message,
       ]);
 
+      final asked = container.read(chatMessagesProvider)[2].timestamp;
       await regenerateHistoricalMessageById(container, 'k2');
       check(container.read(chatMessagesProvider).last.error).isNotNull();
+      check(container.read(chatMessagesProvider)[2].timestamp).equals(asked);
 
       // Sent again, it still cuts the turn that left the chat.
       await regenerateMessage(container, 'And ice?', null);
@@ -2920,14 +2923,19 @@ void main() {
         _chat[3],
       ]);
 
+      final asked = DateTime.now();
       await regenerateMessage(container, 'Compare @file:notes.txt', null);
 
       check(
         gateway.calls('prompt.submit').single['truncate_before_row_id'],
       ).equals(15);
-      final sent = container
-          .read(chatMessagesProvider)
-          .firstWhere((message) => message.id == 'u2');
+      final page = container.read(chatMessagesProvider);
+      final [_, _, sent, answer] = page;
+      // Stored anew, it has the time of that, and the time line above it.
+      check(sent.timestamp.isBefore(asked)).isFalse();
+      check(transcriptTimeLines(page, now: DateTime.now()).keys)
+        ..contains('u2')
+        ..not((it) => it.contains(answer.id));
       check(await undoLastHermesTurn(container)).isTrue();
       check(gateway.calls('session.undo')).length.equals(1);
       // The text row 15 stored names no row now.
