@@ -283,7 +283,11 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
         !DrawerChromeCompositionScope.isOpenAround(context)) {
       return;
     }
-    AdaptiveSnackBar.show(context, message: message);
+    AdaptiveSnackBar.show(
+      context,
+      message: message,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   Future<void> _retry() async {

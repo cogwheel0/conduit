@@ -132,6 +132,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 
 import 'made_artifacts.dart';
 import 'made_items.dart';
+import 'paced_answer_text.dart';
 import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
 
@@ -482,6 +483,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final messageChanged = !sameAnswer;
 
     if (messageChanged) {
+      comesOnScreen(another: true);
       _lastStreamingContent = null;
       _displayedContent = '';
       _displayedContentListenable.value = '';
@@ -1023,7 +1025,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         output,
         streaming: _uiTreatsAsStreaming,
       ),
-      answerId: widget.message.id,
+      answerId: firstShownId(ref, widget.message.id),
       text: (text, piece) => _buildEnhancedMarkdownContent(
         text,
         piece: piece,
@@ -1929,20 +1931,29 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final bodyTreatsAsStreaming = _uiTreatsAsStreaming;
 
     Widget buildDefault(BuildContext context) {
-      final markdown = StreamingMarkdownWidget(
-        content: processedContent,
-        isStreaming: bodyTreatsAsStreaming,
-        // Tokens should appear on the frame they arrive. The surrounding body
-        // already owns the single first-content reveal; re-fading every suffix
-        // makes streaming trail the model.
-        enableStreamingTextFade: false,
-        askConduitComposerTargetId: chatComposerTextInsertionTargetId,
-        stateScopeId: '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}',
+      final scopeId =
+          '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}';
+      final markdown = PacedAnswerText(
         answerId: _messageId,
-        onTapLink: _markdownLinkTapCallback,
+        scopeId: scopeId,
+        text: processedContent,
+        isStreaming: bodyTreatsAsStreaming,
+        awaitsFollowUps:
+            widget.showFollowUps && !widget.readOnly && _resolveActiveFollowUps().isEmpty,
         keeper: answerKeeper,
-        sources: activeSources,
-        imageBuilderOverride: _markdownImageBuilder,
+        builder: (text, {required isStreaming, required fades}) =>
+            StreamingMarkdownWidget(
+          content: text,
+          isStreaming: isStreaming,
+          enableStreamingTextFade: fades,
+          askConduitComposerTargetId: chatComposerTextInsertionTargetId,
+          stateScopeId: scopeId,
+          answerId: _messageId,
+          onTapLink: _markdownLinkTapCallback,
+          keeper: answerKeeper,
+          sources: activeSources,
+          imageBuilderOverride: _markdownImageBuilder,
+        ),
       );
       return VisualizationMessageScope(
         output: output,

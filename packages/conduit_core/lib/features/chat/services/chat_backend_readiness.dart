@@ -2,6 +2,9 @@
 /// regenerate or edit writes anything.
 library;
 
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -25,8 +28,12 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/chat_picks_session.dart';
-import 'package:riverpod/riverpod.dart' show AsyncValue, AsyncValueExtensions;
+import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/riverpod.dart'
+    show AsyncValue, AsyncValueExtensions, ProviderContainer;
 
 /// Why a chat's backend cannot take a turn now.
 enum ChatBackendNotReady {
@@ -335,7 +342,7 @@ Future<void>? accountStoreForTurn(
 /// then no chat is known to be that account's, and reading one is refused as if
 /// it didn't exist. Null when there is nothing to wait for, as in the demo, whose
 /// chats are in no store.
-Future<void>? accountStoreForRead(dynamic ref) {
+Future<bool?>? accountStoreForRead(dynamic ref) {
   if (_accountStore(ref) != null ||
       demoIsOn((provider) => ref.read(provider)) ||
       !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
@@ -346,6 +353,61 @@ Future<void>? accountStoreForRead(dynamic ref) {
     openWebUiAccountStorageIsolationProvider.notifier,
   ) as OpenWebUiAccountStorageIsolation;
   return isolation.opened(atMost: kAccountStoreOpening);
+}
+
+/// Waits, no longer than [kAccountStoreOpening], until a process that has just
+/// started has the account that is in charge: its saved sign-in is restored, or
+/// there is none, and its store is open or has failed to open.
+Future<void> accountOfThisStart(ProviderContainer ref) async {
+  final over = clock.now().add(kAccountStoreOpening);
+  final opens = switch (ref.read(primaryAccountKindProvider)) {
+    PrimaryAccountKind.libreChat => _libreChatOpens(ref),
+    PrimaryAccountKind.openWebUi => _openWebUiOpens(ref, over),
+  };
+  try {
+    await opens.timeout(kAccountStoreOpening);
+  } catch (_) {
+    // A start that fails, or takes longer, is the answers' own to tell.
+  }
+}
+
+Future<void> _libreChatOpens(ProviderContainer ref) async {
+  await _until(ref, libreChatSessionProvider, (session) => !session.isLoading);
+  if (ref.read(libreChatSessionProvider).value is LibreChatSignedInState) {
+    await _until(ref, libreChatDatabaseProvider, (store) => store != null);
+  }
+}
+
+/// The session is made anew on the way there, which ends one wait
+/// ([accountStoreForRead]) and begins the next.
+Future<void> _openWebUiOpens(ProviderContainer ref, DateTime over) async {
+  await _until(ref, isAuthLoadingProvider2, (loading) => !loading);
+  while (clock.now().isBefore(over)) {
+    final opening = accountStoreForRead(ref);
+    if (opening == null || await opening == false) return;
+  }
+}
+
+/// Waits until [provider] says something that [suffices], or fails.
+Future<void> _until<T>(
+  ProviderContainer ref,
+  ProviderListenable<T> provider,
+  bool Function(T said) suffices,
+) async {
+  final done = Completer<void>();
+  void end() {
+    if (!done.isCompleted) done.complete();
+  }
+
+  final said = ref.listen<T>(
+    provider,
+    (_, now) {
+      if (suffices(now)) end();
+    },
+    onError: (_, _) => end(),
+    fireImmediately: true,
+  );
+  await done.future.whenComplete(said.close);
 }
 
 /// How long a new chat waits to hear whether its account may keep it.

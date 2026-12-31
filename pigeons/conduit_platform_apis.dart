@@ -470,8 +470,7 @@ class PlatformNativeSheetItem {
   /// Draws the row in the accent color, as an action.
   bool? accent;
 
-  /// Draws the row as the sheet's profile summary: its large avatar beside
-  /// the row's own title and subtitle.
+  /// The sheet's profile summary: a large avatar beside title and subtitle.
   bool? usesProfileAvatar;
 
   String? filterAllLabel;
@@ -646,6 +645,7 @@ class PlatformNativeSheetDetail {
     this.discardCancelLabel,
     this.busy,
     this.announcement,
+    this.notice,
     this.edited,
     this.search,
     this.calendar,
@@ -664,8 +664,7 @@ class PlatformNativeSheetDetail {
   String? trailingActionId;
   String? trailingActionSfSymbol;
 
-  /// With it, the bar button pushes this page, as a row leading to it
-  /// would, rather than sending [trailingActionId].
+  /// With it, the bar button pushes this page and sends no action.
   String? trailingActionDetailId;
 
   /// What the page asks before its unsaved changes are dropped, by Back,
@@ -680,6 +679,9 @@ class PlatformNativeSheetDetail {
 
   /// Read out by assistive technology as the page is described with it.
   String? announcement;
+
+  /// The row that says [announcement], shown over the page, not in its list.
+  PlatformNativeSheetItem? notice;
 
   /// Holds changes not yet saved, made on this page or on the pages it
   /// leads to: leaving asks the discard question.
@@ -840,8 +842,7 @@ class PlatformNativeSheetModelSelectorRequest {
   String customReasoningEffortTitle;
   String customReasoningEffortHint;
 
-  /// The selected model's own settings (a coding agent's effort or service
-  /// tier), one row each.
+  /// The selected model's own settings (effort, service tier), a row each.
   List<PlatformNativeSheetModelControl> modelControls;
 
   /// What a control's row says while nothing is picked and it has no default.
@@ -1325,8 +1326,7 @@ enum PlatformNativeScreen {
 
 /// How a native screen ended.
 enum PlatformNativeScreenExit {
-  /// Not shown: this build or platform has no such screen, or another native
-  /// screen is up.
+  /// Not shown: no such screen here, or another native screen is up.
   unavailable,
 
   /// The person went back.

@@ -420,6 +420,21 @@ NativeSheetDetailConfig buildHermesJobPage(
             ),
           ],
         ),
+      if (state.writable)
+        NativeSheetSectionConfig(
+          items: [
+            NativeSheetItemConfig(
+              id: hermesJobRowId('delete', key),
+              title: l10n.hermesJobDelete,
+              sfSymbol: 'trash',
+              destructive: true,
+              showsDisclosure: false,
+              disabled: !actions.edit,
+              confirmMessage: l10n.hermesJobDeleteMessage,
+            ),
+          ],
+        ),
+      // Its runs come late: last, where they move nothing.
       if (state.desktop)
         NativeSheetSectionConfig(
           title: l10n.hermesJobRunHistory,
@@ -446,20 +461,6 @@ NativeSheetDetailConfig buildHermesJobPage(
                   sfSymbol: 'bubble.left',
                   showsDisclosure: false,
                 ),
-          ],
-        ),
-      if (state.writable)
-        NativeSheetSectionConfig(
-          items: [
-            NativeSheetItemConfig(
-              id: hermesJobRowId('delete', key),
-              title: l10n.hermesJobDelete,
-              sfSymbol: 'trash',
-              destructive: true,
-              showsDisclosure: false,
-              disabled: !actions.edit,
-              confirmMessage: l10n.hermesJobDeleteMessage,
-            ),
           ],
         ),
     ],

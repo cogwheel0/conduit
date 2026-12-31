@@ -13,6 +13,7 @@ import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_comparison_widgets.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/transcript_time_line.dart';
 import 'package:conduit/features/chat/widgets/user_message_bubble.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -26,6 +27,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart'
+    show kOpenWebUiTasksMetadataKey;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
@@ -35,6 +38,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -202,7 +206,9 @@ Map<String, double> _lines(WidgetTester tester) {
     if (node is RenderParagraph && node.hasSize) {
       final mark = _mark.firstMatch(node.text.toPlainText())?[0];
       final top = node.localToGlobal(Offset.zero).dy;
-      if (mark != null && top > 90 && top < 700) lines[mark] = top;
+      if (mark != null && top > 90 && top < 700) {
+        lines[mark] = (top * 1000).round() / 1000;
+      }
     }
     node.visitChildrenForSemantics(visit);
   }
@@ -270,7 +276,7 @@ void main() {
           chat
             ..appendToLastMessage('\n\nmarkEndx The end.')
             ..finishStreaming();
-          await tester.pump();
+          await _wholeAnswer(tester);
 
           final before = _lines(tester);
           check(before).containsKey(atEnd ? 'markEndx' : 'markAskedx');
@@ -288,6 +294,7 @@ void main() {
 
   _formulas();
   _edits();
+  _editedAtTheTop();
 
   // A branch has the ids of the chat it came from.
   for (final (name, branch) in [
@@ -505,7 +512,7 @@ void main() {
 
           compiler.hold = aside;
           chat
-            ..appendToLastMessage('\n\n$rest\n\nmarkLastx words.')
+            ..appendToLastMessage('\n\n$rest\n\nWords markLastx')
             ..finishStreaming();
           await tester.pump();
           // A first mount is prepared at once in tests: see
@@ -517,7 +524,7 @@ void main() {
             check(buttons.evaluate()).isEmpty();
             compiler.open();
           }
-          for (var frame = 0; frame < 20; frame++) {
+          for (var frame = 0; frame < 40; frame++) {
             if (buttons.evaluate().isNotEmpty) break;
             check(_lines(tester)).not((it) => it.containsKey('markLastx'));
             await tester.pump(const Duration(milliseconds: 16));
@@ -858,11 +865,21 @@ class _HeldCompiler extends MarkdownCompileService {
   }
 }
 
-/// Frames for the page's own work, which waits on nothing but the test's clock.
+/// Frames for the page's own work, which waits on nothing but the test's clock,
+/// and for the words of an answer to be out.
 Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
-    await tester.pump(const Duration(milliseconds: 400));
+  for (var i = 0; i < 48; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
   }
+}
+
+/// Frames in which the last word of an answer that has ended is out, and its
+/// buttons with it.
+Future<void> _wholeAnswer(WidgetTester tester) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  check(find.byKey(const ValueKey('actions')).evaluate()).isNotEmpty();
 }
 
 Future<({ProviderContainer app, Future<void> Function() close})> _open(
@@ -925,7 +942,9 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isOnlineProvider.overrideWithValue(true),
       conversationsProvider.overrideWith(_Conversations.new),
-      modelsProvider.overrideWith(_Models.new),
+      modelsProvider.overrideWith(
+        hermes == null ? _Models.new : _HermesModels.new,
+      ),
       foldersProvider.overrideWith(_Folders.new),
       toolsListProvider.overrideWith(_Tools.new),
       personalizationSettingsProvider.overrideWith(_Pers.new),

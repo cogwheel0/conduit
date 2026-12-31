@@ -77,8 +77,14 @@ class ChannelPosts {
 
   bool isTaken(String messageId) => _taken.contains(messageId);
 
+  /// The messages that the server is known to have, by the [_Post.tempId] of ours
+  /// that each is. That one is never posted again: the socket can bring it while it
+  /// is looked for, or while its sender waits to send it once more.
+  final _found = <String, ChannelMessage>{};
+
   /// The server has the post [tempId]: it is [message].
   void taken(String tempId, ChannelMessage message) {
+    _found[tempId] = message;
     _unsettled.removeWhere((post, _) => post.tempId == tempId);
     _taken.add(message.id);
     _answered = max(_answered, message.createdAt ?? 0);
@@ -144,6 +150,7 @@ class ChannelPosts {
                     .map(ChannelMessage.fromJson),
           ),
         );
+    if (_found[post.tempId] case final there?) return _settled(post, there);
     onSend?.call(since);
     try {
       final json = await _api.postChannelMessage(

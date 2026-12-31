@@ -72,6 +72,31 @@ void main() {
         'A, B; x | y; one two',
       ),
       (
+        'a rule in a quote, and a heading\'s line there',
+        '> Tides\n> ===\n> High at nine\n>\n> ---\n> > Low at three\n> > ***',
+        'Tides High at nine Low at three',
+      ),
+      (
+        'a heading with a short line under it',
+        'Tides\n==\nHigh at nine\n\nWinds\n--\nCalm\n-\nSo far',
+        'Tides High at nine Winds Calm So far',
+      ),
+      (
+        'marks that are no line under a heading',
+        'Tides are\n\n==\nx == y\n-- so far',
+        'Tides are == x == y -- so far',
+      ),
+      (
+        'marks in a quote below a line that is not in it, and the other way',
+        'Tides\n> ==\n\n> Winds\n--',
+        'Tides == Winds --',
+      ),
+      (
+        'a heading that ends as a quote begins, and one in a quote',
+        'High >\n==\nat nine\n\n> Low >\n>--\n> at three',
+        'High > at nine Low > at three',
+      ),
+      (
         'a table that is not finished',
         '| Day | Morning |\n| --- | --- |',
         'Day, Morning',

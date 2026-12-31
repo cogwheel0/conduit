@@ -120,6 +120,8 @@ extension _TurnColumns on TurnsService {
             id,
     ],
     displayNames: _answerNames(session, turn),
+    queuedHere:
+        _container.read(followedHermesAnswersProvider)[turn.messageId] ?? false,
   );
 
   Map<String, String> _writtenNames(_ChatSession? session) =>

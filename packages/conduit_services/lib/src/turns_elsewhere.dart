@@ -164,7 +164,7 @@ extension _AnswersElsewhere on TurnsService {
         answer == null ||
         !answer.isStreaming ||
         !_events.watches(chatId) ||
-        !_container.read(followedHermesAnswersProvider).contains(answer.id)) {
+        !_container.read(followedHermesAnswersProvider).containsKey(answer.id)) {
       return false;
     }
     session.followsElsewhere = true;

@@ -3,9 +3,10 @@ part of 'chat_providers.dart';
 /// The turn that Hermes runs already, which the run of this owner only follows.
 final _followed = Expando<HermesStartedTurn>();
 
-/// The answers being written, by id, of turns that are followed so, in every chat. A
-/// host tells them as not its own: only a Stop ends one at Hermes.
-final followedHermesAnswersProvider = Provider<Set<String>>((_) => {});
+/// The answers being written, by id, of turns that are followed so, in every chat, and
+/// whether each is to a message queued here. A host tells them as not its own: only a
+/// Stop ends one at Hermes.
+final followedHermesAnswersProvider = Provider<Map<String, bool>>((_) => {});
 
 /// The turn of a message queued here that Hermes began last, in the chat open where this
 /// is read. Each is its own event: no two are equal.
@@ -42,7 +43,7 @@ List<ChatMessage> _messagesOfTurn(
 /// Lets go of [answerId] of [followedHermesAnswersProvider], as its chat closes: Hermes
 /// goes on with it, and is told nothing.
 void leaveFollowedHermesAnswer(ProviderContainer container, String answerId) {
-  if (!container.read(followedHermesAnswersProvider).contains(answerId)) return;
+  if (!container.read(followedHermesAnswersProvider).containsKey(answerId)) return;
   final registry = container.read(hermesRunRegistryProvider);
   container
       .read(_hermesRunProjectionStoreProvider)
@@ -164,7 +165,8 @@ void _followHermesTurn(
       ),
     );
   }
-  final followed = ref.read(followedHermesAnswersProvider)..add(answerId);
+  final followed = ref.read(followedHermesAnswersProvider)
+    ..[answerId] = started.queuedHere;
   if (!started.queuedHere) notifier.answersAskedHere.follow(answerId);
   notifier.addMessages([question, answer]);
   if (started.queuedHere) {

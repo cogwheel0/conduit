@@ -303,18 +303,58 @@ void main() {
     check((await queued()).single.status).equals(OutboxStatus.pending);
   });
 
-  test('nothing is said of a chat that is deleted here since', () async {
+  for (final kept in [false, true]) {
+    test('of a chat that is deleted here since nothing is said, nor is more of it '
+        'sent${kept ? ', and it is back when that is refused' : ''}', () async {
+      if (kept) refuses('/api/convos', 400);
+      refuses(
+        '/api/convos/update',
+        400,
+        first: () => db.chatsDao.tombstoneWithOutbox('c1'),
+      );
+      await change(title: 'Beans', pinned: true, archived: true);
+      await engine.drain();
+
+      check(asked('/api/convos/pin')).isEmpty();
+      check(asked('/api/convos/archive')).isEmpty();
+      if (kept) {
+        check(told.single.$1).equals(ChatRefusal.deleted);
+        await isBack();
+      } else {
+        check(told).isEmpty();
+        check(await chat()).isNull();
+        check(fake.conversations).isEmpty();
+      }
+    });
+  }
+
+  test('of a chat that is gone by the next of its changes only that is '
+      'said', () async {
+    refuses('/api/convos/update', 400);
     refuses(
-      '/api/convos/update',
-      400,
-      first: () => db.chatsDao.tombstoneWithOutbox('c1'),
+      '/api/convos/pin',
+      404,
+      first: () async => fake.conversations.remove('c1'),
     );
-    await change(title: 'Beans');
+    await change(title: 'Beans', pinned: true);
     await engine.drain();
 
-    check(told).isEmpty();
+    check(told).deepEquals([(ChatRefusal.gone, 'Beds')]);
     check(await chat()).isNull();
-    check(fake.conversations).isEmpty();
+  });
+
+  test('a copy read before a refused delete goes over nothing of the chat that '
+      'is back', () async {
+    final adapter = LibreChatChatAdapter(engine);
+    final before = (await adapter.fetchRaw('c1'))!;
+    fake.conversations['c1']!['title'] = 'Beds and paths';
+    refuses('/api/convos', 400);
+    await db.chatsDao.tombstoneWithOutbox('c1');
+    await engine.drain();
+    await isBack(title: 'Beds and paths');
+
+    await adapter.mergeServer(before);
+    check((await chat())!.title).equals('Beds and paths');
   });
 
   for (final status in [401, 429, 500, 503]) {

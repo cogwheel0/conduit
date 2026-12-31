@@ -1785,8 +1785,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
 
   // Notifies about a turn that ended without being stopped, as a push for it
-  // would: the reply, or its failure. Only for a native Hermes chat; a Hermes
-  // turn inside an Open WebUI chat belongs to that chat.
+  // would: the reply, or its failure, also of one inside an Open WebUI chat.
   var announcedFinish = false;
   // Its own id: a regeneration runs into the same assistant message.
   final turnRunId = const Uuid().v4();
