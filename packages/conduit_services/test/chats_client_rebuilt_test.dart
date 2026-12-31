@@ -162,6 +162,31 @@ void main() {
     });
   }
 
+  test('tags are changed one at a time in the order asked for, and not in the '
+      'account that comes meanwhile', () async {
+    const garden = ChatTagEdit(chatId: 'srv-chat', name: 'garden');
+    var held = asked.whileTagging = Completer<void>();
+    final adding = chats.addTag(garden);
+    final removing = chats.removeTag(garden);
+    await pumpEventQueue();
+    expect(asked.toggles, ['tag srv-chat']);
+    held.complete();
+    expect((await adding).tags.single.name, 'garden');
+    expect((await removing).tags, isEmpty);
+    expect(asked.toggles, ['tag srv-chat', 'untag srv-chat']);
+
+    held = asked.whileTagging = Completer<void>();
+    final first = chats.addTag(garden);
+    final late = chats.removeTag(garden);
+    await pumpEventQueue();
+    session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    first.ignore();
+    held.complete();
+    await expectLater(late, throwsA(isA<RpcError>()));
+    expect(asked.toggles.where((it) => it == 'untag srv-chat').length, 1);
+  });
+
   test('the windows are told of a rename when the client is rebuilt during '
       'the fetch after it', () async {
     engine.whilePulling = rebuild;

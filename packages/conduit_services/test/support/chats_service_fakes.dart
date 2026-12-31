@@ -124,6 +124,9 @@ final class NotingOwuiApi extends ApiService {
   Future<void> markConversationUnread(String id) async =>
       toggles.add('unread $id');
 
+  /// Holds the answer to a tag.
+  Completer<void>? whileTagging;
+
   /// Runs while the server reads tags.
   void Function()? whileReadingTags;
 
@@ -148,6 +151,7 @@ final class NotingOwuiApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     toggles.add('tag $chatId');
+    await whileTagging?.future;
     return [
       {'id': name, 'name': name},
     ];
