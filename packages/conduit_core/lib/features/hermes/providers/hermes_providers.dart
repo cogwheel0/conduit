@@ -71,6 +71,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
@@ -1999,7 +2000,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
       admission == _connectionMutationEpoch;
 
   Future<void> _cancelActiveRuns() async {
-    final stopFutures = ref.read(hermesRunRegistryProvider).cancelAll();
+    final registry = ref.read(hermesRunRegistryProvider);
+    registry.requests.cutAll();
+    final stopFutures = registry.cancelAll();
 
     // cancelAll() revokes every run token synchronously. Interrupt session-key
     // preparation only after that ownership boundary has moved so chat
@@ -2432,11 +2435,15 @@ Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) {
   if (service is! HermesDesktopApiService) {
     return Stream.value(HermesDesktopTurnState.idle);
   }
-  final conversation = ref.watch(activeConversationProvider);
-  if (!isNativeHermesConversation(conversation)) {
-    return Stream.value(HermesDesktopTurnState.idle);
-  }
-  final storedId = conversation?.metadata['hermesSessionId']?.toString();
+  // By the session alone: made anew with every change to the chat (its title, its
+  // messages), it would not be known for a moment each time.
+  final storedId = ref.watch(
+    activeConversationProvider.select(
+      (chat) => isNativeHermesConversation(chat)
+          ? chat?.metadata['hermesSessionId']?.toString()
+          : null,
+    ),
+  );
   if (storedId == null || storedId.isEmpty) {
     return Stream.value(HermesDesktopTurnState.idle);
   }
@@ -4450,7 +4457,13 @@ class HermesRunRegistry {
     _completions.add(completion);
   }
 
-  void dispose() => _completions.close();
+  /// Those that ask for the runs' names.
+  final requests = HermesRunRequests();
+
+  void dispose() {
+    requests.cutAll();
+    _completions.close();
+  }
 
   /// Calls [callback] once no run is active: now, or when the last one ends.
   void whenIdle(void Function() callback) =>
@@ -4717,10 +4730,15 @@ class HermesRunRegistry {
   /// Cancels and forgets the run for [assistantMessageId]. The returned future
   /// waits for both the owner-bound remote stop (when the run id is known) and
   /// pending transport settlement (when create/preflight is still in flight).
-  Future<void>? cancel(HermesRunKey key) {
+  ///
+  /// This is the person's Stop, so a run that has no id yet is waited for
+  /// ([HermesRunRequests]). [cancelOwned] and [cancelAll] wait for none.
+  Future<void>? cancel(HermesRunKey key) => _cancel(key, kHermesTurnStopped);
+
+  Future<void>? _cancel(HermesRunKey key, String why) {
     final run = _runs.remove(key);
     if (run == null) return null;
-    final stopped = _cancelDetached(run);
+    final stopped = _cancelDetached(run, why);
     _notifyIfIdle();
     return stopped;
   }
@@ -4732,6 +4750,7 @@ class HermesRunRegistry {
     HermesRunKey key, {
     required CancelToken cancelToken,
   }) {
+    requests.cut(cancelToken);
     final run = _runs[key];
     if (run == null || !identical(run.cancelToken, cancelToken)) return null;
     _runs.remove(key);
@@ -4764,10 +4783,10 @@ class HermesRunRegistry {
     return cancel(matches.single);
   }
 
-  Future<void> _cancelDetached(_ActiveRun run) async {
+  Future<void> _cancelDetached(_ActiveRun run, [String why = 'ended']) async {
     run.cancelled = true;
     _stopped[run.cancelToken] = true;
-    run.cancelToken.cancel('stopped');
+    run.cancelToken.cancel(why);
     for (final callback in run.onCancelled) {
       try {
         callback();
@@ -4797,12 +4816,23 @@ class HermesRunRegistry {
     }
   }
 
+  /// Ends the run of [cancelToken] here alone ([kHermesTurnLeft]).
+  void leave(CancelToken cancelToken) {
+    for (final run in _runs.values) {
+      if (identical(run.cancelToken, cancelToken)) run.stopRemote = null;
+    }
+    cancelToken.cancel(kHermesTurnLeft);
+  }
+
   List<Future<void>> cancelAll() => cancelWhere((_) => true);
 
-  List<Future<void>> cancelWhere(bool Function(HermesRunKey key) test) {
+  List<Future<void>> cancelWhere(
+    bool Function(HermesRunKey key) test, {
+    String why = 'ended',
+  }) {
     final stops = <Future<void>>[];
     for (final key in _runs.keys.where(test).toList(growable: false)) {
-      final stop = cancel(key);
+      final stop = _cancel(key, why);
       if (stop != null) stops.add(stop);
     }
     return stops;

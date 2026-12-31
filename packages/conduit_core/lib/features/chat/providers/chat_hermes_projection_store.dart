@@ -305,6 +305,16 @@ final class _HermesRunProjectionStore {
       if (!projection.finalized) ?projection.keeper?.storeWords(),
   ]);
 
+  /// Nothing is written of the running [answers] any more. Gives what cancels them.
+  List<CancelToken> leave(Set<String> answers) {
+    final left = [
+      for (final projection in _byKey.values)
+        if (!projection.finalized && answers.contains(projection.message.id))
+          projection,
+    ]..forEach(discard);
+    return [for (final projection in left) projection.cancelToken];
+  }
+
   bool appendContent(_HermesRunProjection projection, String content) {
     if (content.isEmpty || !isCurrent(projection) || projection.finalized) {
       return false;

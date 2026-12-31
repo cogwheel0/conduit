@@ -171,6 +171,14 @@ abstract interface class HermesDesktopTurnService
   });
 }
 
+/// Why a turn is cancelled that ends here alone, as the app does: Hermes goes on
+/// with it, and is told nothing.
+const String kHermesTurnLeft = 'Left to Hermes';
+
+/// Whether [turn] was cancelled so, and not stopped.
+bool hermesTurnIsLeft(CancelToken? turn) =>
+    turn?.cancelError?.error == kHermesTurnLeft;
+
 /// The turns of a gateway's sessions, whoever asked for them.
 abstract interface class HermesSessionTurns {
   /// Whether one runs in session [storedId], as last heard.

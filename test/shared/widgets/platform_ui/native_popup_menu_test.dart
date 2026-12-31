@@ -309,7 +309,9 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('a section title in the ${platform.name} Flutter menu is a '
-        'heading that takes no tap', (tester) async {
+        'heading that takes no tap, and its check mark is said', (
+      tester,
+    ) async {
       PlatformUiCapabilities.debugPlatformOverride = platform;
       PlatformUiCapabilities.debugIOSMajorVersionOverride = 25;
       PlatformUiCapabilities.debugNativeIOS26Override = false;
@@ -318,7 +320,15 @@ void main() {
         host(
           AdaptivePopupMenuButton.text<int>(
             label: 'Error',
-            items: titledItems,
+            items: [
+              ...titledItems,
+              const AdaptivePopupMenuItem<int>(label: 'Kept', checked: true),
+              const AdaptivePopupMenuItem<int>(
+                label: 'Fixed',
+                checked: true,
+                enabled: false,
+              ),
+            ],
             onSelected: (_, entry) => chosen.add(entry.value),
           ),
         ),
@@ -337,6 +347,19 @@ void main() {
           hasTapAction: false,
         ),
       );
+      final sheet = platform == TargetPlatform.iOS;
+      for (final (label, checked) in [
+        ('Kept', true),
+        ('Fixed', true),
+        ('Export', false),
+      ]) {
+        expect(
+          tester.getSemantics(find.text(label)),
+          sheet
+              ? isSemantics(label: label, isSelected: checked)
+              : isSemantics(label: label, isChecked: checked),
+        );
+      }
       await tester.tap(title, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(title, findsOneWidget);
@@ -661,19 +684,16 @@ final _transparentPixel = Uint8List.fromList(const [
 /// The native side of the menu buttons: what each was last told to show.
 final class _NativeMenuButtons {
   _NativeMenuButtons() {
-    final messenger =
-        TestWidgetsFlutterBinding.instance.defaultBinaryMessenger;
+    final messenger = TestWidgetsFlutterBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
       call,
     ) async {
       if (call.method != 'create') return null;
       final arguments = call.arguments as Map;
       final id = arguments['id'] as int;
-      final params =
-          const StandardMessageCodec().decodeMessage(
-                ByteData.sublistView(arguments['params'] as Uint8List),
-              )
-              as Map;
+      final params = const StandardMessageCodec().decodeMessage(
+        ByteData.sublistView(arguments['params'] as Uint8List),
+      ) as Map;
       shown[id] = (
         isDark: params['isDark'] as bool,
         tint: (params['style'] as Map)['tint'] as int?,

@@ -163,6 +163,9 @@ class _Server implements HttpClientAdapter {
   /// What an older server, which sends the whole text with each event and
   /// counts no pieces, has of the answer until its task is over.
   String? half;
+
+  /// The answer its filters were given.
+  String? filtered;
   String get _version => half == null ? '0.14.3' : '0.8.12';
   final Map<String, Map<String, dynamic>> chats = {};
   final List<String> log = [];
@@ -288,11 +291,10 @@ class _Server implements HttpClientAdapter {
         };
       }
       if (path == '/api/chat/completed' && half != null) {
-        return {
-          'messages': [
-            {'id': asked!['id'], 'role': 'assistant', 'content': half},
-          ],
-        };
+        // Its filters are given the client's messages, not what it has stored.
+        final messages = form['messages'] as List;
+        filtered = (messages.last as Map)['content'] as String;
+        return {'messages': messages};
       }
       if (path.endsWith('/runs') || path.startsWith('/api/tasks/chat/')) {
         final tasks = [if (path.contains('/$running')) 'task-1'];
@@ -873,7 +875,7 @@ Future<void> _turn(
     }
     check(because: 'moves', films).isEmpty();
     check(server.log).contains('chat:active');
-    if (older) check(server.log).contains('POST /api/chat/completed');
+    if (older) check(server.filtered).isNotNull().contains('markLastx');
     final answer = app.read(chatMessagesProvider).last;
     check(answer.isStreaming).isFalse();
     check(answer.content).contains('markLastx');

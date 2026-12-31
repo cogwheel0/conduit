@@ -753,10 +753,9 @@ Future<void> durableSend(
   final assistantPlaceholder = voiceReply == null
       ? placeholder
       : _voiceReplyMessage(placeholder, voiceReply);
-  ref.read(chatMessagesProvider.notifier).addMessages([
-    userMessage,
-    assistantPlaceholder,
-  ]);
+  (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+    ..answersAskedHere.add(placeholder)
+    ..addMessages([userMessage, assistantPlaceholder]);
   final durableOptimisticMessages = List<ChatMessage>.unmodifiable(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
   );

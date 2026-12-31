@@ -8626,6 +8626,13 @@
       "title": {"type": "String"}
     }
   },
+  "chatDeleteRefused": "Your server didn't delete “{title}”. It's back in your chats.",
+  "@chatDeleteRefused": {
+    "description": "Notice when the server refused to delete a chat that was already taken off the list: it is in the list again. The refusal stays, so it doesn't say to try again. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "chatGoneFromServer": "“{title}” is no longer on your server, so the change wasn't saved there.",
   "@chatGoneFromServer": {
     "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",

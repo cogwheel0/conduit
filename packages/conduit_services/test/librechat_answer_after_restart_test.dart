@@ -22,9 +22,12 @@ import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/window.dart';
 
-/// Has a database's read wait for what it is given.
+/// Has a database's read of [chatId] wait for what it is given. Others, such as
+/// the chat list's, come at any time.
 final class _HeldRead extends QueryInterceptor {
-  _HeldRead(this.next);
+  _HeldRead(this.chatId, this.next);
+
+  final String chatId;
 
   final Completer<void>? Function() next;
 
@@ -34,7 +37,7 @@ final class _HeldRead extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
-    await next()?.future;
+    if (args.contains(chatId)) await next()?.future;
     return super.runSelect(executor, statement, args);
   }
 }
@@ -54,7 +57,7 @@ void main() {
   late List<Map<String, Object?>> says;
   late int asked;
 
-  /// Holds the next read of the chats' database, where there is one.
+  /// Holds the next read of the chat from the database, where there is one.
   Completer<void>? chatRead;
 
   Map<String, dynamic> message(String id, String text, {bool half = false}) => {
@@ -124,7 +127,7 @@ void main() {
     Future<CoreRuntime> start() => startTestCore(
       temporary,
       interceptDatabase: (file) =>
-          file.startsWith('librechat_') ? _HeldRead(() {
+          file.startsWith('librechat_') ? _HeldRead(chatId, () {
             final held = chatRead;
             chatRead = null;
             return held;

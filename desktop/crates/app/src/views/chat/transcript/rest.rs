@@ -29,6 +29,16 @@ impl Transcript {
         }
     }
 
+    /// The chat may be longer by itself: the page stays where its end was, and goes with
+    /// the next answer asked for here. Where nothing came, that still is its end, and the
+    /// list follows it again.
+    pub(super) fn stay_at_old_end(&mut self) {
+        if self.chase.is_none() && self.list.is_following_tail() {
+            self.list.pause_following_tail();
+            self.parked = true;
+        }
+    }
+
     /// Something more comes under an answer that had ended: the view stays.
     pub(super) fn rest_now(&mut self) {
         if self.rest.is_none() && self.list.is_following_tail() {
@@ -91,6 +101,9 @@ impl Transcript {
     /// view where it is, whatever its rows were measured as since. What was above the
     /// message box stays above it as that grows, or the window gets lower.
     pub(super) fn step_rest(&mut self, window: &mut Window, cx: &App) {
+        if self.went_with_words() {
+            self.rests_here();
+        }
         match self.rest.clone() {
             None => {}
             Some(Rest::Awaited { .. }) if !self.follows_end() => self.rest = None,
@@ -122,6 +135,7 @@ impl Transcript {
                 }
                 let less = room - self.room();
                 if less.abs() > 0.5 {
+                    self.taken_by_hand();
                     self.list.scroll_by(px(less));
                     self.keep_place();
                 }

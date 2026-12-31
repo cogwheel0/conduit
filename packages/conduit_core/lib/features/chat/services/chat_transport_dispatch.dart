@@ -349,6 +349,10 @@ Future<bool> dispatchChatTransport({
   // stream instead of adopting a token selected while generation was active.
   final chatCompletedAuthSnapshot = api.captureAuthSnapshot();
 
+  final storesFiltered = isTemporary || isTemporaryChat(activeConversationId)
+      ? null
+      : storesTextsLeftByOutlet(ref, activeConversationId);
+
   // 1. Write transport + flow metadata onto assistant message
   writeTransportMetadata(
     ref: ref,
@@ -509,6 +513,13 @@ Future<bool> dispatchChatTransport({
       if (!ownsConversation()) return;
       messagesNotifier().updateMessageById(messageId, updater);
     },
+    onTextsLeftByOutlet: storesFiltered == null
+        ? null
+        : (left) async {
+            final taken = await storesFiltered(left);
+            if (ownsConversation()) messagesNotifier().leftByOutlet.addAll(taken);
+            return taken;
+          },
     modelUsesReasoning: modelUsesReasoning,
     toolsEnabled: toolsEnabled,
     ownsStreamContext: ownsConversation,

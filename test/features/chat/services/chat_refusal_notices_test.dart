@@ -76,6 +76,7 @@ void main() {
         switch (one['says']) {
           'chatChangeRefused' => en.chatChangeRefused(title),
           'chatMoveRefused' => en.chatMoveRefused(title),
+          'chatDeleteRefused' => en.chatDeleteRefused(title),
           'chatGoneFromServer' => en.chatGoneFromServer(title),
           _ => en.chatChangesRefused,
         },

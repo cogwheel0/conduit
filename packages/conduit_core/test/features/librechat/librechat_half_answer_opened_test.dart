@@ -8,8 +8,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -143,6 +145,53 @@ void main() {
     open(await loaded());
     await shows('At noon and at midnight.');
     check(asked).equals(1);
+  });
+
+  test('of an account left while its server is asked stays with that account',
+      () async {
+    device.libreChat.addUser(email: 'blake@example.com', password: 'pw-blake');
+    final auth = LibreChatAuthService(
+      libreChatServer,
+      adapter: device.libreChat,
+    );
+    final blake =
+        await auth.signIn(email: 'blake@example.com', password: 'pw-blake')
+            as LibreChatSignedIn;
+    auth.close();
+    final next = await app
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(
+          server: libreChatServer,
+          session: blake.session,
+          activate: false,
+        );
+    app.listen(chatMessagesProvider, (_, _) {});
+    await _reaches(app, libreChatStreamClientProvider, _there);
+    final before = app.read(libreChatStreamClientProvider);
+    final out = Completer<void>();
+    final held = Completer<Map<String, Object?>>();
+    status = () {
+      out.complete();
+      return held.future;
+    };
+    final half = await loaded();
+    final looked = lookAtLibreChatReply(app, half);
+    await out.future;
+    await app.read(primaryAccountSwitcherProvider).useLibreChat(next.id);
+    await _reaches(
+      app,
+      libreChatStreamClientProvider,
+      (streams) => streams != null && !identical(streams, before),
+    );
+    held.complete({'active': false});
+    await looked;
+    check(
+      device.libreChat.requests.where(
+        (request) =>
+            request.path.contains('conv-live') &&
+            device.libreChat.userFor(request)?.email == 'blake@example.com',
+      ),
+    ).isEmpty();
   });
 }
 

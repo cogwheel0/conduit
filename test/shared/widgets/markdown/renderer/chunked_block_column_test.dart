@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -8,6 +10,7 @@ import 'package:conduit/shared/widgets/markdown/markdown_render_gate.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +82,35 @@ void main() {
     ).isTrue();
   });
 
+  testWidgets('blocks read from their end come in from there, and stay as '
+      'the others are laid out above them', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        BlocksFromTheEnd(
+          when: () => true,
+          child: ChunkedBlockColumn(
+            children: [
+              for (var i = 0; i < 160; i++)
+                StatefulBuilder(
+                  key: i == 159 ? const ValueKey('last') : null,
+                  builder: (_, _) => Text('block $i'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    check(tester.any(find.text('block 112'))).isTrue();
+    check(tester.any(find.text('block 111'))).isFalse();
+    final last = tester.state(find.byKey(const ValueKey('last')));
+
+    await tester.pumpAndSettle();
+    check(
+      tester.getTopLeft(find.text('block 0')).dy,
+    ).isLessThan(tester.getTopLeft(find.text('block 1')).dy);
+    check(tester.state(find.byKey(const ValueKey('last')))).identicalTo(last);
+  });
+
   testWidgets('small documents keep the single-frame column', (tester) async {
     final prepared = prepareMarkdownContent(
       _manyParagraphs(10),
@@ -125,6 +157,60 @@ void main() {
       ).isTrue();
     },
   );
+
+  for (final (what, answerId) in [('stays', 'answer'), ('goes', 'other')]) {
+    testWidgets('the text shown $what until ${answerId == 'answer' ? 'another '
+        'version of its answer' : 'another answer in its place'} is prepared', (
+      tester,
+    ) async {
+      final prepared = Completer<void>();
+      late final MarkdownCompileService service;
+      service = MarkdownCompileService(
+        workerManager: WorkerManager(),
+        debugPrepareContentOverride: (content, streaming) async {
+          await prepared.future;
+          return prepareMarkdownContent(content, streaming: streaming);
+        },
+        debugCompilePreparedOverride: (content) async =>
+            service.compilePreparedSynchronously(content),
+      );
+      addTearDown(service.dispose);
+      Future<void> show(String version, String answerId) => tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            markdownCompileServiceProvider.overrideWithValue(service),
+          ],
+          child: _harness(
+            StreamingMarkdownWidget(
+              content: '$version\n\n${_manyParagraphs(160)}',
+              isStreaming: false,
+              stateScopeId: '$answerId|$version',
+              answerId: answerId,
+              debugTreatAsWidgetTest: false,
+            ),
+          ),
+        ),
+      );
+      bool shows(String text) =>
+          tester.any(find.textContaining(text, findRichText: true));
+      await show('The first.', 'answer');
+      await tester.pumpAndSettle();
+      final last = tester.element(
+        find.textContaining(_lastParagraph, findRichText: true).last,
+      );
+
+      await show('The second.', answerId);
+      check(shows('The first.')).equals(answerId == 'answer');
+      check(last.mounted).equals(answerId == 'answer');
+
+      prepared.complete();
+      await tester.pump();
+      await tester.pump();
+      check(shows('The second.')).isTrue();
+      check(shows('The first.')).isFalse();
+      await tester.pumpAndSettle();
+    });
+  }
 
   test('render gate tracks incomplete regions and notifies on edges', () {
     final gate = MarkdownRenderGate();
