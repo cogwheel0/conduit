@@ -7,6 +7,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -224,7 +225,16 @@ void main() {
     final shown = ValueNotifier(page(short));
     addTearDown(shown.dispose);
     await _pumpPage(tester, shown.value, follows: shown);
-    double topOf(String why) => tester.getTopLeft(find.text(why)).dy;
+    double topOf(String why) {
+      // None of its lines is left out, wherever it is.
+      final words = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(why), matching: find.byType(RichText)),
+      );
+      check(words.didExceedMaxLines).isFalse();
+      check(words.maxLines).isNull();
+      return tester.getTopLeft(find.text(why)).dy;
+    }
+
     // All of it can be read there.
     Future<void> isRow(String why) async {
       final list = find.byType(Scrollable).first;

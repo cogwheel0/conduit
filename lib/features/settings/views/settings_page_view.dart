@@ -806,7 +806,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     return null;
   }
 
-  Widget _row(NativeSheetItemConfig item) {
+  Widget _row(NativeSheetItemConfig item, {bool isWhole = false}) {
     final text =
         item.kind == NativeSheetItemKind.textField ||
         item.kind == NativeSheetItemKind.secureTextField ||
@@ -819,6 +819,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
             )
           : null,
       item: item,
+      isWhole: isWhole,
       leading: widget.leadingFor?.call(item),
       selected: item.id == widget.selectedId,
       navigable: _navigable(item),
@@ -920,7 +921,9 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       title: widget.detail.title,
       trailing: _barAction(context),
       notice: switch (_notice) {
-        final notice? => InsetGroupedList(children: [_row(notice)]),
+        final notice? => InsetGroupedList(
+          children: [_row(notice, isWhole: true)],
+        ),
         null => null,
       },
       onNoticeTooTall: () =>
@@ -940,7 +943,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
           children: [
             if (widget.detail.notice case final tall?
                 when _notice == null) ...[
-              InsetGroupedList(children: [_row(tall)]),
+              InsetGroupedList(children: [_row(tall, isWhole: true)]),
               _sectionGap,
             ],
           ],

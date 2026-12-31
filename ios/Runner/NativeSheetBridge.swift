@@ -6668,6 +6668,9 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     /// What the page last said aloud. As it opens that is nothing: a reason it
     /// still has from its last visit is read out once it describes itself.
     private var announced: String?
+    /// The notice that was too tall to lie over the page: it stays one of the rows
+    /// for as long as it is there.
+    private var tallNotice: String?
 
     var detailId: String { detail.id }
 
@@ -6707,6 +6710,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
                 // Added rather than drawn anew: a field keeps its keyboard.
                 self.tableView.performBatchUpdates {
                     let groups = self.tableSections.count
+                    self.tallNotice = self.detail.notice?.title
                     self.detail.putNoticeInRows()
                     if self.tableSections.count > groups {
                         self.tableView.insertSections([0], with: .none)
@@ -7244,6 +7248,13 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             return previous == (item.value as? String ?? "")
         }
         detail = newDetail
+        // Put there again before the rows are drawn, or the page would jump each
+        // time it is described anew.
+        if let tallNotice, detail.notice?.title == tallNotice {
+            detail.putNoticeInRows()
+        } else {
+            tallNotice = nil
+        }
         configureSearch()
         configureCalendar(previous: previousCalendar)
         configureCodePage()
