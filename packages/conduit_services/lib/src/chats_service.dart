@@ -3310,15 +3310,6 @@ final class ChatsService {
     markAllRead: _markAllReadOffered(),
   );
 
-  /// The core's own answer; a container that cannot say offers nothing.
-  bool _markAllReadOffered() {
-    try {
-      return markAllConversationsReadOffered(_container);
-    } on Object {
-      return false;
-    }
-  }
-
   /// The core's own answer (an Open WebUI account, with the feature on);
   /// a container that cannot say leaves the sidebar offering folders.
   bool _foldersAvailable() {
