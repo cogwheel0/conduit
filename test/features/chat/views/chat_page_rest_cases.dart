@@ -405,6 +405,83 @@ void _restsOrGoesAlong() {
       }
     });
 
+    testWidgets('brings a question that is edited here to the top, as one that '
+        'is sent, and it stays there', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final chat = app.read(chatMessagesProvider.notifier);
+      final server = _WritingServer();
+      app.read(_client).dio
+        ..httpClientAdapter = server
+        ..interceptors.clear();
+      final list = find.byType(ChatTimelineViewport);
+      double top(String mark) => _lines(tester)[mark]!;
+      try {
+        // Where a question that is sent goes.
+        await tester.enterText(find.byType(TextField), 'markSentx tides?');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+        await _settle(tester);
+        final sent = top('markSentx');
+        chat.finishStreaming();
+        await _settle(tester);
+
+        app
+            .read(activeConversationProvider.notifier)
+            .set(
+              _chat('stored').copyWith(
+                messages: [
+                  said('q0', 'user', 'And before?'),
+                  said('a0', 'assistant', _answer(9)),
+                  asked,
+                  answered,
+                ],
+              ),
+            );
+        await _settle(tester);
+        for (var i = 0; !_lines(tester).containsKey('markAskedx'); i++) {
+          check(i).isLessThan(40);
+          await tester.timedDragFrom(
+            tester.getCenter(list),
+            const Offset(0, 200),
+            const Duration(milliseconds: 160),
+          );
+          await _settle(tester);
+        }
+        await tester
+            .widget<ConduitContextMenu>(
+              find
+                  .ancestor(
+                    of: find.text(asked.content),
+                    matching: find.byType(ConduitContextMenu),
+                  )
+                  .first,
+            )
+            .actions
+            .singleWhere((it) => it.label == AppLocalizationsEn().edit)
+            .onSelected();
+        await _settle(tester);
+        final editor = find.descendant(
+          of: list,
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(editor, 'markEditedx and in winter?');
+        await tester.tap(find.text(AppLocalizationsEn().save));
+        await _settle(tester);
+        check(chat.state.last.isStreaming).isTrue();
+        check(top('markEditedx')).isCloseTo(sent, 1);
+
+        chat.appendToLastMessage(_answer(20));
+        await _settle(tester);
+        check(top('markEditedx')).isCloseTo(sent, 1);
+      } finally {
+        server.end();
+        await _settle(tester);
+        chat.finishStreaming();
+        await _settle(tester);
+        await close();
+      }
+    });
+
     testWidgets('shows the end of another version of its answer, and stays there '
         'with a question from another device', (tester) async {
       final (:app, :close) = await _open(tester, realCore: true);

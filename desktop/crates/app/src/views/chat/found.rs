@@ -159,11 +159,27 @@ pub fn fill_in(marks: &CodeMarks, part: Range<usize>) -> Option<Fill> {
         .map(|(_, color)| *color)
         .max_by(|one, other| one.a.total_cmp(&other.a))?;
     let shown = marks.show.as_ref();
-    let place = shown.filter(|(at, _)| part.contains(&at.start));
+    let place = shown.filter(|(at, _)| at.start < part.end && part.start < at.end);
     Some(Fill {
         color,
         place: place.map(|(_, place)| place.clone()),
     })
+}
+
+/// [`fill_in`] for each of a block's `parts`. A match can touch several, and can begin at
+/// the line break before one: the first of them is scrolled to.
+pub fn fills_in(
+    mut marks: CodeMarks,
+    parts: impl IntoIterator<Item = Range<usize>>,
+) -> Vec<Option<Fill>> {
+    let fill = |part| {
+        let fill = fill_in(&marks, part);
+        if fill.as_ref().is_some_and(|fill| fill.place.is_some()) {
+            marks.show = None;
+        }
+        fill
+    };
+    parts.into_iter().map(fill).collect()
 }
 
 /// The fill of an element in `state`'s text: that of the current match, if it holds
@@ -237,5 +253,21 @@ mod tests {
         assert_eq!(of(5..12), Some((strong, true)));
         assert_eq!(of(11..20), None);
         assert_eq!(of(20..30), Some((soft, false)));
+    }
+
+    /// The current match begins at the line break before the second picture and reaches into
+    /// the third: the second is scrolled to.
+    #[test]
+    fn the_first_part_that_a_match_touches_is_shown() {
+        let strong = gpui_kit::black().opacity(0.3);
+        let marks = CodeMarks {
+            fills: vec![(5..14, strong)],
+            show: Some((5..14, Place::default())),
+        };
+        let fills = fills_in(marks, [0..5, 6..11, 12..20, 21..25]);
+        let shown: Vec<_> = (fills.iter())
+            .map(|fill| fill.as_ref().map(|fill| fill.place.is_some()))
+            .collect();
+        assert_eq!(shown, [None, Some(true), Some(false), None]);
     }
 }

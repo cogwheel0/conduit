@@ -215,6 +215,9 @@ Future<bool> dispatchHermesTurn({
   /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
   void Function()? onMayHaveTurn,
 
+  /// The session was cut for the turn ([HermesResponseStream.transcriptCut]).
+  void Function()? onTranscriptCut,
+
   /// Told whether Hermes can be reached.
   HermesReachWait? reach,
 
@@ -294,6 +297,7 @@ Future<bool> dispatchHermesTurn({
     completeStreamingUi();
     return false;
   }
+  if (responseStream.transcriptCut?.call() ?? false) onTranscriptCut?.call();
   // A turn that ends before its prompt reaches Hermes leaves it unsent.
   final taken = responseStream.promptAccepted?.call() ?? true;
   if (taken || (responseStream.promptUnsure?.call() ?? false)) {

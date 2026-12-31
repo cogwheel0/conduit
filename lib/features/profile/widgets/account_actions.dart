@@ -79,11 +79,16 @@ class ActiveCheckmark extends StatelessWidget {
 /// when it is off. It is switched to first: a switch that fails leaves
 /// Hermes as it was, rather than on with the connection it was meant to
 /// leave. Returns whether the connection is in use, with Hermes on.
+///
+/// [press] is one made already, which waited its turn, and is over by itself.
 Future<bool> useHermesConnection(
   BuildContext context,
   WidgetRef ref,
-  String connectionId,
-) => useHermesConnectionReading(context, ref.read, connectionId);
+  String connectionId, {
+  HermesConnectionPress? press,
+}) => press == null
+    ? useHermesConnectionReading(context, ref.read, connectionId)
+    : _useHermesConnection(context, ref.read, press);
 
 /// [useHermesConnection] for a caller that reads providers without a widget
 /// ref, such as a tapped notification.
@@ -93,20 +98,19 @@ Future<bool> useHermesConnectionReading(
   String connectionId,
 ) => read(hermesConnectionPressedProvider.notifier).during(
   connectionId,
-  () => _useHermesConnection(context, read, connectionId),
+  (press) => _useHermesConnection(context, read, press),
 );
 
 Future<bool> _useHermesConnection(
   BuildContext context,
   T Function<T>(ProviderListenable<T> provider) read,
-  String connectionId,
+  HermesConnectionPress press,
 ) async {
-  if (read(hermesActiveConnectionIdProvider) != connectionId) {
-    final switched = await switchHermesConnectionOf(
-      context,
-      read(hermesConfigProvider.notifier),
-      connectionId,
-    );
+  final pressed = read(hermesConnectionPressedProvider.notifier);
+  if (!pressed.isNewest(press)) return false;
+  if (read(hermesActiveConnectionIdProvider) != press.connectionId ||
+      pressed.switchesAwayFrom(press.connectionId)) {
+    final switched = await switchHermesConnectionFor(context, read, press);
     if (!switched || !context.mounted) return false;
   }
   final container = ProviderScope.containerOf(context, listen: false);
@@ -125,7 +129,11 @@ Future<bool> _useHermesConnection(
       stackTrace: stackTrace,
     );
     if (context.mounted) {
-      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.errorMessage,
+        isError: true,
+      );
     }
     return false;
   }
@@ -142,7 +150,11 @@ Future<void> signOutOfAllAccounts(BuildContext context, WidgetRef ref) async {
         .signOut(keepServerDetails: keepServerDetails);
   } catch (_) {
     if (!context.mounted) return;
-    UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+    UiUtils.showMessage(
+      context,
+      AppLocalizations.of(context)!.errorMessage,
+      isError: true,
+    );
   }
 }
 
@@ -225,7 +237,13 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
       error: error,
       stackTrace: stackTrace,
     );
-    if (context.mounted) UiUtils.showMessage(context, l10n.errorMessage);
+    if (context.mounted) {
+      UiUtils.showMessage(
+        context,
+        l10n.errorMessage,
+        isError: true,
+      );
+    }
     return null;
   }
 }
@@ -313,7 +331,11 @@ Future<bool> confirmLeavingActiveAccount(
       stackTrace: stackTrace,
     );
     if (context.mounted) {
-      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.errorMessage,
+        isError: true,
+      );
     }
     return false;
   }
@@ -493,7 +515,13 @@ Future<void> signOutOfSavedAccount(
       error: error,
       stackTrace: stackTrace,
     );
-    if (context.mounted) UiUtils.showMessage(context, l10n.errorMessage);
+    if (context.mounted) {
+      UiUtils.showMessage(
+        context,
+        l10n.errorMessage,
+        isError: true,
+      );
+    }
   }
 }
 
@@ -553,7 +581,7 @@ Future<bool> _usePrimary(
     // An account gone by the time the switch ran (signed out of meanwhile)
     // says so; a reply the user chose not to stop is answer enough.
     if (result == PrimarySwitchResult.unknownAccount && context.mounted) {
-      UiUtils.showMessage(context, l10n.errorMessage);
+      UiUtils.showMessage(context, l10n.errorMessage, isError: true);
     }
     return result == PrimarySwitchResult.done;
   } on AccountChangeSuperseded {
@@ -565,7 +593,13 @@ Future<bool> _usePrimary(
       error: error,
       stackTrace: stackTrace,
     );
-    if (context.mounted) UiUtils.showMessage(context, l10n.errorMessage);
+    if (context.mounted) {
+      UiUtils.showMessage(
+        context,
+        l10n.errorMessage,
+        isError: true,
+      );
+    }
     return false;
   }
 }
@@ -630,7 +664,13 @@ Future<void> signOutOfLibreChatAccount(
       error: error,
       stackTrace: stackTrace,
     );
-    if (context.mounted) UiUtils.showMessage(context, l10n.errorMessage);
+    if (context.mounted) {
+      UiUtils.showMessage(
+        context,
+        l10n.errorMessage,
+        isError: true,
+      );
+    }
   }
 }
 
@@ -664,7 +704,11 @@ Future<void> removeUnreadLibreChatAccount(
       stackTrace: stackTrace,
     );
     if (context.mounted) {
-      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.errorMessage,
+        isError: true,
+      );
     }
   }
   await container

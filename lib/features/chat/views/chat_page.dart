@@ -1793,6 +1793,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _scrollToUserMessage(generation: generation);
   }
 
+  /// As one that is sent, where its chat is still open.
+  void _bringToTop(String question, String answer) {
+    if (!mounted || ref.read(chatMessageByIdProvider(question)) == null) return;
+    _activatePinToTopAnchor(question, answer, settleImmediately: false);
+  }
+
   void _cancelPinnedTurnAutomaticFollow() {
     _cancelExplicitLatestNavigation();
     final cancelPinPositioning = _shouldAutoFollowPinnedTurn;
@@ -4287,6 +4293,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
+            onAskedAgain: _bringToTop,
             allowsEdit:
                 !coming &&
                 !undecided &&
@@ -4567,6 +4574,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.errorMessage,
+      type: AdaptiveSnackBarType.error,
     );
   }
 

@@ -142,7 +142,14 @@ ChatMergeResult mergeChat({
   if (serverUpdatedAt == base) {
     return ChatMergeResult(
       merged: local,
-      mustPush: dirty,
+      // An answer the server may still write waits for a change of the server's.
+      mustPush:
+          chatEnvelopeDirty ||
+          local.messages.any(
+            (message) =>
+                dirtyMessageIds.contains(message.id) &&
+                !_isMarked(message, kEndUnknownMetadataKey),
+          ),
       outcome: MergeOutcome.noRemoteChange,
       newServerUpdatedAt: base,
       dirtyMessageIds: dirtyMessageIds,

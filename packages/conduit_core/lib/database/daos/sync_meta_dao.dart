@@ -327,15 +327,15 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
         )..where((t) => _keyFrom(t, _openHermesPrefix))).get()) {
       final kept = read(row.value);
       final noted = kept is Map<String, dynamic> ? kept['at'] : null;
+      // Not where it is written or dropped meanwhile.
+      Expression<bool> asRead($SyncMetaTable t) =>
+          t.key.equals(row.key) & t.value.equals(row.value);
       if (kept is! Map<String, dynamic> || noted is int && _isPast(noted)) {
-        await (delete(syncMeta)..where((t) => t.key.equals(row.key))).go();
+        await (delete(syncMeta)..where(asRead)).go();
         continue;
       }
       if (noted is! int) {
-        // Not where it is written or dropped meanwhile.
-        await (update(syncMeta)..where(
-              (t) => t.key.equals(row.key) & t.value.equals(row.value),
-            ))
+        await (update(syncMeta)..where(asRead))
             .write(
               SyncMetaCompanion(value: Value(jsonEncode({...kept, 'at': now}))),
             );

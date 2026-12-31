@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMessagesNotifier,
+        HermesEditRefused,
         chatMessagesProvider,
         dispatchHermesRunFromChatForTest,
         forgetReplacedHermesStoredContent,
@@ -32,7 +33,6 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart'
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
-import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -49,271 +49,11 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'support/edit_gateway.dart';
 import 'support/rest_transcript.dart';
-
-final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
-
-final class _MockWebSocketSink extends Mock implements WebSocketSink {}
-
-final class _Refusal implements Exception {
-  const _Refusal(this.code, this.message, [this.data]);
-
-  final int code;
-  final String message;
-  final Map<String, Object?>? data;
-}
-
-/// A gateway socket: the legacy wire, or a session authority's canonical
-/// wire when [authority]. Every request is recorded with its params.
-final class _Gateway {
-  _Gateway({this.authority = false}) {
-    when(() => channel.ready).thenAnswer((_) async {});
-    when(() => channel.stream).thenAnswer((_) {
-      scheduleMicrotask(
-        () => incoming.add(
-          jsonEncode({
-            'jsonrpc': '2.0',
-            'method': 'event',
-            'params': {
-              'type': 'gateway.ready',
-              'payload': {'session_authority': authority},
-            },
-          }),
-        ),
-      );
-      return incoming.stream;
-    });
-    when(() => channel.sink).thenReturn(sink);
-    when(() => sink.close()).thenAnswer((_) async {});
-    when(() => sink.add(any())).thenAnswer((invocation) {
-      final frame = Map<String, dynamic>.from(
-        jsonDecode(invocation.positionalArguments.single as String) as Map,
-      );
-      sent.add(frame);
-      final id = frame['id'];
-      final method = frame['method'];
-      if (id == null || method is! String) return;
-      final params = Map<String, dynamic>.from(
-        (frame['params'] as Map?) ?? const {},
-      );
-      Object? result;
-      try {
-        result = (handler?.call(method, params)) ?? _answer(method, params);
-      } on _Refusal catch (refusal) {
-        scheduleMicrotask(
-          () => incoming.add(
-            jsonEncode({
-              'jsonrpc': '2.0',
-              'id': id,
-              'error': {
-                'code': refusal.code,
-                'message': refusal.message,
-                'data': ?refusal.data,
-              },
-            }),
-          ),
-        );
-        return;
-      }
-      void answer() => incoming.add(
-        jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
-      );
-      final held = holdSubmit;
-      if (method == 'prompt.submit' && held != null) {
-        unawaited(held.future.then((_) => answer()));
-        return;
-      }
-      scheduleMicrotask(answer);
-    });
-  }
-
-  final bool authority;
-  final channel = _MockWebSocketChannel();
-  final sink = _MockWebSocketSink();
-  final incoming = StreamController<dynamic>.broadcast();
-  final sent = <Map<String, dynamic>>[];
-
-  /// When set, `prompt.submit` is answered only once it completes.
-  Completer<void>? holdSubmit;
-
-  /// Answers a request in place of the defaults; null falls back to them.
-  Object? Function(String method, Map<String, dynamic> params)? handler;
-
-  /// The stored transcript an undo shortens, as Hermes does.
-  _Rest? rest;
-
-  Object? _answer(String method, Map<String, dynamic> params) {
-    switch (method) {
-      case 'session.resume':
-        final stored = params['session_id'] ?? 'stored-1';
-        return {
-          'session_id': stored == 'stored-1' ? 'rt-1' : 'rt-$stored',
-          'stored_session_id': stored,
-          'running': false,
-          if (authority) ...{
-            'revision': 5,
-            'execution_generation': 2,
-            'subscription_id': 'sub-1',
-            'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
-          },
-        };
-      case 'prompt.submit':
-        return authority ? {'admission_id': 'adm-1'} : {'status': 'streaming'};
-      case 'session.mutate':
-        return {
-          'revision': 6,
-          'rewound_count': 2,
-          if (params['operation'] == 'branch')
-            'branched_session_id': 'stored-2',
-        };
-      case 'session.branch':
-        return {
-          'session_id': 'rt-2',
-          'stored_session_id': 'stored-2',
-          'title': 'Synthetic picnic (branch)',
-        };
-      case 'session.undo':
-        final stored = rest;
-        final last =
-            stored?.transcript.lastIndexWhere((row) => row['role'] == 'user') ??
-            -1;
-        if (stored == null || last < 0) return {'removed': 2};
-        final removed = stored.transcript.length - last;
-        stored.transcript = stored.transcript.take(last).toList();
-        return {'removed': removed};
-      case 'config.get':
-        return {'value': 'medium'};
-    }
-    return const <String, Object?>{};
-  }
-
-  /// Ends the turn on [session] as Hermes does, with the rows it stored
-  /// for it when [receipt] is given (`persisted_turn`).
-  void finishTurn({Map<String, Object?>? receipt}) {
-    for (final (type, payload) in [
-      ('message.start', <String, Object?>{}),
-      (
-        'message.complete',
-        {'text': 'Synthetic reply.', 'persisted_turn': ?receipt},
-      ),
-      ('session.info', {'running': false}),
-    ]) {
-      incoming.add(
-        jsonEncode({
-          'jsonrpc': '2.0',
-          'method': 'event',
-          'params': {
-            'type': type,
-            'session_id': 'rt-1',
-            'payload': payload,
-            if (authority) 'admission_id': 'adm-1',
-          },
-        }),
-      );
-    }
-  }
-
-  List<Map<String, dynamic>> calls(String method) => [
-    for (final frame in sent)
-      if (frame['method'] == method)
-        Map<String, dynamic>.from(frame['params'] as Map),
-  ];
-
-  List<String> get methods => [
-    for (final frame in sent)
-      if (frame['id'] != null) frame['method'] as String,
-  ];
-}
-
-/// Serves `/api/status` and the stored session's transcript ([others] for
-/// other sessions).
-final class _Rest implements HttpClientAdapter {
-  _Rest(this.transcript);
-
-  List<Map<String, Object?>> transcript;
-  final others = <String, List<Map<String, Object?>>>{};
-
-  /// When set, the next transcript read waits for it.
-  Completer<void>? hold;
-
-  /// Called with each request's path before it is answered.
-  void Function(String path)? onRequest;
-
-  /// Each request as `METHOD /path`, in order.
-  final requests = <String>[];
-
-  @override
-  void close({bool force = false}) {}
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final path = options.uri.path;
-    requests.add('${options.method} $path');
-    onRequest?.call(path);
-    final other = RegExp(r'^/api/sessions/([^/]+)/messages$').firstMatch(path);
-    final Object body;
-    if (path == '/api/status') {
-      body = {'auth_required': false, 'gateway_running': true};
-    } else if (path == '/api/sessions/stored-1/messages') {
-      final held = hold;
-      hold = null;
-      await held?.future;
-      final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
-      body = {'messages': transcript.skip(offset).toList()};
-    } else if (other != null && others.containsKey(other.group(1))) {
-      final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
-      body = {'messages': others[other.group(1)]!.skip(offset).toList()};
-    } else {
-      body = <String, Object?>{};
-    }
-    return ResponseBody.fromString(
-      jsonEncode(body),
-      200,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
-  }
-}
-
-HermesDesktopApiService _service(
-  _Gateway gateway,
-  _Rest rest, {
-  HermesModelSwitchPrompt? confirmModelSwitch,
-}) {
-  final service = HermesDesktopApiService(
-    confirmModelSwitch: confirmModelSwitch,
-    config: HermesConfig(
-      enabled: true,
-      baseUrl: 'https://hermes.example',
-      mode: HermesBackendMode.desktopGateway,
-      desktopAuthKind: HermesDesktopAuthKind.legacyToken,
-      desktopCredentials: HermesDesktopCredentials(
-        legacyToken: 'session-token',
-      ),
-    ),
-    dio: Dio()..httpClientAdapter = rest,
-    rpc: HermesDesktopRpcClient(
-      channelFactory: (_, _, {httpClient}) => gateway.channel,
-    ),
-    gatewayStartRetryDelays: const [Duration.zero],
-  );
-  gateway.rest = rest;
-  addTearDown(() async {
-    service.close();
-    await gateway.incoming.close();
-  });
-  return service;
-}
 
 Future<void> _settle() async {
   for (var i = 0; i < 5; i++) {
@@ -557,7 +297,7 @@ void main() {
           row['id'] == 15 ? {...row, 'content': 'Snacks?'} : row,
       ];
       final container = _chatContainer(
-        _service(_Gateway(), _Rest(stored)),
+        desktopGatewayService(EditGateway(), StoredTranscript(stored)),
         edited(),
       );
 
@@ -569,7 +309,7 @@ void main() {
     test('the text before it stays while the session still stores it',
         () async {
       final container = _chatContainer(
-        _service(_Gateway(), _Rest(_transcript)),
+        desktopGatewayService(EditGateway(), StoredTranscript(_transcript)),
         edited(),
       );
 
@@ -581,7 +321,7 @@ void main() {
     // The row the message was read from says which turn it is, not that
     // the session stores what the message shows now.
     test('the text before it stays for a message that knows its row', () async {
-      final container = _chatContainer(_service(_Gateway(), _Rest(_transcript)), [
+      final container = _chatContainer(desktopGatewayService(EditGateway(), StoredTranscript(_transcript)), [
         for (final message in edited())
           message.id == 'u2'
               ? message.copyWith(
@@ -602,9 +342,9 @@ void main() {
     test('the text before it stays when only a later turn has the new one',
         () async {
       final container = _chatContainer(
-        _service(
-          _Gateway(),
-          _Rest([
+        desktopGatewayService(
+          EditGateway(),
+          StoredTranscript([
             ..._transcript,
             {'id': 17, 'role': 'user', 'content': 'Snacks?'},
             {'id': 18, 'role': 'assistant', 'content': 'Crisps.'},
@@ -1213,7 +953,7 @@ void main() {
   group('an edit sent into its Desktop session', () {
     Future<List<HermesRunEvent>> send(
       HermesDesktopApiService service,
-      _Gateway gateway,
+      EditGateway gateway,
     ) async {
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('And snacks?'),
@@ -1228,8 +968,8 @@ void main() {
     }
 
     test('cuts the transcript with the submit on the legacy wire', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final events = await send(service, gateway);
 
@@ -1243,11 +983,11 @@ void main() {
 
     test('a gateway before v0.23 gets the cut without the deep '
         'confirmation it does not know', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       var submits = 0;
       gateway.handler = (method, params) {
         if (method == 'prompt.submit' && submits++ == 0) {
-          throw const _Refusal(
+          throw const GatewayRefusal(
             4000,
             'invalid params for prompt.submit: confirm_deep_truncate: '
             'extra inputs are not permitted',
@@ -1255,7 +995,7 @@ void main() {
         }
         return null;
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final events = await send(service, gateway);
 
@@ -1268,8 +1008,8 @@ void main() {
 
     test('rewinds as a session edit before the prompt on the canonical '
         'wire', () async {
-      final gateway = _Gateway(authority: true);
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final events = await send(service, gateway);
 
@@ -1290,13 +1030,13 @@ void main() {
     // Chosen from an earlier read: a turn another app stored since then
     // was cut along with the edited one.
     test('a turn stored after the cut was chosen refuses it', () async {
-      final gateway = _Gateway(authority: true);
-      final rest = _Rest([
+      final gateway = EditGateway(authority: true);
+      final rest = StoredTranscript([
         ..._transcript,
         {'id': 17, 'role': 'user', 'content': 'And games?'},
         {'id': 18, 'role': 'assistant', 'content': 'Frisbee.'},
       ]);
-      final service = _service(gateway, rest);
+      final service = desktopGatewayService(gateway, rest);
 
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('And snacks?'),
@@ -1318,17 +1058,17 @@ void main() {
 
     // Retried at fresh fences, the cut reached a turn stored meanwhile.
     test('a cut refused for changed fences is not sent again', () async {
-      final gateway = _Gateway(authority: true);
+      final gateway = EditGateway(authority: true);
       gateway.handler = (method, params) {
         if (method == 'session.mutate') {
-          throw const _Refusal(4001, 'revision_conflict', {
+          throw const GatewayRefusal(4001, 'revision_conflict', {
             'reason': 'revision_conflict',
             'revision': 6,
           });
         }
         return null;
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('And snacks?'),
@@ -1349,10 +1089,10 @@ void main() {
     });
 
     test('an edit into a command that sends nothing cuts nothing', () async {
-      final gateway = _Gateway(authority: true);
+      final gateway = EditGateway(authority: true);
       gateway.handler = (method, params) =>
           method == 'slash.exec' ? {'output': 'Synthetic status.'} : null;
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('/status'),
@@ -1372,7 +1112,7 @@ void main() {
 
     test('an edit stopped while its command resolves cuts nothing',
         () async {
-      final gateway = _Gateway(authority: true);
+      final gateway = EditGateway(authority: true);
       final cancel = CancelToken();
       gateway.handler = (method, params) {
         if (method != 'slash.exec') return null;
@@ -1380,7 +1120,7 @@ void main() {
         cancel.cancel();
         return {'type': 'send', 'message': 'Expanded prompt'};
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('/plan'),
@@ -1399,13 +1139,13 @@ void main() {
     // Stopped while the fences were read, the edit still cut the turns it
     // replaces, and sent nothing in their place.
     test('an edit stopped while its fences are read cuts nothing', () async {
-      final gateway = _Gateway(authority: true);
+      final gateway = EditGateway(authority: true);
       final cancel = CancelToken();
-      final rest = _Rest(_transcript)
+      final rest = StoredTranscript(_transcript)
         ..onRequest = (path) {
           if (path == '/api/sessions/stored-1/messages') cancel.cancel();
         };
-      final service = _service(gateway, rest);
+      final service = desktopGatewayService(gateway, rest);
 
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('And snacks?'),
@@ -1424,14 +1164,14 @@ void main() {
     });
 
     test('a refused rewind sends no prompt', () async {
-      final gateway = _Gateway(authority: true);
+      final gateway = EditGateway(authority: true);
       gateway.handler = (method, params) {
         if (method == 'session.mutate') {
-          throw const _Refusal(4009, 'session busy');
+          throw const GatewayRefusal(4009, 'session busy');
         }
         return null;
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('And snacks?'),
@@ -1460,8 +1200,8 @@ void main() {
     );
 
     test('is the row the session stores for the replayed prompt', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final edited = [..._chat.take(2), _message('u2', 'user', 'Snacks?')];
 
       final target = await hermesDesktopRewindTarget(
@@ -1483,7 +1223,7 @@ void main() {
         for (final row in _transcript)
           row['id'] == 15 ? {...row, 'content': 'Snacks?'} : row,
       ];
-      final service = _service(_Gateway(), _Rest(stored));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(stored));
       final edited = [..._chat.take(2), _message('u2', 'user', 'Snacks?')];
 
       final target = await hermesDesktopRewindTarget(
@@ -1505,7 +1245,7 @@ void main() {
         for (final row in _transcript)
           row['id'] == 15 ? {...row, 'content': 'Snacks?'} : row,
       ];
-      final service = _service(_Gateway(), _Rest(stored));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(stored));
       final edited = [..._chat.take(2), _message('u2', 'user', 'Games?')];
 
       final target = await hermesDesktopRewindTarget(
@@ -1534,7 +1274,7 @@ void main() {
         {'id': 17, 'role': 'user', 'content': 'And drinks?'},
         {'id': 18, 'role': 'assistant', 'content': 'Water.'},
       ];
-      final service = _service(_Gateway(), _Rest(stored));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(stored));
       final edited = [..._chat.take(2), _message('u2', 'user', 'Games?')];
 
       final target = await hermesDesktopRewindTarget(
@@ -1561,7 +1301,7 @@ void main() {
         {'id': 17, 'role': 'user', 'content': 'And drinks?'},
         {'id': 18, 'role': 'assistant', 'content': 'Water.'},
       ];
-      final service = _service(_Gateway(), _Rest(stored));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(stored));
       final replayed = _message('u2', 'user', 'Snacks?').copyWith(
         metadata: const {kHermesStoredUserContentKey: 'And drinks?'},
       );
@@ -1604,7 +1344,7 @@ void main() {
         {'id': 17, 'role': 'user', 'content': 'And drinks?'},
         {'id': 18, 'role': 'assistant', 'content': 'Water.'},
       ];
-      final service = _service(_Gateway(), _Rest(stored));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(stored));
       final replayed = _message('u2', 'user', 'Snacks?').copyWith(
         metadata: const {kHermesStoredUserContentKey: 'And drinks?'},
       );
@@ -1627,7 +1367,7 @@ void main() {
     });
 
     test('a turn that never reached the session is only sent again', () async {
-      final service = _service(_Gateway(), _Rest(_transcript));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(_transcript));
       final retried = [..._chat, _message('u3', 'user', 'Lost on the way')];
 
       final target = await hermesDesktopRewindTarget(
@@ -1645,7 +1385,7 @@ void main() {
     // starts, so a prompt that never reached it is sent again rather than
     // cutting at a guessed row.
     test('an unsent turn on a chat opened at the tail is not cut', () async {
-      final service = _service(_Gateway(), _Rest(_transcript));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(_transcript));
 
       await check(
         hermesDesktopRewindTarget(
@@ -1659,9 +1399,9 @@ void main() {
     });
 
     test('an unsent first turn of a session that began here is cut', () async {
-      final service = _service(
-        _Gateway(),
-        _Rest([
+      final service = desktopGatewayService(
+        EditGateway(),
+        StoredTranscript([
           {'id': 11, 'role': 'user', 'content': 'Snacks?'},
           {'id': 12, 'role': 'assistant', 'content': 'Lemonade.'},
         ]),
@@ -1688,7 +1428,7 @@ void main() {
     });
 
     test('a prompt kept off a model switch does not move the cut', () async {
-      final service = _service(_Gateway(), _Rest(_transcript));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(_transcript));
 
       final regenerated = await hermesDesktopRewindTarget(
         service: service,
@@ -1705,13 +1445,13 @@ void main() {
         _message('u3', 'user', 'Thanks'),
         _message('a3', 'assistant', 'Enjoy.'),
       ];
-      final rest = _Rest([
+      final rest = StoredTranscript([
         ..._transcript,
         {'id': 17, 'role': 'user', 'content': 'Thanks'},
         {'id': 18, 'role': 'assistant', 'content': 'Enjoy.'},
       ]);
       final editTarget = await hermesDesktopRewindTarget(
-        service: _service(_Gateway(), rest),
+        service: desktopGatewayService(EditGateway(), rest),
         conversation: conversation,
         messages: edited,
         replayedUserIndex: 4,
@@ -1721,12 +1461,12 @@ void main() {
     });
 
     test('regenerating a kept note cuts the turns sent after it', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = await _turnContainer(service, _keptChat);
 
       await regenerateHistoricalMessageById(container, 'k2');
@@ -1738,15 +1478,15 @@ void main() {
 
       // Another app changed an earlier turn: the turns kept before the note
       // are not the session's, so nothing is cut or sent.
-      final changed = _Gateway();
+      final changed = EditGateway();
       changed.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(changed.finishTurn);
         return null;
       };
       final changedContainer = await _turnContainer(
-        _service(
+        desktopGatewayService(
           changed,
-          _Rest([
+          StoredTranscript([
             for (final row in _transcript)
               row['id'] == 11 ? {...row, 'content': 'Plan another picnic'} : row,
             {'id': 17, 'role': 'user', 'content': 'Thanks'},
@@ -1769,13 +1509,13 @@ void main() {
 
     test('an edit after a reply, that gives up as the connection changes, '
         'shows the chat as it was, and says so', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
       final container = await _turnContainer(
-        _service(gateway, _Rest(_transcript)),
+        desktopGatewayService(gateway, StoredTranscript(_transcript)),
         _keptChat,
         runMessages: true,
       );
@@ -1802,15 +1542,15 @@ void main() {
 
     test('a kept prompt whose replay Hermes never took stays unsent',
         () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       var submits = 0;
       gateway.handler = (method, params) {
         if (method != 'prompt.submit') return null;
-        if (submits++ == 0) throw const _Refusal(5000, 'Synthetic failure.');
+        if (submits++ == 0) throw const GatewayRefusal(5000, 'Synthetic failure.');
         scheduleMicrotask(gateway.finishTurn);
         return null;
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       // Kept with other words than the turn sent after it.
       final container = await _turnContainer(service, [
         for (final message in _keptChat)
@@ -1835,21 +1575,21 @@ void main() {
       ).isNull();
 
       // An edit that fails before its cut, as Hermes cannot resume the
-      // session, leaves the edited prompt unsent too: sent again, it is not
+      // session, leaves the prompt unsent too: edited once more, it is not
       // matched to a later turn with the same words.
-      final edits = _Gateway();
+      final edits = EditGateway();
       var resumable = false;
       edits.handler = (method, params) {
         if (method == 'session.resume' && !resumable) {
-          throw const _Refusal(5000, 'Synthetic failure.');
+          throw const GatewayRefusal(5000, 'Synthetic failure.');
         }
         if (method == 'prompt.submit') scheduleMicrotask(edits.finishTurn);
         return null;
       };
       final editContainer = await _turnContainer(
-        _service(
+        desktopGatewayService(
           edits,
-          _Rest([
+          StoredTranscript([
             ..._transcript,
             {'id': 17, 'role': 'user', 'content': 'Thanks'},
             {'id': 18, 'role': 'assistant', 'content': 'Enjoy.'},
@@ -1862,16 +1602,18 @@ void main() {
           _message('a3', 'assistant', 'Enjoy.'),
         ],
       );
-      await regenerateEditedHermesUserMessage(
+      Future<void> edit() => regenerateEditedHermesUserMessage(
         editContainer,
         messageId: 'k1',
         content: 'Thanks',
       );
+      final shown = editContainer.read(chatMessagesProvider);
+      await check(edit()).throws<HermesEditRefused>();
       check(edits.calls('prompt.submit')).isEmpty();
-      check(editContainer.read(chatMessagesProvider).last.error).isNotNull();
+      check(editContainer.read(chatMessagesProvider)).deepEquals(shown);
 
       resumable = true;
-      await regenerateMessage(editContainer, 'Thanks', null);
+      await edit();
 
       final edited = edits.calls('prompt.submit').single;
       check(edited['text']).equals('Thanks');
@@ -1879,8 +1621,8 @@ void main() {
     });
 
     test('a kept prompt Hermes took after a stop counts as sent', () async {
-      final gateway = _Gateway()..holdSubmit = Completer<void>();
-      final rest = _Rest(_transcript);
+      final gateway = EditGateway()..holdSubmit = Completer<void>();
+      final rest = StoredTranscript(_transcript);
       final submitted = Completer<void>();
       gateway.handler = (method, params) {
         if (method != 'prompt.submit') return null;
@@ -1892,7 +1634,7 @@ void main() {
         ];
         return null;
       };
-      final service = _service(gateway, rest);
+      final service = desktopGatewayService(gateway, rest);
       final container = await _turnContainer(service, [
         ..._chat,
         _message('k1', 'user', 'And ice?'),
@@ -1920,14 +1662,14 @@ void main() {
     });
 
     test('editing a kept prompt cuts the turns sent after it', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
-      final service = _service(
+      final service = desktopGatewayService(
         gateway,
-        _Rest([
+        StoredTranscript([
           ..._transcript,
           {'id': 17, 'role': 'user', 'content': 'Thanks'},
           {'id': 18, 'role': 'assistant', 'content': 'Enjoy.'},
@@ -1959,13 +1701,13 @@ void main() {
     // history gives the model.
     test('an edited prompt forgets the row and the text it was read with',
         () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
       final container = await _turnContainer(
-        _service(gateway, _Rest(_transcript)),
+        desktopGatewayService(gateway, StoredTranscript(_transcript)),
         [
           for (final message in _chat)
             message.id == 'u2'
@@ -1999,15 +1741,15 @@ void main() {
     // added, the chat shows its words, and only the rows the messages were
     // read from say which turn is which.
     test('a prompt after a file turn is edited at its own row', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
       final container = await _turnContainer(
-        _service(
+        desktopGatewayService(
           gateway,
-          _Rest([
+          StoredTranscript([
             for (final row in _transcript)
               row['id'] == 11
                   ? {
@@ -2052,13 +1794,13 @@ void main() {
     // it was read from still says where the edit cuts.
     test('a prompt after a question the session lacks is edited at its row',
         () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
       final container = await _turnContainer(
-        _service(gateway, _Rest(_transcript)),
+        desktopGatewayService(gateway, StoredTranscript(_transcript)),
         [
           ..._chat.take(2),
           _message('x1', 'user', 'Only asked here'),
@@ -2080,7 +1822,7 @@ void main() {
     });
 
     test('a stored turn that cannot be told apart is not sent uncut', () async {
-      final service = _service(_Gateway(), _Rest(_transcript));
+      final service = desktopGatewayService(EditGateway(), StoredTranscript(_transcript));
       final drifted = [
         ..._chat.take(2),
         _message('u2', 'user', 'Something else entirely'),
@@ -2097,8 +1839,8 @@ void main() {
     });
 
     test('reads the session as it is now, not a longer earlier read', () async {
-      final rest = _Rest(_transcript);
-      final service = _service(_Gateway(), rest);
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(EditGateway(), rest);
       await service.getSessionMessages('stored-1');
       // Another app undid the second turn.
       rest.transcript = _transcript.take(4).toList();
@@ -2231,8 +1973,8 @@ void main() {
     });
 
     test('is counted on the legacy wire', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final branch = await service.branchSession(
         'stored-1',
@@ -2248,8 +1990,8 @@ void main() {
     });
 
     test('ends at a row on the canonical wire', () async {
-      final gateway = _Gateway(authority: true);
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       final branch = await service.branchSession(
         'stored-1',
@@ -2264,8 +2006,8 @@ void main() {
     });
 
     test('a Desktop chat branches on its server', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _chat);
 
       final branch = await container
@@ -2286,9 +2028,9 @@ void main() {
     // A branch chosen again while the first was made created a second
     // copy on the server, and only one of them opened.
     test('a second branch while one is made does nothing', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final container = _chatContainer(service, _chat);
       final held = rest.hold = Completer<void>();
       Future<Object?> branch() => container
@@ -2310,9 +2052,9 @@ void main() {
     });
 
     test('a branch made while the connection changed is not opened', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final connection = NotifierProvider<_Connection, HermesBackendService?>(
         () => _Connection(service),
       );
@@ -2325,7 +2067,7 @@ void main() {
         if (path == '/api/sessions/stored-2') {
           container
               .read(connection.notifier)
-              .use(_service(_Gateway(), _Rest(_transcript)));
+              .use(desktopGatewayService(EditGateway(), StoredTranscript(_transcript)));
         }
       };
 
@@ -2346,9 +2088,9 @@ void main() {
 
     test('a branch whose connection changed as it was made is removed',
         () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final connection = NotifierProvider<_Connection, HermesBackendService?>(
         () => _Connection(service),
       );
@@ -2361,7 +2103,7 @@ void main() {
         if (method == 'session.branch') {
           container
               .read(connection.notifier)
-              .use(_service(_Gateway(), _Rest(_transcript)));
+              .use(desktopGatewayService(EditGateway(), StoredTranscript(_transcript)));
         }
         return null;
       };
@@ -2387,7 +2129,7 @@ void main() {
         'copied', () async {
       const envelope = '<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_1>>>notes';
       const prompt = 'Summarize\n\n$envelope';
-      final rest = _Rest([
+      final rest = StoredTranscript([
         {'id': 'm1', 'role': 'user', 'content': prompt},
         {'id': 'm2', 'role': 'assistant', 'content': 'Synthetic summary.'},
         {'id': 'm3', 'role': 'user', 'content': 'Shorter?'},
@@ -2397,7 +2139,7 @@ void main() {
         {'id': 'b1', 'role': 'user', 'content': prompt},
         {'id': 'b2', 'role': 'assistant', 'content': 'Synthetic summary.'},
       ];
-      final service = _service(_Gateway(), rest);
+      final service = desktopGatewayService(EditGateway(), rest);
       final chat = [
         _message('u1', 'user', 'Summarize'),
         _message('a1', 'assistant', 'Synthetic summary.'),
@@ -2593,16 +2335,16 @@ void main() {
 
   group('undoing the last turn', () {
     test('is a session undo on the legacy wire', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       check(await service.undoLastTurn('stored-1')).isTrue();
       check(gateway.calls('session.undo').single['session_id']).equals('rt-1');
     });
 
     test('rewinds to the last prompt on the canonical wire', () async {
-      final gateway = _Gateway(authority: true);
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       check(await service.undoLastTurn('stored-1')).isTrue();
       final edit = gateway.calls('session.mutate').single;
@@ -2613,8 +2355,8 @@ void main() {
 
     test('a chat reopened while it was undone reads its transcript again',
         () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _chat);
       final reopened = [
         for (final message in _chat) message.copyWith(id: 'r-${message.id}'),
@@ -2639,8 +2381,8 @@ void main() {
     });
 
     test('drops the turn from the chat and the session', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _chat);
 
       check(await undoLastHermesTurn(container)).isTrue();
@@ -2657,13 +2399,13 @@ void main() {
     // Hermes keeps a reply run here as a recovery bridge, and setting the
     // chat's messages brings back any reply of its runs they lack.
     test('the only turn, answered here, leaves the chat empty', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
-      final rest = _Rest(_transcript.take(4).toList());
-      final service = _service(gateway, rest);
+      final rest = StoredTranscript(_transcript.take(4).toList());
+      final service = desktopGatewayService(gateway, rest);
       final container = await _turnContainer(
         service,
         _chat.take(2).toList(),
@@ -2685,8 +2427,8 @@ void main() {
 
     test('a last turn that never reached the session leaves only the '
         'chat', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, [
         ..._chat,
         _message('u3', 'user', 'Lost on the way'),
@@ -2703,8 +2445,8 @@ void main() {
 
     test('a prompt kept off a model switch does not hide the last turn',
         () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _keptChat);
 
       check(await undoLastHermesTurn(container)).isTrue();
@@ -2717,14 +2459,14 @@ void main() {
 
     test('a regenerate kept off a model switch leaves its stored turn in '
         'place', () async {
-      final gateway = _Gateway()
+      final gateway = EditGateway()
         ..handler = (method, params) =>
             method == 'config.set' && params['key'] == 'model'
             ? {'confirm_required': true}
             : null;
-      final service = _service(
+      final service = desktopGatewayService(
         gateway,
-        _Rest(_transcript),
+        StoredTranscript(_transcript),
         confirmModelSwitch: (_) async => false,
       );
       final container = await _turnContainer(service, _chat);
@@ -2754,11 +2496,11 @@ void main() {
       // (Hermes can't tell them apart), and a session read that would fail
       // never stops the send.
       for (final session in ['medium', 'high', 'refused']) {
-        final gateway = _Gateway();
+        final gateway = EditGateway();
         gateway.handler = (method, params) => switch (method) {
           'config.get' when params.containsKey('session_id') =>
             session == 'refused'
-                ? throw const _Refusal(4001, 'session not found')
+                ? throw const GatewayRefusal(4001, 'session not found')
                 : {'value': session},
           'config.get' => {'value': 'medium'},
           'prompt.submit' => () {
@@ -2767,7 +2509,7 @@ void main() {
           }(),
           _ => null,
         };
-        final service = _service(gateway, _Rest(_transcript));
+        final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
         final container = await _turnContainer(service, _chat);
 
         await regenerateMessage(container, 'And drinks?', null);
@@ -2786,9 +2528,9 @@ void main() {
     // The older history a new chain replays has its own smaller budget;
     // the message being regenerated keeps what its send took.
     test('a regenerated message sends every image its send took', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) => switch (method) {
-        'file.attach' => throw const _Refusal(4001, 'session not found'),
+        'file.attach' => throw const GatewayRefusal(4001, 'session not found'),
         'image.attach_bytes' => {
           'path': 'synthetic-${gateway.calls(method).length}.png',
           'mime': 'image/png',
@@ -2799,7 +2541,7 @@ void main() {
         }(),
         _ => null,
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       // Five images of 2 MB: more, and larger together, than the API server
       // takes in one message, within what a Desktop Gateway takes.
       String image(int i) =>
@@ -2827,15 +2569,15 @@ void main() {
         'stops', () async {
       // The gateway's data-training warning runs to about 760 characters.
       final warning = 'Confirm only if training on your data is fine. ' * 16;
-      final gateway = _Gateway()
+      final gateway = EditGateway()
         ..handler = (method, params) =>
             method == 'config.set' && params['key'] == 'model'
             ? {'confirm_required': true, 'confirm_message': warning}
             : null;
       final asked = Completer<HermesHeldModelSwitch>();
-      final service = _service(
+      final service = desktopGatewayService(
         gateway,
-        _Rest(_transcript),
+        StoredTranscript(_transcript),
         confirmModelSwitch: (held) async {
           asked.complete(held);
           await held.stopped;
@@ -2856,8 +2598,8 @@ void main() {
     });
 
     test('rewinds to the row it checked on the canonical wire', () async {
-      final gateway = _Gateway(authority: true);
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       check(await service.undoLastTurn('stored-1', rowId: 15)).isTrue();
       final rewind = gateway.calls('session.mutate').single;
@@ -2868,8 +2610,8 @@ void main() {
     // The row was checked before the fences were read: a turn stored in
     // between was rewound along with it.
     test('a turn stored after the row it checked refuses the undo', () async {
-      final gateway = _Gateway(authority: true);
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
 
       await check(
         service.undoLastTurn('stored-1', rowId: 11),
@@ -2878,9 +2620,9 @@ void main() {
     });
 
     test('a second undo while one runs does nothing', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final container = _chatContainer(service, _chat);
       final held = rest.hold = Completer<void>();
 
@@ -2898,9 +2640,9 @@ void main() {
 
     test('a message sent while the transcript is read stops the '
         'undo', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final container = _chatContainer(service, _chat);
       final held = rest.hold = Completer<void>();
 
@@ -2918,10 +2660,10 @@ void main() {
     });
 
     test('a turn Hermes did not drop stays in the chat', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) =>
           method == 'session.undo' ? {'removed': 0} : null;
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _chat);
 
       await check(undoLastHermesTurn(container)).throws<StateError>();
@@ -2933,10 +2675,10 @@ void main() {
     // Its refusal leaves the chat as it was.
     test('an undo Hermes refuses for a changed history leaves the chat',
         () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'session.undo') {
-          throw const _Refusal(
+          throw const GatewayRefusal(
             5008,
             'undo: session history changed before the rewind could be '
             'persisted',
@@ -2944,7 +2686,7 @@ void main() {
         }
         return null;
       };
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _chat);
 
       await check(undoLastHermesTurn(container)).throws<Object>();
@@ -2957,9 +2699,9 @@ void main() {
     // share its session: a turn another one finished after the chat read
     // the transcript was the one dropped.
     test('a turn stored before the legacy undo is sent refuses it', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final container = _chatContainer(service, _chat);
       var reads = 0;
       rest.onRequest = (path) {
@@ -2979,10 +2721,10 @@ void main() {
     // A turn stored after that last read and dropped in its place: the
     // chat's own turn is still in the session, so it stays in the chat.
     test('a legacy undo that dropped another turn keeps the chat\'s', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) =>
           method == 'session.undo' ? {'removed': 2} : null;
-      final service = _service(gateway, _Rest(_transcript));
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, _chat);
 
       await check(undoLastHermesTurn(container)).throws<StateError>();
@@ -2993,9 +2735,9 @@ void main() {
     // Reported as not undone, the turn would be undone again, and the one
     // before it dropped too.
     test('a legacy undo whose result cannot be read counts as done', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       final container = _chatContainer(service, _chat);
       var reads = 0;
       rest.onRequest = (path) {
@@ -3012,9 +2754,9 @@ void main() {
     });
 
     test('a turn another app already undid leaves only the chat', () async {
-      final gateway = _Gateway();
-      final rest = _Rest(_transcript);
-      final service = _service(gateway, rest);
+      final gateway = EditGateway();
+      final rest = StoredTranscript(_transcript);
+      final service = desktopGatewayService(gateway, rest);
       await service.getSessionMessages('stored-1');
       rest.transcript = _transcript.take(4).toList();
       final container = _chatContainer(service, _chat);
@@ -3029,8 +2771,8 @@ void main() {
     });
 
     test('a last turn the chat cannot match is not undone', () async {
-      final gateway = _Gateway();
-      final service = _service(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
       final container = _chatContainer(service, [
         ..._chat.take(2),
         _message('u2', 'user', 'Not what the session holds'),
@@ -3071,8 +2813,8 @@ void main() {
     /// Sends [fileTurn] after [earlier]; Hermes stores it as [fileRow] and
     /// ends the turn with [receipt].
     Future<ProviderContainer> sendFileTurn(
-      _Gateway gateway,
-      _Rest rest, {
+      EditGateway gateway,
+      StoredTranscript rest, {
       List<ChatMessage>? earlier,
       Map<String, Object?> Function(Map<String, dynamic> submit)? receipt,
     }) async {
@@ -3091,7 +2833,7 @@ void main() {
         return null;
       };
       final history = earlier ?? _chat;
-      final container = await _turnContainer(_service(gateway, rest), [
+      final container = await _turnContainer(desktopGatewayService(gateway, rest), [
         ...history,
         fileTurn,
         placeholder(),
@@ -3114,8 +2856,8 @@ void main() {
     // receipt names says which turn this is, until the chat is read again.
     test('a prompt sent with a file is found by Branch and Undo without '
         'reading the chat again', () async {
-      final gateway = _Gateway();
-      final container = await sendFileTurn(gateway, _Rest(_transcript));
+      final gateway = EditGateway();
+      final container = await sendFileTurn(gateway, StoredTranscript(_transcript));
 
       final branch = await container
           .read(hermesSessionsProvider.notifier)
@@ -3143,11 +2885,11 @@ void main() {
           'Compare @file:notes.txt\n\n--- Attached Context ---\n\nOld notes.';
       const after =
           'Compare @file:notes.txt\n\n--- Attached Context ---\n\nNew notes.';
-      final rest = _Rest([
+      final rest = StoredTranscript([
         for (final row in _transcript)
           row['id'] == 15 ? {...row, 'content': before} : row,
       ]);
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method != 'prompt.submit') return null;
         rest.transcript = [
@@ -3167,7 +2909,7 @@ void main() {
         );
         return null;
       };
-      final container = await _turnContainer(_service(gateway, rest), [
+      final container = await _turnContainer(desktopGatewayService(gateway, rest), [
         ..._chat.take(2),
         _message('u2', 'user', 'Compare @file:notes.txt').copyWith(
           metadata: const {
@@ -3195,10 +2937,10 @@ void main() {
     test('on the canonical wire, binds only the receipt of its own '
         'submission', () async {
       for (final (owner, bound) in [('ours', 17), ('another', null)]) {
-        final gateway = _Gateway(authority: true);
+        final gateway = EditGateway(authority: true);
         final container = await sendFileTurn(
           gateway,
-          _Rest(_transcript),
+          StoredTranscript(_transcript),
           receipt: (submit) => {
             ...fileReceipt,
             'submission_id': owner == 'ours'
@@ -3215,10 +2957,10 @@ void main() {
     // not this turn's.
     test('a receipt naming a row no newer than the chat knows binds '
         'nothing', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       final container = await sendFileTurn(
         gateway,
-        _Rest(_transcript),
+        StoredTranscript(_transcript),
         earlier: [
           for (final (message, row) in [
             (_chat[0], 11),
@@ -3240,13 +2982,13 @@ void main() {
     // resendEditedUserMessage in the chat's scope.
     test('cuts a Hermes chat before the edited turn and sends the new text '
         'in its place', () async {
-      final gateway = _Gateway();
+      final gateway = EditGateway();
       gateway.handler = (method, params) {
         if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
         return null;
       };
       final container = await _turnContainer(
-        _service(gateway, _Rest(_transcript)),
+        desktopGatewayService(gateway, StoredTranscript(_transcript)),
         _chat,
       );
 

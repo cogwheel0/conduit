@@ -185,6 +185,33 @@ fn an_answer_goes_on_above_a_card(cx: &mut TestAppContext) {
     }
 }
 
+/// A notice gets lower while an answer grows by a line, in the frame of that or in one
+/// near it: the page goes on by what the notice leaves free, no further.
+#[gpui_kit::test]
+fn a_lower_notice_moves_the_page_once(cx: &mut TestAppContext) {
+    let mut faults = vec![];
+    for between in 0..6 {
+        let page = &mut Page::open(cx);
+        page.store
+            .update(page.cx, |s, cx| s.on_event(&started("a1"), cx));
+        page.writes(14);
+        page.docks(0., 52.);
+        page.frames(3);
+        page.writes(17);
+        let below = page.end() - page.at();
+        assert!((below - 52.).abs() < 2., "the premise: {below} below");
+        stream(&page.store, 18, page.cx);
+        page.frames(between);
+        page.docks(0., 30.);
+        page.frames(90);
+        let below = page.end() - page.at();
+        if (below - 30.).abs() > 1. {
+            faults.push(format!("{between} frames between: {below} below"));
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
 /// Lines typed into the message box push up what stands above it, as before.
 #[gpui_kit::test]
 fn the_message_box_moves_the_page(cx: &mut TestAppContext) {

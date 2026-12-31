@@ -320,9 +320,13 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
     final id = _controller.connectionId;
     if (id == null || _switching) return false;
     setState(() => _switching = true);
-    await Future.wait(_tokenWork.toList());
-    if (!mounted) return false;
-    final switched = await switchHermesConnection(context, ref, id);
+    final switched = await ref
+        .read(hermesConnectionPressedProvider.notifier)
+        .during(id, (press) async {
+          await Future.wait(_tokenWork.toList());
+          if (!mounted) return false;
+          return switchHermesConnectionFor(context, ref.read, press);
+        });
     if (mounted) {
       setState(() {
         _switching = false;
