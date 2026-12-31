@@ -170,6 +170,7 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           notifier.updateLastMessageWithFunction(
             (_) => lastAssistantMessage!.copyWith(isStreaming: false),
           );
+          keepHermesChatAsShown(ref);
         }
       }
     });
@@ -873,7 +874,11 @@ Future<bool> _stopAnswers(
   if (stoppedClientOwnedRun) {
     if (named == null || ownRunStopped == null) {
       ownRunStopped?.ignore();
-      return Future<bool>.value(true);
+      final hermes = notifier._hermesStopStored;
+      // Read again before it is stored, the answer would be going on.
+      return hermes != null && stoppedIds.contains(hermes.answer)
+          ? hermes.stored.then((_) => true)
+          : Future<bool>.value(true);
     }
     return ownRunStopped.catchError((Object _) => false);
   }

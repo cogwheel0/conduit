@@ -10,11 +10,11 @@
 //! * **On This Mac**: this Mac's own connections.
 //! * **MCP Servers**: Streamable HTTP servers whose tools direct models
 //!   may call (`mcp.*`).
-//! * **Context Compaction**: a context limit for each model that reports
-//!   none (`direct.setContextLimit`).
 //! * **Attachments**: images per request (`direct.setImagesPerRequest`).
 //! * **Web Search**: the engine, safe search and region of the search the
 //!   app runs itself (`webSearch.*`).
+//! * **Context Compaction**: a context limit for each model that reports
+//!   none (`direct.setContextLimit`).
 //! * **Open WebUI Server**: the connections kept in the account
 //!   (`ui.directConnections`), listed, edited and switched like this Mac's;
 //!   read again each time the pane opens (`direct.reload`), and so last.
@@ -126,6 +126,10 @@ impl DirectPane {
             let changed = match event {
                 ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => true,
                 ConnectionEvent::Daemon(event) => {
+                    // A connection named its models: their context limits.
+                    if matches!(event.as_ref(), Event::ModelsChanged) {
+                        this.refresh_options(cx);
+                    }
                     matches!(event.as_ref(), Event::CapabilitiesChanged)
                 }
                 _ => false,
@@ -1318,10 +1322,8 @@ impl Render for DirectPane {
             ),
         );
         sections.push(self.mcp_section(&l10n, cx));
-        if let Some(options) = self.options.clone() {
-            if let Some(s) = self.context_section(&options, &l10n, window, cx) {
-                sections.push(s);
-            }
+        let options = self.options.clone();
+        if let Some(options) = &options {
             let images: Vec<Choice> = options
                 .images_per_request_choices
                 .iter()
@@ -1359,6 +1361,10 @@ impl Render for DirectPane {
             sections.push(self.web_search_section(&w, &l10n, window, cx));
         }
         sections.extend(self.search_not_loaded(&l10n, cx));
+        // Of models that a connection may still have to name.
+        if let Some(options) = &options {
+            sections.extend(self.context_section(options, &l10n, window, cx));
+        }
         // It comes, fails and grows with the server: last, as on the phone,
         // where it moves nothing.
         if list.open_web_ui_available {

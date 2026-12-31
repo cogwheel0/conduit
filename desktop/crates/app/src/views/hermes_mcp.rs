@@ -23,7 +23,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::hermes_admin::Opened;
+use crate::stores::hermes_admin::{Opened, follow::tell};
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
@@ -297,9 +297,7 @@ impl AddMcpSheet {
                             a.answer_mcp(ticket, servers, cx);
                         });
                         let text = l.desktop_hermes_mcp_added(&name);
-                        s.stores
-                            .toasts
-                            .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                        tell(&s.stores, &s.opened, NoticeLevel::Success, text, cx);
                         // Words typed while the Add was out stay.
                         if s.snapshot(cx) == sent {
                             sheet::dismiss(cx);
@@ -550,9 +548,7 @@ impl McpKeySheet {
                             a.answer_mcp(ticket, servers, cx);
                         });
                         let text = l.desktop_hermes_mcp_key_saved(&name);
-                        s.stores
-                            .toasts
-                            .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                        tell(&s.stores, &s.opened, NoticeLevel::Success, text, cx);
                         // Another key typed while this one was saved stays.
                         if forms::raw(&s.key, cx) == sent {
                             sheet::dismiss(cx);
@@ -1112,6 +1108,7 @@ mod tests {
             .hermes_admin
             .update(vcx, |a, cx| a.adopt_connections(named, cx));
         let s = stores.clone();
+        let held = daemon.hold::<methods::HermesMcpSetApiKey>();
         vcx.update(|window, cx| open_key(&s, "seed-catalogue", window, cx));
         vcx.run_until_parked();
         on_sheet::<McpKeySheet>(vcx, |s, w, cx| {
@@ -1121,8 +1118,11 @@ mod tests {
         });
         vcx.run_until_parked();
         let calls = daemon.calls::<methods::HermesMcpSetApiKey>();
-        assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["connection"], json!("0a1b2c3d:1"));
+        use_connection(&stores, vcx, "b");
+        drop(held);
+        vcx.run_until_parked();
+        assert!(stores.toasts.read_with(vcx, |t, _| t.toasts.is_empty()));
     }
 
     /// An activation answered after a newer one is not taken, and leaves

@@ -383,6 +383,8 @@ pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
 pub struct PendingMessage {
     /// Known once `turns.send` (or `turns.edit`) answers.
     pub message_id: Option<String>,
+    /// The answer to it, known with that.
+    pub answer_id: Option<String>,
     pub text: String,
     pub files: Vec<ChatFileDto>,
     /// The pictures of `files` that only this window has
@@ -390,6 +392,8 @@ pub struct PendingMessage {
     pub held: Vec<Arc<Vec<u8>>>,
     /// The question an edit replaces.
     pub replaces: Option<String>,
+    /// What that said.
+    pub replaces_text: String,
     /// When it was sent, as its stored copy will say.
     pub sent_ms: i64,
 }
@@ -398,10 +402,12 @@ impl PendingMessage {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             message_id: None,
+            answer_id: None,
             text: text.into(),
             files: vec![],
             held: vec![],
             replaces: None,
+            replaces_text: String::new(),
             sent_ms: chrono::Local::now().timestamp_millis(),
         }
     }
@@ -1103,6 +1109,8 @@ pub struct ChatStore {
     /// Until when a stored copy may be only the beginning of the answer shown, since the
     /// daemon came back ([`Self::keep_whole`]).
     whole_until: Option<std::time::Instant>,
+    /// A read that failed since then was told.
+    failure_told: bool,
     _names: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
@@ -1226,6 +1234,7 @@ impl ChatStore {
             _older_fetch: None,
             names_told: 0,
             whole_until: None,
+            failure_told: false,
             _names: None,
             _refetch: None,
             _queue: None,
@@ -1531,6 +1540,7 @@ impl ChatStore {
         self.temporary = temporary;
         self.pending = Some(PendingMessage {
             message_id: Some(accepted.user_message_id.clone()),
+            answer_id: Some(accepted.assistant_message_id.clone()),
             ..pending
         });
         self.expect_answer(&accepted.assistant_message_id, None);
@@ -1640,13 +1650,20 @@ impl ChatStore {
                     self.forget_stale();
                 }
                 self.load_failed = Some(e.clone());
-                cx.emit(ChatStoreEvent::Failed {
-                    action: ChatAction::Load,
-                    error: e.to_string(),
-                    code: Some(e.code.clone()),
-                    reason: e.args.get("reason").cloned(),
-                    args: Default::default(),
-                });
+                let again = self.still_comes_back(cx);
+                if again {
+                    self.fetch_again(false, cx);
+                }
+                // The first failure since the daemon came back told it.
+                if !(again && std::mem::replace(&mut self.failure_told, again)) {
+                    cx.emit(ChatStoreEvent::Failed {
+                        action: ChatAction::Load,
+                        error: e.to_string(),
+                        code: Some(e.code.clone()),
+                        reason: e.args.get("reason").cloned(),
+                        args: Default::default(),
+                    });
+                }
             }
         }
         self.rebuild(cx);
@@ -1665,16 +1682,13 @@ impl ChatStore {
     fn settle(&mut self) -> bool {
         self.pictures_stored();
         self.lay_finished();
+        if (self.pending.as_ref()).is_some_and(|asked| self.is_stored(asked)) {
+            self.pending = None;
+        }
         let Some(detail) = self.detail.as_ref() else {
             return false;
         };
         let messages = &detail.messages;
-        if let Some(pending) = &self.pending
-            && let Some(id) = &pending.message_id
-            && messages.iter().any(|m| &m.id == id)
-        {
-            self.pending = None;
-        }
         let mut behind = false;
         // An answer the daemon queued instead of starting gets no turn
         // events, so its overlay never stops streaming: the stored row that
@@ -1962,7 +1976,9 @@ impl ChatStore {
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
             || self.companions.iter().any(|c| c.message_id == message_id);
-        if self.ended_at.contains_key(message_id) {
+        // Its row can say more than the stored copy does.
+        let stands_in = (self.finished.as_ref()).is_some_and(|ended| ended.is_of(message_id));
+        if stands_in || self.ended_at.contains_key(message_id) {
             return AnswerReadiness::Waiting;
         }
         let stored = self.messages().iter().find_map(|m| {
@@ -3868,6 +3884,9 @@ impl ChatStore {
         let edited = message_id.to_string();
         let pending = PendingMessage {
             replaces: Some(message_id.to_string()),
+            replaces_text: (self.messages().iter())
+                .find(|m| m.id == message_id)
+                .map_or_else(String::new, |m| m.content.clone()),
             ..PendingMessage::new(text)
         };
         let sent = self.send_begins(pending.clone(), cx);

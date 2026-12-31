@@ -682,12 +682,30 @@ class PushSync {
           ? _serverMessages(chatId, resp['chat'])
           : null;
       landed?.removeWhere((id, _) => deleted.contains(id));
+      // One that may still be written goes as the server has it, which isn't
+      // stored here.
+      final shown = uncertain.isEmpty
+          ? pushed
+          : {
+              ...pushed,
+              for (final message in chatRowsFromDb(
+                chat,
+                await _db.messagesDao.getForChat(chatId),
+              ).messages)
+                if (uncertain.contains(message.id)) message.id: message,
+            };
       final ownSave =
           landed != null &&
           landed.entries.every((stored) {
-            final sent = pushed[stored.key];
-            return sent != null && !_showsOther(stored.value, sent);
+            final here = shown[stored.key];
+            return here != null && !_showsOther(stored.value, here);
           });
+      // One that the server ended before this last read. Where that left the
+      // chat's date as it was, no pull would see it.
+      final endedMeanwhile = {
+        for (final id in uncertain)
+          if (landed?[id]?.payload['done'] == true) id,
+      };
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
         // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
@@ -743,14 +761,16 @@ class PushSync {
               ? serverUpdatedAt
               : null,
         );
-        if (!saved) return;
+        if (!saved && endedMeanwhile.isEmpty) return;
         // Text it took from the server's copy (marked, so a failed attempt's
         // take still counts) is news while the chat is still held unread
         // from when that text was stored: no read here since.
         final unseen =
             taken.isNotEmpty &&
             ((await _db.chatsDao.getChat(chatId))?.heldUnread ?? false);
-        if (unseen) {
+        if (!saved) {
+          // Nothing here dated the chat.
+        } else if (unseen) {
           await _db.chatsDao.dateThroughPushOfServerText(
             chatId,
             serverUpdatedAt,
@@ -765,10 +785,20 @@ class PushSync {
           // stores it. Unless the user's own Mark as Read covers it.
           final held = await _db.chatsDao.getChat(chatId);
           if (held != null && _coveredByMarkAsRead(held, landed, pushed)) {
-            await _db.chatsDao.keepReadThroughOwnPush(chatId, serverUpdatedAt);
+            // Held already, so a pull brings it.
+            if (saved) {
+              await _db.chatsDao.keepReadThroughOwnPush(
+                chatId,
+                serverUpdatedAt,
+              );
+            }
           } else {
             await _db.chatsDao.holdUnreadUntilPulled(chatId, serverUpdatedAt);
           }
+        } else if (!saved) {
+          // Only that it ended is new: a pull brings it, and it is no news.
+          await (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
+              .write(ChatsCompanion(heldTextAt: Value(serverUpdatedAt)));
         }
       });
       if (refused case final refused?) throw ChatBodyTakenRefusal(refused);
@@ -1240,6 +1270,15 @@ class PushSync {
           return;
         }
       }
+      _db.foldersDao.noteEditedHere(
+        folderId,
+        keys: {
+          'name': ?name,
+          if (payload.containsKey('parentId')) 'parent_id': parentId,
+          if (isExpanded is bool) 'is_expanded': isExpanded,
+        },
+        meta: meta ?? const {},
+      );
       await _clearFolderDirty(folderId);
     });
   }

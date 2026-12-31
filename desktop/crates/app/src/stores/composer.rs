@@ -1072,6 +1072,7 @@ pub struct ComposerStore {
     /// The query the list shown answered ([`Self::models`]): the chat it
     /// is for. A turn goes only once the open chat's own list answered.
     models_for: Option<conduit_protocol::ModelListQuery>,
+    usual_model: Option<ModelSummary>,
     /// What the model picker shows ([`Self::picker_list`]).
     picker_list: Option<PickerList>,
     /// The query whose list read failed last, with none shown for it: Send
@@ -1358,6 +1359,7 @@ impl ComposerStore {
             saves_without_draft: false,
             followed_chat: None,
             models_for: None,
+            usual_model: None,
             picker_list: None,
             list_failed: None,
             looks_for_model: false,
@@ -1523,9 +1525,7 @@ impl ComposerStore {
             return None;
         }
         // The daemon's selection for this chat (its own pick, kept there).
-        list.selected_id
-            .as_deref()
-            .and_then(|id| find_model(list, id))
+        self.daemons_selection(list)
     }
 
     /// What the options answer for: the chat (none for a new one), the model
@@ -1671,6 +1671,7 @@ impl ComposerStore {
         self.forget_approval_mode();
         self.models = None;
         self.models_for = None;
+        self.usual_model = None;
         self.picker_list = None;
         self.list_failed = None;
         self._models = None;
@@ -2108,6 +2109,7 @@ impl ComposerStore {
             self.mention = None;
         }
         self.lay_pins_over(&mut list);
+        self.note_usual_model(&list, &query);
         self.models = Some(list);
         self.show_folder_pair();
         self.comparison_changed(cx);
@@ -2153,6 +2155,7 @@ impl ComposerStore {
         // Shown at once; the daemon's answer replaces it.
         if let Some(list) = &mut self.models {
             list.selected_id = Some(id.to_string());
+            list.selected_name = None;
         }
         // The daemon keeps the pick for this chat; its answer is the chat's
         // list, shown while that chat is (the composer keeps nothing).
@@ -6224,6 +6227,7 @@ mod tests {
             agents: vec![],
             agent_names: Default::default(),
             chat_agent: None,
+            selected_name: None,
             revision: 0,
         }
     }

@@ -695,7 +695,14 @@ void main() {
       check((await db.foldersDao.getFolder('f'))!.name)
           .equals('Renamed on the web');
 
+      final before = await db.foldersDao.beforePull();
+      final was = [
+        for (final raw in server.getFolders()) {...raw},
+      ];
       await drainOnce('f');
+      // One asked for before it was sent comes only now.
+      await db.foldersDao.replaceServerFolders(was, before: before);
+      check(await expandedHere('f')).isTrue();
       await db.foldersDao.replaceServerFolders(server.getFolders());
       check(await expandedHere('f')).isTrue();
     });

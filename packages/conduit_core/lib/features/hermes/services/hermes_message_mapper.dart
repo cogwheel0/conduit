@@ -1438,6 +1438,28 @@ bool hermesSameQuestion(ChatMessage read, ChatMessage known) {
   return pages && (typed.isEmpty || stored.startsWith('$typed\n'));
 }
 
+/// Whether [row] of a session's transcript is [question], as that was sent
+/// (`HermesChatInput.toJson`): the same words, and files that can be the same.
+bool hermesRowAsks(Map<String, dynamic> row, Object? question) {
+  final read = hermesMessagesToChatMessages([row]).firstOrNull;
+  if (read == null || read.role != 'user') return false;
+  final parts = question is List ? question.whereType<Map>() : const <Map>[];
+  final known = read.copyWith(
+    content: question is String
+        ? question
+        : [for (final part in parts) ?part['text']].join('\n'),
+    attachmentIds: null,
+    files: [
+      for (final part in parts)
+        if (part['type'] == 'input_image')
+          {'type': 'image'}
+        else if (part['type'] == 'input_file')
+          {'name': part['filename']},
+    ],
+  );
+  return hermesSameQuestion(read, known) && _hermesSameFiles(read, known);
+}
+
 /// [read], a question as read, without the references to files by path it
 /// kept after its words: a gateway may stage a file where
 /// [splitHermesStoredPrompt] does not look.

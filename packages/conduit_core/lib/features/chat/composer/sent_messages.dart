@@ -372,6 +372,13 @@ final class SentMessage {
     }
   }
 
+  /// Its server's own history shows that it never got it: its words are in the draft
+  /// at once, as any that were not sent.
+  Future<void> neverTaken() async {
+    await _tell((words) => words.at(null));
+    await putBack();
+  }
+
   /// [notSent], and in the draft again at once.
   Future<void> putBack() async {
     notSent();

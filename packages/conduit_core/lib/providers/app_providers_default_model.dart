@@ -410,7 +410,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         models.where((model) => model.id == chosenId).firstOrNull ??
         automaticModel(ref.read, models);
     if (standalone != null && !_pickedElsewhere(ref)) {
-      ref.read(selectedModelProvider.notifier).offer(standalone);
+      _offerDefault(ref, standalone);
       return standalone;
     }
     if (standalone == null) {
@@ -462,7 +462,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
               .where((model) => model.id == storedDefaultId)
               .firstOrNull;
       if (availableMatch != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(availableMatch);
+        _offerDefault(ref, availableMatch);
         if (!isLocallyMintedDirectModel(availableMatch) &&
             !isHermesModel(availableMatch) &&
             !isLibreChatModel(availableMatch)) {
@@ -498,7 +498,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
       if (cachedMatch != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(cachedMatch);
+        _offerDefault(ref, cachedMatch);
         unawaited(
           storage.saveLocalDefaultModel(cachedMatch).catchError((_) {}),
         );
@@ -529,7 +529,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         preferredBackend,
       );
       if (preferred != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(preferred);
+        _offerDefault(ref, preferred);
         return preferred;
       }
     }
@@ -543,16 +543,25 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
+    _noteKeptDefault(ref.container.read, cached);
+    final answers = ref.read(_defaultAnswersProvider);
+    final question = answers.ask();
+    final heard = answers.answered;
+    final isFrom = _defaultIsFrom(ref.container.read);
 
     try {
+      // Whatever is selected by then: it is heard in any case.
+      bool counts() =>
+          answers.asksTheSame(authenticatedOwnershipSnapshot, isFrom);
+      final read = ref.container.read;
       Future<Model?> resolveServerDefault() async {
         // The first list of a session is read behind it: one answer serves all.
-        final availableModels = await ref.read(modelsProvider.future);
-        if (!ref.mounted) return null;
-        final justRead = await ref
-            .read(modelsProvider.notifier)
-            .serverModelsJustRead();
-        if (!ref.mounted) return null;
+        final availableModels = await read(modelsProvider.future);
+        if (!counts()) return null;
+        final justRead = await read(
+          modelsProvider.notifier,
+        ).serverModelsJustRead();
+        if (!counts()) return null;
         // Unread, the account's own setting can still name a Direct model.
         var models = const <Model>[];
         (Object, StackTrace)? unread;
@@ -564,17 +573,13 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         } catch (error, stackTrace) {
           unread = (error, stackTrace);
         }
-        if (!ref.mounted) return null;
-        if (reviewerRedirectAfterAwait() != null) return null;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        if (!counts()) return null;
         final serverDefault = await api.getDefaultModel(listed: models);
-        if (!ref.mounted) return null;
-        if (reviewerRedirectAfterAwait() != null) return null;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        if (!counts()) return null;
         if (serverDefault == null || serverDefault.isEmpty) return null;
-        final directResolved = ref
-            .read(directModelRegistryProvider)
-            .resolveOpenWebUiWireModel(availableModels, serverDefault);
+        final directResolved = read(
+          directModelRegistryProvider,
+        ).resolveOpenWebUiWireModel(availableModels, serverDefault);
         if (directResolved != null) return directResolved;
         if (unread case (final error, final stackTrace)?) {
           Error.throwWithStackTrace(error, stackTrace);
@@ -584,10 +589,25 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
 
       // Stay inside the host's five-second default resolution window when
       // a cached choice is available and any server lookup stalls.
-      final lookup = resolveServerDefault();
+      final lookup = resolveServerDefault().then((model) {
+        return model != null && counts() && answers.hears(question, model)
+            ? model
+            : null;
+      });
       final resolved = await (cached == null
           ? lookup
-          : lookup.timeout(const Duration(seconds: 3)));
+          : lookup.timeout(
+              const Duration(seconds: 3),
+              onTimeout: () {
+                // It still counts when it comes.
+                unawaited(
+                  lookup.then((model) {
+                    if (model != null) answers.apply(model);
+                  }, onError: (Object _) {}),
+                );
+                throw TimeoutException('the default model');
+              },
+            ));
       if (!ref.mounted) return null;
       reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
@@ -595,21 +615,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
       if (resolved != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(resolved);
-        if (!isLocallyMintedDirectModel(resolved) &&
-            !isHermesModel(resolved) &&
-            !isLibreChatModel(resolved)) {
-          unawaited(
-            storage.saveLocalDefaultModel(resolved).onError((error, stack) {
-              DebugLogger.error(
-                'Failed to save default model to cache',
-                scope: 'models/default',
-                error: error,
-                stackTrace: stack,
-              );
-            }),
-          );
-        }
+        _offerDefault(ref, resolved);
         DebugLogger.log(
           'server-default',
           scope: 'models/default',
@@ -630,6 +636,13 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
     try {
+      // An earlier question was answered meanwhile: that is news to the cached.
+      if (answers.answered != heard && !_pickedElsewhere(ref)) {
+        if (knownDefaultModel(ref.container.read) case final known?) {
+          _offerDefault(ref, known);
+          return known;
+        }
+      }
       if (cached != null && !_pickedElsewhere(ref)) {
         final cachedMatch = await selectCachedModel(storage, cached.id);
         if (!ref.mounted) return null;
@@ -647,7 +660,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
             return await Future<Model?>.value(ref.read(selectedModelProvider));
           }
         } else {
-          ref.read(selectedModelProvider.notifier).offer(cachedMatch);
+          _offerDefault(ref, cachedMatch);
           DebugLogger.log(
             'cached-default',
             scope: 'models/default',
@@ -689,7 +702,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return null;
     }
     if (!_pickedElsewhere(ref)) {
-      ref.read(selectedModelProvider.notifier).offer(selectedModel);
+      _offerDefault(ref, selectedModel);
       if (!isLocallyMintedDirectModel(selectedModel) &&
           !isHermesModel(selectedModel) &&
           !isLibreChatModel(selectedModel)) {
@@ -936,15 +949,27 @@ Future<Model?> modelForUnpickedSend(
 
 /// Somebody tries again what found no model, while Open WebUI's list is unread
 /// ([openWebUiModelsUnread]): asks for it, or waits for a read under way, for
-/// [limit] at most. Whether the list is there now.
+/// [limit] at most. Only a read that began after this one's start and failed
+/// ends it without a list: one from before says nothing of the server now, and
+/// one can lose its answer as the account's database settles. Whether the list
+/// is there now.
 Future<bool> readOpenWebUiModelsAnew(
   T Function<T>(ProviderListenable<T> provider) read, {
   required Duration limit,
 }) async {
   if (limit <= Duration.zero || !openWebUiModelsUnread(read)) return false;
-  await read(modelsProvider.notifier)
-      .readAgain(asked: true)
-      .timeout(limit, onTimeout: () {});
+  final models = read(modelsProvider.notifier);
+  final newest = models.loads.started;
+  Future<void> again() async {
+    for (var tries = 0; tries < 3; tries++) {
+      await models.readAgain(asked: true);
+      if (!openWebUiModelsUnread(read) || models.loads.failedAfter(newest)) {
+        return;
+      }
+    }
+  }
+
+  await again().timeout(limit, onTimeout: () {});
   return !openWebUiModelsUnread(read);
 }
 

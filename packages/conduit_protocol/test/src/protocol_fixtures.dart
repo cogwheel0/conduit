@@ -1048,6 +1048,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hasMore: true,
   ),
   'workspaceRef': const WorkspaceRef(kind: WorkspaceKind.skills, id: 's1'),
+  'workspaceToggle': const WorkspaceToggle(
+    kind: WorkspaceKind.skills,
+    id: 's1',
+    active: false,
+  ),
   'workspaceRelation': const WorkspaceRelation(
     id: 'k1',
     name: 'Handbook',
@@ -4360,6 +4365,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ModelSummary(id: 'fake-model', name: 'Kestrel 8B', pinned: true),
     ],
     selectedId: 'fake-model',
+    selectedName: 'Garage agent',
     featuredIds: <String>['fake-model'],
     moreSections: <ModelSection>[
       ModelSection(ids: <String>['fake-other']),

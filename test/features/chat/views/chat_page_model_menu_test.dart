@@ -584,4 +584,76 @@ void main() {
     expect(find.byType(ModelSelectorSheet), findsOneWidget);
     await closeChat(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('right after New Chat a tap on the name opens the list, though '
+      'neither the usual model nor a machine\'s coding agents are known yet; '
+      'the agents join it', (tester) async {
+    final usual = Completer<Model?>();
+    final agents = Completer<List<Model>>();
+    final container = await pumpChat(
+      tester,
+      pinned: const [],
+      active: Conversation(
+        id: 'gale',
+        title: 'Gale warnings',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      overrides: [
+        defaultModelProvider.overrideWith((ref) => usual.future),
+        terminalAgentModelsProvider.overrideWith((ref) => agents.future),
+      ],
+    );
+    startNewChat(container);
+    await tester.pump();
+    await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 500));
+    final list = find.byType(ModelSelectorSheet);
+    expect(list, findsOneWidget);
+    expect(
+      find.descendant(of: list, matching: find.text('Kite Large')),
+      findsOneWidget,
+    );
+
+    agents.complete(const [Model(id: 'agent:shed:codex:dory', name: 'Dory')]);
+    await tester.pump();
+    await tester.pump();
+    final more = find.descendant(of: list, matching: find.text('More Models'));
+    // The sheet has slid in.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(more);
+    await tester.pump();
+    await tester.enterText(
+      find.descendant(of: list, matching: find.byType(EditableText)),
+      'dor',
+    );
+    await tester.pump();
+    expect(
+      find.descendant(of: list, matching: find.text('Dory')),
+      findsWidgets,
+    );
+    usual.complete(null);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('with nothing but coding agents to choose from, the list waits '
+      'for them longer', (tester) async {
+    final agents = Completer<List<Model>>();
+    await pumpChat(
+      tester,
+      pinned: const [],
+      models: const [],
+      overrides: [
+        terminalAgentModelsProvider.overrideWith((ref) => agents.future),
+      ],
+    );
+    await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
+    await tester.pump(const Duration(milliseconds: 500));
+    agents.complete(const [Model(id: 'agent:shed:codex:dory', name: 'Dory')]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ModelSelectorSheet), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
 }

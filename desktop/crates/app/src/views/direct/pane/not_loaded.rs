@@ -25,6 +25,19 @@ impl DirectPane {
         }
     }
 
+    /// The options again; those shown stay where they can't be read.
+    pub(super) fn refresh_options(&mut self, cx: &mut Context<Self>) {
+        let options = self.rpc(cx).call::<methods::DirectOptions>(&NoParams);
+        cx.spawn(async move |this, cx| {
+            let options = options.await;
+            let _ = this.update(cx, |s, cx| {
+                s.take_options(options);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// In place of the sections `direct.options` fills; none while an older
     /// answer shows them.
     pub(super) fn options_not_loaded(

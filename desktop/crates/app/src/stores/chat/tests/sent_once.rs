@@ -115,6 +115,62 @@ fn a_question_edited_stands_there_once(cx: &mut TestAppContext) {
     assert_eq!(keys(&store, cx), ["u1", "a1", "u3", "a3"]);
 }
 
+/// Hermes keeps the question's id: the copy from before the edit, which has it too, is not
+/// the edited one. What was there doesn't come back, whatever is read on the way.
+#[gpui_kit::test]
+fn a_question_edited_under_its_id_stands_there_once(cx: &mut TestAppContext) {
+    // Sent again as it is where it got no answer.
+    for (words, answered) in [("Low water?", true), ("High water?", false)] {
+        let daemon = FakeDaemon::new();
+        let mut before = vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message("u2", "user", "High water?"),
+        ];
+        if answered {
+            before.push(message("a2", "assistant", "At six"));
+        }
+        daemon.returns::<methods::ChatsGet>(chat("c1", before));
+        daemon.returns::<methods::TurnsEdit>(SendTurnAccepted {
+            user_message_id: "u2".into(),
+            ..accepted(3)
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let texts = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                let items = s.rows().iter().filter_map(|row| s.item(*row));
+                items.map(|item| item.text).collect::<Vec<_>>()
+            })
+        };
+        // Asked for before the edit.
+        let read = daemon.hold::<methods::ChatsGet>();
+        store.update(cx, |s, cx| s.fetch(cx));
+        store.update(cx, |s, cx| s.edit("u2", words.into(), cx));
+        cx.run_until_parked();
+        let shown = ["High water?", "At six", words, ""];
+        assert_eq!(texts(cx), shown, "accepted");
+        store.update(cx, |s, cx| s.on_event(&turn_started("a3", &[]), cx));
+        assert_eq!(texts(cx), shown, "its answer begins");
+        read.release();
+        cx.run_until_parked();
+        assert_eq!(texts(cx), shown, "a copy from before");
+
+        let mut writes = message("a3", "assistant", "");
+        writes.streaming = true;
+        let now = vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message("u2", "user", words),
+            writes,
+        ];
+        daemon.returns::<methods::ChatsGet>(chat("c1", now));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(texts(cx), shown, "stored");
+        assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a3"]);
+    }
+}
+
 /// The only question of a chat, edited: nothing that was there stays, so
 /// nothing stored tells what is new.
 #[gpui_kit::test]
@@ -502,5 +558,154 @@ fn a_sent_picture_stands_for_its_stored_copy(cx: &mut TestAppContext) {
         // The same one in another chat, whichever account has that.
         let (other, _) = open(&daemon, "c2", cx);
         assert_eq!(other.read_with(cx, |s, _| s.stand_in("90-0a")), None);
+    }
+}
+
+/// [`stored`] with two turns that are over.
+fn both_over() -> ChatResult {
+    let mut both = stored(2);
+    let last = both.chat.as_mut().unwrap().messages.last_mut().unwrap();
+    (last.content, last.streaming) = ("At seven".into(), false);
+    both
+}
+
+/// `u2`'s edit to `to` is taken as `id`, and answered by `a3` with `words`.
+fn edited_and_answered(
+    daemon: &FakeDaemon,
+    store: &Entity<ChatStore>,
+    (id, to, words): (&str, &str, &str),
+    cx: &mut TestAppContext,
+) {
+    daemon.returns::<methods::TurnsEdit>(SendTurnAccepted {
+        user_message_id: id.into(),
+        ..accepted(3)
+    });
+    store.update(cx, |s, cx| s.edit("u2", to.into(), cx));
+    cx.run_until_parked();
+    let ended = TurnCompleted {
+        chat_id: "c1".into(),
+        message_id: "a3".into(),
+        text: words.into(),
+        reasoning: None,
+        usage: None,
+    };
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a3", &[]), cx);
+        s.on_event(&blocks("c1", "a3", vec![text_block(words)]), cx);
+        s.on_event(&Event::TurnCompleted(ended), cx);
+    });
+}
+
+fn texts(store: &Entity<ChatStore>, cx: &mut TestAppContext) -> Vec<String> {
+    store.read_with(cx, |s, _| {
+        let items = s.rows().iter().filter_map(|row| s.item(*row));
+        items.map(|item| item.text).collect()
+    })
+}
+
+/// The next turn, of Hermes's queue or another window, begins before a copy has the edited
+/// question: that and its answer stand there, and what was there doesn't come back.
+#[gpui_kit::test]
+fn an_edited_question_keeps_its_answer_as_the_next_turn_begins(cx: &mut TestAppContext) {
+    // Under its id, as at Hermes, with other words or the same ones; or under a new one.
+    for (id, to) in [
+        ("u2", "Low water?"),
+        ("u2", "High water?"),
+        ("u3", "Low water?"),
+    ] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(both_over());
+        let (store, _) = open(&daemon, "c1", cx);
+        let read = daemon.hold::<methods::ChatsGet>();
+        edited_and_answered(&daemon, &store, (id, to, "At noon."), cx);
+        let turn = ["High water?", "At six", to, "At noon."];
+        assert_eq!(texts(&store, cx), turn, "{id} {to}: ended");
+        store.update(cx, |s, cx| s.on_event(&turn_started("a4", &[]), cx));
+        let next = [turn.as_slice(), &[""]].concat();
+        assert_eq!(texts(&store, cx), next, "{id} {to}: the next one begins");
+        read.release();
+        cx.run_until_parked();
+        assert_eq!(texts(&store, cx), next, "{id} {to}: a copy from before");
+
+        let now = vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message(id, "user", to),
+            message("a3", "assistant", "At noon."),
+        ];
+        daemon.returns::<methods::ChatsGet>(chat("c1", now));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(texts(&store, cx), next, "{id} {to}: stored");
+        assert_eq!(keys(&store, cx), ["u1", "a1", id, "a3", "a4"]);
+        store.read_with(cx, |s, _| {
+            assert!(s.pending.is_none() && s.finished.is_none())
+        });
+    }
+}
+
+/// A question sent again as it is, whose answer ends without a word: the copy that has the
+/// question alone has it, also with the next turn after it.
+#[gpui_kit::test]
+fn a_question_sent_again_that_got_no_answer_is_stored(cx: &mut TestAppContext) {
+    for next in [false, true] {
+        let mut now = vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message("u2", "user", "High water?"),
+        ];
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat("c1", now.clone()));
+        let (store, _) = open(&daemon, "c1", cx);
+        edited_and_answered(&daemon, &store, ("u2", "High water?", ""), cx);
+        let mut left = vec!["u1", "a1", "u2"];
+        if next {
+            store.update(cx, |s, cx| s.on_event(&turn_started("a4", &[]), cx));
+            now.push(message("u4", "user", "And then?"));
+            now.push(message("a4", "assistant", ""));
+            left.extend(["u4", "a4"]);
+            daemon.returns::<methods::ChatsGet>(chat("c1", now));
+            store.update(cx, |s, cx| s.fetch(cx));
+        }
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), left);
+        store.read_with(cx, |s, _| assert!(s.pending.is_none(), "it waits: {next}"));
+    }
+}
+
+/// Hermes took the edited question back, with its answer that had ended: it goes, and
+/// doesn't come again. One whose answer is still written stays.
+#[gpui_kit::test]
+fn an_edited_question_taken_back_stays_away(cx: &mut TestAppContext) {
+    for ended in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(both_over());
+        let (store, _) = open(&daemon, "c1", cx);
+        match ended {
+            true => edited_and_answered(&daemon, &store, ("u2", "Low water?", "At noon."), cx),
+            false => {
+                daemon.returns::<methods::TurnsEdit>(SendTurnAccepted {
+                    user_message_id: "u2".into(),
+                    ..accepted(3)
+                });
+                store.update(cx, |s, cx| s.edit("u2", "Low water?".into(), cx));
+                cx.run_until_parked();
+                store.update(cx, |s, cx| s.on_event(&turn_started("a3", &[]), cx));
+            }
+        }
+        cx.run_until_parked();
+        let mut unread = RpcError::new(conduit_protocol::ErrorCode::ServerError);
+        unread.args.insert("reason".into(), "staleNotRead".into());
+        daemon.once::<methods::ChatsGet>(Err(unread));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        let left = ["High water?", "At six"];
+        match ended {
+            true => assert_eq!(texts(&store, cx), left),
+            false => assert_eq!(texts(&store, cx), [&left[..], &["Low water?", ""]].concat()),
+        }
     }
 }
