@@ -544,8 +544,8 @@ fn footer_row(edited: Option<AnyElement>, left: Button, save: Button) -> gpui_ki
                 .justify_end()
                 .gap(px(8.))
                 .children(edited.map(|e| div().mr_auto().child(e)))
-                .child(whole(left).debug_selector(|| "workspace-editor-left".into()))
-                .child(whole(save).debug_selector(|| "workspace-editor-right".into())),
+                .child(whole(left))
+                .child(whole(save)),
         )
         .child(margin())
 }
@@ -759,7 +759,7 @@ mod tests {
             let height = page.update(|window, _| window.viewport_size().height);
             assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
             // Reverted, nothing is left to save, and nothing to say.
-            let revert = page.debug_bounds("workspace-editor-left").unwrap();
+            let revert = page.debug_bounds("workspace-editor-revert").unwrap();
             page.simulate_click(revert.center(), gpui_kit::Modifiers::none());
             page.run_until_parked();
             assert!(!pane.read_with(page, |p, cx| p.editors[&section].is_dirty(cx)));
@@ -802,7 +802,7 @@ mod tests {
         });
         page.run_until_parked();
         assert!(page.debug_bounds("workspace-editor-failure").is_some());
-        for button in ["workspace-editor-left", "workspace-editor-right"] {
+        for button in ["workspace-editor-revert", "workspace-editor-save"] {
             let at = page.debug_bounds(button).unwrap();
             assert!(
                 at.left() > px(311.) && at.right() < right - px(11.) && at.bottom() <= bottom,
@@ -819,9 +819,12 @@ mod tests {
         struct Row(SharedString, f32);
         impl gpui_kit::Render for Row {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let revert = Button::new("left", cx.l10n().desktop_workspace_revert());
+                let revert = Button::new(
+                    "workspace-editor-revert",
+                    cx.l10n().desktop_workspace_revert(),
+                );
                 let keys = describe(&area_stroke(AreaKey::SaveWorkspaceItem), false);
-                let save = Button::new("right", self.0.clone())
+                let save = Button::new("workspace-editor-save", self.0.clone())
                     .primary()
                     .shortcut(keys);
                 div().w(px(self.1)).child(footer_row(None, revert, save))
@@ -838,16 +841,30 @@ mod tests {
         ] {
             let (_, row) = cx.add_window_view(|_, _| Row(label.into(), room));
             row.run_until_parked();
-            for button in ["workspace-editor-left", "workspace-editor-right"] {
+            for button in ["workspace-editor-revert", "workspace-editor-save"] {
                 let at = row.debug_bounds(button).unwrap();
                 assert!(
                     at.left() >= px(12.) && at.right() <= px(room - 12.),
                     "{button} in {room}: {at:?}"
                 );
                 assert_eq!(at.size.height, px(28.), "{button} in {room}: {at:?}");
+                // What it says stays inside of it, and the shortcut beside the words
+                // or on the next line, which is out of sight.
+                let words = row.debug_bounds(format!("{button}-label").leak()).unwrap();
+                assert!(
+                    words.left() >= at.left() + px(12.) && words.right() <= at.right() - px(12.),
+                    "{button} in {room}: {words:?} of {at:?}"
+                );
+                if let Some(keys) = row.debug_bounds(format!("{button}-keys").leak()) {
+                    assert!(
+                        keys.right() <= at.right() - px(12.) || keys.top() >= words.bottom(),
+                        "{button} in {room}: {keys:?} of {at:?}"
+                    );
+                    assert!(room < 600. || keys.top() < words.bottom(), "{keys:?}");
+                }
             }
             widths.push(
-                row.debug_bounds("workspace-editor-right")
+                row.debug_bounds("workspace-editor-save")
                     .unwrap()
                     .size
                     .width,
