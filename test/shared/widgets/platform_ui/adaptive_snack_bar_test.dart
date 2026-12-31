@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_cover.dart';
+import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +101,28 @@ void main() {
     check(find.text('The answer is ready.').evaluate()).isEmpty();
     await tester.tap(find.text('Send'));
     check(sent).equals(1);
+  });
+
+  testWidgets('for another app that looks at the window, an Android notice with '
+      'an action goes by itself', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    touchExploration.value = false;
+    addTearDown(() => touchExploration.value = null);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(accessibleNavigation: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+    );
+    final page = tester.element(find.byType(SizedBox).first);
+    AdaptiveSnackBar.show(page, message: 'The answer is ready.', action: 'View');
+    await tester.pumpAndSettle();
+    check(find.text('View').evaluate()).isNotEmpty();
+    check(find.byTooltip('Close').evaluate()).isEmpty();
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    check(find.text('The answer is ready.').evaluate()).isEmpty();
   });
 
   for (final (platform, sheet) in [

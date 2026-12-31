@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/native_sheet_cover.dart';
+import '../../../../platform/touch_exploration.dart';
 import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
 import 'adaptive_glass_controls.dart';
@@ -120,8 +121,7 @@ class AdaptiveSnackBar {
       // Material keeps one with an action until it is used, over whatever
       // is at the bottom of the screen: a chat's message field. Only a
       // screen reader's user needs that long to reach the action.
-      final persist =
-          action != null && MediaQuery.accessibleNavigationOf(context);
+      final persist = action != null && readsByTouch(context);
       final background =
           status?.base ??
           switch (type) {
