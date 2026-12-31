@@ -51,6 +51,8 @@ use crate::views::forms;
 use crate::views::hermes_cards::{self, ClarifyDraft, FormQuestion};
 use crate::views::words::{held_back_words, hermes_answer_failed};
 
+mod from_chat;
+
 pub struct ApprovalsView {
     stores: Stores,
     /// Quick Ask's, with its chat's questions; else the main window's.
@@ -1676,7 +1678,8 @@ impl Render for ApprovalsView {
             )
         });
         let card_kind = card(&top);
-        let mut card = self.card_for(&top, &l10n, window, cx);
+        let card = self.card_for(&top, &l10n, window, cx);
+        let mut card = self.with_chat(&top, card, cx);
         if let Some(why) = held_back_words(&top.detail, &l10n) {
             card = card.alert(why);
         }
@@ -1786,7 +1789,7 @@ mod answer_tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
-    fn request(id: &str, kind: UiRequestKind, detail: serde_json::Value) -> UiRequest {
+    pub(super) fn request(id: &str, kind: UiRequestKind, detail: serde_json::Value) -> UiRequest {
         UiRequest {
             request_id: id.into(),
             kind,
@@ -1804,13 +1807,13 @@ mod answer_tests {
         }
     }
 
-    struct Bench {
-        daemon: FakeDaemon,
-        stores: Stores,
-        view: Entity<ApprovalsView>,
+    pub(super) struct Bench {
+        pub daemon: FakeDaemon,
+        pub stores: Stores,
+        pub view: Entity<ApprovalsView>,
     }
 
-    fn bench(cx: &mut TestAppContext) -> (Bench, &mut VisualTestContext) {
+    pub(super) fn bench(cx: &mut TestAppContext) -> (Bench, &mut VisualTestContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::UiRespond>(AcceptedResult { accepted: true });
         let scratch = crate::temp_dir_kept_for_test();
