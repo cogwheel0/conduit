@@ -182,7 +182,7 @@ class NativeSheetHydrationService {
     _ref.onDispose(_voiceSamples.close);
     _ref.onDispose(_forgetFailedReads);
     _ref.onDispose(sheetEvents.cancel);
-    _ref.onDispose(() => _hermesMark?.close());
+    _ref.onDispose(() => _hermes?.close());
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
     _ref.onDispose(_stopFollowingAutoSend);
     _ref.onDispose(() => stopFollowing(nativeAccountsDetailId));
@@ -223,7 +223,7 @@ class NativeSheetHydrationService {
   List<ProviderSubscription<Object?>> _accountsShown = const [];
   MemoryOwner? _memoryOwner;
   NativeProfileRoot? _profileRoot;
-  ProviderSubscription<String?>? _hermesMark;
+  ProviderSubscription<Object>? _hermes;
 
   /// The page open in the native sheet. An iPad shows it beside the first one.
   String? _openPage;
@@ -255,7 +255,7 @@ class NativeSheetHydrationService {
     NativeProfileSheetPages? pages,
     Future<void> Function({bool read})? showProfile,
   }) {
-    _hermesMark ??= followHermesMark(_ref.container, refreshProfileRoot);
+    _hermes ??= followHermes(_ref.container, refreshProfileRoot);
     _profileRoot = NativeProfileRoot(
       account: account,
       pages: pages,

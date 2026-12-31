@@ -111,3 +111,28 @@ fn a_failed_duplicate_says_whether_the_server_was_reached(cx: &mut TestAppContex
         assert_eq!(toasts, [said], "{code} {reason}");
     }
 }
+
+/// Hermes's Mark All as Read refused is told under its own connection.
+#[gpui_kit::test]
+fn a_refused_mark_all_is_told_under_its_own_connection(cx: &mut TestAppContext) {
+    use crate::views::sheet::bench::{LEAVING, wrongly_told};
+    let mut wrong = vec![];
+    for leaving in LEAVING {
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = hermes_body(daemon.clone(), cx);
+        let unread: conduit_protocol::HermesSessions = serde_json::from_value(serde_json::json!({
+            "sessions": [{"id": "t1", "chatId": "local:hermes_t1", "title": "Ferry times",
+                          "unread": true}],
+        }))
+        .unwrap();
+        wrong.extend(wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
+            (stores.areas).update(vcx, |a, cx| a.adopt_hermes(unread, cx));
+            let answer = daemon.hold::<methods::HermesMarkAllRead>();
+            view.update(vcx, |s, cx| s.mark_all_hermes_read(cx));
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
+            answer
+        }));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
