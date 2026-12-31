@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_switches.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
@@ -330,7 +331,6 @@ final class HermesManagementState {
     required this.desktop,
     this.toolsets,
     this.toolsetsFailed = false,
-    this.pendingToolsets = const {},
     this.skills = const [],
     this.status,
     this.statusFailed = false,
@@ -343,7 +343,6 @@ final class HermesManagementState {
   /// Null while they are read.
   final List<HermesToolset>? toolsets;
   final bool toolsetsFailed;
-  final Set<String> pendingToolsets;
   final List<String> skills;
 
   /// Null while it is read.
@@ -818,7 +817,6 @@ List<NativeSheetSectionConfig> _managementSections(
                   ? NativeSheetItemKind.toggle
                   : NativeSheetItemKind.info,
               value: management.desktop ? toolset.enabled : null,
-              disabled: management.pendingToolsets.contains(toolset.name),
             ),
       ],
     ),
@@ -1065,7 +1063,6 @@ final class _Editor {
   // The server's own sections, for the connection in use.
   List<HermesToolset>? toolsets;
   bool toolsetsFailed = false;
-  final Set<String> pendingToolsets = {};
   List<String> skills = const [];
   Map<String, dynamic>? status;
   bool statusFailed = false;
@@ -1568,6 +1565,7 @@ class HermesSettingsPages extends SettingsPageModule {
         activeConfig.isUsable &&
         !demoIsOn(_ref.read);
     final statusValue = _ref.read(hermesServerStatusProvider).value;
+    final switches = _ref.read(hermesSwitchesProvider).toolsets;
     return HermesConnectionPageState(
       key: key,
       variant: editor.variant,
@@ -1611,9 +1609,10 @@ class HermesSettingsPages extends SettingsPageModule {
                       ? HermesCapabilities.desktopCoreOnly
                       : HermesCapabilities.enabledByDefault),
               desktop: activeConfig.mode == HermesBackendMode.desktopGateway,
-              toolsets: editor.toolsets,
+              toolsets: editor.toolsets
+                  ?.map((it) => it.turned(switches.shown(it.name, it.enabled)))
+                  .toList(growable: false),
               toolsetsFailed: editor.toolsetsFailed,
-              pendingToolsets: Set.of(editor.pendingToolsets),
               skills: editor.skills,
               status: editor.status,
               statusFailed: editor.statusFailed,
@@ -2480,25 +2479,29 @@ class HermesSettingsPages extends SettingsPageModule {
     String name,
     bool enabled,
   ) async {
-    if (!editor.pendingToolsets.add(name)) return;
+    if (!_actsOn(key, editor)) return;
     editor.serverNotice = null;
-    await _applyServer(l10n, key, editor);
-    // Another connection in use, or the editor left, while it was drawn:
-    // nothing is sent to the connection in use now.
-    if (!_actsOn(key, editor)) {
-      editor
-        ..pendingToolsets.remove(name)
-        ..serverNotice = l10n.hermesToolsetUpdateFailed;
-      await _applyServer(l10n, key, editor);
-      return;
-    }
-    var changed = false;
+    final service = _ref.read(hermesApiServiceProvider);
     try {
-      final service = _ref.read(hermesApiServiceProvider);
-      if (service is HermesDesktopApiService) {
-        await service.configureTools([name], enabled: enabled);
-        changed = true;
-      }
+      final last =
+          service is HermesDesktopApiService &&
+          await _ref
+              .read(hermesSwitchesProvider)
+              .setToolset(
+                service,
+                name,
+                enabled,
+                shows: () => unawaited(_applyServer(l10n, key, editor)),
+              );
+      if (!last) return;
+      // Made: a list that cannot be read after it is only stale.
+      editor.toolsets = [
+        for (final toolset in editor.toolsets ?? const <HermesToolset>[])
+          toolset.name == name ? toolset.turned(enabled) : toolset,
+      ];
+      // Another connection in use meanwhile: its toolsets are not this
+      // editor's to read.
+      if (_actsOn(key, editor)) await _readToolsetsAgain(key, editor);
     } catch (error) {
       DebugLogger.warning(
         'toolset-update-failed',
@@ -2507,48 +2510,24 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       editor.serverNotice = l10n.hermesToolsetUpdateFailed;
     }
-    if (changed) {
-      // The change is made; a list that cannot be read after it is only
-      // stale, and shows the change as made.
-      void showMade() => editor.toolsets = [
-        for (final toolset in editor.toolsets ?? const <HermesToolset>[])
-          toolset.name == name
-              ? HermesToolset(
-                  name: toolset.name,
-                  label: toolset.label,
-                  description: toolset.description,
-                  enabled: enabled,
-                  tools: toolset.tools,
-                )
-              : toolset,
-      ];
-      // Another connection in use meanwhile: its toolsets are not this
-      // editor's to read.
-      if (!_actsOn(key, editor)) {
-        showMade();
-      } else {
-        try {
-          _ref.invalidate(hermesToolsetsProvider);
-          final read = await _readFuture(hermesToolsetsProvider) ?? const [];
-          if (_actsOn(key, editor)) {
-            editor
-              ..toolsets = read
-              ..toolsetsFailed = false;
-          } else {
-            showMade();
-          }
-        } catch (error) {
-          DebugLogger.warning(
-            'toolsets-reload-failed',
-            scope: 'settings/hermes',
-            data: {'errorType': error.runtimeType.toString()},
-          );
-          showMade();
-        }
-      }
-    }
-    editor.pendingToolsets.remove(name);
     await _applyServer(l10n, key, editor);
+  }
+
+  Future<void> _readToolsetsAgain(String key, _Editor editor) async {
+    try {
+      _ref.invalidate(hermesToolsetsProvider);
+      final read = await _readFuture(hermesToolsetsProvider) ?? const [];
+      if (!_actsOn(key, editor)) return;
+      editor
+        ..toolsets = read
+        ..toolsetsFailed = false;
+    } catch (error) {
+      DebugLogger.warning(
+        'toolsets-reload-failed',
+        scope: 'settings/hermes',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
   }
 
   Future<void> _gatewayAction(
@@ -2851,7 +2830,8 @@ class HermesSettingsPages extends SettingsPageModule {
       case 'switch-to-native':
         await _switchToNativeSignIn(l10n, key, editor);
       case 'toolset' when extra != null && value is bool:
-        await _configureToolset(l10n, key, editor, extra, value);
+        // Not awaited: Settings hands over the next press once this is done.
+        unawaited(_configureToolset(l10n, key, editor, extra, value));
       case 'reload-skills':
         await _gatewayAction(l10n, key, editor, () async {
           final service = _ref.read(hermesApiServiceProvider);

@@ -5200,6 +5200,7 @@
     }
   },
   "hermesMcpActionFailed": "Die MCP-Aktion in Hermes ist fehlgeschlagen.",
+  "hermesMcpNotReloaded": "Gespeichert. Offene Hermes-Chats haben die Änderung möglicherweise noch nicht.",
   "hermesMcpKeepsValues": "Hermes speichert jeden Wert für {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {
