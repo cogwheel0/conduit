@@ -9,7 +9,8 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
         kStoppedHereMetadataKey,
-        kTakenFromServerMetadataKey;
+        kTakenFromServerMetadataKey,
+        kWrittenHereMetadataKey;
 import 'package:conduit_core/services/worker_manager.dart' show WorkerManager;
 import 'package:conduit_core/models/chat_message.dart'
     show kCompletionViaTetherKey, kTetherRelayErrorKey;
@@ -46,6 +47,7 @@ const _ownMarks = {
   kSettledHereMetadataKey,
   kStoppedHereMetadataKey,
   kTakenFromServerMetadataKey,
+  kWrittenHereMetadataKey,
 };
 
 /// Tells one copy of a message from another ([Messages.serverPrint]): by what

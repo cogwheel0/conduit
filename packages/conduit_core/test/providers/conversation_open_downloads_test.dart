@@ -13,6 +13,12 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show kOpenRefreshDirectPullMaxPayloadLength, readStoredConversation;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart'
+    show kDirectAnswerLongest;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart'
+    show directMessageRow;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
@@ -27,7 +33,10 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -448,7 +457,13 @@ void main() {
 
     /// A chat whose Direct answer the server holds as still being written,
     /// as a host that quit or died mid-reply left it.
-    Future<void> storeWriting(String id, {int updatedAt = 150}) async {
+    Future<void> storeWriting(
+      String id, {
+      int updatedAt = 150,
+      String content = 'The top',
+      bool? done = false,
+      int writtenAt = 101,
+    }) async {
       server.seedChat(
         id: id,
         blob: <String, dynamic>{
@@ -469,10 +484,10 @@ void main() {
                 'parentId': '$id-q',
                 'childrenIds': <String>[],
                 'role': 'assistant',
-                'content': 'The top',
-                'timestamp': 101,
-                'done': false,
-                'isStreaming': true,
+                'content': content,
+                'timestamp': writtenAt,
+                'done': ?done,
+                'isStreaming': done != true,
                 'metadata': {'transport': 'direct'},
               },
             },
@@ -602,6 +617,154 @@ void main() {
       final answer = (await loading).messages.last;
       check(answer.content).equals('The top one.');
       check(answer.isStreaming).isFalse();
+    });
+
+    int now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+    /// What a run here has stored of its answer by now, and the server has of it.
+    Future<void> writeHere(String id, String words) async {
+      // Conduit's own has no `done` until it ends.
+      await storeWriting(id, content: '', done: null, writtenAt: now());
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: id,
+        messages: [
+          directMessageRow(
+            chatId: id,
+            message: ChatMessage(
+              id: '$id-a',
+              role: 'assistant',
+              content: words,
+              timestamp: DateTime.now(),
+              isStreaming: true,
+              metadata: const {'transport': 'direct'},
+            ),
+            parentId: '$id-q',
+            childrenIds: const [],
+            orderIndex: 1,
+          ),
+        ],
+        enqueueCompletion: false,
+      );
+    }
+
+    Future<void> push(String id) async {
+      final remapper = IdRemapper(db);
+      await PushSync(
+        client: FakeSyncApiClient(server),
+        db: db,
+        chatLocks: ConversationLocks(),
+        folderLocks: FolderLocks(),
+        clock: const SystemSyncClock(),
+        remapper: remapper,
+      ).pushUpdateChat(id);
+      await remapper.dispose();
+    }
+
+    Future<Map<String, dynamic>> onServer(String id) async {
+      final raw = await client.getChatRaw(id);
+      final history = (raw!['chat'] as Map)['history'] as Map;
+      return ((history['messages'] as Map)['$id-a'] as Map).cast();
+    }
+
+    /// The answer as an app started now shows it in the open chat.
+    Future<ChatMessage> shown(String id) async {
+      final container = openRecording();
+      final loaded = await container.read(loadConversationProvider(id).future);
+      container.read(activeConversationProvider.notifier).set(loaded);
+      final answer = container.read(chatMessagesProvider).last;
+      check(answer.isStreaming).equals(loaded.messages.last.isStreaming);
+      return answer;
+    }
+
+    for (final words in ['The top', '']) {
+      test('a Direct answer this device was cut off in, ${words.isEmpty ? 'empty' : 'with words'}, '
+          'is ended for good, on the server too', () async {
+        await writeHere('cut', words);
+        await push('cut');
+        check(await onServer('cut'))
+          ..has((it) => it['content'], 'content').equals(words)
+          ..has((it) => jsonEncode(it), 'all of it')
+              .not((it) => it.contains('writtenHere'));
+        // The server's copy of it, read again before the app is opened.
+        await storeWriting(
+          'cut',
+          content: words,
+          done: null,
+          writtenAt: now(),
+        );
+
+        final answer = await shown('cut');
+        check(answer.isStreaming).isFalse();
+        check(answer.content).equals(words);
+        check(answer.error?.failure?.code)
+            .equals(words.isEmpty ? AnswerErrorCode.cutOff.name : null);
+
+        // And read again before its end was sent.
+        await storeWriting(
+          'cut',
+          content: words,
+          done: null,
+          writtenAt: now(),
+          updatedAt: now(),
+        );
+        check((await shown('cut')).isStreaming).isFalse();
+
+        await push('cut');
+        check(await onServer('cut'))
+          ..has((it) => it['done'], 'done').equals(true)
+          ..has((it) => it['content'], 'content').equals(words)
+          ..has((it) => jsonEncode(it), 'all of it')
+              .not((it) => it.contains('Here'));
+        check((await shown('cut')).isStreaming).isFalse();
+      });
+    }
+
+    for (final done in [true, false]) {
+      test('its end does not go over the answer another device '
+          '${done ? 'wrote' : 'writes'} anew meanwhile', () async {
+        await writeHere('anew', 'The top one, by the');
+        await push('anew');
+        // Offline at the start: ended here at once.
+        check((await shown('anew')).content).equals('The top one, by the');
+        server.seedChat(
+          id: 'anew',
+          blob: _writtenAnew(await client.getChatRaw('anew'), done: done),
+          createdAt: 100,
+          updatedAt: now(),
+        );
+
+        await push('anew');
+
+        check(await onServer('anew'))
+          ..has((it) => it['content'], 'content').equals('Left.')
+          ..has((it) => it['done'], 'done').equals(done ? true : null);
+        final answer = await shown('anew');
+        check(answer.content).equals('Left.');
+        check(answer.isStreaming).equals(!done);
+      });
+    }
+
+    test('a Direct answer another device may be writing stays running, until '
+        'none can be', () async {
+      await storeWriting('theirs', writtenAt: now());
+      check((await shown('theirs')).isStreaming).isTrue();
+
+      await storeWriting(
+        'theirs',
+        writtenAt: now() - kDirectAnswerLongest.inSeconds,
+        updatedAt: now(),
+      );
+      final answer = await shown('theirs');
+      check(answer.isStreaming).isFalse();
+      check(answer.content).equals('The top');
+      check(await db.outboxDao.activeForChat('theirs')).isEmpty();
+      // The server's copy, the same still, does not have it run again.
+      await storeWriting(
+        'theirs',
+        writtenAt: now() - kDirectAnswerLongest.inSeconds,
+        updatedAt: now() + 1,
+      );
+      check((await shown('theirs')).isStreaming).isFalse();
     });
 
     test('a large chat with unsent local edits is pulled directly', () async {
@@ -1086,4 +1249,20 @@ class _DeletedOnceFound extends ChatDatabaseRepository {
     if (found != null) await _delete(chatId);
     return found;
   }
+}
+
+/// The blob of [raw] with its answer written again by another device.
+Map<String, dynamic> _writtenAnew(
+  Map<String, dynamic>? raw, {
+  required bool done,
+}) {
+  final blob = jsonDecode(jsonEncode(raw!['chat'])) as Map<String, dynamic>;
+  final messages = (blob['history'] as Map)['messages'] as Map;
+  final answer = messages.values.last as Map;
+  if (done) answer['done'] = true;
+  answer
+    ..['content'] = 'Left.'
+    ..['isStreaming'] = !done
+    ..['timestamp'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  return blob;
 }

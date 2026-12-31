@@ -6,7 +6,8 @@ import 'package:conduit_core/models/chat_comparison.dart'
     show
         kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
-        kStoppedHereMetadataKey;
+        kStoppedHereMetadataKey,
+        kWrittenHereMetadataKey;
 import 'package:conduit_markdown/conduit_markdown.dart'
     show assistantContentPieces;
 
@@ -125,7 +126,8 @@ Map<String, dynamic>? withoutRecoveryMarks(Map<String, dynamic>? message) {
     for (final entry in metadata.entries)
       if (entry.key != kSettledHereMetadataKey &&
           entry.key != kEndUnknownMetadataKey &&
-          entry.key != kStoppedHereMetadataKey)
+          entry.key != kStoppedHereMetadataKey &&
+          entry.key != kWrittenHereMetadataKey)
         '${entry.key}': entry.value,
   };
   if (metadata[kEndUnknownMetadataKey] == true) message.remove('error');

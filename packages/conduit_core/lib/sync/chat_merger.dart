@@ -12,7 +12,10 @@ library;
 
 import '../database/mappers/chat_blob_mapper.dart';
 import '../models/chat_comparison.dart'
-    show kEndUnknownMetadataKey, kStoppedHereMetadataKey;
+    show
+        kEndUnknownMetadataKey,
+        kStoppedHereMetadataKey,
+        kWrittenHereMetadataKey;
 import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
@@ -222,7 +225,8 @@ ChatMergeResult _threeWay({
   // Local side first (preserves local relative ordering).
   for (final localMsg in local.messages) {
     final id = localMsg.id;
-    if (dirtyMessageIds.contains(id)) {
+    if (dirtyMessageIds.contains(id) &&
+        !cutOffGivesWay(localMsg, serverById[id])) {
       // Dirty local always wins (both-sides or local-only-new), keeping a
       // compaction summary the server wrote on it since, and its text where
       // that wasn't changed here.
@@ -435,7 +439,12 @@ MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
 /// ([kEndUnknownMetadataKey]): only this device knows what became of it here.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
+/// One this device writes, or was cut off in, stays over a copy that has only a
+/// beginning of it: that is its own, as sent before.
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
+    local.role == 'assistant' &&
+        _isMarked(local, kWrittenHereMetadataKey) &&
+        !_wentOnElsewhere(local, server) ||
     local.role == 'assistant' &&
     local.payload['done'] == true &&
     server.payload['done'] != true &&
@@ -449,6 +458,19 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
               local.content,
               _outputOf(local),
             ));
+
+/// Whether [server]'s copy goes over [local], an answer this device was cut off in
+/// ([kWrittenHereMetadataKey]): it has an end of its own, or other words. Another
+/// device wrote it anew then.
+bool cutOffGivesWay(MessageRowData local, MessageRowData? server) =>
+    server != null &&
+    local.payload['done'] == true &&
+    _isMarked(local, kWrittenHereMetadataKey) &&
+    _wentOnElsewhere(local, server);
+
+bool _wentOnElsewhere(MessageRowData local, MessageRowData server) =>
+    server.payload['done'] == true ||
+    !local.content.startsWith(server.content.trimRight());
 
 bool _endedHereAlone(MessageRowData row) =>
     _isMarked(row, kStoppedHereMetadataKey) ||

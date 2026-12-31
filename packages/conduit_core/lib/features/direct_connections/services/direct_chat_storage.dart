@@ -1,7 +1,13 @@
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart'
+    show kDirectAnswerLongest;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/services/direct_replay_output.dart'
     show savedOnDirectConnection;
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kSettledHereMetadataKey, kWrittenHereMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/utils/openwebui_message_payload.dart';
@@ -27,6 +33,12 @@ Map<String, dynamic> directPersistedMessagePayload(
     if (message.role == 'assistant' && assistantTransport != null)
       'transport': assistantTransport,
   };
+  metadata
+    ..remove(kSettledHereMetadataKey)
+    ..remove(kWrittenHereMetadataKey);
+  if (message.isStreaming && metadata['transport'] == kDirectTransport) {
+    metadata[kWrittenHereMetadataKey] = true;
+  }
   // What a call spoke lives in `meta.voice`, where Open WebUI reads it.
   final voice = metadata.remove(kMessageVoiceMetadataKey);
   return <String, dynamic>{
@@ -66,6 +78,19 @@ Map<String, dynamic> directPersistedMessagePayload(
     'timestamp': message.timestamp.millisecondsSinceEpoch ~/ 1000,
   };
 }
+
+/// Whether a Direct [answer], stored as still being written and by no run here, was
+/// cut off: this device wrote it ([kWrittenHereMetadataKey]), its chat is kept on no
+/// server, or no device can be writing it any more. Else another one may be.
+bool directAnswerIsCutOff(
+  ChatMessage answer, {
+  required ChatStorageKind? storage,
+  required int now,
+}) =>
+    storage != ChatStorageKind.openWebUi ||
+    answer.metadata?[kWrittenHereMetadataKey] == true ||
+    now - answer.timestamp.millisecondsSinceEpoch ~/ 1000 >=
+        kDirectAnswerLongest.inSeconds;
 
 /// One message row for [ChatDatabaseRepository.persistDirectMessages].
 MessageRowData directMessageRow({

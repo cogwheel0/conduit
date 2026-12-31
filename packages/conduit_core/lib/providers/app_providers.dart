@@ -155,6 +155,15 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart'
+    show directAnswerIsCutOff;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerErrorCode, AnswerSource, answerErrorFor;
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kSettledHereMetadataKey, kWrittenHereMetadataKey;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
+    show MessageRowData;
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';

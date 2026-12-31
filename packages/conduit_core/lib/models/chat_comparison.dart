@@ -69,6 +69,12 @@ const String kStoppedHereMetadataKey = 'stoppedHere';
 /// Kept on this device only.
 const String kSettledHereMetadataKey = 'settledHere';
 
+/// Where an answer's metadata says this device writes it itself, from its first
+/// row until its end is stored: one no run here writes any more was cut off. Its
+/// end then goes to the server only over a beginning of the same words. Kept on
+/// this device only, so a copy of another device's in its place has none.
+const String kWrittenHereMetadataKey = 'writtenHere';
+
 /// Where an answer's metadata says this device shows it as ended without
 /// knowing that it has: the server may still write it, as it does inside the
 /// request when there is no live connection, with no task to be seen. Its end

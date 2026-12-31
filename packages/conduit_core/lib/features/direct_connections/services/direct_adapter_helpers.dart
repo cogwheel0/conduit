@@ -100,6 +100,11 @@ const Duration kDirectStreamIdleTimeout = Duration(minutes: 5);
 
 /// How long an answer may run, counted from its first event.
 const Duration kDirectStreamMaxDuration = Duration(minutes: 30);
+
+/// The longest an answer can still be written by some device: until its first
+/// words, and from there to its last.
+final Duration kDirectAnswerLongest =
+    kDirectStreamFirstEventTimeout + kDirectStreamMaxDuration;
 const Duration kDirectSuccessDrainTimeout = Duration(milliseconds: 500);
 const int kMaxDirectStreamBytes = 64 * 1024 * 1024;
 const int kMaxDirectSuccessDrainBytes = 256 * 1024;

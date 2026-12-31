@@ -140,7 +140,7 @@ extension _SettledAnswers on PushSync {
       final unknown = PushSync._endUnknown(message);
       if (unknown
           ? copy?.payload['done'] == true
-          : !settled.contains(message.id)) {
+          : !settled.contains(message.id) || cutOffGivesWay(message, copy)) {
         messages.add(await _caughtUp(message, copy, rows.messages, stop.meanwhile));
       } else if (copy == null) {
         if (PushSync._isStoppedHere(message) || unknown) {
@@ -201,7 +201,8 @@ extension _SettledAnswers on PushSync {
         messages.add(
           withDerivedChildren(answerAt(copy, message), rows.messages),
         );
-      } else if (ours.contains(message.id)) {
+      } else if (ours.contains(message.id) &&
+          !cutOffGivesWay(message, copy)) {
         final held = before[message.id];
         // Nothing but this stop came between.
         final asHeld =
@@ -279,7 +280,9 @@ Set<String> _answersKeptUnfinished(
 /// harm: over the server's [copies] they say nothing new. Between that read and
 /// the save the server may write the rest of one, and a save that names a
 /// finished answer replaces it. One it held unfinished it takes from no save,
-/// so naming it does something only when the server has finished it since.
+/// so naming it does something only when the server has finished it since. A Direct
+/// answer's copy without a word on its end is no such one: nobody but this device
+/// ends it.
 Set<String> _addingNothing(
   ChatRows rows,
   Set<String> ids,
@@ -288,7 +291,10 @@ Set<String> _addingNothing(
   for (final message in rows.messages)
     if (ids.contains(message.id))
       if (copies[message.id] case final copy?
-          when copy.payload['done'] == false || !_addsTo(message, copy))
+          when copy.payload['done'] == false ||
+              !_addsTo(message, copy) &&
+                  !(PushSync._isWrittenHere(message) &&
+                      copy.payload['done'] == null))
         message.id,
 };
 
