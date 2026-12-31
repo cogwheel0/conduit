@@ -505,54 +505,65 @@ void main() {
   });
 
   // As a formula within a line, whose source is lower than its drawing.
-  testWidgets('the lines on screen stay where one above them in the same '
-      'paragraph gets taller', (tester) async {
-    final height = ValueNotifier(14.0);
-    addTearDown(height.dispose);
-    await _openRows(
-      tester,
-      3,
-      (index) => index != 1
-          ? _short(index)
-          : ValueListenableBuilder(
-              valueListenable: height,
-              builder: (_, height, _) => Text.rich(
-                TextSpan(
-                  children: [
-                    const TextSpan(text: 'So '),
-                    WidgetSpan(child: SizedBox(width: 20, height: height)),
-                    for (var i = 0; i < 1200; i++) TextSpan(text: ' word$i'),
-                  ],
+  for (final (where, from, to, offset) in [
+    ('above it', 14.0, 90.0, 900.0),
+    // The top of the screen goes through that line.
+    ('that the top of the screen cuts', 120.0, 300.0, 70.0),
+  ]) {
+    testWidgets('the lines on screen stay where one $where in the same '
+        'paragraph gets taller', (tester) async {
+      final height = ValueNotifier(from);
+      addTearDown(height.dispose);
+      await _openRows(
+        tester,
+        3,
+        (index) => index != 1
+            ? _short(index)
+            : ValueListenableBuilder(
+                valueListenable: height,
+                builder: (_, height, _) => Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: 'So '),
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: SizedBox(width: 20, height: height),
+                      ),
+                      for (var i = 0; i < 1200; i++) TextSpan(text: ' word$i'),
+                    ],
+                  ),
                 ),
               ),
-            ),
-      place: const ChatScrollAnchor(
-        messageId: 'message-1',
-        offsetWithinMessage: -900,
-      ),
-    );
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.byWidgetPredicate(
-        (widget) => widget is RichText && widget.text.toPlainText().length > 900,
-      ),
-    );
-    double topOf(TextPosition word) => paragraph
-        .localToGlobal(paragraph.getOffsetForCaret(word, Rect.zero))
-        .dy;
-    final first = paragraph.localToGlobal(Offset.zero).dy;
-    check(first).isLessThan(0);
-    check(first + paragraph.size.height).isGreaterThan(914);
-    final word = paragraph.getPositionForOffset(
-      paragraph.globalToLocal(const Offset(120, 400)),
-    );
-    final before = topOf(word);
+        place: ChatScrollAnchor(
+          messageId: 'message-1',
+          offsetWithinMessage: -offset,
+        ),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText && widget.text.toPlainText().length > 900,
+        ),
+      );
+      double topOf(TextPosition word) => paragraph
+          .localToGlobal(paragraph.getOffsetForCaret(word, Rect.zero))
+          .dy;
+      final first = paragraph.localToGlobal(Offset.zero).dy;
+      check(first).isCloseTo(60 - offset, .5);
+      check(first + paragraph.size.height).isGreaterThan(914);
+      final word = paragraph.getPositionForOffset(
+        paragraph.globalToLocal(const Offset(120, 400)),
+      );
+      final before = topOf(word);
 
-    height.value = 90;
-    await tester.pump();
+      height.value = to;
+      await tester.pump();
 
-    check(topOf(word)).isCloseTo(before, .5);
-    check(paragraph.localToGlobal(Offset.zero).dy).isLessThan(first - 50);
-  });
+      check(topOf(word)).isCloseTo(before, .5);
+      check(paragraph.localToGlobal(Offset.zero).dy)
+          .isCloseTo(first - (to - from), 20);
+    });
+  }
 
   // With Reduce Motion a new question goes to the top at once.
   for (final (where, last, pinned, go)

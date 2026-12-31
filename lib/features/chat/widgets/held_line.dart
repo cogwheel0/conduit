@@ -56,10 +56,13 @@ class HeldLine {
     final cut = text.getPositionForOffset(Offset(0, from));
     final cutTop = _lineTop(text, cut);
     if (cutTop >= from) return cut;
-    final next = cutTop + text.getFullHeightForCaret(cut) + 1;
-    return next < text.textSize.height
-        ? text.getPositionForOffset(Offset(0, next))
-        : cut;
+    // The line can be taller than its words: a formula stands in it.
+    final step = text.getFullHeightForCaret(cut) + 1;
+    for (var y = cutTop + step; y < text.textSize.height; y += step) {
+      final line = text.getPositionForOffset(Offset(0, y));
+      if (line.offset != cut.offset) return line;
+    }
+    return cut;
   }
 
   static double _lineTop(RenderParagraph text, TextPosition? line) =>
