@@ -1461,6 +1461,8 @@
   "channelJoin": "Kanaal deelnemen",
   "channelLeave": "Kanaal verlaten",
   "channelDelete": "Kanaal verwijderen",
+  "channelLeaveRefused": "Conduit kon “{channel}” niet verlaten. Probeer het opnieuw.",
+  "channelDeleteRefused": "Conduit kon “{channel}” niet verwijderen. Probeer het opnieuw.",
   "channelEdit": "Kanaal bewerken",
   "channelDeleteConfirm": "Dit kanaal verwijderen? Dit kan niet ongedaan worden gemaakt.",
   "channelLeaveConfirm": "Dit kanaal verlaten?",

@@ -1462,6 +1462,8 @@
   "channelJoin": "Unirse al canal",
   "channelLeave": "Abandonar canal",
   "channelDelete": "Eliminar canal",
+  "channelLeaveRefused": "Conduit no pudo abandonar «{channel}». Inténtalo de nuevo.",
+  "channelDeleteRefused": "Conduit no pudo eliminar «{channel}». Inténtalo de nuevo.",
   "channelEdit": "Editar canal",
   "channelDeleteConfirm": "¿Eliminar este canal? Esta acción no se puede deshacer.",
   "channelLeaveConfirm": "¿Abandonar este canal?",

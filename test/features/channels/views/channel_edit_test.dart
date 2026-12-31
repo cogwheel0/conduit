@@ -18,7 +18,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
@@ -56,6 +58,22 @@ const _stored = <String, dynamic>{
 
 /// Answers for the channel, and keeps each edit's body. An edit's answer is
 /// the stored row alone, under the name the server gave it.
+final class _Notices extends NullUiRequestPort {
+  _Notices(this.said);
+
+  final List<String> said;
+
+  @override
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) {
+    if (whileMeant?.call() ?? true) said.add(message);
+  }
+}
+
 final class _Server implements HttpClientAdapter {
   final edits = <Object?>[];
 
@@ -67,6 +85,9 @@ final class _Server implements HttpClientAdapter {
   /// Holds the answer to a message's edit until completed, when set.
   Completer<void>? editGate;
   late void Function() endSession;
+
+  /// What was said over whatever showed.
+  final notices = <String>[];
 
   /// A post of the user's own in the channel, when it has one.
   Map<String, dynamic>? post;
@@ -180,6 +201,7 @@ Future<(_Server, ProviderContainer)> _open(
   final container = ProviderContainer(
     overrides: [
       apiServiceProvider.overrideWithValue(api),
+      uiRequestPortProvider.overrideWithValue(_Notices(server.notices)),
       openWebUiAuthSessionEpochProvider.overrideWith(
         (ref) => ref.watch(session),
       ),
@@ -207,6 +229,10 @@ Future<(_Server, ProviderContainer)> _open(
                 path: Routes.channel,
                 name: RouteNames.channel,
                 builder: (_, _) => home,
+              ),
+              GoRoute(
+                path: Routes.chat,
+                builder: (_, _) => const Scaffold(body: Text('A chat')),
               ),
             ],
           ),
@@ -446,16 +472,6 @@ void main() {
           ),
           ('pin', '/m1/pin', (tester) => _onPost(tester, 'Pin')),
           ('delete', '/m1/delete', (tester) => _onPost(tester, 'Delete')),
-          (
-            'leave',
-            '/c1/members/active',
-            (tester) => _confirm(tester, 'Leave Channel'),
-          ),
-          (
-            'delete of the channel',
-            '/c1/delete',
-            (tester) => _confirm(tester, 'Delete Channel'),
-          ),
         ]) {
       testWidgets('a refused $what '
           '${leaves ? 'says nothing over another page' : 'says so'}', (
@@ -474,20 +490,46 @@ void main() {
           'reaction' => () => find.text('👍 2').evaluate().isNotEmpty,
           'pin' =>
             () => find.byIcon(Icons.push_pin_outlined).evaluate().isNotEmpty,
-          'delete' => () => find.textContaining('Low tide').evaluate().isEmpty,
-          _ => null,
+          _ => () => find.textContaining('Low tide').evaluate().isEmpty,
         };
-        expect(changed?.call() ?? false, isFalse);
+        expect(changed(), isFalse);
         await act(tester);
         await tester.pump();
-        expect(changed?.call() ?? true, isTrue);
+        expect(changed(), isTrue);
         await _answered(tester);
-        if (!leaves) expect(changed?.call() ?? false, isFalse);
+        if (!leaves) expect(changed(), isFalse);
         check(asked).equals(1);
         expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
         await tester.pumpAndSettle(const Duration(seconds: 10));
       });
     }
+  }
+
+  for (final (item, path) in [
+    ('Leave Channel', '/c1/members/active'),
+    ('Delete Channel', '/c1/delete'),
+  ]) {
+    testWidgets('$item closes the page at once, and a refusal is said though '
+        'the page is gone', (tester) async {
+      const page = ChannelPage(channelId: 'c1');
+      final (server, container) = await _open(tester, page, post: _post);
+      server.failing = path;
+      await _confirm(tester, item);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      List<String> listed() => [
+        for (final channel in container.read(channelsListProvider).requireValue)
+          channel.id,
+      ];
+      check(listed()).not((it) => it.contains('c1'));
+      expect(find.text('A chat'), findsOneWidget);
+      expect(server.notices, isEmpty);
+      await _answered(tester);
+      check(listed()).contains('c1');
+      final what = item.split(' ').first.toLowerCase();
+      check(server.notices.single).contains(what);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
   }
 
   for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {
