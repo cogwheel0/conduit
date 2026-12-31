@@ -5,14 +5,17 @@ extension NativeSheetNotice on NativeSheetDetailConfig {
   /// The row above the page's first control that says [announcement]: why a
   /// change was refused, say. It comes and goes while the page is used, so it is
   /// shown over the page's lower edge, where it moves no row from under the
-  /// finger. Null where the page has nothing else, and where the next row is what
-  /// helps, Retry say: the two stay together.
+  /// finger. Null where the page has nothing else, and where the next row is
+  /// Retry: the two stay together.
   NativeSheetItemConfig? get notice => _withoutNotice?.notice;
 
   /// [sections] and [items] without the [notice].
   List<NativeSheetSectionConfig> get shownSections =>
       _withoutNotice?.sections ?? sections;
   List<NativeSheetItemConfig> get shownItems => _withoutNotice?.items ?? items;
+
+  /// What tells Retry from a page's other highlighted rows, Add say.
+  static const _retrySymbol = 'arrow.clockwise';
 
   ({
     NativeSheetItemConfig notice,
@@ -22,15 +25,12 @@ extension NativeSheetNotice on NativeSheetDetailConfig {
   get _withoutNotice {
     if (announcement?.isEmpty ?? true) return null;
     NativeSheetItemConfig? notice;
-    search:
-    for (final rows in [items, for (final section in sections) section.items]) {
-      for (final (index, row) in rows.indexed) {
-        if (row.kind != NativeSheetItemKind.info) break search;
-        if (row.title != announcement) continue;
-        final next = rows.elementAtOrNull(index + 1);
-        if (!(next?.accent ?? false)) notice = row;
-        break search;
-      }
+    final all = [...items, for (final section in sections) ...section.items];
+    for (final (index, row) in all.indexed) {
+      if (row.kind != NativeSheetItemKind.info) break;
+      if (row.title != announcement) continue;
+      if (all.elementAtOrNull(index + 1)?.sfSymbol != _retrySymbol) notice = row;
+      break;
     }
     if (notice == null) return null;
     List<NativeSheetItemConfig> without(List<NativeSheetItemConfig> rows) => [

@@ -120,10 +120,12 @@ NativeSheetDetailConfig buildServerAddressesPage(
 }) {
   final pageId = serverAddressesPageId(serverId);
   if (server == null) {
+    final problem = notice ?? l10n.errorMessage;
     return NativeSheetDetailConfig(
       id: pageId,
       title: l10n.accountsServerAddresses,
-      items: [_problemRow(pageId, notice ?? l10n.errorMessage)],
+      announcement: problem,
+      items: [_problemRow(pageId, problem)],
     );
   }
   final removable = serverAddressesRemovable(server);

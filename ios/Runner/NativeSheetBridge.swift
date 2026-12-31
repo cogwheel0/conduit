@@ -6645,6 +6645,9 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     /// the card has gone, or a list at its end would move. VoiceOver finds the
     /// words here, below the last row.
     private let noticeRoom = UIView()
+    /// What the page last said aloud. As it opens that is nothing: a reason it
+    /// still has from its last visit is read out once it describes itself.
+    private var announced: String?
 
     var detailId: String { detail.id }
 
@@ -7174,7 +7177,6 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
 
     func applyUpdatedDetail(_ newDetail: NativeSheetDetail) {
         let previousSectionCount = tableSections.count
-        let previousAnnouncement = detail.announcement
         let previousCalendar = detail.calendar
         // Its owner had it edited and says it no longer is: what was
         // changed on it has been saved.
@@ -7199,8 +7201,9 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         configureCalendar(previous: previousCalendar)
         configureCodePage()
         showNotice()
-        if let announcement = newDetail.announcement, !announcement.isEmpty,
-           announcement != previousAnnouncement {
+        let isNew = newDetail.announcement != announced
+        announced = newDetail.announcement
+        if isNew, let announcement = newDetail.announcement, !announcement.isEmpty {
             UIAccessibility.post(notification: .announcement, argument: announcement)
         }
         pendingTextValues = keptText

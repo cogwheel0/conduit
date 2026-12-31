@@ -197,6 +197,30 @@ void main() {
     });
   }
 
+  testWidgets('a reason there as the page opens is read out once, when the page '
+      'describes itself, and again only after it was gone', (tester) async {
+    const why = "Your server didn't accept the change.";
+    NativeSheetDetailConfig page(String? why) => NativeSheetDetailConfig(
+      id: 'chats',
+      title: 'Chats',
+      announcement: why,
+      items: const [NativeSheetItemConfig(id: 'tides', title: 'Tides')],
+    );
+    final shown = ValueNotifier(page(why));
+    addTearDown(shown.dispose);
+    await _pumpPage(tester, shown.value, follows: shown);
+    Future<List<String>> read(String? why) async {
+      shown.value = page(why);
+      await tester.pumpAndSettle();
+      return [for (final it in tester.takeAnnouncements()) it.message];
+    }
+
+    check(await read(why)).deepEquals([why]);
+    check(await read(why)).isEmpty();
+    check(await read(null)).isEmpty();
+    check(await read(why)).deepEquals([why]);
+  });
+
   testWidgets('the account password rows are AutoFill password fields, and '
       'other secrets stay out of AutoFill', (tester) async {
     await _pumpPage(

@@ -92,6 +92,11 @@ NativeSheetDetailConfig buildWebhookListPage(
   return NativeSheetDetailConfig(
     id: webhookListPageId,
     title: l10n.notificationTargetsTitle,
+    announcement: data == null && !loading
+        ? l10n.notificationTargetsLoadFailed
+        : (data?.stale ?? false)
+        ? l10n.notificationTargetsStale
+        : null,
     sections: [
       NativeSheetSectionConfig(
         footer: l10n.notificationTargetsDescription,

@@ -157,16 +157,49 @@ void main() {
       'the system prompt',
       buildNativeSystemPromptDetail(_l10n, value: '', notice: _why),
     ),
+    (
+      "LibreChat's memories, not read",
+      buildLibreChatMemoriesPage(
+        _l10n,
+        state: null,
+        capabilities: null,
+        notice: _why,
+      ),
+    ),
+    (
+      'the webhooks, not read',
+      buildWebhookListPage(_l10n, data: null, loading: false),
+    ),
   ]) {
     test('$name says it aloud, and beside Retry', () {
-      check(page.announcement).equals(_why);
+      final why = name == 'the webhooks, not read'
+          ? _l10n.notificationTargetsLoadFailed
+          : _why;
+      check(page.announcement).equals(why);
       check(page.notice).isNull();
       final rows = [
         ...page.shownItems,
         for (final section in page.shownSections) ...section.items,
       ];
-      check(rows.first.title).equals(_why);
+      check(rows.first.title).equals(why);
       check(rows[1].title).equals(_l10n.retry);
+    });
+  }
+
+  for (final notice in [null, _why]) {
+    test('a server that is not there says it aloud, as all of its page: '
+        '$notice', () {
+      final page = buildServerAddressesPage(
+        _l10n,
+        serverId: 'harbour',
+        server: null,
+        accounts: const [],
+        addressInUse: null,
+        notice: notice,
+      );
+      final why = notice ?? _l10n.errorMessage;
+      check(page.announcement).equals(why);
+      check(page.shownItems.single.title).equals(why);
     });
   }
 }
