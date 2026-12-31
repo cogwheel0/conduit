@@ -72,7 +72,8 @@ extension HermesSessionsRunning on HermesDesktopApiService {
       _shortenedTranscripts.contains(storedId);
 
   /// What [read] gives of [storedId], and whether it has the mark of an undo from before
-  /// it ([takeShortenedTranscript]). Where it fails, the mark is the next one's.
+  /// it ([takeShortenedTranscript]). Where it fails, the mark is the next one's, and so is
+  /// that of an undo that comes meanwhile.
   Future<(T, bool)> readShortened<T>(
     String storedId,
     Future<T> Function() read,

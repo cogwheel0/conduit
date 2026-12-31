@@ -121,7 +121,7 @@ final class HermesService {
       hermesThinkingChangesProvider,
       (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
     );
-    listNews = HermesListNews(_container, _announce,
+    _listNews = HermesListNews(_container, _announce,
         begins: _listBegins, isRunning: _isRunning,
         isArchived: (id) => _known[id]?.archived ?? false);
     // Show Scheduled Runs changes what the lists hold: the windows read
@@ -167,7 +167,8 @@ final class HermesService {
     _archivedFailed = null;
   }
 
-  late final HermesListNews<_ListBegan> listNews;
+  late final HermesListNews<_ListBegan> _listNews;
+  void Function(String sessionId) get ranOut => _listNews.ranOut;
   ProviderSubscription<bool>? _scheduledWatch;
   ProviderSubscription<int>? _askedWatch;
   ProviderSubscription<int>? _thinkingWatch;
@@ -198,7 +199,7 @@ final class HermesService {
     _askedWatch?.close();
     _thinkingWatch?.close();
     _titleWatch?.close();
-    listNews.dispose();
+    _listNews.dispose();
   }
 
   void _announceChat(String sessionId) => _events?.emit(
@@ -521,7 +522,7 @@ final class HermesService {
       if (hermesIsChangingSessions(_container.read(hermesApiServiceProvider))) {
         if (_lastListed() case final last?) return last;
       }
-      final justRead = listNews.takeRead();
+      final justRead = _listNews.takeRead();
       final began = justRead ?? _listBegins();
       final read = await _readLists(again: justRead == null);
       if (generation == _generationNow) return _listed(read, began);
@@ -643,7 +644,7 @@ final class HermesService {
         archived: session.archived,
         hidden: session.hidden,
         source: session.source,
-        running: listNews.tellsRunning(session.id),
+        running: _listNews.tellsRunning(session.id),
         unread: session.unread == null
             ? null
             : session.unread! && !_readOnScreen(session),
@@ -1377,7 +1378,6 @@ final class HermesService {
     final List<Map<String, dynamic>> raw;
     HermesTranscriptPagingState? nextPaging;
     if (service is HermesDesktopApiService) {
-      // An undo that comes while this is read is the next read's.
       final (page, undone) = await service.readShortened(
         sessionId,
         () => _guard(() => service.getSessionMessagesPage(sessionId)),
