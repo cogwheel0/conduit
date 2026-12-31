@@ -458,16 +458,16 @@ final class _Answerers {
 }
 
 /// Refuses the copy while nobody can say who answers its chat: it would look
-/// like a chat from before.
+/// like a chat from before. Where the account keeps no connections, only the
+/// model of this device it is on is at stake, and the copy is made without.
 Future<_Answerers> _answerersOf(
   dynamic ref,
   ChatMutationOwnerToken token,
 ) async {
-  if (!accountMayKeepConnections(ref.read)) return _Answerers(null);
   try {
     await readChatConnectionNotes(ref.read);
   } catch (_) {
-    throw const ChatBranchException(ChatBranchFailure.unavailable);
+    if (accountMayKeepConnections(ref.read)) throw const ChatBranchException(ChatBranchFailure.unavailable);
   }
   _requireBranchMutationContext(ref, token);
   return _Answerers(ref.read(chatConnectionNotesProvider.notifier));

@@ -10,8 +10,9 @@ typedef NoteAnswerer = void Function(Conversation chat, AppDatabase? database);
 /// says whose it is needs no note. The one model of a message or a pick is also
 /// what the chat is on from now on ([ChatConnectionNote.onDevice]), unless it
 /// is [onlyAnswerer]: of an answer written again, or of a chat saved as its
-/// own. Asked for before anything is waited for: an
-/// edited connection has another id after it, and [ref] may be gone. A
+/// own, and unless another was picked there by hand ([ChatPicksElsewhere]):
+/// the message was for its model alone. Asked for before anything is waited
+/// for: an edited connection has another id after it, and [ref] may be gone. A
 /// temporary chat leaves nothing here.
 NoteAnswerer answererToNote(
   dynamic ref,
@@ -21,9 +22,11 @@ NoteAnswerer answererToNote(
 }) {
   final ChatModelRead read = ref.read;
   final keptThere = accountMayKeepConnections(read) ? models : <Model?>[];
+  final own = onlyAnswerer || models.length != 1
+      ? null
+      : _noteOnDevice(read, models.single);
+  final picks = own == null ? null : read(chatPicksElsewhereProvider).now?.call();
   final notes = [
-    if (!onlyAnswerer && models.length == 1)
-      ?_noteOnDevice(read, models.single),
     for (final model in keptThere)
       ?switch (directBindingOf(model)) {
         null when model != null && ModelService.of(model).isOpenWebUi =>
@@ -39,13 +42,24 @@ NoteAnswerer answererToNote(
         _ => null,
       },
   ];
-  if (notes.isEmpty) return (_, _) {};
+  if (own == null && notes.isEmpty) return (_, _) {};
   final notifier = read(chatConnectionNotesProvider.notifier);
   return (chat, database) {
     if (isUnstoredChat(chat)) return;
-    unawaited(notifier.put(database, chat.id, notes));
+    final picked = picks?.call(chat.id);
+    final on = picked == null ? own : _noteOnDevice(read, picked);
+    unawaited(notifier.put(database, chat.id, [?on, ...notes]));
   };
 }
+
+/// The picks that a host keeps by chat, for its windows.
+final class ChatPicksElsewhere {
+  /// Those of the account in charge as it is asked: the model picked by hand in
+  /// a chat, or null.
+  Model? Function(String chatId) Function()? now;
+}
+
+final chatPicksElsewhereProvider = Provider((_) => ChatPicksElsewhere());
 
 /// Notes that [chat] is on [model], just picked in it: on this device, where
 /// that is not one of its server's, and else that it is on none any more.
@@ -124,9 +138,13 @@ ChatModel? _notedIn(ChatModelRead read, Conversation? chat) {
         !read(hermesConnectionsProvider).any((c) => c.id == connection)) {
       return null;
     }
-    if (!config.isUsable) {
-      final loading = _hermesLoading(read);
-      return loading == null ? null : FindingModel(loading, loading: true);
+    if (!config.isUsable || config.awaitsSignIn) {
+      return read(hermesSecretsLoadingProvider)
+          ? FindingModel(
+              read(hermesConfigProvider.notifier).waitForSecretsHydration,
+              loading: true,
+            )
+          : null;
     }
     // Another connection is in use: its agent stands here until a send has
     // asked whether to switch.
@@ -172,9 +190,58 @@ ChatModel? _notedIn(ChatModelRead read, Conversation? chat) {
       const NoModel();
 }
 
+/// The saved Hermes connection that [chat] is noted to be on, where another is
+/// in use: no answer of it need say so yet. Null while the notes are not read
+/// ([_hermesNoteToCome]).
+HermesConnectionProfile? _notedHermesElsewhere(
+  ChatModelRead read,
+  Conversation? chat,
+) {
+  final note = _notedOnDevice(read, chat)?.note;
+  final id = note?.profileId;
+  final config = read(hermesConfigProvider);
+  if (id == null || DirectModelId.decode(id) != null || !config.enabled) {
+    return null;
+  }
+  return read(hermesConnectionsProvider)
+      .where((c) => c.id == note!.address && c.id != config.connectionId)
+      .firstOrNull;
+}
+
+/// The connection the open chat is on, where another is in use: the one it is
+/// noted to be on, else its session's.
+HermesConnectionProfile? _hermesConnectionToOffer(
+  dynamic ref, {
+  bool orThrow = false,
+}) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  try {
+    return _notedHermesElsewhere(ref.read, chat) ??
+        _hermesConnectionOwningMixedChatSession(ref);
+  } catch (_) {
+    if (orThrow) rethrow;
+    // Provenance lookup needs the OpenWebUI account owner; without it the
+    // session could not be reused anyway.
+    return null;
+  }
+}
+
+/// What has to be read before it can be told whether [chat] is on another
+/// Hermes connection than the one in use, or null.
+Future<void> Function()? _hermesNoteToCome(
+  ChatModelRead read,
+  Conversation? chat,
+) =>
+    read(hermesConfigProvider).enabled &&
+        read(hermesConnectionsProvider).length > 1 &&
+        _notedOnDevice(read, chat) == null
+    ? () => readChatConnectionNotes(read)
+    : null;
+
 /// What a header or a message box may say of the open chat's model: the one
 /// selected, unless it is [pending], for that may be another chat's then. [own]
-/// is the chat's own by what this device knows of it, in place of the selected.
+/// takes the place of the selected: the one the chat is known to use where the
+/// selection has not followed, or what this device knows of the chat's own.
 typedef OpenChatModelShown = ({bool pending, String? own});
 
 final openChatModelShownProvider = Provider.autoDispose<OpenChatModelShown>((
@@ -192,9 +259,13 @@ final openChatModelShownProvider = Provider.autoDispose<OpenChatModelShown>((
       model?.id == selected?.id &&
       (model == null || ModelService.of(model) == ModelService.of(selected!));
   switch (chatModelNow(ref.watch, chat)) {
-    // The selection follows a moment later.
+    // The selection follows a moment later, or as a message is sent.
     case UsesModel(:final model):
-      return isSelected(model) ? selectedOne : pending;
+      return isSelected(model)
+          ? selectedOne
+          : model == null
+          ? pending
+          : (pending: false, own: displayNameForModel(model));
     case FindingModel(:final shown?, answerer: false) when isSelected(shown):
       return selectedOne;
     case FindingModel(answerer: false, loading: false)

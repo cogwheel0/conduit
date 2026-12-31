@@ -14,7 +14,10 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
     show ChatConnectionNote, encodeChatNotes;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, openWebUiChatSettingsAccessProvider;
+    show
+        answererToNote,
+        chatMessagesProvider,
+        openWebUiChatSettingsAccessProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -170,6 +173,17 @@ final class _OpenChat extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
 }
+
+Conversation _harbour(String id) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: 'Harbour',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+    model: 'shared',
+  ),
+  ChatStorageKind.openWebUi,
+);
 
 void main() {
   test('a default that cannot resolve leaves nothing chosen', () async {
@@ -463,7 +477,7 @@ void main() {
       adapterKey: kOllamaAdapterKey,
       baseUrl: 'http://local.example',
     );
-    Future<(ModelsService, String)> start() async {
+    Future<(ModelsService, String, ProviderContainer)> start() async {
       final registry = DirectModelRegistry();
       final direct = registry.replaceProfileModels(profile, [
         DirectRemoteModel(id: 'shared'),
@@ -483,16 +497,7 @@ void main() {
           ),
           defaultModelProvider.overrideWith((ref) async => own),
           loadConversationProvider.overrideWith(
-            (ref, id) async => withChatStorageProvenance(
-              Conversation(
-                id: id,
-                title: 'Harbour',
-                createdAt: DateTime.utc(2026),
-                updatedAt: DateTime.utc(2026),
-                model: 'shared',
-              ),
-              ChatStorageKind.openWebUi,
-            ),
+            (ref, id) async => _harbour(id),
           ),
         ],
         retry: (_, _) => null,
@@ -501,21 +506,39 @@ void main() {
       final models = ModelsService(container);
       addTearDown(container.dispose);
       addTearDown(models.dispose);
-      return (models, direct.id);
+      return (models, direct.id, container);
     }
 
-    final (first, direct) = await start();
+    final (first, direct, app) = await start();
     check(await first.modelFor('chat')).equals('shared');
     await first.select(direct, chatId: 'chat');
+    // The first message of the chat it is picked for names another model. The
+    // core notes that one, before or after the pick has landed.
+    for (final (chat, late) in [('made', false), ('late', true)]) {
+      await first.select(direct);
+      final sending = await first.sending(null, picked: direct);
+      void taken() => answererToNote(app, const [own])(
+        _harbour(chat),
+        db,
+      );
+      if (!late) taken();
+      first.sent(sending, toChat: chat, model: 'shared');
+      await pumpEventQueue();
+      if (late) taken();
+    }
+    // So does a message of a chat that has one.
+    answererToNote(app, const [own])(_harbour('chat'), db);
     await pumpEventQueue();
 
-    final (second, _) = await start();
+    final (second, _, _) = await start();
     check(await second.modelFor('chat')).equals(direct);
+    check(await second.modelFor('made')).equals(direct);
+    check(await second.modelFor('late')).equals(direct);
     check(await second.modelFor('other')).equals('shared');
     await second.select('shared', chatId: 'chat');
     await pumpEventQueue();
 
-    final (third, _) = await start();
+    final (third, _, _) = await start();
     check(await third.modelFor('chat')).equals('shared');
   });
 

@@ -18,6 +18,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
+        chatPicksElsewhereProvider,
         noteModelPicked,
         persistOpenWebUiReasoningPick,
         reasoningEffortSentTo,
@@ -150,6 +151,7 @@ final class ModelsService {
     this._scopeOf,
     this._timer = Timer.new,
   }) : _events = events {
+    _container.read(chatPicksElsewhereProvider).now = _picksNow;
     if (events != null) {
       _announceChanges(events);
       _followRemaps(events);
@@ -370,7 +372,9 @@ final class ModelsService {
         : model != send._gone && isTerminalAgentModel(_named(model))
         ? _Pick(_named(model)!, send._revision, idOnly: true)
         : null;
-    if (made != null) _land(picks, toChat, made);
+    if (made == null) return;
+    _land(picks, toChat, made);
+    if (!send._isTemporary) _notePick(send._account, toChat, made.model!);
   }
 
   final ProviderContainer _container;

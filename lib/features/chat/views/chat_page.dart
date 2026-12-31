@@ -5996,13 +5996,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         active: hermesBotActive,
       );
     }
+    final l10n = AppLocalizations.of(context)!;
+    final isUnknown = watchChatHeaderWords(ref, l10n).isUnknown;
     return Builder(
       builder: (pillContext) => ConduitAdaptiveAppBarModelSelector(
-        label: modelLabel.isEmpty
-            ? AppLocalizations.of(context)!.loadingShort
-            : modelLabel,
+        label: modelLabel,
         maxWidth: maxModelWidth,
-        isLoading: modelLabel.isEmpty || _isOpeningModelSelector,
+        isLoading: isUnknown || _isOpeningModelSelector,
         showChevron: showModelDropdown,
         title: _barTitleAboveModel(),
         showsTitle: _headerShowsTitle,

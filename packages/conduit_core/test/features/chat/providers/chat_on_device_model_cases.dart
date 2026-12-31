@@ -14,17 +14,39 @@ final class _Saved extends DirectConnectionProfilesController {
 
 /// Hermes on the connection [inUse], with two saved.
 final class _TwoAgents extends HermesConfigController {
-  _TwoAgents(this.inUse, {this.on = true});
+  _TwoAgents(this.inUse, {this.on = true, this.signsIn = false});
   final String inUse;
   final bool on;
+
+  /// Whether they are gateways that sign in themselves, and nobody has.
+  final bool signsIn;
 
   @override
   HermesConfig build() => HermesConfig(
     enabled: on,
     baseUrl: 'https://$inUse.example',
-    apiKey: 'synthetic',
+    mode: signsIn
+        ? HermesBackendMode.desktopGateway
+        : HermesBackendMode.responsesApi,
+    desktopAuthKind: signsIn
+        ? HermesDesktopAuthKind.nativePkce
+        : HermesDesktopAuthKind.legacyToken,
+    apiKey: signsIn ? null : 'synthetic',
     connectionId: inUse,
     name: inUse,
+  );
+
+  @override
+  Future<void> waitForSecretsHydration() async {}
+
+  @override
+  Future<void> setActiveConnection(
+    String connectionId, {
+    bool Function()? wanted,
+  }) async => state = state.copyWith(
+    baseUrl: 'https://$connectionId.example',
+    connectionId: connectionId,
+    name: connectionId,
   );
 
   @override
@@ -66,17 +88,21 @@ void _onThisDevice() {
     Future<ModelsApp> begin({
       String agent = 'pier',
       bool hermes = true,
+      bool signsIn = false,
       bool apple = false,
       List<String> connections = const ['local'],
       Future<void>? notesAfter,
+      String version = '0.14.3',
+      List<Override> more = const [],
     }) async {
       final app = await start(
         signedIn: true,
         database: store,
-        hermes: () => _TwoAgents(agent, on: hermes),
+        hermes: () => _TwoAgents(agent, on: hermes, signsIn: signsIn),
         overrides: [
-          // One that keeps no connections of its own.
-          backendConfigProvider.overrideWith(() => _Config('0.14.3')),
+          ...more,
+          // From 0.13.4 on it keeps no connections of its own.
+          backendConfigProvider.overrideWith(() => _Config(version)),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           if (notesAfter != null)
             chatConnectionNotesProvider.overrideWith(
@@ -233,7 +259,7 @@ void _onThisDevice() {
         check(selected(app)?.id).equals(_accountDefault.id);
         final named = <String?>[];
         app.container.listen(openChatModelShownProvider, (_, shown) {
-          if (!shown.pending) named.add(selected(app)?.name);
+          if (!shown.pending) named.add(shown.own ?? selected(app)?.name);
         });
         check(app.container.read(openChatModelShownProvider).pending).isFalse();
         openIt(app);
@@ -252,7 +278,7 @@ void _onThisDevice() {
         check((await sending)?.name).equals(name);
         await pumpEventQueue();
         check(app.container.read(openChatModelShownProvider).pending).isFalse();
-        check(named).deepEquals([name]);
+        check(named.toSet()).deepEquals({name});
       });
     }
 
@@ -317,6 +343,33 @@ void _onThisDevice() {
       });
     }
 
+    test('the open chat read again with another model is named by that one', () async {
+      final app = await start(
+        signedIn: true,
+        database: store,
+        more: const [Model(id: 'tide', name: 'Tides')],
+      );
+      app.discovery.list(const []);
+      await app.container.read(modelsProvider.notifier).refresh();
+      openIt(app);
+      await sendsWith(app);
+      app.container.listen(openChatModelShownProvider, (_, _) {});
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider)).equals((
+        pending: false,
+        own: null,
+      ));
+      open(
+        app,
+        app.container.read(activeConversationProvider)!.copyWith(model: 'tide'),
+      );
+      await pumpEventQueue();
+      final shown = app.container.read(openChatModelShownProvider);
+      check(shown.pending).isFalse();
+      check(shown.own ?? selected(app)?.name).equals('Tides');
+      check((await sendsWith(app))?.id).equals('tide');
+    });
+
     test('no model is named while another chat is opened, and the one picked '
         'for a new chat stays', () async {
       final app = await begin();
@@ -363,6 +416,115 @@ void _onThisDevice() {
       check(selected(app)).isNotNull().has(isHermesModel, 'Hermes').isTrue();
       check(app.container.read(hermesConfigProvider).connectionId)
           .equals('gate');
+    });
+
+    for (final (agreed, early) in [
+      (true, false),
+      (false, false),
+      (true, true),
+    ]) {
+      test('Hermes: a message in it asks for its connection while another is in '
+          'use, with no answer there yet, and goes to the one that was '
+          '${agreed ? 'agreed to' : 'kept'}'
+          '${early ? ', also when it is sent before the notes are read' : ''}',
+          () async {
+        final before = await begin();
+        before.discovery.list(const []);
+        await pickAndEnd(before, hermesSyntheticModel(name: 'pier'));
+
+        final asked = <String>[];
+        final read = Completer<void>();
+        if (!early) read.complete();
+        final app = await begin(
+          agent: 'gate',
+          notesAfter: read.future,
+          more: [
+            hermesConnectionSwitchPromptProvider.overrideWithValue((
+              name, {
+              required removed,
+              required withoutHistory,
+              required chatId,
+            }) async {
+              check(removed).isFalse();
+              asked.add(name);
+              return agreed;
+            }),
+          ],
+        );
+        app.discovery.list(const []);
+        openIt(app);
+        final sending = sendsWith(app);
+        await pumpEventQueue();
+        if (early) read.complete();
+        final model = await sending;
+        check(asked).deepEquals(['pier']);
+        final now = agreed ? 'pier' : 'gate';
+        check(app.container.read(hermesConfigProvider).connectionId)
+            .equals(now);
+        check(model).isNotNull().has(isHermesModel, 'Hermes').isTrue();
+        check(model!.name).equals(now);
+        check(openChatIsOnAnotherHermesConnection(app.container))
+            .equals(!agreed);
+      });
+    }
+
+    test('Hermes: is on the server\'s while its gateway waits for a sign-in, '
+        'and that is not said before its secrets are read', () async {
+      final before = await begin();
+      before.discovery.list(const []);
+      await pickAndEnd(before, hermesSyntheticModel(name: 'pier'));
+
+      final app = await begin(signsIn: true);
+      app.discovery.list(const []);
+      final loading = app.container.read(hermesSecretsLoadingProvider.notifier)
+        ..set(true);
+      openIt(app);
+      app.container.listen(openChatModelShownProvider, (_, _) {});
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).pending).isTrue();
+      loading.set(false);
+      check((await sendsWith(app))?.id).equals(_accountDefault.id);
+    });
+
+    test('is not moved to a connection of the account whose model has the id '
+        'its server knows it by, while its own does not offer it', () async {
+      final kept = openWebUiDirectConnectionsProvider.overrideWith(
+        () => _Connections([profileOf('other')]),
+      );
+      final before = await begin(version: '0.13.3', more: [kept]);
+      final local = mint(before, 'local');
+      before.discovery.list([local]);
+      void openShared(ModelsApp app) => open(
+        app,
+        withChatStorageProvenance(_chat('shared'), ChatStorageKind.openWebUi),
+      );
+      openShared(before);
+      await pumpEventQueue();
+      check(
+        applyChatModelPick(
+          before.container,
+          local,
+          target: captureChatSendOwner(before.container),
+        ),
+      ).isTrue();
+      await pumpEventQueue();
+      before.container.dispose();
+      await pumpEventQueue();
+
+      final app = await begin(version: '0.13.3', more: [kept]);
+      await app.container.read(openWebUiDirectConnectionsProvider.future);
+      final other = app.registry.replaceProfileModels(
+        profileOf('other'),
+        [DirectRemoteModel(id: 'shared')],
+        source: DirectModelSource.openWebUi,
+        openWebUiUrlIndex: 0,
+      ).single;
+      app.discovery.list([other]);
+      await pumpEventQueue();
+      app.container.read(selectedModelProvider.notifier).show(other);
+      openShared(app);
+      await pumpEventQueue();
+      await refused(app);
     });
 
     test('is on the server\'s while the connection is off or removed, and on '
