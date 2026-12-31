@@ -180,12 +180,14 @@ impl MarkdownPlugin for MediaBlockPlugin {
         let t = cx.conduit().clone();
         let marks = found::in_block(self.text, node, cx);
         let mut end = 0;
-        let children: Vec<(AnyElement, Option<Fill>)> = items
-            .iter()
-            .map(|item| {
-                let start = end;
-                end += item.words().len() + 1;
-                let fill = found::fill_in(&marks, start..end - 1);
+        let parts = items.iter().map(|item| {
+            let start = end;
+            end += item.words().len() + 1;
+            start..end - 1
+        });
+        let fills = found::fills_in(marks, parts);
+        let children: Vec<(AnyElement, Option<Fill>)> = (items.iter().zip(fills))
+            .map(|(item, fill)| {
                 let element = match item {
                     MediaItem::Image { url, alt } => markdown_image(url, alt, window, cx),
                     MediaItem::Pdf { url, label } => {

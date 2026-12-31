@@ -15,13 +15,42 @@ use conduit_components::views::onboarding::first_run_frame;
 use conduit_components::views::overlays::card_marker;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, Role, SharedString, Stateful, div, px, relative,
+    AnyElement, App, Context, Div, Entity, FontWeight, Role, SharedString, Stateful, Subscription,
+    div, px, relative,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::stores::Stores;
 use crate::stores::connection::{ConnectionStore, Diagnostics, KeychainFailure, Status};
 use crate::stores::session::SessionStore;
+
+/// What Send waits for, if for anything of the connection: that there is one, and that
+/// the core that came back says whose page the window shows.
+pub fn send_waits_for(stores: &Stores, cx: &App) -> Option<Status> {
+    let connection = stores.connection.read(cx);
+    if !connection.is_connected() || connection.online() == Some(false) {
+        return Some(connection.status(true, None));
+    }
+    let coming_back = stores.session.read(cx).is_coming_back(cx);
+    coming_back.then_some(Status::CoreStarting)
+}
+
+/// Runs `sync` as the core starts to come back, and as it is there ([`send_waits_for`]).
+pub fn on_coming_back<V: 'static>(
+    stores: &Stores,
+    cx: &mut Context<V>,
+    sync: fn(&mut V, &mut Context<V>),
+) -> Subscription {
+    // One made meanwhile has seen the start.
+    let mut before = stores.session.read(cx).is_coming_back(cx);
+    cx.observe(&stores.session, move |this, session, cx| {
+        let now = session.read(cx).is_coming_back(cx);
+        if std::mem::replace(&mut before, now) != now {
+            sync(this, cx);
+        }
+    })
+}
 
 /// The word beside the composer's Send while it can't send: the state the
 /// window's banner shows for the same connection ("Reconnecting…",
@@ -594,5 +623,36 @@ mod tests {
             send_waits(&Status::Connected, &l10n),
             "You can send once you're back online."
         );
+    }
+}
+
+#[cfg(test)]
+mod coming_back_tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    /// What is opened while the core comes back hears that it is there, too: Send would wait
+    /// for ever otherwise.
+    #[gpui_kit::test]
+    fn one_made_while_the_core_comes_back_hears_its_end(cx: &mut TestAppContext) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let scratch = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| Stores::for_test(daemon.rpc(), scratch.path(), cx));
+        let comes_back = |is: bool, cx: &mut TestAppContext| {
+            stores
+                .session
+                .update(cx, |s, cx| s.comes_back_for_test(is, cx));
+            cx.run_until_parked();
+        };
+        comes_back(true, cx);
+        let heard = cx.new(|_| Vec::new());
+        let _followed = heard.update(cx, |_, cx| {
+            on_coming_back(&stores, cx, |heard: &mut Vec<()>, _| heard.push(()))
+        });
+        for (is, times) in [(true, 0), (false, 1), (false, 1), (true, 2)] {
+            comes_back(is, cx);
+            assert_eq!(heard.read_with(cx, |h, _| h.len()), times);
+        }
     }
 }

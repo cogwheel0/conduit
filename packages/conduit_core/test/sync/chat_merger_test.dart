@@ -298,12 +298,34 @@ void main() {
         {'type': 'image', 'url': '/api/v1/files/shelf/content'},
       ],
     };
+    const failed = {
+      'error': {'content': 'The model is busy.'},
+    };
+    const sources = {
+      'sources': [
+        {
+          'source': {'name': 'Shelf list'},
+        },
+      ],
+    };
     for (final (what, holds, copy, kept)
         in <(String, Map<String, dynamic>, Map<String, dynamic>, bool)>[
           ('blocks', blocks('The top one'), {'done': true}, true),
           ('blocks', blocks('The top one'), {'done': false}, true),
           ('a picture', picture, {'done': true}, true),
           ('a picture', picture, {'done': false}, true),
+          ('an error', failed, {'done': true}, true),
+          ('an error', failed, {'done': false}, true),
+          ('sources', sources, {'done': true}, true),
+          (
+            'an error of an end that is only guessed',
+            {
+              ...failed,
+              'metadata': {'endUnknown': true},
+            },
+            {'done': true},
+            false,
+          ),
           ('blocks with nothing in them', blocks(''), {'done': true}, false),
           (
             'less in its blocks',
@@ -339,7 +361,9 @@ void main() {
         final from = kept ? holds : copy['more'] as Map<String, dynamic>?;
         check(payload['done']).equals(kept || copy['done'] == true);
         check(jsonEncode(payload['output'])).equals(jsonEncode(from?['output']));
-        check(jsonEncode(payload['files'])).equals(jsonEncode(from?['files']));
+        for (final part in ['files', 'error', 'sources']) {
+          check(jsonEncode(payload[part])).equals(jsonEncode(from?[part]));
+        }
       });
     }
 
@@ -472,6 +496,7 @@ void main() {
                 'content': '',
                 'done': true,
                 'more': {
+                  'error': {'content': 'This model is not yours to ask.'},
                   'metadata': {'completionRefused': true},
                 },
               },

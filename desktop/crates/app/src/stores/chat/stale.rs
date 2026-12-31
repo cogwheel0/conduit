@@ -53,6 +53,12 @@ impl Stale {
 /// shows. The text alone doesn't say it where a thought or a tool stands before the
 /// words: until the answer has ended, it is stored as one that isn't over.
 pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
+    let stored = messages.iter().find(|m| m.id == live.message_id);
+    stored.is_some_and(|m| only_begins(m, &live.text, &live.blocks))
+}
+
+/// Whether `stored` has only the beginning of the answer that says `text` in `blocks`.
+pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[MessageBlockDto]) -> bool {
     fn words(blocks: &[MessageBlockDto]) -> String {
         let texts = blocks.iter().filter(|b| b.kind == MessageBlockKind::Text);
         texts.filter_map(|b| b.markdown.as_deref()).collect()
@@ -61,10 +67,39 @@ pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
         let (stored, live) = (stored.trim_end(), live.trim_end());
         stored.len() < live.len() && live.starts_with(stored)
     };
-    messages.iter().any(|m| {
-        m.id == live.message_id
-            && (begins(&m.content, &live.text) || begins(&words(&m.blocks), &words(&live.blocks)))
-    })
+    fn calls(block: &MessageBlockDto) -> Vec<String> {
+        let calls = block.calls.iter().flatten();
+        calls.map(|call| call.id.clone()).collect()
+    }
+    let extent = |blocks: &[MessageBlockDto]| {
+        let bodies = blocks.iter().filter_map(|b| b.body.as_deref());
+        let called: usize = blocks.iter().map(|b| calls(b).len()).sum();
+        let thought: usize = bodies.map(|body| body.trim_end().len()).sum();
+        (blocks.len(), thought, called)
+    };
+    // Without a word yet, it is the beginning where its thoughts and tools are: an answer
+    // of its own can have no words, either.
+    let same_so_far = |stored: &[MessageBlockDto]| {
+        let mut shown = blocks.iter();
+        stored.iter().all(|s| {
+            shown.next().is_some_and(|b| {
+                let (said, all) = (s.body.as_deref(), b.body.as_deref());
+                b.kind == s.kind
+                    && all
+                        .unwrap_or_default()
+                        .trim_end()
+                        .starts_with(said.unwrap_or_default().trim_end())
+                    && calls(b).starts_with(&calls(s))
+            })
+        })
+    };
+    let (said, all) = (words(&stored.blocks), words(blocks));
+    begins(&stored.content, text)
+        || match said.trim_end().is_empty() {
+            false => begins(&said, &all),
+            // The same thoughts and tools are the whole of it, not its beginning.
+            true => same_so_far(&stored.blocks) && extent(&stored.blocks) != extent(blocks),
+        }
 }
 
 /// An answer that has ended while the next one is written already.

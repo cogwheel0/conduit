@@ -14,6 +14,9 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
+    show HermesBackendService;
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -355,6 +358,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         )
       else ...[
         ..._followKeptForms(),
+        ..._followHermesOnceThere(),
         _container.listen<Set<String>>(
           activeChatIdsProvider,
           (_, _) => _followElsewhere(),
@@ -1038,7 +1042,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool wants(String event) =>
         subscription.events.isEmpty || subscription.events.contains(event);
     _followElsewhere();
-    _followLibreChat(subscription.scopes.toSet().difference(alreadySubscribed));
+    final opened = subscription.scopes.toSet().difference(alreadySubscribed);
+    _followLibreChat(opened);
+    _followHermes(opened);
     for (final chatId in subscription.scopes) {
       // The app's open chat is followed from now on; a turn already running
       // there is taken now, its `turn.started` sent as it is taken.
@@ -3111,9 +3117,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
-  /// Once [turn]'s send has settled, or [_clientStopSettles] has passed:
-  /// a run that never lets go must not hold a stop, an account change or a
-  /// quit.
+  /// Once [turn]'s send has settled, or [within] has passed: a run that never
+  /// lets go must not hold a stop, an account change or a quit.
   Future<void> _sendSettled(
     _Turn turn, {
     Duration within = _clientStopSettles,
@@ -3134,6 +3139,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   static const Duration _clientStopSettles = Duration(seconds: 5);
+
+  /// The same for answers that go on as the app quits: for all of them together.
+  static const Duration _leftAnswersSettle = Duration(seconds: 1);
 
   /// Stop on an answer the core still shows as generating with no turn of
   /// this daemon's behind it: one whose request never went out, which an
@@ -3551,22 +3559,30 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     // Quitting is no Stop: Hermes goes on without us.
     bool goesOn(_Turn turn) => turn.transport == kHermesTransport;
-    await leaveHermesAnswersRunning(_container, {
+    final left = <_Turn>{
       for (final session in _sessions)
         if (session.turn case final turn?
             when !turn.finished &&
                 !turn.elsewhere &&
                 !session.root &&
-                goesOn(turn)) ...[turn.messageId, ...turn.companions.keys],
+                goesOn(turn))
+          turn,
+    };
+    await leaveHermesAnswersRunning(_container, {
+      for (final turn in left) ...[turn.messageId, ...turn.companions.keys],
     });
+    // They have ended here, and still say in their chats that they go on.
+    await Future.wait([
+      for (final turn in left) _sendSettled(turn, within: _leftAnswersSettle),
+    ]);
     for (final session in List<_ChatSession>.of(_sessions)) {
       // The app's own answer runs on without these services.
       if (session.turn case final turn?
-          when !turn.finished && !turn.elsewhere && !session.root) {
-        // One that goes on has ended here, and still says so in its chat.
-        await (goesOn(turn)
-            ? _sendSettled(turn, within: const Duration(seconds: 1))
-            : _stopChat(turn.chatId, AccountScope.capture(_container)));
+          when !turn.finished &&
+              !turn.elsewhere &&
+              !session.root &&
+              !left.contains(turn)) {
+        await _stopChat(turn.chatId, AccountScope.capture(_container));
       }
       _close(session);
     }
