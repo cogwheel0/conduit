@@ -5506,6 +5506,15 @@
   "@desktopFolderSettingsMenu": {
     "description": "A folder's context menu item that opens its settings sheet: name, icon, system prompt, default models and knowledge. Title Case with an ellipsis."
   },
+  "desktopFolderEditRefused": "Conduit couldn't change “{folder}”. Try again.",
+  "@desktopFolderEditRefused": {
+    "description": "Notice when the server did not take a folder's new name or icon that already showed; the folder is as it was again. Its button opens Folder Settings with what was chosen.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
   "desktopFolderSettingsTitle": "Folder Settings",
   "@desktopFolderSettingsTitle": {
     "description": "Title of a folder's settings sheet."
@@ -5659,11 +5668,6 @@
   "desktopValveRequired": "Required",
   "@desktopValveRequired": {
     "description": "Tool Settings: after a setting's name when it must have a value."
-  },
-  "desktopFolderNameTaken": "The name “{name}” is already taken.",
-  "@desktopFolderNameTaken": {
-    "description": "Title of the alert when a desktop sidebar folder is given a name another folder beside it has. {name} is that name.",
-    "placeholders": { "name": { "type": "String", "example": "Recipes" } }
   },
   "desktopFolderNameTakenMessage": "Choose a different name.",
   "@desktopFolderNameTakenMessage": {

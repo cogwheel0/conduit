@@ -10,6 +10,23 @@ use super::*;
 pub(super) type KeptFolders = HashMap<String, (bool, bool)>;
 
 impl ChatListStore {
+    /// Whether a folder of the account beside `parent` is already called
+    /// `name` (in any case, as Open WebUI compares), other than `except`.
+    pub fn folder_name_taken(
+        &self,
+        name: &str,
+        parent: Option<&str>,
+        except: Option<&str>,
+    ) -> bool {
+        let lower = name.to_lowercase();
+        self.list.iter().flat_map(|l| l.folders.iter()).any(|f| {
+            Some(f.id.as_str()) != except
+                && !f.shared
+                && f.parent_id.as_deref() == parent
+                && f.name.to_lowercase() == lower
+        })
+    }
+
     /// Folder `id` was opened or closed by hand. One call for each folder at a time: of
     /// the presses meanwhile, the last one is sent after it.
     pub(super) fn keep_folder(&mut self, id: &str, open: bool, cx: &mut Context<Self>) {
