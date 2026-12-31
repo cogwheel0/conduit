@@ -4,7 +4,6 @@ import '../../../support/native_database.dart';
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
@@ -103,8 +102,10 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
-import 'package:flutter/services.dart' show SystemChannels;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart' show BasicMessageChannel, SystemChannels;
+import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 

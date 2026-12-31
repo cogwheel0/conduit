@@ -645,7 +645,10 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
   }
 
-  Future<bool> Function(NativeSheetActionResult result)? _mayConfirm;
+  /// Who is asked for each sheet presented, by presentation. The first is the
+  /// one on screen: native refuses another while it is open.
+  final _mayConfirm =
+      <Object, Future<bool> Function(NativeSheetActionResult result)?>{};
 
   /// [mayConfirm] is asked before the sheet closes with its confirm button. Where it
   /// answers false the sheet stays, and [applyDetailPatch] has had it say why.
@@ -656,8 +659,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     Future<bool> Function(NativeSheetActionResult result)? mayConfirm,
   }) async {
     if (!_isIOS) return null;
+    final presentation = Object();
+    _mayConfirm[presentation] = mayConfirm;
     try {
-      _mayConfirm = mayConfirm;
       final raw = await _cover.over(
         () => _api.presentResultSheet(
           PlatformNativeSheetResultRequest(
@@ -688,7 +692,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       if (rethrowErrors) rethrow;
       return null;
     } finally {
-      if (identical(_mayConfirm, mayConfirm)) _mayConfirm = null;
+      _mayConfirm.remove(presentation);
     }
   }
 
@@ -947,7 +951,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   @override
   Future<bool> mayConfirmSheet(PlatformNativeSheetActionResult result) async =>
-      await _mayConfirm?.call(NativeSheetActionResult.fromPlatform(result)) ??
+      await _mayConfirm.values.firstOrNull?.call(
+        NativeSheetActionResult.fromPlatform(result),
+      ) ??
       true;
 
   @override

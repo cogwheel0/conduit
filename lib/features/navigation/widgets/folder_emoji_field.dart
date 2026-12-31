@@ -98,9 +98,11 @@ const _emojiRow = 'folder-emoji';
 const _default = '__default__';
 
 /// The icon's rows on the iPhone's folder sheet, with the [emoji] typed there.
+/// [own]: the icon the folder has, whichever is picked.
 List<NativeSheetItemConfig> folderIconSheetItems(
   AppLocalizations l10n,
   String? icon, {
+  required String? own,
   String emoji = '',
 }) => [
   NativeSheetItemConfig(
@@ -117,7 +119,10 @@ List<NativeSheetItemConfig> folderIconSheetItems(
         sfSymbol: 'folder',
       ),
       // An icon chosen on the web stays the folder's choice.
-      if (customFolderIconAlias(icon) case final custom?)
+      for (final custom in {
+        ?customFolderIconAlias(own),
+        ?customFolderIconAlias(icon),
+      })
         NativeSheetOptionConfig(
           id: custom,
           label: customFolderIconLabel(custom),
@@ -144,10 +149,12 @@ List<NativeSheetItemConfig> folderIconSheetItems(
 /// The same rows as the sheet's [values] have them.
 List<NativeSheetItemConfig> folderIconSheetItemsAgain(
   AppLocalizations l10n,
-  Map<String, Object?> values,
-) => folderIconSheetItems(
+  Map<String, Object?> values, {
+  required String? own,
+}) => folderIconSheetItems(
   l10n,
   _pickedIn(values),
+  own: own,
   emoji: values[_emojiRow] as String? ?? '',
 );
 
