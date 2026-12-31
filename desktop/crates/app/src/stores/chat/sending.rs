@@ -216,6 +216,11 @@ impl ChatStore {
             .map_or(messages.len(), |last| last + 1)
     }
 
+    /// A message sent from here has not been answered for yet.
+    pub fn send_is_out(&self) -> bool {
+        self.awaiting
+    }
+
     /// `turns.send` or `turns.edit` came back: the waiting row gives way to
     /// the turn's overlay (or to nothing, if it was refused). A Stop
     /// pressed while it was on its way goes out now.

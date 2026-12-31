@@ -4543,10 +4543,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _deleteMessageGroup(List<String> messageIds) async {
     if (messageIds.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
-    final removedCount = chatMessageIdsRemovedByDelete(
+    final removedCount = messagesSeenToGo(
       ref.read(chatMessagesProvider),
       messageIds,
-    ).length;
+    );
     if (removedCount == 0) return;
     final confirmed = await ThemedDialogs.confirm(
       context,
