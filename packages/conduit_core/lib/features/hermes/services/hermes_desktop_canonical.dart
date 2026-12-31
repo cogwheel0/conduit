@@ -688,94 +688,61 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   }
 
   /// Has the session of [binding] stream its thinking where the user's Hermes
-  /// shows it (`display.show_reasoning`). A session authority leaves it out
-  /// for any client but its own apps until it is told to, for the session
-  /// alone: nothing is written to the user's settings. Any other gateway goes
-  /// by the setting itself, and there the same request would write it.
+  /// shows it (`display.show_reasoning`), by what this connection knows of that;
+  /// until it does, as Hermes itself, which shows it. A session authority leaves
+  /// it out for any client but its own apps until it is told to, for the session
+  /// alone: nothing is written to the user's settings. Any other gateway goes by
+  /// the setting itself, and there the same request would write it.
   ///
-  /// A message waits for that, but on a connection that left it unanswered no
-  /// other does: it is asked again beside each until an answer comes.
-  Future<void> _followThinkingSetting(HermesSessionBinding binding) async {
+  /// The message goes out right behind it: Hermes takes the two in their order.
+  void _tellThinkingSetting(HermesSessionBinding binding) {
+    final bot = _sessionProfiles[binding.storedId];
+    // It couldn't be read as the connection opened, or never was.
+    if (!_thinking.asked.contains(bot ?? config.desktopProfile)) {
+      unawaited(_readWhetherThinkingShows(bot));
+    }
     if (!_canonical) return;
-    final waits = _thinking.unansweredOn != _rpc.socketGeneration;
-    final asked = _askForThinking(binding);
-    if (waits) return asked;
-    unawaited(asked);
-  }
-
-  /// Asks what the setting is now, and tells the session where that isn't what it
-  /// confirmed last. What it was told before and left unanswered is not repeated:
-  /// the setting can have changed since.
-  ///
-  /// Messages sent at once share one question.
-  Future<void> _askForThinking(HermesSessionBinding binding) {
+    final shown = showsThinkingIn(binding.storedId);
     // A gateway that started again knows nothing of it.
     final epoch = _canonicalSessions[binding.runtimeId]?.epoch;
     final key = '$epoch ${binding.runtimeId}';
-    return _thinking.asking[key] ??= _askThinkingOf(binding, key).whenComplete(
-      // Not returned: it is this very future, which would wait for itself.
-      () {
-        _thinking.asking.remove(key);
-      },
+    // Told once: what `/reasoning` says in the session later stays. That once is
+    // due for "off", too: the gateway keeps for the session what this app told it
+    // before it was last closed.
+    if (_thinking.told[key] == shown) return;
+    _thinking.told[key] = shown;
+    unawaited(
+      _rpc
+          .request<Object?>(
+            'config.set',
+            params: {
+              'key': 'show_reasoning',
+              'value': shown ? 'on' : 'off',
+              'session_id': binding.runtimeId,
+              ..._sessionScope(binding.storedId),
+            },
+            timeout: const Duration(seconds: 5),
+          )
+          .then<void>(
+            (_) {},
+            onError: (Object error) {
+              // Said again beside the next message.
+              if (_thinking.told[key] == shown) _thinking.told.remove(key);
+              DebugLogger.warning(
+                'thinking-setting-failed',
+                scope: 'hermes/desktop/ws',
+                data: {'errorType': error.runtimeType.toString()},
+              );
+            },
+          ),
     );
-  }
-
-  Future<void> _askThinkingOf(HermesSessionBinding binding, String key) async {
-    final connection = _rpc.socketGeneration;
-    final session = {
-      'session_id': binding.runtimeId,
-      ..._sessionScope(binding.storedId),
-    };
-    const timeout = Duration(seconds: 5);
-    Future<void> tell(bool shown) async {
-      // Until it is confirmed, the session can be at either.
-      _thinking.told.remove(key);
-      await _rpc.request<Object?>(
-        'config.set',
-        params: {
-          'key': 'show_reasoning',
-          'value': shown ? 'on' : 'off',
-          ...session,
-        },
-        timeout: timeout,
-      );
-      _thinking.told[key] = shown;
-    }
-
-    try {
-      final display = _object(
-        await _rpc.request<Object?>(
-          'config.get',
-          params: {'key': 'reasoning', ...session},
-          timeout: timeout,
-        ),
-      )['display'];
-      if (display == 'show' || display == 'hide') {
-        final shown = display == 'show';
-        _thinking.learn(session['profile'] as String, shown: shown);
-        // Told once: what `/reasoning` says in the session later stays. That
-        // once is due for "off", too: the gateway keeps for the session what
-        // this app told it before it was last closed.
-        if (shown != _thinking.told[key]) await tell(shown);
-      }
-      if (_thinking.unansweredOn == connection) _thinking.unansweredOn = null;
-    } catch (error) {
-      if (error is HermesDesktopRpcException && error.timedOut) {
-        _thinking.unansweredOn = connection;
-      }
-      // The message goes out all the same, its thinking unseen until the end.
-      DebugLogger.warning(
-        'thinking-setting-failed',
-        scope: 'hermes/desktop/ws',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-    }
   }
 
   /// The connection is open: tells and reads what goes with each new one.
   void _connected() {
     _announceQueuesOnConnect();
     _readUnheardEnds();
+    _thinking.asked.clear();
     for (final bot in {null, ..._sessionProfiles.values}) {
       unawaited(_readWhetherThinkingShows(bot));
     }
@@ -784,8 +751,11 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Reads the setting for what shows here ([_HermesThinkingRequests.shown]): as a
   /// connection opens, and once it was changed from here. For the connection's own
   /// profile, or for that of a [bot] as its chat opens. Hermes tells of no other
-  /// change, and nothing waits for the answer.
+  /// change, and nothing waits for the answer. Where none came, it is asked again
+  /// beside the next message.
   Future<void> _readWhetherThinkingShows([String? bot]) async {
+    final profile = bot ?? config.desktopProfile;
+    _thinking.asked.add(profile);
     try {
       final display = _object(
         await _rpc.request<Object?>(
@@ -795,10 +765,11 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         ),
       )['display'];
       if (display == 'show' || display == 'hide') {
-        _thinking.learn(bot ?? config.desktopProfile, shown: display == 'show');
+        _thinking.learn(profile, shown: display == 'show');
       }
     } catch (_) {
       // What was known before counts on.
+      _thinking.asked.remove(profile);
     }
   }
 }
@@ -806,9 +777,10 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
 /// Whether the user's Hermes shows its thinking.
 extension HermesThinkingShown on HermesDesktopApiService {
   /// In session [storedId], by the setting of the profile it belongs to: a Bot
-  /// Mode chat has its bot's. Null until Hermes told it.
-  bool? showsThinkingIn(String storedId) =>
-      _thinking.shown[_sessionProfiles[storedId] ?? config.desktopProfile];
+  /// Mode chat has its bot's. Until Hermes told it, as Hermes itself, which shows it.
+  bool showsThinkingIn(String storedId) =>
+      _thinking.shown[_sessionProfiles[storedId] ?? config.desktopProfile] ??
+      true;
 
   /// Each time that is another than before.
   Stream<void> get thinkingChanges => _thinking.changes.stream;
@@ -818,6 +790,10 @@ extension HermesThinkingShown on HermesDesktopApiService {
 final class _HermesThinkingRequests {
   /// Whether each profile of the user's Hermes shows it, as it said last.
   final Map<String, bool> shown = {};
+
+  /// The profiles whose setting this connection was asked for, and didn't fail to
+  /// tell.
+  final Set<String> asked = {};
   final changes = StreamController<void>.broadcast();
 
   void learn(String profile, {required bool shown}) {
@@ -827,13 +803,7 @@ final class _HermesThinkingRequests {
     if (changed && !changes.isClosed) changes.add(null);
   }
 
-  /// Whether each session was told to stream it and confirmed that, by gateway
-  /// process and runtime session.
+  /// Whether each session was told to stream it, by gateway process and runtime
+  /// session.
   final Map<String, bool> told = {};
-
-  /// The sessions being asked, each until its answer.
-  final Map<String, Future<void>> asking = {};
-
-  /// The connection that left such a request unanswered last.
-  int? unansweredOn;
 }

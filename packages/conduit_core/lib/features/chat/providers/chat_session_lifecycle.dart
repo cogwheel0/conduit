@@ -7,6 +7,7 @@ void resetHermesForNewChat(dynamic ref) {
   final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
   final unstored = registry.cancelWhere(
     (key) => key.ownerConversationId.startsWith(_hermesPendingRunOwnerPrefix),
+    why: kHermesTurnStopped,
   );
   for (final stop in unstored) {
     _observeDetachedCancellation(stop, scope: 'hermes/cancel');
