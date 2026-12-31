@@ -20,6 +20,36 @@ extension HermesUnheardEnds on HermesDesktopApiService {
     }
   }
 
+  /// What Hermes has stored of chat [storedId], which it tells without a socket too.
+  Future<List<Map<String, dynamic>>> storedMessages(
+    String storedId, {
+    bool complete = true,
+    CancelToken? cancelToken,
+  }) => loadHermesDesktopTranscriptPages(
+    (offset, limit) async => _objects(
+      await _requestJson(
+        'GET',
+        '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+        query: {
+          'limit': limit,
+          'offset': offset,
+          'order': 'oldest',
+          'include_compacted': true,
+          ..._sessionScope(storedId),
+        },
+        cancelToken: cancelToken,
+      ),
+      'messages',
+    ),
+    complete: complete,
+  );
+
+  /// Chat [storedId] is read again once Hermes is back.
+  void readAgainOnceBack(String storedId) {
+    _unheardEnds.add(storedId);
+    unawaited(hearEndsAgain());
+  }
+
   void _readUnheardEnds() {
     final chats = [..._unheardEnds];
     _unheardEnds.clear();

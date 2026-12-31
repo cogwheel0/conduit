@@ -13,6 +13,7 @@ impl ChatStore {
     /// The daemon came back.
     pub(super) fn may_be_half(&mut self, cx: &App) {
         self.whole_until = Some(cx.background_executor().now() + WHOLE_FOR);
+        self.failure_told = false;
     }
 
     /// Whether a read that failed is made again: the answer on the page may be older than the
@@ -269,5 +270,41 @@ mod tests {
         cx.run_until_parked();
         let shown = store.read_with(cx, |s, _| s.messages()[1].content.clone());
         assert_eq!(shown, "High at six,");
+    }
+
+    /// A copy with half of the answer between two reads that fail tells nothing new. Once
+    /// the daemon comes back again, a failure is told again.
+    #[gpui_kit::test]
+    fn a_failure_is_told_once_as_the_daemon_comes_back(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        stores(&daemon, "High at six, low at noon.");
+        let (store, _) = open(&daemon, "c1", cx);
+        cx.run_until_parked();
+        let told = std::rc::Rc::new(std::cell::Cell::new(0));
+        cx.update(|cx| {
+            let told = told.clone();
+            cx.subscribe(&store, move |_, event: &ChatStoreEvent, _| {
+                if matches!(event, ChatStoreEvent::Failed { .. }) {
+                    told.set(told.get() + 1);
+                }
+            })
+            .detach();
+        });
+        let fails = || Err(RpcError::new(conduit_protocol::ErrorCode::ServerError));
+        for back in 1..=2 {
+            stores(&daemon, "High at six,");
+            daemon.once::<methods::ChatsGet>(fails());
+            store.update(cx, |s, cx| s.on_reconnected(cx));
+            cx.run_until_parked();
+            assert_eq!(told.get(), back);
+            let asked = daemon.calls::<methods::ChatsGet>().len();
+            cx.executor().advance_clock(BEHIND_RETRY);
+            cx.run_until_parked();
+            daemon.once::<methods::ChatsGet>(fails());
+            cx.executor().advance_clock(BEHIND_RETRY);
+            cx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ChatsGet>().len(), asked + 2);
+            assert_eq!(told.get(), back, "told again after half a copy");
+        }
     }
 }

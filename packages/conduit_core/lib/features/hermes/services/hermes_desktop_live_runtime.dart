@@ -667,23 +667,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
         return messages;
       }
-      return loadHermesDesktopTranscriptPages(
-        (offset, limit) async => _objects(
-          await _requestJson(
-            'GET',
-            '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
-            query: {
-              'limit': limit,
-              'offset': offset,
-              'order': 'oldest',
-              'include_compacted': true,
-              ..._sessionScope(storedId),
-            },
-            cancelToken: cancelToken,
-          ),
-          'messages',
-        ),
+      return storedMessages(
+        storedId,
         complete: current,
+        cancelToken: cancelToken,
       );
     }
 

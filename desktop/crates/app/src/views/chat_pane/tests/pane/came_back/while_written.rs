@@ -75,7 +75,17 @@ impl Page<'_> {
         self.begins(id);
         self.writes(id, 6);
         let mut frames: Vec<_> = (0..3).map(|_| self.texts()).collect();
-        read.release();
+        // The window draws by itself as the chat comes: what it says in all those frames.
+        let (_, first) = gpui_kit::watch_text(|| {
+            read.release();
+            self.vcx.run_until_parked();
+        });
+        let first = first.into_iter();
+        frames.push(
+            first
+                .map(|text| (text.text.to_string(), f32::from(text.bounds.top())))
+                .collect(),
+        );
         for n in 0..60 {
             if n % 15 == 9 {
                 self.writes(id, 7 + n / 15);
@@ -96,7 +106,9 @@ impl Page<'_> {
 /// Where `line` isn't at `top` in one of `frames`.
 fn moved(frames: &[Vec<(String, f32)>], (line, top): &(String, f32)) -> Option<String> {
     frames.iter().enumerate().find_map(|(n, frame)| {
-        let is = frame.iter().find(|(text, _)| text == line).map(|is| is.1);
+        let mut is = frame.iter().filter(|(text, _)| text == line).map(|is| is.1);
+        let away = is.clone().find(|is| (is - top).abs() > 1.);
+        let is = away.or_else(|| is.next());
         let there = is.is_some_and(|is| (is - top).abs() <= 1.);
         (!there).then(|| format!("frame {n}: {line:.20} from {top} to {is:?}"))
     })

@@ -186,8 +186,15 @@ void main() {
         .read(chatMessagesProvider.notifier)
         .addMessage(_streaming('answer-b'));
 
+    final stopped = <Set<String>>[];
+    a.container.listen(stoppedAnswersProvider, (_, ids) => stopped.add(ids));
+
     await a.container.read(stopGenerationSettledProvider)();
 
+    expect(stopped, [
+      {'answer-a'},
+      <String>{},
+    ]);
     expect(a.isStreaming, isFalse);
     expect(b.isStreaming, isTrue);
     expect(b.messages.last.isStreaming, isTrue);

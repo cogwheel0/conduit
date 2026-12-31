@@ -170,6 +170,7 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           notifier.updateLastMessageWithFunction(
             (_) => lastAssistantMessage!.copyWith(isStreaming: false),
           );
+          keepHermesChatAsShown(ref);
         }
       }
     });

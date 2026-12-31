@@ -64,6 +64,8 @@ import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/folder_icons.dart'
+    show normalizeFolderIconAlias;
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/models/server_memory.dart';
