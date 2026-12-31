@@ -3277,10 +3277,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _handleViewportOwnerChanged() {
     if (!mounted) return;
-    if (readOpenWebUiOwner(ref, _savedScrollAnchorsOwner) !=
-        _savedScrollAnchorsOwner) {
-      _savedScrollAnchors.clear();
-    }
+    _forgetOthersScrollAnchors();
     // The core keeps the messages only for the account they are of: the page
     // stays where it is then.
     if (ref.read(chatMessagesProvider).isNotEmpty) return;
@@ -3311,11 +3308,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     binding.scheduleFrame();
   }
 
+  void _forgetOthersScrollAnchors() {
+    final owner = readOpenWebUiOwner(ref, _savedScrollAnchorsOwner);
+    if (owner == _savedScrollAnchorsOwner) return;
+    _savedScrollAnchors.clear();
+    _savedScrollAnchorsOwner = owner;
+  }
+
   void _keepScrollAnchor(String id, ChatScrollAnchor anchor) {
-    _savedScrollAnchorsOwner = readOpenWebUiOwner(
-      ref,
-      _savedScrollAnchorsOwner,
-    );
+    _forgetOthersScrollAnchors();
     _savedScrollAnchors.remove(id);
     _savedScrollAnchors[id] = anchor;
   }

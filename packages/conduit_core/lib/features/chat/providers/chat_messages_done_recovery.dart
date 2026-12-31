@@ -36,6 +36,10 @@ Future<void> followAnswerIn(
   await page._detectActiveOnOpen(copy);
 }
 
+/// A server's copy of a followed answer that was read this often in a row as it is,
+/// beside the same text here, is not being written any more.
+const _stillCopyReads = 3;
+
 /// How the open chat finishes an answer whose end it did not see: one the
 /// server stopped in the middle of, or one still running when the chat was
 /// opened again.
@@ -879,7 +883,8 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   }
 
   /// With [streaming] null, the reply is left running or finished as the
-  /// server's copy of it says (see [_serverReportsRunning]).
+  /// server's copy of it says (see [_serverReportsRunning]); with
+  /// [onlyOnceStill], finished only once that copy no longer changes.
   Future<bool> _refreshReopenedStreamFromServer({
     required ApiService api,
     required OpenWebUiCompletionOwner owner,
@@ -887,6 +892,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     required bool? streaming,
     required String source,
     bool persist = false,
+    bool onlyOnceStill = false,
   }) async {
     try {
       _lastReopenedSnapshotAt = clock.now();
@@ -899,6 +905,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         expectedLocalMessageId: expectedLocalMessageId,
         streaming: streaming,
         source: source,
+        onlyOnceStill: onlyOnceStill,
       );
       if (adopted && persist) {
         schedulePullChatNow(_ref, owner.chatId);
@@ -945,6 +952,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     required String expectedLocalMessageId,
     required bool? streaming,
     required String source,
+    bool onlyOnceStill = false,
   }) {
     if (serverMessages.isEmpty || _messages.isEmpty) return false;
 
@@ -1035,11 +1043,26 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           );
     // A failed answer is final however little text it has. Waiting for more
     // would keep it running, its error unshown, for as long as each poll
-    // brings the same copy.
+    // brings the same copy. So would waiting for one that is done and stays
+    // short, as a filter on the server leaves it.
+    final copy = (
+      authoritativeServerTail.id,
+      authoritativeServerTail.content,
+      localTail.content,
+    );
+    _sameCopyReads = live
+        ? 0
+        : copy == _lastReadCopy
+        ? _sameCopyReads + 1
+        : 1;
+    _lastReadCopy = copy;
     if (!live &&
         !cutOff &&
         authoritativeServerTail.error == null &&
-        (authoritativeServerTail.content.trim().isEmpty || keepsLocalText)) {
+        _sameCopyReads < _stillCopyReads &&
+        (onlyOnceStill ||
+            authoritativeServerTail.content.trim().isEmpty ||
+            keepsLocalText)) {
       DebugLogger.log(
         'Deferring reopened completion until the authoritative assistant '
         'body catches up',

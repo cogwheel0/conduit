@@ -715,12 +715,13 @@ void main() {
       });
     }
 
-    for (final MapEntry(key: what, value: (stays, change)) in {
-      'for the same account keeps the place in another chat': changes.values
-          .elementAt(0),
-      'for another server keeps no place': changes.values.elementAt(1),
-      'for another user keeps no place': changes.values.elementAt(2),
-    }.entries) {
+    final [same, server, person, _] = changes.values.toList();
+    for (final (what, (stays, change), leaves) in [
+      ('for the same account keeps the place in another chat', same, false),
+      ('for another server keeps no place', server, false),
+      ('for another user keeps no place', person, false),
+      ('for another user keeps no place as a chat is left', person, true),
+    ]) {
       testWidgets(what, (tester) async {
         final (:app, :close) = await _open(tester, realCore: true);
         final active = app.read(activeConversationProvider.notifier);
@@ -758,6 +759,8 @@ void main() {
           active.set(chat('next', 'markNextx At noon.'));
           await _settle(tester);
           change(app);
+          // The place in the chat left is kept before the page hears of it.
+          if (leaves) active.set(chat('last', 'markLastx At six.'));
           await _settle(tester);
           active.set(read);
           // A kept place is found over some frames.
