@@ -794,7 +794,14 @@ class _EnhancedImageAttachmentState
     }
 
     // Directly return content without AnimatedSwitcher to prevent black flash during streaming
-    final content = _buildContent();
+    // Around whatever stands in the picture's place: its height is the same
+    // while it loads, once it is there, and where it can't be shown.
+    final content = Padding(
+      padding: widget.isMarkdownFormat
+          ? const EdgeInsets.symmetric(vertical: Spacing.sm)
+          : EdgeInsets.zero,
+      child: _buildContent(),
+    );
     var label = widget.semanticLabel?.trim() ?? '';
     if (label.isEmpty && widget.isMarkdownFormat) {
       label = AppLocalizations.of(context)?.imageFileType ?? '';
@@ -843,16 +850,12 @@ class _EnhancedImageAttachmentState
   Widget _buildSkeletonPlaceholder({
     BoxConstraints? constraints,
     bool showProgressIndicator = false,
-    bool includeMarkdownMargin = false,
   }) {
     final theme = context.conduitTheme;
     final borderRadius = BorderRadius.circular(AppBorderRadius.md);
 
     return Container(
       constraints: constraints,
-      margin: includeMarkdownMargin && widget.isMarkdownFormat
-          ? const EdgeInsets.symmetric(vertical: Spacing.sm)
-          : EdgeInsets.zero,
       decoration: BoxDecoration(
         color: theme.surfaceBackground.withValues(alpha: 0.28),
         borderRadius: borderRadius,
@@ -910,7 +913,6 @@ class _EnhancedImageAttachmentState
         child: _buildSkeletonPlaceholder(
           constraints: _previewConstraints,
           showProgressIndicator: true,
-          includeMarkdownMargin: true,
         ),
       ),
     );
@@ -1097,9 +1099,6 @@ class _EnhancedImageAttachmentState
   Widget _wrapImage(Widget imageWidget) {
     final wrappedImage = Container(
       constraints: _previewConstraints,
-      margin: widget.isMarkdownFormat
-          ? const EdgeInsets.symmetric(vertical: Spacing.sm)
-          : EdgeInsets.zero,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppBorderRadius.md),
         // Add subtle shadow for depth

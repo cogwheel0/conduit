@@ -182,6 +182,42 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('on ${platform.name}, a notice is there from its turn in the '
+        'queue until it has gone, by itself or taken away', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final page = tester.element(find.byType(SizedBox).first);
+      final [first, second, third] = [
+        for (final message in ['Lost', 'Not sent', 'Copied'])
+          AdaptiveSnackBar.show(page, message: message, whileMeant: () => true),
+      ];
+      List<bool> there() => [first.isThere, second.isThere, third.isThere];
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      check(there()).deepEquals([true, true, true]);
+      for (var i = 0; i < 60 && first.isThere; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      check(there()).deepEquals([false, true, true]);
+      await tester.pump(const Duration(seconds: 1));
+      check(find.text('Not sent').evaluate()).isNotEmpty();
+      second();
+      for (var i = 0; i < 20 && second.isThere; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      check(there()).deepEquals([false, false, true]);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      check(there()).deepEquals([false, false, false]);
+    });
+  }
+
   group('on the iPhone, a notice not to be missed', () {
     final cover = NativeSheetCover.instance;
     late BuildContext page;
