@@ -88,6 +88,7 @@ pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
 pub use sending::Unstored;
+use stale::Finished;
 pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -939,7 +940,7 @@ pub struct ChatStore {
     pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
     /// The answer before it, until the stored copy has that ([`Self::keep_finished`]).
-    finished: Option<LiveTurn>,
+    finished: Option<Finished>,
     pub pending: Option<PendingMessage>,
     /// `turns.send` or `turns.edit` is on its way: an answer is coming.
     awaiting: bool,

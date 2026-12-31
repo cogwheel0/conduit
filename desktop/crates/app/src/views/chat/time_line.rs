@@ -24,7 +24,10 @@ use crate::views::timeline_days::{day_title, timeline_days, watch_day};
 /// here ([`words`]).
 pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
     let message = match row {
-        Row::Stored(i) => store.messages().get(i),
+        Row::Stored(i) => match store.stood_in(i) {
+            Some(question) => return line_of_next(question, false),
+            None => store.messages().get(i),
+        },
         Row::Live => match store.stored_live() {
             None => {
                 // Where the server gives no times, the new one gets none.

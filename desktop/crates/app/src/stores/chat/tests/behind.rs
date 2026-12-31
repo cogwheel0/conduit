@@ -123,3 +123,119 @@ fn a_finished_answer_stays_as_the_next_turn_begins(cx: &mut TestAppContext) {
     let now = first(cx).map(|(text, ..)| text);
     assert_eq!(now.as_deref(), Some("At six. Or so."), "stored");
 }
+
+/// The same where no copy has the turn at all yet: the question, which is on its way, and
+/// the answer that ended stand there, in order, until one has them.
+#[gpui_kit::test]
+fn a_finished_answer_stays_where_no_copy_has_its_turn(cx: &mut TestAppContext) {
+    let stored = |turns: usize| {
+        let messages = (0..turns).flat_map(|n| {
+            [
+                message(&format!("u{n}"), "user", "High water?"),
+                message(&format!("a{n}"), "assistant", "At six."),
+            ]
+        });
+        chat("c1", messages.collect())
+    };
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(stored(1));
+    daemon.returns::<methods::TurnsSend>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let shown = |cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| {
+            let items = s.rows().iter().filter_map(|row| s.item(*row));
+            items.map(|item| item.text).collect::<Vec<_>>()
+        })
+    };
+    let named = |cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| {
+            let items = s.rows().iter().filter_map(|row| s.item(*row));
+            items.map(|item| item.model_name).nth(3).flatten()
+        })
+    };
+    let turn = TurnOptions::default().into_turn("And after?".into(), None, false);
+    store.update(cx, |s, cx| {
+        s.send(turn, PendingMessage::new("And after?"), cx).detach();
+    });
+    cx.run_until_parked();
+    let read = daemon.hold::<methods::ChatsGet>();
+    store.update(cx, |s, cx| {
+        let mut began = turn_started("a1", &[]);
+        if let Event::TurnStarted(e) = &mut began {
+            e.display_names = [("a1".to_string(), "Tern".to_string())].into();
+        }
+        s.on_event(&began, cx);
+        s.on_event(&blocks("c1", "a1", vec![text_block("At noon.")]), cx);
+        s.on_event(
+            &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                chat_id: "c1".into(),
+                message_id: "a1".into(),
+                text: "At noon.".into(),
+                reasoning: None,
+                usage: None,
+            }),
+            cx,
+        );
+    });
+    let turn = ["High water?", "At six.", "And after?", "At noon."];
+    assert_eq!(shown(cx), turn, "ended");
+    store.update(cx, |s, cx| s.on_event(&turn_started("a2", &[]), cx));
+    let next = [turn.as_slice(), &[""]].concat();
+    assert_eq!(shown(cx), next, "the next one begins");
+    assert_eq!(named(cx).as_deref(), Some("Tern"));
+    read.release();
+    cx.run_until_parked();
+    assert_eq!(shown(cx), next, "a copy without the turn");
+
+    let mut whole = stored(2);
+    let messages = &mut whole.chat.as_mut().unwrap().messages;
+    (messages[2].content, messages[3].content) = ("And after?".into(), "At noon.".into());
+    daemon.returns::<methods::ChatsGet>(whole);
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    assert_eq!(shown(cx), next, "stored");
+    assert!(store.read_with(cx, |s, _| s.finished.is_none()));
+}
+
+/// Or where a copy has the answer that it was written anew for.
+#[gpui_kit::test]
+fn a_finished_answer_stays_in_the_place_of_the_one_before(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let turns = vec![
+        message("u1", "user", "High water?"),
+        message("a1", "assistant", "At six."),
+    ];
+    daemon.returns::<methods::ChatsGet>(chat("c1", turns));
+    daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a2".into(),
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+    cx.run_until_parked();
+    let _read = daemon.hold::<methods::ChatsGet>();
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a2", &[]), cx);
+        s.on_event(
+            &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                chat_id: "c1".into(),
+                message_id: "a2".into(),
+                text: "At noon.".into(),
+                reasoning: None,
+                usage: None,
+            }),
+            cx,
+        );
+        s.on_event(&turn_started("a3", &[]), cx);
+    });
+    let shown = store.read_with(cx, |s, _| {
+        let items = s.rows().iter().filter_map(|row| s.item(*row));
+        items.map(|item| item.text).collect::<Vec<_>>()
+    });
+    assert_eq!(shown, ["High water?", "At noon.", ""]);
+}

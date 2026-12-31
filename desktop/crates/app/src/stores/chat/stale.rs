@@ -2,6 +2,7 @@
 //! does): the old one until the new answer is synced, which can say just the same.
 
 use super::*;
+use conduit_protocol::AnswerPresentationDto;
 
 /// What the stored copy of such an answer was before it.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,41 +67,108 @@ pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
     })
 }
 
+/// An answer that has ended while the next one is written already.
+pub(super) struct Finished {
+    answer: LiveTurn,
+    /// Its question, where that isn't stored yet either.
+    question: Option<ChatMessageDto>,
+}
+
+/// A message that no stored copy has yet, without its words. The wire leaves out what is
+/// left out here.
+fn stand_in(id: &str, role: &str, timestamp_ms: i64) -> Option<ChatMessageDto> {
+    let message = serde_json::json!({
+        "id": id, "role": role, "content": "", "timestampMs": timestamp_ms,
+    });
+    serde_json::from_value(message).ok()
+}
+
 impl ChatStore {
     /// Another answer takes the overlay. The one that has just ended stays as it is until
-    /// the stored copy has it, which may be empty yet.
+    /// the stored copy has it, which may be empty yet, or without the whole turn.
     pub(super) fn keep_finished(&mut self) {
         let ended = (self.live.take()).filter(|l| !l.streaming() && !l.ended_with_nothing());
-        if ended.is_some() {
-            self.finished = ended;
-            self.lay_finished();
-        }
+        let Some(answer) = ended else {
+            return;
+        };
+        let question = self
+            .pending_shown()
+            .filter(|asked| asked.replaces.is_none());
+        let question = question.and_then(|asked| {
+            let mut stored = stand_in(asked.message_id.as_ref()?, "user", asked.sent_ms)?;
+            stored.content = asked.text.clone();
+            stored.files = asked.files.clone();
+            Some(stored)
+        });
+        self.finished = Some(Finished { answer, question });
+        self.lay_finished();
     }
 
-    /// Puts that answer over its stored copy, if that is behind it.
+    /// Puts that answer over its stored copy, if that is behind it, or where it will be.
     pub(super) fn lay_finished(&mut self) {
+        let Some(Finished { answer, .. }) = &self.finished else {
+            return;
+        };
+        let at = (self.messages().iter()).position(|m| m.id == answer.message_id);
+        let at = at.or_else(|| self.replaced_at(answer));
+        let mut at = at.unwrap_or(self.messages().len());
         let (Some(ended), Some(detail)) = (&mut self.finished, self.detail.get_mut()) else {
             return;
         };
-        let messages = &mut detail.messages;
-        let stale = ended.stale.as_ref().filter(|_| ended.continued.is_none());
-        let is_stored = stored_has_answer(messages, &ended.message_id, stale)
-            && !stored_behind(messages, ended);
-        if is_stored || ended.behind >= BEHIND_TRIES {
+        let (messages, answer) = (&mut detail.messages, &mut ended.answer);
+        let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
+        let is_stored = stored_has_answer(messages, &answer.message_id, stale)
+            && !stored_behind(messages, answer);
+        if is_stored || answer.behind >= BEHIND_TRIES {
             self.finished = None;
             return;
         }
-        ended.behind += 1;
-        if let Some(m) = messages.iter_mut().find(|m| m.id == ended.message_id) {
-            m.streaming = false;
-            m.content = ended.text.clone();
-            m.blocks = ended.display_blocks();
-            m.artifacts = ended.artifacts.clone();
-            m.open_web_ui_links = ended.open_web_ui_links;
-            if let LivePhase::Failed { code, .. } = &ended.phase {
-                m.error_code = Some(code.clone());
-            }
+        answer.behind += 1;
+        if let Some(question) = &ended.question
+            && !messages.iter().any(|m| m.id == question.id)
+        {
+            messages.insert(at, question.clone());
+            at += 1;
         }
+        if at == messages.len() {
+            messages.extend(stand_in(&answer.message_id, "assistant", answer.began_ms));
+        }
+        let Some(m) = messages.get_mut(at) else {
+            return;
+        };
+        m.id = answer.message_id.clone();
+        m.streaming = false;
+        m.model = answer.model.clone().or(m.model.take());
+        if let Some(name) = &answer.model_name {
+            // What can be done with it, the stored copy says.
+            let unknown = || AnswerPresentationDto {
+                display_name: None,
+                matched_model_id: None,
+                can_regenerate: false,
+                footer_actions: vec![],
+                inline_action_ids: None,
+                more_action_ids: None,
+            };
+            m.answer.get_or_insert_with(unknown).display_name = Some(name.clone());
+        }
+        m.content = answer.text.clone();
+        m.blocks = answer.display_blocks();
+        m.artifacts = answer.artifacts.clone();
+        m.open_web_ui_links = answer.open_web_ui_links;
+        if let LivePhase::Failed { code, .. } = &answer.phase {
+            m.error_code = Some(code.clone());
+        }
+    }
+
+    /// Message `at`, if it stands in for a question that isn't stored yet: whether it has a
+    /// time above it is not known then.
+    pub fn stood_in(&self, at: usize) -> Option<Unstored<'_>> {
+        let question = self.finished.as_ref()?.question.as_ref()?;
+        let messages = self.messages();
+        (messages.get(at) == Some(question)).then(|| {
+            let sent = question.timestamp_ms;
+            (sent, &messages[..at], self.remote_has_older)
+        })
     }
 
     /// Where the stored copy has the answer whose place `live` takes. One that isn't stored
