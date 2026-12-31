@@ -40,8 +40,11 @@ impl ProxyWindow for Open {
         // waits for WKHTTPCookieStore.
         let webview = self
             .view
-            .read_with(&self.cx, |v, cx| v.webview.read(cx).handle())
-            .map_err(|e| e.to_string())?;
+            .read_with(&self.cx, |v, cx| {
+                v.webview.as_ref().map(|w| w.read(cx).handle())
+            })
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "the sign-in window has no web view".to_string())?;
         cookies_sent_to(webview.raw(), &self.server_url)
     }
 
@@ -50,9 +53,13 @@ impl ProxyWindow for Open {
         let Ok(url) = url::Url::parse(url) else {
             return false;
         };
-        let Ok(webview) = self
+        let Some(webview) = self
             .view
-            .read_with(&self.cx, |v, cx| v.webview.read(cx).handle())
+            .read_with(&self.cx, |v, cx| {
+                v.webview.as_ref().map(|w| w.read(cx).handle())
+            })
+            .ok()
+            .flatten()
         else {
             return false;
         };
@@ -69,7 +76,7 @@ impl ProxyWindow for Open {
     }
 
     fn close(&self) {
-        close(self.handle, &mut self.cx.clone());
+        close(self.handle, &self.view, &mut self.cx.clone());
     }
 }
 
@@ -115,6 +122,8 @@ fn run_with_rule(
     options.window_min_size = Some(size(px(420.), px(480.)));
     let (nav_prefix, load_prefix) = (prefix.clone(), prefix.clone());
     let server_url = account.refusal.address.clone();
+    let build_error: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
@@ -161,14 +170,22 @@ fn run_with_rule(
         if rule.is_none() {
             builder = builder.with_url(&start);
         }
-        let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            let shown = tailscale_proxy::open_first_page(webview.raw(), rule.as_ref(), &start);
-            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
-            webview
-        });
+        let webview = match WebView::build(builder, window, cx) {
+            Ok(webview) => {
+                crate::shell::web_media::guard(webview.raw());
+                let shown = tailscale_proxy::open_first_page(webview.raw(), rule.as_ref(), &start);
+                Some(cx.new(|cx| {
+                    tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
+                    webview
+                }))
+            }
+            Err(e) => {
+                *build_error.borrow_mut() = Some(format!(
+                    "the sign-in window's web view could not be built: {e}"
+                ));
+                None
+            }
+        };
         cx.new(|_| SsoWindow {
             title: title.clone().into(),
             webview,
@@ -179,6 +196,10 @@ fn run_with_rule(
         Ok(opened) => opened,
         Err(e) => return Task::ready(WebSignInOutcome::Failed(e.to_string())),
     };
+    if let Some(why) = build_error.borrow_mut().take() {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        return Task::ready(WebSignInOutcome::Failed(why));
+    }
     attempt.opened(handle);
     let view = view.downgrade();
     cx.spawn(async move |cx: &mut AsyncApp| {

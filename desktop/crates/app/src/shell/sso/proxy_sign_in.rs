@@ -125,7 +125,7 @@ fn is_page_of(page: &str, address: &str) -> bool {
 /// Whether the proxy's page has a window on `os`. Where it has none, the server's
 /// custom headers are the way through.
 pub fn has_window(os: KeyOs) -> bool {
-    os == KeyOs::Mac
+    matches!(os, KeyOs::Mac | KeyOs::Linux)
 }
 
 /// The system the views offer a proxy's sign-in for.
@@ -149,14 +149,16 @@ pub fn run(
     attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        super::macos::proxy_sign_in_window::run(account, title, rpc, attempt, cx)
+        super::web_window::proxy_sign_in_window::run(account, title, rpc, attempt, cx)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (account, title, rpc, attempt, cx);
-        Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))
+        Task::ready(WebSignInOutcome::Failed(
+            "needs macOS or Linux for now".into(),
+        ))
     }
 }
 

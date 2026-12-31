@@ -63,6 +63,7 @@ fn follow_page(
 ) -> Task<WebSignInOutcome> {
     let Page {
         handle,
+        view,
         callbacks,
         closed,
         refused,
@@ -83,7 +84,7 @@ fn follow_page(
         };
         let callbacks = callbacks.map(Ok);
         follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {
-            close(handle, cx)
+            close(handle, &view, cx)
         })
         .await
     })
@@ -125,7 +126,7 @@ pub fn run_tool(
                 );
                 let closed = page.closed.map(|_| ());
                 let end = tool_sign_in::follow(page.callbacks, closed, stop, ended).await;
-                close(page.handle, cx);
+                close(page.handle, &page.view, cx);
                 end
             })
         },
@@ -137,6 +138,7 @@ pub fn run_tool(
 /// closed, and why it was refused its Tailscale rule.
 struct Page {
     handle: AnyWindowHandle,
+    view: gpui_kit::WeakEntity<SsoWindow>,
     callbacks: mpsc::UnboundedReceiver<String>,
     closed: oneshot::Receiver<()>,
     refused: oneshot::Receiver<NoPage>,
@@ -159,6 +161,8 @@ fn open_page(
     options.window_min_size = Some(size(px(420.), px(480.)));
     // Caught once: a second callback (a page sending it twice) is no answer.
     let caught = Arc::new(Mutex::new(false));
+    let build_error: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
@@ -192,34 +196,47 @@ fn open_page(
         if tailscale_proxy_cfg.is_none() {
             builder = builder.with_url(&start);
         }
-        let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            let shown = tailscale_proxy::open_first_page(
-                webview.raw(),
-                tailscale_proxy_cfg.as_ref(),
-                &start,
-            );
-            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
-            webview
-        });
+        let webview = match WebView::build(builder, window, cx) {
+            Ok(webview) => {
+                crate::shell::web_media::guard(webview.raw());
+                let shown = tailscale_proxy::open_first_page(
+                    webview.raw(),
+                    tailscale_proxy_cfg.as_ref(),
+                    &start,
+                );
+                Some(cx.new(|cx| {
+                    tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
+                    webview
+                }))
+            }
+            Err(e) => {
+                *build_error.borrow_mut() = Some(format!(
+                    "the sign-in window's web view could not be built: {e}"
+                ));
+                None
+            }
+        };
         cx.new(|_| SsoWindow {
             title: title.clone().into(),
             webview,
             _closed: closed_tx,
         })
     });
-    let (handle, _): (AnyWindowHandle, Entity<SsoWindow>) = opened.map_err(|e| e.to_string())?;
+    let (handle, view): (AnyWindowHandle, Entity<SsoWindow>) = opened.map_err(|e| e.to_string())?;
+    if let Some(why) = build_error.borrow_mut().take() {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        return Err(why);
+    }
     Ok(Page {
         handle,
+        view: view.downgrade(),
         callbacks,
         closed,
         refused,
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use conduit_protocol::TailscaleWebViewProxyDto;
     use gpui_kit::TestAppContext;

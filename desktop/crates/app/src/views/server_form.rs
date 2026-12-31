@@ -1288,7 +1288,7 @@ mod undo_tests {
     #[gpui_kit::test]
     fn a_server_behind_a_proxy_without_its_window_asks_for_a_header(cx: &mut TestAppContext) {
         let l10n = L10n::new("en");
-        let (view, vcx) = second("behindProxy", KeyOs::Linux, cx);
+        let (view, vcx) = second("behindProxy", KeyOs::Windows, cx);
         view.read_with(vcx, |v, _| {
             assert_eq!(v.error, Some(l10n.desktop_proxy_needs_header()));
             assert!(v.advanced && !v.busy);

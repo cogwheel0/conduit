@@ -89,7 +89,7 @@ fn only_what_a_browser_would_send_the_server_is_taken() {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_domain_cookie_is_told_from_a_host_only_one_as_wry_builds_them() {
     let domain = wry::cookie::CookieBuilder::new("a", "1")
@@ -98,11 +98,11 @@ fn a_domain_cookie_is_told_from_a_host_only_one_as_wry_builds_them() {
     let host = wry::cookie::CookieBuilder::new("a", "1")
         .domain("example.org")
         .build();
-    assert!(!macos::host_only(&domain));
-    assert!(macos::host_only(&host));
+    assert!(!web_window::host_only(&domain));
+    assert!(web_window::host_only(&host));
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_parent_domain_session_reaches_the_daemon_as_a_domain_cookie() {
     let parent = wry::cookie::CookieBuilder::new("hermes_session_at", "1")
@@ -112,11 +112,11 @@ fn a_parent_domain_session_reaches_the_daemon_as_a_domain_cookie() {
         .domain("agent.example.org")
         .build();
     assert_eq!(
-        macos::dashboard_cookie(&parent, "agent.example.org").domain,
+        web_window::dashboard_cookie(&parent, "agent.example.org").domain,
         ".example.org"
     );
     assert_eq!(
-        macos::dashboard_cookie(&own, "agent.example.org").domain,
+        web_window::dashboard_cookie(&own, "agent.example.org").domain,
         "agent.example.org"
     );
 }

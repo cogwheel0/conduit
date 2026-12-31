@@ -356,14 +356,16 @@ pub fn run_hermes_dashboard(
             "not an http(s) server address".into(),
         ));
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        macos::run_hermes_dashboard(plan, connection_id, connection, title, rpc, attempt, cx)
+        web_window::run_hermes_dashboard(plan, connection_id, connection, title, rpc, attempt, cx)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (plan, connection_id, connection, title, rpc, attempt, cx);
-        Task::ready(DashboardOutcome::Failed("needs macOS for now".into()))
+        Task::ready(DashboardOutcome::Failed(
+            "needs macOS or Linux for now".into(),
+        ))
     }
 }
 
@@ -432,14 +434,16 @@ pub fn run_librechat_sso(
     if origin_of(&plan.start_url).is_none() {
         return Task::ready(SsoOutcome::Failed("not an http(s) server address".into()));
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        macos::run_librechat(plan, routing, title, attempt, cx)
+        web_window::run_librechat(plan, routing, title, attempt, cx)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (plan, routing, title, attempt, cx);
-        Task::ready(SsoOutcome::Failed("SSO needs macOS for now".into()))
+        Task::ready(SsoOutcome::Failed(
+            "SSO needs macOS or Linux for now".into(),
+        ))
     }
 }
 
@@ -503,27 +507,29 @@ fn run_sign_in_window(
     let (Some(origin), Some(start)) = (origin_of(server_url), start_url(server_url)) else {
         return Task::ready(SsoOutcome::Failed("not an http(s) server address".into()));
     };
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let server_url = server_url.to_string();
-        let target = macos::Target {
+        let target = web_window::Target {
             origin,
             start,
             server_url,
             routing,
             attempt,
         };
-        macos::run(target, title, proxy, cx)
+        web_window::run(target, title, proxy, cx)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (origin, start, routing, title, proxy, attempt, cx);
-        Task::ready(SsoOutcome::Failed("SSO needs macOS for now".into()))
+        Task::ready(SsoOutcome::Failed(
+            "SSO needs macOS or Linux for now".into(),
+        ))
     }
 }
 
 pub mod attempt;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod first_page;
 pub mod proxy_sign_in;
 pub mod tool_sign_in;
@@ -534,10 +540,10 @@ use attempt::Attempt;
 /// The daemon's Tailscale web view rule, for every web view that loads from
 /// the network: the sign-in windows here, and the chat's embeds.
 #[cfg(target_os = "macos")]
-pub(crate) use macos::tailscale_proxy;
+pub(crate) use web_window::tailscale_proxy;
 
-#[cfg(target_os = "macos")]
-mod macos {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod web_window {
     use conduit_components::ActiveConduitTheme as _;
     use conduit_components::window::{TOOLBAR_HEIGHT, drag_region, open_window_clear_root};
     use futures::channel::{mpsc, oneshot};
@@ -551,15 +557,25 @@ mod macos {
 
     use super::*;
 
-    pub(super) use super::first_page::{Page, Shown};
+    #[cfg(target_os = "macos")]
+    pub(super) use super::first_page::Page;
+    pub(super) use super::first_page::Shown;
 
     pub(super) mod proxy_sign_in_window;
+    /// Linux has no inbuilt Tailscale: no rule to hold a sign-in window to.
+    #[cfg(target_os = "linux")]
+    pub(super) mod tailscale_linux;
+    #[cfg(target_os = "macos")]
     pub(crate) mod tailscale_proxy;
+    #[cfg(target_os = "linux")]
+    pub(super) use tailscale_linux as tailscale_proxy;
     pub(super) mod web_sign_in_window;
 
     struct SsoWindow {
         title: SharedString,
-        webview: Entity<WebView>,
+        /// None when the web view could not be built: the window closes at
+        /// once and the sign-in fails with the reason.
+        webview: Option<Entity<WebView>>,
         /// Dropped with the window: that is how closing it cancels.
         _closed: oneshot::Sender<()>,
     }
@@ -583,7 +599,10 @@ mod macos {
                         .text_color(t.roles.text_subtle)
                         .child(self.title.clone()),
                 )
-                .child(div().flex_1().min_h_0().child(self.webview.clone()))
+                .child(match self.webview.clone() {
+                    Some(webview) => div().flex_1().min_h_0().child(webview),
+                    None => div().flex_1().min_h_0(),
+                })
         }
     }
 
@@ -637,6 +656,8 @@ mod macos {
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(420.), px(480.)));
+        let build_error: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(None));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let commits = tailscale_proxy::Commits::default();
             let seen = commits.clone();
@@ -659,18 +680,33 @@ mod macos {
             if tailscale_proxy_cfg.is_none() {
                 builder = builder.with_url(&start);
             }
-            let webview = cx.new(|cx| {
-                let webview = WebView::build(builder, window, cx)
-                    .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
-                let shown = tailscale_proxy::open_first_page(
-                    webview.raw(),
-                    tailscale_proxy_cfg.as_ref(),
-                    &start,
-                );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
-                webview
-            });
+            let webview = match WebView::build(builder, window, cx) {
+                Ok(webview) => {
+                    crate::shell::web_media::guard(webview.raw());
+                    let shown = tailscale_proxy::open_first_page(
+                        webview.raw(),
+                        tailscale_proxy_cfg.as_ref(),
+                        &start,
+                    );
+                    Some(cx.new(|cx| {
+                        tailscale_proxy::follow(
+                            start.clone(),
+                            routing.clone(),
+                            shown,
+                            commits,
+                            refuse,
+                            cx,
+                        );
+                        webview
+                    }))
+                }
+                Err(e) => {
+                    *build_error.borrow_mut() = Some(format!(
+                        "the sign-in window's web view could not be built: {e}"
+                    ));
+                    None
+                }
+            };
             cx.new(|_| SsoWindow {
                 title: title.clone().into(),
                 webview,
@@ -681,6 +717,10 @@ mod macos {
             Ok(opened) => opened,
             Err(e) => return Task::ready(SsoOutcome::Failed(e.to_string())),
         };
+        if let Some(why) = build_error.borrow_mut().take() {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return Task::ready(SsoOutcome::Failed(why));
+        }
         attempt.opened(handle);
         let view = view.downgrade();
         cx.spawn(async move |cx: &mut AsyncApp| {
@@ -699,7 +739,7 @@ mod macos {
                 let url = futures::select_biased! {
                     _ = closed => return SsoOutcome::Cancelled,
                     outcome = ended => {
-                        close(handle, cx);
+                        close(handle, &view, cx);
                         return outcome;
                     }
                     url = loads.next() => match url {
@@ -718,13 +758,18 @@ mod macos {
                 }
                 // Read outside any GPUI borrow: wry pumps the run loop while
                 // it waits for WKHTTPCookieStore.
-                let Ok(webview) = view.read_with(cx, |v, cx| v.webview.read(cx).handle()) else {
+                let Some(webview) = view
+                    .read_with(cx, |v, cx| v.webview.as_ref().map(|w| w.read(cx).handle()))
+                    .ok()
+                    .flatten()
+                else {
                     return SsoOutcome::Cancelled;
                 };
                 let cookies = match cookies_sent_to(webview.raw(), &server_url) {
                     Ok(cookies) => cookies,
                     Err(e) => {
-                        close(handle, cx);
+                        drop(webview);
+                        close(handle, &view, cx);
                         return SsoOutcome::Failed(e);
                     }
                 };
@@ -748,7 +793,8 @@ mod macos {
                         cookies.len(),
                         token.is_some()
                     );
-                    close(handle, cx);
+                    drop(webview);
+                    close(handle, &view, cx);
                     return SsoOutcome::Captured {
                         origin: origin.clone(),
                         cookies,
@@ -856,6 +902,8 @@ mod macos {
         let origins = plan.server_origins.clone();
         let base_path = plan.base_path.clone();
         let start = plan.start_url.clone();
+        let build_error: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(None));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_tx = signals_tx.clone();
             let load_tx = signals_tx.clone();
@@ -900,18 +948,33 @@ mod macos {
             if tailscale_proxy_cfg.is_none() {
                 builder = builder.with_url(&start);
             }
-            let webview = cx.new(|cx| {
-                let webview = WebView::build(builder, window, cx)
-                    .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
-                let shown = tailscale_proxy::open_first_page(
-                    webview.raw(),
-                    tailscale_proxy_cfg.as_ref(),
-                    &start,
-                );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
-                webview
-            });
+            let webview = match WebView::build(builder, window, cx) {
+                Ok(webview) => {
+                    crate::shell::web_media::guard(webview.raw());
+                    let shown = tailscale_proxy::open_first_page(
+                        webview.raw(),
+                        tailscale_proxy_cfg.as_ref(),
+                        &start,
+                    );
+                    Some(cx.new(|cx| {
+                        tailscale_proxy::follow(
+                            start.clone(),
+                            routing.clone(),
+                            shown,
+                            commits,
+                            refuse,
+                            cx,
+                        );
+                        webview
+                    }))
+                }
+                Err(e) => {
+                    *build_error.borrow_mut() = Some(format!(
+                        "the sign-in window's web view could not be built: {e}"
+                    ));
+                    None
+                }
+            };
             cx.new(|_| SsoWindow {
                 title: title.clone().into(),
                 webview,
@@ -922,6 +985,10 @@ mod macos {
             Ok(opened) => opened,
             Err(e) => return Task::ready(SsoOutcome::Failed(e.to_string())),
         };
+        if let Some(why) = build_error.borrow_mut().take() {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return Task::ready(SsoOutcome::Failed(why));
+        }
         attempt.opened(handle);
         let view = view.downgrade();
         let cookie_url = plan.cookie_url.clone();
@@ -945,7 +1012,7 @@ mod macos {
                 let signal = futures::select_biased! {
                     _ = closed => return SsoOutcome::Cancelled,
                     outcome = ended => {
-                        close(handle, cx);
+                        close(handle, &view, cx);
                         return outcome;
                     }
                     signal = signals.next() => match signal {
@@ -958,8 +1025,12 @@ mod macos {
                         // The test hook stands in for the user at the
                         // provider's page, once.
                         if let Some(js) = script.take() {
-                            let Ok(webview) =
-                                view.read_with(cx, |v, cx| v.webview.read(cx).handle())
+                            let Some(webview) = view
+                                .read_with(cx, |v, cx| {
+                                    v.webview.as_ref().map(|w| w.read(cx).handle())
+                                })
+                                .ok()
+                                .flatten()
                             else {
                                 return SsoOutcome::Cancelled;
                             };
@@ -968,20 +1039,24 @@ mod macos {
                         }
                     }
                     LibreChatSignal::Failed => {
-                        close(handle, cx);
+                        close(handle, &view, cx);
                         return SsoOutcome::Failed("the server refused the sign-in".into());
                     }
                     LibreChatSignal::Finished => {
                         // Read outside any GPUI borrow: wry pumps the run
                         // loop while it waits for WKHTTPCookieStore.
-                        let Ok(webview) = view.read_with(cx, |v, cx| v.webview.read(cx).handle())
+                        let Some(webview) = view
+                            .read_with(cx, |v, cx| v.webview.as_ref().map(|w| w.read(cx).handle()))
+                            .ok()
+                            .flatten()
                         else {
                             return SsoOutcome::Cancelled;
                         };
                         let all = match webview.raw().cookies() {
                             Ok(all) => all,
                             Err(e) => {
-                                close(handle, cx);
+                                drop(webview);
+                                close(handle, &view, cx);
                                 return SsoOutcome::Failed(e.to_string());
                             }
                         };
@@ -1002,7 +1077,8 @@ mod macos {
                             "sso: LibreChat sign-in finished ({} cookies)",
                             cookies.len()
                         );
-                        close(handle, cx);
+                        drop(webview);
+                        close(handle, &view, cx);
                         return SsoOutcome::Captured {
                             origin: origin.clone(),
                             cookies,
@@ -1075,6 +1151,8 @@ mod macos {
         options.window_min_size = Some(size(px(420.), px(480.)));
         let origin = plan.origin.clone();
         let nav = Arc::new(Mutex::new(DashboardNav::default()));
+        let build_error: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(None));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_origin = origin.clone();
             let commits = tailscale_proxy::Commits::default();
@@ -1109,18 +1187,33 @@ mod macos {
             if tailscale_proxy_cfg.is_none() {
                 builder = builder.with_url(&plan.login_url);
             }
-            let webview = cx.new(|cx| {
-                let webview = WebView::build(builder, window, cx)
-                    .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
-                let shown = tailscale_proxy::open_first_page(
-                    webview.raw(),
-                    tailscale_proxy_cfg.as_ref(),
-                    &plan.login_url,
-                );
-                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, refuse, cx);
-                webview
-            });
+            let webview = match WebView::build(builder, window, cx) {
+                Ok(webview) => {
+                    crate::shell::web_media::guard(webview.raw());
+                    let shown = tailscale_proxy::open_first_page(
+                        webview.raw(),
+                        tailscale_proxy_cfg.as_ref(),
+                        &plan.login_url,
+                    );
+                    Some(cx.new(|cx| {
+                        tailscale_proxy::follow(
+                            plan.login_url.clone(),
+                            None,
+                            shown,
+                            commits,
+                            refuse,
+                            cx,
+                        );
+                        webview
+                    }))
+                }
+                Err(e) => {
+                    *build_error.borrow_mut() = Some(format!(
+                        "the sign-in window's web view could not be built: {e}"
+                    ));
+                    None
+                }
+            };
             cx.new(|_| SsoWindow {
                 title: title.clone().into(),
                 webview,
@@ -1131,6 +1224,10 @@ mod macos {
             Ok(opened) => opened,
             Err(e) => return Task::ready(DashboardOutcome::Failed(e.to_string())),
         };
+        if let Some(why) = build_error.borrow_mut().take() {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return Task::ready(DashboardOutcome::Failed(why));
+        }
         left.opened(handle);
         let view = view.downgrade();
         let host = url::Url::parse(&origin)
@@ -1152,7 +1249,7 @@ mod macos {
                 let url = futures::select_biased! {
                     _ = closed => return DashboardOutcome::Cancelled,
                     outcome = ended => {
-                        close(handle, cx);
+                        close(handle, &view, cx);
                         return outcome;
                     }
                     url = loads.next() => match url {
@@ -1163,7 +1260,11 @@ mod macos {
                 let at_origin =
                     super::origin_of(&url).is_some_and(|o| o.eq_ignore_ascii_case(&origin));
                 log::info!("hermes dashboard: page loaded (at dashboard: {at_origin})");
-                let Ok(webview) = view.read_with(cx, |v, cx| v.webview.read(cx).handle()) else {
+                let Some(webview) = view
+                    .read_with(cx, |v, cx| v.webview.as_ref().map(|w| w.read(cx).handle()))
+                    .ok()
+                    .flatten()
+                else {
                     return DashboardOutcome::Cancelled;
                 };
                 if !super::dashboard_page_signed_in_maybe(&url, &origin) {
@@ -1180,7 +1281,8 @@ mod macos {
                 let all = match webview.raw().cookies() {
                     Ok(all) => all,
                     Err(e) => {
-                        close(handle, cx);
+                        drop(webview);
+                        close(handle, &view, cx);
                         return DashboardOutcome::Failed(e.to_string());
                     }
                 };
@@ -1219,7 +1321,8 @@ mod macos {
                     Ok(answer) => answer,
                     Err(outcome) => {
                         // First: refused, its page still has the old rule.
-                        close(handle, cx);
+                        drop(webview);
+                        close(handle, &view, cx);
                         let cancel =
                             rpc.call::<methods::HermesDashboardCancel>(&HermesDashboardCancel {
                                 attempt: attempt.clone(),
@@ -1236,12 +1339,14 @@ mod macos {
                 match answer {
                     Ok(result) if result.signed_in => {
                         log::info!("hermes dashboard: signed in");
-                        close(handle, cx);
+                        drop(webview);
+                        close(handle, &view, cx);
                         return DashboardOutcome::SignedIn(result.connections);
                     }
                     Ok(_) => log::info!("hermes dashboard: not signed in yet"),
                     Err(e) => {
-                        close(handle, cx);
+                        drop(webview);
+                        close(handle, &view, cx);
                         return DashboardOutcome::Failed(e.to_string());
                     }
                 }
@@ -1249,8 +1354,25 @@ mod macos {
         })
     }
 
-    fn close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    /// Closes a sign-in window. The web view goes first, in two steps: it is
+    /// taken out of the view and a frame is drawn without it, which releases
+    /// its entity and the WebKit child window while the window they are
+    /// parented to still exists. GPUI destroys a window's platform window
+    /// before its views, and a web view that outlives its parent unmaps a
+    /// child window that is gone (`BadWindow`), which GDK's default X error
+    /// handler ends the process over.
+    fn close(handle: AnyWindowHandle, view: &gpui_kit::WeakEntity<SsoWindow>, cx: &mut AsyncApp) {
+        let _ = view.update(cx, |sso, cx| {
+            sso.webview.take();
+            cx.notify();
+        });
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        })
+        .detach();
     }
 }
 

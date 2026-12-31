@@ -469,7 +469,7 @@ mod tests {
         let shown = (buttons(vcx, &sign_in), buttons(vcx, &authenticate));
         assert_eq!(shown, (0, 1));
         renewable(vcx, true);
-        vcx.update(|_, cx| cx.set_global(proxy_sign_in::SignInOs(KeyOs::Linux)));
+        vcx.update(|_, cx| cx.set_global(proxy_sign_in::SignInOs(KeyOs::Windows)));
         assert_eq!((buttons(vcx, &sign_in), buttons(vcx, &settings)), (0, 2));
 
         vcx.update(|_, cx| open_server_settings(cx));
