@@ -168,6 +168,17 @@ typedef _HermesEnd = ({
   String status,
 });
 
+/// The session of [turn] as [service] has it now, cleaned as a live answer is: it is
+/// stored, and uploaded.
+Future<List<ChatMessage>> _hermesRowsNow(
+  HermesDesktopTurnService service,
+  _OpenHermesTurn turn,
+) async => hermesMessagesToChatMessages(
+  await service.getCurrentSessionMessages(turn.session),
+  modelId: kHermesDefaultModelId,
+  sensitiveValues: hermesSentSecrets(service),
+);
+
 /// Asks [service] how [turn], which answers [question], ended, for as long as it still
 /// runs there. Null where it was cancelled, or a gateway has no answer to it.
 Future<_HermesEnd?> _askHermesForEnd(
@@ -204,10 +215,10 @@ Future<_HermesEnd?> _askHermesForEnd(
     var idle = false;
     for (var looks = 0; !cancelToken.isCancelled; looks++) {
       try {
-        final rows = await service.getCurrentSessionMessages(turn.session);
+        final rows = await _hermesRowsNow(service, turn);
         reach.back();
         final answer = hermesAnswerHeard(
-          hermesMessagesToChatMessages(rows, modelId: kHermesDefaultModelId),
+          rows,
           question: question,
           after: after,
         );
@@ -695,14 +706,11 @@ Future<void> _stopStoredHermesTurn(
         after == null) {
       return;
     }
-    final rows = hermesMessagesToChatMessages(
-      await service.getCurrentSessionMessages(turn.session),
-      modelId: kHermesDefaultModelId,
-    );
-    final last = rows.where((message) => message.role == 'user').lastOrNull;
-    if (last != null &&
-        (hermesChatMessageRowId(last) ?? 0) > after &&
-        hermesSameQuestion(last, question) &&
+    final rows = await _hermesRowsNow(service, turn);
+    final asked = hermesQuestionAt(rows, question: question, after: after);
+    // Another client may have asked since, the same words too.
+    if (asked >= 0 &&
+        asked == rows.lastIndexWhere((message) => message.role == 'user') &&
         hermesAnswerHeard(rows, question: question, after: after) == null) {
       await (service as HermesSessionTurns).interrupt(turn.session);
     }

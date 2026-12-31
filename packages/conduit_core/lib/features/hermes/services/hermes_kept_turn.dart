@@ -275,6 +275,19 @@ List<int>? _unheardEnd(List<ChatMessage> messages, HermesKeptTurn turn) {
   return ended ? answers.single : null;
 }
 
+/// Where [messages], a session's transcript, have [question], which was asked
+/// [after] a row of it; -1 where they don't.
+int hermesQuestionAt(
+  List<ChatMessage> messages, {
+  required ChatMessage question,
+  required int after,
+}) => messages.indexWhere(
+  (message) =>
+      message.role == 'user' &&
+      (hermesChatMessageRowId(message) ?? 0) > after &&
+      hermesSameQuestion(message, question),
+);
+
 /// The rows of the answer to [question] that [messages], a session's transcript, has
 /// to its end. The question was asked [after] a row of it; another client may have
 /// asked the same before. Null while the answer isn't there, or not to its end.
@@ -283,12 +296,7 @@ List<ChatMessage>? hermesAnswerHeard(
   required ChatMessage question,
   required int after,
 }) {
-  final asked = messages.indexWhere(
-    (message) =>
-        message.role == 'user' &&
-        (hermesChatMessageRowId(message) ?? 0) > after &&
-        hermesSameQuestion(message, question),
-  );
+  final asked = hermesQuestionAt(messages, question: question, after: after);
   if (asked < 0) return null;
   final rows = [
     for (final message in messages.skip(asked + 1).takeWhile(

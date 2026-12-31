@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -35,6 +36,9 @@ const _asked = 'When is low tide?';
 const _whole = 'Low tide is at noon.';
 const _here = 'https://hermes.example';
 
+/// What the connection signs in with.
+const _secret = 'invented-token-0417';
+
 HermesConfig _config(String url, {bool gateway = false}) => HermesConfig(
   enabled: true,
   baseUrl: url,
@@ -44,7 +48,7 @@ HermesConfig _config(String url, {bool gateway = false}) => HermesConfig(
       ? HermesBackendMode.desktopGateway
       : HermesBackendMode.responsesApi,
   desktopAuthKind: HermesDesktopAuthKind.legacyToken,
-  desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+  desktopCredentials: HermesDesktopCredentials(legacyToken: _secret),
 );
 
 final class _Config extends HermesConfigController {
@@ -230,11 +234,16 @@ List<Map<String, dynamic>> _rows({required bool ended}) => [
     'tool_calls': [
       {
         'id': 'call-1',
-        'function': {'name': 'look_up', 'arguments': '{}'},
+        'function': {'name': 'look_up', 'arguments': '{"with":"$_secret"}'},
       },
     ],
   },
-  {'id': 6, 'role': 'tool', 'tool_call_id': 'call-1', 'content': 'noon'},
+  {
+    'id': 6,
+    'role': 'tool',
+    'tool_call_id': 'call-1',
+    'content': 'noon, read with $_secret',
+  },
   if (ended) {'id': 7, 'role': 'assistant', 'content': _whole},
 ];
 
@@ -317,6 +326,16 @@ void main() {
       payload: payload,
     );
   }
+
+  /// What goes up of the chat.
+  Future<String> upload() async => jsonEncode(
+    ChatBlobMapper.rowsToBlob(
+      chatRowsFromDb(
+        (await database.chatsDao.getChat('chat-1'))!,
+        await database.messagesDao.getForChat('chat-1'),
+      ),
+    ),
+  );
 
   /// The chat as it opens again.
   Future<Conversation> reopened() async {
@@ -459,6 +478,11 @@ void main() {
             ..has((it) => (it['metadata'] as Map)['modelName'], 'name')
                 .equals('Pier');
           check(sync.uploads).isGreaterThan(0);
+          if (hermes is _Gateway) {
+            check(whole.payload['statusHistory'].toString()).contains('noon');
+          }
+          check(whole.payload.toString()).not((it) => it.contains(_secret));
+          check(await upload()).not((it) => it.contains(_secret));
           check(await open()).equals(0);
           if (opened) {
             check(app.read(chatMessagesProvider).last)
@@ -503,6 +527,14 @@ void main() {
       [
         ..._rows(ended: false),
         {'id': 7, 'role': 'user', 'content': 'And high tide?'},
+      ],
+      false,
+    ),
+    (
+      'leaves a later turn alone that asks the same',
+      [
+        ..._rows(ended: false),
+        {'id': 7, 'role': 'user', 'content': _asked},
       ],
       false,
     ),
