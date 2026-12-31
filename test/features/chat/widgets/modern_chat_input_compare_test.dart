@@ -900,12 +900,21 @@ void main() {
     final files = container.read(attachedFilesProvider.notifier);
     final (sent, theirs) = (file(), file());
     files.addUploaded([sent]);
-    container.read(leavingBoxProvider.notifier).leaves([sent]);
+    final sentOver = container.read(leavingBoxProvider.notifier).leaves([sent]);
     expect(container.read(boxFilesProvider), isEmpty);
 
     files
       ..clearAll()
       ..addUploaded([theirs]);
+    expect(container.read(boxFilesProvider), [same(theirs)]);
+
+    // Sent too, it stays out of the box when the first send is over.
+    final theirsOver = container.read(leavingBoxProvider.notifier).leaves([
+      theirs,
+    ]);
+    sentOver();
+    expect(container.read(boxFilesProvider), isEmpty);
+    theirsOver();
     expect(container.read(boxFilesProvider), [same(theirs)]);
   });
 

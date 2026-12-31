@@ -1707,7 +1707,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final pressed = pressMessage(container, wireText);
     _flightDraft.lift(_controller.text);
     final number = _emptyBox();
-    container.read(leavingBoxProvider.notifier).leaves(files.attachments);
+    final itemsLeft = container
+        .read(leavingBoxProvider.notifier)
+        .leaves(files.attachments);
 
     ChatSendPlaceholderHandle? prepared;
     var taken = false;
@@ -1727,7 +1729,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       // or it was taken off the chat.
       taken = committed != null || (prepared?.isInChat ?? false);
     } finally {
-      container.read(leavingBoxProvider.notifier).over();
+      itemsLeft();
       if (taken) {
         // A send that has the record says itself when it is safe.
         if (!pressed.taken) unawaited(pressed.record?.safe());

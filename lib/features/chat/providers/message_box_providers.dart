@@ -9,47 +9,52 @@ typedef LeavingItems = ({
   Set<ChatContextAttachment> context,
 });
 
-/// What the message being sent took out of the message box: files by path, which
+/// What each message being sent took out of the message box: files by path, which
 /// each has of its own while it uploads; and the very server files and context
 /// attachments, since another chat can have the same one.
 /// It stays in the trays until the message is stored, and shows in the box again
 /// if it is not.
-final leavingBoxProvider = NotifierProvider<LeavingBox, LeavingItems>(
+final leavingBoxProvider = NotifierProvider<LeavingBox, List<LeavingItems>>(
   LeavingBox.new,
 );
 
-final class LeavingBox extends Notifier<LeavingItems> {
-  static const _none = (
-    files: <String>{},
-    remote: <FileUploadState>{},
-    context: <ChatContextAttachment>{},
-  );
-
+final class LeavingBox extends Notifier<List<LeavingItems>> {
   @override
-  LeavingItems build() => _none;
+  List<LeavingItems> build() => const [];
 
-  void leaves(Iterable<FileUploadState> files) => state = (
-    files: {
-      for (final file in files)
-        if (!file.isRemote) file.file.path,
-    },
-    remote: Set.identity()..addAll(files.where((file) => file.isRemote)),
-    context: Set.identity()..addAll(ref.read(contextAttachmentsProvider)),
-  );
-
-  void over() => state = _none;
+  /// A send takes [files] and the context there is; the answer ends that.
+  void Function() leaves(Iterable<FileUploadState> files) {
+    final items = (
+      files: {
+        for (final file in files)
+          if (!file.isRemote) file.file.path,
+      },
+      remote: Set<FileUploadState>.identity()
+        ..addAll(files.where((file) => file.isRemote)),
+      context: Set<ChatContextAttachment>.identity()
+        ..addAll(ref.read(contextAttachmentsProvider)),
+    );
+    state = [...state, items];
+    return () => state = [
+      for (final other in state)
+        if (!identical(other.files, items.files)) other,
+    ];
+  }
 }
 
 /// The files the message box shows.
 final boxFilesProvider = Provider<List<FileUploadState>>((ref) {
   final files = ref.watch(attachedFilesProvider);
   final leaving = ref.watch(leavingBoxProvider);
-  return leaving.files.isEmpty && leaving.remote.isEmpty
+  return leaving.isEmpty
       ? files
       : [
           for (final file in files)
-            if (!leaving.files.contains(file.file.path) &&
-                !leaving.remote.contains(file))
+            if (!leaving.any(
+              (sent) =>
+                  sent.files.contains(file.file.path) ||
+                  sent.remote.contains(file),
+            ))
               file,
         ];
 });
@@ -57,11 +62,12 @@ final boxFilesProvider = Provider<List<FileUploadState>>((ref) {
 /// The pages, notes and knowledge it shows.
 final boxContextProvider = Provider<List<ChatContextAttachment>>((ref) {
   final attachments = ref.watch(contextAttachmentsProvider);
-  final leaving = ref.watch(leavingBoxProvider).context;
+  final leaving = ref.watch(leavingBoxProvider);
   return leaving.isEmpty
       ? attachments
       : [
           for (final attachment in attachments)
-            if (!leaving.contains(attachment)) attachment,
+            if (!leaving.any((sent) => sent.context.contains(attachment)))
+              attachment,
         ];
 });
