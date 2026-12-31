@@ -14,6 +14,13 @@ targets:
       - $package$
       - pubspec.yaml
     builders:
+      # freezed resolves every file it is given, whether or not it finds a
+      # class there, and that was most of this package's code generation. A
+      # freezed class goes in one of these folders.
+      freezed:
+        generate_for:
+          - lib/models/**
+          - lib/features/*/models/**
       json_serializable:
         options: {}
       drift_dev:
