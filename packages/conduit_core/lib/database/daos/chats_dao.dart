@@ -2271,8 +2271,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// Open WebUI's editor saves it. The row and chat are marked dirty and the
   /// chat's `updateChat` op queued in the same transaction. Caller holds the
   /// chat lock. With [leftOf], [text] is what a server's filter left of that text
-  /// (`TextLeftByOutlet`): taken only where the answer is finished and still has
-  /// it ([hasStillTextGiven]), else [AnswerTextSave.unchanged].
+  /// (`TextLeftByOutlet`): taken only where the finished answer still has that.
   Future<AnswerTextSave> saveAnswerTextWithOutbox(
     String chatId,
     String messageId, {
@@ -2959,7 +2958,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
               withGoneFieldsNamed(
                 withStoredContextSummary(
                   withStoredRecord(
-                    withStoredMessageMeta(message.payload, existing?.payload),
+                    withStoredOriginalText(
+                      withStoredMessageMeta(message.payload, existing?.payload),
+                      existing?.payload,
+                    ),
                     existing?.payload,
                   ),
                   existing?.payload,

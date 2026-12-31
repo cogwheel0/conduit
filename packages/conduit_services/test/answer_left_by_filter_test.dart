@@ -42,6 +42,7 @@ void main() {
   for (final (what, left, edited) in [
     ('fewer words', left, null),
     ('other words', 'Low tide is at noon. Ask … at the pier.', null),
+    ('another beginning', 'Ebb: noon. Ask Wren.', null),
     ('edited elsewhere while the filter ran', left, 'At noon, says Wren.'),
     ('longer by then', left, '$_said Or ask Ada.'),
   ]) {
@@ -137,6 +138,24 @@ void main() {
       );
       await saved;
       check(there()['originalContent']).equals(_said);
+
+      // A copy from while the answer was still being saved is older than what
+      // the filter left, which it does not take from the page.
+      final page = container.read(chatMessagesProvider.notifier);
+      final shown = container.read(chatMessagesProvider);
+      page.leftByOutlet[shown.last.id] = (before: _said, left: left);
+      final open = container.read(activeConversationProvider)!;
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            open.copyWith(
+              messages: [
+                ...shown.take(shown.length - 1),
+                shown.last.copyWith(content: 'Low tide', metadata: null),
+              ],
+            ),
+          );
+      check(container.read(chatMessagesProvider).last.content).equals(left);
 
       // What the server has is read again, and changes nothing.
       await container

@@ -73,6 +73,40 @@ void main() {
   ];
 
   group('saving an edited answer', () {
+    test('the text from before stays beside it as the turn is stored once '
+        'more, until the answer has other words', () async {
+      await seed();
+      await db.chatsDao.saveAnswerTextWithOutbox(
+        'c1',
+        'a1',
+        text: 'Wednesday.',
+        updatedAt: 9,
+      );
+      for (final (words, before) in [
+        ('Wednesday.', 'Tuesday.'),
+        ('Wednesday. Or Friday.', null),
+      ]) {
+        await db.messagesDao.upsertLocalEchoTurn(
+          chatId: 'c1',
+          user: null,
+          assistant: MessageRowData(
+            id: 'a1',
+            chatId: 'c1',
+            parentId: 'u1',
+            role: 'assistant',
+            content: words,
+            model: 'kiln-helper',
+            createdAt: 2,
+            orderIndex: 0,
+            payload: {'id': 'a1', 'role': 'assistant', 'content': words},
+          ),
+        );
+        final stored = (await history())['messages']['a1'] as Map;
+        check(stored['content']).equals(words);
+        check(stored['originalContent']).equals(before);
+      }
+    });
+
     test('replaces its text, keeps the old one as originalContent, and '
         'queues it for the server', () async {
       await seed();

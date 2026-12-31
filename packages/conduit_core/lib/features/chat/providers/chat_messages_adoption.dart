@@ -633,7 +633,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
               leftByOutlet.remove(message.id);
               return message;
             }(),
-          final changed => changed.appliedTo(message),
+          final changed => changed.shownIn(message),
         },
     ];
   }

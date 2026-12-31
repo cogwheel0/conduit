@@ -78,12 +78,13 @@ extension OutletLeft on TextLeftByOutlet {
   ChatMessage appliedTo(ChatMessage message) =>
       !hasStillTextGiven(before, message.content) || message.content == left
       ? message
-      : message.copyWith(
-          content: left,
-          output: null,
-          metadata: {
-            ...?message.metadata,
-            'originalContent': message.content,
-          },
-        );
+      : shownIn(message);
+
+  /// [message] with the text that was left, whatever it has: a copy from while the
+  /// answer was still being written has less than the text from before.
+  ChatMessage shownIn(ChatMessage message) => message.copyWith(
+    content: left,
+    output: null,
+    metadata: {...?message.metadata, 'originalContent': before},
+  );
 }
