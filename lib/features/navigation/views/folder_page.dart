@@ -605,14 +605,14 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   Future<void> _refreshFolderContents() async {
     ConduitHaptics.lightImpact();
+    final container = ProviderScope.containerOf(context, listen: false);
+    final folderId = widget.folderId;
     refreshConversationsCache(ref, includeFolders: true);
     try {
       await ref.read(foldersProvider.future);
     } catch (_) {}
     try {
-      await ref.read(
-        folderConversationSummariesProvider(widget.folderId).future,
-      );
+      await readFolderConversationsAgain(container, folderId);
     } catch (_) {}
   }
 

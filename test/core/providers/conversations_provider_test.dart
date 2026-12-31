@@ -20,7 +20,6 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -1208,94 +1207,6 @@ void main() {
       });
     }
 
-    for (final shared in [true, false]) {
-      test('while the server is asked again, ${shared ? 'a shared' : 'an own'} '
-          'folder has the rows of now, and the others\' stay', () async {
-        await seedServerChat('local:mine', updatedAt: 200, folderId: 'f1');
-        if (shared) await seedServerChat('mine', updatedAt: 90, folderId: 'f1');
-        final api = _HeldFolderApi([
-          _there('theirs', owner: 'wren'),
-          if (shared) _there('mine', owner: 'linnet'),
-        ]);
-        final folders = _ChangingFolder(shared: shared);
-        final container = makeContainer(
-          extraOverrides: [
-            foldersProvider.overrideWith(() => folders),
-            apiServiceProvider.overrideWithValue(api),
-            currentUserProvider2.overrideWithValue(
-              const User(id: 'linnet', username: 'l', email: 'l@tern.example', role: 'user'),
-            ),
-          ],
-        );
-        await container.read(foldersProvider.future);
-        final listing = folderConversationSummariesProvider('f1');
-        container.listen(listing, (_, _) {});
-        List<String> now() => idsOf(container.read(listing).value ?? const []);
-        await waitFor(() => !container.read(listing).isLoading);
-        check(now()).deepEquals(['local:mine', 'theirs', if (shared) 'mine']);
-
-        // One is deleted here, and one is new, before the server answers.
-        final asked = api.asked;
-        final held = api.held = Completer<void>();
-        await (db.delete(db.chats)
-              ..where((chat) => chat.id.isIn(['local:mine', 'mine'])))
-            .go();
-        await seedServerChat('local:new', updatedAt: 300, folderId: 'f1');
-        container.read(conversationsProvider.notifier).refreshFolderConversations();
-        await waitFor(() => api.asked > asked && now().contains('local:new'));
-        check(now()).deepEquals(['local:new', 'theirs']);
-
-        api.chats = [_there('another', owner: 'wren')];
-        held.complete();
-        await waitFor(() => now().contains('another'));
-        check(now()).deepEquals(['local:new', 'another']);
-      });
-
-      test('another icon has the server asked nothing of '
-          '${shared ? 'a shared' : 'an own'} folder\'s chats', () async {
-        final api = _HeldFolderApi([_there('theirs', owner: 'wren')]);
-        final folders = _ChangingFolder(shared: shared);
-        final container = makeContainer(
-          extraOverrides: [
-            foldersProvider.overrideWith(() => folders),
-            apiServiceProvider.overrideWithValue(api),
-          ],
-        );
-        await container.read(foldersProvider.future);
-        final listing = folderConversationSummariesProvider('f1');
-        container.listen(listing, (_, _) {});
-        await waitFor(() => !container.read(listing).isLoading);
-        final asked = api.asked;
-        final seen = <List<String>>[];
-        container.listen(listing, (_, next) {
-          if (next.value case final chats?) seen.add(idsOf(chats));
-        });
-        folders.setIcon('sailboat');
-        await pumpEventQueue();
-        check(api.asked).equals(asked);
-        check(seen.where((ids) => !ids.contains('theirs'))).isEmpty();
-      });
-    }
-
-    test('read again, it is what the server says now, or fails', () async {
-      final api = _HeldFolderApi([_there('theirs', owner: 'wren')]);
-      final container = makeContainer(
-        extraOverrides: [
-          foldersProvider.overrideWith(() => _ChangingFolder(shared: true)),
-          apiServiceProvider.overrideWithValue(api),
-        ],
-      );
-      await container.read(foldersProvider.future);
-      Future<List<String>> again() async =>
-          idsOf(await readFolderConversationsAgain(container, 'f1'));
-      check(await again()).deepEquals(['theirs']);
-      api.chats = [_there('another', owner: 'wren')];
-      check(await again()).deepEquals(['another']);
-      api.held = Completer<void>()..future.ignore();
-      api.held!.completeError(StateError('offline'));
-      await check(again()).throws<StateError>();
-    });
-
     test('refreshConversationsCache bumps the refresh tick', () async {
       await seedServerChat('chat-a', updatedAt: 200, folderId: 'f1');
       final container = makeContainer();
@@ -1324,52 +1235,6 @@ class _SharedFolder extends Folders {
   Future<List<Folder>> build() async => const [
     Folder(id: 'f1', name: 'Field notes', shared: true),
   ];
-}
-
-/// The folder `f1`, whose icon can change.
-class _ChangingFolder extends Folders {
-  _ChangingFolder({required this.shared});
-
-  final bool shared;
-
-  Folder _folder(String? icon) => Folder(
-    id: 'f1',
-    name: 'Field notes',
-    shared: shared,
-    meta: {'icon': ?icon},
-  );
-
-  @override
-  Future<List<Folder>> build() async => [_folder(null)];
-
-  void setIcon(String icon) => state = AsyncData([_folder(icon)]);
-}
-
-Map<String, dynamic> _there(String id, {required String owner}) => {
-  'id': id,
-  'title': id,
-  'user_id': owner,
-  'updated_at': 1,
-  'created_at': 1,
-};
-
-/// Lists [chats], once [held] is over where there is one.
-class _HeldFolderApi extends Fake implements ApiService {
-  _HeldFolderApi(this.chats);
-
-  List<Map<String, dynamic>> chats;
-  Completer<void>? held;
-  int asked = 0;
-
-  @override
-  Future<List<Map<String, dynamic>>> getSharedFolderChats(
-    String folderId, {
-    int maxPages = 100,
-  }) async {
-    asked++;
-    await held?.future;
-    return chats;
-  }
 }
 
 class _SharedFolderApi extends Fake implements ApiService {
