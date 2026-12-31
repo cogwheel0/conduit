@@ -5071,7 +5071,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     ),
                   );
                   return ModernChatInput(
-                    placeholder: showModelName
+                    placeholder:
+                        showModelName && !composerRef.watch(openChatModelPendingProvider)
                         ? chatComposerPlaceholder(
                             AppLocalizations.of(context)!,
                             modelName: hermesBot?.title ?? selectedModelName,
@@ -5739,10 +5740,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final activeConversation = ref.watch(activeConversationProvider);
     // A shared chat is asked nothing: its title stands in the picker's place.
     final sharedLink = isSharedLinkChatId(activeConversation?.id);
-    if (sharedLink) {
+    final titleAlone = sharedLink || ref.watch(openChatModelPendingProvider);
+    if (activeConversation != null && titleAlone) {
       modelLabel = chatTitleText(
-        AppLocalizations.of(context)!,
-        activeConversation!.title,
+        AppLocalizations.of(context)!, activeConversation.title,
       );
     }
     final isTemporary = openChatIsTemporary(ref.watch);
@@ -5963,7 +5964,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// The chat's title over the model; none where it is the bar's one line.
   String? _barTitleAboveModel() {
     final chat = ref.watch(activeConversationProvider);
-    return isSharedLinkChatId(chat?.id) ? null : chatHeaderTitle(chat?.title);
+    final alone = ref.watch(openChatModelPendingProvider) || isSharedLinkChatId(chat?.id);
+    return alone ? null : chatHeaderTitle(chat?.title);
   }
 
   Widget _buildChatToolbarTitle({

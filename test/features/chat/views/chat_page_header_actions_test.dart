@@ -42,6 +42,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -171,6 +172,13 @@ final _conversation = Conversation(
   updatedAt: DateTime.utc(2026, 10, 1),
 );
 
+final class _Pending extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void known() => state = false;
+}
+
 Future<ProviderContainer> _pumpChatPage(
   WidgetTester tester, {
   EdgeInsets? safePadding,
@@ -181,6 +189,7 @@ Future<ProviderContainer> _pumpChatPage(
   bool signedIn = false,
   Future<Model?>? Function()? defaultModel,
   User? user,
+  Override? more,
 }) async {
   tester.view.physicalSize = size;
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -207,6 +216,7 @@ Future<ProviderContainer> _pumpChatPage(
       connectivityServiceProvider.overrideWithValue(_Connectivity()),
       isAuthenticatedProvider2.overrideWithValue(signedIn),
       if (user != null) currentUserProvider2.overrideWithValue(user),
+      ?more,
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWith(
         models ? _SelectedModel.new : _NoModel.new,
@@ -628,6 +638,37 @@ void main() {
     expect(toggle.onPressed, isNull);
     expect(toggle.enabled, isFalse);
     expect(container.read(temporaryChatEnabledProvider), isFalse);
+    await _tearDown(tester);
+  });
+
+  testWidgets('the header has the chat\'s title alone until it is known which '
+      'model the chat is on', (tester) async {
+    final pending = NotifierProvider<_Pending, bool>(_Pending.new);
+    final container = await _pumpChatPage(
+      tester,
+      more: openChatModelPendingProvider.overrideWith(
+        (ref) => ref.watch(pending),
+      ),
+    );
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'ferry',
+            title: 'The ferry list',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        );
+    await tester.pump();
+    ConduitAdaptiveAppBarModelSelector pill() =>
+        tester.widget(find.byType(ConduitAdaptiveAppBarModelSelector));
+    final model = container.read(selectedModelProvider)!.name;
+    expect((pill().title, pill().label), (null, 'The ferry list'));
+
+    container.read(pending.notifier).known();
+    await tester.pump();
+    expect((pill().title, pill().label), ('The ferry list', model));
     await _tearDown(tester);
   });
 
