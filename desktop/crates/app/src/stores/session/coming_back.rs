@@ -76,12 +76,14 @@ impl Following {
             self.came_back = true;
             return None;
         }
+        // Over, wherever it led.
+        let came_back = std::mem::take(&mut self.came_back);
         let list = stores.accounts.read(cx).list.as_ref();
         let account = list.and_then(|l| l.active_account_id.clone());
         let last = self.account.replace(account.clone());
         Some(Now {
             changed: last.is_some_and(|last| last != account),
-            again: main && std::mem::take(&mut self.came_back),
+            again: main && came_back,
             account,
         })
     }
@@ -142,9 +144,19 @@ mod tests {
         assert_eq!(notes(cx), (true, 2), "read again");
 
         daemon.returns::<methods::AccountsList>(list(vec![account("b", "Blake", true, true)]));
-        let _held = daemon.hold::<methods::AuthStatus>();
+        let held = daemon.hold::<methods::AuthStatus>();
+        let accounts = daemon.hold::<methods::AccountsList>();
+        let mut following = Following::default();
+        let mut now = |cx: &mut TestAppContext| cx.update(|cx| following.now(&stores, cx));
         connects(cx);
+        assert_eq!(now(cx), None);
+        accounts.release();
+        cx.run_until_parked();
         assert_eq!(notes(cx), (false, 2), "another's");
+        assert_eq!(now(cx).map(|n| n.again), Some(false));
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(now(cx).map(|n| n.again), Some(false), "over before Main");
     }
 
     /// The window stays as the daemon comes back, also where it does so twice, and goes
