@@ -156,6 +156,7 @@ import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
     show kLibreChatTransport, kLibreChatUnfinishedReplyKey;
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -198,6 +199,7 @@ part 'queue_service.dart';
 part 'turns_columns.dart';
 part 'turns_earlier.dart';
 part 'turns_elsewhere.dart';
+part 'turns_follow_ups.dart';
 part 'turns_held.dart';
 part 'turns_hermes_history.dart';
 part 'turns_merge.dart';
@@ -361,7 +363,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ..._followHermesOnceThere(),
         _container.listen<Set<String>>(
           activeChatIdsProvider,
-          (_, _) => _followElsewhere(),
+          (before, now) {
+            _followElsewhere();
+            before?.difference(now).forEach(_readOnceIdle);
+          },
         ),
         // A window that was open before the account had signed in again.
         _container.listen<LibreChatStreamClient?>(
@@ -3894,6 +3899,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           final answer = _find(session, messages, id);
           if (answer == null || !answer.isStreaming) turn.settled.add(id);
         }
+        _tellLateFollowUps(session, turn, messages);
       }
       final showsHeld = _showsHeldAnswer(session);
       if (showsHeld || (messages.lastOrNull?.isHeldByServer ?? false)) {
