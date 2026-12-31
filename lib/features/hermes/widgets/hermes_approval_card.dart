@@ -77,14 +77,16 @@ class HermesApprovalCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: Spacing.xs),
-          Text(
-            [
-              summary ?? l10n.hermesApprovalFallback,
-              if (access == 'read') l10n.hermesApprovalAccessReadOnly,
-              if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
-            ].join('\n'),
-            style: AppTypography.bodySmallStyle.copyWith(
-              color: theme.textSecondary,
+          ComposerPromptQuestion(
+            child: Text(
+              [
+                summary ?? l10n.hermesApprovalFallback,
+                if (access == 'read') l10n.hermesApprovalAccessReadOnly,
+                if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
+              ].join('\n'),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
             ),
           ),
           // A sandbox's folder or site: Always Allow saves it for good.

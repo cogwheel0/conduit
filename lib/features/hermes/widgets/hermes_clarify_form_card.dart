@@ -284,11 +284,13 @@ class _QuestionBlock extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          heading,
-          style: AppTypography.bodySmallStyle.copyWith(
-            fontWeight: FontWeight.w600,
-            color: theme.textPrimary,
+        ComposerPromptQuestion(
+          child: Text(
+            heading,
+            style: AppTypography.bodySmallStyle.copyWith(
+              fontWeight: FontWeight.w600,
+              color: theme.textPrimary,
+            ),
           ),
         ),
         const SizedBox(height: Spacing.xs),

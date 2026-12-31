@@ -8,10 +8,13 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,12 +47,14 @@ Finder _submit() => find.byKey(const ValueKey('hermes-clarify-submit'));
 
 class _ActiveConversation extends ActiveConversationNotifier {
   @override
-  Conversation? build() => Conversation(
-    id: 'conversation',
-    title: 'Conversation',
-    createdAt: DateTime(2030),
-    updatedAt: DateTime(2030),
-    metadata: const {'hermesSessionId': 'session'},
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'conversation',
+      title: 'Conversation',
+      createdAt: DateTime(2030),
+      updatedAt: DateTime(2030),
+      metadata: const {'hermesSessionId': 'session'},
+    ),
   );
 }
 
@@ -62,28 +67,44 @@ void main() {
   testWidgets('a screen reader gets a heading, the question, its choices, and '
       'a button of its own to send', (tester) async {
     final semantics = tester.ensureSemantics();
-    await tester.pumpWidget(
-      _app(
-        HermesClarifyFormCard(
-          questions: _questions.take(1).toList(),
-          onSubmit: (_) async => true,
-        ),
-      ),
-    );
-    final read = tester.semantics
-        .simulatedAccessibilityTraversal()
-        .map(
-          (node) => (
-            node.label.split('\n').first,
-            node.flagsCollection.isHeader,
-            node.flagsCollection.isButton,
+    try {
+      await tester.pumpWidget(
+        _app(
+          HermesClarifyFormCard(
+            questions: _questions.take(1).toList(),
+            onSubmit: (_) async => true,
           ),
-        )
-        .toList();
-    expect(read.first, ('Hermes Needs Clarification', true, false));
-    expect(read[1].$1, 'Which colour?');
-    expect(read.last, ('Send Response', false, true));
-    semantics.dispose();
+        ),
+      );
+      List<(String, SemanticsData)> read() => [
+        for (final node in tester.semantics.simulatedAccessibilityTraversal())
+          (node.label.split('\n').first, node.getSemanticsData()),
+      ];
+      final [title, question, teal, amber, ...] = read();
+      expect(title.$1, 'Hermes Needs Clarification');
+      expect(title.$2.flagsCollection.isHeader, isTrue);
+      expect(title.$2.flagsCollection.isButton, isFalse);
+      expect(question.$1, 'Which colour?');
+      for (final said in [title, question]) {
+        expect(said.$2.flagsCollection.isLiveRegion, isTrue);
+      }
+      expect(teal.$1, startsWith('Teal'));
+      expect(amber.$1, 'Amber');
+      for (final choice in [teal, amber]) {
+        expect(choice.$2.flagsCollection.isButton, isTrue);
+        expect(choice.$2.hasAction(SemanticsAction.tap), isTrue);
+        expect(choice.$2.flagsCollection.isLiveRegion, isFalse);
+      }
+      final send = read().last;
+      expect(send.$1, 'Send Response');
+      expect(send.$2.flagsCollection.isButton, isTrue);
+
+      tester.semantics.tap(find.semantics.byLabel('Amber'));
+      await tester.pump();
+      expect(read()[3].$2.flagsCollection.isSelected.toBoolOrNull(), isTrue);
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('answers every question with one submit', (tester) async {
@@ -199,10 +220,7 @@ void main() {
     expect(find.text('Small, Large'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('2 of 3 done'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('hermes-clarify-q1-skip')),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('hermes-clarify-q1-skip')), findsNothing);
 
     await tester.enterText(
       find.byKey(const ValueKey('hermes-clarify-q0-text')),

@@ -12,12 +12,14 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         HermesDecisionAnswerOutcome,
         answerHermesDecision,
+        answerableHermesDecisionOf,
         chatMessagesProvider,
         hermesCardIsOpenChats,
         pendingHermesApprovalOf,
-        pendingHermesDecisionOf,
         resolveHermesApproval;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
+    show hermesConnectionIdentityInUseProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways;
@@ -112,6 +114,8 @@ class _HermesComposerPromptOverlayState
     _expiryTimer?.cancel();
     _expiryTimer = null;
     final messages = ref.watch(chatMessagesProvider);
+    // A card goes with the connection that asked it.
+    ref.watch(hermesConnectionIdentityInUseProvider);
     for (final message in messages.reversed) {
       final card = _buildPromptCard(message);
       if (card != null) return card;
@@ -188,7 +192,7 @@ class _HermesComposerPromptOverlayState
   }
 
   Widget? _buildDecisionCard(ChatMessage message) {
-    final pending = pendingHermesDecisionOf(message);
+    final pending = answerableHermesDecisionOf(ref, message);
     if (pending == null) return null;
     final owner = ref.read(activeConversationProvider)?.id;
     if (owner == null) return null;

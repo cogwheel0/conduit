@@ -12,14 +12,21 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         answerHermesDecision,
         chatMessagesProvider,
+        HermesDecisionAnswerOutcome,
         closeHermesDecision,
-        pendingHermesDecisionOf;
+        pendingHermesApprovalOf,
+        pendingHermesDecisionOf,
+        resolveHermesApproval;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesSyntheticModel, kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
+    show hermesConnectionIdentityInUseProvider;
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show restoreHermesDesktopRunningMessage;
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
@@ -45,6 +52,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:riverpod/riverpod.dart' show Notifier, NotifierProvider;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
@@ -75,11 +83,7 @@ void main() {
   late Conversation chat;
   final now = DateTime.utc(2026, 12, 15);
 
-  setUp(() async {
-    temporary = Directory.systemTemp.createTempSync('approvals-gateway');
-    addTearDown(() => temporary.deleteSync(recursive: true));
-    gateway = await FakeHermesGateway.start();
-    addTearDown(gateway.close);
+  HermesDesktopApiService serviceOf(FakeHermesGateway gateway) {
     final service = HermesDesktopApiService(
       config: HermesConfig(
         enabled: true,
@@ -90,12 +94,24 @@ void main() {
       ),
     );
     addTearDown(service.close);
+    return service;
+  }
+
+  setUp(() async {
+    temporary = Directory.systemTemp.createTempSync('approvals-gateway');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    final service = serviceOf(gateway);
     runtime = await startTestCore(
       temporary,
       overrides: [
         if (_inAccountChat) socketServiceProvider.overrideWithValue(null),
-        hermesApiServiceProvider.overrideWith((ref) => service),
-        hermesConfigProvider.overrideWith(_ChangingConfig.new),
+        _inUse.overrideWith(() => _InUse(service)),
+        hermesApiServiceProvider.overrideWith((ref) => ref.watch(_inUse)),
+        hermesConfigProvider.overrideWith(
+          () => _ChangingConfig(gateway.baseUrl),
+        ),
       ],
     );
     addTearDown(runtime.dispose);
@@ -319,6 +335,9 @@ void main() {
         metadata: <String, dynamic>{
           'transport': kHermesTransport,
           'hermesSessionId': 'stored-1',
+          kHermesConnectionIdentityMetadataKey: runtime.container.read(
+            hermesConnectionIdentityInUseProvider,
+          ),
           ...also,
           kHermesDecisionMeta: <String, Object?>{
             'requestId': 'srq-1',
@@ -781,6 +800,133 @@ void main() {
         check(stateOf()).equals('resolved');
       });
 
+      const waitsForYes = <String, Object?>{
+        'restoredDesktopDecision': true,
+        kHermesApprovalMeta: <String, dynamic>{
+          'approvalId': 'approval-1',
+          'runId': 'run-1',
+          'state': 'pending',
+          'storedSessionId': 'stored-1',
+          'summary': 'rm -r shed/old',
+          'choices': <String>['once', 'deny'],
+        },
+      };
+      String? approvalState() =>
+          (runtime.container
+                      .read(chatMessagesProvider)
+                      .single
+                      .metadata![kHermesApprovalMeta]
+                  as Map)['state']
+              as String?;
+
+      if (account) {
+        for (final (what, decision, also)
+            in <(String, Map<String, Object?>, Map<String, Object?>)>[
+              ('a password', {'kind': 'sudo', 'prompt': 'Password'}, const {}),
+              (
+                'a form',
+                {
+                  'kind': 'clarification',
+                  'questions': [
+                    {'qid': 'q1', 'question': 'Which paint?'},
+                  ],
+                },
+                const {},
+              ),
+              ('an approval', const {'state': 'resolved'}, waitsForYes),
+            ]) {
+          test('$what another connection asked is not answered through the one '
+              'in use, though it knows the session', () async {
+            final container = runtime.container;
+            final message = waitingOn(decision, also: also);
+            final put = await askedOf(message);
+            final question = pendingHermesDecisionOf(message);
+            final approval = pendingHermesApprovalOf(container, message);
+
+            final other = await FakeHermesGateway.start();
+            addTearDown(other.close);
+            for (final each in [gateway, other]) {
+              each.answers['request.answer'] = (_) => {'status': 'ok'};
+            }
+            (container.read(hermesConfigProvider.notifier) as _ChangingConfig)
+                .change();
+            container.read(_inUse.notifier).change(serviceOf(other));
+
+            if (question != null) {
+              final outcome = await answerHermesDecision(
+                container,
+                question,
+                ownerConversationId: chat.id,
+                value: 'demo-pass-41',
+                answers: const {'q1': 'White'},
+              );
+              // As one whose time is over.
+              check(outcome).equals(HermesDecisionAnswerOutcome.settled);
+            }
+            if (approval != null) {
+              check(
+                await resolveHermesApproval(
+                  container,
+                  approval,
+                  choice: 'once',
+                ),
+              ).isFalse();
+              check(pendingHermesApprovalOf(container, message)).isNull();
+            }
+            await pumpEventQueue();
+            for (final each in [gateway, other]) {
+              check(each.calls.map((c) => c.$1).toList())
+                ..not((it) => it.contains('request.answer'))
+                ..not((it) => it.contains('session.resume'));
+            }
+            await settled(put.requestId);
+          });
+        }
+      }
+
+      for (final leaves in [true, false]) {
+        test('an approval whose ${leaves ? 'chat is left' : 'card goes'} while '
+            'Hermes\'s session resumes is not sent', () async {
+          final container = runtime.container;
+          final message = waitingOn(const {
+            'state': 'resolved',
+          }, also: waitsForYes);
+          show(message);
+          final arrived = Completer<void>();
+          final held = Completer<void>();
+          gateway.answers['session.resume'] = (params) {
+            if (!arrived.isCompleted) arrived.complete();
+            return held.future.then(
+              (_) => <String, Object?>{
+                'session_id': 'rt-${params['session_id']}',
+                'stored_session_id': params['session_id'],
+                'running': false,
+                'info': <String, Object?>{'desktop_contract': gateway.contract},
+              },
+            );
+          };
+          gateway.answers['request.answer'] = (_) => {'status': 'ok'};
+          var there = true;
+          final taking = resolveHermesApproval(
+            container,
+            pendingHermesApprovalOf(container, message)!,
+            choice: 'once',
+            isCurrent: () => there,
+          );
+          await arrived.future;
+          check(approvalState()).equals('resolving');
+          if (leaves) {
+            container.read(activeConversationProvider.notifier).set(other);
+          } else {
+            there = false;
+          }
+          held.complete();
+          check(await taking).isFalse();
+          check(answersSent()).isEmpty();
+          if (!leaves) check(approvalState()).equals('pending');
+        });
+      }
+
       // From the send to the answer, in a chat that names no session.
       if (account) {
         for (final (method, choice, result) in [
@@ -1028,10 +1174,10 @@ void main() {
         check(request(1).messageCode).equals('hermes.sudo');
       });
 
-      // The app reopens a chat whose turn still waits on a secret: the
+      // The app reopens a Hermes chat whose turn still waits on a secret: the
       // transcript, then the question as saved (its own row), then the
       // running turn's row, onto which the resume replays the same question.
-      for (final value in ['', 'demo-secret-7f']) {
+      for (final value in account ? const <String>[] : ['', 'demo-secret-7f']) {
         test('a question asked again on reopening, and answered there '
             '(${value.isEmpty ? 'skipped' : 'typed'}), leaves nothing waiting', () async {
           final expires = DateTime.now().toUtc().add(
@@ -1230,13 +1376,35 @@ void main() {
 
 /// A Desktop Gateway connection whose settings are being changed while
 /// [changing] says so: no session action is admitted meanwhile.
-final class _ChangingConfig extends HermesConfigController {
-  bool changing = false;
+/// The gateway's service in use.
+final _inUse = NotifierProvider<_InUse, HermesDesktopApiService>(
+  () => throw StateError('overridden by the test'),
+);
+
+final class _InUse extends Notifier<HermesDesktopApiService> {
+  _InUse(this._first);
+  final HermesDesktopApiService _first;
 
   @override
-  HermesConfig build() => const HermesConfig(
+  HermesDesktopApiService build() => _first;
+  void change(HermesDesktopApiService service) => state = service;
+}
+
+final class _ChangingConfig extends HermesConfigController {
+  _ChangingConfig(this._baseUrl);
+  final String _baseUrl;
+  bool changing = false;
+
+  /// Another connection comes into use.
+  void change() => state = state.copyWith(
+    baseUrl: 'https://other-hermes.example',
+    connectionId: 'conn-other',
+  );
+
+  @override
+  HermesConfig build() => HermesConfig(
     enabled: true,
-    baseUrl: 'https://hermes.example',
+    baseUrl: _baseUrl,
     mode: HermesBackendMode.desktopGateway,
     connectionId: 'conn-demo',
   );

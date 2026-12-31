@@ -42,6 +42,17 @@ class ComposerPromptSurface extends StatelessWidget {
   }
 }
 
+/// What a prompt card asks: said as the card appears, after its title.
+class ComposerPromptQuestion extends StatelessWidget {
+  const ComposerPromptQuestion({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Semantics(container: true, liveRegion: true, child: child);
+}
+
 /// A prompt card's title: a heading, said as the card appears.
 class ComposerPromptHeading extends StatelessWidget {
   const ComposerPromptHeading(this.text, {super.key});

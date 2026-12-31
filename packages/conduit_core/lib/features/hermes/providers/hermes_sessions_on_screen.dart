@@ -1,5 +1,6 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -12,17 +13,27 @@ import 'package:riverpod/riverpod.dart';
 /// The identity answers carry of the Hermes connection in use
 /// ([kHermesConnectionIdentityMetadataKey]).
 final hermesConnectionIdentityInUseProvider = Provider<String?>((ref) {
-  final config = ref.watch(hermesConfigProvider);
+  ref
+    ..watch(hermesConfigProvider)
+    // Saved again, it can be another's with the same settings.
+    ..watch(hermesConnectionGenerationProvider);
+  return hermesConnectionIdentityInUse(ref);
+});
+
+/// [hermesConnectionIdentityInUseProvider] as it is at this moment.
+String? hermesConnectionIdentityInUse(dynamic ref) {
+  final config = ref.read(hermesConfigProvider) as HermesConfig;
   final endpoint = HermesConfigController.connectionEndpoint(config.baseUrl);
   return endpoint == null
       ? null
       : HermesLocalDocumentTrustStore.connectionIdentity(
           endpointIdentity: endpoint,
-          principalId: ref
-              .read(hermesConfigProvider.notifier)
-              .documentTrustPrincipalId(),
+          principalId:
+              (ref.read(hermesConfigProvider.notifier)
+                      as HermesConfigController)
+                  .documentTrustPrincipalId(),
         );
-});
+}
 
 /// The session of the connection [identity] names that [chat], a temporary one
 /// which is no session's own, asked Hermes in last: its answers are read in

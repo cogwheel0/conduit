@@ -10,9 +10,14 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show ActiveConversationNotifier, activeConversationProvider;
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -425,7 +430,9 @@ void main() {
         'session answer', () async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [activeConversationProvider.overrideWith(_HermesChat.new)],
+      );
       addTearDown(container.dispose);
       const risk = 'Hermes could read these files.';
       Map<String, Object?> folder(String path, [String access = 'read']) => {
@@ -602,7 +609,9 @@ void main() {
           .equals('$name\n\nHermes could read these files.');
       // A name is not a price.
       check(approval.containsKey('cost')).isFalse();
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [activeConversationProvider.overrideWith(_HermesChat.new)],
+      );
       addTearDown(container.dispose);
       final pending = pendingHermesApprovalOf(
         container,
@@ -1122,4 +1131,17 @@ String? _mainApprovalSanitizer(
   final room = kMaxHermesApprovalSummaryCharacters - head.runes.length - 2;
   final tail = room <= 0 ? null : sanitize(raw.substring(split + 2), room);
   return tail == null ? head : '$head\n\n$tail';
+}
+
+/// The Hermes chat a restored card stands in.
+final class _HermesChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_stored-1',
+      title: 'Demo',
+      createdAt: DateTime.utc(2030),
+      updatedAt: DateTime.utc(2030),
+    ),
+  );
 }

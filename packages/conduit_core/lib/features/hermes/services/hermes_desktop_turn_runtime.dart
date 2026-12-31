@@ -1904,40 +1904,39 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
   Future<void> _runtimeResolveApprovalChoice(
     String runId, {
+    String? storedSessionId,
     required String approvalId,
     required String choice,
+    bool Function()? stillValid,
   }) async {
     if (!const {'once', 'session', 'always', 'deny'}.contains(choice)) {
       throw ArgumentError.value(choice, 'choice');
+    }
+    if (storedSessionId != null) {
+      runId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
     if (_canonical) {
       // A session authority asks approvals as events, by prompt id. One it
       // no longer lists was settled elsewhere, which closes the card too.
-      await _answerCanonicalPrompt(runId, approvalId, value: choice);
+      await _answerCanonicalPrompt(
+        runId,
+        approvalId,
+        value: choice,
+        stillValid: stillValid,
+      );
     } else {
       // [approvalId] is the server request's id; `expired` means another
       // surface or the deadline settled it first, which closes it too.
-      await _answerServerRequest(runId, approvalId, {'choice': choice});
+      await _answerServerRequest(runId, approvalId, {
+        'choice': choice,
+      }, stillValid: stillValid);
     }
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
       runtimeId: runId,
       requestId: approvalId,
-    );
-  }
-
-  Future<void> _runtimeResolveApprovalChoiceForSession(
-    String storedSessionId, {
-    required String approvalId,
-    required String choice,
-  }) async {
-    final binding = await _resume(storedSessionId);
-    await _runtimeResolveApprovalChoice(
-      binding.runtimeId,
-      approvalId: approvalId,
-      choice: choice,
     );
   }
 

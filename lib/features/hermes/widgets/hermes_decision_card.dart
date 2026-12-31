@@ -101,10 +101,12 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
           ComposerPromptHeading(title),
           if (widget.prompt?.trim().isNotEmpty == true) ...[
             const SizedBox(height: Spacing.xs),
-            Text(
-              widget.prompt!,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
+            ComposerPromptQuestion(
+              child: Text(
+                widget.prompt!,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
               ),
             ),
           ],
