@@ -134,6 +134,34 @@ void main() {
     expect(find.byType(ConduitStreamingOrbit), findsOneWidget);
   });
 
+  testWidgets('the time waited does not start again once a new chat is made on its '
+      'server', (tester) async {
+    final container = _buildContainer();
+    addTearDown(container.dispose);
+    final sent = DateTime(2026, 7, 13, 12);
+    final empty = ChatMessage(
+      id: 'assistant-live',
+      role: 'assistant',
+      content: '',
+      timestamp: sent,
+      isStreaming: true,
+    );
+    withClock(
+      Clock.fixed(sent.add(const Duration(seconds: 2))),
+      () => container.read(answerRequestedAtProvider.notifier).note([empty.id]),
+    );
+    await tester.pumpWidget(
+      _buildHarness(container: container, message: empty),
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<ThinkingStatusLabel>(find.byType(ThinkingStatusLabel))
+          .startedAt,
+      sent,
+    );
+  });
+
   testWidgets('stays visible once streaming content arrives', (tester) async {
     final container = _buildContainer();
     addTearDown(container.dispose);
