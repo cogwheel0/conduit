@@ -130,11 +130,134 @@ void _stillCases({
     expect(failed, findsNothing);
   });
 
+  testWidgets('each page of a note has the notice in a place of its own, and '
+      'says nothing of what failed on another', (tester) async {
+    final detail = _noteJson(
+      writeAccess: false,
+      md: md,
+      pages: [
+        for (final id in ['main', 'p2', 'p3'])
+          {
+            'id': id,
+            'title': id,
+            'content': {'md': md, 'html': '', 'json': null},
+          },
+      ],
+    );
+    await store(detail);
+    final row = (await db().notesDao.getNote('note-1'))!;
+    await db().update(db().notes).write(
+      NotesCompanion(
+        dirtyData: const Value(true),
+        data: Value(
+          jsonEncode({
+            ...decodeJsonMap(row.data),
+            kNoteDirtyPagesKey: ['p2', 'p3'],
+          }),
+        ),
+      ),
+    );
+    final api = _DetailApi(detail: detail);
+    await pump(tester, api);
+    final discard = find.byKey(const ValueKey<String>('note-discard-draft'));
+    final failed = find.text(
+      AppLocalizations.of(
+        tester.element(find.byType(NoteEditorPage)),
+      )!.errorMessage,
+    );
+    void expectLow(bool low) {
+      expect(discard, low ? findsOneWidget : findsNothing);
+      expect(
+        tester.getTopLeft(notice).dy > tester.getTopLeft(text).dy,
+        low,
+      );
+      expect(failed, findsNothing);
+    }
+
+    Future<void> goTo(String page) async {
+      await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey<String>('note-page-$page')));
+      await tester.pumpAndSettle();
+    }
+
+    expectLow(false);
+    await goTo('p2');
+    expectLow(true);
+    api.detailError = StateError('not reached');
+    await tester.tap(discard);
+    await tester.pumpAndSettle();
+    expect(failed, findsOneWidget);
+    await goTo('p3');
+    expectLow(true);
+    await goTo('main');
+    expectLow(false);
+  });
+
+  testWidgets('what failed on a page is not said on the main one once a sync '
+      'takes that page away', (tester) async {
+    Map<String, dynamic> note(List<String> pages) => _noteJson(
+      writeAccess: false,
+      md: md,
+      pages: [
+        for (final id in pages)
+          {
+            'id': id,
+            'title': id,
+            'content': {'md': '$id\n\n$md', 'html': '', 'json': null},
+          },
+      ],
+    );
+    // Both hold words that the server refused.
+    Future<void> keep(List<String> pages) async {
+      await store(note(pages));
+      final row = (await db().notesDao.getNote('note-1'))!;
+      await db().update(db().notes).write(
+        NotesCompanion(
+          dirtyData: const Value(true),
+          data: Value(
+            jsonEncode({...decodeJsonMap(row.data), kNoteDirtyPagesKey: pages}),
+          ),
+        ),
+      );
+    }
+
+    await keep(['main', 'p2']);
+    final api = _DetailApi(detail: note(['main', 'p2']));
+    await pump(tester, api);
+    await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
+    await tester.pumpAndSettle();
+    final failed = find.text(
+      AppLocalizations.of(
+        tester.element(find.byType(NoteEditorPage)),
+      )!.errorMessage,
+    );
+    final discard = find.byKey(const ValueKey<String>('note-discard-draft'));
+    api.detailError = StateError('not reached');
+    await tester.tap(discard);
+    await tester.pumpAndSettle();
+    expect(failed, findsOneWidget);
+
+    await keep(['main']);
+    unawaited(
+      tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh(),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FleatherEditor>(text).controller.document.toPlainText(),
+      startsWith('main'),
+    );
+    expect(discard, findsOneWidget);
+    expect(failed, findsNothing);
+  });
+
   testWidgets('in a low page with large text the words of a notice scroll, and '
       'its buttons are in sight', (tester) async {
     tester.view
       ..devicePixelRatio = 1
-      ..physicalSize = const Size(900, 230);
+      ..physicalSize = const Size(900, 300);
     tester.platformDispatcher.textScaleFactorTestValue = 3;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -143,10 +266,20 @@ void _stillCases({
     await db().update(db().notes).write(
       const NotesCompanion(dirtyData: Value(true)),
     );
-    await pump(tester, _DetailApi(detail: detail));
+    final api = _DetailApi(detail: detail);
+    await pump(tester, api);
     for (final button in ['note-save-as-own', 'note-discard-draft']) {
       expect(find.byKey(ValueKey<String>(button)).hitTestable(), findsOneWidget);
     }
+    api.detailError = StateError('not reached');
+    await tester.tap(find.byKey(const ValueKey<String>('note-discard-draft')));
+    await tester.pumpAndSettle();
+    final failed = find.text(
+      AppLocalizations.of(
+        tester.element(find.byType(NoteEditorPage)),
+      )!.errorMessage,
+    );
+    expect(failed.hitTestable(), findsOneWidget);
     final card = tester.getRect(notice);
     expect(card.top, greaterThanOrEqualTo(56));
     final words = tester.state<ScrollableState>(

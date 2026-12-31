@@ -70,18 +70,18 @@ class NoteAccessNotice extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (offersDraft && failed) ...[
-                      const SizedBox(height: Spacing.xs),
-                      Text(
-                        l10n.errorMessage,
-                        style: theme.bodySmall?.copyWith(color: theme.error),
-                      ),
-                    ],
                   ],
                 ),
               ),
             ),
             if (offersDraft) ...[
+              if (failed) ...[
+                const SizedBox(height: Spacing.xs),
+                Text(
+                  l10n.errorMessage,
+                  style: theme.bodySmall?.copyWith(color: theme.error),
+                ),
+              ],
               const SizedBox(height: Spacing.sm),
               Wrap(
                 spacing: Spacing.sm,

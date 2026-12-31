@@ -104,6 +104,8 @@ import '../widgets/folder_emoji_field.dart';
 import '../widgets/folder_icon.dart';
 import '../widgets/folder_project_settings_sheet.dart';
 
+part 'folder_page_edit.dart';
+
 typedef FolderPastedAttachmentUploader = Future<void> Function(
   LocalAttachment attachment,
   int fileSize,
@@ -439,7 +441,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       case newChatFolderAction:
         unawaited(switchNewChatFolder(ref, folder.id));
       case 'edit-folder':
-        unawaited(covering(_showEditFolderSheet(folder)));
+        unawaited(_FolderEditing(this, folder).open());
         return;
       case 'system-prompt':
         unawaited(covering(_showSystemPromptSheet(folder)));
@@ -1265,120 +1267,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     );
   }
 
-  Future<void> _showEditFolderSheet(Folder folder) async {
-    if (Platform.isIOS) {
-      final l10n = AppLocalizations.of(context)!;
-      final api = ref.read(apiServiceProvider);
-      var latestFolder = folder;
-      if (api != null) {
-        try {
-          final detail = await api.getFolderById(folder.id);
-          if (detail != null) {
-            latestFolder = Folder.fromJson(detail);
-          }
-        } catch (_) {}
-      }
-
-      final currentIconAlias = normalizeFolderIconAlias(
-        latestFolder.meta?['icon']?.toString(),
-      );
-      try {
-        final result = await NativeSheetBridge.instance.presentSheet(
-          root: NativeSheetDetailConfig(
-            id: 'folder-edit-sheet',
-            title: l10n.editFolder,
-            subtitle: l10n.editFolderDescription,
-            confirmActionId: 'save-folder',
-            items: [
-              NativeSheetItemConfig(
-                id: 'folder-name',
-                title: l10n.folderName,
-                sfSymbol: 'folder',
-                kind: NativeSheetItemKind.textField,
-                value: latestFolder.name,
-                placeholder: l10n.folderName,
-              ),
-              ...folderIconSheetItems(l10n, currentIconAlias),
-            ],
-          ),
-          rethrowErrors: true,
-        );
-        if (result?.actionId != 'save-folder') {
-          return;
-        }
-        if (!mounted) {
-          return;
-        }
-        if (api == null) {
-          UiUtils.showMessage(
-            context,
-            l10n.unableToConnectServer,
-            isError: true,
-          );
-          return;
-        }
-        final trimmedName = (result?.values['folder-name'] as String? ?? '')
-            .trim();
-        if (trimmedName.isEmpty) {
-          UiUtils.showMessage(context, l10n.validationMissingRequired);
-          return;
-        }
-        final nextMeta = Map<String, dynamic>.from(
-          latestFolder.meta ?? const {},
-        );
-        nextMeta['icon'] = folderIconFromSheet(result?.values);
-        try {
-          await api.updateFolder(
-            latestFolder.id,
-            name: trimmedName,
-            meta: nextMeta,
-          );
-          final detail = await api.getFolderById(latestFolder.id);
-          final updatedFolder = detail == null
-              ? latestFolder.copyWith(
-                  name: trimmedName,
-                  meta: nextMeta,
-                  updatedAt: DateTime.now(),
-                )
-              : Folder.fromJson(detail);
-          ref
-              .read(foldersProvider.notifier)
-              .upsertFolderFromRemote(updatedFolder);
-          if (!mounted) return;
-          UiUtils.showMessage(context, l10n.saved);
-        } catch (error) {
-          if (!mounted) return;
-          UiUtils.showMessage(
-            context,
-            failedOrNotReached(l10n, error, l10n.errorMessage),
-            isError: true,
-          );
-        }
-        return;
-      } catch (_) {
-        if (!mounted) {
-          return;
-        }
-      }
-    }
-
-    if (!mounted) {
-      return;
-    }
-
-    final updatedFolder = await ThemedSheets.showCustom<Folder>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => _FolderEditSheet(folder: folder),
-    );
-
-    if (updatedFolder == null) {
-      return;
-    }
-
-    ref.read(foldersProvider.notifier).upsertFolderFromRemote(updatedFolder);
-  }
-
   Future<void> _showSystemPromptSheet(Folder folder) async {
     if (Platform.isIOS) {
       final l10n = AppLocalizations.of(context)!;
@@ -2018,9 +1906,12 @@ class _FolderSheetFrame extends StatelessWidget {
 }
 
 class _FolderEditSheet extends ConsumerStatefulWidget {
-  const _FolderEditSheet({required this.folder});
+  const _FolderEditSheet({required this.folder, this.typed});
 
   final Folder folder;
+
+  /// Chosen before.
+  final _FolderEdit? typed;
 
   @override
   ConsumerState<_FolderEditSheet> createState() => _FolderEditSheetState();
@@ -2028,20 +1919,22 @@ class _FolderEditSheet extends ConsumerStatefulWidget {
 
 class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
   late final TextEditingController _nameController;
-  late Folder _folder;
+  late Folder _folder = widget.folder;
   String? _selectedIconAlias;
   bool _isLoadingDetails = false;
-  bool _isSaving = false;
+
+  /// The name that another folder has.
+  String? _taken;
 
   @override
   void initState() {
     super.initState();
-    _folder = widget.folder;
-    _nameController = TextEditingController(text: _folder.name);
+    final (:folder, :typed) = (folder: widget.folder, typed: widget.typed);
+    _nameController = TextEditingController(text: typed?.name ?? folder.name);
     _selectedIconAlias = normalizeFolderIconAlias(
-      _folder.meta?['icon']?.toString(),
+      typed?.icon ?? folder.meta?['icon']?.toString(),
     );
-    _loadLatestFolder();
+    if (typed == null) _loadLatestFolder();
   }
 
   @override
@@ -2084,62 +1977,26 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     }
   }
 
-  Future<void> _save() async {
-    if (_isSaving) {
-      return;
-    }
-
+  void _save() {
     final l10n = AppLocalizations.of(context)!;
-    final api = ref.read(apiServiceProvider);
-    if (api == null) {
+    if (ref.read(apiServiceProvider) == null) {
       _showSnackBar(l10n.unableToConnectServer);
       return;
     }
-
-    final trimmedName = _nameController.text.trim();
-    if (trimmedName.isEmpty) {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
       _showSnackBar(
         l10n.validationMissingRequired,
         type: AdaptiveSnackBarType.info,
       );
       return;
     }
-
-    setState(() => _isSaving = true);
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
-
-    final nextMeta = Map<String, dynamic>.from(_folder.meta ?? const {});
-    nextMeta['icon'] = _selectedIconAlias ?? '';
-
-    try {
-      await api.updateFolder(_folder.id, name: trimmedName, meta: nextMeta);
-
-      final detail = await api.getFolderById(_folder.id);
-      final updatedFolder = detail == null
-          ? _folder.copyWith(
-              name: trimmedName,
-              meta: nextMeta,
-              updatedAt: DateTime.now(),
-            )
-          : Folder.fromJson(detail);
-
-      if (!mounted) {
-        return;
-      }
-
-      Navigator.of(context).pop(updatedFolder);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (overlay?.mounted ?? false) {
-          AdaptiveSnackBar.show(overlay!.context, message: l10n.saved);
-        }
-      });
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _isSaving = false);
-      _showSnackBar(failedOrNotReached(l10n, error, l10n.errorMessage));
+    final edit = _changedIn(_folder, name, _selectedIconAlias ?? '');
+    if (_isTaken(ref.container, _folder, edit)) {
+      setState(() => _taken = name);
+      return;
     }
+    Navigator.of(context).pop(edit);
   }
 
   void _showSnackBar(
@@ -2166,7 +2023,7 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     return _FolderSheetFrame(
       title: l10n.editFolder,
       description: l10n.editFolderDescription,
-      isBusy: _isSaving,
+      isBusy: false,
       onClose: () => Navigator.of(context).pop(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2198,12 +2055,19 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                   magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                   key: const ValueKey<String>('folder-edit-name-field'),
                   controller: _nameController,
-                  enabled: !_isSaving,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) {
+                    if (_taken != null) setState(() => _taken = null);
+                  },
                   decoration: _buildFolderFieldDecoration(
                     context: context,
                     label: l10n.folderName,
                     hint: l10n.folderName,
+                  ).copyWith(
+                    errorText: _taken == null
+                        ? null
+                        : l10n.folderNameTaken(_taken!),
+                    errorMaxLines: 3,
                   ),
                 ),
               ),
@@ -2237,7 +2101,7 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                   ],
                 ),
                 selected: _selectedIconAlias == null,
-                onSelected: _isSaving ? null : (_) => _selectIcon(null),
+                onSelected: (_) => _selectIcon(null),
               ),
               // An icon chosen on the web stays the folder's choice.
               if (customFolderIconAlias(_folder.meta?['icon']?.toString())
@@ -2245,7 +2109,7 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                 AdaptiveChip.choice(
                   label: Text(customFolderIconLabel(custom)),
                   selected: _selectedIconAlias == custom,
-                  onSelected: _isSaving ? null : (_) => _selectIcon(custom),
+                  onSelected: (_) => _selectIcon(custom),
                 ),
               for (final option in folderIconOptions)
                 AdaptiveChip.choice(
@@ -2262,16 +2126,13 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                     ],
                   ),
                   selected: _selectedIconAlias == option.alias,
-                  onSelected: _isSaving
-                      ? null
-                      : (_) => _selectIcon(option.alias),
+                  onSelected: (_) => _selectIcon(option.alias),
                 ),
             ],
           ),
           const SizedBox(height: Spacing.sm),
           FolderEmojiField(
             icon: _selectedIconAlias,
-            enabled: !_isSaving,
             onChanged: _selectIcon,
           ),
           const SizedBox(height: Spacing.lg),
@@ -2279,15 +2140,14 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               ConduitTextButton(
-                onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                onPressed: () => Navigator.of(context).pop(),
                 text: l10n.cancel,
               ),
               const SizedBox(width: Spacing.sm),
               ConduitButton(
-                onPressed: _isSaving ? null : _save,
+                onPressed: _save,
                 text: l10n.save,
                 isCompact: true,
-                isLoading: _isSaving,
               ),
             ],
           ),

@@ -169,17 +169,32 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
     });
   }
 
-  /// The server took a rename or a move of folder [id]: writes only that,
-  /// over the row as it is stored now, and leaves the rest (unsent edits and
-  /// their dirty mark, the open state) as it is. Caller holds the folder
+  /// The server took a new name, icon or parent of folder [id]: writes only
+  /// that, over the row as it is stored now, and leaves the rest (unsent edits
+  /// and their dirty mark, the open state) as it is. Caller holds the folder
   /// lock.
-  Future<void> recordServerNameOrParent(
+  Future<void> recordServerEdit(
     String id, {
     Value<String> name = const Value.absent(),
     Value<String?> parentId = const Value.absent(),
-  }) => (update(folders)..where((t) => t.id.equals(id))).write(
-    FoldersCompanion(name: name, parentId: parentId),
-  );
+    String? icon,
+  }) => transaction(() async {
+    var extra = const Value<String>.absent();
+    if (icon != null) {
+      final row = await getFolder(id);
+      if (row == null) return;
+      final stored = decodeJsonMap(row.rawExtra);
+      final meta = stored['meta'];
+      stored['meta'] = <String, dynamic>{
+        if (meta is Map) ...Map<String, dynamic>.from(meta),
+        'icon': icon,
+      };
+      extra = Value(jsonEncode(stored));
+    }
+    await (update(folders)..where((t) => t.id.equals(id))).write(
+      FoldersCompanion(name: name, parentId: parentId, rawExtra: extra),
+    );
+  });
 
   Future<void> hardDelete(String folderId) {
     return (delete(folders)..where((t) => t.id.equals(folderId))).go();

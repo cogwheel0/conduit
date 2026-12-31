@@ -2,7 +2,7 @@
 //! does): the old one until the new answer is synced, which can say just the same.
 
 use super::*;
-use conduit_protocol::AnswerPresentationDto;
+use conduit_protocol::{AnswerPresentationDto, ChatMessageVersionDto};
 
 /// What the stored copy of such an answer was before it.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,8 +107,31 @@ pub(super) struct Finished {
     answer: LiveTurn,
     /// Its question, where that isn't stored yet either.
     question: Option<ChatMessageDto>,
+    /// The question that one was edited from, and its words: a copy from before the edit has
+    /// it, with what came after.
+    edited: Option<(String, String)>,
     /// It stands in the place of the answer it was written anew for.
     anew: bool,
+}
+
+impl Finished {
+    pub(super) fn is_of(&self, message_id: &str) -> bool {
+        self.answer.message_id == message_id
+    }
+
+    /// Where `messages` are from before its question was edited: the place of the old one.
+    /// `next` is the answer after this one.
+    fn old_turn_at(&self, messages: &[ChatMessageDto], next: Option<&String>) -> Option<usize> {
+        let ((old, words), question) = (self.edited.as_ref()?, self.question.as_ref()?);
+        let at = messages.iter().position(|m| &m.id == old)?;
+        let is_new = match *old == question.id {
+            true => messages[at].content != *words,
+            false => messages.iter().any(|m| m.id == question.id),
+        };
+        let mut after = messages[at + 1..].iter();
+        let goes_on = after.any(|m| self.is_of(&m.id) || Some(&m.id) == next);
+        (!is_new && !goes_on).then_some(at)
+    }
 }
 
 /// A message that no stored copy has yet, without its words. The wire leaves out what is
@@ -120,18 +143,76 @@ fn stand_in(id: &str, role: &str, timestamp_ms: i64) -> Option<ChatMessageDto> {
     serde_json::from_value(message).ok()
 }
 
+/// What is known of an answer by its name: what can be done with it, the stored copy says.
+fn named(display_name: Option<String>) -> AnswerPresentationDto {
+    AnswerPresentationDto {
+        display_name,
+        matched_model_id: None,
+        can_regenerate: false,
+        footer_actions: vec![],
+        inline_action_ids: None,
+        more_action_ids: None,
+    }
+}
+
+/// The answer `id`, written anew in the place of `old`, without its words: a new message with
+/// that one among its versions, and in the column of that one.
+fn in_place_of(old: &ChatMessageDto, id: &str) -> Option<ChatMessageDto> {
+    let mut new = stand_in(id, "assistant", old.timestamp_ms)?;
+    new.parent_id = old.parent_id.clone();
+    new.slot = old.slot;
+    new.model = old.model.clone();
+    new.answer = Some(named(answer_name(old)));
+    new.versions = old.versions.clone();
+    new.versions.push(ChatMessageVersionDto {
+        id: old.id.clone(),
+        content: old.content.clone(),
+        shown_text: old.shown_text.clone(),
+        timestamp_ms: old.timestamp_ms,
+        model: old.model.clone(),
+        model_name: old.model_name.clone(),
+        display_name: answer_name(old),
+        sources: old.sources.clone(),
+        usage: old.usage.clone(),
+        blocks: old.blocks.clone(),
+        artifacts: old.artifacts.clone(),
+        slot: old.slot,
+        merged: old.merged.clone(),
+        streaming: false,
+        error_code: old.error_code.clone(),
+        open_web_ui_links: old.open_web_ui_links,
+    });
+    new.comparison = old.comparison.clone();
+    // Under its old id the order says nothing: the versions are counted then.
+    if id != old.id {
+        for slot in &mut new.comparison {
+            if slot.answer_ids.contains(&old.id) {
+                slot.answer_ids.push(id.to_string());
+            }
+        }
+        if !old.sibling_ids.is_empty() {
+            new.sibling_ids = [old.sibling_ids.as_slice(), &[id.to_string()]].concat();
+        }
+    }
+    Some(new)
+}
+
 impl ChatStore {
     /// Another answer takes the overlay. The one that has just ended stays as it is until
     /// the stored copy has it, which may be empty yet, or without the whole turn.
     pub(super) fn keep_finished(&mut self) {
+        // Told by the answer that goes now.
+        let asked = self.pending_shown().cloned();
         let ended = (self.live.take()).filter(|l| !l.streaming() && !l.ended_with_nothing());
         let Some(answer) = ended else {
             return;
         };
-        let question = self
-            .pending_shown()
-            .filter(|asked| asked.replaces.is_none());
-        let question = question.and_then(|asked| {
+        let asked = asked
+            .as_ref()
+            .filter(|asked| asked.answer_id.as_ref() == Some(&answer.message_id));
+        let edited =
+            asked.and_then(|asked| Some((asked.replaces.clone()?, asked.replaces_text.clone())));
+        let question = asked.and_then(|asked| {
             let mut stored = stand_in(asked.message_id.as_ref()?, "user", asked.sent_ms)?;
             stored.content = asked.text.clone();
             stored.files = asked.files.clone();
@@ -140,6 +221,7 @@ impl ChatStore {
         self.finished = Some(Finished {
             answer,
             question,
+            edited,
             anew: false,
         });
         self.lay_finished();
@@ -147,12 +229,20 @@ impl ChatStore {
 
     /// Puts that answer over its stored copy, if that is behind it, or where it will be.
     pub(super) fn lay_finished(&mut self) {
+        let next = self.live.as_ref().map(|live| &live.message_id);
+        if let (Some(ended), Some(detail)) = (&self.finished, self.detail.get_mut())
+            && let Some(old) = ended.old_turn_at(&detail.messages, next)
+        {
+            detail.messages.truncate(old);
+        }
         let Some(Finished { answer, .. }) = &self.finished else {
             return;
         };
         let own = (self.messages().iter()).position(|m| m.id == answer.message_id);
         let at = own.or_else(|| self.replaced_at(answer));
-        let anew = own.is_none() && at.is_some();
+        let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
+        let is_old = |at: usize| stale.is_some_and(|old| old.is(&self.messages()[at]));
+        let anew = at.is_some() && own.is_none_or(is_old);
         // Without a row for it a copy is only late, however often: what was sent stays. One
         // that has the next turn says that it is gone.
         let next = self.live.as_ref().map(|live| &live.message_id);
@@ -165,7 +255,8 @@ impl ChatStore {
         let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
         let is_stored = stored_has_answer(messages, &answer.message_id, stale)
             && !stored_behind(messages, answer);
-        if is_stored || is_gone || answer.behind >= BEHIND_TRIES {
+        let is_over = own.is_some() && answer.behind >= BEHIND_TRIES;
+        if is_stored || is_gone || is_over {
             self.finished = None;
             return;
         }
@@ -183,28 +274,53 @@ impl ChatStore {
         let Some(m) = messages.get_mut(at) else {
             return;
         };
+        if anew && let Some(new) = in_place_of(m, &answer.message_id) {
+            *m = new;
+        }
         m.id = answer.message_id.clone();
         m.streaming = false;
-        m.model = answer.model.clone().or(m.model.take());
-        if let Some(name) = &answer.model_name {
-            // What can be done with it, the stored copy says.
-            let unknown = || AnswerPresentationDto {
-                display_name: None,
-                matched_model_id: None,
-                can_regenerate: false,
-                footer_actions: vec![],
-                inline_action_ids: None,
-                more_action_ids: None,
-            };
-            m.answer.get_or_insert_with(unknown).display_name = Some(name.clone());
+        if answer.model.is_some() {
+            m.model = answer.model.clone();
+            m.answer.get_or_insert_with(|| named(None)).display_name = answer.model_name.clone();
         }
         m.content = answer.text.clone();
         m.blocks = answer.display_blocks();
+        let sources = m
+            .blocks
+            .iter()
+            .find(|b| b.kind == MessageBlockKind::Sources);
+        if let Some(sources) = sources.and_then(|block| block.sources.clone()) {
+            m.sources = sources;
+        }
         m.artifacts = answer.artifacts.clone();
         m.open_web_ui_links = answer.open_web_ui_links;
         if let LivePhase::Failed { code, .. } = &answer.phase {
             m.error_code = Some(code.clone());
         }
+    }
+
+    /// Whether an answer written anew has its question asked again, which has the time of that
+    /// then, in the core as at Hermes: no time is above the answer.
+    pub fn asks_again(&self) -> bool {
+        (self.detail.as_ref()).is_some_and(|detail| detail.hermes.is_some())
+    }
+
+    /// Message `at`, if it is the question asked again for an answer that isn't stored yet.
+    pub fn asked_again(&self, at: usize) -> Option<Unstored<'_>> {
+        let messages = self.messages();
+        let live = self.live.as_ref().filter(|live| live.continued.is_none());
+        let live = live.filter(|_| self.stored_live().is_none());
+        let live = live.and_then(|live| Some((live, self.replaced_at(live)?)));
+        let ended = self.finished.as_ref().filter(|ended| ended.anew);
+        let ended = ended.map(|ended| &ended.answer).and_then(|answer| {
+            let mut stands = messages.iter();
+            Some((answer, stands.position(|m| m.id == answer.message_id)?))
+        });
+        let asks = |m: &ChatMessageDto| m.role == "user" && m.server_written.is_none() && !m.hidden;
+        let mut answers = live.into_iter().chain(ended).filter(|_| self.asks_again());
+        let (answer, _) =
+            answers.find(|(_, place)| messages[..*place].iter().rposition(asks) == Some(at))?;
+        Some((answer.began_ms, &messages[..at], self.remote_has_older))
     }
 
     /// Message `at`, if it stands in for one that isn't stored yet, and whether that is an
@@ -215,7 +331,7 @@ impl ChatStore {
         let message = messages.get(at)?;
         let (ms, anew) = if Some(message) == ended.question.as_ref() {
             (message.timestamp_ms, false)
-        } else if ended.anew && message.id == ended.answer.message_id {
+        } else if ended.anew && !self.asks_again() && message.id == ended.answer.message_id {
             (ended.answer.began_ms, true)
         } else {
             return None;

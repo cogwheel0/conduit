@@ -198,7 +198,7 @@ final class _HermesKeptAnswers {
       final turns = {
         for (final (:answerId, :turn) in kept)
           if (_openHermesTurnFrom(turn) case final known?
-              when !written.writes(answerId))
+              when !written.writes(answerId, chat: {chat.id}))
             answerId: known,
       };
       if (isNativeHermesConversation(chat)) {
@@ -581,7 +581,7 @@ Future<bool> hermesTurnIsKeptIn(
       kept.any(
         (it) =>
             _openHermesTurnFrom(it.turn)?.connection == inUse &&
-            !store.writes(it.answerId),
+            !store.writes(it.answerId, chat: {chatId}),
       );
 }
 

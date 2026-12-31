@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -32,9 +34,15 @@ import 'settled.dart';
 /// the profiles live in. This only translates between the protocol, which
 /// never carries a secret back out, and the core's profile.
 final class DirectService {
-  DirectService(this._container);
+  DirectService(this._container, {void Function()? modelsNamed})
+    : _modelsNamed = modelsNamed;
 
   final ProviderContainer _container;
+
+  /// Tells that [options] has more to say: the connections have named their
+  /// models since.
+  final void Function()? _modelsNamed;
+  bool _tellsOnceNamed = false;
 
   Future<DirectConnectionList> list() async {
     final profiles = await readSettled(
@@ -112,17 +120,13 @@ final class DirectService {
   /// What applies to every connection's models: images per request, and
   /// the context limits of the models that report no window of their own
   /// (mobile's Context Compaction).
+  ///
+  /// It waits for no connection: of one that still has to name its models it
+  /// tells later that they are there ([_modelsNamed]).
   Future<DirectOptions> options() async {
-    List<Model> models;
-    try {
-      models = (await readSettled(
-        _container,
-        directModelDiscoveryProvider.future,
-      )).models;
-    } on Object {
-      // No models listed now; the images setting still applies.
-      models = const <Model>[];
-    }
+    final discovery = _container.read(directModelDiscoveryProvider);
+    if (discovery.isLoading) _tellOnceNamed();
+    final models = discovery.value?.models ?? const <Model>[];
     final overrides = _container.read(directContextLengthOverridesProvider);
     return DirectOptions(
       imagesPerRequest: _container.read(directMaxImagesPerRequestProvider),
@@ -141,6 +145,19 @@ final class DirectService {
             ),
       ],
       contextLimitChoices: kDirectContextLengthOptions,
+    );
+  }
+
+  void _tellOnceNamed() {
+    if (_tellsOnceNamed) return;
+    _tellsOnceNamed = true;
+    unawaited(
+      readSettled(_container, directModelDiscoveryProvider.future)
+          .then<void>((_) {}, onError: (Object _) {})
+          .whenComplete(() {
+            _tellsOnceNamed = false;
+            _modelsNamed?.call();
+          }),
     );
   }
 

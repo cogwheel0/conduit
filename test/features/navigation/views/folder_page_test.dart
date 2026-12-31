@@ -91,6 +91,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/utils/uncovered_page.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -265,7 +266,6 @@ void main() {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
       }
-      await _saveWhileAway(tester, api);
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -2952,6 +2952,10 @@ Widget _buildHarness({
     conversations: conversations,
     folders: folders,
     settings: settings,
+    extraOverrides: [
+      foldersAvailableProvider.overrideWithValue(true),
+      openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
+    ],
   );
   addTearDown(container.dispose);
   return _buildHarnessFromContainer(container, useCupertino: useCupertino);
@@ -3041,6 +3045,7 @@ Widget _buildHarnessFromContainer(
     ),
   ];
   final router = GoRouter(
+    navigatorKey: NavigationService.navigatorKey,
     initialLocation: '/folder/work',
     refreshListenable: routerRefreshListenable,
     routes: [
@@ -3329,6 +3334,7 @@ Future<void> _saveWhileAway(
 
 class _FakeFolderApiService extends Fake implements ApiService {
   bool away = false;
+  Completer<void>? held;
   String? lastUpdatedName;
   Map<String, dynamic>? lastUpdatedMeta;
   Map<String, dynamic>? lastUpdatedData;
@@ -3369,6 +3375,7 @@ class _FakeFolderApiService extends Fake implements ApiService {
     Map<String, dynamic>? meta,
     String? parentId,
   }) async {
+    await held?.future;
     if (away) throw const OpenWebUiNotConnectedException();
     lastUpdatedName = name;
     lastUpdatedMeta = meta == null ? null : Map<String, dynamic>.from(meta);

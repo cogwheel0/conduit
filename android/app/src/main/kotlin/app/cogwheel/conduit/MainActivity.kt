@@ -468,6 +468,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "sdkInt" -> result.success(Build.VERSION.SDK_INT)
                 "deviceColors" -> result.success(deviceColors(this))
                 "touchExploration" -> result.success(accessibility.isTouchExplorationEnabled)
+                "noticeTime" -> result.success(noticeTime(accessibility))
                 else -> result.notImplemented()
             }
         }
