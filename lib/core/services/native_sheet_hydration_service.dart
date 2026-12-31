@@ -34,7 +34,10 @@ import 'package:conduit_core/models/server_memory.dart';
 
 import '../network/image_header_utils.dart';
 
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/kept_only_here.dart';
+import 'package:conduit_core/navigation/route_redirect.dart'
+    show isSettingsPageClosedInDemo;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatRegistryProvider, libreChatSessionProvider;
@@ -43,6 +46,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/utils/user_display_name.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import '../../features/hermes/widgets/hermes_connection_switcher.dart'
+    show hermesConnectionPressedProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
@@ -73,6 +78,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         directConnectionProfilesProvider;
 
 import '../utils/native_librechat_server_pages.dart';
+import '../utils/current_localizations.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_profile_root.dart';
@@ -100,6 +106,7 @@ import '../../shared/services/navigation_service.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/utils/read_settled.dart' show forgetFailure;
 
 import '../../shared/theme/theme_providers.dart';
 import '../../shared/services/app_package_info.dart';
@@ -385,7 +392,7 @@ class NativeSheetHydrationService {
       unawaited(_ref.read(modelsProvider.notifier).readAgain());
       return modelsAsync.requireValue;
     }
-    if (modelsAsync.hasError && refreshOnError) {
+    if (modelsAsync.hasError && !modelsAsync.isLoading && refreshOnError) {
       await _ref.read(modelsProvider.notifier).refresh();
     }
     return _ref.read(modelsProvider.future);
@@ -466,6 +473,10 @@ class NativeSheetHydrationService {
       final api = _ref.read(apiServiceProvider);
       final container = ProviderScope.containerOf(context, listen: false);
       final l10n = AppLocalizations.of(context);
+      // The sheet shows what is known as it opens: pinning is back the next time.
+      if (allowsPinning) {
+        forgetFailure(container, personalizationSettingsProvider);
+      }
       final pinnedModelIds = allowsPinning
           ? _ref.read(effectivePinnedModelIdsProvider)
           : const <String>[];
@@ -712,9 +723,20 @@ class NativeSheetHydrationService {
                 }
               },
         onTogglePinned: canTogglePinnedModels
-            ? (modelId) => _ref
-                  .read(personalizationSettingsProvider.notifier)
-                  .togglePinnedModel(modelId)
+            ? (modelId) async {
+                try {
+                  await _ref
+                      .read(personalizationSettingsProvider.notifier)
+                      .togglePinnedModel(modelId);
+                } catch (_) {
+                  // Over the picker, which has the row right as it opens again.
+                  final l10n = currentAppLocalizations();
+                  await bridge.presentAlert(
+                    title: l10n.errorMessage,
+                    actions: [NativeSheetAlertAction('ok', l10n.ok)],
+                  );
+                }
+              }
             : null,
         onReasoningEffortChanged: effortPolicy.visible ? effortRow?.pick : null,
         models: nativePresentationOptions,
@@ -857,6 +879,8 @@ class NativeSheetHydrationService {
     if (ctx == null || !ctx.mounted) return;
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return;
+
+    if (demoIsOn(_ref.read) && isSettingsPageClosedInDemo(detailId)) return;
 
     // Another page on screen means the health page is not.
     if (detailId != nativeSocketHealthDetailId) _stopFollowingHealth();
@@ -1452,12 +1476,45 @@ class NativeSheetHydrationService {
     return true;
   }
 
+  /// The notification switches the account keeps, as this phone has them now.
+  Object _accountNotificationPrefs() {
+    final s = _ref.read(appSettingsProvider);
+    return (
+      s.notificationsEnabled,
+      s.notificationSound,
+      s.notificationSoundAlways,
+    );
+  }
+
+  /// Reads the account's own switches and shows the page again where they
+  /// differ from [shown], what this phone had kept as the page was built. While
+  /// they can't be read, the page stays as it is ([_readFor] goes on trying).
+  Future<void> _followAccountNotificationPrefs(
+    int generation,
+    Object shown,
+  ) async {
+    if (!_ref.read(openWebUiAccountAvailableProvider)) return;
+    try {
+      await _readFor(
+        NativeSheetRoutes.notificationSettings,
+        personalizationSettingsProvider,
+      );
+    } catch (_) {
+      return;
+    }
+    if (_notificationsHydration.isActive(generation) &&
+        _accountNotificationPrefs() != shown) {
+      await hydrateDetail(NativeSheetRoutes.notificationSettings);
+    }
+  }
+
   /// Shows the local toggles at once, then adds the Webhook destinations group
   /// once the bounded permission and list reads settle.
   Future<void> _hydrateNativeNotificationsDetail(AppLocalizations l10n) async {
     final generation = _notificationsHydration.begin();
     try {
       final api = _ref.read(apiServiceProvider);
+      final shown = _accountNotificationPrefs();
       await _applyNativeDetail(
         NativeSheetDetailConfig(
           id: NativeSheetRoutes.notificationSettings,
@@ -1466,6 +1523,7 @@ class NativeSheetHydrationService {
         ),
         detailSheets: _nativePushDetailSheets(l10n),
       );
+      unawaited(_followAccountNotificationPrefs(generation, shown));
       final distributorsRead = await _readPushDistributors();
       final exactRead = await _readExactReminders();
       if ((await localAlertsLoaded(_ref) || distributorsRead || exactRead) &&
@@ -1935,41 +1993,13 @@ class NativeSheetHydrationService {
       final advanced = _ref.read(appSettingsProvider).advancedFeaturesEnabled;
 
       await _applyNativeDetail(
-        NativeSheetDetailConfig(
-          id: 'memory-manage',
-          title: l10n.manageMemories,
-          subtitle: l10n.savedMemoriesCount(memories.length),
-          items: [
-            buildNativeMemoryAddItem(l10n),
-            if (memories.isEmpty)
-              NativeSheetItemConfig(
-                id: 'memory-empty-info',
-                title: l10n.noMemoriesSaved,
-                sfSymbol: 'note.text',
-                kind: NativeSheetItemKind.info,
-              )
-            else ...[
-              for (final memory in memories)
-                NativeSheetItemConfig(
-                  id: 'memory-edit:${Uri.encodeComponent(memory.id)}',
-                  title: truncateNativeSheetMemory(memory.content),
-                  subtitle: nativeSheetMemoryUpdatedSubtitle(l10n, memory),
-                  sfSymbol: 'quote.bubble',
-                ),
-              NativeSheetItemConfig(
-                id: 'memory-clear-all',
-                title: l10n.clearAllMemories,
-                subtitle: l10n.clearAllMemoriesDescription,
-                sfSymbol: 'clear',
-                destructive: true,
-              ),
-            ],
-          ],
+        buildNativeMemoryList(l10n, memories),
+        detailSheets: buildNativeMemoryPages(
+          l10n,
+          memories,
+          _ref.read(unsavedMemoriesProvider),
+          advanced: advanced,
         ),
-        detailSheets: [
-          buildNativeMemoryAddDetail(l10n, advanced: advanced),
-          ...buildNativeMemoryEditDetails(l10n, memories, advanced: advanced),
-        ],
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -2134,7 +2164,13 @@ class NativeSheetHydrationService {
       read(openWebUiAccountsProvider),
       read(libreChatRegistryProvider),
       read(libreChatSessionProvider),
-      _ref.container.listen(primaryAccountProvider, (_, _) => redraw()),
+      for (final inUse in <ProviderListenable<Object?>>[
+        primaryAccountProvider,
+        hermesConnectionPressedProvider,
+        hermesActiveConnectionIdProvider,
+        hermesEnabledProvider,
+      ])
+        _ref.container.listen(inUse, (_, _) => redraw()),
     ];
   }
 

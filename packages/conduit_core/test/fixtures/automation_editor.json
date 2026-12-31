@@ -7,8 +7,8 @@
     {"active":true,"phase":"finished","allowed":["pause","run"]},
     {"active":true,"phase":"failed","allowed":["pause","run"]},
     {"active":true,"phase":"timedOut","allowed":["pause","run"]},
-    {"active":true,"phase":"idle","pending":false,"allowed":[]},
-    {"active":false,"phase":"idle","pending":true,"allowed":[]},
+    {"active":true,"phase":"idle","pending":false,"allowed":["resume"]},
+    {"active":false,"phase":"idle","pending":true,"allowed":["pause"]},
     {"active":true,"phase":"idle","deleting":true,"allowed":[]},
     {"active":true,"phase":"idle","available":false,"allowed":[]}
   ],

@@ -1,9 +1,21 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart' show ListEquality;
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart'
+    show openWebUiAccountOwnerMarkerStoreProvider;
+import 'package:conduit_core/auth/openwebui_account_summaries.dart'
+    show openWebUiAccountSummariesProvider;
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
+import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
+    show undecidedRepliesProvider;
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
+    show draftIsBlank, draftWithMessages;
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
@@ -17,13 +29,17 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/shared_link_chat.dart' show isSharedLinkChatId;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show demoWentTo;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -31,7 +47,9 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
+import 'draft_mentions.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
@@ -57,7 +75,9 @@ final class DraftsService {
     bool windowsPickModels = false,
     DraftItemsService? items,
     void Function()? modelsChanged,
+    Timer Function(Duration, void Function())? deadline,
   }) : _temporary = temporary,
+       _deadline = deadline ?? Timer.new,
        _modelsChanged = modelsChanged,
        _items = items,
        _windowsPickModels = windowsPickModels;
@@ -65,8 +85,15 @@ final class DraftsService {
   final ProviderContainer _container;
   final TemporaryChats _temporary;
 
+  /// Starts a read's time limit (a [Timer]; a test has its own).
+  final Timer Function(Duration, void Function()) _deadline;
+
   /// Reads a chat from its server, if it isn't open.
   Future<void> Function(String chatId)? readsChat;
+
+  /// The connection that a Hermes session is known to be on, where it isn't the one
+  /// in use.
+  String? Function(String sessionId)? hermesElsewhere;
 
   /// Tells the windows that what was said of a model may be another now.
   final void Function()? _modelsChanged;
@@ -82,10 +109,94 @@ final class DraftsService {
   /// else that is where the app's own composer keeps it.
   final bool _windowsPickModels;
 
+  /// What was typed in the demo, by its box: kept while the app runs, and stored
+  /// nowhere.
+  final _demo = <({String? chatId, String? folderId}), Draft>{};
+
+  /// The box of [chatId], or of a new chat in [folderId]: an existing chat's is the
+  /// same whatever folder is named with it.
+  static ({String? chatId, String? folderId}) _boxOf(
+    String? chatId,
+    String? folderId,
+  ) => (chatId: chatId, folderId: chatId == null ? folderId : null);
+  ProviderSubscription<Object>? _afterDemo;
+  Future<void>? _takingOver;
+
+  bool _keptInDemo(String? chatId) =>
+      demoIsOn(_container.read) && !_temporary.contains(chatId ?? '');
+
+  Draft _keepInDemo(DraftSave request) {
+    // The words of its New Chat are for whatever has the chats after it.
+    _afterDemo ??= _container.listen(
+      newChatDraftStoresProvider,
+      (_, _) => unawaited(_takeOver()),
+    );
+    final box = _boxOf(request.chatId, request.folderId);
+    final before = _demo[box] ?? const Draft();
+    return _demo[box] = before.copyWith(
+      text: request.text ?? before.text,
+      mentions: request.text == null ? before.mentions : request.mentions,
+    );
+  }
+
+  /// Stores the words left in the demo's New Chat once it went over into an account
+  /// or a connection, and that one's storage is open.
+  Future<void> _takeOver() => _takingOver = () async {
+    await _takingOver;
+    final left = _demo[_boxOf(null, null)];
+    final words = left?.text ?? '';
+    final to = demoWentTo(_container);
+    if (words.isEmpty || to == null || demoIsOn(_container.read)) return;
+    // An account's are for no other, and wait for its sign-in.
+    if (to.account case final account?
+        when account != _account().id ||
+            DraftItemsService.storageOfAccount(_container) == null) {
+      return;
+    }
+    final draft = newChatDraftOfAnyModel(_container.read, folderId: null);
+    final store = draft.store;
+    if (store == null) return;
+    try {
+      await store.saveOver(
+        draft.scope,
+        draft.chatId,
+        // The window can have had them stored itself.
+        (row) => row.contains(words)
+            ? row
+            : draftWithMessages(row, [words], plain: true),
+      );
+      // Not what was typed since, back in the demo.
+      _demo.removeWhere((_, draft) => identical(draft, left));
+    } on Object catch (error) {
+      // They are looked for again with the next read.
+      DebugLogger.warning(
+        'demo-words-not-stored',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }();
+
   Future<Draft> get(DraftRef ref) async {
+    if (_keptInDemo(ref.chatId)) {
+      return _demo[_boxOf(ref.chatId, ref.folderId)] ?? const Draft();
+    }
+    if (ref.chatId == null && _demo.isNotEmpty) await _takeOver();
     final context = await contextFor(ref.chatId, ref.folderId);
+    final storage = await _storageInCharge();
     final store = context.store;
-    if (store == null) return const Draft(stored: false);
+    if (store == null) {
+      if (ref.chatId case final chatId?
+          when _windowsPickModels && !_isElsewhere(chatId)) {
+        _checkStorage(_account());
+      }
+      return switch (ref.chatId) {
+        final chatId? => _returnedTo(chatId).copyWith(
+          keptIn: await DraftItemsService.idOf(storage),
+        ),
+        null => const Draft(stored: false),
+      };
+    }
     if (ref.chatId case final chatId?
         when await store.hasUnsettledEdits(context.scope, context.chatId)) {
       try {
@@ -95,15 +206,97 @@ final class DraftsService {
         // Not now: they are left out, and wait for the next read.
       }
     }
-    final stored = await store.readAll(context.scope, context.chatId);
+    final (unsent: stored, :returned) = _windowsPickModels
+        ? await store.show(context.scope, context.chatId)
+        : (
+            unsent: await store.readAll(context.scope, context.chatId),
+            returned: const <String>[],
+          );
+    final mentions = DraftMentions.of(stored.items, stored.text);
     return Draft(
       text: stored.text,
+      mentions: _items == null || mentions.isEmpty ? null : mentions,
       items: _items == null ? null : DraftItemsService.told(stored.items),
       model: switch (stored.model) {
         final model? when ref.chatId == null => _told(model),
         _ => null,
       },
+      keptIn: await DraftItemsService.idOf(storage),
+      returned: returned.isEmpty ? null : returned,
     );
+  }
+
+  /// [text] is the draft's from now on, with [mentions] in it: one write.
+  Future<void> _saveWords(
+    ComposerDraftContext draft,
+    String text,
+    List<ComposerMentionDto> mentions,
+    List<String> returned,
+    ({StoredComposerModel? model})? wordsFor,
+  ) async {
+    if (_items case final items?) {
+      await items.saveWords(
+        draft,
+        text,
+        DraftMentions.encode(text, mentions),
+        returned: returned,
+        wordsFor: wordsFor,
+      );
+    } else {
+      await draft.store!.save(draft.scope, draft.chatId, text);
+    }
+  }
+
+  /// What was given back to the windows' chats of a sign-in, until one has said that
+  /// it has it.
+  final _given = Expando<Map<String, Draft>>();
+
+  /// The replies that did not arrive in another person's chat, with what went
+  /// along. Nothing else has them, and the answer can be lost: they are given until
+  /// a window's save names all of it ([_gotBack]).
+  Draft _returnedTo(String chatId) {
+    final replies = _container.read(undecidedRepliesProvider);
+    final given = _given[replies] ??= {};
+    final before = given[chatId];
+    final items = [...?before?.items];
+    final words = replies.takeReturned(
+          chatId,
+          into: (along) => items.addAll([
+            for (final file in along.files)
+              DraftItemDto(
+                file: DraftFileDto(
+                  name: file.fileName,
+                  size: file.fileSize,
+                  fileId: file.fileId,
+                  destination: AttachmentDestination.openWebUi.name,
+                  account: _container.read(apiServiceProvider)?.serverConfig.id,
+                ),
+              ),
+            for (final item in along.context)
+              DraftItemDto(context: contextToDto(item)),
+          ]),
+        );
+    final now = Draft(
+      text: [
+        if (before != null && before.text.isNotEmpty) before.text,
+        ...words,
+      ].join('\n\n'),
+      items: items.isEmpty ? null : items,
+      stored: false,
+    );
+    if (now.text.isNotEmpty || items.isNotEmpty) given[chatId] = now;
+    return now;
+  }
+
+  /// A window has what chat [chatId] was given back, if its save names just that.
+  void _gotBack(String chatId, String? text, List<DraftItemDto>? items) {
+    final given = _given[_container.read(undecidedRepliesProvider)];
+    final Draft(text: words, items: along) =
+        given?[chatId] ?? const Draft(stored: false);
+    if (text == words &&
+        const ListEquality<DraftItemDto>().equals(items ?? [], along ?? [])) {
+      given?.remove(chatId);
+    }
   }
 
   DraftModelDto _told(StoredComposerModel model) {
@@ -162,7 +355,8 @@ final class DraftsService {
   }
 
   Future<Draft> save(DraftSave request) async {
-    final DraftSave(:text, :items, :account, :model) = request;
+    final DraftSave(:text, :mentions, :items, :account, :model, :returned) =
+        request;
     if (account != null) {
       // The place found from here on is this account's ([_checkAccount]).
       if (_account().id == null) await _serverKnown();
@@ -176,28 +370,73 @@ final class DraftsService {
     // To the end: once another account is in charge, nothing more is written.
     final its = _account();
     void sameAccount() => _checkAccount(its, settling: true);
+    if (_keptInDemo(request.chatId)) return _keepInDemo(request);
+    if (request.chatId == null) await _takingOver;
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
-    if (store == null) return Draft(text: text ?? '', stored: false);
+    if (store == null) {
+      if (request.chatId case final chatId?) _gotBack(chatId, text, items);
+      return Draft(text: text ?? '', stored: false);
+    }
     try {
-      sameAccount();
-      // First: the words never stand there without the model they are for.
-      if (model != null && request.chatId == null) {
-        await store.saveModel(
-          context.scope,
-          context.chatId,
-          model.isEmpty ? null : _picked(model),
-        );
+      // In line before what the draft held is looked at. The words don't stand in
+      // that line: their write names the messages itself.
+      final has = returned == null
+          ? null
+          : store.hasReturned(context.scope, context.chatId, returned);
+      has?.ignore();
+      Future<bool> save([SeenInDraft? seen]) async {
+        sameAccount();
+        final wordsFor = model != null && request.chatId == null
+            ? (model: model.isEmpty ? null : _picked(model))
+            : null;
+        // Before what it is for, if not in one write with that.
+        if (wordsFor != null && (text == null || _items == null)) {
+          await store.saveModel(
+            context.scope,
+            context.chatId,
+            wordsFor.model,
+            // Alone it is a pick; else it goes along with what is written.
+            picked: text == null && items == null,
+          );
+        }
+        if (text != null) {
+          await _saveWords(
+            context,
+            text,
+            mentions ?? const [],
+            returned ?? const [],
+            wordsFor,
+          );
+        }
+        if (items != null && _items != null) {
+          final stored = await _items.save(
+            context,
+            items,
+            atWrite: sameAccount,
+            seen: seen,
+          );
+          if (stored == null) return false;
+        }
+        // Now, not as somebody reads it: another window may just have picked one.
+        if (request.chatId == null &&
+            (text != null || items != null) &&
+            draftIsBlank(text)) {
+          try {
+            await store.forgetModelOfNothing(context.scope, context.chatId);
+          } on StateError {
+            // Its storage is closed. What was to be stored is.
+          }
+        }
+        return true;
       }
-      if (text != null) await store.save(context.scope, context.chatId, text);
-      if (items != null &&
-          await _items?.save(context, items, atWrite: sameAccount) == false) {
-        return Draft(text: text ?? '', stored: false);
-      }
-      // Now, not as somebody reads it: another window may just have picked one.
-      if (request.chatId == null && (text != null || items != null)) {
-        await store.forgetModelOfNothing(context.scope, context.chatId);
-      }
+
+      final stored =
+          await (items == null || _items == null
+              ? save()
+              : _items.beforeSave(context, items, save));
+      await has;
+      if (!stored) return Draft(text: text ?? '', stored: false);
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -219,19 +458,30 @@ final class DraftsService {
         (request.temporary || _container.read(temporaryChatEnforcedProvider))) {
       return null;
     }
+    if (demoIsOn(_container.read)) {
+      // Its chat is stored nowhere: nobody would ever say that it is safe.
+      if (request.fromDraft) {
+        _demo.remove(_boxOf(request.chatId, request.folderId));
+      }
+      return null;
+    }
     try {
       // The app's own composer sends all but a follow-up.
       final fromBox = !_windowsPickModels && !request.followUp;
+      final draft = await contextFor(request.chatId, request.folderId);
       final sent = _container
           .read(sentMessagesProvider)
           .keep(
-            await contextFor(request.chatId, request.folderId),
+            draft,
             request.text,
             model: _sentTo(request),
             plain: _windowsPickModels,
             withItems: fromBox || request.fromDraft,
             takes: request.fromDraft,
-            boxHasIt: fromBox,
+            picked: _windowsPickModels
+                ? DraftMentions.encode(request.text, request.mentions)
+                : null,
+            boxTakesBack: fromBox,
           );
       await sent?.stored;
       return sent;
@@ -251,9 +501,8 @@ final class DraftsService {
     String? chatId,
     String? folderId,
   ) async {
-    if (!_windowsPickModels || chatId != null) {
-      return _context(chatId, folderId);
-    }
+    if (!_windowsPickModels) return _context(chatId, folderId);
+    if (chatId != null) return _ofChat(chatId);
     final (:draft, :account) = await _newChat(folderId);
     void sameAccount() => _checkAccount(account);
     try {
@@ -270,6 +519,86 @@ final class DraftsService {
     return draft;
   }
 
+  /// Where the stored chat [chatId] keeps its draft. As a new chat's ([_newChat]), one
+  /// that the account has is waited for: a process just started would say that
+  /// nothing is stored.
+  Future<ComposerDraftContext> _ofChat(String chatId) {
+    if (_isElsewhere(chatId)) return _context(chatId, null);
+    return _inTime((inTime) async {
+      final asked = _account();
+      await _signInSettled(inTime);
+      final account = _checkAccount(asked, settling: true);
+      await inTime(accountStoreForRead(_container) ?? Future<void>.value());
+      _checkAccount(account);
+      final draft = await _context(chatId, null);
+      if (draft.store == null && _storageToCome()) throw _notOpenYet;
+      return draft;
+    });
+  }
+
+  /// Whether [chatId]'s draft, if it has one, is not the account's.
+  bool _isElsewhere(String chatId) =>
+      chatId.startsWith('direct-local:') ||
+      hermesSessionOf(chatId) != null ||
+      isSharedLinkChatId(chatId) ||
+      ownerOfReplied(_container, chatId) != null ||
+      _temporary.contains(chatId);
+
+  /// [account] has its drafts in its own storage only: this device's are nobody's.
+  /// Without a session it isn't open, and nobody can say what is in it.
+  void _checkStorage(_Account account) {
+    if (account.id == null ||
+        DraftItemsService.storageOfAccount(_container) != null ||
+        // The demo has none, whatever account is there.
+        _container.read(reviewerModeProvider)) {
+      return;
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.sessionExpired,
+      debugMessage: 'the account has no storage without a session',
+    );
+  }
+
+  /// Whether nobody ever signed in to [account]. It has no words then, and a new
+  /// chat's are this device's, where its messages go too. The sign-in's own state
+  /// is the same for an account whose session ran out. [account] can be another one
+  /// by the time this is answered.
+  Future<bool> _nobodysYet(_Account account) async {
+    final id = account.id;
+    if (id == null ||
+        account.kind != PrimaryAccountKind.openWebUi ||
+        _container.read(openWebUiAccountSummariesProvider)[id]?.name != null ||
+        // Older versions left this one only.
+        _container.read(openWebUiAccountOwnerMarkerStoreProvider).read(id) !=
+            null) {
+      return false;
+    }
+    try {
+      // Neither could be written, perhaps, as somebody signed in.
+      final signedIn = await _container
+          .read(optimizedStorageServiceProvider)
+          .accountIdsWithSession();
+      return !signedIn.contains(id);
+    } on Object {
+      // Not known: as an account's.
+      return false;
+    }
+  }
+
+  /// What [Draft.keptIn] stands for: the storage of the account in charge, or this
+  /// device's where that one is [_nobodysYet].
+  Future<AppDatabase?> _storageInCharge() async {
+    if (_items == null) return null;
+    return _items.ofAccount ??
+        (await _nobodysYet(_account())
+            ? _container.read(directLocalDatabaseProvider)
+            : null);
+  }
+
+  static final _notOpenYet = TimeoutException(
+    "the account's storage is not open yet",
+  );
+
   /// How long a read waits for the account: nobody can type in its box
   /// meanwhile. As long as a new chat waits for the account's rights.
   static const Duration _settling = kAccountRightsWait;
@@ -281,16 +610,9 @@ final class DraftsService {
   Future<({ComposerDraftContext draft, _Account account})> _newChat(
     String? folderId, {
     bool settled = true,
-  }) async {
+  }) {
     final asked = _account();
-    final late = Completer<void>();
-    late.future.ignore();
-    final limit = Timer(
-      _settling,
-      () => late.completeError(TimeoutException('the account is not settled')),
-    );
-    Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
-    try {
+    return _inTime((inTime) async {
       var account = asked;
       if (settled) {
         await _signInSettled(inTime);
@@ -302,12 +624,29 @@ final class DraftsService {
       } else {
         await _serverKnown();
       }
+      final nobodys = _nobodysYet(_checkAccount(account));
+      await inTime(nobodys);
+      final isNobodys = await nobodys;
       account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
-      if (draft.store == null && _storageToCome()) {
-        throw TimeoutException("the account's storage is not open yet");
-      }
+      if (draft.store == null && _storageToCome()) throw _notOpenYet;
+      if (!isNobodys) _checkStorage(account);
       return (draft: draft, account: account);
+    });
+  }
+
+  /// Runs [work], whose waits end after [_settling]: it fails then.
+  Future<T> _inTime<T>(
+    Future<T> Function(Future<void> Function(Future<void> wait) inTime) work,
+  ) async {
+    final late = Completer<void>();
+    late.future.ignore();
+    final limit = _deadline(
+      _settling,
+      () => late.completeError(TimeoutException('the account is not settled')),
+    );
+    try {
+      return await work((wait) => Future.any([wait, late.future]));
     } on TimeoutException {
       throw const RpcError(
         code: ConduitErrorCodes.timeout,
@@ -318,20 +657,25 @@ final class DraftsService {
     }
   }
 
-  /// Whether the account in use has storage that isn't open yet.
+  /// Whether the account in use has storage that isn't open yet. The demo waits for
+  /// none.
   bool _storageToCome() =>
+      _accountStorageToCome() && !demoIsOn(_container.read);
+
+  bool _accountStorageToCome() =>
       _container.read(primaryAccountKindProvider) ==
           PrimaryAccountKind.libreChat
       ? _container.read(libreChatDatabaseProvider) == null &&
             _container.read(libreChatAuthNavigationStateProvider) !=
                 AuthNavigationState.needsLogin
-      : _container.read(activeServerProvider).value != null &&
-                // Not said to be there while its sign-in is still read.
-                _container.read(authNavigationStateProvider) ==
-                    AuthNavigationState.loading ||
-            _container.read(openWebUiAccountAvailableProvider) &&
-                _container.read(openWebUiDatabaseAccessProvider) !=
-                    OpenWebUiDatabaseAccessPhase.closed;
+      : _container.read(appDatabaseProvider) == null &&
+            (_container.read(activeServerProvider).value != null &&
+                    // Not said to be there while its sign-in is still read.
+                    _container.read(authNavigationStateProvider) ==
+                        AuthNavigationState.loading ||
+                _container.read(openWebUiAccountAvailableProvider) &&
+                    _container.read(openWebUiDatabaseAccessProvider) !=
+                        OpenWebUiDatabaseAccessPhase.closed);
 
   Future<void> _serverKnown() async {
     try {
@@ -445,7 +789,8 @@ final class DraftsService {
 
   /// Enough of [chatId]'s conversation to place its draft: whose it is, and
   /// where its messages are kept. A Hermes session's transcript is not
-  /// fetched for that, nor a temporary chat's (which keeps no draft).
+  /// fetched for that, nor a temporary chat's or one opened by a shared link, which
+  /// keep no draft.
   Future<Conversation> _conversation(String chatId) async {
     final now = DateTime.now();
     final bare = Conversation(
@@ -460,16 +805,22 @@ final class DraftsService {
           metadata: <String, dynamic>{
             'backend': 'hermes',
             'hermesSessionId': sessionId,
+            kHermesConnectionIdentityMetadataKey: ?hermesElsewhere?.call(sessionId),
           },
         ),
       );
     }
-    if (_temporary.contains(chatId)) return bare;
+    if (_temporary.contains(chatId) || isSharedLinkChatId(chatId)) return bare;
     // Never read from the server, which does not know such an id.
     if (TemporaryChats.isTemporary(chatId)) {
       return await _keptHere(chatId)
           ? withChatStorageProvenance(bare, ChatStorageKind.openWebUi)
           : bare;
+    }
+    // Another person's stays theirs, also while it can't be read: nothing of it is
+    // stored.
+    if (ownerOfReplied(_container, chatId) case final owner?) {
+      return bare.copyWith(userId: owner);
     }
     try {
       return await readStoredChat(_container, chatId);

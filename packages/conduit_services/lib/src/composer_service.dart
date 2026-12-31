@@ -243,7 +243,9 @@ final class ComposerService {
         ? null
         : await _shownModel(query.modelId);
     final read = _container.read;
-    final kinds = composerAttachmentKinds(read, model);
+    final kinds = model == null
+        ? composerAttachmentKindsBeforeModel(read, conversation)
+        : composerAttachmentKinds(read, model);
     // A Hermes chat's files go to its gateway (`/hermes-files`), never
     // through the uploads to Open WebUI: offered only where the gateway
     // takes them. The phone reads a Hermes chat's files on the device.
@@ -387,8 +389,8 @@ final class ComposerService {
       // Users and channels are Open WebUI's, and a turn that never reaches
       // the server would carry their tokens as plain text.
       mentions: openWebUi && !directModel,
-      steer: isHermesDesktopComposer(read, model),
-      redirect: composerRedirectAvailable(read, model),
+      steer: hermesTakesBusyMessages(read, model, conversation),
+      redirect: composerRedirectAvailable(read, model, conversation),
       hermesPaths: isHermesDesktopComposer(read, model),
       hermesFiles: hermesFiles,
       attachmentRoute: route == null

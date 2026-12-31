@@ -92,12 +92,13 @@ extension on ModelsService {
   /// false) does not wait for one on its way.
   Future<({core.Model? model, String? runs, RpcError? refusal})> _ownModel(
     String? chatId,
+    Conversation? chat,
     _ModelInputs read,
     core.Model? pick,
     AccountScope account,
     bool wait,
   ) async {
-    final id = pick?.id ?? read.chat!.model!.trim();
+    final id = pick?.id ?? chat!.model!.trim();
     final listed = read.listed ?? const <core.Model>[];
     // Looked for only once the chat's own model is gone, and each only once
     // the one before does not fit.
@@ -111,7 +112,7 @@ extension on ModelsService {
     for (var left = maxModelQuestions; left > 0; left--) {
       switch (chatModelOf(
         _container.read,
-        read.chat,
+        chat,
         known: pick,
         selected: read.selected,
         standIn: (model: standIn),
@@ -131,7 +132,7 @@ extension on ModelsService {
             model: null,
             runs: null,
             refusal: backendRefusal(
-              _backendOff(pick, read.chat) ?? whyModelIsGone(_container, id),
+              _backendOff(pick, chat) ?? whyModelIsGone(_container, id),
               model: id,
             ),
           );
@@ -154,8 +155,8 @@ extension on ModelsService {
       }
     }
     final reason =
-        _backendOff(pick, read.chat) ??
-        (_serviceOf(pick, read.chat).isLibreChat || whoIsUnread
+        _backendOff(pick, chat) ??
+        (_serviceOf(pick, chat).isLibreChat || whoIsUnread
             ? ChatBackendNotReady.modelsUnread
             : null);
     return (
@@ -217,5 +218,63 @@ extension on ModelsService {
     return service.isDirect || openWebUiSignedIn(_container)
         ? null
         : ChatBackendNotReady.openWebUiSignedOut;
+  }
+}
+
+/// A turn on its way ([ModelsService.sending]): the account and chat it
+/// was sent from, New Chat's pick then, and the newest revision then.
+final class ModelSend {
+  ModelSend._(
+    this._account,
+    this._fromChat,
+    this._slotKey,
+    this._slot,
+    this._revision,
+  );
+
+  final AccountScope _account;
+  final String? _fromChat;
+
+  /// Where the pick it may take is kept ([ModelsService._slotOf]).
+  final String? _slotKey;
+  _Pick? _slot;
+
+  /// What the turn says of its box ([SendTurn.picked]).
+  String? _saidPicked;
+
+  /// Its own box's pick, where that is not the one kept there.
+  core.Model? _picked;
+  final int _revision;
+
+  /// The coding agent found gone for it, New Chat's or its own box's: the turn
+  /// doesn't run on that one, and leaves it to no chat.
+  String? _gone;
+
+  /// From a temporary new chat, which runs no coding agent.
+  bool get _isTemporary => _slotKey == ModelsService._temporaryNewChat;
+}
+
+/// The model a turn on its way runs with.
+extension ModelsOfTurns on ModelsService {
+  /// The model the turn of [send] runs with: the one it [named], else its
+  /// box's pick, where another's took its place, else [modelFor]'s. A box that
+  /// says none was picked may only not have it listed, so the one kept is not
+  /// passed over.
+  ///
+  /// Refused where that is a coding agent found gone for this turn: the box
+  /// shows it, and nobody chose another.
+  Future<String> modelOf(ModelSend send, [String? named]) async {
+    final own = send._isTemporary && isTerminalAgentModel(send._picked)
+        ? null
+        : send._picked?.id;
+    final model = named ?? own;
+    if (send._gone != null && (model ?? send._saidPicked) == send._gone) {
+      throw backendRefusal(
+        ChatBackendNotReady.modelUnavailable,
+        model: send._gone!,
+      );
+    }
+    return model ??
+        await modelFor(send._fromChat, temporary: send._isTemporary);
   }
 }

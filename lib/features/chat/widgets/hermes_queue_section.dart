@@ -15,6 +15,7 @@ Widget _hermesQueueRow(
 Future<void> showHermesQueueSheet(BuildContext context, String storedId) {
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (_) => HermesQueueSheet(storedId: storedId),
   );
@@ -35,7 +36,8 @@ class HermesQueueSheet extends ConsumerStatefulWidget {
   ConsumerState<HermesQueueSheet> createState() => _HermesQueueSheetState();
 }
 
-class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
+class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
+    with HoldsOpen {
   final TextEditingController _editController = TextEditingController();
 
   /// The message being edited, as it was listed when Edit was tapped: kept
@@ -75,6 +77,10 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     _insertion = ref.read(composerTextInsertionProvider.notifier);
     _scope = ProviderScope.containerOf(context, listen: false);
   }
+
+  @override
+  bool get holdsOpen =>
+      _editing != null && _editController.text.trim().isNotEmpty;
 
   @override
   void dispose() {

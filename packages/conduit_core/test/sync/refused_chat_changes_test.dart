@@ -2,13 +2,23 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show archiveConversation, deleteConversation, pinConversation;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -16,6 +26,7 @@ import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
@@ -35,6 +46,11 @@ const _gone = "We could not find what you're looking for :/";
 const _prohibited =
     'You do not have permission to access this resource. '
     'Please contact your administrator for assistance.';
+
+final _away = DioException.connectionError(
+  requestOptions: RequestOptions(path: '/api/v1/chats/heron'),
+  reason: 'away',
+);
 
 /// Open WebUI refusing the changes of the chats in [terminalWriteIds], and
 /// answering a read of one in [readRefusals] with a 401 in those words.
@@ -58,8 +74,22 @@ class _Client extends FakeSyncApiClient {
   final archiveRefused = <String>{};
 
   @override
-  Future<Map<String, dynamic>?> toggleArchive(String id) =>
-      archiveRefused.contains(id) ? throw _refusal : super.toggleArchive(id);
+  Future<Map<String, dynamic>?> toggleArchive(String id) async {
+    await onToggle?.call();
+    if (archiveRefused.contains(id)) throw _refusal;
+    final taken = await super.toggleArchive(id);
+    onArchived?.call();
+    return taken;
+  }
+
+  /// Run once the server took an archive.
+  void Function()? onArchived;
+
+  @override
+  Future<bool> deleteChat(String id) async {
+    await onToggle?.call();
+    return super.deleteChat(id);
+  }
 
   /// Chats whose move is refused, and nothing else.
   final moveRefused = <String>{};
@@ -81,6 +111,28 @@ class _Client extends FakeSyncApiClient {
   Future<bool> getChatPinned(String id) =>
       _pinTaken.contains(id) ? throw _refusal : super.getChatPinned(id);
 
+  /// The status Open WebUI answers a save with while set.
+  int? updateStatus;
+
+  @override
+  Future<Map<String, dynamic>?> updateChat(
+    String id,
+    Map<String, dynamic> fullBlob,
+  ) {
+    final status = updateStatus;
+    if (status == null) return super.updateChat(id, fullBlob);
+    final request = RequestOptions(path: '/api/v1/chats/$id');
+    throw DioException.badResponse(
+      statusCode: status,
+      requestOptions: request,
+      response: Response<dynamic>(
+        requestOptions: request,
+        statusCode: status,
+        data: {'detail': 'Not now, or not at all.'},
+      ),
+    );
+  }
+
   /// Thrown for a new folder while set.
   Object? folderError;
 
@@ -100,6 +152,9 @@ class _Client extends FakeSyncApiClient {
     );
   }
 
+  /// What the read that waits answers with, when set: the chat as it was.
+  Map<String, dynamic>? staleRead;
+
   /// While set, a read waits for it; [reading] says one does.
   Completer<void>? holdRead;
   Completer<void> reading = Completer<void>();
@@ -109,11 +164,15 @@ class _Client extends FakeSyncApiClient {
     message: 'refused',
   );
 
+  /// Run while the server is asked to pin, archive or delete a chat.
+  Future<void> Function()? onToggle;
+
   @override
-  Future<Map<String, dynamic>?> togglePin(String id) {
+  Future<Map<String, dynamic>?> togglePin(String id) async {
+    await onToggle?.call();
     if (pinRefused.contains(id)) throw _refusal;
     if (pinReadRefused.contains(id)) _pinTaken.add(id);
-    return pinMissing ? Future.value() : super.togglePin(id);
+    return pinMissing ? null : super.togglePin(id);
   }
 
   @override
@@ -122,6 +181,10 @@ class _Client extends FakeSyncApiClient {
     if (holdRead case final hold?) {
       if (!reading.isCompleted) reading.complete();
       await hold.future;
+      if (staleRead case final stale?) {
+        staleRead = null;
+        return stale;
+      }
     }
     final raw = await super.getChatRaw(id);
     final words = readRefusals[id];
@@ -282,6 +345,17 @@ void main() {
     folderId: folderId,
     enqueue: true,
   );
+
+  /// A rename that goes with a setting of the chat's own, so with the chat.
+  Future<void> rename() async {
+    await change(title: const Value('Nests'));
+    await db.chatsDao.patchChatParamsWithOutbox(
+      'heron',
+      set: const {'seed': 3},
+      updatedAt: 2,
+    );
+  }
+
   Future<void> writes(String text) => db
       .into(db.messages)
       .insert(
@@ -303,18 +377,290 @@ void main() {
     payload: {'assistantMessageId': 'heron-a', 'model': 'm', 'toolIds': []},
   );
   Future<void> pulls() => pull.run().then((_) {});
+  Future<void> syncPlaces({PullFetchMemo? memo}) async {
+    await pull.pullChat('old');
+    await syncServerPinsAndArchives(
+      client: client,
+      db: db,
+      locks: locks,
+      accountId: FakeOpenWebUiServer.userId,
+      generation: locks.generation,
+      memo: memo,
+    );
+  }
+
+  group('a change of the title, folder, pin or archive alone', () {
+    // Its messages would date it, and it would move up in every list.
+    test('goes without the chat, and leaves its date', () async {
+      final sent = <Map<String, dynamic>>[];
+      client.onUpdateChat = (_, blob) => sent.add(blob);
+      await change(
+        title: const Value('Nests'),
+        pinned: const Value(true),
+      );
+      await drainer.drain();
+
+      check(sent).deepEquals([
+        {'title': 'Nests'},
+      ]);
+      final there = server.getChatById('heron')!;
+      check(there['updated_at']).equals(2);
+      check(there['title']).equals('Nests');
+      check(there['pinned']).equals(true);
+      check(await chat()).isNotNull()
+        ..has((c) => c.dirty, 'dirty').isFalse()
+        ..has((c) => c.pinned, 'pinned').isTrue();
+      check(await queued()).isEmpty();
+    });
+
+    test('archived, the chat leaves its folder, as on the server', () async {
+      await change(folderId: const Value('marsh'));
+      await drainer.drain();
+      await change(archived: const Value(true));
+      await drainer.drain();
+
+      check(server.getChatById('heron')!['folder_id']).isNull();
+      check((await chat())!.folderId).isNull();
+    });
+
+    for (final (what, title) in [
+      ('', const Value<String>.absent()),
+      (' and renamed', const Value('Nests')),
+    ]) {
+      test('archived$what, it leaves its folder though the look at it after '
+          'fails', () async {
+        await change(folderId: const Value('marsh'));
+        await drainer.drain();
+        await change(title: title, archived: const Value(true));
+        client.onArchived = () => client.readError = _away;
+        await drainer.drain();
+        check(await queued()).deepEquals(['updateChat pending']);
+        client.readError = null;
+        clock.now += 3600;
+        await drainer.drain();
+
+        check(await queued()).isEmpty();
+        check(server.getChatById('heron')!['archived']).equals(true);
+        check((await chat())!.folderId).isNull();
+      });
+    }
+
+    test('an archive waits while the server does not find the chat', () async {
+      client.nullChatIds.add('heron');
+      await change(archived: const Value(true));
+      await drainer.drain();
+      check(await queued()).deepEquals(['updateChat pending']);
+
+      client.nullChatIds.clear();
+      clock.now += 3600;
+      await drainer.drain();
+      check(await queued()).isEmpty();
+      check(server.getChatById('heron')!['archived']).equals(true);
+    });
+
+    test('an archive that waits has no pull read the archived list', () async {
+      server.seedChat(
+        id: 'old',
+        blob: {'title': 'Old'},
+        createdAt: 1,
+        updatedAt: 2,
+        archived: true,
+      );
+      await syncPlaces();
+      final before = client.archivedListPageRequests;
+      check((await chat('old'))?.archived).equals(true);
+      await change(archived: const Value(true));
+      await change(id: 'old', archived: const Value(false));
+      await syncPlaces();
+      check(client.archivedListPageRequests).equals(before);
+
+      await change(id: 'egret', archived: const Value(true));
+      await syncPlaces();
+      check(client.archivedListPageRequests).equals(before);
+      check((await chat())!.archived).isTrue();
+    });
+
+    test('nor does an archived chat whose delete waits', () async {
+      server.seedChat(
+        id: 'old',
+        blob: {'title': 'Old'},
+        createdAt: 1,
+        updatedAt: 2,
+        archived: true,
+      );
+      await syncPlaces();
+      final before = client.archivedListPageRequests;
+      await db.chatsDao.tombstoneKeepingRest('old');
+      await syncPlaces();
+      check(client.archivedListPageRequests).equals(before);
+    });
+
+    for (final (elsewhere, id, archived) in [
+      ('archived', 'egret', true),
+      ('brought back', 'old', false),
+    ]) {
+      test('an archive refused with the whole chat, which stays here, hides no '
+          'other $elsewhere elsewhere', () async {
+        server.seedChat(
+          id: 'old',
+          blob: {'title': 'Old'},
+          createdAt: 1,
+          updatedAt: 2,
+          archived: true,
+        );
+        final memo = PullFetchMemo();
+        await syncPlaces(memo: memo);
+        await rename();
+        await change(archived: const Value(true));
+        client.terminalWriteIds.add('heron');
+        await drainer.drain();
+        check(await queued()).deepEquals(['updateChat failed']);
+        await syncPlaces(memo: memo);
+        final before = client.archivedListPageRequests;
+        await syncPlaces(memo: memo);
+        check(client.archivedListPageRequests).equals(before);
+
+        server.toggleArchive(id);
+        await syncPlaces(memo: memo);
+        check((await chat(id))!.archived).equals(archived);
+        check((await chat())!.archived).isTrue();
+      });
+    }
+
+    test('a refused title goes back, unless the chat was renamed '
+        'again', () async {
+      for (final again in [false, true]) {
+        told.clear();
+        client.terminalWriteIds.add('heron');
+        final hold = client.holdRead = Completer<void>();
+        client.reading = Completer<void>();
+        await change(title: const Value('Nests'));
+        final drained = drainer.drain();
+        await client.reading.future;
+        client.terminalWriteIds.clear();
+        if (again) await change(title: const Value('Eggs'));
+        client.holdRead = null;
+        hold.complete();
+        await drained;
+
+        check((await chat())!.title).equals(again ? 'Eggs' : 'About the heron');
+        check(server.getChatById('heron')!['title'])
+            .equals(again ? 'Eggs' : 'About the heron');
+        check(told).deepEquals([(ChatRefusal.changed, again ? 'Eggs' : 'Nests')]);
+        check(await queued()).isEmpty();
+      }
+    });
+
+    test('a refusal looked into puts nothing back over what was changed on '
+        'the server from here meanwhile', () async {
+      client.terminalWriteIds.add('heron');
+      final hold = client.holdRead = Completer<void>();
+      await change(title: const Value('Nests'));
+      final drained = drainer.drain();
+      await client.reading.future;
+      // Read already, and answered once this is stored.
+      client.staleRead = server.getChatById('heron');
+      await locks.runTurnWrite('heron', () async {
+        server
+          ..updateChat('heron', {'title': 'Eggs'})
+          ..toggleArchive('heron');
+        await db.chatsDao.updateServerGeneratedTitle(
+          'heron',
+          'Eggs',
+          renamedHere: true,
+        );
+        db.chatsDao.noteTitleWritten('heron', 'Eggs');
+        await db.chatsDao.updateEnvelope('heron', archived: const Value(true));
+      });
+      client.holdRead = null;
+      hold.complete();
+      await drained;
+
+      check(await chat()).isNotNull()
+        ..has((c) => c.title, 'title').equals('Eggs')
+        ..has((c) => c.archived, 'archived').isTrue();
+    });
+
+    for (final (status, final_) in [
+      (400, true),
+      (422, true),
+      (408, false),
+      (429, false),
+      (500, false),
+    ]) {
+      test('a $status ${final_ ? 'is a no' : 'is asked again'}', () async {
+        client.updateStatus = status;
+        await change(title: const Value('Nests'));
+        await drainer.drain();
+        check((await chat())!.title)
+            .equals(final_ ? 'About the heron' : 'Nests');
+        check(told).length.equals(final_ ? 1 : 0);
+
+        client.updateStatus = null;
+        clock.now += 3600;
+        await drainer.drain();
+        check(server.getChatById('heron')!['title'])
+            .equals(final_ ? 'About the heron' : 'Nests');
+        check(await queued()).isEmpty();
+      });
+    }
+
+    test('a message written while a pin is sent is sent after it', () async {
+      client.onToggle = () => locks.runTurnWrite('heron', () async {
+        client.onToggle = null;
+        await writes('And in spring?');
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.updateChat,
+          chatId: 'heron',
+        );
+      });
+      await change(pinned: const Value(true));
+      await drainer.drain();
+
+      final there = server.getChatById('heron')!;
+      check(there['pinned']).equals(true);
+      check(((there['chat'] as Map)['history'] as Map)['messages'] as Map)
+          .containsKey('heron-new');
+      check((await chat())!.dirty).isFalse();
+      check(await queued()).isEmpty();
+    });
+
+    // Written while the push that holds the chat's lock is out.
+    test('a pin undone while it is sent ends undone, and is never shown as '
+        'pinned again', () async {
+      final held = Completer<void>(), out = Completer<void>();
+      client.onToggle = () {
+        if (out.isCompleted) return Future.value();
+        out.complete();
+        return held.future;
+      };
+      await change(pinned: const Value(true));
+      final drained = drainer.drain();
+      await out.future;
+      await change(pinned: const Value(false));
+      final shown = <bool>[];
+      final rows =
+          (db.select(db.chats)..where((t) => t.id.equals('heron')))
+              .watchSingle()
+              .listen((row) => shown.add(row.pinned));
+      held.complete();
+      await drained;
+      await pumpEventQueue();
+      await rows.cancel();
+
+      check(server.getChatById('heron')!['pinned']).equals(false);
+      check(shown).not((it) => it.contains(true));
+      check(told).isEmpty();
+      check(await queued()).isEmpty();
+    });
+  });
 
   group('the server still shows the chat', () {
     setUp(() => client.terminalWriteIds.add('heron'));
 
     // The whole row: its models, settings and branch too.
     test('a refused change stays here as it is and is told once', () async {
-      await change(title: const Value('Nests'));
-      await db.chatsDao.patchChatParamsWithOutbox(
-        'heron',
-        set: const {'seed': 3},
-        updatedAt: 2,
-      );
+      await rename();
       final before = await chat();
 
       await drainer.drain();
@@ -331,7 +677,7 @@ void main() {
 
     test('the next change takes it along, before what waits behind '
         'it', () async {
-      await change(title: const Value('Nests'));
+      await rename();
       await drainer.drain();
       await writes('And in spring?');
       await ask();
@@ -359,7 +705,7 @@ void main() {
 
     test('an answer behind it still waits while the next change takes it '
         'along', () async {
-      await change(title: const Value('Nests'));
+      await rename();
       await drainer.drain();
       await ask();
       await change(archived: const Value(true));
@@ -381,13 +727,17 @@ void main() {
     });
 
     /// Runs [meanwhile] while the server is asked about a refused rename.
-    Future<void> whileAsked(Future<void> Function() meanwhile) async {
+    /// The look after the first waits for [then], when given.
+    Future<void> whileAsked(
+      Future<void> Function() meanwhile, {
+      Completer<void>? then,
+    }) async {
       final hold = client.holdRead = Completer<void>();
-      await change(title: const Value('Nests'));
+      await rename();
       final drained = drainer.drain();
       await client.reading.future;
       await meanwhile();
-      client.holdRead = null;
+      client.holdRead = then;
       hold.complete();
       await drained;
     }
@@ -427,6 +777,24 @@ void main() {
         }
       });
     }
+
+    test('nor does what it is told by a second look', () async {
+      final second = Completer<void>();
+      Future<void>? looking;
+      await whileAsked(() async {
+        db.chatsDao.noteEnvelopeChanged('heron');
+        client.reading = Completer<void>();
+        looking = client.reading.future.then((_) {
+          client.readRefusals['heron'] = _gone;
+          session = Object();
+          second.complete();
+        });
+      }, then: second);
+      await looking;
+
+      check(told).isEmpty();
+      check(await queued()).deepEquals(['updateChat pending']);
+    });
 
     test('what one session is told settles nothing for the next', () async {
       await whileAsked(() async => session = Object());
@@ -552,9 +920,7 @@ void main() {
     final drained = drainer.drain();
     await client.reading.future;
     await change(title: const Value('Nests'));
-    client
-      ..holdRead = null
-      ..terminalWriteIds.add('heron');
+    client.holdRead = null;
     hold.complete();
     await drained;
 
@@ -647,7 +1013,8 @@ void main() {
       final sent = server.getChatById('heron')!;
       check(sent['archived']).equals(piece != 'archive');
       check(sent['pinned']).equals(piece != 'pin');
-      check(sent['folder_id']).equals(piece == 'move' ? null : 'marsh');
+      // An archive takes the chat out of its folder.
+      check(sent['folder_id']).equals(piece == 'archive' ? 'marsh' : null);
       check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
       check((await db.messagesDao.getForChat('heron')).any((m) => m.dirty))
           .isFalse();
@@ -658,7 +1025,7 @@ void main() {
         ..has(
           (c) => c.folderId,
           'folderId',
-        ).equals(piece == 'move' ? null : 'marsh')
+        ).equals(piece == 'archive' ? 'marsh' : null)
         ..has((c) => c.archived, 'archived').equals(piece != 'archive');
       check(await queued()).isEmpty();
     });
@@ -766,7 +1133,7 @@ void main() {
       'behind it', () async {
     Future<bool> waits() => db.outboxDao.watchWaitingToBeSent().first;
     client.terminalWriteIds.add('heron');
-    await change(title: const Value('Nests'));
+    await rename();
     await drainer.drain();
     await ask();
     check(await waits()).isFalse();
@@ -844,6 +1211,18 @@ void main() {
     onFakeTime(() async {
       await change(folderId: const Value('drained'));
       final said = <(ChatRefusal, String)>[];
+      Conversation annotated(ChatStorageKind storage, String title) =>
+          withChatStorageProvenance(
+            Conversation(
+              id: 'heron',
+              title: title,
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+            storage,
+          );
+      final onDevice = annotated(ChatStorageKind.directLocal, 'Kept here');
+      late final ActiveConversationNotifier open;
       final container = ProviderContainer(
         overrides: [
           ...openWebUiStorageOpenOverrides(database: db),
@@ -853,11 +1232,15 @@ void main() {
           socketServiceProvider.overrideWithValue(null),
           syncApiClientProvider.overrideWithValue(client),
           isOnlineProvider.overrideWithValue(true),
-          hostChatChangeRefusedProvider.overrideWithValue(
-            (refusal, title) => said.add((refusal, title)),
-          ),
+          hostChatChangeRefusedProvider.overrideWithValue((refusal, title) {
+            said.add((refusal, title));
+            // Opened while the refused chat's row is read.
+            open.set(onDevice);
+          }),
         ],
       );
+      open = container.read(activeConversationProvider.notifier)
+        ..set(annotated(ChatStorageKind.openWebUi, 'About the heron'));
       try {
         final folder = folderConversationSummariesProvider('drained');
         container
@@ -870,12 +1253,139 @@ void main() {
         check(said).deepEquals([(ChatRefusal.moved, 'About the heron')]);
         check((await chat())!.folderId).isNull();
         check(await container.read(folder.future)).isEmpty();
+        // Another chat of the same id, which is not the refused one.
+        check(container.read(activeConversationProvider)).equals(onDevice);
       } finally {
         container.dispose();
         await Future<void>.delayed(Duration.zero);
       }
     });
   });
+
+  // What the open chat shows, before, with the change, and once refused. An
+  // archived chat is closed, and not opened again.
+  for (final (what, change, flag, opened)
+      in <
+        (
+          String,
+          Future<void> Function(ProviderContainer),
+          bool Function(Conversation),
+          (bool?, bool?, bool?),
+        )
+      >[
+        (
+          'a pin',
+          (container) => pinConversation(container, 'heron', true),
+          (chat) => chat.pinned,
+          (false, true, false),
+        ),
+        (
+          'an archive',
+          (container) => archiveConversation(container, 'heron', true),
+          (chat) => chat.archived,
+          (false, null, null),
+        ),
+        (
+          'a delete',
+          (container) => deleteConversation(container, 'heron'),
+          (chat) => false,
+          (false, null, null),
+        ),
+      ]) {
+    test('in the app $what shows at once in the list and the open chat, and '
+        'refused it goes back', () async {
+      client
+        ..pinRefused.add('heron')
+        ..archiveRefused.add('heron')
+        ..terminalWriteIds.add('heron');
+      final hold = Completer<void>();
+      client.onToggle = () => hold.future;
+      final said = <(ChatRefusal, String)>[];
+      final direct = AppDatabase(NativeDatabase.memory());
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://owui.example',
+        ),
+        workerManager: WorkerManager(),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          directLocalDatabaseProvider.overrideWithValue(direct),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(
+            User(
+              id: (await chat())!.userId ?? 'ash',
+              username: 'ash',
+              email: 'ash@example.test',
+              role: 'user',
+            ),
+          ),
+          socketServiceProvider.overrideWithValue(null),
+          syncApiClientProvider.overrideWithValue(client),
+          isOnlineProvider.overrideWithValue(true),
+          hostChatChangeRefusedProvider.overrideWithValue(
+            (refusal, title) => said.add((refusal, title)),
+          ),
+        ],
+      );
+      try {
+        container
+          ..listen(syncEngineProvider, (_, _) {})
+          ..listen(conversationsProvider, (_, _) {});
+        await container.read(conversationsProvider.future);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              await container.read(loadConversationProvider('heron').future),
+            );
+        // Archived or deleted, it has left the list.
+        (bool, bool?) shown() {
+          final open = container.read(activeConversationProvider);
+          final listed = container
+              .read(conversationsProvider)
+              .requireValue
+              .where((chat) => chat.id == 'heron')
+              .firstOrNull;
+          return (
+            listed == null || flag(listed),
+            open == null ? null : flag(open),
+          );
+        }
+
+        check(shown()).equals((false, opened.$1));
+
+        await change(container);
+        check(shown()).equals((true, opened.$2));
+        check(said).isEmpty();
+
+        final back = Completer<void>();
+        void look() {
+          if (shown() == (false, opened.$3) && !back.isCompleted) {
+            back.complete();
+          }
+        }
+
+        container
+          ..listen(conversationsProvider, (_, _) => look())
+          ..listen(activeConversationProvider, (_, _) => look());
+        hold.complete();
+        await back.future;
+        final refused = what == 'a delete'
+            ? ChatRefusal.deleted
+            : ChatRefusal.changed;
+        check(said).deepEquals([(refused, 'About the heron')]);
+      } finally {
+        container.dispose();
+        api.dispose();
+        await direct.close();
+      }
+    });
+  }
 
   // An account waiting for approval is refused in the same words as a person
   // without the right; a server that cannot find a chat for a moment, or a

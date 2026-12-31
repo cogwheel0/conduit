@@ -1,6 +1,7 @@
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/color_tokens.dart' show contrastRatio;
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/code_syntax_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -104,6 +105,37 @@ void main() {
                 '${palette.id} ${theme.brightness.name}: $place, $key: '
                 '${found.toStringAsFixed(2)}, not $ratio',
               );
+            }
+          }
+        }
+      }
+    }
+    expect(short, isEmpty, reason: short.join('\n'));
+  });
+
+  test('the colours of code read on its card, in every scheme', () {
+    final short = <String>[];
+    for (final palette in everyPalette()) {
+      for (final theme in [AppTheme.light(palette), AppTheme.dark(palette)]) {
+        final colors = theme.extension<ConduitThemeExtension>()!;
+        final card = Color.alphaBlend(
+          CodeSyntaxTheme.cardTint(colors),
+          colors.surfaceBackground,
+        );
+        for (final boldText in [false, true]) {
+          final styles = CodeSyntaxTheme.highlightTheme(
+            colors,
+            boldText: boldText,
+          );
+          // It keys the cache of what is highlighted already.
+          expect(
+            CodeSyntaxTheme.highlightTheme(colors, boldText: boldText),
+            same(styles),
+          );
+          for (final MapEntry(:key, value: style) in styles.entries) {
+            if (style.color case final color?
+                when contrastRatio(color, card) < _words) {
+              short.add('${palette.id} ${theme.brightness.name}: $key');
             }
           }
         }

@@ -1,8 +1,10 @@
 import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show KeepsCause;
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -23,6 +25,9 @@ enum ChatRefusal {
 
   /// Its move: it is in the folder it was in.
   moved,
+
+  /// Its delete: it is back.
+  deleted,
 
   /// Any change: the server no longer has it.
   gone,
@@ -66,8 +71,57 @@ class RefusedChatChanges {
   Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
     await _confirm(refused);
     final session = _session();
+    final chats = _db.chatsDao;
+    final (envelopes, titles) = (
+      chats.localEnvelopeClock,
+      chats.localTitleClock,
+    );
     final server = await _serverCopy(op.chatId!, refused);
-    await _settle(op, refused, server, session);
+    await _settle(
+      op,
+      refused,
+      server,
+      session,
+      changedSince: () =>
+          chats.envelopeChangedSince(op.chatId!, envelopes) ||
+          chats.titleWrittenSince(op.chatId!, titles),
+    );
+  }
+
+  /// Returns once the refused delete [op] is done with: the chat is back, with
+  /// all that waited in it, or it was gone already. Throws what the drainer
+  /// tries again when nothing can be told yet.
+  Future<void> settleDelete(OutboxOp op, SyncTerminalException refused) async {
+    await _confirm(refused);
+    final session = _session();
+    final chatId = op.chatId!;
+    final server = await _serverCopy(chatId, refused);
+    await _locks.runExclusive(chatId, () async {
+      void requireSession() {
+        if (session == null || !identical(_session(), session)) {
+          throw _Waits(refused);
+        }
+      }
+
+      requireSession();
+      final chat = await _db.chatsDao.getChat(chatId);
+      requireSession();
+      if (server == null || chat == null) {
+        return _db.chatsDao.purgeReconciledChat(chatId);
+      }
+      await _db.transaction(() async {
+        await _db.chatsDao.bringBack(chatId, refusedSeq: op.seq);
+        // Undone: the delete waits for the session in use now.
+        requireSession();
+      });
+      _tell?.call(ChatRefusal.deleted, chat.title);
+    });
+  }
+
+  /// An update met by the delete of its chat, whatever became of it, is not
+  /// done: it goes with the chat, or is sent once the server refused the delete.
+  Future<void> requireNoDelete(String chatId) async {
+    if (await _db.outboxDao.waitsForDelete(chatId)) throw const _MetByDelete();
   }
 
   /// Runs [read], which looks at the chat before the update [op] is sent, and
@@ -93,23 +147,33 @@ class RefusedChatChanges {
     }
   }
 
-  /// [server] is the chat as the server has it, null when it is gone, as
-  /// [session] was told.
+  /// [read] is the chat as the server has it, null when it is gone, as
+  /// [session] was told. It is read again when the chat was [changedSince] here:
+  /// it may tell of the chat before that.
   Future<void> _settle(
     OutboxOp op,
     SyncTerminalException refused,
-    Map<String, dynamic>? server,
-    Object? session,
-  ) async {
+    Map<String, dynamic>? read,
+    Object? session, {
+    bool Function()? changedSince,
+  }) async {
     final chatId = op.chatId!;
     await _locks.runExclusive(chatId, () async {
-      final chat = await _db.chatsDao.getChat(chatId);
-      if (session == null || !identical(_session(), session)) {
-        throw _Waits(refused);
+      void requireSession() {
+        if (session == null || !identical(_session(), session)) {
+          throw _Waits(refused);
+        }
       }
+
+      final chat = await _db.chatsDao.getChat(chatId);
+      requireSession();
       // Deleted here since, or let go with the change by the full pass, which
       // told of it.
       if (chat == null || chat.deleted) return;
+      final server = read != null && (changedSince?.call() ?? false)
+          ? await _serverCopy(chatId, refused)
+          : read;
+      requireSession();
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,
@@ -122,7 +186,7 @@ class RefusedChatChanges {
       // the archive and the folder are as they are there: no pull may look at
       // the chat again, as its date can be the one stored here.
       await _db.transaction(() async {
-        final owed = await _db.outboxDao.hasUnconfirmedUpdate(
+        final owed = await _db.outboxDao.owesServer(
           chatId,
           exceptSeq: op.seq,
         );
@@ -136,12 +200,31 @@ class RefusedChatChanges {
           folderId: Value(server['folder_id'] as String?),
           settledSeq: op.seq,
         );
+        if (ChatUpdateEdits.decode(op.payload).title) {
+          await _putTitleBack(op, chat.title, server['title']);
+        }
         // Undone: the update waits for the session in use now.
-        if (!identical(_session(), session)) throw _Waits(refused);
+        requireSession();
       });
       if (!identical(_session(), session)) return;
       _tell?.call(ChatRefusal.changed, chat.title);
     });
+  }
+
+  /// The title [shown] goes back to the [server]'s, unless the chat was renamed
+  /// again since.
+  Future<void> _putTitleBack(OutboxOp op, String shown, Object? server) async {
+    if (server is! String || server == shown) return;
+    final later = await _db.outboxDao.pendingChatEdits(
+      op.chatId!,
+      exceptSeq: op.seq,
+    );
+    if (later.title) return;
+    await _db.chatsDao.updateServerGeneratedTitle(
+      op.chatId!,
+      server,
+      renamedHere: true,
+    );
   }
 
   /// What tells of a move refused by a 404 and put back, to the session in use
@@ -171,6 +254,13 @@ class RefusedChatChanges {
     }
     throw _Waits(refused, cause);
   }
+}
+
+final class _MetByDelete implements OutboxDeferralException {
+  const _MetByDelete();
+
+  @override
+  String toString() => 'the chat is to be deleted';
 }
 
 /// The server refused a change, and nothing tells yet what that means: it is

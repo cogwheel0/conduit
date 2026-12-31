@@ -316,6 +316,7 @@ void main() {
             onCommitted,
             agreed,
             askedBy,
+            kept,
           }) async {
             requireEarlierMessagesSent(ref, agreed);
             sentByQueue.add(text);

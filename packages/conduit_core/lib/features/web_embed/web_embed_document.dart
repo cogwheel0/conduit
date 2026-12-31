@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../models/backend_config.dart' show unreadableEmbedRule;
+import 'page_message.dart' show kPageMessageMaxChars;
 import 'page_scripts.dart';
 
 // ---------------------------------------------------------------------------
@@ -153,7 +154,13 @@ String webEmbedBaseUrl(String source) =>
 ///
 /// [toHost] is a JavaScript expression for a function that hands the host one
 /// message as JSON text: `{"type":"height","height":N}`, each time the content
-/// told another height, also one that fills the view.
+/// told another height, also one that fills the view, and
+/// `{"type":"part","top":N}`, how far down in it a part stands that a tapped
+/// link led to.
+///
+/// [asksToSend] is one for a function that takes the text an inline page asks to
+/// send as the person's next message, for the rule in `page_message.dart`
+/// ([webEmbedAskScript]). A web page by its address has no such way.
 String? webEmbedPage(
   String source, {
   String argsText = '',
@@ -162,6 +169,7 @@ String? webEmbedPage(
   bool? dark,
   String serverRule = '',
   String? toHost,
+  String? asksToSend,
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
@@ -173,6 +181,7 @@ String? webEmbedPage(
       serverRule: serverRule,
       fillAvailableHeight: fillAvailableHeight,
       toHost: toHost,
+      asksToSend: asksToSend,
     );
   }
   final uri = resolveRemoteWebEmbedUri(source);
@@ -187,11 +196,16 @@ String? webEmbedPage(
 }
 
 /// What a web view runs in every frame of [source]'s [webEmbedPage] before the
-/// page's own scripts, besides [webEmbedLinksScript], where its network is
-/// [WebEmbedNetwork.blocked]: what holds an inline page to loading nothing. With
+/// page's own scripts, besides [webEmbedLinksScript]: where [network] is
+/// [WebEmbedNetwork.blocked], what holds an inline page to loading nothing. With
 /// [reportsHeight] the content tells its height too ([webEmbedPage]'s `toHost`).
-String webEmbedFrameScripts(String source, {bool reportsHeight = false}) => [
-  if (!isRemoteWebEmbedSource(source)) ...[
+String webEmbedFrameScripts(
+  String source, {
+  required WebEmbedNetwork network,
+  bool reportsHeight = false,
+}) => [
+  if (network == WebEmbedNetwork.blocked &&
+      !isRemoteWebEmbedSource(source)) ...[
     webEmbedBlockedNetworkScript,
     pageScriptNoncesScript,
   ],
@@ -635,6 +649,23 @@ String webEmbedGroundScript(bool? dark) =>
       })();
 ''';
 
+/// In the page around an inline one: hands [take], a function, the text the page
+/// asks to send, as Open WebUI's web client takes it from an embed
+/// (`input:prompt:submit`). Only the page's own frame is heard, not one in it.
+///
+/// Left out are `input:prompt`, which would write over the person's draft, and
+/// `action:submit`, which would send it.
+String webEmbedAskScript(String take) =>
+    """
+      window.addEventListener('message', (event) => {
+        const {type, text} = event.data ?? {};
+        if (type !== 'input:prompt:submit' || typeof text !== 'string' ||
+          text.length > $kPageMessageMaxChars ||
+          event.source !== document.getElementById('embed-frame')?.contentWindow) return;
+        ($take)(text);
+      });
+""";
+
 /// The page [source] of a frame (`srcdoc`), under the policy [rule] too, if there
 /// is one.
 ///
@@ -688,6 +719,7 @@ String wrapSandboxedHtmlDocument(
   String serverRule = '',
   bool tellsStoppedLoads = false,
   String? toHost,
+  String? asksToSend,
 }) {
   // Without scripts a page can still send itself elsewhere.
   if (serverRule == unreadableEmbedRule) network = WebEmbedNetwork.blocked;
@@ -715,7 +747,10 @@ String wrapSandboxedHtmlDocument(
         pageScriptPolicy(),
       ],
     ],
-    script: onAppGround ? webEmbedGroundScript(dark) : '',
+    script: [
+      if (onAppGround) webEmbedGroundScript(dark),
+      if (asksToSend != null) webEmbedAskScript(asksToSend),
+    ].join('\n'),
     fillAvailableHeight: fillAvailableHeight,
     toHost: toHost,
   );
@@ -751,6 +786,15 @@ String _wrapSandboxedFrameDocument({
       : """
           ($toHost)(JSON.stringify({type: 'height', height}));
 """;
+  final tellPart = toHost == null
+      ? '''
+            if (!fillAvailableHeight) {
+              window.flutter_inappwebview?.callHandler?.('$kWebEmbedPartHandler',
+                Number(data.top));
+            }'''
+      : '''
+            const top = Number(data.top);
+            if (Number.isFinite(top)) ($toHost)(JSON.stringify({type: 'part', top}));''';
   final policyMeta = [
     for (final policy in policies)
       '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n',
@@ -788,9 +832,8 @@ $policyMeta    <style>
           const frame = document.getElementById('embed-frame');
           if (!frame || event.source !== frame.contentWindow) return;
 
-          if (data.type === 'conduit-embed-part' && !fillAvailableHeight) {
-            window.flutter_inappwebview?.callHandler?.('$kWebEmbedPartHandler',
-              Number(data.top));
+          if (data.type === 'conduit-embed-part') {
+$tellPart
           }
           if (data.type === 'conduit-embed-stopped') {
             window.flutter_inappwebview?.callHandler?.('$kWebEmbedStoppedHandler',

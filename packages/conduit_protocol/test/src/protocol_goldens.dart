@@ -813,7 +813,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "user": {
     "name": "Ada Lovelace",
-    "email": "ada@example.com"
+    "email": "ada@example.com",
+    "greetingName": "Ada"
   },
   "isActive": true,
   "hasSession": true,
@@ -913,6 +914,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "force": true
 }''',
 
+  'accountLeaving': r'''
+{
+  "answering": false,
+  "keepsQueued": true,
+  "losesQueued": false
+}''',
+
   'keptOnlyHereQuery': r'''
 {
   "accountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d"
@@ -935,6 +943,11 @@ const Map<String, String> protocolGoldens = <String, String>{
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""
+  },
+  "leaving": {
+    "answering": true,
+    "keepsQueued": true,
+    "losesQueued": true
   }
 }''',
 
@@ -1682,6 +1695,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "diagram.png",
   "image": true,
   "contentType": "image/png"
+}''',
+
+  'chatFileInChat': r'''
+{
+  "name": "heron.png",
+  "image": true,
+  "contentType": "image/png",
+  "inChat": {
+    "name": "13981038-3c59dc048e8850243be8079a5c74d079",
+    "size": 10485760
+  }
+}''',
+
+  'chatPicture': r'''
+{
+  "name": "13981038-3c59dc048e8850243be8079a5c74d079",
+  "size": 10485760
 }''',
 
   'chatFileLibrary': r'''
@@ -7319,6 +7349,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "stored": false
 }''',
 
+  'draftReturned': r'''
+{
+  "text": "And the ebb?",
+  "stored": true,
+  "returned": [
+    "5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11"
+  ]
+}''',
+
+  'draftSaveReturned': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "returned": [
+    "5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11"
+  ]
+}''',
+
   'draftModel': r'''
 {
   "text": "Half a thought",
@@ -7388,6 +7435,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": false,
   "stop": false,
   "hermes": "none",
+  "kept": false,
   "firstInSession": false
 }''',
 
@@ -7414,6 +7462,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": false,
   "stop": false,
   "hermes": "none",
+  "kept": false,
   "firstInSession": false
 }''',
 
@@ -7446,6 +7495,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": false,
   "stop": false,
   "hermes": "none",
+  "kept": false,
   "firstInSession": false
 }''',
 
@@ -7458,6 +7508,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "file-2"
   ],
   "context": [],
+  "fromDraft": false,
   "openChat": false
 }''',
 
@@ -7488,6 +7539,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "answering": false,
     "stop": false,
     "hermes": "none",
+    "kept": false,
     "firstInSession": false
   }
 }''',
@@ -7535,6 +7587,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answering": true,
   "stop": true,
   "hermes": "steer",
+  "kept": false,
   "firstInSession": true
 }''',
 
@@ -7545,6 +7598,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "mentions": [],
   "fileIds": [],
   "context": [],
+  "fromDraft": false,
   "openChat": true,
   "shownTray": [
     "file:/tmp/kiln-log.txt",
@@ -8336,7 +8390,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webSearch": true,
   "imageGeneration": false,
   "codeInterpreter": true,
-  "toolIds": []
+  "toolIds": [],
+  "earlierMessages": "srv-1 local:7c1f 4b"
 }''',
 
   'chatSummary': r'''
@@ -8696,6 +8751,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "questionActions": [
         "copy"
       ],
+      "authorName": "Wren",
       "streaming": false,
       "versions": [],
       "sources": [],
@@ -8740,7 +8796,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermesContext": false,
     "continueResponse": false,
     "runCode": false,
-    "compact": false
+    "compact": false,
+    "takesReplies": false
   },
   "temporary": false,
   "tasks": [
@@ -9266,7 +9323,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "hermesContext": false,
       "continueResponse": false,
       "runCode": false,
-      "compact": false
+      "compact": false,
+      "takesReplies": false
     },
     "temporary": false,
     "tasks": [],
@@ -9475,6 +9533,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'interfaceSettingsDto': r'''
 {
   "available": true,
+  "keptOnly": true,
   "titleAutoGenerate": true,
   "autoFollowUps": true,
   "autoTags": false,
@@ -10223,7 +10282,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     "source": "<p>Tides</p>",
     "argsText": ""
   },
-  "reportsHeight": true
+  "reportsHeight": true,
+  "underServerRule": false,
+  "asksToSend": true
 }''',
 
   'embedDocument': r'''
@@ -11576,7 +11637,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesContext": false,
   "continueResponse": true,
   "runCode": true,
-  "compact": false
+  "compact": false,
+  "takesReplies": true
 }''',
 
   'runCode': r'''
@@ -11632,7 +11694,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesContext": true,
   "continueResponse": false,
   "runCode": false,
-  "compact": false
+  "compact": false,
+  "takesReplies": false
 }''',
 
   'chatDetailHermes': r'''
@@ -11690,7 +11753,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermesContext": false,
     "continueResponse": false,
     "runCode": false,
-    "compact": false
+    "compact": false,
+    "takesReplies": false
   },
   "temporary": false,
   "tasks": [],
@@ -11757,7 +11821,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermesContext": false,
     "continueResponse": false,
     "runCode": false,
-    "compact": false
+    "compact": false,
+    "takesReplies": false
   },
   "temporary": false,
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
@@ -11897,7 +11962,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermesContext": false,
     "continueResponse": false,
     "runCode": false,
-    "compact": false
+    "compact": false,
+    "takesReplies": false
   },
   "temporary": false,
   "tasks": [],
@@ -12031,7 +12097,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "hermesContext": false,
       "continueResponse": false,
       "runCode": false,
-      "compact": false
+      "compact": false,
+      "takesReplies": false
     },
     "temporary": false,
     "tasks": [],
@@ -12161,7 +12228,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "hermesContext": false,
       "continueResponse": false,
       "runCode": false,
-      "compact": false
+      "compact": false,
+      "takesReplies": false
     },
     "temporary": false,
     "tasks": [],

@@ -36,6 +36,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_desktop_authority.dart';
 part 'hermes_own_turn_cases.dart';
+part 'hermes_sent_turn_cases.dart';
 
 /// The open chat continues Hermes session `local-1`.
 /// An OpenWebUI chat whose latest reply came from Hermes session
@@ -586,47 +587,6 @@ void main() {
         'session_id': 'local-1',
         'admission_id': 'adm-1',
       });
-      check(events.whereType<HermesRunError>()).isEmpty();
-      check(events.last).isA<HermesRunDone>();
-    });
-
-    /// Ordering: the socket drops mid-turn; the reconnect asks for the
-    /// prompt's receipt, and the socket drops again under that request.
-    /// Another pass follows, as for a drop anywhere else in the pass: it
-    /// resumes and asks again, and the turn ends by the receipt it gets,
-    /// not with "could not say".
-    test('a socket that drops again during the receipt is reconciled again',
-        () async {
-      var dropped = false;
-      var resumesAfterDrop = 0;
-      var receipts = 0;
-      gateway.handler = (method, params) {
-        if (method == 'session.resume' && dropped) {
-          resumesAfterDrop++;
-          return {...gateway.snapshot('local-1'), 'running': true};
-        }
-        if (method == 'prompt.receipt') {
-          if (++receipts == 1) {
-            scheduleMicrotask(
-              () => gateway.incoming.addError(StateError('gone again')),
-            );
-            return _Authority.silent;
-          }
-          // Hermes answers only on a session resumed since the second drop.
-          if (resumesAfterDrop < 2) {
-            throw const _Refusal(-32000, 'storage_unavailable');
-          }
-          return {'admission_id': params['admission_id'], 'status': 'terminal'};
-        }
-        return gateway.defaults(method, params);
-      };
-      final events = await stream(() {
-        gateway.event('message.start', {}, admission: 'adm-1');
-        dropped = true;
-        gateway.incoming.addError(StateError('gone'));
-      });
-
-      check(resumesAfterDrop).isGreaterOrEqual(2);
       check(events.whereType<HermesRunError>()).isEmpty();
       check(events.last).isA<HermesRunDone>();
     });
@@ -1559,8 +1519,20 @@ void main() {
       }, seq: 9);
       await _settle();
 
-      await service.resolveApprovalChoiceForSession(
-        'local-1',
+      await check(
+        service.resolveApprovalChoice(
+          '',
+          storedSessionId: 'local-1',
+          approvalId: 'prompt-a',
+          choice: 'once',
+          stillValid: () => false,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(gateway.calls('approval.respond')).isEmpty();
+
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'local-1',
         approvalId: 'prompt-a',
         choice: 'once',
       );
@@ -2011,8 +1983,9 @@ void main() {
       await _settle();
       check(shown.where((e) => e.type == 'approval.request')).length.equals(32);
 
-      await service.resolveApprovalChoiceForSession(
-        'local-1',
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'local-1',
         approvalId: 'prompt-33',
         choice: 'once',
       );
@@ -2937,6 +2910,8 @@ void main() {
       check(changes).deepEquals(['local-1', 'local-1']);
       await changed.cancel();
     });
+
+    _sentTurnCases();
 
     test('is not listed by a gateway without a session authority', () async {
       final gateway = _Authority()..readyPayload = const {};

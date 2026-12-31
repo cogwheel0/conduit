@@ -12,8 +12,12 @@ import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show AdaptiveProgressIndicator;
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/on_screen_scope.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
@@ -25,12 +29,19 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/native_database.dart';
 
 final _l10n = AppLocalizationsEn();
 
@@ -59,11 +70,14 @@ class _FlagsService extends HermesApiService {
          ),
        );
 
-  final List<Map<String, dynamic>> sessions;
+  List<Map<String, dynamic>> sessions;
   final Map<String, Map<String, dynamic>> rows;
 
   /// While set, no list can be read.
   bool gone = false;
+
+  /// While set, a list waits for it.
+  Completer<void>? answers;
 
   /// `id key=value ...` per edit, in the order the flags were given.
   final edits = <String>[];
@@ -71,7 +85,10 @@ class _FlagsService extends HermesApiService {
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => gone ? throw Exception('gone') : sessions;
+  }) async {
+    await answers?.future;
+    return gone ? throw Exception('gone') : sessions;
+  }
 
   @override
   Future<Map<String, dynamic>> getCapabilities() async => const {};
@@ -105,6 +122,34 @@ class _FlagsService extends HermesApiService {
       };
     }
   }
+}
+
+/// A gateway with one chat, whose flags are changed once [answer] says so.
+final class _Holds extends _FlagsService {
+  _Holds(this.answer)
+    : super(
+        sessions: const [
+          {'id': 'chat-1', 'title': 'Tide tables'},
+        ],
+      );
+
+  final Future<void> answer;
+  final deleted = <String>[];
+
+  @override
+  Future<void> deleteSession(String id, {CancelToken? cancelToken}) {
+    deleted.add(id);
+    return answer;
+  }
+
+  @override
+  Future<void> setSessionFlags(
+    String id, {
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+    bool? unread,
+  }) => answer;
 }
 
 /// A dashboard page on which the person signs in: [error] is over.
@@ -402,6 +447,52 @@ void main() {
       expect(failed, findsNothing);
     });
 
+    for (final kept in [false, true]) {
+      testWidgets(
+        kept
+            ? 'say while they are read again that they are, and not the old '
+                  'failure, with nothing moving'
+            : 'load in place of the old failure while they are read again',
+        (tester) async {
+          final service = away()..gone = !kept;
+          final container = _container(service);
+          await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+          await settle(tester);
+          if (kept) {
+            service.gone = true;
+            container.invalidate(hermesSessionsProvider);
+            await settle(tester);
+          }
+          expect(failed, findsOneWidget);
+          final top = kept ? tester.getTopLeft(row) : null;
+
+          for (final fails in [true, false]) {
+            final answers = service.answers = Completer<void>();
+            await tester.tap(retry);
+            await settle(tester);
+            expect(failed.hitTestable(), findsNothing);
+            expect(retry.hitTestable(), findsNothing);
+            expect(
+              kept
+                  ? find.text(_l10n.connecting)
+                  : find.byType(AdaptiveProgressIndicator),
+              findsOneWidget,
+            );
+            if (kept) expect(tester.getTopLeft(row), top);
+
+            service
+              ..gone = fails
+              ..answers = null;
+            answers.complete();
+            await settle(tester);
+            expect(failed.hitTestable(), fails ? findsOneWidget : findsNothing);
+            expect(find.text(_l10n.connecting), findsNothing);
+          }
+          expect(row, findsOneWidget);
+        },
+      );
+    }
+
     testWidgets('say that the sign-in ended, and are read after the next', (
       tester,
     ) async {
@@ -636,6 +727,93 @@ void main() {
       HermesSetAsideSessionStore.forScope(_scope).map((r) => r.sessionId),
     ).deepEquals(['two', 'one']);
   });
+
+  testWidgets('a chat archived leaves the list at once; refused, it is back, and '
+      'the page says so', (tester) async {
+    final answer = Completer<void>();
+    final container = _container(_Holds(answer.future));
+    await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+    await tester.pumpAndSettle();
+    final action = _menu(
+      tester,
+      'Tide tables',
+    ).actions.singleWhere((action) => action.label == _l10n.archive);
+    unawaited(Future<void>.value(action.onSelected()));
+    await tester.pumpAndSettle();
+    expect(find.text('Tide tables'), findsNothing);
+    expect(find.text(_l10n.archived), findsOneWidget);
+
+    answer.completeError(StateError('synthetic refusal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tide tables'), findsOneWidget);
+    expect(find.text(_l10n.archived), findsNothing);
+    expect(find.text(_l10n.hermesSessionUpdateFailed), findsOneWidget);
+  });
+
+  for (final refused in [false, true]) {
+    testWidgets('a chat deleted from its row, which is gone at once, is deleted '
+        'by a slow agent${refused ? ', which refuses' : ''}', (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final answer = Completer<void>();
+      final service = _Holds(answer.future);
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          directLocalDatabaseProvider.overrideWithValue(database),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+      await tester.pumpAndSettle();
+      final chat = markNativeHermesConversation(
+        Conversation(
+          id: 'local:hermes_chat-1',
+          title: 'Tide tables',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+          metadata: const {'hermesSessionId': 'chat-1'},
+        ),
+      );
+      final open = container.read(activeConversationProvider.notifier)
+        ..set(chat);
+      await tester.pumpAndSettle();
+
+      final action = _menu(
+        tester,
+        'Tide tables',
+      ).actions.singleWhere((action) => action.label == _l10n.delete);
+      unawaited(Future<void>.value(action.onSelected()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_l10n.delete).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Tide tables'), findsNothing);
+      expect(service.deleted, ['chat-1']);
+      expect(container.read(activeConversationProvider), isNull);
+
+      // Opened once more before the agent answers.
+      open.set(chat);
+      refused
+          ? answer.completeError(StateError('synthetic refusal'))
+          : answer.complete();
+      if (!refused) service.sessions = const [];
+      await pumpDatabaseOperation(tester, () async {});
+      await tester.pumpAndSettle();
+      expect(
+        find.text(_l10n.hermesSessionDeleteFailed),
+        refused ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('Tide tables'),
+        refused ? findsOneWidget : findsNothing,
+      );
+      expect(
+        container.read(activeConversationProvider),
+        refused ? isNotNull : isNull,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpDatabaseOperation(tester, database.close);
+    });
+  }
 
   testWidgets('the search field searches the chats; without a chat search on '
       'the connection, titles are matched and the tab says so', (tester) async {

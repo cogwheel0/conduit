@@ -14,7 +14,8 @@ fn the_first_message_goes_to_the_usual_folder_on_its_model(cx: &mut TestAppConte
         }))
     });
     daemon.on::<methods::FoldersDraftModel>(|p| {
-        Ok(json!({"folderId": p["folderId"], "modelIds": ["o"]}))
+        // It compares none, whatever the folder saved.
+        Ok(json!({"folderId": p["folderId"], "modelIds": ["o", "k"], "compare": true}))
     });
     let store = view.read_with(vcx, |v, _| v.composer_store.clone());
     store.update(vcx, |s, cx| s.refresh_models(cx));
@@ -45,6 +46,8 @@ fn the_first_message_goes_to_the_usual_folder_on_its_model(cx: &mut TestAppConte
         let sent = sent.last().unwrap();
         assert_eq!(sent["folderId"].as_str(), folder);
         assert_eq!(sent["model"], model);
+        let compared = sent["compareModels"].as_array();
+        assert!(compared.is_none_or(Vec::is_empty), "{sent}");
     }
     assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 3);
 }
@@ -113,4 +116,37 @@ fn a_call_goes_to_the_usual_folder_on_its_model(cx: &mut TestAppContext) {
         model: Some("o".into()),
     };
     assert_eq!(*asked.borrow(), [goes_to]);
+}
+
+/// Quick Ask's message leaves New Chat's pick to wait: it says that none was
+/// picked here, or which one was.
+#[gpui_kit::test]
+fn the_message_says_what_was_picked_here(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    let listed = || {
+        Ok(json!({
+            "models": [{"id": "k", "name": "Kestrel"}, {"id": "o", "name": "Owl"}],
+            "selectedId": "k",
+        }))
+    };
+    daemon.on::<methods::ModelsList>(move |_| listed());
+    daemon.on::<methods::ModelsSelect>(move |_| listed());
+    vcx.run_until_parked();
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    store.update(vcx, |s, cx| s.refresh_models(cx));
+    vcx.run_until_parked();
+    for picked in ["", "o"] {
+        view.update_in(vcx, |v, window, cx| v.new_chat(window, cx));
+        if !picked.is_empty() {
+            store.update(vcx, |s, cx| s.select_model(picked, cx));
+        }
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            v.send_text("High water?".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.last().unwrap()["picked"], picked);
+    }
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
 }

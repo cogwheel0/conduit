@@ -428,12 +428,19 @@ enum ChatTextDirectionDto {
 /// to the web and the phone. Each is the account's own value, else the
 /// server's default for every user, else Open WebUI's. Reply to
 /// `settings.interface` and `settings.setInterface`;
-/// `settings.interfaceChanged` follows a change from any window.
+/// `settings.interfaceChanged` follows a change, from any window or found on the
+/// server, and the server's first word since the start ([keptOnly]).
 @freezed
 abstract class InterfaceSettingsDto with _$InterfaceSettingsDto {
   const factory InterfaceSettingsDto({
     /// An Open WebUI account is signed in, so these apply.
     @Default(false) bool available,
+
+    /// These are what its server said in an earlier run, as it hasn't answered in
+    /// this one yet. What acts by itself ([responseAutoCopy],
+    /// [responseAutoPlayback], [speechAutoSend]) is off then, whatever the account
+    /// has: not to be shown as its setting.
+    @Default(false) bool keptOnly,
 
     // Auto-generation: what the server writes after an answer.
     @Default(true) bool titleAutoGenerate,

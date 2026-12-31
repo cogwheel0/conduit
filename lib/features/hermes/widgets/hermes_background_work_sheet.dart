@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/services/hermes_room_projection.dar
     show formatHermesRoomElapsed;
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -26,6 +27,7 @@ const double _kMaxOutputHeightFraction = 0.4;
 Future<void> showHermesBackgroundWorkSheet(BuildContext context) =>
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       useSafeArea: true,
       constraints: BoxConstraints(
@@ -49,11 +51,15 @@ class HermesBackgroundWorkSheet extends ConsumerStatefulWidget {
 }
 
 class _HermesBackgroundWorkSheetState
-    extends ConsumerState<HermesBackgroundWorkSheet> {
+    extends ConsumerState<HermesBackgroundWorkSheet>
+    with HoldsOpen {
   /// The subagent shown in full, when one is.
   String? _selected;
   final Set<String> _killing = {};
   _Notice? _notice;
+
+  @override
+  bool get holdsOpen => _killing.isNotEmpty;
 
   /// Moves the elapsed times on while the sheet is open.
   Timer? _clock;
@@ -429,7 +435,8 @@ class _SubagentDetail extends ConsumerStatefulWidget {
   ConsumerState<_SubagentDetail> createState() => _SubagentDetailState();
 }
 
-class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
+class _SubagentDetailState extends ConsumerState<_SubagentDetail>
+    with HoldsOpen {
   final _steer = TextEditingController();
 
   /// What the list said of it last, kept once it finishes.
@@ -443,6 +450,9 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
     _known = widget.listed;
     _steer.addListener(_changed);
   }
+
+  @override
+  bool get holdsOpen => _busy || _steer.text.trim().isNotEmpty;
 
   @override
   void didUpdateWidget(_SubagentDetail old) {

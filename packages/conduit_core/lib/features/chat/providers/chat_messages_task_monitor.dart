@@ -94,6 +94,8 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
     _observedRemoteTask = false;
     _tasksDoneGracePolls = 0;
     _unobservedReopenedEmptyPolls = 0;
+    _sameCopyReads = 0;
+    _lastReadCopy = null;
     _reopenedStreamingMessageId = null;
     _reopenedSocketCatchUpPollsRemaining = 0;
     _awaitingFirstReopenedSocketActivity = false;
@@ -258,6 +260,46 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
     }());
   }
 
+  /// Follows another person's newer reply, still running, that the copy just
+  /// taken ends on.
+  void _followOthersNewerReply() {
+    if (_tailIsAnotherPersons &&
+        _remoteTaskMonitorMessageId != _messages.last.id) {
+      _engageReopenedTailMonitor(_messages.last.id);
+    }
+  }
+
+  /// Whether the followed answer has ended is read from the chat itself, as
+  /// its task list keeps failing.
+  Future<void> _endByServerCopyAlone(
+    ApiService api,
+    OpenWebUiCompletionOwner owner,
+  ) async {
+    final generation = _taskStatusGeneration;
+    final read = await _refreshReopenedStreamFromServer(
+      api: api,
+      owner: owner,
+      expectedLocalMessageId: _reopenedStreamingMessageId ?? _messages.last.id,
+      streaming: null,
+      source: 'poll without a task list',
+      onlyOnceStill: true,
+      persist: true,
+    );
+    if (!read ||
+        _disposed ||
+        generation != _taskStatusGeneration ||
+        activeOpenWebUiChatIdForMutation(_ref, owner) == null) {
+      return;
+    }
+    if (_hasStreamingAssistant) {
+      _followOthersNewerReply();
+      return;
+    }
+    _cancelMessageStream();
+    _recheckEarlierAnswers();
+    unawaited(_takeStoredCopyThatGoesOn(owner));
+  }
+
   Future<void> _syncRemoteTaskStatus({bool scheduleNext = true}) async {
     if (_taskStatusCheckInFlight) {
       return;
@@ -351,7 +393,7 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
           _tasksDoneGracePolls <=
               ChatMessagesNotifier._tasksDoneSocketGracePolls;
       completionGraceActive = socketResumeGraceActive;
-      final now = DateTime.now();
+      final now = clock.now();
       final protectedResumeNeedsSnapshot =
           reopenedTail &&
           this._shouldProtectLocalStreamingState &&
@@ -429,12 +471,8 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
           schedulePullChatNow(_ref, owner.chatId);
           _recheckEarlierAnswers();
           unawaited(_takeStoredCopyThatGoesOn(owner));
-        } else if (followed &&
-            _tailIsAnotherPersons &&
-            _remoteTaskMonitorMessageId != _messages.last.id) {
-          // The copy ends on a newer reply of theirs, still running: it is
-          // followed in its turn.
-          _engageReopenedTailMonitor(_messages.last.id);
+        } else if (followed) {
+          _followOthersNewerReply();
         }
       }
 
@@ -489,6 +527,7 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
         }
       }
     } catch (err, stack) {
+      final lookupFailed = !taskLookupSucceeded;
       // Any failure in the iteration, including authoritative transcript
       // reconciliation after a successful task lookup, should cool the monitor
       // down rather than re-entering the steady cadence.
@@ -499,6 +538,13 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
         error: err,
         stackTrace: stack,
       );
+      if (lookupFailed &&
+          _remoteTaskConsecutiveFailures >= 2 &&
+          _isReopenedStreamingTail &&
+          generation == _taskStatusGeneration &&
+          activeOpenWebUiChatIdForMutation(_ref, owner) != null) {
+        await _endByServerCopyAlone(api, owner);
+      }
     } finally {
       if (generation == _taskStatusGeneration) {
         _taskStatusCheckInFlight = false;

@@ -18,6 +18,7 @@
 //!   PDFKit uses) off the main thread, never in a web view, and count the
 //!   pages, which costs nothing once the document is open.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -246,11 +247,110 @@ impl MediaError {
 }
 
 /// A picture that loaded: its bytes (for the viewer, Copy Image and Save
-/// Image…) and the decoded frames GPUI draws.
+/// Image…) and what its tile draws.
 #[derive(Clone)]
 pub struct LoadedImage {
     pub encoded: Arc<Image>,
+    pub tile: Tile,
+}
+
+/// The largest a picture in a chat is drawn, in points.
+pub const TILE_MAX: (f32, f32) = (480., 400.);
+
+/// Pixels a [`Tile`] keeps for each point: a Retina screen's, on every
+/// screen, so that a window moved to another one has nothing to decode.
+const TILE_DENSITY: f32 = 2.;
+
+/// A picture as a chat draws it: GPUI keeps what it draws until the app
+/// quits, and a photo of 12 megapixels is 48 MB of frames. The viewer decodes
+/// the whole picture for itself.
+#[derive(Clone)]
+pub struct Tile {
     pub render: Arc<RenderImage>,
+    /// The picture's own size, which its tile is laid out by.
+    pub size: (f32, f32),
+}
+
+/// `image` decoded for its [`Tile`], by [`decode_picture`]'s rule. An
+/// animation keeps all its frames, each at the tile's size.
+pub(crate) fn decode_tile(image: &Image, renderer: gpui_kit::SvgRenderer) -> anyhow::Result<Tile> {
+    let whole = decode_picture(image, renderer)?;
+    let size = whole.size(0);
+    let size = (size.width.0 as f32, size.height.0 as f32);
+    let scale = TILE_DENSITY * (TILE_MAX.0 / size.0).min(TILE_MAX.1 / size.1);
+    let render = if scale < 1. {
+        smaller(&whole, scale).unwrap_or(whole)
+    } else {
+        whole
+    };
+    Ok(Tile { render, size })
+}
+
+fn smaller(whole: &RenderImage, scale: f32) -> Option<Arc<RenderImage>> {
+    let frames: Option<Vec<image::Frame>> = (0..whole.frame_count())
+        .map(|n| {
+            let size = whole.size(n);
+            let (w, h) = (size.width.0 as u32, size.height.0 as u32);
+            let bytes = whole.as_bytes(n)?;
+            // Most pictures have no transparent pixel: read as they are.
+            let see_through = bytes.as_chunks::<4>().0.iter().any(|p| p[3] != u8::MAX);
+            let bytes = if see_through {
+                Cow::Owned(weighed(bytes))
+            } else {
+                Cow::Borrowed(bytes)
+            };
+            let frame = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, bytes)?;
+            let side = |v: u32| ((v as f32 * scale).round() as u32).max(1);
+            let mut small = image::imageops::thumbnail(&frame, side(w), side(h));
+            if see_through {
+                unweigh(&mut small);
+            }
+            Some(image::Frame::from_parts(small, 0, 0, whole.delay(n)))
+        })
+        .collect();
+    Some(Arc::new(RenderImage::new(frames?)))
+}
+
+/// `pixels`, each colour as strong as its pixel is opaque: averaged so, what
+/// can't be seen adds nothing to an edge's colour.
+fn weighed(pixels: &[u8]) -> Vec<u8> {
+    let mut out = pixels.to_vec();
+    for p in out.as_chunks_mut::<4>().0 {
+        let a = u16::from(p[3]);
+        for c in &mut p[..3] {
+            *c = ((u16::from(*c) * a + 127) / 255) as u8;
+        }
+    }
+    out
+}
+
+/// Takes [`weighed`] back.
+fn unweigh(pixels: &mut [u8]) {
+    for p in pixels.as_chunks_mut::<4>().0 {
+        let a = u16::from(p[3]);
+        for c in &mut p[..3] {
+            let full = (u16::from(*c) * 255 + a / 2).checked_div(a);
+            *c = full.unwrap_or(0).min(255) as u8;
+        }
+    }
+}
+
+/// The GPUI asset that decodes a picture the message carries itself.
+pub enum CarriedImage {}
+
+impl Asset for CarriedImage {
+    type Source = Arc<Image>;
+    type Output = Result<Tile, gpui_kit::ImageCacheError>;
+
+    fn load(
+        image: Self::Source,
+        cx: &mut App,
+    ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        let renderer = cx.svg_renderer();
+        async move {
+            decode_tile(&image, renderer).map_err(|e| gpui_kit::ImageCacheError::Other(Arc::new(e)))
+        }
+    }
 }
 
 /// Fetches `url` (`kind` `image` or `pdf`) through the daemon on its
@@ -310,14 +410,14 @@ impl Asset for RemoteImage {
                 return Err(MediaError::TooLarge);
             }
             let encoded = Arc::new(Image::from_bytes(format, bytes));
-            let render = decode_picture(&encoded, renderer).map_err(|e| {
+            let tile = decode_tile(&encoded, renderer).map_err(|e| {
                 if e.is::<UntrustedSvg>() {
                     MediaError::Untrusted
                 } else {
                     MediaError::WrongType
                 }
             })?;
-            Ok(LoadedImage { encoded, render })
+            Ok(LoadedImage { encoded, tile })
         }
     }
 }
@@ -1037,6 +1137,88 @@ pub(crate) mod tests {
             .unwrap();
         assert!(decode_picture(&Image::from_bytes(ImageFormat::Png, png), renderer).is_ok());
         assert_eq!(DECODED.with(|d| d.get()), before + 1);
+    }
+
+    fn encoded(format: image::ImageFormat, w: u32, h: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(vec![]);
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            w,
+            h,
+            image::Rgb([200, 90, 10]),
+        ))
+        .write_to(&mut out, format)
+        .unwrap();
+        out.into_inner()
+    }
+
+    /// A photo is kept at the size its tile draws, still laid out by its own,
+    /// and a picture that fits is kept as it is.
+    #[test]
+    fn a_tile_keeps_no_more_than_it_draws() {
+        let tile = |w, h| {
+            let png = encoded(image::ImageFormat::Png, w, h);
+            let renderer = gpui_kit::SvgRenderer::new(Arc::new(()));
+            decode_tile(&Image::from_bytes(ImageFormat::Png, png), renderer).unwrap()
+        };
+        for (own, kept) in [
+            ((4000, 3000), (960, 720)),
+            ((1000, 4000), (200, 800)),
+            ((9000, 2), (960, 1)),
+            ((900, 700), (900, 700)),
+        ] {
+            let tile = tile(own.0, own.1);
+            let size = tile.render.size(0);
+            assert_eq!((size.width.0, size.height.0), kept, "{own:?}");
+            assert_eq!(tile.size, (own.0 as f32, own.1 as f32));
+            // Frames are BGRA: the colour is the picture's.
+            assert_eq!(tile.render.as_bytes(0).unwrap()[..4], [10, 90, 200, 255]);
+        }
+    }
+
+    /// Made smaller, an edge beside transparent pixels keeps its colour and is half
+    /// as opaque; a picture without any is averaged as it is.
+    #[test]
+    fn a_smaller_picture_keeps_the_colour_of_its_edges() {
+        let half = |pixels: Vec<[u8; 4]>| {
+            let frame = image::RgbaImage::from_raw(4, 2, pixels.concat()).unwrap();
+            let plain = image::imageops::thumbnail(&frame, 2, 1).into_raw();
+            let whole = RenderImage::new(vec![image::Frame::new(frame)]);
+            let small = smaller(&whole, 0.5).unwrap();
+            (small.as_bytes(0).unwrap().to_vec(), plain)
+        };
+        let (leaf, clear, veil) = ([10, 90, 200, 255], [0, 0, 0, 0], [10, 90, 200, 128]);
+        let (small, _) = half([leaf, clear, veil, veil].repeat(2));
+        for (at, opacity) in [(0, 128), (4, 128)] {
+            for (channel, wanted) in [10u8, 90, 200, opacity].into_iter().enumerate() {
+                assert!(small[at + channel].abs_diff(wanted) <= 2, "{small:?}");
+            }
+        }
+        let sky = [40, 160, 250, 255];
+        let (small, plain) = half([leaf, sky, sky, leaf, sky, sky, leaf, leaf].to_vec());
+        assert_eq!(small, plain);
+    }
+
+    /// An animation stays one, each frame at the tile's size.
+    #[test]
+    fn an_animations_tile_keeps_every_frame() {
+        let mut bytes = vec![];
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+        for _ in 0..3 {
+            let frame = image::RgbaImage::from_pixel(1920, 1200, image::Rgba([1, 2, 3, 255]));
+            let delay = image::Delay::from_numer_denom_ms(70, 1);
+            encoder
+                .encode_frame(image::Frame::from_parts(frame, 0, 0, delay))
+                .unwrap();
+        }
+        drop(encoder);
+        let renderer = gpui_kit::SvgRenderer::new(Arc::new(()));
+        let tile = decode_tile(&Image::from_bytes(ImageFormat::Gif, bytes), renderer).unwrap();
+        assert_eq!(tile.render.frame_count(), 3);
+        for n in 0..3 {
+            let size = tile.render.size(n);
+            assert_eq!((size.width.0, size.height.0), (960, 600));
+            assert_eq!(tile.render.delay(n).numer_denom_ms(), (70, 1));
+        }
     }
 
     /// The app's own SVGs (the mark, icons) still draw: they never pass

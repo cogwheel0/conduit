@@ -10,10 +10,12 @@ SentMessage? _keepSent(
   required bool fromBox,
   required Model? model,
   StoredComposerModel? waitsFor,
-  bool edits = false,
 }) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
+    if (fromBox) {
+      if (PressedMessage.take() case final pressed?) return pressed;
+    }
     final active = ref.read(activeConversationProvider) as Conversation?;
     final folderId = ref.read(newChatDraftFolderProvider) as String?;
     final temporary = openChatIsTemporary(ref.read);
@@ -28,7 +30,7 @@ SentMessage? _keepSent(
             temporaryEnabled: temporary,
           );
     return messages.keep(
-      edits ? _onItsOwnConnection(ref, from, active) : from,
+      from,
       message,
       model: switch ((model, active == null ? waitsFor : null)) {
         (_, final waited?) => waited,
@@ -41,7 +43,7 @@ SentMessage? _keepSent(
       },
       plain: windows,
       withItems: fromBox,
-      boxHasIt: fromBox && !windows,
+      boxTakesBack: fromBox && !windows,
     );
   } catch (error) {
     // Its drafts' storage can't be opened: the message goes out all the same.
@@ -68,34 +70,30 @@ SentMessage? _keepSentWith(
   waitsFor: turn.waitsFor,
 );
 
+/// One press of Send for [message], kept as its message box is emptied. Whoever
+/// emptied it runs the send with it ([PressedMessage.during]), and puts the words
+/// back where neither the chat nor the send took them.
+PressedMessage pressMessage(dynamic ref, String message) {
+  try {
+    return PressedMessage(
+      _keepSentWith(
+        ref,
+        message,
+        TurnModel.chosenNow(ref, ref.read(activeConversationProvider)),
+        fromBox: true,
+      ),
+    );
+  } catch (_) {
+    // As in [_keepSent]: the message goes out all the same.
+    return PressedMessage(null);
+  }
+}
+
 /// Keeps [words], to which a message of the chat on show was edited, until the edit
 /// is safe: who sent it says so, or that it was refused. Null where this chat keeps
 /// no drafts.
 SentMessage? keepEditedMessage(dynamic ref, String words) =>
-    _keepSent(ref, words, fromBox: false, model: null, edits: true);
-
-/// The draft at [from], of a Hermes [chat], as it is read when that is opened from its
-/// own connection. The one in use can be another.
-ComposerDraftContext _onItsOwnConnection(
-  dynamic ref,
-  ComposerDraftContext from,
-  Conversation? chat,
-) => switch (chat?.metadata[kHermesConnectionIdentityMetadataKey]) {
-  final String identity
-      when from.store != null && isNativeHermesConversation(chat) =>
-    (
-      owner: from.owner,
-      scope: hermesChatDrafts(
-        ref.read,
-        (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-            .draftOwnerOf(identity),
-      ).scope,
-      chatId: from.chatId,
-      store: from.store,
-      temporary: from.temporary,
-    ),
-  _ => from,
-};
+    _keepSent(ref, words, fromBox: false, model: null);
 
 /// Runs [send] while [sent] is kept for it, and tells it what became of the
 /// message. With [own] nobody else does.
@@ -121,17 +119,42 @@ Future<void> _whileKept(
       onAssistantPlaceholderCreated?.call(placed);
     });
   } finally {
+    final placed = handle;
+    if (own && sent == null) placed?._stands = !placed.accepted;
     if (own && sent != null) {
-      final placed = handle;
-      // Not placed in the chat, it is still where it was sent from. So is one
-      // that the message box lets go of once it is taken; a Hermes or Direct run
-      // can have taken it, and nobody that run's.
-      if (placed == null || sent.boxHasIt && !placed.taken || placed.accepted) {
-        sent.refused();
+      // Not placed in the chat, it goes back to where it was sent from. So does
+      // one that its chat can't send again, unless a Hermes or Direct run can
+      // have taken it.
+      if (placed != null &&
+          sent.boxTakesBack &&
+          !placed.taken &&
+          !_goesAgainIn(shownIn!, placed)) {
+        placed._backInBox = true;
+      }
+      if (placed == null || placed.backInBox || placed.accepted) {
+        // Its box has yet to store the words again: the record stays until then.
+        if (!sent.fromPress || (placed?.accepted ?? false)) sent.refused();
       } else {
+        placed._stands = true;
         standsFailed(sent, shownIn!);
       }
     }
+  }
+}
+
+/// The transcript's own answer to whether Retry can send the message again.
+bool _goesAgainIn(
+  ProviderContainer shownIn,
+  ChatSendPlaceholderHandle placed,
+) {
+  try {
+    final messages = shownIn.read(chatMessagesProvider);
+    final answer = messages.indexWhere(
+      (message) => message.id == placed.assistantMessageId,
+    );
+    return answer < 0 || answerGoesAgain(messages, answer);
+  } on StateError {
+    return true; // Closed as it failed.
   }
 }
 

@@ -461,18 +461,15 @@ final class MathTokenizer {
       }
 
       if (_row.hasMatch(line)) line = _inline(line);
-      for (
-        var match = _displayIn(line);
-        match != null;
-        match = _displayIn(line)
-      ) {
+      final displays = _displaysIn(line);
+      var from = 0;
+      for (final (number, match) in displays.indexed) {
         final token = match[0]!;
-        final before = line.substring(0, match.start);
-        final rest = line.substring(match.end);
+        final before = line.substring(from, match.start);
+        from = match.end;
         final wasParagraph = scanner.inParagraph;
         read('$margin${before}x');
         out.write(before);
-        line = rest;
         if (scanner.inSection) {
           out.write(token);
           margin = '';
@@ -494,7 +491,8 @@ final class MathTokenizer {
         out
           ..write(lead)
           ..write(token);
-        final ends = rest.trim().isEmpty;
+        final rest = number + 1 < displays.length ? null : line.substring(from);
+        final ends = rest != null && rest.trim().isEmpty;
         final after = '\n$blank\n$margin';
         final place = (
           before: lead,
@@ -511,18 +509,18 @@ final class MathTokenizer {
         read(blank);
       }
       if (last != null) continue;
+      line = line.substring(from);
       out.write(line);
       if (line.isNotEmpty || margin.isEmpty) read('$margin$line');
     }
     return out.toString();
   }
 
-  /// The first display token in [line]. The answer can have words that look like
-  /// one.
-  Match? _displayIn(String line) => _blockToken
-      .allMatches(line)
-      .where((match) => _spans.containsKey(match[0]))
-      .firstOrNull;
+  /// The display tokens in [line]. The answer can have words that look like one.
+  List<Match> _displaysIn(String line) => [
+    for (final match in _blockToken.allMatches(line))
+      if (_spans.containsKey(match[0])) match,
+  ];
 
   /// [text] with its display tokens as inline ones.
   String _inline(String text) => text.replaceAllMapped(_blockToken, (match) {

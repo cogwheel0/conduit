@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit/features/chat/widgets/openwebui_task_list.dart';
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -37,6 +39,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
@@ -314,6 +317,37 @@ void main() {
     );
   });
 
+  for (final newChat in [true, false]) {
+    testPage('a comparison that can\'t be stored in ${newChat ? 'a new' : 'its'} '
+        'chat is out of it, its words back in the box', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'stored-chat',
+                title: 'A chat',
+                createdAt: 1,
+                updatedAt: 1,
+                bodySynced: const Value(true),
+              ),
+            );
+        await db.customStatement(
+          'CREATE TRIGGER full BEFORE INSERT ON outbox_ops '
+          "BEGIN SELECT RAISE(ABORT, 'full'); END",
+        );
+      });
+      final container = await compareOnPage(tester, db: db, newChat: newChat);
+      expect(container.read(chatMessagesProvider), isEmpty);
+      expect(
+        container.read(activeConversationProvider)?.id,
+        newChat ? isNull : 'stored-chat',
+      );
+      expect(composerText(tester), 'compare this');
+    });
+  }
+
   // The second is stored here, and not made by its server yet. The last is a
   // comparison in a new chat.
   for (final chatId in ['stored-chat', 'local:stored-chat', null]) {
@@ -446,7 +480,24 @@ void main() {
         ],
       );
 
+      bool stand() => tester
+          .state<ChatSendFlightScopeState>(find.byType(ChatSendFlightScope))
+          .showsCopy;
+      await tester.pump();
+      expect(find.text('compare this'), findsOneWidget);
+      expect(stand(), isTrue);
+      final top = _composerTop(tester);
       change(container);
+      await tester.pump();
+      await tester.pump();
+      final stays = what == 'a page is attached';
+      expect(find.text('compare this'), stays ? findsOneWidget : findsNothing);
+      expect(stand(), stays);
+      // Its card went at the press, and the gap over the box with it.
+      container.read(attachedFilesProvider.notifier).state = const [];
+      await tester.pump();
+      if (!stays) expect(_composerTop(tester), top);
+      container.read(attachedFilesProvider.notifier).state = [checked];
       listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
       await settle(tester);
 
@@ -454,7 +505,9 @@ void main() {
       final queued = await tester.runAsync(() => db.select(db.outboxOps).get());
       expect(queued, isEmpty);
       expect(container.read(attachedFilesProvider), [same(checked)]);
-      expect(composerText(tester), 'compare this');
+      // Another account's box doesn't get the words of the first one.
+      final another = what == 'another account signs in';
+      expect(composerText(tester), another ? isEmpty : 'compare this');
     });
   }
 
@@ -526,8 +579,10 @@ void main() {
   });
 
   // The user agreed to the chart's words alone: what they attached is for
-  // their own next message.
-  testPage('a message a chart asks to send leaves the context tray alone', (
+  // their own next message. While an answer runs they wait as typed ones do.
+  for (final running in [false, true]) testPage(
+      'a message a chart asks to send ${running ? 'waits in the queue while an '
+          'answer runs, and ' : ''}leaves the context tray alone', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -557,10 +612,22 @@ void main() {
           model: 'alpha',
         ),
       ],
-      overrides: [contextAttachmentsProvider.overrideWith(_PondNote.new)],
+      overrides: [
+        contextAttachmentsProvider.overrideWith(_PondNote.new),
+        if (running) chatMainAnswerActiveProvider.overrideWithValue(true),
+      ],
     );
 
     final ops = await tester.runAsync(() => db.select(db.outboxOps).get());
+    if (running) {
+      final waiting = container.read(activeChatDraftQueueProvider)!.drafts;
+      expect(waiting.single.text, 'Show June');
+      expect(waiting.single.contextAttachments, isEmpty);
+      expect(ops, isEmpty);
+      expect(container.read(chatMessagesProvider), hasLength(1));
+      expect(container.read(contextAttachmentsProvider), hasLength(1));
+      return;
+    }
     expect([for (final op in ops!) op.kind], contains('requestCompletion'));
     final sent = container
         .read(chatMessagesProvider)
@@ -816,7 +883,7 @@ void main() {
 
   // A Hermes turn gives up its words once it goes to its run. One whose new
   // session could not be made never did, and the page cleared them anyway.
-  testPage('a Hermes send whose session cannot be made keeps its draft', (
+  testPage('a Hermes send whose session cannot be made stands in its chat, failed', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -840,8 +907,12 @@ void main() {
 
     expect(hermes.sessionsAsked, 1);
     expect(hermes.turns, 0);
-    expect(composerText(tester), 'compare this');
-    expect(container.read(attachedFilesProvider), [same(image)]);
+    final [question, answer] = container.read(chatMessagesProvider);
+    expect(question.content, 'compare this');
+    expect(answer.error, isNotNull);
+    // Retry sends the picture again too: the box has neither.
+    expect(composerText(tester), isEmpty);
+    expect(container.read(attachedFilesProvider), isEmpty);
   });
 
   for (final (id, reason, left) in [
@@ -879,14 +950,23 @@ void main() {
                     updatedAt: DateTime.utc(2026),
                   ),
                 );
+            gone.answer.complete();
           }
-          gone.answer.complete();
         },
       );
+      if (!left && gone.asked) {
+        // In the chat while the file is read, and the box is empty.
+        expect(find.text('compare this'), findsOneWidget);
+        expect(composerText(tester), isEmpty);
+        gone.answer.complete();
+        await settle(tester);
+      }
 
       expect(gone.asked, id == 'hermes-local:gone');
       expect(find.text(reason), left ? findsNothing : findsOneWidget);
       if (left) return;
+      // A screen reader says it, as the words come back.
+      expect(_saidAloud(reason), findsOneWidget);
       expect(composerText(tester), 'compare this');
       expect(container.read(attachedFilesProvider), [same(file)]);
       expect(container.read(chatMessagesProvider), isEmpty);
@@ -1236,96 +1316,6 @@ class _NoNewSessionDesktopApi extends HermesApiService
   }) async {
     turns++;
     return const HermesResponseStream(events: Stream.empty());
-  }
-}
-
-class _WaitingDirectAdapter implements DirectProviderAdapter {
-  StreamController<DirectStreamEvent> events =
-      StreamController<DirectStreamEvent>();
-  Completer<void> done = Completer<void>();
-  Completer<void> asked = Completer<void>();
-  var runs = 0;
-
-  void prepareNextRun() {
-    events = StreamController<DirectStreamEvent>();
-    done = Completer<void>();
-    asked = Completer<void>();
-  }
-
-  @override
-  String get key => kOllamaAdapterKey;
-
-  @override
-  Future<List<DirectRemoteModel>> listModels(
-    DirectConnectionProfile profile,
-  ) async => const [];
-
-  @override
-  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
-      const DirectConnectionProbe(reachable: true);
-
-  @override
-  DirectCompletionRun startCompletion(
-    DirectConnectionProfile profile,
-    DirectCompletionRequest request,
-  ) {
-    runs++;
-    if (!asked.isCompleted) asked.complete();
-    return DirectCompletionRun(
-      id: 'run-$runs',
-      profileId: profile.id,
-      remoteModelId: request.remoteModelId,
-      events: events.stream,
-      cancelToken: CancelToken(),
-      done: done.future,
-    );
-  }
-
-  Future<void> finish() async {
-    await events.close();
-    if (!done.isCompleted) done.complete();
-  }
-}
-
-class _WaitingDesktopHermesApi extends HermesApiService
-    implements HermesDesktopTurnService {
-  _WaitingDesktopHermesApi()
-    : super(
-        config: const HermesConfig(
-          enabled: true,
-          baseUrl: 'https://hermes.example.test',
-          mode: HermesBackendMode.desktopGateway,
-        ),
-        dio: Dio(),
-      );
-
-  final events = StreamController<HermesRunEvent>();
-  final asked = Completer<void>();
-
-  @override
-  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
-    String id,
-  ) async => const [];
-
-  @override
-  Future<String> createDesktopSession({
-    String? title,
-    required HermesDesktopSessionOptions options,
-    CancelToken? cancelToken,
-  }) async => 'desktop-session-1';
-
-  @override
-  Future<HermesResponseStream> streamDesktopResponse(
-    HermesChatInput input, {
-    String? sessionId,
-    required HermesDesktopSessionOptions options,
-    CancelToken? cancelToken,
-    String? voiceContext,
-    int? truncateBeforeRowId,
-    int? truncateSeenThroughRowId,
-  }) async {
-    if (!asked.isCompleted) asked.complete();
-    return HermesResponseStream(events: events.stream);
   }
 }
 

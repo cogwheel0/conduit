@@ -540,6 +540,289 @@ void main() {
     check(turns.temporary.ids).length.equals(before.$3 - 1);
   });
 
+  group('an answer asked for again', () {
+    Future<String> lastOf(String chatId) async =>
+        (await turns.readChat(chatId)).messages.last.id;
+
+    Future<SendTurnAccepted> again(
+      String chatId, {
+      _By by = _By.direct,
+      String? agreement,
+    }) async {
+      final id = await lastOf(chatId);
+      // A Direct answer keeps its id.
+      ended.remove(id);
+      return turns.regenerate(
+        RegenerateTurn(
+          chatId: chatId,
+          messageId: id,
+          model: models[by],
+          earlierMessages: agreement,
+        ),
+      );
+    }
+
+    Future<SendTurnAccepted> againAfterYes(String chatId, _By by) async {
+      try {
+        return await again(chatId, by: by);
+      } on RpcError catch (error) {
+        check(error.args['reason']).equals('earlierMessagesNotSent');
+        return again(chatId, by: by, agreement: error.args['agreement']);
+      }
+    }
+
+    /// The chat as a window has it: its words, and its last answer's earlier
+    /// ones.
+    Future<(List<String>, List<String>)> shown(String chatId) async {
+      final chat = (await chats.get(chatId))!;
+      check(chat.temporary).isTrue();
+      return (
+        [
+          for (final message in chat.messages)
+            if (!message.hidden) message.content.trim(),
+        ],
+        [
+          for (final version in chat.messages.last.versions)
+            version.content.trim(),
+        ],
+      );
+    }
+
+    for (final closed in [false, true]) {
+      test('takes the place of the first, which stays a version of it, and '
+          'the chat goes on from it (its session '
+          '${closed ? 'closed' : 'open'})', () async {
+        provider.replies['Herons?'] = ['Grey.', 'White.'];
+        final chatId = await begunWith(_By.direct);
+        if (closed) turns.forgetIdle(chatId);
+        final sent = await again(chatId);
+        check(sent.chatId).equals(chatId);
+        check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+        await turns.settled(chatId);
+        if (closed) turns.forgetIdle(chatId);
+        final (words, earlier) = await shown(chatId);
+        check(words).deepEquals(['Herons?', 'White.']);
+        check(earlier).deepEquals(['Grey.']);
+
+        final next = await ask(_By.direct, 'Egrets?', chatId);
+        check((await endOf(next.assistantMessageId).future).ok).isTrue();
+        await turns.settled(chatId);
+        check(_wordsOf(provider.requests.last))
+            .deepEquals(['Herons?', 'White.', 'Egrets?']);
+      });
+    }
+
+    for (final order in [
+      for (final first in [_By.direct, _By.openWebUi])
+        for (final next in [_By.direct, _By.openWebUi])
+          for (final last in [_By.direct, _By.openWebUi]) [first, next, last],
+    ]) {
+      test('${order.map((by) => by.name).join(', then ')}: every earlier answer '
+          'stays a version', () async {
+        provider.replies['Herons?'] = ['Grey.', 'White.', 'Blue.'];
+        addTearDown(() => provider.replies.remove('Herons?'));
+        var chatId = await begunWith(order.first);
+        final said = [(await shown(chatId)).$1.last];
+        for (final by in order.skip(1)) {
+          final sent = await againAfterYes(chatId, by);
+          check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+          chatId = sent.chatId;
+          await turns.settled(chatId);
+          final (words, earlier) = await shown(chatId);
+          check(words).length.equals(2);
+          check(earlier).deepEquals(said);
+          // What a window counts and steps through, where it is given.
+          final last = (await chats.get(chatId))!.messages.last;
+          final ids = last.siblingIds;
+          check(ids.isEmpty || ids.length == said.length + 1).isTrue();
+          check(last.answer!.canRegenerate).isTrue();
+          said.add(words.last);
+        }
+      });
+    }
+
+    for (final temporary in [true, false]) {
+      test('has the first as a version also where it says the same, in a '
+          '${temporary ? 'temporary' : 'stored'} chat', () async {
+        provider.replies['Herons?'] = ['Grey.', 'Grey.', 'Grey.'];
+        addTearDown(() => provider.replies.remove('Herons?'));
+        final begun = await turns.send(
+          SendTurn(
+            model: models[_By.direct],
+            text: 'Herons?',
+            temporary: temporary,
+          ),
+        );
+        check((await endOf(begun.assistantMessageId).future).ok).isTrue();
+        await turns.settled(begun.chatId);
+        for (final versions in [1, 2]) {
+          // A Direct answer keeps its id.
+          ended.remove(begun.assistantMessageId);
+          final sent = await turns.regenerate(
+            RegenerateTurn(
+              chatId: begun.chatId,
+              messageId: begun.assistantMessageId,
+              model: models[_By.direct],
+            ),
+          );
+          // As the window expects of the stored copy.
+          check(sent.assistantMessageId).equals(begun.assistantMessageId);
+          check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+          await turns.settled(begun.chatId);
+          final last = (await chats.get(begun.chatId))!.messages.last;
+          check(last.content.trim()).equals('Grey.');
+          check(last.versions).length.equals(versions);
+        }
+      });
+    }
+
+    test('comes after one that failed', () async {
+      provider.refusals = 1;
+      addTearDown(() => provider.refusals = 0);
+      final begun = await turns.send(
+        SendTurn(
+          model: models[_By.direct],
+          text: 'Herons?',
+          temporary: true,
+        ),
+      );
+      final chatId = begun.chatId;
+      check((await endOf(begun.assistantMessageId).future).ok).isFalse();
+      await turns.settled(chatId);
+
+      final sent = await again(chatId);
+      check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+      await turns.settled(chatId);
+      final read = await turns.readChat(chatId);
+      check(read.messages.map(_words))
+          .deepEquals(['Herons?', _answer(_By.direct, 'Herons?')]);
+      check(read.messages.last.error).isNull();
+      check(_wordsOf(provider.requests.last)).deepEquals(['Herons?']);
+    });
+
+    test('and stopped leaves the chat to go on', () async {
+      final begun = await turns.send(
+        SendTurn(
+          model: models[_By.direct],
+          text: 'hold:loons Loons call',
+          temporary: true,
+        ),
+      );
+      final chatId = begun.chatId;
+      await turns.stop(chatId);
+      await endOf(begun.assistantMessageId).future;
+      await turns.settled(chatId);
+      final sent = await again(chatId);
+      await turns.stop(chatId);
+      await endOf(sent.assistantMessageId).future;
+      await turns.settled(chatId);
+      final read = await turns.readChat(chatId);
+      check(read.messages).length.equals(2);
+      check(read.messages.last.isStreaming).isFalse();
+      provider.release('loons');
+      final next = await ask(_By.direct, 'Egrets?', chatId);
+      check((await endOf(next.assistantMessageId).future).ok).isTrue();
+      await turns.settled(chatId);
+      check((await turns.readChat(chatId)).messages).length.equals(4);
+    });
+
+    test('elsewhere goes there only after a yes, and the chat goes on as the '
+        'account\'s with the first as a version', () async {
+      final chatId = await begunWith(_By.direct);
+      final before = asked();
+      final was = await turns.readChat(chatId);
+      late final String agreement;
+      await check(again(chatId, by: _By.openWebUi)).throws<RpcError>(
+        (it) => it.has((e) => e.args, 'args')
+          ..['reason'].equals('earlierMessagesNotSent')
+          ..['server'].equals('Lab')
+          ..has((args) => agreement = args['agreement']!, 'agreement')
+              .isNotEmpty(),
+      );
+      check(asked()).deepEquals(before);
+      check((await turns.readChat(chatId)).messages).deepEquals(was.messages);
+
+      final sent = await again(
+        chatId,
+        by: _By.openWebUi,
+        agreement: agreement,
+      );
+      check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+      await turns.settled(sent.chatId);
+      check(remaps).last.equals((chatId, sent.chatId));
+      check(_wordsOf(owui.chats.completions.last['messages']))
+          .deepEquals(['Herons?']);
+      final (words, earlier) = await shown(sent.chatId);
+      check(words).deepEquals(['Herons?', _answer(_By.openWebUi, 'Herons?')]);
+      check(earlier).deepEquals([_answer(_By.direct, 'Herons?')]);
+      check(turns.temporary.contains(sent.chatId)).isTrue();
+    });
+
+    test('by nobody named goes to the model chosen for the chat, which is the '
+        'one the question names', () async {
+      final chatId = await begunWith(_By.direct);
+      final id = await lastOf(chatId);
+      Future<SendTurnAccepted> plain(String? agreement) => turns.regenerate(
+        RegenerateTurn(
+          chatId: chatId,
+          messageId: id,
+          earlierMessages: agreement,
+        ),
+        selectedNow: () async => models[_By.openWebUi],
+      );
+      late final String agreement;
+      await check(plain(null)).throws<RpcError>(
+        (it) => it.has((e) => e.args, 'args')
+          ..['model'].equals('harbor-model')
+          ..has((args) => agreement = args['agreement']!, 'agreement')
+              .isNotEmpty(),
+      );
+      final sent = await plain(agreement);
+      check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+      await turns.settled(sent.chatId);
+      check(owui.chats.completions.last['model']).equals('harbor-model');
+    });
+
+    test('goes nowhere once the chat was deleted meanwhile', () async {
+      final chatId = await begunWith(_By.direct);
+      final yes = await yesFor(chatId);
+      final before = asked();
+      duringTheWaits(() => turns.temporary.delete(chatId));
+      await check(
+        again(chatId, by: _By.openWebUi, agreement: yes),
+      ).throws<RpcError>(
+        (it) =>
+            it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+      check(asked()).deepEquals(before);
+      check(turns.temporary.contains(chatId)).isFalse();
+    });
+
+    test('is all it takes: no edit, and nothing written on', () async {
+      final chatId = await begunWith(_By.direct);
+      final messages = (await turns.readChat(chatId)).messages;
+      for (final refused in <Future<Object?> Function()>[
+        () => turns.edit(
+          EditTurn(
+            chatId: chatId,
+            messageId: messages.first.id,
+            text: 'Egrets?',
+            model: models[_By.direct],
+          ),
+        ),
+        () => turns.continueAnswer(
+          ContinueTurn(chatId: chatId, messageId: messages.last.id),
+        ),
+      ]) {
+        await check(refused()).throws<RpcError>(
+          (it) => it
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.unsupported),
+        );
+      }
+    });
+  });
+
   test('a delete by its old id that comes after the handover reaches the '
       'chat it went on as', () async {
     final chatId = await begunWith(_By.direct);
@@ -788,8 +1071,14 @@ void main() {
     test('but to its own for a saved chat, by the id it had before', () async {
       final chatId = await begunWith(_By.direct);
       final saved = (await turns.saveTemporary(chatId)).chatId;
-      check(await deletesAt(() => chats.delete(chatId)))
-          .deepEquals(['DELETE /api/v1/chats/$saved']);
+      check(
+        await deletesAt(() async {
+          await chats.delete(chatId);
+          await owui.chats.storedAs(
+            () => !owui.chats.stored.containsKey(saved),
+          );
+        }),
+      ).deepEquals(['DELETE /api/v1/chats/$saved']);
     });
   });
 
@@ -1087,7 +1376,19 @@ void main() {
         .deepEquals([(chatId, saved)]);
     check(turns.hasScope(saved)).isFalse();
     check(held()).length.equals(before + 1);
+    final released = Completer<void>();
+    files.onReleased = (_) => released.complete();
+    addTearDown(() => files.onReleased = null);
+    // Another test's delete may have completed it.
+    owui.chats.chatDeleteAsked = Completer<void>();
+    final answer = owui.chats.holdChatDeletes = Completer<void>();
     await chats.delete(saved);
+    await owui.chats.chatDeleteAsked.future;
+    await files.release(const []);
+    check(held(), because: 'the server may refuse').length.equals(before + 1);
+    answer.complete();
+    await released.future;
+    await files.release(const []);
     check(held()).length.equals(before);
   });
 

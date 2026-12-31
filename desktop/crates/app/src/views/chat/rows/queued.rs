@@ -3,15 +3,17 @@
 //! `http`, takes messages at its `https` address only, and the sign-in of the
 //! proxy in front of it, or the server's settings where that has no window.
 
-use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
-use gpui_kit::{App, WeakEntity, Window};
+use std::collections::BTreeMap;
 
-use crate::keymap::KeyOs;
+use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
+use futures::channel::oneshot;
+use gpui_kit::{App, AsyncApp, Entity, WeakEntity, Window};
+
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sso::proxy_sign_in;
+use crate::stores::accounts::AccountsStore;
 use crate::stores::chat::{ChatStore, QueuedState};
-use crate::views::https_address::{Moved, use_https};
-use crate::views::proxy_sign_in_again;
+use crate::views::https_address::{Moved, is_http, use_https};
+use crate::views::proxy_sign_in_again::{self, Way};
 
 /// What a queued answer's button does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,21 +34,20 @@ pub enum QueuedAction {
 /// The buttons an answer waiting to go out offers, in order: Retry (and
 /// Retry Without Reasoning Effort, when the provider refused the effort),
 /// then Remove; Use https in place of Retry where the server takes messages
-/// only there, and Sign In to Proxy Again, or Server Settings on an `os` without
-/// its window, where its proxy asks; only Remove
+/// only there, and the `way` through its proxy where that asks; only Remove
 /// when its parent is gone, where Retry would be refused again.
 pub fn queued_actions(
     state: QueuedState,
     reasoning_effort_rejected: bool,
-    os: KeyOs,
+    way: Way,
 ) -> Vec<QueuedAction> {
     if state == QueuedState::ParentGone {
         return vec![QueuedAction::Remove];
     }
     let mut actions = vec![match state {
         QueuedState::HttpsOnly => QueuedAction::UseHttps,
-        QueuedState::ProxySignIn if proxy_sign_in::has_window(os) => QueuedAction::SignInToProxy,
-        QueuedState::ProxySignIn => QueuedAction::ServerSettings,
+        QueuedState::ProxySignIn if way == Way::Header => QueuedAction::ServerSettings,
+        QueuedState::ProxySignIn => QueuedAction::SignInToProxy,
         _ => QueuedAction::Retry,
     }];
     if reasoning_effort_rejected {
@@ -79,20 +80,48 @@ pub(super) fn press(
 const MOVING: &str = "use-https";
 
 /// Whether the address is on its way.
-pub(super) fn moving(store: &WeakEntity<ChatStore>, cx: &App) -> bool {
+pub(in crate::views::chat) fn moving(store: &WeakEntity<ChatStore>, cx: &App) -> bool {
     (store.upgrade()).is_some_and(|s| s.read(cx).queued_busy.contains(MOVING))
 }
 
-/// Moves the address in use of the account's server to its `https` one, asking
-/// what the core asks. The message goes out by itself once it is there; what
-/// went wrong is said, also when the card is gone by then.
-fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
-    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
-        return;
+/// Whether what failed because of the `http` address of the account's server can
+/// be helped: that address is in use still. An answer says why it failed for good.
+pub fn https_can_help(cx: &App) -> bool {
+    https_helps(cx).is_some()
+}
+
+/// The account in charge, where [`https_can_help`] it.
+pub fn https_helps(cx: &App) -> Option<String> {
+    let accounts = cx.try_global::<crate::AppState>()?.stores.accounts.read(cx);
+    let active = accounts.active()?;
+    (!accounts.libre_chat_in_charge() && is_http(&active.connection.url)).then(|| active.id.clone())
+}
+
+/// Whether the account in charge is at its server's `https` address: what failed
+/// for the `http` one is helped already.
+pub fn https_in_use(cx: &App) -> bool {
+    let Some(state) = cx.try_global::<crate::AppState>() else {
+        return false;
     };
-    let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {
-        return;
-    };
+    let accounts = state.stores.accounts.read(cx);
+    !accounts.libre_chat_in_charge()
+        && (accounts.active()).is_some_and(|a| !is_http(&a.connection.url))
+}
+
+/// Whether a refusal with `args` was for that address.
+pub fn refused_for_https(args: &BTreeMap<String, String>) -> bool {
+    let is = |key: &str, value: &str| args.get(key).is_some_and(|v| v == value);
+    is("reason", "httpsOnly") || is("reason", "answerFailure") && is("failure", "httpsOnly")
+}
+
+/// [`start`] from the card of an answer of `store`, once for the whole chat. The
+/// message goes out by itself once the address is there; one that failed is asked
+/// again by hand.
+pub(in crate::views::chat) fn start(
+    store: &WeakEntity<ChatStore>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let began = store.update(cx, |s, cx| {
         cx.notify();
         s.queued_busy.insert(MOVING.to_string())
@@ -100,25 +129,49 @@ fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
     if !began.unwrap_or(false) {
         return;
     }
+    let store = store.clone();
+    use_https_address(window, cx, move |cx| {
+        let _ = store.update(cx, |s, cx| {
+            s.queued_busy.remove(MOVING);
+            cx.notify();
+        });
+    });
+}
+
+/// Moves the address in use of the account's server to its `https` one, asking
+/// what the core asks, and tells `ended`: once moved, not before
+/// [`address_known`], or the old address would be offered to be moved again. What
+/// went wrong is said, also when what it was pressed on is gone by then.
+pub fn use_https_address(
+    window: &mut Window,
+    cx: &mut App,
+    ended: impl FnOnce(&mut App) + 'static,
+) {
+    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
+        return ended(cx);
+    };
+    let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {
+        return ended(cx);
+    };
     let l10n = cx.l10n().clone();
     let rpc = stores.connection.read(cx).rpc();
     let request = ServerUseHttpsRequest {
-        account_id: Some(account_id),
+        account_id: Some(account_id.clone()),
         server: None,
         address: None,
         confirmation_id: None,
         send_session_confirmed: false,
         stop_replies: false,
     };
-    let store = store.clone();
     window
         .spawn(cx, async move |cx| {
             let moved = use_https(&rpc, request, &l10n, cx).await;
             stores.accounts.update(cx, |a, cx| a.refresh(cx));
-            let _ = store.update(cx, |s, cx| {
-                s.queued_busy.remove(MOVING);
-                cx.notify();
-            });
+            if matches!(moved, Moved::Done) {
+                address_known(&stores.accounts, account_id, cx).await;
+            }
+            // Also once the window is gone.
+            gpui_kit::AsyncApp::update(cx, ended);
             if let Moved::Failed(why) = moved {
                 stores
                     .toasts
@@ -128,12 +181,34 @@ fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
+/// Waits until `account`, just moved, is no longer in charge at an `http` address.
+/// A list that couldn't be read ends it, too: nothing else is on its way.
+async fn address_known(accounts: &Entity<AccountsStore>, account: String, cx: &mut AsyncApp) {
+    let (tell, told) = oneshot::channel();
+    let mut tell = Some(tell);
+    let heard = cx.update(|cx| {
+        (https_helps(cx).as_ref() == Some(&account)).then(|| {
+            cx.observe(accounts, move |accounts, cx| {
+                let old = https_helps(cx).as_ref() == Some(&account);
+                if (!old || accounts.read(cx).load_error.is_some())
+                    && let Some(tell) = tell.take()
+                {
+                    let _ = tell.send(());
+                }
+            })
+        })
+    });
+    if heard.is_some() {
+        let _ = told.await;
+    }
+}
+
 /// What an answer waiting to go out says, title and message, as its banner
 /// shows them and screen readers hear them.
 pub fn queued_words(
     state: crate::stores::chat::QueuedState,
     l10n: &crate::l10n::L10n,
-    os: KeyOs,
+    way: Way,
 ) -> (String, String) {
     use crate::stores::chat::QueuedState as Q;
     use crate::views::words::{queued_always as always_words, queued_failed};
@@ -154,10 +229,7 @@ pub fn queued_words(
         ),
         Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
         Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
-        Q::ProxySignIn => (
-            l10n.chat_queued_pending_title(),
-            proxy_sign_in_again::asks(os, l10n),
-        ),
+        Q::ProxySignIn => (l10n.chat_queued_pending_title(), way.asks(l10n)),
         Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
@@ -167,10 +239,10 @@ pub fn queued_words(
 pub fn queued_announcement(
     state: crate::stores::chat::QueuedState,
     l10n: &crate::l10n::L10n,
-    os: KeyOs,
+    way: Way,
 ) -> (String, conduit_components::announce::Priority) {
     use conduit_components::announce::Priority;
-    let (title, message) = queued_words(state, l10n, os);
+    let (title, message) = queued_words(state, l10n, way);
     let priority = match state {
         crate::stores::chat::QueuedState::Failed { .. }
         | crate::stores::chat::QueuedState::ParentGone => Priority::High,
@@ -264,5 +336,66 @@ mod tests {
                 .toasts
                 .read_with(vcx, |t, _| assert_eq!(t.toasts.len(), said));
         }
+    }
+
+    /// A request refused because the message it follows is gone offers only
+    /// Remove, and says nothing of a Retry; any other failure keeps Retry.
+    #[test]
+    fn a_request_whose_parent_is_gone_offers_only_remove() {
+        use crate::stores::chat::QueuedState as Q;
+        let l10n = crate::l10n::L10n::new("en");
+        let gone = conduit_protocol::QueuedCompletionDto {
+            failed: true,
+            parent_gone: true,
+            ..Default::default()
+        };
+        assert_eq!(Q::of(&gone), Q::ParentGone);
+        assert_eq!(
+            queued_actions(Q::ParentGone, true, Way::Again),
+            vec![QueuedAction::Remove]
+        );
+        let (title, message) = queued_words(Q::ParentGone, &l10n, Way::Again);
+        assert_eq!(title, l10n.chat_queued_failed_title());
+        assert!(message.is_empty());
+        assert_eq!(
+            queued_announcement(Q::ParentGone, &l10n, Way::Again).0,
+            format!("{title}.")
+        );
+        // Without a window for the proxy's page, the way through is a header.
+        for (way, action, words) in [
+            (
+                Way::Again,
+                QueuedAction::SignInToProxy,
+                l10n.proxy_sign_in_ended(),
+            ),
+            (
+                Way::First,
+                QueuedAction::SignInToProxy,
+                l10n.proxy_auth_required(),
+            ),
+            (
+                Way::Header,
+                QueuedAction::ServerSettings,
+                l10n.desktop_proxy_needs_header(),
+            ),
+        ] {
+            assert_eq!(
+                queued_actions(Q::ProxySignIn, false, way),
+                vec![action, QueuedAction::Remove]
+            );
+            assert_eq!(queued_words(Q::ProxySignIn, &l10n, way).1, words);
+        }
+        let failed = Q::Failed {
+            settings_unread: false,
+            not_allowed: false,
+        };
+        assert_eq!(
+            queued_actions(failed, true, Way::Again),
+            vec![
+                QueuedAction::Retry,
+                QueuedAction::RetryWithout,
+                QueuedAction::Remove
+            ]
+        );
     }
 }

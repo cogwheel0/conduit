@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/linked_file.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiAccountChangedException, OpenWebUiNotConnectedException;
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show isImageFileRecord;
 import 'package:conduit_core/features/workspace/models/workspace_model_draft.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart'
@@ -51,8 +55,28 @@ final class FilesService {
   /// and goes when the process does.
   final Map<String, UploadedFile> _uploaded = <String, UploadedFile>{};
 
-  /// The file entry for [id], if this daemon uploaded it.
-  UploadedFile? describe(String id) => _uploaded[id];
+  /// Those of [ids] this daemon uploaded, as the core's own message box would
+  /// hold them: a message sent while the server is away has nobody else to ask
+  /// for their names. Null where it uploaded none.
+  List<FileUploadState>? states(List<String> ids) {
+    final known = [
+      for (final id in ids)
+        if (_uploaded[id] case final file?)
+          FileUploadState(
+            file: File('remote://$id'),
+            fileName: file.name,
+            fileSize: file.size,
+            progress: 1,
+            status: FileUploadStatus.completed,
+            fileId: id,
+            isImage: isImageFileRecord({
+              'filename': file.name,
+              'content_type': file.contentType,
+            }),
+          ),
+    ];
+    return known.isEmpty ? null : known;
+  }
 
   /// The signed-in session, read when an upload's request begins: its
   /// body can take a while to arrive, and [upload] goes only to the account
@@ -364,9 +388,9 @@ final class FilesService {
     }
     String? imageUrl;
     try {
-      final model = await readSettled(
+      final model = await readFirstAnswer(
         _container,
-        workspaceModelDetailProvider(modelId).future,
+        workspaceModelDetailProvider(modelId),
       );
       if (model != null) {
         imageUrl = WorkspaceModelDraft.fromSummary(model).profileImageUrl;
@@ -453,9 +477,10 @@ final class FilesService {
 /// rules ([classifyUploadFailure], [uploadRetryDelay]): `retry` is
 /// `offline` (wait for the network), `indeterminate` (the server may hold
 /// the file: only the user retries), `retryable` (try again after
-/// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
-/// work at the server's http address is `exhausted` at once, with `httpsOnly`
-/// for an [openWebUi] server, whose addresses the user can change. What the
+/// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One the server
+/// won't ever take ([refusedForGood]) is `exhausted` at once, as is one that
+/// can't work at the server's http address, with `httpsOnly` for an
+/// [openWebUi] server, whose addresses the user can change. What the
 /// server said as it refused comes with it ([saidArgs]), and from
 /// LibreChat why the app says it was refused ([refusalArgs]).
 Map<String, String> uploadRetryArgs(
@@ -467,6 +492,7 @@ Map<String, String> uploadRetryArgs(
   final needsHttps = kind == UploadFailureKind.needsHttps;
   final exhausted =
       needsHttps ||
+      refusedForGood(error) ||
       kind == UploadFailureKind.retryable && attempt >= kUploadMaxRetries;
   return <String, String>{
     'retry': exhausted ? 'exhausted' : kind.name,

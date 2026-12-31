@@ -8,6 +8,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -19,9 +20,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 part 'tools_providers.g.dart';
 
 @Riverpod(keepAlive: true, retry: repeatedByListRepeats)
-class ToolsList extends _$ToolsList {
+class ToolsList extends _$ToolsList with HeldForAccount<List<Tool>> {
   @override
   Future<List<Tool>> build() async {
+    startForAccount();
     // This build's own Ref: [ref] reads the provider's current one, so after
     // an await only this one tells whether Riverpod retired the build.
     final buildRef = ref;

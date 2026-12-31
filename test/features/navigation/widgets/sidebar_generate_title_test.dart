@@ -13,9 +13,6 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,13 +40,6 @@ final class _TitlingApi extends SidebarTestSidebarApiService {
   /// Completes the title request when set, so a test can act meanwhile.
   Completer<void>? holdTitle;
 
-  static final _snapshots = ApiService(
-    serverConfig: const ServerConfig(id: 's', name: 'S', url: 'http://s'),
-    workerManager: WorkerManager(),
-  );
-
-  @override
-  ApiAuthSnapshot captureAuthSnapshot() => _snapshots.captureAuthSnapshot();
   final titleRequests = <({String model, List<Map<String, dynamic>> messages})>[];
   final savedTitles = <({String id, String? title})>[];
 

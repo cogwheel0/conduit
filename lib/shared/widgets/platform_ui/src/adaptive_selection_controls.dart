@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/haptic_service.dart';
 import 'adaptive_controls.dart';
+import 'native_button.dart';
 import 'platform_ui_capabilities.dart';
 
 class AdaptiveSwitch extends StatelessWidget {
@@ -418,7 +419,7 @@ class AdaptiveSegmentedControl extends StatelessWidget {
         iconSize: iconSize,
         iconColor: iconColor,
         semanticLabel: semanticLabel,
-      );
+      ).hosted;
     }
 
     final children = <int, Widget>{};

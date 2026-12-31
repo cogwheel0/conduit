@@ -47,11 +47,12 @@ use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
 use super::pace::Pace;
-use super::rows::AssistantRow;
+use super::rows::{AssistantRow, queued};
 use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::files::{FileRef, file_image_state, retry_file_image};
+use crate::stores::files::{FileRef, retry_file_image};
+use crate::stores::media::Tile;
 use crate::views::held_file;
 
 /// How long every chunk of an answer stays laid out for Find in Chat's
@@ -564,9 +565,26 @@ impl AssistantRow {
                 "newChat" => std::rc::Rc::new(|window, cx| {
                     window.dispatch_action(Box::new(crate::actions::NewChat), cx)
                 }),
-                "signInToGateway" => std::rc::Rc::new(|window, cx| {
-                    window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
-                }),
+                "signInToGateway" if self.flags.hermes_sign_in => {
+                    let (store, pane, key) = (store.clone(), pane.clone(), key.clone());
+                    std::rc::Rc::new(move |_, cx| {
+                        let Some(stores) = pane.stores(cx) else {
+                            return;
+                        };
+                        let card = crate::views::hermes_sign_in::Card {
+                            store: store.clone(),
+                            pane: pane.clone(),
+                            key: key.clone(),
+                        };
+                        crate::views::hermes_sign_in::again(&stores, Some(card), cx)
+                    })
+                }
+                "signInToGateway" => {
+                    let open: super::hermes_blocks::Run = std::rc::Rc::new(|window, cx| {
+                        window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
+                    });
+                    return Some((l10n.open_settings(), open));
+                }
                 _ => continue,
             };
             return Some((label, run));
@@ -662,18 +680,20 @@ impl AssistantRow {
         String,
         gpui_kit::Entity<gpui_kit::component::text::TextViewState>,
     )> {
-        // Text and alert bodies, in the answer's order (Find walks them
+        // Text, alert titles and bodies, in the answer's order (Find walks them
         // as drawn).
-        let mut texts: Vec<(bool, usize, String)> = vec![];
+        let mut texts: Vec<(Option<String>, usize, String)> = vec![];
         let (mut text_n, mut alert_n) = (0, 0);
         for b in &self.item.blocks {
             match b.kind {
                 MessageBlockKind::Text => {
-                    texts.push((false, text_n, b.markdown.clone().unwrap_or_default()));
+                    texts.push((None, text_n, b.markdown.clone().unwrap_or_default()));
                     text_n += 1;
                 }
                 MessageBlockKind::Alert => {
-                    texts.push((true, alert_n, b.markdown.clone().unwrap_or_default()));
+                    let kind = b.r#type.as_deref().unwrap_or_default();
+                    let title = super::note_title::label(kind, cx.l10n());
+                    texts.push((Some(title), alert_n, b.markdown.clone().unwrap_or_default()));
                     alert_n += 1;
                 }
                 _ => {}
@@ -682,8 +702,11 @@ impl AssistantRow {
         let now = cx.background_executor().now();
         let reduce_motion = cx.reduce_motion();
         let mut out = vec![];
-        for (alert, ordinal, md) in texts.iter() {
-            if *alert {
+        for (title, ordinal, md) in texts.iter() {
+            if let Some(title) = title {
+                let key = super::note_title::card_key(*ordinal);
+                let state = self.ensure_text(&key, title, cx);
+                out.push((key, state));
                 if !md.trim().is_empty() {
                     let key = format!("alert{ordinal}");
                     let state = self.ensure_text(&key, md, cx);
@@ -845,8 +868,15 @@ impl AssistantRow {
                     let md = if held { self.held(&state_key, md) } else { md };
                     let state = self.text_state(&state_key, md, window, cx);
                     vec![
-                        chat_answer_text(&state, key.clone().into(), server, part(state_key), live)
-                            .into_any_element(),
+                        chat_answer_text(
+                            &state,
+                            key.clone().into(),
+                            server,
+                            part(state_key),
+                            live,
+                            &l10n,
+                        )
+                        .into_any_element(),
                     ]
                 } else {
                     let selected = self.has_selection(cx);
@@ -869,15 +899,16 @@ impl AssistantRow {
                                     server,
                                     part(state_key),
                                     tail,
+                                    &l10n,
                                 )
                                 .into_any_element();
                             }
                             // Made only if it is laid out.
                             let text = {
-                                let (state, key, part) =
-                                    (state.clone(), key.clone(), part(state_key));
+                                let (state, key, part, l10n) =
+                                    (state.clone(), key.clone(), part(state_key), l10n.clone());
                                 move || {
-                                    chat_answer_text(&state, key.into(), server, part, tail)
+                                    chat_answer_text(&state, key.into(), server, part, tail, &l10n)
                                         .into_any_element()
                                 }
                             };
@@ -909,7 +940,7 @@ impl AssistantRow {
                     .flatten()
                     .map(|b| {
                         let state = self.text_state(&format!("reasoning{ordinal}"), &b, window, cx);
-                        chat_text_of(&state, key.clone().into(), server)
+                        chat_text_of(&state, key.clone().into(), server, &l10n)
                     });
                 // No gap: the space above the body opens with it (reveal).
                 div()
@@ -984,7 +1015,7 @@ impl AssistantRow {
                         calls
                             .iter()
                             .enumerate()
-                            .map(|(j, call)| self.tool_call(i, j, call, &l10n, &t, cx)),
+                            .map(|(j, call)| self.call(i, j, call, &l10n, &t, cx)),
                     )
                     .children(embeds)
                     .into_any_element()
@@ -1005,6 +1036,8 @@ impl AssistantRow {
             MessageBlockKind::Alert => {
                 let kind = block.r#type.clone().unwrap_or_default();
                 let (label, glyph, color) = alert_style(&kind, &l10n, &t);
+                let title_key = super::note_title::card_key(ordinal);
+                let title = self.text_state(&title_key, &label, window, cx);
                 let md = block.markdown.clone().unwrap_or_default();
                 let body = (!md.trim().is_empty()).then(|| {
                     let state = self.text_state(&format!("alert{ordinal}"), &md, window, cx);
@@ -1012,7 +1045,7 @@ impl AssistantRow {
                         .text_size(px(m.body))
                         .line_height(relative(m.leading))
                         .text_color(r.text)
-                        .child(chat_text_of(&state, key.clone().into(), server))
+                        .child(chat_text_of(&state, key.clone().into(), server, &l10n))
                 });
                 div()
                     .id(ElementId::Name(format!("alert-{key}-{i}").into()))
@@ -1030,20 +1063,13 @@ impl AssistantRow {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(icon(glyph, 16., color))
-                                    .child(
-                                        div()
-                                            .text_size(px(m.body))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(color)
-                                            .child(SharedString::from(label)),
-                                    ),
-                            )
+                            .child(super::note_title::card_line(
+                                &title,
+                                glyph,
+                                color,
+                                px(m.body),
+                                cx,
+                            ))
                             .children(body),
                     )
                     .into_any_element()
@@ -1125,7 +1151,7 @@ impl AssistantRow {
                     .flatten()
                     .map(|o| {
                         let state = self.text_state(&format!("output{ordinal}"), &o, window, cx);
-                        chat_text_of(&state, key.clone().into(), server)
+                        chat_text_of(&state, key.clone().into(), server, &l10n)
                     });
                 let title = code_title(block, &l10n);
                 let body = div()
@@ -1290,7 +1316,7 @@ impl AssistantRow {
                         let state = self.text_state(&format!("details{ordinal}"), &b, window, cx);
                         div()
                             .text_size(px(m.control))
-                            .child(chat_text_of(&state, key.clone().into(), server))
+                            .child(chat_text_of(&state, key.clone().into(), server, &l10n))
                             .into_any_element()
                     });
                 let pending = block.pending == Some(true);
@@ -1361,7 +1387,12 @@ impl AssistantRow {
                 )?
             }
             MessageBlockKind::Error => {
-                let text = error_text(block, &l10n);
+                // In place of Retry, which `http` would only send on again.
+                let https = self.https_words(block, cx);
+                let (text, https) = match https {
+                    Some(words) => (words.text, words.offered),
+                    None => (error_text(block, &l10n), false),
+                };
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)
@@ -1392,7 +1423,22 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when_some(self.run_again(), |d, run| {
+                    .when(https, |d| {
+                        let store = self.host.store.clone();
+                        d.child(
+                            div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
+                                Button::new(
+                                    ElementId::Name(format!("error-https-{key}-{i}").into()),
+                                    l10n.server_https_offer_accept(),
+                                )
+                                .disabled(queued::moving(&store, cx))
+                                .on_click(std::rc::Rc::new(
+                                    move |_, window, cx| queued::start(&store, window, cx),
+                                )),
+                            ),
+                        )
+                    })
+                    .when_some(self.run_again().filter(|_| !https), |d, run| {
                         d.child(
                             div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
                                 Button::new(
@@ -1751,8 +1797,9 @@ impl AssistantRow {
     ) -> Div {
         let id = format!("{}-{i}", self.item.key);
         let shown = terminal_file_chips(&id, files, &self.host, l10n, t);
-        let server = self.host.server_id.as_deref();
-        file_list(&id, files, server, l10n, t, window, cx).children(shown)
+        let chat = self.host.chat_id(cx);
+        let of = self.host.files_of(&chat);
+        file_list(&id, files, of, l10n, t, window, cx).children(shown)
     }
 }
 
@@ -1766,10 +1813,9 @@ pub fn alert_style(
     t: &ConduitTheme,
 ) -> (String, IconName, gpui_kit::Hsla) {
     let r = t.roles;
-    match kind {
-        "tip" => (l10n.alert_tip(), IconName::Lightbulb, r.success),
+    let (glyph, color) = match kind {
+        "tip" => (IconName::Lightbulb, r.success),
         "important" => (
-            l10n.alert_important(),
             IconName::CircleAlert,
             if t.dark {
                 gpui_kit::hsla(270. / 360., 0.65, 0.72, 1.)
@@ -1777,12 +1823,11 @@ pub fn alert_style(
                 gpui_kit::hsla(270. / 360., 0.55, 0.48, 1.)
             },
         ),
-        "warning" => (l10n.alert_warning(), IconName::TriangleAlert, r.warning),
-        "caution" => (l10n.alert_caution(), IconName::OctagonAlert, r.danger),
+        "warning" => (IconName::TriangleAlert, r.warning),
+        "caution" => (IconName::OctagonAlert, r.danger),
         // Blue, as on the phone (the palette's info tone is teal, too
         // close to the tip's green).
         _ => (
-            l10n.alert_note(),
             IconName::Info,
             if t.dark {
                 gpui_kit::hsla(212. / 360., 0.85, 0.66, 1.)
@@ -1790,12 +1835,13 @@ pub fn alert_style(
                 gpui_kit::hsla(212. / 360., 0.80, 0.45, 1.)
             },
         ),
-    }
+    };
+    (super::note_title::label(kind, l10n), glyph, color)
 }
 
 /// The largest an inline image is drawn (it keeps its proportions); a
 /// click opens it full size in Quick Look.
-const IMAGE_MAX: (f32, f32) = (480., 400.);
+const IMAGE_MAX: (f32, f32) = crate::stores::media::TILE_MAX;
 
 /// `size` scaled down (never up) to fit [`IMAGE_MAX`].
 pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
@@ -1806,31 +1852,16 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
     ((width * scale).round(), (height * scale).round())
 }
 
-/// Each of `files`' pictures carried as a `data:` URL, decoded (None for
-/// any other file, or one that does not decode), in `files`' order.
-fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit::Image>>> {
-    files
-        .iter()
-        .map(|f| {
-            f.data_url
-                .as_deref()
-                .filter(|_| f.image)
-                .and_then(decode_data_image)
-                .map(std::sync::Arc::new)
-        })
-        .collect()
-}
-
 /// Files on a message: images inline, other files as chips that open in
 /// their app, or a page here ([`held_file`]).
 ///
 /// A server image is a quiet tile while it loads, then the picture at its
-/// own proportions; one that cannot be loaded becomes a full-width tile
-/// with its name and Retry.
+/// own proportions; one that cannot be loaded becomes a tile as wide as its
+/// line, with its name and Retry.
 pub fn file_list(
     id: &str,
     files: &[ChatFileDto],
-    server_id: Option<&str>,
+    of: FilesOf<'_>,
     l10n: &L10n,
     t: &ConduitTheme,
     window: &mut Window,
@@ -1840,7 +1871,7 @@ pub fn file_list(
     let m = t.metrics;
     let mut children: Vec<AnyElement> = Vec::with_capacity(files.len());
     // Each `data:` picture decoded once, for both the viewer and its tile.
-    let decoded = decoded_pictures(files);
+    let decoded = pictures::kept_pictures(id, files, window, cx);
     // The message's pictures, for the viewer to step through.
     let gallery: Vec<(usize, crate::views::image_viewer::ViewerImage)> = files
         .iter()
@@ -1848,18 +1879,12 @@ pub fn file_list(
         .filter(|(_, f)| f.image)
         .filter_map(|(n, f)| {
             let name = f.name.clone();
-            let image = match (&f.data_url, server_id, &f.id) {
-                (Some(_), _, _) => crate::views::image_viewer::ViewerImage::Data {
+            let image = match (&f.data_url, of.file(f)) {
+                (Some(_), _) => crate::views::image_viewer::ViewerImage::Data {
                     image: decoded[n].clone()?,
                     name,
                 },
-                (None, Some(s), Some(id)) => crate::views::image_viewer::ViewerImage::File {
-                    file: FileRef {
-                        server_id: s.to_string(),
-                        file_id: id.clone(),
-                    },
-                    name,
-                },
+                (None, Some(file)) => crate::views::image_viewer::ViewerImage::File { file, name },
                 _ => return None,
             };
             Some((n, image))
@@ -1872,13 +1897,7 @@ pub fn file_list(
         if f.terminal.is_some() {
             continue;
         }
-        let file_ref = match (server_id, &f.id) {
-            (Some(s), Some(id)) => Some(FileRef {
-                server_id: s.to_string(),
-                file_id: id.clone(),
-            }),
-            _ => None,
-        };
+        let file_ref = of.file(f);
         let name = f.name.clone();
         let element_id = ElementId::Name(format!("file-{id}-{n}").into());
         if let Some(kind) = &f.library_kind {
@@ -1888,22 +1907,24 @@ pub fn file_list(
         if f.image {
             let state = match (&f.data_url, &file_ref) {
                 (Some(_), _) => match decoded[n].clone() {
-                    Some(image) => ImageState::Ready(gpui_kit::ImageSource::Image(image), None),
+                    Some(image) => pictures::carried(image, window, cx),
                     None => ImageState::Failed,
                 },
-                (None, Some(file)) => match file_image_state(file, window, cx) {
-                    Some(Ok(image)) => {
-                        let size = image.size(0);
+                (None, Some(file)) => match pictures::shown_picture(file, of, window, cx) {
+                    Some(Ok(Tile {
+                        render: image,
+                        size,
+                    })) => {
                         // Dark: a chart or diagram drawn on white is redrawn
                         // in the window's tones (see `diagram`).
-                        let image = if t.dark {
+                        let image = if t.dark && f.in_chat.is_none() {
                             super::diagram::themed(&image, r.raised, r.text).unwrap_or(image)
                         } else {
                             image
                         };
                         ImageState::Ready(
                             gpui_kit::ImageSource::Render(image),
-                            Some(fit_image(size.width.0 as f32, size.height.0 as f32)),
+                            Some(fit_image(size.0, size.1)),
                         )
                     }
                     Some(Err(_)) => ImageState::Failed,
@@ -2000,8 +2021,8 @@ pub fn file_list(
 enum ImageState {
     /// Still loading, or the daemon is not running yet.
     Loading,
-    /// Ready, with the size to draw it at (a data URL decodes later and
-    /// sizes itself, within [`IMAGE_MAX`]).
+    /// Ready, with the size to draw it at (an SVG the message carries sizes
+    /// itself, within [`IMAGE_MAX`]).
     Ready(gpui_kit::ImageSource, Option<(f32, f32)>),
     Failed,
 }
@@ -2065,7 +2086,8 @@ fn image_tile(
             let picture = match size {
                 Some((w, h)) => img(source).w(px(w)).h(px(h)),
                 None => img(source).max_w(px(IMAGE_MAX.0)).max_h(px(IMAGE_MAX.1)),
-            };
+            }
+            .rounded(super::remote_image::inside_card(t));
             div()
                 .id(element_id)
                 .role(Role::Image)
@@ -2119,7 +2141,11 @@ fn image_tile(
                     l10n.desktop_attachment_image(name),
                     l10n.desktop_image_load_failed()
                 )))
-                .w_full()
+                .debug_selector(|| "picture-failed".into())
+                // Never a share of the row's width: the row's height is
+                // worked out before that width is.
+                .flex_grow_1()
+                .max_w_full()
                 .min_h(px(52.))
                 .px(px(12.))
                 .py(px(8.))
@@ -2200,5 +2226,7 @@ fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
     (streaming && !paced, streaming)
 }
 
+pub(crate) mod pictures;
+pub use pictures::FilesOf;
 #[cfg(test)]
 mod tests;

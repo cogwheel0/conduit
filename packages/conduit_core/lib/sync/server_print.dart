@@ -5,11 +5,7 @@ import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/models/answer_failure.dart'
     show withoutAnswerFailures;
 import 'package:conduit_core/models/chat_comparison.dart'
-    show
-        kEndUnknownMetadataKey,
-        kSettledHereMetadataKey,
-        kStoppedHereMetadataKey,
-        kTakenFromServerMetadataKey;
+    show kRecoveryMarks;
 import 'package:conduit_core/services/worker_manager.dart' show WorkerManager;
 import 'package:conduit_core/models/chat_message.dart'
     show kCompletionViaTetherKey, kTetherRelayErrorKey;
@@ -42,10 +38,7 @@ Map<String, dynamic> asSent(Map<String, dynamic> message) {
 /// (`withStoredTetherRecord`).
 const _ownMarks = {
   kCompletionViaTetherKey,
-  kEndUnknownMetadataKey,
-  kSettledHereMetadataKey,
-  kStoppedHereMetadataKey,
-  kTakenFromServerMetadataKey,
+  ...kRecoveryMarks,
 };
 
 /// Tells one copy of a message from another ([Messages.serverPrint]): by what

@@ -7,6 +7,9 @@ use conduit_protocol::{DraftItemDto, KnowledgeSummary};
 use super::super::lasting::{Copies, NoCopy};
 use super::*;
 
+mod gone;
+mod typed_on;
+
 type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadError>>;
 
 /// What the daemon has on the disk: the items of each chat's draft (`new` for
@@ -131,6 +134,46 @@ impl Disk {
     }
 }
 
+/// A file added as the account's session is gone, which is not known yet: neither its
+/// copy nor its name is taken. Both are, once the same drafts are there again.
+#[gpui_kit::test]
+fn a_file_refused_without_a_session_is_stored_once_there_is_one(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let new_chat = Some(DraftKey {
+        chat_id: None,
+        folder_id: None,
+    });
+    let (daemon, store, _tx) = disk.run(None, cx);
+    let there = |daemon: &FakeDaemon| {
+        disk.answer_drafts(daemon);
+        let drafts = disk.drafts.clone();
+        daemon.on::<methods::DraftsGet>(move |p| {
+            let items = drafts.lock().unwrap().get(&at(p)).cloned();
+            let items = items.unwrap_or(serde_json::json!([]));
+            Ok(serde_json::json!({"text": "", "items": items, "keptIn": "1"}))
+        });
+    };
+    there(&daemon);
+    store.update(cx, |s, _| s.accounts.in_charge = Some("a".into()));
+    show(&store, new_chat, cx);
+
+    disk.full.store(true, std::sync::atomic::Ordering::SeqCst);
+    let refused = || Err(RpcError::new(conduit_protocol::ErrorCode::SessionExpired));
+    daemon.on::<methods::DraftsSave>(move |_| refused());
+    daemon.on::<methods::DraftsGet>(move |_| refused());
+    add(&store, "Slow.md", cx);
+    store.update(cx, |s, cx| s.session_ended("a", cx));
+    cx.run_until_parked();
+    assert_eq!(disk.files("new"), []);
+
+    disk.full.store(false, std::sync::atomic::Ordering::SeqCst);
+    there(&daemon);
+    store.update(cx, |s, cx| s.sessions_are(&[], "", cx));
+    cx.run_until_parked();
+    // With its copy; it was still on its way to the server.
+    assert_eq!(disk.files("new"), [("Slow.md".into(), true, None, true)]);
+}
+
 fn chat(id: &str) -> Option<DraftKey> {
     Some(DraftKey {
         chat_id: Some(id.into()),
@@ -176,6 +219,63 @@ fn files(
 
 fn done(name: &str) -> (String, Result<String, bool>) {
     (name.into(), Ok(format!("id of {name}")))
+}
+
+/// What went with a message from New Chat that its own chat, not opened yet, did not
+/// take is stored with that chat, and no longer with New Chat.
+#[gpui_kit::test]
+fn what_a_refused_message_held_is_stored_with_its_chat(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+    add(&store, "tides.txt", cx);
+    let stored = |chat: &str| -> Vec<String> {
+        let files = disk.files(chat).into_iter();
+        files.map(|(name, ..)| name).collect()
+    };
+    assert_eq!(stored("new"), ["tides.txt"]);
+    let mut used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        used.with_along(s.clear_draft(cx))
+    });
+    show(&store, chat("b"), cx);
+    let home = chat("a").unwrap();
+    store.update(cx, |s, cx| {
+        let way = s.way_home(&home, "Look", &mut used.along);
+        s.let_go_once_stored(way, cx);
+        s.keep_unsent(home, "Look", used, cx);
+    });
+    // Its chat's draft is read first.
+    for _ in 0..5 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert_eq!(stored("a"), ["tides.txt"]);
+    assert!(stored("new").is_empty());
+}
+
+/// A message on its way to a chat ends there with one that is sent from that chat after
+/// it, which has it; not with one that was sent before.
+#[gpui_kit::test]
+fn only_a_later_message_takes_refused_words_along(cx: &mut TestAppContext) {
+    for later in [false, true] {
+        let disk = Disk::default();
+        let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+        let mut refused = store.update(cx, |s, cx| s.clear_draft(cx));
+        show(&store, chat("a"), cx);
+        let home = chat("a").unwrap();
+        store.update(cx, |s, cx| {
+            let before = s.clear_draft(cx);
+            let way = s.way_home(&home, "Look", &mut refused);
+            s.let_go_once_stored(way, cx);
+            let taken = if later { s.clear_draft(cx) } else { before };
+            s.draft_settled(&taken, true, cx);
+            let stands = s.owed.sending.contains_key(&new_chat().unwrap());
+            assert_eq!(stands, !later);
+        });
+        cx.run_until_parked();
+    }
 }
 
 #[gpui_kit::test]
@@ -378,8 +478,8 @@ fn a_file_whose_copy_is_gone_says_so(cx: &mut TestAppContext) {
 }
 
 /// A finished file comes back so that its message can be sent, wherever the
-/// model takes its files. LibreChat's server may have deleted it by then: only
-/// Try Again sends it there again, from the copy.
+/// model takes its files. LibreChat's server deletes it within the hour: it is
+/// sent there again, from the copy.
 #[gpui_kit::test]
 fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[
@@ -409,13 +509,7 @@ fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
             let sent = asked.lock().unwrap().len();
             match *id {
                 "c-owui" => assert_eq!((state, sent), (Ok("owui-tides.txt".into()), 0)),
-                "c-librechat" => {
-                    assert_eq!((state, sent), (Err(true), 0), "{restart}");
-                    let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
-                    store.update(cx, |s, cx| s.retry_attachment(id, cx));
-                    cx.run_until_parked();
-                }
-                // Held on this computer again.
+                // There again, or held on this computer again.
                 _ => assert!(state.is_ok() && sent == 1, "{id} {restart}: {state:?}"),
             }
             store.update(cx, |s, cx| {
@@ -426,6 +520,49 @@ fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
             });
         }
     }
+}
+
+/// A file for LibreChat goes up again once after a restart, also one that an
+/// earlier version stored as cut short. What the server says of it stays.
+#[gpui_kit::test]
+fn a_librechat_file_goes_up_again_until_a_try_fails(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let run = |outcome: Result<UploadedFile, UploadError>, cx: &mut TestAppContext| {
+        let (daemon, store, _) = routed_store(&[("a", &[LIBRECHAT])], true, cx);
+        disk.answer_drafts(&daemon);
+        let asked = disk.uploads.clone();
+        let outcome = Mutex::new(Some(outcome));
+        store.update(cx, |s, cx| {
+            s.upload_with_for_test(Arc::new(move |req: UploadRequest| {
+                asked.lock().unwrap().push(req.name.clone());
+                let outcome = outcome.lock().unwrap().take().expect("asked once");
+                Box::pin(async move { outcome })
+            }));
+            s.keep_items(disk.copies(), cx);
+        });
+        show(&store, chat("a"), cx);
+        (daemon, store, disk.uploads.lock().unwrap().len())
+    };
+    let (_daemon, store, _) = run(uploaded("first"), cx);
+    add(&store, "tides.txt", cx);
+    assert_eq!(
+        files(&store, cx),
+        [("tides.txt".into(), Ok("first".into()))]
+    );
+    let mut earlier = disk.items("a");
+    let file = earlier[0].file.as_mut().unwrap();
+    assert_eq!((file.failed, &file.file_id), (false, &None));
+    (file.failed, file.error) = (true, Some("the app ended while it was sent".into()));
+    let earlier = serde_json::to_value(earlier).unwrap();
+    disk.drafts.lock().unwrap().insert("a".into(), earlier);
+
+    let refused = || Err(UploadError::manual("the server said no"));
+    let (_daemon, store, sent) = run(refused(), cx);
+    assert_eq!(files(&store, cx), [("tides.txt".into(), Err(true))]);
+    assert_eq!(sent, 2, "once by itself");
+    let (_daemon, store, sent) = run(refused(), cx);
+    assert_eq!(files(&store, cx), [("tides.txt".into(), Err(true))]);
+    assert_eq!(sent, 2, "a try that failed waits for Try Again");
 }
 
 /// A restart can bring a chat back on another model than its files are for: they
@@ -485,6 +622,59 @@ fn a_file_for_a_direct_model_waits_for_one_after_a_restart(cx: &mut TestAppConte
     cx.run_until_parked();
     let failed = disk.items("c-owui").remove(0).file.unwrap().failed;
     assert!(failed, "sent by itself at the next start");
+}
+
+/// So it is whoever the chat is back on: a Hermes agent that takes no files
+/// there, LibreChat, or a model the core refuses files for.
+#[gpui_kit::test]
+fn a_file_for_a_direct_model_waits_whoever_the_chat_is_back_on(cx: &mut TestAppContext) {
+    const REFUSING: &str = "no-files";
+    const LISTS: &[(&str, &[&str])] = &[
+        ("c-owui", &["kestrel", DIRECT]),
+        ("c-hermes", &["hermes:agent:default", DIRECT]),
+        ("c-librechat", &[LIBRECHAT, DIRECT]),
+        ("c-refused", &[REFUSING, DIRECT]),
+    ];
+    for (id, models) in LISTS {
+        let disk = Disk::default();
+        let run = |cx: &mut TestAppContext| {
+            let (daemon, store, asked) = routed_store(LISTS, true, cx);
+            disk.answer_drafts(&daemon);
+            let known = verdicts_with(ComposerOptions::default());
+            daemon.on::<methods::ComposerOptions>(move |p| {
+                if p["modelId"] == REFUSING {
+                    return Ok(json!({"attachmentRoute": {"destination": "refused"}}));
+                }
+                known(p)
+            });
+            daemon.on::<methods::ModelsSelect>(move |p| {
+                let models = models.iter().map(|id| json!({"id": id, "name": id}));
+                Ok(json!({"models": models.collect::<Vec<_>>(), "selectedId": p["id"]}))
+            });
+            store.update(cx, |s, cx| s.keep_items(disk.copies(), cx));
+            show(&store, chat(id), cx);
+            (daemon, store, asked)
+        };
+        let direct = |store: &Entity<ComposerStore>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.select_model(DIRECT, cx));
+            cx.run_until_parked();
+        };
+        let (_daemon, store, _) = run(cx);
+        direct(&store, cx);
+        add(&store, "tides.txt", cx);
+        for start in 1..=2 {
+            let (_daemon, store, asked) = run(cx);
+            store.read_with(cx, |s, _| {
+                let refusal = s.attachments[0].refusal();
+                assert_eq!(refusal, Some(Refusal::NotYetForModel), "{id} {start}");
+            });
+            assert!(!disk.items(id)[0].file.as_ref().unwrap().failed, "{id}");
+            assert_eq!(asked.lock().unwrap().len(), 0, "{id} {start}: sent");
+            direct(&store, cx);
+            let ready = store.read_with(cx, |s, _| s.attachments[0].on_device());
+            assert!(ready, "{id} {start}: not held again");
+        }
+    }
 }
 
 /// Taken out before its copy was made: the copy is let go of.
@@ -670,46 +860,6 @@ fn what_came_from_outside_is_stored_no_more_in_a_temporary_chat(cx: &mut TestApp
     assert_eq!(names(&store, cx), ["shared.txt"]);
     assert_eq!(words(&daemon).as_deref(), Some("Mine"));
     assert_eq!(stored(&disk), ["mine.txt"]);
-}
-
-/// The words and files of a deleted chat are stored no more: not those typed
-/// last, nor what comes back unsent. One a refused delete brings back stores
-/// them again.
-#[gpui_kit::test]
-fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
-    let disk = Disk::default();
-    let (daemon, store, _slow) = disk.run(chat("a"), cx);
-    add(&store, "a.txt", cx);
-    store.update(cx, |s, cx| s.draft_changed("Half a th", cx));
-    let saves = |daemon: &FakeDaemon| {
-        let saves = daemon.calls::<methods::DraftsSave>();
-        saves.iter().filter(|c| c["chatId"] == "a").count()
-    };
-    let before = saves(&daemon);
-    // The daemon deletes what it stored with the chat.
-    disk.drafts.lock().unwrap().remove("a");
-    store.update(cx, |s, cx| s.chat_deleted("a", cx));
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
-    store.update(cx, |s, cx| s.switch_draft(chat("b"), "Half a thought", cx));
-    cx.run_until_parked();
-    store.update(cx, |s, cx| {
-        let used = OneShot {
-            scope: s.scope,
-            attachments: vec![Attachment::uploaded_for_test(99, "sent.txt", "f99")],
-            ..OneShot::default()
-        };
-        s.keep_unsent(chat("a").unwrap(), "Unsent", used, cx);
-    });
-    cx.executor().advance_clock(Duration::from_secs(30));
-    cx.run_until_parked();
-    assert_eq!(saves(&daemon), before);
-
-    show(&store, chat("a"), cx);
-    assert!(names(&store, cx).is_empty());
-    store.update(cx, |s, cx| s.save_typed("Back", cx));
-    cx.run_until_parked();
-    assert!(saves(&daemon) > before);
 }
 
 /// The daemon refuses to store a chat's draft: the one its file comes from goes
@@ -912,6 +1062,362 @@ fn an_uploaded_picture_is_not_sent_again_for_its_copy(cx: &mut TestAppContext) {
         };
         assert_eq!(ids(&disk.items("a")), ids(&stored));
     }
+}
+
+/// A new daemon puts what waited in the last one's queues into the stored drafts:
+/// the words come into the box that is open, once, with their files and beside
+/// those that are there. A chat opened later has them, too.
+#[gpui_kit::test]
+fn what_waited_is_in_the_box_after_a_new_daemon(cx: &mut TestAppContext) {
+    let skill = |start| conduit_protocol::ComposerMentionDto {
+        start,
+        end: start + 6,
+        id: "tide-tables".into(),
+        label: "Tides".into(),
+        id_type: "M".into(),
+        kind: conduit_protocol::MentionKind::Skill,
+    };
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("b"), cx);
+    show(&store, chat("a"), cx);
+    add(&store, "own.txt", cx);
+    let seen = events(&store, cx);
+    let words = |seen: &Arc<Mutex<Vec<ComposerEvent>>>| -> Vec<DraftWords> {
+        let seen = seen.lock().unwrap();
+        let loaded = seen.iter().filter_map(|event| match event {
+            ComposerEvent::DraftLoaded { words, .. } => Some(words.clone()),
+            _ => None,
+        });
+        loaded.collect()
+    };
+    store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+    cx.run_until_parked();
+
+    // The same daemon: nothing is new.
+    let answers = |text: &'static str, more: bool| {
+        let own = serde_json::to_value(disk.items("a")).unwrap();
+        move |p: &serde_json::Value| {
+            let mut items = match at(p).as_str() {
+                "a" => own.as_array().unwrap().clone(),
+                _ => vec![],
+            };
+            if more {
+                items.push(serde_json::json!({"file": {
+                    "name": "waited.txt", "size": 4, "fileId": "up-1",
+                    "destination": "openWebUi",
+                }}));
+            }
+            let mut draft = serde_json::json!({"text": text, "items": items});
+            if more {
+                draft["mentions"] = serde_json::json!([skill(20)]);
+            }
+            Ok(draft)
+        }
+    };
+    daemon.on::<methods::DraftsGet>(answers("Half a thought", false));
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert!(words(&seen).is_empty());
+
+    // Nor in a chat that stores none, whose words come back another way.
+    daemon.on::<methods::DraftsGet>(|_| {
+        Ok(serde_json::json!({
+            "text": "Half a thought\n\nAnd a jug", "items": [], "stored": false,
+        }))
+    });
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert!(words(&seen).is_empty());
+
+    daemon.on::<methods::DraftsGet>(answers("Half a thought\n\nAnd $Tides?", true));
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(words(&seen), [DraftWords::new("And $Tides?", &[skill(4)])]);
+    let held = |cx: &mut TestAppContext| -> Vec<String> {
+        store.read_with(cx, |s, _| {
+            s.attachments.iter().map(|a| a.name.clone()).collect()
+        })
+    };
+    assert_eq!(held(cx), ["waited.txt", "own.txt"]);
+
+    // Read before in this run, without the file.
+    show(&store, chat("b"), cx);
+    assert_eq!(held(cx), ["waited.txt"]);
+    assert_eq!(words(&seen).len(), 2);
+}
+
+/// Words that are still being stored are stored first: after the read they would
+/// take the place of what that found.
+#[gpui_kit::test]
+fn the_draft_is_read_after_a_new_daemon_once_it_is_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let saving = daemon.hold::<methods::DraftsSave>();
+    store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+    cx.run_until_parked();
+    let before = daemon.calls::<methods::DraftsGet>().len();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), before);
+    saving.release();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), before + 1);
+}
+
+/// A daemon that keeps a message for chat `a`, beside its draft, until a save names
+/// it ([`Draft::returned`](conduit_protocol::Draft)).
+#[derive(Clone, Default)]
+struct Keeps(Arc<Mutex<(HashMap<String, String>, bool)>>);
+
+const WAITED: &str = "And a jug?";
+
+impl Keeps {
+    /// The draft of `chat` as it is read now.
+    fn shown(&self, chat: &str) -> String {
+        let kept = self.0.lock().unwrap();
+        let text = kept.0.get(chat).cloned().unwrap_or_default();
+        match kept.1 && chat == "a" {
+            true => format!("{text}\n\n{WAITED}"),
+            false => text,
+        }
+    }
+
+    fn answer(&self, daemon: &FakeDaemon, disk: &Disk) {
+        let (there, items) = (self.clone(), disk.drafts.clone());
+        daemon.on::<methods::DraftsGet>(move |p| {
+            let kept = there.0.lock().unwrap().1 && at(p) == "a";
+            let mut items = items.lock().unwrap().get(&at(p)).cloned();
+            let items = items.get_or_insert(serde_json::json!([]));
+            if kept {
+                items
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({"file": {
+                        "name": "waited.txt", "size": 4, "fileId": "up-1",
+                        "destination": "openWebUi",
+                    }}));
+            }
+            let mut draft = serde_json::json!({"text": there.shown(&at(p)), "items": items});
+            if kept {
+                draft["returned"] = serde_json::json!(["m1"]);
+            }
+            Ok(draft)
+        });
+        let (there, items) = (self.clone(), disk.drafts.clone());
+        daemon.on::<methods::DraftsSave>(move |p| {
+            if p["returned"] == serde_json::json!(["m1"]) {
+                let shown = there.shown("a");
+                let mut kept = there.0.lock().unwrap();
+                kept.0.insert("a".into(), shown);
+                kept.1 = false;
+            }
+            if let Some(text) = p["text"].as_str() {
+                let mut kept = there.0.lock().unwrap();
+                kept.0.insert(at(p), text.to_string());
+            }
+            if !p["items"].is_null() {
+                items.lock().unwrap().insert(at(p), p["items"].clone());
+            }
+            Ok(serde_json::json!({"text": ""}))
+        });
+    }
+}
+
+/// How often what waited came into the box of chat `a`.
+fn came_in(seen: &Arc<Mutex<Vec<ComposerEvent>>>) -> usize {
+    let seen = seen.lock().unwrap();
+    let loaded = seen.iter().filter_map(|event| match event {
+        ComposerEvent::DraftLoaded { key, words } if key.chat_id.as_deref() == Some("a") => {
+            Some(words.matches(WAITED).count())
+        }
+        _ => None,
+    });
+    loaded.sum()
+}
+
+/// The read after a new daemon is late, and its chat was left meanwhile, or opened
+/// again: what waited is there once, also where other words were stored since.
+#[gpui_kit::test]
+fn what_waited_is_there_once_however_late_it_is_read(cx: &mut TestAppContext) {
+    let own = "Half a thought";
+    for (over, again) in [(false, false), (false, true), (true, false), (true, true)] {
+        let disk = Disk::default();
+        let (daemon, store, _slow) = disk.run(chat("a"), cx);
+        let keeps = Keeps::default();
+        keeps.answer(&daemon, &disk);
+        let seen = events(&store, cx);
+        let type_words = |words: &str, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.save_typed(words, cx));
+            cx.run_until_parked();
+        };
+        let open = |id: &str, left: &str, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.switch_draft(chat(id), left, cx));
+            cx.run_until_parked();
+        };
+        type_words(own, cx);
+
+        keeps.0.lock().unwrap().1 = true;
+        let read = daemon.hold_one::<methods::DraftsGet>(0);
+        let asked = daemon.calls::<methods::DraftsGet>().len();
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::DraftsGet>().len(), asked + 1);
+        let mut words = own.to_string();
+        if over {
+            words.push_str(", or more");
+            type_words(&words, cx);
+        }
+        open("b", &words, cx);
+        type_words("A kettle", cx);
+        if again {
+            open("a", "A kettle", cx);
+        }
+        read.release();
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(30));
+        cx.run_until_parked();
+        let case = format!("stored over: {over}, opened again: {again}");
+        assert_eq!(came_in(&seen), usize::from(again), "in the box, {case}");
+        assert_eq!(keeps.shown("a"), format!("{words}\n\n{WAITED}"), "{case}");
+        // Kept until it is seen, and no longer.
+        assert_eq!(keeps.0.lock().unwrap().1, !again, "{case}");
+    }
+}
+
+/// The answer to the read after a new daemon is lost, and other words are stored
+/// before it is asked for again: what waited is in the box all the same.
+#[gpui_kit::test]
+fn what_waited_outlasts_a_lost_answer(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let keeps = Keeps::default();
+    keeps.answer(&daemon, &disk);
+    let seen = events(&store, cx);
+    store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+    cx.run_until_parked();
+    keeps.0.lock().unwrap().1 = true;
+    let asked = daemon.calls::<methods::DraftsGet>().len();
+    daemon.once::<methods::DraftsGet>(Err(RpcError::new(conduit_protocol::ErrorCode::Timeout)));
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), asked + 1);
+    store.update(cx, |s, cx| s.save_typed("Half a thought, or", cx));
+    cx.run_until_parked();
+    assert_eq!(came_in(&seen), 0);
+
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(came_in(&seen), 1);
+    assert_eq!(keeps.shown("a"), format!("Half a thought, or\n\n{WAITED}"));
+    assert_eq!(names(&store, cx), ["waited.txt"]);
+}
+
+/// A file is taken out of the box while the read after a new daemon is out, and the
+/// chat is left: the file that waited is there once it is opened again.
+#[gpui_kit::test]
+fn a_file_taken_out_takes_none_that_waited_along(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let keeps = Keeps::default();
+    keeps.answer(&daemon, &disk);
+    add(&store, "own.txt", cx);
+    assert_eq!(disk.files("a").len(), 1);
+    keeps.0.lock().unwrap().1 = true;
+    let read = daemon.hold_one::<methods::DraftsGet>(0);
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        let own = s.attachments[0].local_id;
+        s.remove_attachment(own, cx)
+    });
+    cx.run_until_parked();
+    assert!(disk.items("a").is_empty());
+    show(&store, chat("b"), cx);
+    read.release();
+    cx.run_until_parked();
+    show(&store, chat("a"), cx);
+    assert_eq!(names(&store, cx), ["waited.txt"]);
+}
+
+/// The daemon has not heard that the box has what waited, and the file of it is taken
+/// out: the save of the files says it too, as the app quits as well, and the file stays
+/// out.
+#[gpui_kit::test]
+fn a_file_that_waited_and_is_taken_out_stays_out(cx: &mut TestAppContext) {
+    for quits in [false, true] {
+        let disk = Disk::default();
+        let (daemon, store, _slow) = disk.run(chat("a"), cx);
+        let keeps = Keeps::default();
+        keeps.answer(&daemon, &disk);
+        store.update(cx, |s, cx| s.save_typed("Half a thought", cx));
+        cx.run_until_parked();
+        keeps.0.lock().unwrap().1 = true;
+        let lost = RpcError::new(conduit_protocol::ErrorCode::Timeout);
+        daemon.once::<methods::DraftsSave>(Err(lost));
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(names(&store, cx), ["waited.txt"]);
+        assert!(keeps.0.lock().unwrap().1, "it has heard");
+
+        let words = format!("Half a thought\n\n{WAITED}");
+        let asked = daemon.calls::<methods::DraftsSave>().len();
+        let quit = store.update(cx, |s, cx| {
+            let waited = s.attachments[0].local_id;
+            s.remove_attachment(waited, cx);
+            quits.then(|| s.save_on_quit(&words, cx))
+        });
+        let ended = cx.background_spawn(futures::future::join_all(quit.into_iter().flatten()));
+        cx.run_until_parked();
+        cx.foreground_executor().block_test(ended);
+        let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+        let of_files = saves.iter().filter(|save| !save["items"].is_null());
+        let named: Vec<_> = of_files.map(|save| save["returned"].clone()).collect();
+        let once = serde_json::json!(["m1"]);
+        assert_eq!(named, vec![once; if quits { 2 } else { 1 }]);
+        if !quits {
+            // It has heard: the next one is not told again.
+            let asked = daemon.calls::<methods::DraftsSave>().len();
+            store.update(cx, |s, cx| s.reconnected(cx));
+            cx.run_until_parked();
+            let saves = daemon.calls::<methods::DraftsSave>().split_off(asked);
+            assert!(saves.iter().all(|save| save["returned"].is_null()));
+        }
+
+        assert_eq!(keeps.shown("a"), words, "quits: {quits}");
+        store.update(cx, |s, cx| s.switch_draft(chat("b"), &words, cx));
+        cx.run_until_parked();
+        show(&store, chat("a"), cx);
+        assert_eq!(names(&store, cx), [""; 0], "quits: {quits}");
+    }
+}
+
+/// A chat gets its server's id between a new daemon and its next read: the file that
+/// waited there is in the box all the same.
+#[gpui_kit::test]
+fn a_file_that_waited_is_back_under_the_chats_new_id(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("local:n"), cx);
+    add(&store, "own.txt", cx);
+    show(&store, chat("b"), cx);
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+
+    let mut items = serde_json::to_value(disk.items("local:n")).unwrap();
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    items
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"file": {
+            "name": "waited.txt", "size": 4, "fileId": "up-1", "destination": "openWebUi",
+        }}));
+    disk.drafts.lock().unwrap().insert("a".into(), items);
+    store.update(cx, |s, cx| s.rekey_chat("local:n", "a", cx));
+    show(&store, chat("a"), cx);
+    let mut held = names(&store, cx);
+    held.sort();
+    assert_eq!(held, ["own.txt", "waited.txt"]);
 }
 
 /// Files alone take the new chat's model along, too, and that nobody chose one: what

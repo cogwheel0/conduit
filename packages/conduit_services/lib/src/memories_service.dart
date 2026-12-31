@@ -3,6 +3,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'after_write.dart';
 import 'settled.dart';
 
 /// `memories.*`: the account's memories on its Open WebUI server and its
@@ -16,6 +17,8 @@ final class MemoriesService {
 
   final ProviderContainer _container;
 
+  PersonalizationSettings get _settings =>
+      _container.read(personalizationSettingsProvider.notifier);
   UserMemories get _memories => _container.read(userMemoriesProvider.notifier);
 
   /// Whether this account may use memories: signed in to Open WebUI, and not
@@ -32,23 +35,24 @@ final class MemoriesService {
 
   Future<MemoryList> list() async {
     if (!await _available()) return const MemoryList();
-    // A read that failed for good (a refusal, or once its retries ran out;
-    // core never retries the list) is read again here, as the phone's
-    // Memory page does.
-    if (_container.read(personalizationSettingsProvider).hasError) {
-      _container.invalidate(personalizationSettingsProvider);
-    }
-    if (_container.read(userMemoriesProvider).hasError) {
-      _container.invalidate(userMemoriesProvider);
-    }
-    final settings = await readSettled(
+    // A read that failed is made again here, as the phone's Memory page does.
+    forgetFailure(_container, personalizationSettingsProvider);
+    forgetFailure(_container, userMemoriesProvider);
+    // The windows lay the changes not answered yet over both themselves.
+    final settings = await readFirstAnswer(
       _container,
-      personalizationSettingsProvider.future,
+      personalizationSettingsProvider,
     );
-    final items = await readSettled(_container, userMemoriesProvider.future);
+    final List<ServerMemory> items;
+    try {
+      final shown = await readFirstAnswer(_container, userMemoriesProvider);
+      items = _memories.said ?? shown;
+    } on ServerMemoriesOffException {
+      return const MemoryList();
+    }
     return MemoryList(
       available: true,
-      enabled: settings.memoryEnabled,
+      enabled: (_settings.said ?? settings).memoryEnabled,
       items: _sorted(items),
     );
   }
@@ -109,7 +113,7 @@ final class MemoriesService {
       path: edit.path,
       owner: _owner(),
     );
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> update(MemoryEdit edit) async {
@@ -129,17 +133,17 @@ final class MemoriesService {
       path: edit.path,
       owner: _owner(),
     );
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> delete(MemoryRef ref) async {
     await _memories.deleteItem(ref.id, owner: _owner());
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> clear() async {
     await _memories.clearAll(owner: _owner());
-    return list();
+    return afterWrite(list);
   }
 
   Future<MemoryList> setEnabled(MemoryToggle toggle) async {
@@ -152,6 +156,6 @@ final class MemoriesService {
     await _container
         .read(personalizationSettingsProvider.notifier)
         .setMemoryEnabled(toggle.enabled);
-    return list();
+    return afterWrite(list);
   }
 }

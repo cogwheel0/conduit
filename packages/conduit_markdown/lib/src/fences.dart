@@ -40,6 +40,11 @@ final class FenceScanner {
       _fenceDepth = other._fenceDepth,
       _fence = other._fence;
 
+  /// How many quotes and items are followed into each other, as each costs a look
+  /// at the rest of the line. Nobody means more, and what is in them is no code
+  /// here.
+  static const _deepest = 128;
+
   List<_Container> _open = [];
   bool _paragraph = false;
   bool _indentedCode = false;
@@ -78,6 +83,10 @@ final class FenceScanner {
 
   /// Whether a section is open.
   bool get inSection => _depth > 0;
+
+  /// Whether a section that began in the code now open, or closed last, still is
+  /// open.
+  bool get inExample => _depth > _fenceDepth;
 
   /// Ends what is open but sections.
   void reset() {
@@ -159,6 +168,10 @@ final class FenceScanner {
         _paragraph = false;
         return FenceRole.none;
       }
+      if (depth == _deepest) {
+        _paragraph = true;
+        return FenceRole.none;
+      }
       if (indent > 3) {
         _indentedCode = !_paragraph;
         if (!_paragraph) _open.length = depth;
@@ -224,8 +237,12 @@ final class FenceScanner {
     }
   }
 
-  /// Whether [line] begins or ends a section. Code from outside of one goes on
-  /// over its tags.
+  /// Whether [line] has a tag that may begin or end a section.
+  static bool hasTag(String line) =>
+      line.contains('<') && _sectionTag.hasMatch(line);
+
+  /// Whether [line] begins or ends a section. Code goes on over the tags of one
+  /// that begins in it, and ends with the section it is in.
   bool _readTags(String line) {
     if (_fence != null && _fenceDepth == 0) return false;
     if (!inSection &&
@@ -234,13 +251,15 @@ final class FenceScanner {
       return false;
     }
     var found = false;
+    var ends = _fence == null;
     for (final tag in _sectionTag.allMatches(line)) {
       _depth += line.startsWith('/', tag.start + 1) ? -1 : 1;
       if (_depth < 0) _depth = 0;
+      ends |= _depth < _fenceDepth;
       found = true;
     }
-    if (found) reset();
-    return found;
+    if (found && ends) reset();
+    return found && ends;
   }
 
   (int, _Place) _enter(String line) {

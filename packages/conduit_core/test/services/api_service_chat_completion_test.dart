@@ -3114,6 +3114,8 @@ void main() {
             id: 'user-1',
             role: 'user',
             content: 'hello',
+            attachmentIds: const ['heron'],
+            files: const [{'type': 'image', 'url': 'heron'}],
             timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
           ),
         ],
@@ -3125,6 +3127,12 @@ void main() {
       check(stored['folder_id']).isNull();
       final history = (stored['chat'] as Map)['history'] as Map;
       check((history['messages'] as Map)['user-1']['content']).equals('hello');
+      final sent = adapter.createBodies.last['chat'] as Map;
+      final inHistory = (sent['history'] as Map)['messages']['user-1'];
+      for (final message in [inHistory, (sent['messages'] as List).single]) {
+        check(message['files'][0]['url']).equals('heron');
+        check('heron'.allMatches(jsonEncode(message))).length.equals(1);
+      }
     });
 
     test('createConversation does not send again as another account when '

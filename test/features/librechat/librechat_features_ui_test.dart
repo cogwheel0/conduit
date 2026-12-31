@@ -4,6 +4,7 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -112,7 +113,10 @@ final class _Selection extends ConversationSelection {
   final ConversationSelectionResult result;
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async =>
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async =>
       result;
 }
 
@@ -155,6 +159,9 @@ void main() {
       await tester.pumpWidget(
         _app(
           overrides: [
+            libreChatSessionProvider.overrideWithBuild(
+              (_, _) => signedInToLibreChat(),
+            ),
             libreChatCapabilitiesProvider.overrideWith(
               (ref) async => capabilities,
             ),

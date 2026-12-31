@@ -18,9 +18,7 @@ import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/streaming_markdown_widget.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
-import '../../auth/services/proxy_sign_in_again.dart';
 
-import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/services/structured_output.dart'
     show displayedChatFiles;
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -57,12 +55,14 @@ import '../services/message_link_opener.dart';
 import '../services/shared_link_opener.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
-import 'package:conduit_core/features/chat/views/queued_card.dart';
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
+import '../../../shared/widgets/markdown/answer_keeper.dart';
+import 'answer_words.dart';
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
 import 'image_gallery_scope.dart';
+import 'queued_answer_card.dart';
 import 'spoken_sentence.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -76,6 +76,7 @@ import '../../hermes/widgets/hermes_diff_card.dart';
 import '../../hermes/widgets/hermes_error_card.dart';
 import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/page_message_asker.dart';
 import '../../../shared/widgets/web_content_embed.dart';
 import '../../../shared/widgets/web_embed_scope.dart';
 
@@ -86,7 +87,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatForkAvailability,
         comparisonColumnModelId,
         modelByIdOrSelected,
-        reasoningEffortOptedIn,
         isReasoningEffortRejection,
         isUnconfirmedLibreChatMessage,
         ComparisonAnswerStop,
@@ -121,6 +121,7 @@ import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
@@ -129,7 +130,6 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
 import 'made_artifacts.dart';
-import 'queued_card_words.dart';
 import 'made_items.dart';
 import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
@@ -269,7 +269,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
 }
 
 class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver, TellsAnswerWhole {
   final _overflowButtonKey = GlobalKey();
   final _inlineShareButtonKey = GlobalKey();
 
@@ -477,7 +477,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   void didUpdateWidget(AssistantMessageWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    final messageChanged = oldWidget.message.id != widget.message.id;
+    final sameAnswer = isSameAnswer(ref, oldWidget, widget);
+    final messageChanged = !sameAnswer;
 
     if (messageChanged) {
       _lastStreamingContent = null;
@@ -512,7 +513,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         oldWidget.message.metadata?['responseDone'] != true &&
         widget.message.metadata?['responseDone'] == true;
     if (responseCompleted &&
-        oldWidget.message.id == widget.message.id &&
+        sameAnswer &&
         _hapticMemory.markFired(
           widget.message.id,
           StreamingHapticEvent.turnCompleted,
@@ -521,17 +522,25 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
 
     // Genuine streaming end: allow the action row to replace the indicator.
-    if (oldWidget.isStreaming &&
-        !widget.isStreaming &&
-        oldWidget.message.id == widget.message.id) {
+    if (oldWidget.isStreaming && !widget.isStreaming && sameAnswer) {
       _hasStreamedThisMessage = true;
       _actionRowSettled = true;
     }
 
     // Refresh rendered content when the active message changes.
-    if (messageChanged || _didMessageContentChange(oldWidget)) {
+    // An answer's last words belong to the frame its buttons come in.
+    final ran = sameAnswer && answerRuns(oldWidget);
+    if (ran && !_uiTreatsAsStreaming) {
+      _pendingDisplayedContent = null;
+      _applyDisplayedContent(_resolvedMessageContent());
+    } else if (messageChanged || _didMessageContentChange(oldWidget)) {
       _queueDisplayedContentRefresh();
     }
+    followAnswerEnd(
+      ran: ran,
+      runs: _uiTreatsAsStreaming,
+      closed: oldWidget.isStreaming && !widget.isStreaming,
+    );
 
     if (oldWidget.isStreaming != widget.isStreaming ||
         oldWidget.message.metadata?['responseDone'] !=
@@ -582,6 +591,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
     return answerWithThoughts(
       stripAssistantContentPlaceholders(raw0),
+      shown: ref.read(activeHermesThoughtsShownProvider),
       chatId: ref.read(activeConversationProvider)?.id,
       model: version?.model ?? widget.message.model,
       metadata: version == null ? widget.message.metadata : null,
@@ -1430,6 +1440,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      activeHermesThoughtsShownProvider,
+      (_, _) => _queueDisplayedContentRefresh(),
+    );
     final logoRevision = ref.watch(modelLogoCatalogRevisionProvider);
     if (_cachedAvatarLogoRevision != logoRevision) {
       _buildCachedAvatar();
@@ -1486,7 +1500,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       readOnly: widget.readOnly,
       followUps: activeFollowUps,
     );
-    final hasFollowUps = followUps.shown;
+    final hasFollowUps = followUps.shown && !holdsSuggestions;
     final footer = shouldBuildActionFooter
         ? _buildFooterBar(
             activeSources: _citedSources(_displayedContent),
@@ -1573,7 +1587,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 ],
 
                 if (showQueuedAsEmptyState)
-                  _buildQueuedCompletionBanner(queuedCompletion)
+                  QueuedAnswerCard(
+                    info: queuedCompletion,
+                    model: () => _modelByIdOrSelected(_answerModelId),
+                    onFailed: _handleQueuedCompletionActionError,
+                  )
                 else if (suppressEmptyQueuedContent)
                   const SizedBox.shrink()
                 else
@@ -1589,7 +1607,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
                 if (showQueuedRecoveryBanner) ...[
                   const SizedBox(height: Spacing.sm),
-                  _buildQueuedCompletionBanner(queuedCompletion),
+                  QueuedAnswerCard(
+                    info: queuedCompletion,
+                    model: () => _modelByIdOrSelected(_answerModelId),
+                    onFailed: _handleQueuedCompletionActionError,
+                  ),
                 ],
 
                 if (_activeMergedResponse case final merged?
@@ -1737,180 +1759,22 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         );
       }
       if (children.isNotEmpty) {
-        return KeyedSubtree(
-          key: const ValueKey('actions'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: children,
+        return AnswerButtons(
+          key: const ValueKey('answer-buttons'),
+          keeper: answerKeeper,
+          room: const AnswerButtonsRoom(),
+          child: KeyedSubtree(
+            key: const ValueKey('actions'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
           ),
         );
       }
     }
 
     return const SizedBox.shrink(key: ValueKey('footer-empty'));
-  }
-
-  Widget _buildQueuedCompletionBanner(QueuedCompletionInfo info) {
-    final l10n = AppLocalizations.of(context)!;
-    final conduitTheme = context.conduitTheme;
-    final errorColor = Theme.of(context).colorScheme.error;
-    final accentColor = info.showsFailed
-        ? errorColor
-        : conduitTheme.accentTextOnTint;
-    final tint = info.showsFailed ? errorColor : conduitTheme.buttonPrimary;
-    final card = queuedCard(
-      failed: info.showsFailed,
-      parentGone: info.parentGone,
-      offline: info.isOffline,
-      settingsUnread: info.settingsUnread,
-      httpsOnly: info.httpsOnly,
-      notAllowed: info.notAllowed,
-      proxyAsks: ref.watch(proxySignInNeededProvider) != null,
-      alwaysRefused: info.showsFailed
-          ? null
-          : ref.watch(queuedAlwaysRefusalProvider),
-    );
-    final (:title, :message) = queuedCardWords(
-      card.title,
-      card.line,
-      l10n,
-      proxySignIn: l10n.proxySignInEnded,
-    );
-    final icon = queuedCardIcon(card.title, failed: info.showsFailed);
-
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 560),
-      padding: const EdgeInsets.all(Spacing.md),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.08),
-        border: Border.all(color: tint.withValues(alpha: 0.22)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: accentColor),
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: conduitTheme.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (message != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        message,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: conduitTheme.textSecondary),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Spacing.sm),
-          Wrap(
-            spacing: Spacing.xs,
-            runSpacing: Spacing.xs,
-            children: [
-              ?switch (card.button) {
-                QueuedCardButton.none => null,
-                QueuedCardButton.useHttps => const UseHttpsButton(),
-                QueuedCardButton.signInToProxy =>
-                  const ProxySignInAgainButton(),
-                QueuedCardButton.retry => ConduitButton(
-                  onPressed: () => _retryQueuedCompletion(info),
-                  text: l10n.retry,
-                  icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-                  isCompact: true,
-                ),
-              },
-              if (_isQueuedReasoningEffortRejection(info))
-                ConduitButton(
-                  onPressed: () => _retryQueuedWithoutReasoningEffort(info),
-                  text: l10n.retryWithoutReasoningEffort,
-                  icon: Platform.isIOS
-                      ? CupertinoIcons.slash_circle
-                      : Icons.highlight_off,
-                  isCompact: true,
-                  isSecondary: true,
-                ),
-              ConduitButton(
-                onPressed: () => _cancelQueuedCompletion(info),
-                text: l10n.cancel,
-                icon: Platform.isIOS ? CupertinoIcons.xmark : Icons.close,
-                isCompact: true,
-                isSecondary: true,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _retryQueuedCompletion(QueuedCompletionInfo info) {
-    unawaited(() async {
-      try {
-        await ref.read(queuedCompletionActionsProvider).retry(info);
-      } catch (error, stackTrace) {
-        _handleQueuedCompletionActionError(error, stackTrace);
-      }
-    }());
-  }
-
-  /// Recovery for a completion the provider rejected for its frozen
-  /// `reasoning_effort`: clear the opt-ins for later turns and re-arm the op
-  /// with the parameter stripped from its stored settings snapshot. The
-  /// clearing is best effort here — the replay itself is fixed by the strip,
-  /// so a failed clear must not block the retry. It is still said out loud:
-  /// an unconfirmed clear can leave an opt-in effective for later sends, and
-  /// which half failed (model pick, chat override) the boolean cannot say.
-  void _retryQueuedWithoutReasoningEffort(QueuedCompletionInfo info) {
-    unawaited(() async {
-      try {
-        final cleared = await clearReasoningEffortForRetry(
-          ref,
-          _modelForQueuedRetry(),
-        );
-        if (!mounted) return;
-        if (!cleared) {
-          AdaptiveSnackBar.show(
-            context,
-            message: AppLocalizations.of(context)!
-                .reasoningEffortClearIncomplete,
-            type: AdaptiveSnackBarType.warning,
-          );
-        }
-        await ref
-            .read(queuedCompletionActionsProvider)
-            .retryWithoutReasoningEffort(info);
-      } catch (error, stackTrace) {
-        _handleQueuedCompletionActionError(error, stackTrace);
-      }
-    }());
-  }
-
-  void _cancelQueuedCompletion(QueuedCompletionInfo info) {
-    unawaited(() async {
-      try {
-        await ref.read(queuedCompletionActionsProvider).cancel(info);
-      } catch (error, stackTrace) {
-        _handleQueuedCompletionActionError(error, stackTrace);
-      }
-    }());
   }
 
   /// Stops this answer's task. The answer keeps running when the server refuses,
@@ -1957,19 +1821,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   bool _viewingVersion(ChatMessage message) =>
       _activeVersionIndex >= 0 && _activeVersionIndex < message.versions.length;
 
-  /// The card for a failed Hermes turn Hermes classified, or null for any
-  /// other error (shown as the banner).
+  /// The card for a failed Hermes turn that Hermes classified.
   Widget? _buildHermesErrorCard() {
     final message = widget.message;
     if (message is! ChatMessage || _activeVersionIndex >= 0) return null;
     final surface = hermesErrorSurfaceOf(message);
     if (surface == null) return null;
+    final retries = !widget.readOnly && widget.allowsRegenerate;
     return HermesErrorCard(
       surface: surface,
       errorText: message.error?.failure?.known == null
           ? message.error?.content
           : assistantErrorText(AppLocalizations.of(context)!, message.error!),
-      onRetry: widget.readOnly ? null : widget.onRegenerate,
+      onRetry: retries ? widget.onRegenerate : null,
       onContinue: widget.readOnly ? null : () => _handleFollowUpTap('continue'),
     );
   }
@@ -2006,7 +1870,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: UseHttpsOffer(
-              error: widget.readOnly ? null : error,
+              error: error,
+              readOnly: widget.readOnly,
               text: displayText,
               style: theme.textTheme.bodyMedium?.copyWith(color: errorColor),
             ),
@@ -2035,6 +1900,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     await launchExternalLink(url, scope: scope);
   }
 
+  Future<bool> Function(String text)? get _sendPageMessage =>
+      !widget.readOnly && !_uiTreatsAsStreaming && _responseCompleted
+      ? widget.onVisualizationMessage
+      : null;
+
   Widget _buildEnhancedMarkdownContent(
     String content, {
     int piece = 0,
@@ -2062,15 +1932,13 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         askConduitComposerTargetId: chatComposerTextInsertionTargetId,
         stateScopeId: '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}',
         onTapLink: _markdownLinkTapCallback,
+        keeper: answerKeeper,
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
       );
-      // A visualization in the answer may send when a follow-up may.
-      final canSend =
-          !widget.readOnly && !bodyTreatsAsStreaming && _responseCompleted;
       return VisualizationMessageScope(
         output: output,
-        send: canSend ? widget.onVisualizationMessage : null,
+        send: _sendPageMessage,
         child: markdown,
       );
     }
@@ -2093,20 +1961,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (selectedVersionIndex >= 0 &&
         selectedVersionIndex < widget.message.versions.length) {
       final versionId = widget.message.versions[selectedVersionIndex].id;
-      return '${widget.message.id}|version:$versionId';
+      return '${firstShownId(ref, widget.message.id)}|version:$versionId';
     }
-    return '${widget.message.id}|current';
+    return '${firstShownId(ref, widget.message.id)}|current';
   }
 
-  String _followUpStateScopeId() {
-    final selectedVersionIndex = _activeVersionIndex;
-    if (selectedVersionIndex >= 0 &&
-        selectedVersionIndex < widget.message.versions.length) {
-      final versionId = widget.message.versions[selectedVersionIndex].id;
-      return 'follow-ups|${widget.message.id}|version:$versionId';
-    }
-    return 'follow-ups|${widget.message.id}|current';
-  }
+  String _followUpStateScopeId() => 'follow-ups|${_markdownStateScopeId()}';
 
   List<Map<String, dynamic>>? _resolveActiveEmbeds() {
     final rawEmbeds =
@@ -2211,8 +2071,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           if (source == null || source.isEmpty) {
             return null;
           }
-          return KeyedSubtree(
+          return PageMessageAsker(
             key: ValueKey('message-embed-$index-$source'),
+            page: ('${_markdownStateScopeId()}|embed:$index', source),
+            sender: () => mounted ? _sendPageMessage : null,
             child: RepaintBoundary(
               child: WebContentEmbed(
                 source: source,
@@ -2769,7 +2631,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   /// The model the queued completion replays under: always the one the
   /// answer (the queued op's placeholder) carries, never whichever model is
   /// selected now — a parked turn re-drains with its stored model.
-  Model? _modelForQueuedRetry() => _modelByIdOrSelected(_answerModelId);
+
 
   /// The chat's own saved `reasoning_effort`, which a model that advertises
   /// support is sent over the picker's value.
@@ -2779,24 +2641,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         errorText: errorText,
         retryModel: retryModel,
       );
-
-  /// Retry Without Reasoning Effort on a parked queued completion, as the
-  /// core decides it for every UI ([queuedCompletionRejectsReasoningEffort]):
-  /// the replay sends the snapshot frozen at enqueue time, so the rejected
-  /// value can still be on the wire after the picker and the chat override
-  /// went back to automatic (issue #779).
-  bool _isQueuedReasoningEffortRejection(QueuedCompletionInfo info) {
-    final retryModel = _modelForQueuedRetry();
-    return queuedCompletionRejectsReasoningEffort(
-      info,
-      retryModel,
-      liveOptIn: reasoningEffortOptedIn(
-        ref,
-        chatParams: ref.read(activeConversationProvider)?.chatParams,
-        model: retryModel,
-      ),
-    );
-  }
 
   Future<void> _retryWithoutReasoningEffort() async {
     // "Automatic" clears the local pick and, for a model that was sent it,

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../app_database.dart';
 import '../tables/composer_drafts.dart';
+import 'outbox_kept_deletes.dart';
 import 'sent_words.dart';
 
 part 'composer_drafts_dao.g.dart';
@@ -48,6 +49,24 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   /// Waiting words [above] with [words] kept after them, [above] as it is.
   static String _below(String? above, String words) =>
       above == null || above.isEmpty ? words : '$above\n\n$words';
+
+  /// The words of the draft [scope]/[chatId] are [toScope]'s, which had none.
+  Future<void> moveDraft(
+    String scope,
+    String chatId,
+    String toScope, {
+    required int updatedAt,
+  }) async {
+    final row = await _readExact(scope, chatId);
+    if (row == null) return;
+    await saveDraft(
+      scope: toScope,
+      chatId: chatId,
+      content: row.content,
+      updatedAt: updatedAt,
+    );
+    await _deleteExact(scope, chatId);
+  }
 
   Future<void> _deleteExact(String scope, String chatId) => (delete(
     composerDrafts,
@@ -141,7 +160,10 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       return _goneHermesChats.contains((scope, chatId)) || _isGone(scope);
     }
     final chat = await attachedDatabase.chatsDao.getChat(chatId);
-    return chat == null || chat.deleted;
+    // Its server may still refuse to delete it.
+    return chat == null ||
+        chat.deleted &&
+            !await attachedDatabase.outboxDao.waitsForDelete(chatId);
   }
 
   /// The Hermes chats deleted since the app started. They have no row here to

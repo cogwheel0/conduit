@@ -10,6 +10,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiSettingsOwnerKey,
         openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -365,6 +366,92 @@ void main() {
       },
     );
 
+    group('shown at once', () {
+      late FakeUserSettingsServer server;
+      late ProviderContainer container;
+      late PersonalizationSettings settings;
+
+      ServerUserSettings shown() =>
+          container.read(personalizationSettingsProvider).requireValue;
+
+      setUp(() async {
+        server = FakeUserSettingsServer(<String, dynamic>{
+          'ui': <String, dynamic>{
+            'memory': true,
+            'pinnedModels': <String>['model-a'],
+          },
+        });
+        final api = ApiService(
+          serverConfig: _serverConfig,
+          workerManager: WorkerManager(),
+          authToken: 'account-a',
+        )..dio.httpClientAdapter = server;
+        addTearDown(api.dispose);
+        container = _container(
+          api: api,
+          appSettings: const AppSettings(),
+          activeServer: _serverConfig,
+        );
+        addTearDown(container.dispose);
+        await container.read(personalizationSettingsProvider.future);
+        settings = container.read(personalizationSettingsProvider.notifier);
+      });
+
+      test('Memory moves before its server has answered, and a read from '
+          'meanwhile leaves it', () async {
+        server.gateFirstPost();
+        final pressed = settings.setMemoryEnabled(false);
+        check(shown().memoryEnabled).isFalse();
+        await server.postEntered.future;
+        (server.settings['ui'] as Map<String, dynamic>)['memory'] = true;
+        await settings.refresh();
+        check(shown().memoryEnabled).isFalse();
+        (server.settings['ui'] as Map<String, dynamic>)['memory'] = false;
+        server.releasePost.complete();
+        await pressed;
+        check(shown().memoryEnabled).isFalse();
+      });
+
+      test('Memory that is refused goes back, and the rest stays', () async {
+        server.refusePosts = 1;
+        await check(settings.setMemoryEnabled(false)).throws<Object>();
+        check(shown().memoryEnabled).isTrue();
+        check(shown().pinnedModelIds).deepEquals(['model-a']);
+      });
+
+      for (final refused in [0, 1]) {
+        test('Memory pressed twice ends as pressed last'
+            '${refused == 0 ? '' : ', the first one refused'}', () async {
+          server
+            ..refusePosts = refused
+            ..gateFirstPost();
+          final first = settings.setMemoryEnabled(false)..ignore();
+          final last = settings.setMemoryEnabled(true);
+          check(shown().memoryEnabled).isTrue();
+          await server.postEntered.future;
+          server.releasePost.complete();
+          await first.then<void>((_) {}, onError: (_) {});
+          check(shown().memoryEnabled).isTrue();
+          await last;
+          check(shown().memoryEnabled).isTrue();
+          check((server.settings['ui'] as Map<String, dynamic>)['memory'])
+              .equals(true);
+        });
+      }
+
+      test('a pin that is refused goes back, on the device too, and is told',
+          () async {
+        server.refusePosts = 1;
+        final pinned = settings.togglePinnedModel('model-b');
+        check(shown().pinnedModelIds).deepEquals(['model-a', 'model-b']);
+        await check(pinned).throws<Object>();
+        check(shown().pinnedModelIds).deepEquals(['model-a']);
+        await pumpEventQueue();
+        check(container.read(appSettingsProvider).pinnedModels)
+            .deepEquals(['model-a']);
+      });
+    });
+
     for (final (own, shown) in [(null, true), (false, false)]) {
       test('Memory set to $own shows $shown after a config read turns the '
           "server's default on", () async {
@@ -397,6 +484,44 @@ void main() {
             .equals(shown);
       });
     }
+
+    test("the account's notification switches are taken from its server, but "
+        'not over one flipped here while they were read', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          PreferenceKeys.activeServerId: _serverConfig.id,
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final server = FakeUserSettingsServer({
+        'ui': {'notificationEnabled': false, 'notificationSound': false},
+      })..gateFirstGet();
+      final api = ApiService(
+        serverConfig: _serverConfig,
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      )..dio.httpClientAdapter = server;
+      addTearDown(api.dispose);
+      final container = _container(
+        api: api,
+        appSettings: const AppSettings(),
+        activeServer: _serverConfig,
+      );
+      addTearDown(container.dispose);
+
+      final loaded = container.read(personalizationSettingsProvider.future);
+      await server.firstGetEntered.future;
+      await container
+          .read(appSettingsProvider.notifier)
+          .setNotificationsEnabled(true);
+      server.releaseFirstGet.complete();
+      await loaded;
+      await pumpEventQueue();
+
+      check(container.read(appSettingsProvider))
+        ..has((s) => s.notificationsEnabled, 'enabled').isTrue()
+        ..has((s) => s.notificationSound, 'sound').isFalse();
+    });
 
     test('a load that finishes after a new client took over shows that '
         "client's memory default", () async {

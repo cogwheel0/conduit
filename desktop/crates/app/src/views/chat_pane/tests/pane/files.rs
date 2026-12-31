@@ -156,6 +156,107 @@ fn a_follow_up_without_a_model_list_leaves_a_composer_in_use(cx: &mut TestAppCon
     assert!(daemon.calls::<methods::TurnsSend>().is_empty());
 }
 
+/// Words for a running Hermes turn stay in the box with their file, and are
+/// said to, whichever way they were to go; without a file they go.
+#[gpui_kit::test]
+fn a_hermes_turn_is_handed_no_words_without_their_file(cx: &mut TestAppContext) {
+    use crate::stores::chat::BusyMode;
+    for mode in [BusyMode::Next, BusyMode::Steer, BusyMode::Redirect] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        daemon.returns::<methods::TurnsSteer>(conduit_protocol::SteerResult {
+            accepted: true,
+            uncertain: false,
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let words = "What does the file say?";
+        let file = Attachment::held_for_test(1, "tides.txt", "hermes-local:held-1");
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store.update(cx, |c, _| c.attachments.push(file));
+            p.steer_text(words.into(), vec![], mode, window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsSteer>().is_empty(), "{mode:?}");
+        assert_eq!(attachment_names(&pane, vcx), ["tides.txt".to_string()]);
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!(p.composer.read(cx).text(cx), words);
+            let why = crate::l10n::ActiveL10n::l10n(cx).chat_data_controls_response_running();
+            let toasts = &stores.toasts.read(cx).toasts;
+            assert!(toasts.iter().any(|t| t.message == why), "no notice");
+        });
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.remove_attachment(1, cx));
+            p.steer_text(words.into(), vec![], mode, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsSteer>().len(), 1, "{mode:?}");
+    }
+}
+
+/// `/steer` and `/queue` hand on no words without the file in the box, either:
+/// the command stays as it was typed.
+#[gpui_kit::test]
+fn a_hermes_command_hands_on_no_words_without_their_file(cx: &mut TestAppContext) {
+    for command in ["steer", "queue"] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(serde_json::json!({"commands": [
+                {"name": "steer", "action": "steer"},
+                {"name": "queue", "action": "queue"},
+            ]}))
+        });
+        daemon.returns::<methods::TurnsSteer>(conduit_protocol::SteerResult {
+            accepted: true,
+            uncertain: false,
+        });
+        daemon.returns::<methods::TurnsSend>(
+            serde_json::from_value(serde_json::json!({
+                "chatId": "local:hermes_s1", "userMessageId": "m", "assistantMessageId": "a",
+            }))
+            .unwrap(),
+        );
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Read the notes".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let typed = format!("/{command} What does the file say?");
+        let file = Attachment::held_for_test(1, "tides.txt", "hermes-local:held-1");
+        pane.update_in(vcx, |p, window, cx| {
+            let chat = p.chat.as_ref().expect("the chat");
+            assert!(chat.store.read(cx).is_streaming(), "no turn runs");
+            p.composer_store.update(cx, |c, _| c.attachments.push(file));
+            p.send_text(typed.clone(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsSteer>().is_empty());
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1, "{command}");
+        assert_eq!(attachment_names(&pane, vcx), ["tides.txt".to_string()]);
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!(p.composer.read(cx).text(cx), typed);
+            let why = crate::l10n::ActiveL10n::l10n(cx).chat_data_controls_response_running();
+            let toasts = &stores.toasts.read(cx).toasts;
+            assert!(
+                toasts.iter().any(|t| t.message == why),
+                "{command}: no notice"
+            );
+        });
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.remove_attachment(1, cx));
+            p.send_text(typed.clone(), vec![], window, cx);
+        });
+        vcx.run_until_parked();
+        let handed = daemon.calls::<methods::TurnsSteer>();
+        assert_eq!(handed.len(), 1, "{command}");
+        assert_eq!(handed[0]["text"], "What does the file say?");
+    }
+}
+
 /// Review (4875553449, 4877531528): a notice is about one chip, not
 /// a file name: two files named alike keep their own, the same
 /// words about each show twice, and each goes with its chip.
@@ -305,4 +406,38 @@ fn a_chat_deleted_elsewhere_lets_its_messages_files_go(cx: &mut TestAppContext) 
         released.contains(&serde_json::json!(["direct-local:held-7"])),
         "{released:?}"
     );
+}
+
+/// Another account takes over while notices are up: the last one's go with it, also of
+/// a file that isn't in the box shown.
+#[gpui_kit::test]
+fn notices_of_the_message_box_go_with_their_account(cx: &mut TestAppContext) {
+    use crate::stores::composer::ComposerEvent;
+    let (_daemon, stores, pane, vcx) = bench(cx);
+    let said = |vcx: &mut VisualTestContext| -> Vec<String> {
+        stores.toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        })
+    };
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |_, cx| {
+            for (id, name) in [(Some(99), "Heron.png"), (None, "Tide table.txt")] {
+                cx.emit(ComposerEvent::AttachmentFailed {
+                    id,
+                    name: name.into(),
+                    https_only: None,
+                    said: None,
+                });
+            }
+        });
+    });
+    vcx.run_until_parked();
+    stores.toasts.update(vcx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Info, "Copied", cx)
+    });
+    let before = said(vcx);
+    assert_eq!(before.len(), 3, "{before:?}");
+    assert!(before[0].contains("Heron.png") && before[1].contains("Tide table.txt"));
+    super::first_message::switch_account(&stores, vcx);
+    assert_eq!(said(vcx), Vec::<String>::new());
 }

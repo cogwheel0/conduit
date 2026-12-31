@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/calendar/views/calendar_page.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -16,7 +18,6 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
-import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -448,7 +449,10 @@ final class FakeSelection extends ConversationSelection {
   static final selected = <Conversation>[];
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     selected.add(summary);
     return const ConversationSelectionResult.committed();
   }
@@ -563,6 +567,7 @@ Future<CalendarSession> pumpCalendar(
   // of one shell that is already mounted before Settings is opened over it, and
   // the calendar and scheduled-task pages are top-level routes outside it.
   final router = GoRouter(
+    navigatorKey: NavigationService.navigatorKey,
     initialLocation: shellLocation,
     routes: [
       ShellRoute(

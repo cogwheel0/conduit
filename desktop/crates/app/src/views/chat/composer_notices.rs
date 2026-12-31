@@ -3,6 +3,7 @@
 
 use crate::stores::composer::{ComposerEvent, ComposerStore, HttpsOnly};
 use crate::views::chat::composer::approval_mode_label;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::chat_pane::send_refusal::{attached_file_refusal_text, or_by_code};
 
 /// What a composer notice is about: one file's chip (its id in the
@@ -25,22 +26,26 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::VerdictUnavailable => "verdict",
         ComposerEvent::HermesFilesRefused => "hermes-files",
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
-        ComposerEvent::FilesRefusedForMessage | ComposerEvent::FilesRefusedForTemporaryChat => {
-            "refused-message"
-        }
+        ComposerEvent::FilesRefusedForMessage
+        | ComposerEvent::FilesRefusedForTemporaryChat
+        | ComposerEvent::FilesNotAllowed => "refused-message",
         ComposerEvent::HeldFilesNotCompared | ComposerEvent::ComparisonOff { .. } => "not-compared",
         ComposerEvent::ContentTooLarge => "content-too-large",
+        ComposerEvent::FolderModelsLeftOut => "folder-models",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
         | ComposerEvent::ModelsNotRead(..)
         | ComposerEvent::NoModelChosen { .. }
+        | ComposerEvent::OwnModelGone
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
+        ComposerEvent::PinNotSaved => "pin",
         ComposerEvent::ApprovalModeNotChanged { .. } | ComposerEvent::ApprovalModeChangeBegun => {
             "approval-mode"
         }
         ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftsReplaced
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
@@ -48,6 +53,19 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::ItemRemoved => "draft",
     };
     format!("composer:{store}:{kind}")
+}
+
+/// The file `name` could not be attached, and why, where `said` has it.
+pub(crate) fn attachment_failed_text(
+    name: &str,
+    said: Option<&conduit_protocol::RpcError>,
+    l10n: &crate::l10n::L10n,
+) -> String {
+    let failed = l10n.desktop_attachment_failed(name);
+    match said {
+        Some(said) => refusal_text(failed, said, l10n),
+        None => failed,
+    }
 }
 
 /// The sentence a composer notice shows, or None for an event the
@@ -62,7 +80,9 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             HttpsOnly::OpenWebUi => l10n.server_takes_files_https_only(),
             HttpsOnly::LibreChat => l10n.answer_error_libre_chat_https_only(),
         },
-        ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
+        ComposerEvent::AttachmentFailed { name, said, .. } => {
+            attachment_failed_text(name, said.as_deref(), l10n)
+        }
         ComposerEvent::LeftOutForAnotherModel { name, .. } => {
             l10n.desktop_attachment_left_out(name)
         }
@@ -77,9 +97,11 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         }
         ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
         ComposerEvent::FilesRefusedForTemporaryChat => l10n.temporary_chat_not_allowed(),
+        ComposerEvent::FilesNotAllowed => l10n.file_refusal_uploads_not_allowed(),
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
         ComposerEvent::ComparisonOff { answers } => l10n.desktop_comparison_off(answers),
         ComposerEvent::ContentTooLarge => l10n.direct_mcp_content_composer_too_large(),
+        ComposerEvent::FolderModelsLeftOut => l10n.folder_project_comparison_fallback_notice(),
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
@@ -118,7 +140,9 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         }
         ComposerEvent::NoModelChosen { any: true } => l10n.no_model_selected(),
         ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
+        ComposerEvent::OwnModelGone => l10n.chat_backend_model_unavailable(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::PinNotSaved => l10n.failed_to_update_pin(),
         ComposerEvent::ApprovalModeNotChanged { kept: Some(mode) } => {
             l10n.desktop_hermes_approval_mode_kept(&approval_mode_label(mode, l10n))
         }
@@ -126,6 +150,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             l10n.desktop_hermes_setting_outcome_unverified()
         }
         ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftsReplaced
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded

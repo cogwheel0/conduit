@@ -23,8 +23,12 @@ use conduit_protocol::{
     ServerDraft, methods,
 };
 use futures::channel::oneshot;
+use futures::future::BoxFuture;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+mod again;
+pub mod greets;
+mod opening;
 use super::composer::UploadTo;
 use super::rpc::Rpc;
 
@@ -117,6 +121,10 @@ pub enum AccountsEvent {
     /// A change was refused because a reply is still being written in the
     /// account it would leave: ask, then [`AccountsStore::confirm_blocked`].
     Blocked(AccountChange),
+    /// This account was signed out of: what it had here is deleted.
+    SignedOut(String),
+    /// Every account was, but those that are `left`.
+    SignedOutOfAll { left: Vec<String> },
 }
 
 /// A display name for an account: its user's name, else its email, else the
@@ -165,7 +173,7 @@ fn name_of(list: &AccountList, id: Option<&str>) -> Option<String> {
 
 /// The account in charge of the chats: the active Open WebUI account, or
 /// the LibreChat account in use while LibreChat owns them.
-fn in_charge(list: &AccountList) -> Option<&str> {
+pub(super) fn in_charge(list: &AccountList) -> Option<&str> {
     match list.primary {
         PrimaryAccount::LibreChat => list.active_libre_chat_account_id.as_deref(),
         _ => list.active_account_id.as_deref(),
@@ -274,7 +282,16 @@ pub struct AccountsStore {
     settling: Vec<oneshot::Sender<()>>,
     /// Held while a sign-out's question is on its way or up ([`Self::ask_once`]).
     question: Weak<()>,
+    before_change: Vec<BeforeChange>,
+    again: again::Again,
+    opening: Option<opening::Opening>,
 }
+
+/// What is to be stored for the account that a change may leave.
+type BeforeChange = Rc<dyn Fn(&mut App) -> Vec<BoxFuture<'static, Result<(), RpcError>>>>;
+
+/// How long a change waits for that.
+const STORED_FIRST: Duration = Duration::from_secs(2);
 
 type SessionOf = (Option<String>, bool, Option<String>);
 
@@ -327,7 +344,19 @@ impl AccountsStore {
             change_unread: false,
             settling: vec![],
             question: Weak::new(),
+            before_change: vec![],
+            again: Default::default(),
+            opening: None,
         }
+    }
+
+    /// Asks `stores` before each change, and waits a moment for it: the daemon takes
+    /// nothing more for an account once another one is on its way.
+    pub fn before_change(
+        &mut self,
+        stores: impl Fn(&mut App) -> Vec<BoxFuture<'static, Result<(), RpcError>>> + 'static,
+    ) {
+        self.before_change.push(Rc::new(stores));
     }
 
     /// Leave to ask before a sign-out, held until the answer: what it deletes is
@@ -484,6 +513,7 @@ impl AccountsStore {
     /// ([`Self::on_daemon`]).
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.again.connected += 1;
         self.list = None;
         self.busy = None;
         self.blocked = None;
@@ -501,6 +531,9 @@ impl AccountsStore {
     fn read_after_change(&mut self) {
         self.change_unread = false;
         self.settling.clear();
+        if self.list.is_some() {
+            self.again.listed();
+        }
     }
 
     /// Ends, one way or the other, once the change in flight is over and the
@@ -599,6 +632,16 @@ impl AccountsStore {
         }
     }
 
+    /// Every account was signed out of. `left` is known before that is told: whoever keeps
+    /// something for the one in charge has let go of it by then.
+    pub fn signed_out_of_all(&mut self, left: AccountList, cx: &mut Context<Self>) {
+        let there = left.accounts.iter().map(|a| a.id.clone());
+        let there = there.chain(left.libre_chat_accounts.iter().map(|a| a.id.clone()));
+        let there = there.collect();
+        self.set_list(left, cx);
+        cx.emit(AccountsEvent::SignedOutOfAll { left: there });
+    }
+
     /// Starts `change`. Resolves with the daemon's answer (also reported as
     /// an [`AccountsEvent`] and in [`Self::notice`]).
     pub fn change(
@@ -669,7 +712,6 @@ impl AccountsStore {
                 ..RpcError::new(ErrorCode::InvalidParams)
             }));
         }
-        let call = self.call(&change, force, asked_over);
         // Names in the notice come from the list as it was: by the time the
         // reply arrives, accounts.changed may have refetched it already.
         let before = self.list.clone();
@@ -677,25 +719,45 @@ impl AccountsStore {
         self.blocked = None;
         self.blocked_over = None;
         self.generation += 1;
-        let generation = self.generation;
+        let asked = self.asks(&change, cx);
+        let mut sent = again::Sent {
+            rpc: self.rpc.clone(),
+            first: self.before_change.clone(),
+            change,
+            force,
+            asked_over,
+            from: self.scope_key(),
+            generation: self.generation,
+            asked,
+        };
         cx.notify();
+        // Whoever asked may be gone by the time it goes out: it is done all the same.
+        let (done, answer) = oneshot::channel();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
+            let Some(result) = sent.answer(&this, cx).await else {
+                let _ = this.update(cx, |s, cx| s.dropped(&sent, cx));
+                return;
+            };
             this.update(cx, |s, cx| {
-                s.finish(change, before.as_ref(), generation, &result, cx)
+                s.opening.take_if(|o| o.is(sent.asked));
+                s.finish(sent.change, before.as_ref(), sent.generation, &result, cx)
             })
             .ok();
-            result
+            let _ = done.send(result);
+        })
+        .detach();
+        cx.background_executor().spawn(async move {
+            let gone = |_| Err(RpcError::new(ErrorCode::Cancelled));
+            answer.await.unwrap_or_else(gone)
         })
     }
 
     fn call(
-        &self,
+        rpc: &Rpc,
         change: &AccountChange,
         force: bool,
         asked_over: Option<String>,
     ) -> ChangeFuture {
-        let rpc = &self.rpc;
         match change {
             AccountChange::Add(server) => Box::pin(rpc.call::<methods::AccountsAdd>(&AddAccount {
                 server: (**server).clone(),
@@ -735,10 +797,7 @@ impl AccountsStore {
         result: &Result<AccountChangeResult, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        if self.busy.as_ref() == Some(&change) {
-            self.busy = None;
-            self.change_unread = true;
-        }
+        self.not_busy(&change);
         match result {
             Ok(result) => {
                 let notice = describe(&change, before.or(self.list.as_ref()), result);
@@ -751,7 +810,17 @@ impl AccountsStore {
                         self.blocked = Some(change.clone());
                         cx.emit(AccountsEvent::Blocked(change));
                     }
-                    Some(notice) => self.tell(generation, notice, cx),
+                    Some(notice) => {
+                        if let AccountChange::Remove { account_id: id } = change {
+                            let left = &result.accounts;
+                            let there = left.accounts.iter().any(|a| a.id == id)
+                                || left.libre_chat_accounts.iter().any(|a| a.id == id);
+                            if !there {
+                                cx.emit(AccountsEvent::SignedOut(id));
+                            }
+                        }
+                        self.tell(generation, notice, cx)
+                    }
                 }
             }
             Err(error) => {
@@ -765,6 +834,13 @@ impl AccountsStore {
         // after it (a session restored on a switch) shows too.
         self.refresh(cx);
         cx.notify();
+    }
+
+    fn not_busy(&mut self, change: &AccountChange) {
+        if self.busy.as_ref() == Some(change) {
+            self.busy = None;
+            self.change_unread = true;
+        }
     }
 
     /// Repeats the blocked change with `force`, stopping the reply.
@@ -845,6 +921,7 @@ pub(crate) mod tests {
             user: Some(AccountUser {
                 name: Some(name.into()),
                 email: Some(format!("{}@example.org", name.to_lowercase())),
+                greeting_name: Some(name.into()),
                 avatar_url: None,
             }),
             is_active: active,
@@ -871,7 +948,11 @@ pub(crate) mod tests {
     }
 
     fn result(outcome: AccountChangeOutcome, accounts: AccountList) -> AccountChangeResult {
-        AccountChangeResult { outcome, accounts }
+        AccountChangeResult {
+            outcome,
+            accounts,
+            leaving: None,
+        }
     }
 
     #[test]

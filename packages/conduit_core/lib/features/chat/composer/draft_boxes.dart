@@ -8,6 +8,8 @@ library;
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show hermesConnectionOfChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
@@ -17,6 +19,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         HermesConnectionSave,
         hermesActiveConnectionIdProvider,
         hermesConfigProvider;
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show isNativeHermesConversation;
 import 'package:conduit_core/models/conversation.dart';
@@ -286,7 +289,14 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     final hermes = scopedId == null
         ? newChat.startsWith(_hermes)
         : ref.watch(activeConversationProvider.select(isNativeHermesConversation));
-    final owner = hermes ? ref.watch(hermesDraftOwnerProvider) ?? '' : '';
+    final own = hermes && scopedId != null
+        ? hermesConnectionOfChat(ref.watch, ref.watch(activeConversationProvider))
+        : null;
+    final owner = own != null
+        ? HermesConnectionStore.draftOwner(own) ?? ''
+        : hermes
+        ? ref.watch(hermesDraftOwnerProvider) ?? ''
+        : '';
     final left = _shown;
     final leftId = _chatId;
     _chatId = ref.read(activeConversationProvider)?.id;

@@ -19,8 +19,9 @@ const ABOUT: &str = "note-delete-refused";
 #[derive(Default)]
 struct Owner {
     account: Option<Option<String>>,
-    /// The list as seen last: the account, and whether LibreChat is in charge.
-    listed: Option<(Option<String>, bool)>,
+    /// The list as seen last: the account, and LibreChat's where that is in
+    /// charge. What Open WebUI refused as LibreChat took over is told under it.
+    listed: Option<(Option<String>, Option<Option<String>>)>,
 }
 
 impl Owner {
@@ -34,7 +35,8 @@ impl Owner {
     fn read(&mut self, list: &AccountList) -> bool {
         let now = (
             list.active_account_id.clone(),
-            list.primary == PrimaryAccount::LibreChat,
+            (list.primary == PrimaryAccount::LibreChat)
+                .then(|| list.active_libre_chat_account_id.clone()),
         );
         if self.listed.as_ref() == Some(&now) {
             return false;
@@ -237,6 +239,30 @@ mod tests {
         assert_eq!(bench.said(cx), [sentence("Bread starter")]);
         bench.list("a", cx);
         assert!(bench.said(cx).is_empty());
+    }
+
+    /// One told while LibreChat is in charge goes with the LibreChat account in use,
+    /// as one of Open WebUI's goes when LibreChat takes over.
+    #[gpui_kit::test]
+    fn a_refusal_goes_with_librechats_account_too(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let libre_chat = |id: &str, cx: &mut TestAppContext| {
+            bench.stores.accounts.update(cx, |a, cx| {
+                let list = a.list.as_mut().expect("read");
+                list.primary = PrimaryAccount::LibreChat;
+                list.active_libre_chat_account_id = Some(id.into());
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        bench.refuse(Some("Tide tables"), cx);
+        libre_chat("quay", cx);
+        assert!(bench.said(cx).is_empty(), "LibreChat took over");
+        bench.refuse(Some("Bread starter"), cx);
+        libre_chat("quay", cx);
+        assert_eq!(bench.said(cx), [sentence("Bread starter")]);
+        libre_chat("mill", cx);
+        assert!(bench.said(cx).is_empty(), "another LibreChat account");
     }
 
     #[gpui_kit::test]

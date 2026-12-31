@@ -488,6 +488,37 @@
           "icon": "direct"
         }
       ]
+    },
+    {
+      "version": "4.5.0",
+      "title": "Nieuw",
+      "intro": "Hoi! Wat je nog niet hebt verzonden, staat er na een herstart weer, met de bestanden erbij, en dat geldt ook voor berichten die nog wachtten. Je kunt de microfoonknop ingedrukt houden terwijl je praat, en nieuwe chats kunnen naar een map van je keuze gaan. Wat Hermes zegt voordat het een tool gebruikt, blijft nu in het antwoord staan, en op Android kan Conduit de kleuren van je achtergrond overnemen.",
+      "bullets": [
+        {
+          "text": "Niet-verzonden berichten: bestanden, webpagina's, notities en kennis die je aan een bericht hebt toegevoegd, staan er na een herstart nog, met de tekst erbij. Berichten die achter een antwoord wachtten, een bericht dat LibreChat of Hermes nog niet had ontvangen en een bewerking die nog niet weg was, staan weer in het invoerveld van hun chat en gaan weg als je ze verzendt. Tijdelijke chats en chats die iemand met je heeft gedeeld, bewaren ze niet. Wat je met Conduit deelt, komt onder wat je eerder deelde en nog niet hebt verzonden.",
+          "icon": "direct"
+        },
+        {
+          "text": "Stem: zet Houd ingedrukt om te praten aan in Instellingen › Stem en houd de microfoonknop ingedrukt terwijl je praat. Een pauze beëindigt niets. In een Standaard-gesprek wordt verstuurd wat je zei zodra je loslaat. Bij dicteren komen je woorden in het invoerveld, of ze worden verstuurd als Automatisch verzenden aanstaat. Laat je naast de knop los, dan wordt wat je zei weggegooid. Voorlezen begint eerder bij een trage server, en een gesprek zegt in je eigen taal waarom het niet kan beginnen of is beëindigd.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI: kies waar nieuwe chats heen gaan in Instellingen › Chats › Nieuwe chats gaan naar, of met Gebruiken voor nieuwe chats in het menu van een map. Met Open WebUI 0.13.4 of nieuwer kun je schrijven in een chat die iemand met je heeft gedeeld, als reacties zijn toegestaan. Kunnen de modellen van je server niet worden geladen, dan zegt een bericht dat meteen. Is de sessie van je aanmeldproxy beëindigd, dan zegt een wachtend bericht dat en biedt het Opnieuw aanmelden via proxy aan.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: wat het zegt voordat het een tool gebruikt, blijft in het antwoord staan, en de redenering ook, als jouw Hermes die toont. Wat je in een Hermes-chat aan het schrijven was, staat er na een herstart weer, Ruimtes met iets nieuws hebben een stip, en een mislukte tool zegt dat in je eigen taal. Is je aanmelding bij een Hermes met een inlogpagina beëindigd, dan zegt de app dat en biedt Opnieuw inloggen aan.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Antwoorden en kleuren: formules worden ook in de redenering van een model en in links getekend, blijven in hun lijst of tabel, en matrices vallen niet meer uit elkaar. Codeblokken in lijsten en citaten blijven op hun plek, en bij kopiëren krijg je code precies zoals die in het antwoord staat. Kopiëren met redenering, in het menu Meer van een antwoord, neemt de redenering van het model mee. Op Android 12 en nieuwer geeft Apparaatkleuren in Instellingen › Weergave Conduit de kleuren van je achtergrond.",
+          "icon": "polish"
+        },
+        {
+          "text": "Accounts: gaat je LibreChat-server over op https, meld je daar dan aan en je account verhuist mee, met de chats en concepten. Wisselen van account gaat rechtstreeks naar het volgende, en wachtende berichten staan in hun chats als je terugkomt. Bij het afmelden zegt de app het eerst als chats of notities worden verwijderd die alleen op dit apparaat staan. Staan meldingen aan in je account en is het op dit apparaat nooit gevraagd, dan vraagt Conduit één keer of het ze mag sturen.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }

@@ -34,6 +34,17 @@ pub fn bench(cx: &mut TestAppContext) -> (FakeDaemon, Stores, &mut VisualTestCon
     (daemon, stores, vcx)
 }
 
+/// The daemon is connected to anew, as after it ended.
+pub fn comes_back(stores: &Stores, vcx: &mut VisualTestContext) {
+    use crate::stores::session::tests::{handshake, request};
+    let event = crate::stores::connection::ConnectionEvent::Connected {
+        handshake: Box::new(handshake(Some(false))),
+        request: request(),
+    };
+    vcx.update(|_, cx| stores.on_connection(&event, cx));
+    vcx.run_until_parked();
+}
+
 /// Settings makes Blake's account the active one.
 pub fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
     stores.accounts.update(vcx, |a, cx| {

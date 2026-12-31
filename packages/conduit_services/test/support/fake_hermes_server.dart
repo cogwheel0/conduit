@@ -35,6 +35,9 @@ final class FakeHermesServer {
   final List<Map<String, dynamic>> runRequests = [];
   final List<Map<String, dynamic>> approvals = [];
 
+  /// The runs that a client stopped.
+  final List<String> stopped = [];
+
   /// Every request to the Conduit push plugin
   /// (`POST /api/platforms/conduit/events`), oldest first. While
   /// [pluginMissing], each is answered as a Hermes without the plugin is.
@@ -424,6 +427,10 @@ final class FakeHermesServer {
         approvals.add(answer);
         _waiting.remove(runId)?.complete(answer['choice'] != 'deny');
         return json(<String, dynamic>{'ok': true});
+      }
+      if (segments.length == 4 && segments[3] == 'stop') {
+        stopped.add(runId);
+        return json(<String, dynamic>{'run_id': runId, 'status': 'stopping'});
       }
       if (segments.length == 4 && segments[3] == 'events') {
         return _stream(runId, run, response);

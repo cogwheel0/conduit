@@ -83,6 +83,10 @@ final class FakeOwuiChats {
 
   Map<String, dynamic>? refusal;
 
+  /// While set, a new turn is refused with it, as 403, before anything of it is
+  /// stored.
+  Map<String, dynamic>? turnRefusal;
+
   /// The summary a Compact (`POST /api/v1/chats/{id}/compact`) writes on
   /// the chat's current message, as Open WebUI stores it.
   String compactSummary = 'The kettle was put on.';
@@ -132,6 +136,22 @@ final class FakeOwuiChats {
   Completer<void>? holdChatSaves;
   Completer<void> chatSaveAsked = Completer<void>();
 
+  final _storedAs = <(bool Function(), Completer<void>)>[];
+
+  /// Completes once [ready], asked now and after each answered request.
+  Future<void> storedAs(bool Function() ready) {
+    if (ready()) return Future.value();
+    final told = Completer<void>();
+    _storedAs.add((ready, told));
+    return told.future;
+  }
+
+  void _tellStored() => _storedAs.removeWhere((waits) {
+    if (!waits.$1()) return false;
+    waits.$2.complete();
+    return true;
+  });
+
   /// Completed with the chat's id, and cleared, once a save of a chat it
   /// keeps is applied.
   Completer<String>? chatSaved;
@@ -141,6 +161,10 @@ final class FakeOwuiChats {
   /// [chatDeleteAsked] completes as one reaches it.
   Completer<void>? holdChatDeletes;
   Completer<void> chatDeleteAsked = Completer<void>();
+
+  /// Chats whose delete is refused, as Open WebUI refuses it to an account that
+  /// has no right to delete chats.
+  final refusedChatDeletes = <String>{};
 
   /// While set, a message delete (`DELETE /api/v1/chats/{id}/messages/{id}`)
   /// is done, and its answer waits for it. [messageDeleteAsked] completes as
@@ -167,6 +191,12 @@ final class FakeOwuiChats {
 
   /// The running tasks, by id, and the chat each answers in.
   final Map<String, String> _running = <String, String>{};
+  /// Whether the list of a chat's tasks can't be read.
+  bool taskListsFail = false;
+
+  /// While set, the list of a chat's tasks is answered once it completes.
+  Completer<void>? holdTaskLists;
+
   /// Their answers, which a stop finishes with the words written by then, as
   /// Open WebUI saves a cancelled one before it answers the stop. It says
   /// before that, too, when the chat has no other task.
@@ -797,9 +827,12 @@ final class FakeOwuiChats {
       await request.drain<void>();
       await holdChatLists?.future;
       return json(<Object>[
-        // A chat the server keeps for itself (a sub-agent's) is never listed.
+        // A chat the server keeps for itself (a sub-agent's) is never listed,
+        // nor one that somebody else shares with the user.
         for (final row in stored.values.toList().reversed)
-          if ((row['meta'] as Map?)?['internal'] != true) <String, dynamic>{
+          if ((row['meta'] as Map?)?['internal'] != true &&
+              (row['user_id'] == userId || row['write_access'] == null))
+            <String, dynamic>{
             'id': row['id'],
             'title': row['title'],
             'updated_at': row['updated_at'],
@@ -935,7 +968,7 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    if (post || request.method == 'DELETE') {
+    if (post || request.method == 'DELETE' || path.endsWith('/pinned')) {
       final row = await fakeOwuiEnvelopeRoute(request, path, stored);
       if (row != null) return json(row);
     }
@@ -947,6 +980,13 @@ final class FakeOwuiChats {
       await request.drain<void>();
       if (!chatDeleteAsked.isCompleted) chatDeleteAsked.complete();
       await holdChatDeletes?.future;
+      if (refusedChatDeletes.contains(chatDeleted[1])) {
+        return json(<String, dynamic>{
+          'detail':
+              'You do not have permission to access this resource. Please '
+              'contact your administrator for assistance.',
+        }, 401);
+      }
       stored.remove(chatDeleted[1]);
       return json(true);
     }
@@ -995,9 +1035,12 @@ final class FakeOwuiChats {
       }, 401);
     }
     // Another user's chat is not found, as Open WebUI answers a user it does
-    // not share with (`get_accessible_chat_by_id`).
+    // not share with (`get_accessible_chat_by_id`). One whose row says whether
+    // the user may write in it is shared with them, to read; only its owner
+    // saves it.
     final owner = chatId == null ? null : stored[chatId]?['user_id'];
-    if (!post && owner is String && owner != userId) {
+    final shared = stored[chatId]?['write_access'] != null;
+    if (owner is String && owner != userId && (post ? shared : !shared)) {
       await request.drain<void>();
       return json(<String, dynamic>{
         'detail': "We could not find what you're looking for :/",
@@ -1098,6 +1141,7 @@ final class FakeOwuiChats {
           'chat_id': chat,
         });
       }
+      if (turnRefusal case final refused?) return json(refused, 403);
       // The question and its answer are in the stored chat before the task
       // starts, as Open WebUI writes the turn first; the answer fills in
       // while the task runs.
@@ -1214,6 +1258,8 @@ final class FakeOwuiChats {
     }
     if (path.startsWith('/api/tasks/chat/')) {
       await request.drain<void>();
+      if (taskListsFail) return json(<String, dynamic>{}, 502);
+      await holdTaskLists?.future;
       final chat = path.substring('/api/tasks/chat/'.length);
       return json(<String, dynamic>{
         'task_ids': <String>[

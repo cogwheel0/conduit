@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -147,7 +148,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
         previous == next) {
       return;
     }
-    ref.read(conversationSelectionProvider.notifier).cancel();
+    ref.read(conversationSelectionProvider.notifier).cancelForAccount();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
         .leaveDrafts();
@@ -166,11 +167,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
     );
   });
 
-  // Switching Open WebUI accounts goes tokenless only for the moment it takes
-  // to restore the next account's session, so the cleanup above sees the new
-  // session arrive and stands down. The account itself changing is the
-  // boundary: everything the departing account owned goes now.
-  ref.listen<String?>(settledActiveAccountIdProvider, (previous, next) {
+  // The cleanup above gives way to a session that is back soon, as on a switch:
+  // with another account, or somebody else in it, all that was owned goes.
+  void left(Object? previous, Object? next) {
     if (previous == null || previous == next) return;
     clearKnowledgeCaches();
     final attachmentOwnership = ref
@@ -190,7 +189,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
           }),
     );
     _resetUserScopedProviders(ref);
-  });
+  }
+  ref.listen<Object?>(settledActiveAccountIdProvider, left);
+  ref.listen<Object?>(activeAccountHolderProvider, left);
 });
 
 Future<void> _cleanupUserScopedProvidersAfterSignOut(
@@ -435,7 +436,7 @@ class _FrameBudgetedStartupQueue {
     _tasks.add(
       _QueuedStartupTask(
         label: label,
-        readyAt: DateTime.now().add(delay),
+        readyAt: clock.now().add(delay),
         run: run,
       ),
     );
@@ -453,12 +454,11 @@ class _FrameBudgetedStartupQueue {
     if (_disposed || _running || _frameScheduled || _tasks.isEmpty) {
       return;
     }
-
-    final now = DateTime.now();
-    final nextReadyAt = _tasks.first.readyAt;
-    if (nextReadyAt.isAfter(now)) {
+    // The timer's clock, which a test's fake time moves.
+    final wait = _tasks.first.readyAt.difference(clock.now());
+    if (wait > Duration.zero) {
       _waitTimer?.cancel();
-      _waitTimer = Timer(nextReadyAt.difference(now), () => _pump(onError));
+      _waitTimer = Timer(wait, () => _pump(onError));
       return;
     }
 
@@ -470,7 +470,7 @@ class _FrameBudgetedStartupQueue {
       }
 
       final readyIndex = _tasks.indexWhere(
-        (task) => !task.readyAt.isAfter(DateTime.now()),
+        (task) => !task.readyAt.isAfter(clock.now()),
       );
       if (readyIndex == -1) {
         _pump(onError);
@@ -1217,11 +1217,11 @@ class AppStartupFlow extends _$AppStartupFlow {
   void _installStartupListeners({
     Duration apiWaitTimeout = const Duration(seconds: 1),
   }) {
-    // Install the sync engine's pull triggers (CDT-RFC-001 §7.6): app start,
-    // auth, foreground, connectivity-regained, and the periodic timer.
+    // The sync engine's pull triggers (CDT-RFC-001 §7.6).
     _keepAlive(syncTriggersProvider);
     _keepAlive(hermesOnScreenReadProvider);
     _keepAlive(hermesGoneDraftsProvider);
+    _keepAlive(hermesOpenTurnsProvider);
     _keepAlive(leftNoteRecordingsCleanupProvider);
 
     // The LibreChat chats its server says are answering, which the Chats

@@ -369,6 +369,8 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
             return;
         }
         let call = cx.update(|cx| {
+            // At once, as its row goes. Refused, only that comes back.
+            leave(&stores, &session, cx);
             stores
                 .connection
                 .read(cx)
@@ -388,11 +390,7 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
                         a.refresh_hermes_hidden(cx);
                     }
                 });
-                let open = stores.navigation.read(cx).selected_item()
-                    == Some(&AreaItem::HermesSession(session.id.clone()));
-                if open {
-                    stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
-                }
+                leave(&stores, &session, cx);
             }
             Err(e) => {
                 log::warn!("hermes.deleteSession: {e}");
@@ -402,6 +400,14 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
         });
     })
     .detach();
+}
+
+/// A new chat, where `session`'s is the open one.
+fn leave(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
+    let item = AreaItem::HermesSession(session.id.clone());
+    if stores.navigation.read(cx).selected_item() == Some(&item) {
+        (stores.navigation).update(cx, |n, cx| n.leave_hermes_chat(cx));
+    }
 }
 
 /// Opens session `session`'s chat (a branch, a fork or a copy just made).
@@ -601,6 +607,45 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(last(cx), said, "{refreshed:?}");
         }
+    }
+
+    #[gpui_kit::test]
+    fn the_open_chat_closes_as_its_session_is_deleted_and_stays_closed_if_refused(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.once::<methods::HermesDeleteSession>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "away",
+        )));
+        let held = daemon.hold::<methods::HermesDeleteSession>();
+        let gone = crate::stores::chat_list::gone_for_test(&stores.chat_list, cx);
+        let item = AreaItem::HermesSession("s1".into());
+        stores
+            .navigation
+            .update(cx, |n, cx| n.open_item(item.clone(), cx));
+        let open = |cx: &mut gpui_kit::TestAppContext| {
+            (stores.navigation).read_with(cx, |n, _| n.selected_item() == Some(&item))
+        };
+        let vcx = cx.add_empty_window();
+        assert!(open(vcx));
+        vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::Delete, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesDeleteSession>().len(), 1);
+        assert!(!open(vcx));
+
+        held.release();
+        vcx.run_until_parked();
+        assert!(!open(vcx));
+        assert!(gone.borrow().is_empty());
     }
 
     /// confirmed: the page lists what is left.

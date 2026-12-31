@@ -389,10 +389,12 @@ void main() {
     harness.sessionInfo('runtime-existing', running: false);
     await response.events.toList();
 
-    final historyRequest = adapter.requested.singleWhere(
-      (uri) => uri.path.endsWith('/messages'),
-    );
-    check(historyRequest.queryParameters['order']).equals('latest');
+    // The newest row alone, and the transcript.
+    final reads = adapter.requested
+        .where((uri) => uri.path.endsWith('/messages'))
+        .map((uri) => uri.queryParameters);
+    check([for (final read in reads) read['order']]).deepEquals(['latest', 'latest']);
+    check(reads.where((read) => read['limit'] == '1')).length.equals(1);
   });
 
   test(
@@ -663,8 +665,9 @@ void main() {
       await service.steer('stored-bot', 'hello');
       await service.queue('stored-bot', 'later');
       await service.renameSession('stored-bot', 'Renamed');
-      await service.resolveApprovalChoiceForSession(
-        'stored-bot',
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'stored-bot',
         approvalId: 'req-1',
         choice: 'once',
       );
@@ -799,9 +802,13 @@ void main() {
     await response.events.toList();
 
     check(
-      harness.sent
-          .map((frame) => frame['method'])
-          .where((method) => method == 'config.get' || method == 'config.set'),
+      harness.sent.where(
+        (frame) =>
+            frame['method'] == 'config.set' ||
+            // Whether Hermes shows its thinking is asked without a session.
+            frame['method'] == 'config.get' &&
+                (frame['params'] as Map).containsKey('session_id'),
+      ),
     ).isEmpty();
     final submit = harness.sent.singleWhere(
       (frame) => frame['method'] == 'prompt.submit',

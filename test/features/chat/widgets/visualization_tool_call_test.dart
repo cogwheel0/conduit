@@ -512,10 +512,18 @@ void main() {
         }
       }
 
+      waits.unanswered = false;
       await under(null);
       expect(webViews.built, isEmpty);
-      expect(waits.pages, 1);
       final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.visualizationPreparing), findsOneWidget);
+      expect(find.text(l10n.weCouldntReachServer), findsNothing);
+      expect(find.text('tool row'), findsNothing);
+      waits.unanswered = true;
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(l10n.visualizationPreparing), findsNothing);
+      expect(waits.pages, greaterThan(0));
       expect(find.text(l10n.weCouldntReachServer), findsOneWidget);
       expect(find.text('tool row'), findsOneWidget);
       await under("img-src 'none'");
@@ -1268,7 +1276,7 @@ void main() {
         return true;
       }
 
-      await tester.pumpWidget(
+      Future<void> show(String html) => tester.pumpWidget(
         _harness(
           fetched: <String>[],
           chat: Conversation(
@@ -1285,7 +1293,7 @@ void main() {
               child: Column(
                 children: [
                   _visualization(
-                    arguments: _arguments('<button>June</button>'),
+                    arguments: _arguments(html),
                     result: _accepted,
                     status: 'completed',
                   ),
@@ -1296,6 +1304,7 @@ void main() {
           ),
         ),
       );
+      await show('<button>June</button>');
       Future<void> settle() async {
         for (var frame = 0; frame < 3; frame++) {
           await tester.pump();
@@ -1339,6 +1348,12 @@ void main() {
       expect(find.text('Send'), findsNothing);
       expect(answers(frame), [false]);
       expect(sent, isEmpty);
+
+      // Another version of the answer can have another chart in the same place.
+      await show('<button>July</button>');
+      frame = await start();
+      await ask(frame, '4');
+      expect(find.text('Send'), findsOneWidget);
     });
 
     for (final (way, leave) in [

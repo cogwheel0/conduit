@@ -8,6 +8,19 @@ const Map<String, Object> chatFileFixtures = <String, Object>{
     image: true,
     contentType: 'image/png',
   ),
+  'chatFileInChat': ChatFileDto(
+    name: 'heron.png',
+    image: true,
+    contentType: 'image/png',
+    inChat: ChatPictureDto(
+      name: '13981038-3c59dc048e8850243be8079a5c74d079',
+      size: 10485760,
+    ),
+  ),
+  'chatPicture': ChatPictureDto(
+    name: '13981038-3c59dc048e8850243be8079a5c74d079',
+    size: 10485760,
+  ),
   'chatFileLibrary': ChatFileDto(
     name: 'Tide chart sketch',
     libraryKind: 'canvas',

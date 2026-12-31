@@ -7,6 +7,10 @@
 //! screen, which shows once: a second Copy is heard as a second "Copied".
 //! A toast's `Role::Alert`/`Status` node alone would be silent (GPUI marks
 //! no node live), so nothing else announces what a toast says.
+//!
+//! A toast is for the account in charge as it is shown, and goes as another one
+//! takes charge ([`wire`]): it may name the last one's files or say its server's
+//! words, and its button would act for the next one.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -31,6 +35,8 @@ pub struct Toast {
     /// It is there until the user dismisses it: for news that comes while no
     /// window may show it, and is told once.
     pub stays: bool,
+    /// It doesn't go with its account ([`ToastStore::outlasting`]).
+    pub outlasts: bool,
 }
 
 /// Sends a failed change again (the toast's "Try Again").
@@ -88,6 +94,23 @@ pub struct ToastStore {
     /// ([`MAX_TOASTS`]), not of those that were replaced; each until its
     /// own time is up, long after it has faded out.
     pub pushed_out: Vec<u64>,
+    outlasting: bool,
+}
+
+/// Takes the last account's toasts away once another one is in charge, or none.
+/// While that isn't known, as a daemon starts again, they stay.
+pub fn wire(stores: &super::Stores, cx: &mut App) {
+    let toasts = stores.toasts.clone();
+    let mut last = None;
+    cx.observe(&stores.accounts, move |accounts, cx| {
+        let Some(now) = accounts.read(cx).known_scope() else {
+            return;
+        };
+        if last.replace(now.clone()).is_some_and(|last| last != now) {
+            toasts.update(cx, |t, cx| t.leave_account(cx));
+        }
+    })
+    .detach();
 }
 
 impl ToastStore {
@@ -130,8 +153,26 @@ impl ToastStore {
     /// What was said about `about` no longer holds (its file left): its
     /// notice goes.
     pub fn dismiss_about(&mut self, about: &str, cx: &mut Context<Self>) {
+        self.keep(|t| t.about.as_deref() != Some(about), cx);
+    }
+
+    /// What `show` shows stays as another account takes charge: what the switch
+    /// itself has to say.
+    pub fn outlasting(&mut self, show: impl FnOnce(&mut Self)) {
+        self.outlasting = true;
+        show(self);
+        self.outlasting = false;
+    }
+
+    /// One that stays until it is dismissed is left to whoever shows it: it can
+    /// be the next account's already, told before the window hears of the switch.
+    pub(super) fn leave_account(&mut self, cx: &mut Context<Self>) {
+        self.keep(|t| t.outlasts || t.stays, cx);
+    }
+
+    fn keep(&mut self, kept: impl Fn(&Toast) -> bool, cx: &mut Context<Self>) {
         let before = self.toasts.len();
-        self.toasts.retain(|t| t.about.as_deref() != Some(about));
+        self.toasts.retain(kept);
         if self.toasts.len() != before {
             cx.notify();
         }
@@ -207,17 +248,15 @@ impl ToastStore {
         cx: &mut Context<Self>,
     ) {
         let (retry, action_label) = action.map_or((None, None), |(run, label)| (Some(run), label));
-        // The same notice twice in a row is one, unless it carries an action
+        // The same notice twice in a row is one, unless either carries an action
         // (Open, Try Again): each one's action stays reachable. A notice
         // about something is the same only as one about the same thing:
-        // each keeps its own, to leave with it.
-        if retry.is_none()
-            && self
-                .toasts
-                .last()
-                .is_some_and(|t| t.message == message && t.level == level && t.about == about)
-        {
-            return;
+        // each keeps its own, to leave with it. The newer one has its whole time.
+        let same = |t: &Toast| {
+            t.retry.is_none() && t.message == message && t.level == level && t.about == about
+        };
+        if retry.is_none() && self.toasts.last().is_some_and(same) {
+            self.toasts.pop();
         }
         let has_action = retry.is_some();
         self.next += 1;
@@ -230,6 +269,7 @@ impl ToastStore {
             action_label,
             about,
             stays,
+            outlasts: self.outlasting,
         });
         while self.toasts.len() > MAX_TOASTS {
             let oldest = self.toasts.iter().position(|t| !t.stays).unwrap_or(0);
@@ -255,11 +295,7 @@ impl ToastStore {
     }
 
     pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
-        let before = self.toasts.len();
-        self.toasts.retain(|t| t.id != id);
-        if self.toasts.len() != before {
-            cx.notify();
-        }
+        self.keep(|t| t.id != id, cx);
     }
 }
 
@@ -268,6 +304,51 @@ mod tests {
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::*;
+    use crate::stores::Stores;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// Whatever was said to one account goes as the next takes charge, buttons
+    /// too, but not what the switch says, nor what stays until it is dismissed.
+    #[gpui_kit::test]
+    fn notices_go_with_their_account(cx: &mut TestAppContext) {
+        let scratch = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| Stores::for_test(FakeDaemon::new().rpc(), scratch.path(), cx));
+        let uses = |active: &str, cx: &mut TestAppContext| {
+            let both = ["a", "b"].map(|id| account(id, id, id == active, true));
+            (stores.accounts).update(cx, |a, cx| a.adopt(list(both.to_vec()), cx));
+            cx.run_until_parked();
+        };
+        let shown = |cx: &mut TestAppContext| -> Vec<String> {
+            let toasts = stores.toasts.read_with(cx, |t, _| t.toasts.clone());
+            toasts.into_iter().map(|t| t.message).collect()
+        };
+        uses("a", cx);
+        let show = |cx: &mut TestAppContext| {
+            stores.toasts.update(cx, |t, cx| {
+                t.toasts.clear();
+                t.add_line(NoticeLevel::Warning, "refused", "Stays", cx);
+                t.outlasting(|t| t.show(NoticeLevel::Success, "Switched", cx));
+                let again = Some(Retry::new(|_| {}));
+                t.show_with_retry(NoticeLevel::Error, "Kelp wasn't renamed", again, cx);
+            })
+        };
+        show(cx);
+        // The same account, also as a new daemon tells who is in charge.
+        uses("a", cx);
+        stores.accounts.update(cx, |a, cx| a.reset(cx));
+        cx.run_until_parked();
+        uses("a", cx);
+        assert_eq!(shown(cx), ["Stays", "Switched", "Kelp wasn't renamed"]);
+        uses("b", cx);
+        assert_eq!(shown(cx), ["Stays", "Switched"]);
+        show(cx);
+        stores
+            .accounts
+            .update(cx, |a, cx| a.adopt(list(vec![]), cx));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), ["Stays", "Switched"], "none in charge");
+    }
 
     /// One notice per file: the newest about it replaces the last, and a
     /// notice about another file stays.
@@ -336,7 +417,7 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(messages, ["two", "three", "four"]);
-        assert_eq!(store.read_with(cx, |s, _| s.pushed_out.clone()), [1]);
+        assert_eq!(store.read_with(cx, |s, _| s.pushed_out.clone()), [2]);
         cx.executor().advance_clock(Duration::from_secs(8));
         cx.run_until_parked();
         let left = store.read_with(cx, |s, _| {
@@ -350,6 +431,34 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(3));
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.toasts.is_empty()));
+    }
+
+    /// The same notice again, while the first is up: one, for the whole time from
+    /// then on.
+    #[gpui_kit::test]
+    fn a_notice_that_comes_again_has_its_whole_time(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        let left = |after: u64, cx: &mut TestAppContext| {
+            cx.executor().advance_clock(Duration::from_secs(after));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| s.toasts.len())
+        };
+        store.update(cx, |s, cx| s.show(NoticeLevel::Error, "Not saved", cx));
+        assert_eq!(left(7, cx), 1);
+        store.update(cx, |s, cx| s.show(NoticeLevel::Error, "Not saved", cx));
+        assert_eq!(left(8, cx), 1, "it went with the first one's time");
+        assert_eq!(left(3, cx), 0);
+        // One with a button is not replaced by one without.
+        store.update(cx, |s, cx| {
+            let again = Some(Retry::new(|_| {}));
+            s.show_with_retry(NoticeLevel::Error, "Not saved", again, cx);
+            s.show(NoticeLevel::Error, "Not saved", cx);
+        });
+        let buttons = store.read_with(cx, |s, _| {
+            let toasts = s.toasts.iter();
+            toasts.map(|t| t.retry.is_some()).collect::<Vec<_>>()
+        });
+        assert_eq!(buttons, [true, false]);
     }
 
     /// A notice with an action stays long enough to use it; one without

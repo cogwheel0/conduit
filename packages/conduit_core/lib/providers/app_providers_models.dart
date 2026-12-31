@@ -8,7 +8,7 @@ const Duration _listFreshFor = Duration(minutes: 1);
 const Duration _emptyListWait = Duration(seconds: 5);
 
 @Riverpod(keepAlive: true, retry: repeatedByListRepeats)
-class Models extends _$Models {
+class Models extends _$Models with HeldForAccount<List<Model>> {
   bool _terminalDirectDiscoveryNeedsReconciliation = false;
   int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
@@ -86,6 +86,7 @@ class Models extends _$Models {
 
   @override
   Future<List<Model>> build() async {
+    startForAccount();
     // This build's own Ref: [ref] reads the provider's current one, so after
     // an await only this one tells whether Riverpod retired the build. A
     // retired build runs on, but reads, publishes and saves nothing more:
@@ -95,7 +96,7 @@ class Models extends _$Models {
     ref.onDispose(_repeats.cancel);
     // Reviewer mode returns mock models
     if (ref.watch(reviewerModeProvider)) {
-      return _demoModels;
+      return demoModels;
     }
 
     final hermesUsable = ref.watch(
@@ -442,11 +443,7 @@ class Models extends _$Models {
     );
   }
 
-  List<Model> _libreChatModelsKept() {
-    final catalog = ref.read(libreChatModelCatalogProvider);
-    return (catalog.hasError ? catalog.value : catalog.asData?.value) ??
-        const <Model>[];
-  }
+  final _libreChat = _LibreChatModelsKept();
 
   /// The Desktop gateway's list. A read that failed keeps the one this
   /// gateway last answered with.
@@ -476,7 +473,7 @@ class Models extends _$Models {
     // Read only then: reading the catalog starts its requests.
     final libreChatModels =
         ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-        ? _libreChatModelsKept()
+        ? _libreChat.models(ref, stillHeldForNow)
         : const <Model>[];
     final withDirect = reconcileDirectModelsForDisplay(
       remoteModels: [
@@ -838,7 +835,7 @@ class Models extends _$Models {
 
   Future<void> _refresh(ListLoad load, _ListRead why) async {
     if (ref.read(reviewerModeProvider)) {
-      state = AsyncData<List<Model>>(_reconcileLocalSelection(_demoModels));
+      state = AsyncData<List<Model>>(_reconcileLocalSelection(demoModels));
       return;
     }
     _noteAsked();

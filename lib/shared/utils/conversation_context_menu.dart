@@ -284,7 +284,8 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   required List<Folder> folders,
   bool canMarkUnread = false,
 }) {
-  if (conversation == null) {
+  // Nothing stores the demo's chats: no change of one would go through.
+  if (conversation == null || demoIsOn(ref.watch)) {
     return [];
   }
 
@@ -385,7 +386,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // account, or a chat still opening) while it was made: it is then only
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
-    final startedFor = ref.read(primaryAccountProvider);
+    final startedFor = ref.read(personInChargeProvider);
     // The chats reported as answering, and the open chat while its answer
     // is still arriving here: one streamed over HTTP may never be reported.
     bool answering() {
@@ -427,7 +428,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       }
       if (!context.mounted) return;
       if (!chat.chatCopyMayOpen(
-        sameAccount: ref.read(primaryAccountProvider) == startedFor,
+        sameAccount: ref.read(personInChargeProvider) == startedFor,
         startedSelection: startedSelection,
         currentSelection: ref.read(conversationSelectionProvider).generation,
       )) {
@@ -893,48 +894,11 @@ Future<void> _renameConversation(
       ConduitHaptics.selectionClick();
       return;
     }
-    await _saveConversationTitle(container, conversationId, newName);
+    await chat.renameOpenWebUiConversation(container, conversationId, newName);
     ConduitHaptics.selectionClick();
   } catch (error) {
     if (!errorContext.mounted) return;
     await _showConversationError(errorContext, renameError, error);
-  }
-}
-
-/// Saves [title] as the Open WebUI chat [conversationId]'s title, and shows
-/// it in the chat list and the open chat.
-Future<void> _saveConversationTitle(
-  ProviderContainer container,
-  String conversationId,
-  String title,
-) async {
-  final current = await chat.renameOpenWebUiConversation(
-    container,
-    conversationId,
-    title,
-  );
-  if (current) _showConversationTitle(container, conversationId, title);
-}
-
-/// Shows [title] for the chat [conversationId] in the chat list and the
-/// open chat, once the server holds it.
-void _showConversationTitle(
-  ProviderContainer container,
-  String conversationId,
-  String title,
-) {
-  container
-      .read(conversationsProvider.notifier)
-      .updateConversationFromRemote(
-        conversationId,
-        (conversation) => conversation.copyWith(title: title),
-      );
-  refreshConversationsCache(container);
-  final active = container.read(activeConversationProvider);
-  if (active != null && conversationMatchesScopedId(active, conversationId)) {
-    container
-        .read(activeConversationProvider.notifier)
-        .set(active.copyWith(title: title));
   }
 }
 

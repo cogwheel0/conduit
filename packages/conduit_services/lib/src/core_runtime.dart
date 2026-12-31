@@ -14,6 +14,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show
         effectiveDirectConnectionProfilesFutureProvider,
         openWebUiDirectCompletionSocketRelayProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show hermesOpenTurnsProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
@@ -41,9 +43,14 @@ import 'package:conduit_core/features/chat/services/request_completion_runner.da
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReleasesProvider, tailscaleRouterProvider;
+    show
+        tailscaleControllerProvider,
+        tailscaleReleasesProvider,
+        tailscaleRouterProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show openWebUiDuplicateAccountReconcilerProvider;
+import 'package:conduit_core/providers/openwebui_route_resolver.dart'
+    show openWebUiRouteResolverProvider;
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -175,9 +182,19 @@ final class CoreRuntime {
   DaemonHermesDashboardCookies get dashboardCookies => window.dashboardCookies!;
 
   /// Takes a window's view of the network, which arrives as an event where
-  /// the port can only poll.
-  void reportNetwork({required bool online}) =>
-      _host.reportNetwork?.call(online);
+  /// the port can only poll. A window tells that it is there again when it became
+  /// another one, as the computer wakes and as the window comes to the front, too,
+  /// whether it had gone or not.
+  void reportNetwork({required bool online}) {
+    _host.reportNetwork?.call(online);
+    if (!online) return;
+    if (container.read(tailscaleControllerProvider.exists)) {
+      container.read(tailscaleControllerProvider.notifier).lookAtNode();
+    }
+    if (container.read(openWebUiRouteResolverProvider.exists)) {
+      container.read(openWebUiRouteResolverProvider.notifier).lookAgain();
+    }
+  }
 
   /// Whether the user still has to choose a backend: no Open WebUI account,
   /// and no Direct or Hermes setup to fall back on.
@@ -607,6 +624,7 @@ void holdCoreSession(ProviderContainer container) {
   container.listen<Object?>(appDatabaseProvider, (_, _) {});
   // Mobile's startup holds the same one.
   container.listen<void>(hermesGoneDraftsProvider, (_, _) {});
+  container.listen<void>(hermesOpenTurnsProvider, (_, _) {});
   // The connection coming back sends what the outbox holds: a message sent
   // while the server was out of reach, and the chat's changes before it. On
   // mobile `syncTriggers` does this; this host does not run those triggers

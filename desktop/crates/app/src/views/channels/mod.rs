@@ -26,6 +26,7 @@ pub mod link;
 pub mod members;
 pub mod model;
 pub mod timeline;
+mod unsent;
 pub mod words;
 
 use std::rc::Rc;
@@ -51,6 +52,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::channel::sending::Written;
 use crate::stores::channel::{
     CHANNEL_EVENTS, ChannelStore, ChannelStoreEvent, Failure, Subscribe, scope,
 };
@@ -107,6 +109,9 @@ pub enum MessageCommand {
     Edit,
     Copy,
     Delete,
+    /// On a message that wasn't sent: once more, or not at all.
+    Retry,
+    LetGo,
 }
 
 /// A message menu's item.
@@ -188,6 +193,7 @@ impl ChannelPane {
         };
         words.update(cx, |w, cx| {
             w.refresh(&stores, cx);
+            w.put_back(window, cx);
             w.shown = Some(store.downgrade());
         });
         let reply_choices = words.read(cx).reply_choices;
@@ -300,7 +306,9 @@ impl ChannelPane {
             (w.edit, w.replying_to, w.shown) = (edit, replying_to, None);
             w.reply_choices = choices;
         });
-        self.store.update(cx, |s, cx| s.close(cx));
+        for unsent in self.store.update(cx, |s, cx| s.close(cx)) {
+            self.words.update(cx, |w, _| w.not_sent(unsent));
+        }
         self.leave_front(cx);
     }
 
@@ -398,7 +406,6 @@ impl ChannelPane {
             }
             ChannelStoreEvent::Failed(failure) => {
                 let text = match failure {
-                    Failure::Send => l.desktop_channel_send_failed(),
                     Failure::Edit => l.desktop_channel_edit_failed(),
                     Failure::Delete => l.desktop_channel_delete_failed(),
                     Failure::React => l.desktop_channel_react_failed(),
@@ -521,40 +528,19 @@ impl ChannelPane {
         } else {
             None
         };
-        let (text, mentions) = (text.clone(), mentions.clone());
-        let used = used.with_mentions(mentions.clone());
-        // A thread's post answers its thread.
-        let answers = self.store.read(cx).replying_to.clone();
-        let answers = answers.filter(|_| !thread);
-        let choices = self.store.read(cx).reply_choices;
-        let posted = self.store.update(cx, |s, cx| {
-            s.post(text.clone(), mentions, files, parent.clone(), cx)
-        });
-        self.words.update(cx, |w, _| w.posts());
-        // Both stay until it is known, though the pane may go.
-        let (words, store) = (self.words.clone(), self.store.clone());
-        let toasts = self.stores.toasts.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let failed = posted.await == Ok(false);
-            drop(store);
-            let _ = cx.update(|window, cx| {
-                words.update(cx, |w, cx| {
-                    w.posted();
-                    if failed {
-                        w.post_failed(parent, text, used, window, cx);
-                    }
-                });
-                if !failed || this.upgrade().is_some() {
-                    return;
-                }
-                if let Some(id) = answers {
-                    words.update(cx, |w, cx| w.answer_again(id, choices, cx));
-                }
-                let why = cx.l10n().desktop_channel_send_failed();
-                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
-            });
-        })
-        .detach();
+        if text.trim().is_empty() && files.is_empty() {
+            return;
+        }
+        let written = Written {
+            text: text.clone(),
+            mentions: mentions.clone(),
+            files,
+            parent_id: parent,
+            used,
+        };
+        let me = self.my_name(cx);
+        let answer = self.store.update(cx, |s, cx| s.post(written, me, cx));
+        self.follow_post(answer, window, cx);
     }
 
     /// Reply: the composer answers this message.
@@ -593,6 +579,7 @@ impl ChannelPane {
             return;
         };
         let details = store.details.clone();
+        let sending = store.sending(&message_id).map(|s| s.failed);
         let _ = store;
         let l = cx.l10n().clone();
         let can_post = details.as_ref().is_none_or(|d| d.channel.can_post);
@@ -605,6 +592,10 @@ impl ChannelPane {
             })
         };
         let mut menu = NativeMenu::new();
+        if let Some(failed) = sending {
+            unsent::menu(menu, failed, item, &l).show(position, window, cx);
+            return;
+        }
         if can_post {
             menu = menu.menu(
                 l.desktop_channel_add_reaction_menu(),
@@ -643,6 +634,8 @@ impl ChannelPane {
         let id = menu.message_id.clone();
         match &menu.command {
             MessageCommand::AddReaction => self.show_reaction_picker(id, menu.position, window, cx),
+            MessageCommand::Retry => self.send_again(&id, window, cx),
+            MessageCommand::LetGo => self.store.update(cx, |s, cx| s.drop_unsent(&id, cx)),
             MessageCommand::Reply => self.reply_to(id, window, cx),
             MessageCommand::Thread => self.open_thread(id, window, cx),
             MessageCommand::Pin(pinned) => {
@@ -1307,29 +1300,32 @@ pub fn run_channel_command(
                 if !answer.await || cx.update(|cx| active_account(&stores, cx)) != asked {
                     return;
                 }
-                let result = if leave {
-                    rpc.call::<methods::ChannelsLeave>(&ChannelRef { id: id.clone() })
-                        .await
-                } else {
-                    rpc.call::<methods::ChannelsDelete>(&ChannelRef { id: id.clone() })
-                        .await
-                };
-                cx.update(|cx| match result {
-                    Ok(_) => {
-                        stores
-                            .areas
-                            .update(cx, |a, cx| a.refresh(Area::Channels, cx));
-                        // Its pane closes: a new chat takes its place, as
-                        // when the open chat is deleted.
-                        let shown = stores.navigation.read(cx).selected_item()
-                            == Some(&AreaItem::Channel(id.clone()));
-                        if shown {
-                            stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
-                        }
+                // The daemon takes it off the list at once, and puts it back when the
+                // server refuses. Its pane closes with it: a new chat takes its
+                // place, as when the open chat is deleted.
+                cx.update(|cx| {
+                    let shown = stores.navigation.read(cx).selected_item()
+                        == Some(&AreaItem::Channel(id.clone()));
+                    if shown {
+                        stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
                     }
-                    Err(e) => {
+                });
+                let channel = ChannelRef { id };
+                let result = if leave {
+                    rpc.call::<methods::ChannelsLeave>(&channel).await
+                } else {
+                    rpc.call::<methods::ChannelsDelete>(&channel).await
+                };
+                cx.update(|cx| {
+                    (stores.areas).update(cx, |a, cx| a.refresh(Area::Channels, cx));
+                    if let Err(e) = result {
                         log::warn!("channel leave/delete: {e}");
-                        failed(cx);
+                        let l = cx.l10n();
+                        let text = match leave {
+                            true => l.channel_leave_refused(&name),
+                            false => l.channel_delete_refused(&name),
+                        };
+                        (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                     }
                 });
             })
@@ -1351,6 +1347,8 @@ pub fn current_pane(cx: &App) -> Option<Entity<ChannelPane>> {
 
 #[cfg(test)]
 mod day_tests;
+#[cfg(test)]
+mod edit_keys_tests;
 #[cfg(test)]
 mod kept_words_tests;
 #[cfg(test)]
@@ -1438,8 +1436,18 @@ mod tests {
         vcx.run_until_parked();
         pane.update_in(vcx, |p, window, cx| {
             p.words.update(cx, |w, cx| {
-                let text = "Seedlings by Friday".into();
-                w.post_failed(Some("m1".into()), text, used, window, cx)
+                w.not_sent(crate::stores::channel::sending::Unsent {
+                    written: Written {
+                        text: "Seedlings by Friday".into(),
+                        mentions: vec![],
+                        files: vec![],
+                        parent_id: Some("m1".into()),
+                        used,
+                    },
+                    answers: None,
+                    choices: 0,
+                });
+                w.put_back(window, cx)
             })
         });
         pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
@@ -1455,10 +1463,7 @@ mod tests {
                     .collect::<Vec<_>>(),
             )
         });
-        assert!(
-            text.contains("Seedlings by Friday") && text.contains("Newer words"),
-            "a thread's words were dropped: {text:?}"
-        );
+        assert_eq!(text, "Newer words\n\nSeedlings by Friday");
         assert_eq!(
             files,
             vec!["plan.pdf".to_string()],
@@ -1521,17 +1526,28 @@ mod tests {
         // Leave, asked under Avery and answered once Blake signs in.
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
         let channel = summary(serde_json::json!({"id": "c1", "name": "garden-club"}));
-        vcx.update(|window, cx| {
-            let menu = ChannelMenu {
-                channel_id: "c1".into(),
-                command: ChannelCommand::Leave,
-            };
-            run_channel_command(&stores, &menu, Some(channel), window, cx)
-        });
+        let menu = || ChannelMenu {
+            channel_id: "c1".into(),
+            command: ChannelCommand::Leave,
+        };
+        vcx.update(|window, cx| run_channel_command(&stores, &menu(), Some(channel), window, cx));
         switch_account(&stores, vcx);
         assert!(
             daemon.calls::<methods::ChannelsLeave>().is_empty(),
             "Avery's Leave went out under Blake's account"
         );
+
+        // Under Avery still: its pane closes before the server has answered.
+        back_to_avery(vcx);
+        let open = AreaItem::Channel("c1".into());
+        (stores.navigation).update(vcx, |n, cx| n.open_item(open.clone(), cx));
+        let _answer = daemon.hold::<methods::ChannelsLeave>();
+        vcx.update(|window, cx| run_channel_command(&stores, &menu(), None, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChannelsLeave>().len(), 1);
+        let shown = |n: &crate::stores::navigation::NavigationStore, _: &gpui_kit::App| {
+            n.selected_item() == Some(&open)
+        };
+        assert!(!stores.navigation.read_with(vcx, shown));
     }
 }

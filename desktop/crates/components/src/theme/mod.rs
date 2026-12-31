@@ -260,6 +260,8 @@ pub struct Roles {
     pub secondary_foreground: Hsla,
     /// User message bubble fill (`user=bubble`).
     pub bubble: Hsla,
+    /// Fill of the code and diagram cards.
+    pub code: Hsla,
     /// Destructive text and icons (AA on the content frame).
     pub danger: Hsla,
     /// Fill of a solid destructive button, and its label.
@@ -537,11 +539,20 @@ impl ConduitTheme {
         // (same hue and saturation). The palette files stay as they are.
         let raised = composite(raised_fill, s.panel);
         let primary = legible_fill(c.primary, c.primary_foreground, 4.5);
+        // Where a palette's cards are the page's own colour (Claude, T3 Chat in
+        // light), its muted tone stands in, or what it fills would vanish into
+        // the transcript.
+        let card_apart = if stands_apart(c.card, s.panel) {
+            c.card
+        } else {
+            c.muted
+        };
         let content_layers = [
             s.panel,
             s.window,
             s.menu,
             c.card,
+            card_apart,
             raised,
             composite(raised_hover, s.panel),
             composite(s.menu_hover, s.menu),
@@ -682,14 +693,9 @@ impl ConduitTheme {
             secondary: c.secondary,
             secondary_foreground: c.secondary_foreground,
             // The phone's user bubble: the card tone in light, the muted
-            // tone in dark. A palette whose light cards are the page's own
-            // colour (Clay, T3 Chat) takes its muted tone in light too, or
-            // the bubble would vanish into the transcript.
-            bubble: if dark || contrast_ratio(c.card, s.panel) < 1.05 {
-                c.muted
-            } else {
-                c.card
-            },
+            // tone in dark.
+            bubble: if dark { c.muted } else { card_apart },
+            code: card_apart,
             danger: legible_text(c.destructive, c.foreground, s.panel, 4.5),
             danger_fill: legible_fill(c.destructive, c.destructive_foreground, 4.5),
             danger_foreground: c.destructive_foreground,
@@ -715,6 +721,26 @@ impl ConduitTheme {
     /// 12 at Comfortable).
     pub fn row_radius(&self) -> Pixels {
         px(self.radii().row)
+    }
+
+    /// The fill of a code or diagram card: on the page, or in the user's bubble,
+    /// where the page's own tone stands in for a card of the bubble's.
+    pub fn code_fill(&self, in_bubble: bool) -> Hsla {
+        if !in_bubble {
+            self.roles.code
+        } else if stands_apart(self.colors.card, self.roles.bubble) {
+            self.colors.card
+        } else {
+            self.surfaces.panel
+        }
+    }
+
+    /// `color` of highlighted code as it reads on its panel, wherever that is.
+    /// The highlighter's colours are one set for every palette, made for a white
+    /// page.
+    pub fn code_color(&self, color: Hsla) -> Hsla {
+        let fills = [self.code_fill(false), self.code_fill(true)];
+        legible_lightness(color, &fills, self.dark, 4.5)
     }
 
     /// Radius for cards, disclosures and code blocks.
@@ -885,6 +911,11 @@ pub fn material_backdrop(dark: bool) -> Hsla {
     } else {
         rgb(0xD6D6D6).into()
     }
+}
+
+/// Whether `fill` can be told from the `ground` it lies on.
+fn stands_apart(fill: Hsla, ground: Hsla) -> bool {
+    contrast_ratio(fill, ground) >= 1.05
 }
 
 /// `color` with only its lightness moved (darker on light layers, lighter

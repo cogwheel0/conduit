@@ -8,6 +8,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show readLibreChatPrompts;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show
         LibreChatSignedInState,
@@ -233,14 +234,19 @@ final class PromptsService {
     final api = _container.read(libreChatApiServiceProvider);
     if (api == null) return const <Prompt>[];
     try {
-      final allowed = await readSettled(
+      forgetFailure(_container, libreChatCapabilitiesProvider);
+      final allowed = await readFirstAnswer(
         _container,
-        libreChatCapabilitiesProvider.future,
+        libreChatCapabilitiesProvider,
       );
       return allowed.prompts
           ? await readLibreChatPrompts(api)
           : const <Prompt>[];
-    } on Object {
+    } on LibreChatApiException catch (error) {
+      // Refused, there are none for this account. Not answered is a failure:
+      // the window says so, and asks again.
+      final status = error.statusCode;
+      if (status == null || status >= 500) rethrow;
       return const <Prompt>[];
     }
   }

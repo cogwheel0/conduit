@@ -31,6 +31,7 @@ use crate::shell::sheet::{SheetCloser, SheetSpec, present_sheet_closable};
 use crate::shell::sso::{NoPage, tailscale_proxy};
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
+use crate::stores::artifacts::SavedArtifactsStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::rpc::Rpc;
 use crate::stores::toasts::ToastStore;
@@ -94,9 +95,12 @@ pub struct MadePage {
     pub artifact: MadeArtifactDto,
     rpc: Rpc,
     toasts: Entity<ToastStore>,
+    artifacts: Entity<SavedArtifactsStore>,
     session: InSession,
     /// The daemon no longer has it.
     ended: bool,
+    /// Refused because the server was away: how often it had given the list.
+    away_at: Option<u64>,
     dark: bool,
     state: State,
     kept: Kept,
@@ -129,18 +133,62 @@ impl SidePane {
         let Some(rpc) = self.chat.as_ref().map(|c| c.read(cx).rpc()) else {
             return;
         };
+        self.listed = false;
+        self.show_page(artifact, rpc, cx);
+        self.layout
+            .update(cx, |l, cx| l.set_side_pane_open(true, cx));
+    }
+
+    /// The same beside the Artifacts page's list. The chats' pane stays open
+    /// or closed as it was.
+    pub fn show_listed(&mut self, artifact: MadeArtifactDto, cx: &mut Context<Self>) {
+        let rpc = self.stores.connection.read(cx).rpc();
+        self.listed = true;
+        self.show_page(artifact, rpc, cx);
+    }
+
+    /// A page of the Artifacts page's list is open.
+    pub fn has_listed(&self) -> bool {
+        self.listed && self.made.is_some()
+    }
+
+    /// Lets go of a page of the Artifacts page's list: `id`'s, or any.
+    pub fn close_listed(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let of = |page: &MadePage| id.is_none_or(|id| page.artifact.id == id);
+        let listed = self.listed;
+        if (self.made.take_if(|(page, _)| listed && of(page.read(cx)))).is_some() {
+            cx.notify();
+        }
+    }
+
+    fn show_page(&mut self, artifact: MadeArtifactDto, rpc: Rpc, cx: &mut Context<Self>) {
         let same = |page: &MadePage| page.opening() && page.artifact == artifact;
         if !self.made.as_ref().is_some_and(|(p, _)| same(p.read(cx))) {
             let session = InSession::now(&self.stores.accounts, cx);
             let stores = self.stores.clone();
             let page = cx.new(|cx| MadePage::new(artifact, &rpc, session, &stores, cx));
-            let changes = cx.observe(&page, |this, _, cx| this.drop_ended(cx));
+            let mut changes = cx.observe(&page, |this, _, cx| this.drop_ended(cx));
+            if self.listed {
+                let list = cx.observe(&stores.artifacts, |this, _, cx| this.open_again(cx));
+                changes = Subscription::join(changes, list);
+            }
             self.made = Some((page, changes));
         }
         self.drop_page();
-        self.layout
-            .update(cx, |l, cx| l.set_side_pane_open(true, cx));
         cx.notify();
+    }
+
+    /// The server has given the list since it was away for the page beside it:
+    /// the page is asked for once more.
+    fn open_again(&mut self, cx: &mut Context<Self>) {
+        let reads = self.stores.artifacts.read(cx).reads;
+        let again = (self.made.as_ref()).and_then(|(page, _)| {
+            let page = page.read(cx);
+            (page.away_at.is_some_and(|at| reads > at)).then(|| page.artifact.clone())
+        });
+        if let Some(artifact) = again {
+            self.show_listed(artifact, cx);
+        }
     }
 
     /// Takes away a page whose account is no longer the one in charge, and
@@ -151,6 +199,11 @@ impl SidePane {
             page.update(cx, |page, cx| page.say_unsettled(cx));
         }
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn layout_for_test(&self) -> Entity<crate::stores::layout::LayoutStore> {
+        self.layout.clone()
     }
 
     #[cfg(test)]
@@ -171,6 +224,41 @@ impl SidePane {
     }
 }
 
+/// The web view `page` runs in, and what holds it: it stays in its place, and
+/// the app hears its main document alone (`on_message`), and where it wants to
+/// go (`on_link`).
+pub fn page_view(
+    page: &ArtifactDocument,
+    rule: Option<&TailscaleWebViewProxyDto>,
+    dark: bool,
+    on_message: impl Fn(String) + 'static,
+    on_link: impl Fn(String) + 'static,
+    window: &Window,
+) -> Option<(Rc<InlineWebView>, Guard)> {
+    // As the core's page is behind its content.
+    let ground = if dark { 0x12 } else { 0xff };
+    let builder = wry::WebViewBuilder::new()
+        .with_incognito(true)
+        .with_devtools(false)
+        .with_background_color((ground, ground, ground, 255))
+        .with_initialization_script_for_main_only(page.frame_scripts.clone(), false);
+    let rules = page.content_rules.as_deref();
+    let address = page.base_url.as_str();
+    let mut guard = None;
+    let ready = |view: &wry::WebView| {
+        guard = guard_with_links(
+            view,
+            address.to_string(),
+            page.any_site,
+            on_message,
+            on_link,
+        );
+        guard.is_some() && tailscale_proxy::attach(view, rule)
+    };
+    let view = InlineWebView::at(address, rules, &page.html, builder, window, ready)?;
+    Some((view, guard?))
+}
+
 impl MadePage {
     pub fn new(
         artifact: MadeArtifactDto,
@@ -188,7 +276,16 @@ impl MadePage {
             let page = match asked.await {
                 Ok(page) => page,
                 Err(e) => {
-                    let _ = this.update(cx, |s, cx| s.refuse(Refusal::of(&e, cx.l10n()), cx));
+                    let is = |reason: &str| e.args.get("reason").is_some_and(|r| r == reason);
+                    let (gone, away) = (is("gone"), is("offline"));
+                    let _ = this.update(cx, |s, cx| {
+                        s.away_at = away.then(|| s.artifacts.read(cx).reads);
+                        s.refuse(Refusal::of(&e, cx.l10n()), cx);
+                        if gone {
+                            // The daemon's list is without it by now.
+                            s.artifacts.update(cx, |a, cx| a.read_again(cx));
+                        }
+                    });
                     return;
                 }
             };
@@ -211,8 +308,10 @@ impl MadePage {
             artifact,
             rpc: rpc.clone(),
             toasts: stores.toasts.clone(),
+            artifacts: stores.artifacts.clone(),
             session,
             ended: false,
+            away_at: None,
             dark,
             state: State::Opening,
             kept: Kept::default(),
@@ -372,39 +471,20 @@ impl MadePage {
     /// Makes the web view for the page that came, and loads it.
     fn show(&mut self, arrived: Arrived, window: &mut Window, cx: &mut Context<Self>) {
         let Arrived { page, rule } = arrived;
-        // As the core's page is behind its content.
-        let ground = if self.dark { 0x12 } else { 0xff };
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
         let (messages, mut said) = futures::channel::mpsc::unbounded::<String>();
-        let builder = wry::WebViewBuilder::new()
-            .with_incognito(true)
-            .with_devtools(false)
-            .with_background_color((ground, ground, ground, 255))
-            .with_initialization_script_for_main_only(page.frame_scripts, false);
-        let rules = page.content_rules.as_deref();
-        let mut guard = None;
-        let address = page.base_url.as_str();
-        let ready = |view: &wry::WebView| {
-            let on_link = move |url| {
-                let _ = tx.unbounded_send(url);
-            };
-            let on_message = move |payload| {
-                let _ = messages.unbounded_send(payload);
-            };
-            guard = guard_with_links(
-                view,
-                address.to_string(),
-                page.any_site,
-                on_message,
-                on_link,
-            );
-            guard.is_some() && tailscale_proxy::attach(view, rule.as_ref())
+        let on_message = move |payload| {
+            let _ = messages.unbounded_send(payload);
         };
-        let view = InlineWebView::at(address, rules, &page.html, builder, window, ready);
-        let Some(view) = view else {
+        let on_link = move |url| {
+            let _ = tx.unbounded_send(url);
+        };
+        let rule = rule.as_ref();
+        let Some((view, guard)) = page_view(&page, rule, self.dark, on_message, on_link, window)
+        else {
             return self.not_opened(cx);
         };
-        self._guard = guard;
+        self._guard = Some(guard);
         self._held = view.refused().map(|refused| {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 if refused.await.is_ok() {

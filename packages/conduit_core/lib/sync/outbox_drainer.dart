@@ -8,6 +8,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
@@ -101,8 +102,10 @@ class OutboxDrainer {
     Future<bool> Function()? needsHttps,
     bool Function()? isCurrent,
     void Function({int? timed, int? retry})? onWait,
+    Future<void> Function(OutboxOp op)? onTried,
     Future<void> Function()? testGate,
   }) : _db = db,
+       _onTried = onTried,
        _testGate = testGate,
        _onWait = onWait,
        _clock = clock,
@@ -161,6 +164,9 @@ class OutboxDrainer {
   /// for the server.
   final Future<bool> Function()? _needsHttps;
 
+  /// Told of an op once its attempt is over, whether or not it is done.
+  final Future<void> Function(OutboxOp op)? _onTried;
+
   /// Its answer in this drain, for all that would wait in it.
   Future<bool>? _httpsThisDrain;
 
@@ -209,8 +215,10 @@ class OutboxDrainer {
   /// [_claimTail] so a returned op is reserved in this set before any other
   /// worker can claim.
   final Set<String> _busy = <String>{};
+  int _answersUnderWay = 0;
 
-  /// The workers of the running pass, [kPoolSize] at most. One out of work is
+  /// The workers of the running pass, [kPoolSize] at most, and one beyond them
+  /// for deletes, which wait for no answer being written. One out of work is
   /// gone, and a drain asked for meanwhile puts another in its place.
   final Set<Future<void>> _workers = <Future<void>>{};
 
@@ -578,7 +586,11 @@ class OutboxDrainer {
   /// Takes what can go now while a pass runs, so that a slow save or a long
   /// reply another worker has does not hold it up.
   void _startSpareWorker() {
-    if (_workers.isNotEmpty && _workers.length < kPoolSize) _startWorker();
+    if (_workers.isNotEmpty &&
+        (_workers.length < kPoolSize ||
+            _workers.length == kPoolSize && _answersUnderWay > 0)) {
+      _startWorker();
+    }
   }
 
   void _startWorker() {
@@ -599,9 +611,13 @@ class OutboxDrainer {
       _underWay[op.seq] = asks;
       _retries.remove(op.seq);
       _putOff.remove(op.seq);
+      final answers = op.kind == OutboxKind.requestCompletion.name;
+      if (answers) _answersUnderWay++;
       try {
         await _process(op);
+        await _onTried?.call(op);
       } finally {
+        if (answers) _answersUnderWay--;
         _underWay.remove(op.seq);
         _dueOnFailure.remove(op.seq);
         _dueOnRefusal.remove(op.seq);
@@ -617,11 +633,20 @@ class OutboxDrainer {
 
     return previous.then((_) async {
       try {
-        final op = await _db.outboxDao.claimNextRunnable(
-          nowEpochSeconds: _clock.nowEpochSeconds(),
-          busyChatIds: {..._busy, ..._heldThisDrain},
-          leaves: _takesRetries ? null : isTriedAgain,
-        );
+        final leaves = _takesRetries ? null : isTriedAgain;
+        final delete = _answersUnderWay == 0
+            ? null
+            : await _db.outboxDao.claimDeletePastAnswer(
+                nowEpochSeconds: _clock.nowEpochSeconds(),
+                leaves: leaves,
+              );
+        final op = delete != null || _workers.length > kPoolSize
+            ? delete
+            : await _db.outboxDao.claimNextRunnable(
+                nowEpochSeconds: _clock.nowEpochSeconds(),
+                busyChatIds: {..._busy, ..._heldThisDrain},
+                leaves: leaves,
+              );
         if (op != null) {
           _busy.add(OutboxDao.busyKeyFor(op));
         }

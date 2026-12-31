@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/features/web_embed/page_message.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -116,6 +117,24 @@ console.log(JSON.stringify(said));
         ])
           {'type': 'error', 'message': message},
       ]);
+    });
+
+    test('are the ones the Mac tries in a real web view', () {
+      Map<String, dynamic> fixture(String name) =>
+          jsonDecode(File('test/fixtures/$name').readAsStringSync())
+              as Map<String, dynamic>;
+      final tried = fixture('visualizations/page.json');
+      final names = fixture('mcp_apps/desktop_page.json');
+      expect(
+        tried['html'],
+        visualizationHostPage(
+          title: tried['title'] as String,
+          bridge: names['bridge'] as String,
+          deliverName: names['deliverName'] as String,
+        ),
+      );
+      expect(tried['frameScripts'], names['frameScripts']);
+      expect(jsonDecode(tried['contentRules'] as String), webViewHostRules());
     });
 
     test('name nothing to load from anywhere', () {

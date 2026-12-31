@@ -135,6 +135,74 @@ fn the_cores_shared_busy_cases(cx: &mut TestAppContext) {
     );
 }
 
+/// A file held on this computer for a Direct model waits with its words.
+#[gpui_kit::test]
+fn a_message_with_a_held_file_is_queued(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<conduit_protocol::methods::ComposerOptions>(
+        serde_json::from_value(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+            .unwrap(),
+    );
+    let (view, cx, seen) = composer_on(daemon, cx);
+    view.update(cx, |c, cx| {
+        (c.streaming, c.queue_offer) = (true, true);
+        c.composer.update(cx, |s, _| {
+            s.hold_for_test(1, "tides.txt", "direct-local:held-1");
+        });
+    });
+    cx.simulate_input("What do the notes say?");
+    cx.simulate_keystrokes("enter");
+    assert!(matches!(
+        seen.borrow().as_slice(),
+        [ChatComposerEvent::Queue { .. }]
+    ));
+}
+
+/// Files without words are nothing for a running Hermes turn, nor for the
+/// queue: they stay in the box, and Enter says why, also while the chat is still
+/// being made.
+#[gpui_kit::test]
+fn files_alone_wait_in_the_box(cx: &mut TestAppContext) {
+    use crate::stores::composer::{Attachment, ComposerEvent};
+    let daemon = FakeDaemon::new();
+    daemon.returns::<conduit_protocol::methods::ComposerOptions>(
+        serde_json::from_value(serde_json::json!({
+            "steer": true, "attachmentRoute": {"destination": "openWebUi"},
+        }))
+        .unwrap(),
+    );
+    let (view, cx, seen) = composer_on(daemon, cx);
+    let said = Rc::new(RefCell::new(0));
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let _said = cx.update(|_, cx| {
+        let said = said.clone();
+        cx.subscribe(&store, move |_, event: &ComposerEvent, _| {
+            if matches!(event, ComposerEvent::KeptForAnswer { waits: false }) {
+                *said.borrow_mut() += 1;
+            }
+        })
+    });
+    for (queue, id) in [
+        (false, "hermes-local:held-1"),
+        (true, "direct-local:held-1"),
+    ] {
+        view.update(cx, |c, cx| {
+            (c.streaming, c.queue_offer) = (true, queue);
+            c.composer.update(cx, |s, _| {
+                s.options.steer = !queue;
+                s.attachments = vec![Attachment::uploaded_for_test(1, "tides.txt", id)];
+            });
+            assert!(c.steers(cx) != queue && c.has_message(cx));
+        });
+        cx.simulate_keystrokes("enter");
+        assert_eq!(std::mem::take(&mut *said.borrow_mut()), 1, "queue: {queue}");
+        assert!(seen.borrow().is_empty());
+        view.read_with(cx, |c, cx| {
+            assert_eq!(c.composer.read(cx).attachments.len(), 1);
+        });
+    }
+}
+
 /// A model picked for this message alone.
 fn owl() -> conduit_protocol::ModelSummary {
     serde_json::from_value(serde_json::json!({"id": "owl", "name": "Owl"})).unwrap()

@@ -19,13 +19,11 @@ import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
     show HermesApprovalMode;
-import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     hide HermesDeliveryOptions;
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     as delivery
     show HermesDeliveryOptions;
-import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
@@ -52,7 +50,9 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'changed_elsewhere.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'event_bus.dart';
+import 'hermes_catalog.dart';
 import 'hermes_connection.dart';
 import 'hermes_dashboard_cookies.dart';
 import 'hermes_job_runs.dart';
@@ -521,6 +521,7 @@ final class HermesAdminService {
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
     }
+    await _endDemo();
     _announce();
     return connections(savedId: id);
   }
@@ -590,9 +591,13 @@ final class HermesAdminService {
     }
   }
 
+  Future<void> _endDemo() =>
+      endDemoForHermes(_container, hasSession: _dashboardCookies?.hasSession);
+
   /// Puts connection [id] in use: sessions, jobs and servers follow it.
   Future<HermesConnections> activate(String id) => _guard(() async {
     await _config.setActiveConnection(id);
+    await _endDemo();
     _container.invalidate(hermesSessionsProvider);
     _announce();
     return connections();
@@ -620,6 +625,7 @@ final class HermesAdminService {
           .read(primaryAccountSwitcherProvider)
           .chooseBackend(PreferredBackend.unset, from: PreferredBackend.hermes);
     }
+    await _endDemo();
     _announce();
     return connections();
   });
@@ -693,10 +699,21 @@ final class HermesAdminService {
       _change(toggle.connection, (scope) async {
         final service = _gatewayService();
         _check(scope);
+        final known = hermesCatalogKnown(service);
         await service.configureTools([toggle.name], enabled: toggle.enabled);
         _check(scope);
-        _container.invalidate(hermesToolsetsProvider);
-        return catalog();
+        return readHermesCatalog(
+          _container,
+          service,
+          known: known.copyWith(
+            toolsets: [
+              for (final it in known.toolsets)
+                it.name == toggle.name
+                    ? it.copyWith(enabled: toggle.enabled)
+                    : it,
+            ],
+          ),
+        );
       });
 
   /// Has the gateway [request] names read its skills again (Reload
@@ -706,11 +723,12 @@ final class HermesAdminService {
       _change(request.connection, (scope) async {
         final service = _gatewayService();
         _check(scope);
+        final known = hermesCatalogKnown(service);
         await service.reloadSkills();
         _check(scope);
         _container.invalidate(hermesSkillPromptsProvider);
         _container.invalidate(hermesInstalledSkillsProvider);
-        return catalog();
+        return readHermesCatalog(_container, service, known: known);
       });
 
   // ---------------------------------------------------------------------------
@@ -818,6 +836,7 @@ final class HermesAdminService {
     _container.invalidate(hermesSessionsProvider);
     _container.invalidate(hermesCapabilitiesProvider);
     _container.invalidate(hermesToolsetsProvider);
+    await _endDemo();
     _announce();
     return HermesDashboardResult(
       signedIn: true,
@@ -1508,62 +1527,9 @@ final class HermesAdminService {
   /// (the phone's skill prompts: none when the server says it has no skills).
   Future<HermesCatalog> catalog() => _bound(null, (scope) async {
     final service = _container.read(hermesApiServiceProvider);
-    if (service == null) return const HermesCatalog();
-    final skills = await service.listSkills().catchError(
-      (Object _) => const <Map<String, dynamic>>[],
-    );
-    _container.invalidate(hermesToolsetsProvider);
-    final toolsets = await readSettled(
-      _container,
-      hermesToolsetsProvider.future,
-    ).catchError((Object _) => <HermesToolset>[]);
-    final capabilities = await readSettled(
-      _container,
-      hermesCapabilitiesProvider.future,
-    ).catchError((Object _) => hermesCapabilitiesFallback(service));
-    final commands = <HermesCommandDto>[];
-    // A Desktop Gateway lists its commands whatever it says of its skills.
-    if (capabilities.skills || service is HermesDesktopApiService) {
-      _container.invalidate(hermesSlashCommandsProvider);
-      final rows = await readSettled(
-        _container,
-        hermesSlashCommandsProvider.future,
-      ).catchError((Object _) => <HermesSlashCommand>[]);
-      for (final row in rows) {
-        commands.add(
-          HermesCommandDto(
-            name: row.name,
-            description: row.description,
-            skill: row.skill,
-            action: row.action?.name,
-            argumentMode: row.argumentMode,
-            aliases: row.aliases,
-          ),
-        );
-      }
-    }
-    return HermesCatalog(
-      skills: <HermesSkillDto>[
-        for (final skill in skills)
-          if ((skill['name'] ?? skill['id'])?.toString() case final name?
-              when name.trim().isNotEmpty)
-            HermesSkillDto(
-              name: name,
-              description: skill['description']?.toString(),
-            ),
-      ],
-      toolsets: <HermesToolsetDto>[
-        for (final toolset in toolsets)
-          HermesToolsetDto(
-            name: toolset.name,
-            label: toolset.label,
-            description: toolset.description,
-            enabled: toolset.enabled,
-            tools: toolset.tools,
-          ),
-      ],
-      commands: commands,
-    );
+    return service == null
+        ? const HermesCatalog()
+        : await readHermesCatalog(_container, service);
   });
 
   // ---------------------------------------------------------------------------

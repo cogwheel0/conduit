@@ -18,6 +18,7 @@ import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
 
@@ -29,12 +30,15 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         activeServerProvider,
         deviceConnectionsHeldProvider,
+        demoIsOn,
         reviewerModeProvider,
         selectedModelProvider;
 
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -68,6 +72,7 @@ import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
@@ -82,7 +87,10 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_r
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
+export 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
+
 part 'hermes_connection_save.dart';
+part 'hermes_session_changes.dart';
 part 'hermes_session_lists.dart';
 
 final class _HermesCredentialRollbackFailure implements Exception {
@@ -2345,8 +2353,10 @@ final hermesOnlyModeProvider = Provider<bool>((ref) {
   return !openWebUiAuthenticated;
 });
 
-/// The Hermes client, or null when Hermes is disabled / not fully configured.
+/// The Hermes client, or null when Hermes is disabled / not fully configured, and
+/// in the demo, which reaches no backend.
 final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
+  if (demoIsOn(ref.watch)) return null;
   ref.watch(hermesConnectionGenerationProvider);
   ref.watch(
     hermesConfigProvider.select(
@@ -2414,23 +2424,22 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
 final hermesDesktopTurnStateProvider =
     StreamProvider.autoDispose<HermesDesktopTurnState>(_hermesDesktopTurnState);
 
-Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) async* {
+Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) {
+  // No generator: it would watch only once it is listened to, and by then it
+  // may have been made anew.
   final service = ref.watch(hermesApiServiceProvider);
   if (service is! HermesDesktopApiService) {
-    yield HermesDesktopTurnState.idle;
-    return;
+    return Stream.value(HermesDesktopTurnState.idle);
   }
   final conversation = ref.watch(activeConversationProvider);
   if (!isNativeHermesConversation(conversation)) {
-    yield HermesDesktopTurnState.idle;
-    return;
+    return Stream.value(HermesDesktopTurnState.idle);
   }
   final storedId = conversation?.metadata['hermesSessionId']?.toString();
   if (storedId == null || storedId.isEmpty) {
-    yield HermesDesktopTurnState.idle;
-    return;
+    return Stream.value(HermesDesktopTurnState.idle);
   }
-  yield* service.turnStatesFor(storedId);
+  return service.turnStatesFor(storedId);
 }
 
 /// One change to a Desktop chat's stored transcript, by its stored id.
@@ -2446,9 +2455,14 @@ final class HermesTranscriptChange {
 final hermesDesktopTranscriptChangesProvider =
     StreamProvider<HermesTranscriptChange>((ref) {
       final service = ref.watch(hermesApiServiceProvider);
-      return service is HermesDesktopApiService
-          ? service.transcriptChanges.map(HermesTranscriptChange.new)
-          : const Stream<HermesTranscriptChange>.empty();
+      if (service is! HermesDesktopApiService) {
+        return const Stream<HermesTranscriptChange>.empty();
+      }
+      // Weak: not started for this.
+      ref.listen(isOnlineProvider, weak: true, (was, online) {
+        if (was == false && online) unawaited(service.hearEndsAgain());
+      });
+      return service.transcriptChanges.map(HermesTranscriptChange.new);
     });
 
 /// Each new title a Desktop gateway gives a session, by its stored id.
@@ -3004,29 +3018,13 @@ void _adoptHermesSessionTitle(
   String sessionId,
   String title,
 ) {
-  final adopted = title.trim();
+  final adopted = hermesTitleAsAsked(
+    read(hermesApiServiceProvider),
+    sessionId,
+    title,
+  ).trim();
   if (adopted.isEmpty || adopted == kHermesUntitledSessionTitle) return;
-  final active = read(activeConversationProvider);
-  if (active == null ||
-      !isNativeHermesConversation(active) ||
-      active.metadata['hermesSessionId'] != sessionId ||
-      chatHermesBotPresentation(active) != null ||
-      active.title == adopted) {
-    return;
-  }
-  // The shown messages, not the chat's last snapshot of them: a same-chat
-  // update takes its messages as the transcript, and a reply may be
-  // streaming.
-  final shown = read(chatMessagesProvider);
-  read(activeConversationProvider.notifier).set(
-    inheritNativeHermesConversationProvenance(
-      active,
-      active.copyWith(
-        title: adopted,
-        messages: shown.isEmpty ? active.messages : shown,
-      ),
-    ),
-  );
+  _showHermesSessionTitle(read, sessionId, adopted);
 }
 
 /// The user's Hermes sessions (server-side transcripts), newest first.
@@ -3034,7 +3032,8 @@ void _adoptHermesSessionTitle(
 /// Archived and hidden sessions are left out: Hermes lists a pinned one
 /// however it is flagged, and archived ones have their own row.
 class HermesSessionsController
-    extends AsyncNotifier<List<HermesSessionSummary>> {
+    extends AsyncNotifier<List<HermesSessionSummary>>
+    with _HermesSessionChanges {
   @override
   Future<List<HermesSessionSummary>> build() async {
     final service = ref.watch(hermesApiServiceProvider);
@@ -3069,8 +3068,6 @@ class HermesSessionsController
         if (!session.archived && !session.hidden) session,
     ]);
   }
-
-  HermesBackendService? get _service => ref.read(hermesApiServiceProvider);
 
   /// Pins or unpins [session].
   Future<void> setPinned(HermesSessionSummary session, bool pinned) =>
@@ -3130,39 +3127,36 @@ class HermesSessionsController
     return written;
   }
 
-  /// Notes what the gateway confirmed of session [id] on both lists held
-  /// ([_noteConfirmedChange]). [session] is the row to list where it moves.
-  void _confirm(
-    HermesBackendService service,
-    String id,
-    HermesSessionSummary? Function(HermesSessionSummary row) change, {
-    HermesSessionSummary? session,
-  }) => _noteConfirmedChange(
-    service,
-    id,
-    change,
-    session: session,
-    sessions: state,
-    // Without starting its first read.
-    archived: ref.read(hermesArchivedSessionsProvider.exists)
-        ? ref.read(hermesArchivedSessionsProvider)
-        : const AsyncLoading(),
-  );
-
-  /// Shows [rows] in the place of [current], with what was confirmed since
-  /// that was read.
-  void _showInstead(
-    List<HermesSessionSummary> current,
-    HermesBackendService service,
-    List<HermesSessionSummary> rows,
-  ) {
-    _hermesConfirmedChanges[rows] = _hermesConfirmedChanges[current];
-    state = AsyncData(hermesReadFrom(service, rows));
-  }
-
   Future<void> _setFlags(
     HermesSessionSummary session, {
     bool? pinned,
+    bool? archived,
+    bool? hidden,
+  }) {
+    // One whose pin is still on its way is pinned.
+    final flags = (_rowAsAsked(_service, session) ?? session).flagChange(
+      pinned: pinned,
+      archived: archived,
+      hidden: hidden,
+    );
+    return _atOnce(
+      session.id,
+      _Of.flags,
+      (row) => row.copyWith(
+        pinned: flags.pinned,
+        archived: flags.archived,
+        hidden: flags.hidden,
+      ),
+      session: session,
+      (mine) =>
+          _saveFlags(mine, session, flags, archived: archived, hidden: hidden),
+    );
+  }
+
+  Future<void> _saveFlags(
+    _AskedChange asked,
+    HermesSessionSummary session,
+    ({bool? pinned, bool? archived, bool? hidden}) flags, {
     bool? archived,
     bool? hidden,
   }) async {
@@ -3173,11 +3167,6 @@ class HermesSessionsController
     }
     final service = _service;
     if (service == null) return;
-    final flags = session.flagChange(
-      pinned: pinned,
-      archived: archived,
-      hidden: hidden,
-    );
     final scope = hermesSetAsideScope(service.config);
     // No Hermes list shows a hidden chat, and the API server lists no
     // archived ones: this device keeps the way back to them. The record
@@ -3219,6 +3208,7 @@ class HermesSessionsController
         hidden: flags.hidden,
       ),
     );
+    if (asked.gone) return;
     // Saved again: a lookup that ran before the change was marked may have
     // dropped it.
     if (record != null) {
@@ -3259,7 +3249,9 @@ class HermesSessionsController
     _confirm(service, session.id, flagged, session: session);
     final current = state.asData?.value;
     if (current != null) {
-      final updated = flagged(session);
+      // Not [session] itself, which has what else is asked for it.
+      final updated =
+          _hermesConfirmedChanges[current]?[session.id] ?? flagged(session);
       _showInstead(
         current,
         service,
@@ -3776,7 +3768,15 @@ class HermesSessionsController
     }
   }
 
-  Future<void> rename(String id, String title) async {
+  Future<void> rename(String id, String title) => _atOnce(
+    id,
+    _Of.title,
+    (row) => row.copyWith(title: title),
+    title: title,
+    (_) => _rename(id, title),
+  );
+
+  Future<void> _rename(String id, String title) async {
     final configController = ref.read(hermesConfigProvider.notifier);
     final admission = configController.captureSessionActionAdmission();
     if (admission == null) {
@@ -3802,7 +3802,12 @@ class HermesSessionsController
   /// A connection rotation can supersede this action after durable trust is
   /// purged but before any request is sent. Callers must not tear down local
   /// session state when that happens.
-  Future<bool> delete(String id) async {
+  ///
+  /// [onAsked] is called as the request goes out.
+  Future<bool> delete(String id, {void Function()? onAsked}) =>
+      _atOnce(id, _Of.session, (_) => null, (_) => _delete(id, onAsked));
+
+  Future<bool> _delete(String id, void Function()? onAsked) async {
     final configController = ref.read(hermesConfigProvider.notifier);
     final admission = configController.captureSessionActionAdmission();
     if (admission == null) {
@@ -3845,7 +3850,9 @@ class HermesSessionsController
         configController.documentTrustPrincipalId() != principalId) {
       return false;
     }
+    onAsked?.call();
     await service.deleteSession(id);
+    _forgetAsked(service, id);
     if (connectionIdentity != null) {
       try {
         await draftDatabase!.composerDraftsDao.forgetHermesChat(
@@ -4368,63 +4375,6 @@ final hermesJobRunsProvider = FutureProvider.autoDispose
           .toList(growable: false);
     }, retry: doNotRetryHermesListRead);
 
-/// Collision-free address for a Hermes run inside a conversation.
-///
-/// Message ids are not globally unique: the same id may legitimately exist in
-/// OpenWebUI and direct-local stores, or in two concurrently loaded chats. A
-/// run therefore always owns the pair rather than the assistant id alone.
-final class HermesRunBackendIdentity {
-  const HermesRunBackendIdentity.openWebUi({
-    required this.database,
-    required this.api,
-    required this.authSessionEpoch,
-  });
-
-  final Object? database;
-  final Object? api;
-  final Object? authSessionEpoch;
-
-  @override
-  bool operator ==(Object other) =>
-      other is HermesRunBackendIdentity &&
-      identical(other.database, database) &&
-      identical(other.api, api) &&
-      identical(other.authSessionEpoch, authSessionEpoch);
-
-  @override
-  int get hashCode => Object.hash(
-    identityHashCode(database),
-    identityHashCode(api),
-    identityHashCode(authSessionEpoch),
-  );
-}
-
-typedef HermesRunKey = ({
-  String ownerConversationId,
-  String assistantMessageId,
-  HermesRunBackendIdentity? backendIdentity,
-});
-
-HermesRunKey hermesRunKey({
-  required String ownerConversationId,
-  required String assistantMessageId,
-  HermesRunBackendIdentity? backendIdentity,
-}) => (
-  ownerConversationId: ownerConversationId,
-  assistantMessageId: assistantMessageId,
-  backendIdentity: backendIdentity,
-);
-
-const String _legacyHermesRunOwner = 'conduit-hermes-legacy://';
-
-/// Compatibility address for transport-only callers without a conversation.
-/// App chat flows must use [hermesRunKey] with their scoped owner instead.
-HermesRunKey legacyHermesRunKey(String assistantMessageId) => (
-  ownerConversationId: _legacyHermesRunOwner,
-  assistantMessageId: assistantMessageId,
-  backendIdentity: null,
-);
-
 /// Tracks the live event subscription + run id for each streaming Hermes
 /// assistant message so a stop request can cancel the right run.
 ///
@@ -4440,12 +4390,18 @@ final class HermesTurnCompletion {
     required this.message,
     required this.runId,
     this.title,
+    this.openWebUiChat,
   });
+
+  /// The Open WebUI chat it answers in, and the account that keeps it; null in
+  /// a session's own chat.
+  final ({String accountId, String chatId})? openWebUiChat;
 
   /// The saved connection that ran it.
   final String connectionId;
 
-  /// The server session it belongs to.
+  /// The server session it belongs to; empty when an answer in an Open WebUI
+  /// chat ended before it had one.
   final String sessionId;
 
   /// The reply: its content, or its error.
@@ -4476,6 +4432,11 @@ class HermesRunRegistry {
 
   /// Whether a Hermes turn this app runs is still going, on any connection.
   bool get hasActiveRuns => _runs.isNotEmpty;
+
+  /// Whether one of them, not stopped, is in a chat that an Open WebUI account keeps.
+  bool get runsInAccountChat => _runs.entries.any(
+    (run) => run.key.backendIdentity != null && !run.value.cancelled,
+  );
 
   /// The runs stopped through [cancel], [cancelOwned] or [cancelAll], by
   /// their cancel token.
@@ -4836,6 +4797,14 @@ class HermesRunRegistry {
     } finally {
       _reportCleanupSettled(run);
     }
+  }
+
+  /// Ends the run of [cancelToken] here alone ([kHermesTurnLeft]).
+  void leave(CancelToken cancelToken) {
+    for (final run in _runs.values) {
+      if (identical(run.cancelToken, cancelToken)) run.stopRemote = null;
+    }
+    cancelToken.cancel(kHermesTurnLeft);
   }
 
   List<Future<void>> cancelAll() => cancelWhere((_) => true);

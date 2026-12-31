@@ -11,6 +11,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatBackendEnabledProvider, libreChatRegistryProvider;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show addedFromDemo;
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
@@ -641,7 +642,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
 
     final l10n = AppLocalizations.of(context)!;
     final abandonable =
-        ref.watch(pendingSignInAbandonableProvider).value ?? false;
+        addedFromDemo(ProviderScope.containerOf(context)) != null ||
+        (ref.watch(pendingSignInAbandonableProvider).value ?? false);
 
     final twoStep = _twoStep;
     final cupertino = context.usesCupertinoChrome;

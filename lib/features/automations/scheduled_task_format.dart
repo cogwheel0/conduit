@@ -1,4 +1,6 @@
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:flutter/widgets.dart';
 
@@ -55,6 +57,11 @@ String scheduledTaskErrorText(
     AutomationFailure.accountChanged => l10n.scheduledTasksAccountChanged,
     AutomationFailure.unavailable => l10n.scheduledTasksUnavailable,
     AutomationFailure.notFound => l10n.scheduledTasksNotFound,
+    AutomationFailure.other when error is RightsUnread => failedOrNotReached(
+      l10n,
+      error,
+      fallback,
+    ),
     AutomationFailure.other => withServerSaid(
       l10n,
       fallback,

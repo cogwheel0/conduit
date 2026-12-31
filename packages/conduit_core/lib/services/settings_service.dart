@@ -5,7 +5,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../persistence/account_scoped_preferences.dart';
-import '../providers/app_providers.dart' show settledActiveAccountIdProvider;
+import '../providers/app_providers.dart' show activePersonProvider;
 import '../persistence/persistence_keys.dart';
 import '../persistence/preferences_store.dart';
 
@@ -18,6 +18,7 @@ import 'tts_speed.dart';
 
 export 'tts_speed.dart';
 
+part 'settings_service_account_notifications.dart';
 part 'settings_service_host_defaults.dart';
 part 'settings_service.g.dart';
 
@@ -176,9 +177,9 @@ class SettingsService {
 
   /// Sets the active Open WebUI account's notifications switch, or the
   /// device-level one without an account. With an account, the device-level
-  /// switch, which Hermes and Direct notifications follow, is set as well, so
-  /// it is always the value the user chose last; the server's copy of an
-  /// account's switch, mirrored in by itself, leaves it alone.
+  /// switch, which Hermes, Direct and LibreChat notifications follow, is set
+  /// as well; the server's copy of an account's switch, mirrored in by itself,
+  /// leaves it alone.
   static Future<void> setNotificationsEnabled(bool value) async {
     // Both started at once: each lands in the preference cache before
     // anything awaited here yields, so a reader woken by the change sees
@@ -1405,14 +1406,15 @@ bool _listEquals(List<String> a, List<String> b) {
 
 /// Provider for app settings
 @Riverpod(keepAlive: true)
-class AppSettingsNotifier extends _$AppSettingsNotifier {
+class AppSettingsNotifier extends _$AppSettingsNotifier
+    with _AccountNotificationPrefs {
   Future<void>? _pendingLoad;
 
   @override
   AppSettings build() {
     // Model and chat defaults belong to the active Open WebUI account, so a
     // settled switch reloads them. Device-wide settings read the same values.
-    ref.watch(settledActiveAccountIdProvider);
+    ref.watch(activePersonProvider);
     final hostDefaults = ref.watch(appSettingsHostDefaultsProvider);
     if (PreferencesStore.isReady) {
       return SettingsService._loadSettingsSync(hostDefaults);
@@ -1476,21 +1478,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     );
   }
 
-  Future<void> setNotificationsEnabled(bool value) async {
-    state = state.copyWith(notificationsEnabled: value);
-    await SettingsService.setNotificationsEnabled(value);
-  }
-
-  Future<void> setNotificationSound(bool value) async {
-    state = state.copyWith(notificationSound: value);
-    await SettingsService.setNotificationSound(value);
-  }
-
-  Future<void> setNotificationSoundAlways(bool value) async {
-    state = state.copyWith(notificationSoundAlways: value);
-    await SettingsService.setNotificationSoundAlways(value);
-  }
-
   Future<void> setNotificationInAppBanner(bool value) async {
     state = state.copyWith(notificationInAppBanner: value);
     await SettingsService.setNotificationInAppBanner(value);
@@ -1551,61 +1538,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     if (!await _awaitHydration()) return;
     state = state.copyWith(notificationCalendarEnabled: value);
     await SettingsService.setNotificationCalendarEnabled(value);
-  }
-
-  /// Applies the three server-synced notification prefs fetched from Open WebUI
-  /// without echoing them back to the server. Used at bootstrap so the server
-  /// stays authoritative for cross-device parity. Only writes when a value
-  /// actually changed to avoid spurious rebuilds.
-  ///
-  /// They are stored under [accountId], the account they were fetched for:
-  /// a switch can complete before or while they are written, and they must
-  /// not land under the account that took over.
-  Future<void> applyServerNotificationPrefs({
-    required String accountId,
-    bool? enabled,
-    bool? sound,
-    bool? soundAlways,
-  }) async {
-    void show() {
-      if (currentPreferenceAccountId() != accountId) return;
-      final next = state.copyWith(
-        notificationsEnabled: enabled,
-        notificationSound: sound,
-        notificationSoundAlways: soundAlways,
-      );
-      if (next != state) state = next;
-    }
-
-    show();
-    String key(String baseKey) =>
-        accountScopedPreferenceKey(baseKey, accountId);
-    final written = {
-      key(SettingsService._notificationsEnabledKey): ?enabled,
-      key(SettingsService._notificationSoundKey): ?sound,
-      key(SettingsService._notificationSoundAlwaysKey): ?soundAlways,
-    };
-    // Read from the server for an account that can be signed out of and
-    // removed meanwhile: what lands for it then goes too.
-    try {
-      await PreferencesStore.putAll(written);
-    } finally {
-      await removeClearedAccountPreferences(written.keys);
-    }
-    // Switching away and back while these were written reloads the settings
-    // from the ones written by then. Show what is stored once they all are:
-    // a choice the user made meanwhile is stored after the server's, and
-    // stays.
-    if (currentPreferenceAccountId() != accountId) return;
-    bool? stored(String baseKey) => PreferencesStore.getBool(key(baseKey));
-    final next = state.copyWith(
-      notificationsEnabled: stored(SettingsService._notificationsEnabledKey),
-      notificationSound: stored(SettingsService._notificationSoundKey),
-      notificationSoundAlways: stored(
-        SettingsService._notificationSoundAlwaysKey,
-      ),
-    );
-    if (next != state) state = next;
   }
 
   Future<void> setComputerEnabled(bool value) async {

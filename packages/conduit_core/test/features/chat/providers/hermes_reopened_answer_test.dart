@@ -51,6 +51,7 @@ final class _Api extends HermesApiService {
   _Api() : super(config: _hermes, dio: Dio());
 
   late StreamController<HermesRunEvent> turn;
+  int? newestRow;
 
   @override
   Future<HermesResponseStream> streamResponseWithReasoning(
@@ -62,7 +63,11 @@ final class _Api extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     String? reasoningEffort,
     CancelToken? cancelToken,
-  }) async => HermesResponseStream(events: turn.stream, sessionId: 'session-1');
+  }) async => HermesResponseStream(
+    events: turn.stream,
+    sessionId: 'session-1',
+    newestRowBefore: Future.value(newestRow),
+  );
 
   @override
   Future<String> createSession({
@@ -607,6 +612,92 @@ void main() {
       ..has((it) => it.id, 'id').equals(kept.id)
       ..has((it) => it.error, 'error').isNull();
   });
+
+  test('an answer whose end was not heard stays beside the one another client '
+      'got to the same question just before', () async {
+    service.newestRow = 13;
+    await ask([
+      _toolStarts,
+      _toolEnds,
+      const HermesTokenDelta('Yes, ten.'),
+      const HermesRunError('Gone.', code: AnswerErrorCode.hermesUnsure),
+    ]);
+    openAgain(_rows(10));
+    check(container.read(chatMessagesProvider).last)
+      ..has((it) => it.content, 'content').equals('Yes, ten.')
+      ..has((it) => it.error, 'error').isNotNull();
+    openAgain([..._rows(10), ..._rows(14)]);
+    check(shown()).deepEquals([...asStored, ...asStored]);
+  });
+
+  for (final reopened in [true, false]) {
+    test('with nothing shown yet and two turns that asked the same, the note '
+        'stays, ${reopened ? 'opened again' : 'read again'}', () async {
+      await ask([
+        const HermesRunError('Gone.', code: AnswerErrorCode.hermesUnsure),
+      ]);
+      final rows = [
+        {'id': 10, 'role': 'user', 'content': _asked},
+        {'id': 11, 'role': 'assistant', 'content': 'Closed since noon.'},
+        {'id': 12, 'role': 'user', 'content': _asked},
+        {'id': 13, 'role': 'assistant', 'content': _said},
+      ];
+      reopened
+          ? openAgain(rows)
+          : container
+                .read(chatMessagesProvider.notifier)
+                .setMessages(
+                  keepShownHermesMessageIds(
+                    read(rows),
+                    container.read(chatMessagesProvider),
+                  ),
+                );
+      final messages = container.read(chatMessagesProvider);
+      check([for (final message in messages) message.content])
+          .containsEqualInOrder(['Closed since noon.', _said]);
+      check(messages.where((message) => message.error != null))
+          .length
+          .equals(1);
+      check(messages.map((message) => message.id).toSet())
+          .length
+          .equals(messages.length);
+    });
+  }
+
+  for (final reopened in [true, false]) {
+    test('an answer with a hole whose end was not heard is shown until Hermes '
+        'has all of it, and not beside that, '
+        '${reopened ? 'opened again' : 'read again'}', () async {
+      void readRows(List<Map<String, dynamic>> rows) => reopened
+          ? openAgain(rows)
+          : container
+                .read(chatMessagesProvider.notifier)
+                .setMessages(
+                  keepShownHermesMessageIds(
+                    read(rows),
+                    container.read(chatMessagesProvider),
+                  ),
+                );
+      await ask([...live, _receipt(10)]);
+      service.newestRow = 13;
+      await ask([
+        _toolStarts,
+        _toolEnds,
+        const HermesTokenDelta('Yes, ten.'),
+        const HermesRunError('Gone.', code: AnswerErrorCode.hermesUnsure),
+      ]);
+      check(container.read(chatMessagesProvider).last.error).isNotNull();
+
+      readRows([..._rows(10), ..._rows(14, without: 1)]);
+      final there = container.read(chatMessagesProvider).last;
+      check(there.content).equals('Yes, ten.');
+      check(there.error).isNotNull();
+
+      readRows([..._rows(10), ..._rows(14)]);
+      check(shown()).deepEquals([...asStored, ...asStored]);
+      check(container.read(chatMessagesProvider).last.error).isNull();
+    });
+  }
 
   test('an answer on screen gets back what it cost, and is kept until it is '
       'stored', () async {

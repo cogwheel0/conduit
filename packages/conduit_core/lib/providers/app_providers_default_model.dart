@@ -83,6 +83,36 @@ Future<Model?> defaultModel(Ref ref) async {
   return resolved;
 }
 
+/// LibreChat's models as last read for the account in use, also while they are
+/// read again and once that failed. The catalog itself can still hold the last account's then.
+final class _LibreChatModelsKept {
+  List<Model> _models = const [];
+  bool Function() _isTheirs = () => false;
+
+  /// [holding] gives a check of whether the account is still the one of now.
+  List<Model> models(Ref ref, bool Function() Function() holding) {
+    final catalog = ref.read(libreChatModelCatalogProvider);
+    if (catalog.asData?.value case final read? when !catalog.isLoading) {
+      _models = read;
+      _isTheirs = holding();
+    }
+    return _isTheirs() ? _models : const [];
+  }
+}
+
+/// The default as far as it is known now. Worked out again, the one before
+/// counts while the account's list still has it: another account's list does
+/// not.
+Model? defaultModelNow(T Function<T>(ProviderListenable<T> provider) read) {
+  final known = read(defaultModelProvider);
+  final model = known.value;
+  final settled = !known.isLoading && !known.hasError;
+  return settled ||
+          (read(modelsProvider).value?.any((m) => m.id == model?.id) ?? false)
+      ? model
+      : null;
+}
+
 /// Whether a model picked by hand, and not for the open chat, is selected:
 /// the default leaves it. A chat's own is no default, and takes none.
 bool _pickedElsewhere(Ref ref) =>
@@ -1159,23 +1189,3 @@ bool _sameModels(List<Model> a, List<Model> b) {
   }
   return true;
 }
-
-/// Reviewer mode's list.
-const List<Model> _demoModels = [
-  Model(
-    id: 'demo/gemma-2-mini',
-    name: 'Gemma 2 Mini (Demo)',
-    description: 'Demo model for reviewer mode',
-    isMultimodal: true,
-    supportsStreaming: true,
-    supportedParameters: ['max_tokens', 'stream'],
-  ),
-  Model(
-    id: 'demo/llama-3-8b',
-    name: 'Llama 3 8B (Demo)',
-    description: 'Fast text model for demo',
-    isMultimodal: false,
-    supportsStreaming: true,
-    supportedParameters: ['max_tokens', 'stream'],
-  ),
-];

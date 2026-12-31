@@ -16,6 +16,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_date_time_picker.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/themed_sheets.dart';
@@ -40,6 +41,7 @@ Future<bool?> showCalendarEventEditor(
 }) {
   return ThemedSheets.showCustom<bool>(
     context: context,
+    routeSettings: const ClosesForChat(),
     builder: (_) =>
         CalendarEventEditor(owner: owner, event: event, initialDay: initialDay),
   );

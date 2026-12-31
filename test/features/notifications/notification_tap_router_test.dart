@@ -16,8 +16,11 @@ import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart'
     show conversationSelectionTimeoutProvider;
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart'
+    show conversationSelectionProvider;
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -28,6 +31,9 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,6 +173,9 @@ class _FakeAccounts extends Fake implements OpenWebUiAccountsController {
   final void Function(String accountId) onSwitched;
   final List<(String, bool)> switches = [];
 
+  /// While set, a switch waits for it.
+  Completer<void>? gate;
+
   @override
   Future<OpenWebUiAccountChangeResult> switchTo(
     String accountId, {
@@ -174,6 +183,7 @@ class _FakeAccounts extends Fake implements OpenWebUiAccountsController {
     bool Function()? stillFrom,
   }) async {
     switches.add((accountId, force));
+    await gate?.future;
     final result = results.removeAt(0);
     if (result == OpenWebUiAccountChangeResult.done ||
         result == OpenWebUiAccountChangeResult.needsSignIn) {
@@ -224,12 +234,6 @@ class _RecordingNavigator implements NotificationTapNavigator {
     if (result == PrimarySwitchResult.done) onLibreChatDone(accountId);
     return result;
   }
-
-  @override
-  Future<void> openLibreChatConversation(
-    String conversationId, {
-    required String title,
-  }) async => calls.add('librechat:$conversationId');
 
   @override
   Future<PrimarySwitchResult> useOpenWebUiForChats(
@@ -283,32 +287,56 @@ class _RecordingNavigator implements NotificationTapNavigator {
   @override
   void showChatGone(ChatGone why) => calls.add('gone:${why.name}');
 
-  /// What is chosen; [chooseNext] is, once it has been asked for
-  /// [chosenAfter] times: as the tap comes, and before its chat is looked up.
+  /// What is chosen; [chooseNext] is, once it has been asked as the tap comes.
   Object? _choice;
   Object? chooseNext;
-  int chosenAfter = 2;
 
   @override
   Object? chatChoice() {
     final now = _choice;
-    if (chosenAfter > 0 && --chosenAfter == 0) _choice = chooseNext;
+    _choice = chooseNext;
     return now;
   }
 
   @override
   void showError() => calls.add('error');
 
+  final List<String> pages = [];
+
+  /// As the app's: `page` in [pages] once the chat's page is shown, `left` once it is
+  /// gone with nothing opened.
   @override
-  Future<void> openOpenWebUiChat(
-    String chatId, {
-    bool Function()? stillLatest,
+  Future<void> openServerChat(
+    ChatOpening chat, {
+    required Future<String?> Function(ChatOpenAttempt page) ready,
+    required bool Function() wanted,
+    PrimaryAccountRef? account,
   }) async {
-    calls.add('chat:$chatId');
-    this.stillLatest = stillLatest;
+    var shown = false;
+    final opened = await openings().open(
+      chat,
+      wanted: wanted,
+      account: account,
+      onShown: () {
+        if (!shown) pages.add('page');
+        shown = true;
+      },
+      attempt: (page) async {
+        final id = await ready(page);
+        if (id == null) return ChatOpenTry.overtaken;
+        calls.add(
+          chat.kind == ChatOpeningKind.libreChat ? 'librechat:$id' : 'chat:$id',
+        );
+        this.wanted = wanted;
+        return ChatOpenTry.opened;
+      },
+    );
+    if (shown && opened != ChatOpenTry.opened) pages.add('left');
   }
 
-  bool Function()? stillLatest;
+  late ChatOpenings Function() openings;
+
+  bool Function()? wanted;
 
   @override
   void openChannel(String channelId, {String? threadId}) => calls.add(
@@ -351,6 +379,13 @@ void main() {
 
   String? settledAccount() => container.read(settledActiveAccountIdProvider);
 
+  /// As a switch does: the last account's chat closes, and what still loads
+  /// for it ends.
+  void closesOpenChat() {
+    container.read(hermesSessionNavigationEpochProvider.notifier).bump();
+    container.read(conversationSelectionProvider.notifier).cancelForAccount();
+  }
+
   void openLibreChatChats() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -374,12 +409,17 @@ void main() {
     AppDatabase? chats,
     ChatDatabaseRepository? repository,
     ({String chatId, String sessionId})? asking,
+    bool asksFirst = false,
   }) {
-    navigator = _RecordingNavigator();
+    navigator = _RecordingNavigator()
+      ..openings = () => container.read(chatOpeningProvider.notifier);
     settled = _SettledAccount(activeAccountId);
     accounts = _FakeAccounts(
       List.of(results),
-      onSwitched: (id) => settled.settle(id),
+      onSwitched: (id) {
+        closesOpenChat();
+        settled.settle(id);
+      },
     );
     navigator
       ..primaryResults = List.of(primaryResults)
@@ -387,12 +427,14 @@ void main() {
       // As the switcher does: LibreChat owns the Chats tab, with the account
       // in use.
       ..onLibreChatDone = (id) {
+        closesOpenChat();
         container.read(_primaryKind.notifier).set(PrimaryAccountKind.libreChat);
         container.read(_libreChatAccount.notifier).use(id);
       }
       // As the switcher does: Open WebUI owns the Chats tab again, with the
       // account in use.
       ..onPrimaryDone = (id) {
+        closesOpenChat();
         container.read(_primaryKind.notifier).set(PrimaryAccountKind.openWebUi);
         settled.settle(id);
       };
@@ -426,6 +468,11 @@ void main() {
               ),
           ],
         ),
+        // What a chat's page listens to.
+        isOnlineProvider.overrideWithValue(true),
+        activeAccountHolderProvider.overrideWithBuild((_, _) => 0),
+        hermesApiServiceProvider.overrideWithValue(null),
+        accountSwitchAsksProvider.overrideWithValue(() => asksFirst),
         openWebUiAccountsControllerProvider.overrideWithValue(
           controller ?? accounts,
         ),
@@ -489,6 +536,26 @@ void main() {
     thread: thread,
   );
 
+  /// Opens the chat of [tapped], whose account never gets ready: its page waits
+  /// as long as the chat might take, then says so with Retry.
+  Future<void> neverReady(
+    NotificationTapRouter router,
+    NotificationTap tapped,
+  ) async {
+    final opening = router.openTap(tapped);
+    ChatOpening? page() => container.read(chatOpeningProvider);
+    await Future<void>.delayed(const Duration(seconds: 29));
+    check(page()).isNotNull().has((it) => it.failure, 'failure').isNull();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    check(page()).isNotNull()
+      ..has((it) => it.failure, 'failure').isNotNull()
+      ..has((it) => it.again, 'again').isTrue();
+    check(navigator.calls).isEmpty();
+    container.read(chatOpeningProvider.notifier).leave();
+    await opening;
+    check(navigator.pages).deepEquals(['page', 'left']);
+  }
+
   group('Open WebUI', () {
     test('a chat in the active account opens without switching', () async {
       final router = build(
@@ -498,6 +565,7 @@ void main() {
         tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
       );
       check(navigator.calls).deepEquals(['chat:c1']);
+      check(navigator.pages).isEmpty();
     });
 
     // The chat list never holds a temporary chat, and no server is asked for
@@ -554,7 +622,8 @@ void main() {
 
     test('a chat still being looked up does not open over one chosen, or '
         'tapped, since', () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final reads = ReadHook();
+      final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       addTearDown(db.close);
       for (final id in ['local:kiln', 'local:tides']) {
         await db.chatsDao.upsertServerChat(rows: storedChatRows(id));
@@ -569,8 +638,11 @@ void main() {
       );
 
       final chosen = router();
-      navigator.chooseNext = 'another chat';
+      reads.onRead = container
+          .read(conversationSelectionProvider.notifier)
+          .cancel;
       await open(chosen, 'local:kiln');
+      reads.onRead = null;
       check(navigator.calls).isEmpty();
 
       final tapped = router();
@@ -581,11 +653,11 @@ void main() {
       check(navigator.calls).deepEquals(['chat:local:tides']);
 
       // The chat may still be loading when a channel's is tapped.
-      check(navigator.stillLatest!()).isTrue();
+      check(navigator.wanted!()).isTrue();
       await tapped.openTap(
         tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
       );
-      check(navigator.stillLatest!()).isFalse();
+      check(navigator.wanted!()).isFalse();
     });
 
     fakeTimeTest('a channel whose account is still settling does not open '
@@ -609,14 +681,73 @@ void main() {
       check(navigator.calls).deepEquals(['chat:c1']);
     });
 
-    test('another account is switched to, then the chat opens', () async {
+    test('another account is switched to, with the chat\'s page there at '
+        'once, then the chat opens', () async {
       final router = build(results: [OpenWebUiAccountChangeResult.done]);
-      await router.openTap(
+      accounts.gate = Completer();
+      final opening = router.openTap(
         tap(NotificationKind.replyFailed, 'c2', scope: 'owui:acct-2'),
       );
+      await pumpEventQueue();
+      check(navigator.pages).deepEquals(['page']);
+      check(navigator.calls).isEmpty();
+      accounts.gate!.complete();
+      await opening;
+      check(container.read(chatOpeningProvider)).isNull();
       check(accounts.switches).deepEquals([('acct-2', false)]);
       check(settledAccount()).equals('acct-2');
       check(navigator.calls).deepEquals(['chat:c2']);
+    });
+
+    fakeTimeTest('New Chat, or another account, while the account is still '
+        'being switched to: the chat opens no more', () async {
+      for (final account in [false, true]) {
+        final router = build(
+          controller: _FakeAccounts([
+            OpenWebUiAccountChangeResult.done,
+          ], onSwitched: (_) {}),
+        );
+        final opening = router.openTap(
+          tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(container.read(chatOpeningProvider)).isNotNull();
+        account
+            ? settled.settle('acct-3')
+            : container.read(conversationSelectionProvider.notifier).cancel();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(container.read(chatOpeningProvider)).isNull();
+        await opening;
+        settled.settle('acct-2');
+        await Future<void>.delayed(const Duration(seconds: 5));
+        check(navigator.calls).isEmpty();
+      }
+    });
+
+    fakeTimeTest('tapped again while its account is still being switched to, '
+        'or once that failed: the chat opens, and once', () async {
+      for (final failed in [false, true]) {
+        final router = build(
+          controller: _FakeAccounts([
+            for (var i = 0; i < 3; i++) OpenWebUiAccountChangeResult.done,
+          ], onSwitched: (_) {}),
+        );
+        final tapped = tap(
+          NotificationKind.chatCompletion,
+          'c2',
+          scope: 'owui:acct-2',
+        );
+        final first = router.openTap(tapped);
+        await Future<void>.delayed(Duration(seconds: failed ? 31 : 1));
+        check(container.read(chatOpeningProvider)).isNotNull();
+        final second = router.openTap(tapped);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(container.read(chatOpeningProvider)).isNotNull();
+        settled.settle('acct-2');
+        await Future.wait([first, second]);
+        check(navigator.calls).deepEquals(['chat:c2']);
+        check(container.read(chatOpeningProvider)).isNull();
+      }
     });
 
     test('something half written is waited for before the account is switched, '
@@ -646,8 +777,7 @@ void main() {
         navigator.wayGate = Completer();
         if (!link) {
           navigator
-            ..chooseNext = 'chosen'
-            ..chosenAfter = 1;
+            ..chooseNext = 'chosen';
         }
         final opening = router.openTap(
           tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
@@ -708,11 +838,14 @@ void main() {
     test('a reply in the way asks first; keeping it stays put', () async {
       final router = build(
         results: [OpenWebUiAccountChangeResult.blockedByActiveReply],
+        asksFirst: true,
       );
       navigator.confirmAnswer = false;
       await router.openTap(
         tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
       );
+      // No page behind the question.
+      check(navigator.pages).isEmpty();
       check(accounts.switches).deepEquals([('acct-2', false)]);
       check(navigator.calls).deepEquals(['confirm']);
       check(settledAccount()).equals('acct-1');
@@ -797,10 +930,10 @@ void main() {
           ], onSwitched: (_) {}),
           authStatus: AuthStatus.unauthenticated,
         );
-        await overtaken.openTap(
+        await neverReady(
+          overtaken,
           tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
         );
-        check(navigator.calls).isEmpty();
       },
     );
 
@@ -819,18 +952,24 @@ void main() {
         tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
       );
       check(navigator.calls).deepEquals(['error']);
+      check(navigator.pages).deepEquals(['page', 'left']);
     });
 
-    fakeTimeTest('a switch that never settles opens nothing', () async {
-      final router = build(
+    fakeTimeTest('a switch that never settles opens nothing, and says '
+        'so', () async {
+      NotificationTapRouter stuck() => build(
         controller: _FakeAccounts([
           OpenWebUiAccountChangeResult.done,
         ], onSwitched: (_) {}),
       );
-      await router.openTap(
+      await neverReady(
+        stuck(),
         tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
       );
-      check(navigator.calls).isEmpty();
+      await stuck().openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-2'),
+      );
+      check(navigator.calls).deepEquals(['error']);
     });
 
     group('while LibreChat owns the Chats tab', () {
@@ -1159,10 +1298,10 @@ void main() {
         activeLibreChatId: 'lc-1',
         libreChatChatsOpen: false,
       );
-      await stuck.openTap(
+      await neverReady(
+        stuck,
         tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
       );
-      check(navigator.calls).isEmpty();
     });
 
     test('a confirmation given after another tap changed the account in '

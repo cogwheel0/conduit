@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -150,7 +151,8 @@ final openWebUiRouteResolverProvider =
 
 class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
   static const Duration _retryDelay = Duration(seconds: 30);
-  /// How long after a check a failure waits before checking again.
+  /// How long after a check a failure, or a word of the host
+  /// ([lookAgain]), waits before checking again.
   @visibleForTesting
   static Duration failureCheckInterval = const Duration(seconds: 15);
 
@@ -162,6 +164,9 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
 
   /// A check held back by [failureCheckInterval], run once it has passed.
   Timer? _trailing;
+
+  /// When a check that keeps to [failureCheckInterval] was last asked for.
+  DateTime? _askedAt;
 
   /// The origin of the route in use as the last check left it; null before
   /// one has, or with no server to reach.
@@ -205,7 +210,6 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
     // to. A burst of failures checks once. Every client reports its own
     // failures -- an address being checked, another account's server -- and
     // only the route in use says anything about it.
-    DateTime? lastFailureCheck;
     void failed(Uri uri, String reason, {ServerConfig? connection}) {
       final inUse = _inUseOrigin;
       if (inUse != null && ConnectivityService.originKey(uri) != inUse) {
@@ -239,25 +243,7 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
         }
         if (route != null) _refused[route] = DateTime.now();
       }
-      // Nor would it be checked; resuming checks anyway.
-      if (_inBackground) return;
-      final now = DateTime.now();
-      final last = lastFailureCheck;
-      final wait = last == null
-          ? Duration.zero
-          : failureCheckInterval - now.difference(last);
-      if (wait > Duration.zero) {
-        // Held back, not dropped: a route a check just moved to may be the
-        // one failing now, and nothing else would look again.
-        _trailing ??= Timer(wait, () {
-          _trailing = null;
-          lastFailureCheck = DateTime.now();
-          _schedule(reason);
-        });
-        return;
-      }
-      lastFailureCheck = now;
-      _schedule(reason);
+      _scheduleSparingly(reason);
     }
 
     final failures = ConnectivityService.transportFailures.listen(
@@ -305,6 +291,33 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
     });
     _schedule('start');
     return const OpenWebUiRouteStatus();
+  }
+
+  /// The host says that the network may be another one, that the computer woke, or
+  /// that the app is in front again: for a host whose ports tell of none of these.
+  /// It may say so as often as it likes.
+  void lookAgain() => _scheduleSparingly('host');
+
+  void _scheduleSparingly(String reason) {
+    // Nor would it be checked; resuming checks anyway.
+    if (_inBackground) return;
+    final now = clock.now();
+    final last = _askedAt;
+    final wait = last == null
+        ? Duration.zero
+        : failureCheckInterval - now.difference(last);
+    if (wait > Duration.zero) {
+      // Held back, not dropped: a route a check just moved to may be the
+      // one failing now, and nothing else would look again.
+      _trailing ??= Timer(wait, () {
+        _trailing = null;
+        _askedAt = clock.now();
+        _schedule(reason);
+      });
+      return;
+    }
+    _askedAt = now;
+    _schedule(reason);
   }
 
   void _schedule(String reason) {
@@ -492,8 +505,13 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
   /// written, which the move would cut off, or while the active account is
   /// being signed in to, on the client the move would rebuild.
   bool _upgradeHeldBack() =>
+      _replying() || ref.read(openWebUiSignInPendingProvider)();
+
+  /// Also in a chat that isn't open: a change of account leaves that one to the
+  /// server, but on the phone it arrives through the client that a move rebuilds.
+  bool _replying() =>
       ref.read(accountChangeReplyGuardProvider)() ||
-      ref.read(openWebUiSignInPendingProvider)();
+      ref.read(addressChangeReplyGuardProvider)();
 
   /// The proxy session of [endpointId], the route in use when its sign-in
   /// began, was signed in to again: its refusals were of the session
@@ -542,7 +560,7 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
   void _recheckSession() {
     try {
       if (_inBackground) return;
-      if (ref.read(accountChangeReplyGuardProvider)()) {
+      if (_replying()) {
         _retry?.cancel();
         _retry = Timer(_retryDelay, () => _schedule('recheck'));
         return;

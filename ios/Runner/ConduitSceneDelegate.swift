@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import WebKit
 
 #if CONDUIT_NATIVE_SCREENS
   import ConduitScreens
@@ -47,7 +48,7 @@ import UIKit
     _ = registerSceneLifeCycle(with: flutterEngine)
     registeredFlutterEngine = flutterEngine
 
-    let window = UIWindow(windowScene: windowScene)
+    let window = ConduitWindow(windowScene: windowScene)
     #if DEBUG && CONDUIT_NATIVE_SCREENS
       ScreenDump.install()
     #endif
@@ -113,6 +114,20 @@ import UIKit
     else { return false }
     ShareImportBridge.shared.notifyPayloadReady()
     return true
+  }
+}
+
+/// The app's window. flutter_inappwebview puts a hidden page (its
+/// HeadlessInAppWebView) straight into it, behind Flutter's view and nearly
+/// transparent but there for VoiceOver, which would read a page, a sign-in
+/// form even, that nobody can see. A page that is shown lies in Flutter's
+/// view or a controller's instead.
+final class ConduitWindow: UIWindow {
+  override func didAddSubview(_ subview: UIView) {
+    super.didAddSubview(subview)
+    if subview.subviews.contains(where: { $0 is WKWebView }) {
+      subview.accessibilityElementsHidden = true
+    }
   }
 }
 

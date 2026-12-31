@@ -54,6 +54,25 @@ Future<void> removeClearedAccountPreferences(Iterable<String> keys) async {
   }
 }
 
+/// Deletes what was chosen in [accountId], which stays: somebody else has it now.
+/// The device settings that were to be copied to it were the last one's, too.
+Future<void> clearOpenWebUiAccountChoices(String accountId) async {
+  if (!PreferencesStore.isReady) return;
+  final claim = _deviceSettingsCopyClaim;
+  final copied = PreferencesStore.getBool(
+    PreferenceKeys.accountScopedSettingsMigrated,
+  );
+  final ended = copied == true || claim != null && claim != accountId
+      ? null
+      : _endDeviceSettingsCopy();
+  final suffix = '$_accountScopeSeparator${_encodedAccountId(accountId)}';
+  await Future.wait([
+    for (final key in PreferencesStore.keys().toList(growable: false))
+      if (key.endsWith(suffix)) PreferencesStore.putChecked(key, null),
+    ?ended,
+  ]);
+}
+
 /// The settings stored per account.
 const Set<String> accountScopedPreferenceKeys = <String>{
   PreferenceKeys.defaultModel,
@@ -113,6 +132,13 @@ bool openWebUiAccountNotificationsEnabled(String accountId) {
   if (migrated) return false;
   return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ?? false;
 }
+
+/// The device's own notifications switch, which Hermes, Direct and LibreChat go by:
+/// they belong to no Open WebUI account. One never set follows [activeValue], the
+/// active account's.
+bool deviceNotificationsEnabled({required bool activeValue}) =>
+    PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
+    activeValue;
 
 /// Whether the scheduled tasks of the Open WebUI account [accountId] notify:
 /// its own choice, off until made.
@@ -176,6 +202,17 @@ Future<void> migrateDeviceSettingsIntoAccount(String accountId) {
       _deviceSettingsCopyRunning = null;
     }
   });
+}
+
+/// No account takes the device settings over any more. Until that is marked, none
+/// does in this run.
+Future<void> _endDeviceSettingsCopy() async {
+  _deviceSettingsCopyClaim = _deviceSettingsGone;
+  await PreferencesStore.putChecked(
+    PreferenceKeys.accountScopedSettingsMigrated,
+    true,
+  );
+  _deviceSettingsCopyClaim = null;
 }
 
 Future<void> _copyDeviceSettings(String accountId) async {
@@ -268,16 +305,8 @@ Future<void> clearOpenWebUiAccountPreferences(String accountId) async {
   if (_deviceSettingsCopyClaim == accountId) {
     // The device settings were being copied to this account, the first in
     // use after the upgrade, which they belonged to. They go with it rather
-    // than pass to the next account, which starts from the defaults. Until
-    // that is marked, no account takes them over in this run.
-    _deviceSettingsCopyClaim = _deviceSettingsGone;
-    await attempt(() async {
-      await PreferencesStore.putChecked(
-        PreferenceKeys.accountScopedSettingsMigrated,
-        true,
-      );
-      _deviceSettingsCopyClaim = null;
-    });
+    // than pass to the next account, which starts from the defaults.
+    await attempt(_endDeviceSettingsCopy);
   }
   final suffix = '$_accountScopeSeparator${_encodedAccountId(accountId)}';
   for (final key in PreferencesStore.keys().toList(growable: false)) {

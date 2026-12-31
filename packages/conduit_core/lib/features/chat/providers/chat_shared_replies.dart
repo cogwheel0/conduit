@@ -120,7 +120,9 @@ Future<void> _replyInSharedChat(
   required List<ChatContextAttachment>? ownContext,
 }) async {
   final userId = (ref.read(currentUserProvider2) as User?)?.id;
-  if (!takesRepliesOf(chat, userId)) {
+  // Whether it takes one is the server's to say, below: [chat] may be a copy from
+  // before that changed.
+  if (userId == null || isUnlistedChat(chat) || isSharedLinkChatId(chat.id)) {
     throw SharedReplyNotSent(SharedReplyRefusal.notAllowed);
   }
   if (!_answersOnAccountServer(ref, model)) {

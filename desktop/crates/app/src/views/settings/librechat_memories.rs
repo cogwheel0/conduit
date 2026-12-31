@@ -22,15 +22,16 @@ use conduit_protocol::{
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncWindowContext, Context, ElementId, Entity, SharedString, WeakEntity,
-    Window, div, px,
+    AnyElement, App, AsyncWindowContext, Context, ElementId, Entity, Role, SharedString,
+    WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
-use crate::stores::rpc::Rpc;
+use crate::stores::rpc::{Rpc, was_written};
 use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
+use crate::views::not_loaded::{Unread, unread_section};
 
 use super::controls;
 
@@ -57,6 +58,7 @@ pub struct LibreChatMemoriesView {
     editors: u64,
     pub busy: bool,
     pub failed: bool,
+    unread: Option<Unread>,
 }
 
 impl LibreChatMemoriesView {
@@ -78,12 +80,14 @@ impl LibreChatMemoriesView {
             editors: 0,
             busy: false,
             failed: false,
+            unread: None,
         };
         this.refresh(window, cx);
         this
     }
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.unread = self.unread.map(|_| Unread::AskedAgain);
         let call = self.rpc.call::<methods::LibrechatMemoriesList>(&NoParams);
         self.run(call, None, window, cx);
     }
@@ -113,9 +117,14 @@ impl LibreChatMemoriesView {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
+                    let result = match result {
+                        Err(e) if was_written(&e) => Ok(None),
+                        result => result.map(Some),
+                    };
                     match result {
                         Ok(list) => {
-                            s.memories = Some(list);
+                            s.unread = list.is_none().then_some(Unread::Failed);
+                            s.memories = list;
                             if let Some((id, sent)) = &saved {
                                 if s.holds(*id, sent, cx) {
                                     s.editor = None;
@@ -139,6 +148,9 @@ impl LibreChatMemoriesView {
                                         Some(refusal_text(l10n.artifact_save_failed(), &e, &l10n));
                                 }
                                 _ => s.failed = true,
+                            }
+                            if s.memories.is_none() {
+                                s.unread = Some(Unread::Failed);
                             }
                         }
                     }
@@ -310,7 +322,20 @@ impl Render for LibreChatMemoriesView {
         let l10n = cx.l10n().clone();
         let t = cx.conduit().clone();
         let Some(list) = self.memories.clone() else {
-            return div().into_any_element();
+            let Some(unread) = self.unread else {
+                return div().into_any_element();
+            };
+            let view = cx.entity().downgrade();
+            return unread_section(
+                "librechat-memories-retry",
+                l10n.manage_memories(),
+                l10n.desktop_action_failed(),
+                unread,
+                Rc::new(move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| v.refresh(window, cx));
+                }),
+                cx,
+            );
         };
         let view = cx.entity().downgrade();
         let mut out: Vec<AnyElement> = vec![];
@@ -345,7 +370,12 @@ impl Render for LibreChatMemoriesView {
         }
         let mut rows = vec![];
         for (i, m) in list.memories.iter().enumerate() {
-            let mut buttons = div().flex().gap(px(6.));
+            let mut buttons = div()
+                .id(("librechat-memory", i))
+                .role(Role::Group)
+                .aria_label(format!("{}: {}", m.key, m.value))
+                .flex()
+                .gap(px(6.));
             if list.can_update {
                 let memory = m.clone();
                 buttons = buttons.child(
@@ -471,6 +501,57 @@ mod tests {
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    #[gpui_kit::test]
+    fn memories_that_could_not_be_read_say_so_and_are_read_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::LibrechatMemoriesList>(Err(RpcError::new(
+            conduit_daemon::protocol::ErrorCode::ConnectionFailed,
+        )));
+        daemon.returns::<methods::LibrechatMemoriesList>(LibreChatMemories::default());
+        cx.update(crate::views::test_globals);
+        let rpc = daemon.rpc();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+        vcx.run_until_parked();
+        let retry = vcx
+            .debug_bounds("librechat-memories-retry")
+            .expect("Try Again");
+        vcx.simulate_click(retry.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("librechat-memories-retry").is_none());
+        view.read_with(vcx, |v, _| assert!(v.memories.is_some()));
+    }
+
+    /// A Save the server took, whose list then couldn't be read, is no failed one:
+    /// its editor closes, and the list says so itself.
+    #[gpui_kit::test]
+    fn a_memory_saved_without_its_list_is_not_saved_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::LibrechatMemoriesList>(LibreChatMemories::default());
+        let mut written = RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        written.args.insert("written".into(), "true".into());
+        daemon.once::<methods::LibrechatMemoriesSave>(Err(written));
+        cx.update(crate::views::test_globals);
+        let rpc = daemon.rpc();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            v.open_editor(None, window, cx);
+            v.key
+                .update(cx, |s, cx| s.set_value("trail_notes", window, cx));
+            v.value
+                .update(cx, |s, cx| s.set_value("Ridge loop", window, cx));
+            v.save(window, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(v.editor.is_none(), "the editor offers it again");
+            assert!(!v.failed);
+        });
+        assert!(vcx.debug_bounds("librechat-memories-retry").is_some());
+    }
 
     /// Words typed while a Save is out stay: the answer closes the editor
     /// only when it still holds what was sent.

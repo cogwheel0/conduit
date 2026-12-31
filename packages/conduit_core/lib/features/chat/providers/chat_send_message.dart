@@ -23,6 +23,7 @@ Future<void> _sendMessageInternal(
   /// This message as the caller has shown it: it goes on under the same ids.
   ChatSendPlaceholderHandle? shown,
   EarlierMessagesYes? agreed,
+  TurnOnItsWay? ahead,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   // Everything below is captured from the chat on show: it must still be the
@@ -88,6 +89,7 @@ Future<void> _sendMessageInternal(
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
       temporary: asked.temporary,
       states: attachmentStates ?? ref.read(attachedFilesProvider),
+      ahead: ahead,
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
@@ -305,6 +307,7 @@ Future<void> _sendMessageInternal(
       captureChatSendOwner(ref, model: asked.model),
       shown,
       agreed,
+      ahead,
     );
   }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
@@ -413,9 +416,12 @@ Future<void> _sendMessageInternal(
 
   // Create OpenWebUI-shaped user/assistant messages. Files will be updated
   // after fetching server info.
-  final userMessageId = shown?.userMessageId ?? const Uuid().v4();
+  final userMessageId =
+      shown?.userMessageId ?? ahead?.userMessageId ?? const Uuid().v4();
   final String assistantMessageId =
-      shown?.assistantMessageId ?? const Uuid().v4();
+      shown?.assistantMessageId ??
+      ahead?.assistantMessageId ??
+      const Uuid().v4();
   var userMessage = _withUserVoice(
     ChatMessage(
       id: userMessageId,
@@ -486,7 +492,9 @@ Future<void> _sendMessageInternal(
       );
     });
   }
-  messagesNotifier.addMessages([userMessage, assistantPlaceholder]);
+  messagesNotifier
+    ..answersAskedHere.add(placeholder)
+    ..addMessages([userMessage, assistantPlaceholder]);
   if (!reviewerMode && !usesHermes && directRoute == null) {
     _markThroughAccount(ref, openWebUiDirectRoute, turn: assistantMessageId);
   }
@@ -823,6 +831,7 @@ Future<void> _sendMessageInternal(
         bindOwner: (resolvedOwner) {
           // Its rows are committed by now, or its chat holds them in memory.
           sendHandle.accepted = true;
+          resolvedOwner.onAnswerStored = sendHandle._noteAnswerStored;
           final nextKey = _directRunKeyForOwner(
             resolvedOwner.scopedConversationId,
             assistantMessageId,
@@ -1391,16 +1400,7 @@ Future<void> _sendMessageInternal(
       isVoiceInput: isVoiceInput,
     );
 
-    // Simulate token-by-token streaming
-    final words = responseText.split(' ');
-    for (final word in words) {
-      await Future.delayed(const Duration(milliseconds: 40));
-      ref.read(chatMessagesProvider.notifier).appendToLastMessage('$word ');
-    }
-    ref.read(chatMessagesProvider.notifier).finishStreaming();
-
-    // Save locally
-    await _saveConversationLocally(ref);
+    await _writeDemoAnswer(ref, responseText, assistantMessageId);
     return;
   }
 

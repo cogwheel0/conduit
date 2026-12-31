@@ -54,8 +54,12 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px
 pub(crate) mod alerts;
 pub(crate) use alerts::{follow_alerts, seen_changed};
 mod dock;
+#[cfg(target_os = "macos")]
+mod dock_icon;
 mod login_item;
 mod on_screen;
+#[cfg(target_os = "macos")]
+pub use dock_icon::starts as starts_without_dock_icon;
 pub use login_item::{open_login_items_settings, set_launch_at_login};
 #[cfg(test)]
 pub(crate) use on_screen::Front;
@@ -1512,8 +1516,12 @@ fn banner(n: &notify::Notification, level: NoticeLevel, open: OpenRequest, cx: &
     let toasts = state.stores.toasts.clone();
     let l10n = cx.l10n().clone();
     let message = format!("{} \u{2014} {}", n.title, n.body);
+    let name = n.chat_name.clone();
     let run = crate::stores::toasts::Retry::new(move |cx| {
         log::info!("banner: opening its {}", describe(&open));
+        if let (OpenRequest::Chat { id }, Some(name)) = (&open, &name) {
+            crate::views::chat_pane::not_loaded::told_name(id.clone(), name.clone(), cx);
+        }
         if let Some(shell) = shell(cx) {
             shell.update(cx, |s, cx| s.push(open.clone(), cx));
         }
@@ -1763,7 +1771,8 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
 
 /// A notification was clicked: the main window on that chat.
 #[cfg(target_os = "macos")]
-fn on_notification_click(identifier: String, cx: &mut App) {
+fn on_notification_click(click: crate::shell::notifications::Click, cx: &mut App) {
+    let identifier = click.id;
     // A channel's: the main window on that channel.
     if let Some(channel_id) = notify::channel_for(&identifier) {
         #[cfg(target_os = "macos")]
@@ -1795,6 +1804,9 @@ fn on_notification_click(identifier: String, cx: &mut App) {
         n.remove(&identifier);
     }
     log::info!("notification click: opening its chat");
+    if let Some(name) = click.chat_name {
+        crate::views::chat_pane::not_loaded::told_name(chat_id.clone(), name, cx);
+    }
     if let Some(shell) = shell(cx) {
         shell.update(cx, |s, cx| s.push(OpenRequest::Chat { id: chat_id }, cx));
     }
@@ -2312,14 +2324,18 @@ fn attach_staged_import(staged: StagedImport, cx: &mut App) {
 
 #[cfg(target_os = "macos")]
 fn install_platform(cx: &mut App) {
-    use crate::shell::{hotkey::Hotkey, notifications::Notifier, tray::TrayCommand};
+    use crate::shell::{
+        hotkey::Hotkey,
+        notifications::{Click, Notifier},
+        tray::TrayCommand,
+    };
 
     // Notification clicks.
-    let (clicks_tx, mut clicks) = mpsc::unbounded::<String>();
+    let (clicks_tx, mut clicks) = mpsc::unbounded::<Click>();
     let notifier = Notifier::new(clicks_tx);
     cx.spawn(async move |cx| {
-        while let Some(id) = clicks.next().await {
-            cx.update(|cx| on_notification_click(id, cx));
+        while let Some(click) = clicks.next().await {
+            cx.update(|cx| on_notification_click(click, cx));
         }
     })
     .detach();
@@ -2392,8 +2408,10 @@ pub fn on_tray_command(command: crate::shell::tray::TrayCommand, cx: &mut App) {
             show_main(cx);
             drain(cx);
         }
+        T::VoiceCall => open_request(OpenRequest::VoiceCall, cx),
         T::QuickAsk => show_quick_ask(cx),
         T::Settings => crate::open_settings(None, cx),
+        T::Help => cx.dispatch_action(&crate::actions::OpenHelp),
         // As ⌘Q: a sheet down ends first, unsaved notes are saved, and the
         // Admin Panel closes by its rule.
         T::Quit => crate::quit_app(cx),
@@ -2454,8 +2472,10 @@ fn tray_labels(cx: &App) -> crate::shell::tray::TrayLabels {
     crate::shell::tray::TrayLabels {
         open: l10n.desktop_tray_open(),
         new_chat: l10n.new_chat(),
+        voice_call: dock::calls(cx).then(|| l10n.voice_call_title()),
         quick_ask: l10n.desktop_tray_quick_ask(),
         settings: l10n.desktop_menu_settings(),
+        help: l10n.desktop_menu_conduit_help(),
         quit: l10n.desktop_menu_quit(),
         tooltip: "Conduit".into(),
         new_chat_keys: cx.try_global::<crate::AppState>().map(|s| {
@@ -2476,9 +2496,14 @@ fn set_tray(on: bool, cx: &mut App) {
     let has = cx
         .try_global::<Desktop>()
         .is_some_and(|d| d.platform.tray.is_some());
-    if on == has {
-        return;
+    if on != has {
+        install_tray(on, cx);
     }
+    dock_icon::sync(cx);
+}
+
+#[cfg(target_os = "macos")]
+fn install_tray(on: bool, cx: &mut App) {
     let tray = if on {
         match crate::shell::tray::MenuBarItem::new(&tray_labels(cx)) {
             Ok(t) => Some(t),

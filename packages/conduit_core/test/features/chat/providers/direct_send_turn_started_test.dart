@@ -46,16 +46,18 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show OrderingTerm, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 part 'direct_send_changed_meanwhile_cases.dart';
 part 'direct_send_first_waits_cases.dart';
+part 'direct_send_upload_held_cases.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -186,6 +188,7 @@ ProviderContainer _directContainer(
   List<FileUploadState> tray = const [],
   Future<List<int>> Function()? trustKey,
   _Account? account,
+  Future<void>? upload,
   bool drawsOnOpenRouter = false,
   ChatMessagesNotifier Function()? messages,
   void Function()? onQueueGoes,
@@ -214,7 +217,7 @@ ProviderContainer _directContainer(
       if (account != null) ...[
         appDatabaseProvider.overrideWithValue(account.store),
         syncEngineProvider.overrideWith(
-          () => _RemapSyncEngine(IdRemapper(account.store)),
+          () => _RemapSyncEngine(IdRemapper(account.store), upload),
         ),
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWithValue(
@@ -242,9 +245,16 @@ ProviderContainer _directContainer(
           onCommitted,
           agreed,
           askedBy,
+          kept,
         }) {
           onQueueGoes();
-          return durableSend(ref, text, fileIds, onCommitted: onCommitted);
+          return durableSend(
+            ref,
+            text,
+            fileIds,
+            onCommitted: onCommitted,
+            sent: kept,
+          );
         }),
       selectedModelProvider.overrideWith(() => _FixedSelectedModel(model)),
       reviewerModeProvider.overrideWithValue(false),
@@ -289,9 +299,10 @@ final class _Tray extends AttachedFilesNotifier {
 }
 
 final class _RemapSyncEngine extends SyncEngine {
-  _RemapSyncEngine(this.remapper);
+  _RemapSyncEngine(this.remapper, [this.upload]);
 
   final IdRemapper remapper;
+  final Future<void>? upload;
 
   @override
   SyncStatus build() => const SyncStatus();
@@ -300,7 +311,7 @@ final class _RemapSyncEngine extends SyncEngine {
   Stream<RemapEvent> get remapEvents => remapper.remapEvents;
 
   @override
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
+  Future<void> drainNowForDatabase(AppDatabase _) async => upload;
 }
 
 final class _SyncWithOpenWebUiPolicy extends DirectHistoryPolicyController {
@@ -410,6 +421,7 @@ void main() {
 
   group('while it is prepared,', _changedMeanwhileCases);
   group('before it is prepared,', _firstWaitsCases);
+  group('while the chat is uploaded,', _uploadHeldCases);
 
   ({
     ProviderContainer container,
@@ -561,6 +573,11 @@ void main() {
       ),
     );
     await pumpEventQueue();
+    check(
+      container
+          .read(chatMessagesProvider.notifier)
+          .wasAskedHere(container.read(chatMessagesProvider).last.id),
+    ).isTrue();
     startNewChat(container);
     container.read(pendingFolderIdProvider.notifier).set('marsh');
     permissions.complete(rights(enforced: false));
@@ -596,6 +613,7 @@ void main() {
       check(opened.scope).equals(const NotificationScope.direct());
       check(opened.chatId).equals(chat.id);
       check(opened.group).equals('chat:${chat.id}');
+      check(container.read(localChatGenerationsWaitingProvider)).equals(1);
 
       adapter.events.add(
         const DirectMcpApprovalResolved(
@@ -608,6 +626,7 @@ void main() {
           .isA<WaitingPromptSettled>()
           .has((it) => it.key, 'key')
           .equals(approval.id);
+      check(container.read(localChatGenerationsWaitingProvider)).equals(0);
 
       adapter.events
         ..add(const DirectContentDelta('Watered.'))
@@ -652,6 +671,7 @@ void main() {
     await adapter.finish();
     await Future.wait(cancelled);
     check(_answering(container, chat)).isFalse();
+    check(container.read(localChatGenerationActiveProvider)).isFalse();
   });
 
   // A queued batch carries the context it was queued with; the composer's
@@ -858,8 +878,7 @@ void main() {
       check(shown.isStreaming).isFalse();
     });
 
-    test('Switch stops reply stops it, keeping the words that came, and the '
-        'chat stays open', () async {
+    test('Switch Anyway leaves it running, in the chat that stays open', () async {
       final adapter = _WaitingAdapter();
       final container = _directContainer(adapter);
       final send = durableSend(container, 'Tell me about tides', null);
@@ -870,15 +889,19 @@ void main() {
 
       // What the phone does once the user agrees to switch.
       container.read(accountChangeStopRepliesProvider)();
-      await send;
-      check(_answering(container, chat)).isFalse();
+      await pumpEventQueue();
+      check(_answering(container, chat)).isTrue();
       resetOpenWebUiAccountState(container);
 
       check(container.read(activeConversationProvider)?.id).equals(chat.id);
-      final shown = container.read(chatMessagesProvider).last;
-      check(shown.content).equals('Words that came');
-      check(shown.isStreaming).isFalse();
+      adapter.events
+        ..add(const DirectContentDelta(', and more'))
+        ..add(const DirectStreamDone());
       await adapter.finish();
+      await send;
+      final shown = container.read(chatMessagesProvider).last;
+      check(shown.content).equals('Words that came, and more');
+      check(shown.isStreaming).isFalse();
     });
   });
   test(

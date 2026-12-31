@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod add_account;
 pub mod admin;
 pub mod approvals;
+pub mod artifacts;
 #[cfg(test)]
 mod attached_file_tests;
 pub mod calendar;
@@ -38,6 +39,7 @@ pub mod hermes_room;
 pub mod hermes_room_sheets;
 pub mod hermes_rooms;
 pub mod hermes_sessions;
+pub mod hermes_sign_in;
 pub mod hermes_work_sheet;
 pub mod https_address;
 pub mod image_viewer;

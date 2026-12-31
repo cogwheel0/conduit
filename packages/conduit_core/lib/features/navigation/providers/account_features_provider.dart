@@ -22,8 +22,9 @@ import 'package:conduit_core/providers/app_providers.dart';
 /// on or off.
 ///
 /// The calendar, scheduled tasks and the workspace are Open WebUI's, so,
-/// as notes and channels do, they give way while Hermes is in charge. A
-/// permission still loading (or that failed to load) reads as not allowed.
+/// as notes and channels do, they give way while Hermes is in charge. While
+/// the permissions load, or can't be, the server's last word counts; what it
+/// never said reads as not allowed.
 final accountFeaturesProvider = Provider<AccountFeatures>((ref) {
   final sidebar = ref.watch(sidebarTabAvailabilityProvider);
   final openWebUi = sidebar.hasOpenWebUi && !sidebar.hermesOnly;

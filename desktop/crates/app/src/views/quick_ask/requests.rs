@@ -7,11 +7,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Div, Entity, Stateful, Window, canvas, div, px};
+use gpui_kit::{App, Context, Div, Entity, Stateful, Subscription, Window, canvas, div, px};
 
 use super::QuickAskView;
 use crate::actions::{AllowRequest, DenyRequest, FocusComposer};
 use crate::stores::Stores;
+use crate::stores::session::{Backend, SessionStore};
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::prompt::PromptCard;
 
@@ -43,6 +44,24 @@ impl Requests {
             composer_height: Rc::default(),
         }
     }
+}
+
+/// The demo's exchange goes with it: ended by a connection, it changes no account.
+pub(super) fn follow_session(
+    stores: &Stores,
+    window: &mut Window,
+    cx: &mut Context<QuickAskView>,
+) -> Subscription {
+    let in_demo = |session: &SessionStore, cx: &App| session.backend(cx) == Some(Backend::Demo);
+    let mut demo = in_demo(stores.session.read(cx), cx);
+    cx.observe_in(&stores.session, window, move |this, session, window, cx| {
+        let was = demo;
+        demo = in_demo(session.read(cx), cx);
+        if was && !demo {
+            this.forget(window, cx);
+        }
+        cx.notify();
+    })
 }
 
 /// Which of the cards is on screen: one at a time.

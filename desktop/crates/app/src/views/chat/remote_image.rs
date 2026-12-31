@@ -23,6 +23,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::markdown::{Fill, FillOf, framed};
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast as mdast,
@@ -30,11 +31,12 @@ use gpui_kit::base::text::{
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ElementId, ImageSource, MouseButton, MouseDownEvent, Role, SharedString,
-    Window, div, img, px,
+    AnyElement, App, ElementId, EntityId, ImageSource, MouseButton, MouseDownEvent, Role,
+    SharedString, Window, div, img, px,
 };
 
 use super::blocks::{fit_image, spinner};
+use super::found;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{file_image_state, retry_file_image};
 use crate::stores::media::{
@@ -50,7 +52,9 @@ struct ImageLink {
 }
 
 /// `![alt](url)` that is not a `data:` picture (TextView draws those).
-pub struct ImagePlugin;
+pub struct ImagePlugin {
+    pub fill: FillOf,
+}
 
 impl MarkdownPlugin for ImagePlugin {
     fn name(&self) -> &str {
@@ -86,9 +90,14 @@ impl MarkdownPlugin for ImagePlugin {
         cx: &mut App,
     ) -> Option<InlineElement> {
         let link = node.data::<ImageLink>()?.clone();
-        Some(InlineElement::new(markdown_image(
-            &link.url, &link.alt, window, cx,
-        )))
+        let picture = markdown_image(&link.url, &link.alt, window, cx);
+        Some(InlineElement::new(match (self.fill)(node, cx) {
+            None => picture,
+            fill => {
+                let holder = div().flex().flex_none();
+                framed(holder, picture, fill, cx.conduit().card_radius())
+            }
+        }))
     }
 }
 
@@ -108,10 +117,22 @@ enum MediaItem {
 pub struct MediaBlockPlugin {
     /// As [`super::pdf_card::PdfLinkPlugin::server`].
     pub server: bool,
+    /// The state of the text it is in.
+    pub text: EntityId,
+}
+
+impl MediaItem {
+    /// The words it stands for.
+    fn words(&self) -> &str {
+        match self {
+            Self::Image { alt, .. } => alt,
+            Self::Pdf { label, .. } => label,
+        }
+    }
 }
 
 /// The paragraph's pictures and PDF links, when that is all it holds.
-fn media_items(paragraph: &mdast::Paragraph) -> Option<Vec<MediaItem>> {
+fn media_items(paragraph: &mdast::Paragraph, server: bool) -> Option<Vec<MediaItem>> {
     let mut items = vec![];
     for child in &paragraph.children {
         match child {
@@ -122,15 +143,9 @@ fn media_items(paragraph: &mdast::Paragraph) -> Option<Vec<MediaItem>> {
                 })
             }
             mdast::Node::Link(l) => {
-                let label = super::pdf_card::node_text(child);
-                if !super::pdf_card::is_pdf_link(&l.url)
-                    && !super::pdf_card::is_named_pdf_file(&label, &l.url)
-                {
-                    return None;
-                }
                 items.push(MediaItem::Pdf {
                     url: l.url.trim().to_string(),
-                    label,
+                    label: super::pdf_card::pdf_label(child, server)?,
                 });
             }
             mdast::Node::Text(t) if t.value.trim().is_empty() => {}
@@ -154,34 +169,36 @@ impl MarkdownPlugin for MediaBlockPlugin {
         let mdast::Node::Paragraph(p) = node else {
             return None;
         };
-        let items = media_items(p)?;
-        let text: Vec<String> = items
-            .iter()
-            .map(|i| match i {
-                MediaItem::Image { alt, .. } => alt.clone(),
-                MediaItem::Pdf { label, .. } => label.clone(),
-            })
-            .collect();
-        Some(MarkdownNode::new("conduit-chat-media", items).text(text.join("\n")))
+        let items = media_items(p, self.server)?;
+        let text: Vec<&str> = items.iter().map(MediaItem::words).collect();
+        let text = text.join("\n");
+        Some(MarkdownNode::new("conduit-chat-media", items).text(text))
     }
 
     fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let items = node.data::<Vec<MediaItem>>().cloned().unwrap_or_default();
         let t = cx.conduit().clone();
-        let children: Vec<AnyElement> = items
+        let marks = found::in_block(self.text, node, cx);
+        let mut end = 0;
+        let children: Vec<(AnyElement, Option<Fill>)> = items
             .iter()
-            .map(|item| match item {
-                MediaItem::Image { url, alt } => markdown_image(url, alt, window, cx),
-                MediaItem::Pdf { url, label } => {
-                    super::pdf_card::pdf_card(url, label, self.server, window, cx).unwrap_or_else(
-                        || {
-                            div()
-                                .text_color(t.roles.text_subtle)
-                                .child(SharedString::from(label.clone()))
-                                .into_any_element()
-                        },
-                    )
-                }
+            .map(|item| {
+                let start = end;
+                end += item.words().len() + 1;
+                let fill = found::fill_in(&marks, start..end - 1);
+                let element = match item {
+                    MediaItem::Image { url, alt } => markdown_image(url, alt, window, cx),
+                    MediaItem::Pdf { url, label } => {
+                        super::pdf_card::pdf_card(url, label, self.server, window, cx)
+                            .unwrap_or_else(|| {
+                                div()
+                                    .text_color(t.roles.text_subtle)
+                                    .child(SharedString::from(label.clone()))
+                                    .into_any_element()
+                            })
+                    }
+                };
+                (element, fill)
             })
             .collect();
         // Each at its own width (a picture's frame hugs it), not stretched.
@@ -191,12 +208,11 @@ impl MarkdownPlugin for MediaBlockPlugin {
         column()
             .id(ElementId::NamedInteger("media".into(), at as u64))
             .gap(px(4.))
-            .children(
-                children
-                    .into_iter()
-                    .enumerate()
-                    .map(|(n, child)| column().id(n).child(child)),
-            )
+            .children(children.into_iter().enumerate().map(|(n, (child, fill))| {
+                column()
+                    .id(n)
+                    .child(framed(column(), child, fill, t.card_radius()))
+            }))
     }
 }
 
@@ -267,6 +283,12 @@ pub fn register(cx: &mut App) {
     });
 }
 
+/// The radius inside a card's one-point border. What fills the card takes it
+/// itself: a parent clips to its rectangle, not to its round corners.
+pub(super) fn inside_card(t: &ConduitTheme) -> gpui_kit::Pixels {
+    t.card_radius() - px(1.)
+}
+
 /// A file name for a picture at `url`: its last path segment when that
 /// names a picture, else its alt text, else "Image".
 pub fn image_name(url: &str, alt: &str, l10n: &L10n) -> String {
@@ -308,7 +330,7 @@ pub fn markdown_image(url: &str, alt: &str, window: &mut Window, cx: &mut App) -
     match classify(url, server.as_ref()) {
         LinkTarget::ServerFile(file) => {
             let state = match file_image_state(&file, window, cx) {
-                Some(Ok(render)) => Load::Ready(render, None),
+                Some(Ok(tile)) => Load::Ready(tile, None),
                 Some(Err(e)) if media::is_untrusted_svg(&e) => Load::Failed(MediaError::Untrusted),
                 Some(Err(_)) => Load::Failed(MediaError::Failed),
                 None => Load::Loading,
@@ -345,11 +367,8 @@ pub fn markdown_image(url: &str, alt: &str, window: &mut Window, cx: &mut App) -
 /// What a picture's tile shows.
 enum Load {
     Loading,
-    /// The frames, and its bytes when the tile has them (for the viewer).
-    Ready(
-        std::sync::Arc<gpui_kit::RenderImage>,
-        Option<std::sync::Arc<gpui_kit::Image>>,
-    ),
+    /// What it draws, and its bytes when the tile has them (for the viewer).
+    Ready(media::Tile, Option<std::sync::Arc<gpui_kit::Image>>),
     Failed(MediaError),
 }
 
@@ -366,7 +385,7 @@ fn loaded_or_loading(
     let t = cx.conduit().clone();
     let l10n = cx.l10n().clone();
     let state = match image_state(url, window, cx) {
-        Some(Ok(LoadedImage { encoded, render })) => Load::Ready(render, Some(encoded)),
+        Some(Ok(LoadedImage { encoded, tile })) => Load::Ready(tile, Some(encoded)),
         Some(Err(e)) => Load::Failed(e),
         None => Load::Loading,
     };
@@ -426,10 +445,9 @@ fn image_tile(
         alt.to_string()
     });
     match state {
-        Load::Ready(render, _) => {
+        Load::Ready(media::Tile { render, size }, _) => {
             remember(key, &viewer);
-            let size = render.size(0);
-            let (w, h) = fit_image(size.width.0 as f32, size.height.0 as f32);
+            let (w, h) = fit_image(size.0, size.1);
             let render = if t.dark {
                 super::diagram::themed(&render, r.raised, r.text).unwrap_or(render)
             } else {
@@ -459,7 +477,12 @@ fn image_tile(
                     r.border
                 })
                 .cursor_pointer()
-                .child(img(ImageSource::Render(render)).w(px(w)).h(px(h)))
+                .child(
+                    img(ImageSource::Render(render))
+                        .w(px(w))
+                        .h(px(h))
+                        .rounded(inside_card(t)),
+                )
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     window.dispatch_action(Box::new(ImageAction::Open(open_key.clone())), cx);
@@ -757,31 +780,45 @@ mod tests {
 
     #[test]
     fn a_paragraph_of_pictures_and_pdfs_alone_is_drawn_as_blocks() {
-        let items = media_items(&paragraph(vec![
-            image("https://pictures.example.org/tide.png"),
-            text("\n"),
-            link("https://docs.example.org/guide.pdf", "Guide"),
-        ]))
+        let items = media_items(
+            &paragraph(vec![
+                image("https://pictures.example.org/tide.png"),
+                text("\n"),
+                link("https://docs.example.org/guide.pdf", "Guide"),
+            ]),
+            false,
+        )
         .expect("pictures and PDFs alone");
         assert_eq!(items.len(), 2);
         // With words around them they stay inline.
         assert!(
-            media_items(&paragraph(vec![
-                text("See "),
-                image("https://p.example.org/a.png")
-            ]))
+            media_items(
+                &paragraph(vec![text("See "), image("https://p.example.org/a.png")]),
+                false
+            )
             .is_none()
         );
         assert!(
-            media_items(&paragraph(vec![
-                text("Read "),
-                link("https://d.example.org/n.pdf", "the notes")
-            ]))
+            media_items(
+                &paragraph(vec![
+                    text("Read "),
+                    link("https://d.example.org/n.pdf", "the notes")
+                ]),
+                false
+            )
             .is_none()
         );
+        // A link that nothing opens stays words.
+        assert!(media_items(&paragraph(vec![link("guides/lamps.pdf", "Guide")]), true).is_none());
         // A link that is not a PDF, or an inline `data:` picture.
-        assert!(media_items(&paragraph(vec![link("https://example.org/", "site")])).is_none());
-        assert!(media_items(&paragraph(vec![image("data:image/png;base64,AA")])).is_none());
+        assert!(
+            media_items(
+                &paragraph(vec![link("https://example.org/", "site")]),
+                false
+            )
+            .is_none()
+        );
+        assert!(media_items(&paragraph(vec![image("data:image/png;base64,AA")]), false).is_none());
     }
 
     /// A `%` before a character of several bytes (untrusted markdown) is

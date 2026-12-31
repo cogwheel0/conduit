@@ -15,6 +15,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -230,6 +231,72 @@ void main() {
     check(
       (await modelForUnpickedSend(container.read))?.id,
     ).equals(chosen.id);
+  });
+
+  test('LibreChat\'s models stay while the same account\'s are read again, and '
+      'are none for another account\'s first read', () async {
+    List<Model> catalog(String model) => libreChatCatalog(
+      startupConfig: const <String, dynamic>{},
+      endpoints: const <String, dynamic>{
+        'Sample': <String, dynamic>{'order': 0},
+      },
+      models: <String, List<String>>{
+        'Sample': <String>[model],
+      },
+    );
+    var account = 'wren';
+    var asked = Completer<List<Model>>();
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        preferredBackendProvider.overrideWith(_Preferred.new),
+        isAuthenticatedProvider2.overrideWithValue(false),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
+        activeServerProvider.overrideWith((ref) async => null),
+        apiServiceProvider.overrideWithValue(null),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        libreChatActiveAccountIdProvider.overrideWith((ref) => account),
+        libreChatModelCatalogProvider.overrideWith((ref) => asked.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(modelsProvider, (_, _) {});
+    Future<List<String>> listed() async {
+      container.read(modelsProvider);
+      await pumpEventQueue();
+      return [
+        for (final m in await container.read(modelsProvider.future)) m.name,
+      ];
+    }
+
+    // Another build of the catalog, as when what it depends on changed.
+    void readAgain() {
+      asked = Completer();
+      container.invalidate(libreChatModelCatalogProvider, asReload: true);
+    }
+
+    check(await listed()).isEmpty();
+    asked.complete(catalog('first-model'));
+    await pumpEventQueue();
+    final own = await listed();
+    check(own).length.equals(1);
+
+    readAgain();
+    check(await listed()).deepEquals(own);
+    asked.completeError(StateError('offline'));
+    await pumpEventQueue();
+    check(await listed()).deepEquals(own);
+
+    account = 'robin';
+    container.invalidate(libreChatActiveAccountIdProvider);
+    readAgain();
+    check(await listed()).isEmpty();
+    asked.complete(catalog('second-model'));
+    await pumpEventQueue();
+    check(await listed()).not((it) => it.deepEquals(own));
   });
 
   test('a LibreChat catalog refresh keeps the open chat\'s model over the '

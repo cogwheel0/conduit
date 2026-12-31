@@ -18,7 +18,9 @@ use super::markdown::open_web_link;
 use super::rows::{RowHost, RowSink};
 use super::terminal_file_chip::answer_chip;
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::stores::Stores;
 use crate::stores::accounts::InSession;
+use crate::stores::navigation::{AreaItem, Selection};
 use crate::stores::rpc::Rpc;
 
 /// A chip for each of `artifacts`; `id` names the block they are in.
@@ -152,20 +154,100 @@ fn open_in_browser(host: &RowHost, artifact: &MadeArtifactDto, cx: &mut App) {
     let (Some(stores), Some(chat)) = (stores, host.store.upgrade()) else {
         return;
     };
+    let (rpc, chat) = {
+        let chat = chat.read(cx);
+        (chat.rpc(), chat.chat_id().to_string())
+    };
+    let (shown, host) = (host.clone(), host.clone());
+    ask_for_browser(
+        &stores,
+        rpc,
+        artifact,
+        move |cx| shown.shows(&chat, cx) && still_open(&shown, cx),
+        move |words, about, stores, cx| match &host.pane {
+            // It draws none of the main window's notices.
+            RowSink::QuickAsk(ask) => {
+                let _ = ask.update(cx, |a, cx| a.say(words, cx));
+            }
+            _ => say(words, about, stores, cx),
+        },
+        cx,
+    );
+}
+
+/// Opens `artifact` of the Artifacts page's list, as a click on a chip does.
+pub fn open_listed(stores: &Stores, artifact: &MadeArtifactDto, window: &mut Window, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    if let Some(pane) = super::preview::side_pane_here(window, cx) {
+        cx.default_global::<Clicks>().0 += 1;
+        pane.update(cx, |p, cx| p.show_listed(artifact.clone(), cx));
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = &window;
+    open_listed_in_browser(stores, artifact, cx);
+}
+
+/// Opens it in Open WebUI's web client, if the Artifacts page still shows by
+/// then.
+pub fn open_listed_in_browser(stores: &Stores, artifact: &MadeArtifactDto, cx: &mut App) {
+    let rpc = stores.connection.read(cx).rpc();
+    let navigation = stores.navigation.clone();
+    ask_for_browser(
+        stores,
+        rpc,
+        artifact,
+        move |cx| *navigation.read(cx).selection() == Selection::Area(AreaItem::Artifacts),
+        say,
+        cx,
+    );
+}
+
+/// The artifact `id` was deleted: its page goes from beside the list.
+pub fn close_listed(id: &str, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    if let Some(view) = cx
+        .try_global::<crate::AppState>()
+        .and_then(|s| s.main_view.clone())
+    {
+        let pane = view.read(cx).side_pane.clone();
+        pane.update(cx, |p, cx| p.close_listed(Some(id), cx));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (id, cx);
+}
+
+/// A notice of the main window's.
+fn say(words: String, about: String, stores: &Stores, cx: &mut App) {
+    stores.toasts.update(cx, |t, cx| {
+        t.show_about(NoticeLevel::Error, about, words, cx)
+    });
+}
+
+/// Asks where `artifact` is on the web and opens that, unless another click
+/// came, the account went or `still` says no by then. `say` gets why not, and
+/// what that is about.
+fn ask_for_browser(
+    stores: &Stores,
+    rpc: Rpc,
+    artifact: &MadeArtifactDto,
+    still: impl Fn(&App) -> bool + 'static,
+    say: impl FnOnce(String, String, &Stores, &mut App) + 'static,
+    cx: &mut App,
+) {
     let session = InSession::now(&stores.accounts, cx);
     let clicks = cx.default_global::<Clicks>();
     clicks.0 += 1;
     let click = clicks.0;
     #[cfg(target_os = "macos")]
-    if let Some(view) = cx.global::<crate::AppState>().main_view.clone() {
+    if let Some(view) = cx
+        .try_global::<crate::AppState>()
+        .and_then(|s| s.main_view.clone())
+    {
         let pane = view.read(cx).side_pane.clone();
         pane.update(cx, |p, cx| p.drop_opening(cx));
     }
-    let (rpc, chat) = {
-        let chat = chat.read(cx);
-        (chat.rpc(), chat.chat_id().to_string())
-    };
-    let host = host.clone();
+    let stores = stores.clone();
     let asked = rpc.call::<methods::EmbedsArtifact>(&query(artifact, false, cx));
     let about = format!("artifact-{}", artifact.id);
     cx.spawn(async move |cx| {
@@ -175,27 +257,23 @@ fn open_in_browser(host: &RowHost, artifact: &MadeArtifactDto, cx: &mut App) {
                 give_back(&rpc, &page.page_id);
             }
             let last = cx.global::<Clicks>().0 == click;
-            if !last || !session.lasts(cx) || !host.shows(&chat, cx) || !still_open(&host, cx) {
+            if !last || !session.lasts(cx) || !still(cx) {
                 return;
             }
             let refusal = match answer {
                 Ok(page) => return open_web_link(&page.web_address, cx),
-                Err(e) => Refusal::of(&e, cx.l10n()),
+                Err(e) => {
+                    if e.args.get("reason").is_some_and(|r| r == "gone") {
+                        stores.artifacts.update(cx, |a, cx| a.read_again(cx));
+                    }
+                    Refusal::of(&e, cx.l10n())
+                }
             };
             // Too large for the app is not too large for the browser.
             if let Some(address) = refusal.web_address {
                 return open_web_link(&address, cx);
             }
-            let words = refusal.words;
-            match &host.pane {
-                // It draws none of the main window's notices.
-                RowSink::QuickAsk(ask) => {
-                    let _ = ask.update(cx, |a, cx| a.say(words, cx));
-                }
-                _ => stores.toasts.update(cx, |t, cx| {
-                    t.show_about(NoticeLevel::Error, about, words, cx)
-                }),
-            }
+            say(refusal.words, about, &stores, cx);
         });
     })
     .detach();

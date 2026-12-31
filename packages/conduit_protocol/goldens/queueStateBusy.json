@@ -9,5 +9,6 @@
   "answering": true,
   "stop": true,
   "hermes": "steer",
+  "kept": false,
   "firstInSession": true
 }

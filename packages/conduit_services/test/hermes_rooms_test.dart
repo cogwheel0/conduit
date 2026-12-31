@@ -15,6 +15,8 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     as core;
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
+    show HermesGatewaySignInRequired;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart'
@@ -135,11 +137,17 @@ final class _ScriptedRoom extends core.HermesRoomController {
     final during = script.duringRead;
     script.duringRead = null;
     during?.call();
+    if (script.signedOut) {
+      final error = HermesGatewaySignInRequired();
+      state = state.copyWith(loaded: true, readError: error);
+      return;
+    }
     final json = script.state;
     state = state.copyWith(
       snapshot: core.HermesRoomState.fromJson(json),
       events: script.events,
       loaded: true,
+      readError: null,
       gone: script.gone,
     );
   }
@@ -182,6 +190,9 @@ final class _ScriptedRoom extends core.HermesRoomController {
 final class _Script {
   /// What the gateway can do cannot be read.
   bool capabilitiesGone = false;
+
+  /// The sign-in at Hermes has ended.
+  bool signedOut = false;
 
   bool noBots = false;
   bool noRooms = false;
@@ -283,6 +294,7 @@ void main() {
           final during = script.duringRoster;
           script.duringRoster = null;
           during?.call();
+          if (script.signedOut) throw HermesGatewaySignInRequired();
           if (script.noBots) return const <core.HermesBot>[];
           return const <core.HermesBot>[
             core.HermesBot(name: 'fern', title: 'Fern', chatSessionId: 'bc-1'),
@@ -290,7 +302,9 @@ void main() {
           ];
         }),
         core.hermesRoomCapabilitiesProvider.overrideWith(
-          (ref) async => script.capabilitiesGone
+          (ref) async => script.signedOut
+              ? throw HermesGatewaySignInRequired()
+              : script.capabilitiesGone
               ? throw StateError('gone')
               : const core.HermesRoomCapabilities(driver: true),
         ),
@@ -449,6 +463,29 @@ void main() {
     expect((await rooms.rooms('w1')).available, isFalse);
     script.capabilitiesGone = true;
     expect((await rooms.rooms('w1')).failed, isTrue);
+  });
+
+  test('bots and rooms say when the sign-in at Hermes has ended', () async {
+    await rooms.rooms('w1');
+    script.signedOut = true;
+    final refused = throwsA(
+      isA<RpcError>()
+          .having((e) => e.code, 'code', ConduitErrorCodes.unauthorized)
+          .having((e) => e.args, 'args', {'reason': 'signedOut'}),
+    );
+    await expectLater(rooms.bots(), refused);
+    await expectLater(rooms.rooms('w1'), refused);
+    await expectLater(rooms.watch('w1', 'room-1'), refused);
+    script.signedOut = false;
+    expect((await rooms.rooms('w1')).rooms, hasLength(1));
+    final read = await rooms.watch('w1', 'room-1');
+    expect(read.room, isNotNull);
+    expect(read.readFailed, isFalse);
+    // Shown already, it stays and says that it couldn't be read.
+    script.signedOut = true;
+    final kept = await rooms.watch('w1', 'room-1');
+    expect(kept.room, isNotNull);
+    expect(kept.readFailed, isTrue);
   });
 
   test('the list marks news since a room was last shown', () async {

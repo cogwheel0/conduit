@@ -621,6 +621,100 @@ fn the_word_that_nothing_runs_reaches_the_views(cx: &mut TestAppContext) {
     assert!(!shown.get());
 }
 
+/// "Tide" `times` over under the id `a1`: the last is the answer, the others its
+/// versions. Or all of them are versions, of the answer `b1` that came after.
+fn tides(times: usize, replaced: bool) -> Vec<ChatMessageDto> {
+    let mut messages = answered("Tide", false);
+    if replaced {
+        messages[1] = message("b1", "assistant", "Ebb");
+    }
+    messages[1].versions = (usize::from(!replaced)..times)
+        .map(|_| {
+            let mut version = column_version("a1", 0, "m");
+            version.content = "Tide".into();
+            version
+        })
+        .collect();
+    messages
+}
+
+/// An answer in the words of the one before it is told, too, where its end was
+/// missed: once its own stored copy is here, not on the one before's. Asked for
+/// here or only heard of, and also where another answer has taken its place since.
+#[gpui_kit::test]
+fn a_missed_end_in_the_same_words_is_told(cx: &mut TestAppContext) {
+    // Of a turn only heard of, and once another answer is there, the window takes the
+    // first copy that comes.
+    let cases = [
+        (true, false, vec![(1, 0), (2, 1)]),
+        (true, true, vec![(1, 0)]),
+        (true, true, vec![(2, 1)]),
+        (false, false, vec![(1, 0)]),
+        (false, false, vec![(2, 1)]),
+        (false, true, vec![(1, 0)]),
+        (false, true, vec![(2, 1)]),
+    ];
+    for (asked, replaced, copies) in cases {
+        let daemon = FakeDaemon::new();
+        now(&daemon, tides(1, false), facts(false, false));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a1".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let finished = told_finished(&store, cx);
+        if asked {
+            store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        }
+        hears(&store, turn_started("a1", &[]), cx);
+        for (stored, told) in copies {
+            now(&daemon, tides(stored, replaced), facts(false, false));
+            gap(&store, cx);
+            let case = format!("asked {asked}, replaced {replaced}, {stored} stored");
+            assert_eq!(finished.borrow().len(), told, "{case}");
+        }
+        let end = ("a1".to_string(), "Tide".to_string());
+        assert!(finished.borrow().iter().all(|told| *told == end));
+    }
+}
+
+/// Asked for twice, the first in the old words and its end heard, but no copy of it
+/// stored yet: that copy is not the second's, whose end was missed.
+#[gpui_kit::test]
+fn the_copy_of_the_answer_before_tells_no_missed_end(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    now(&daemon, tides(1, false), facts(false, false));
+    daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let finished = told_finished(&store, cx);
+    for ends in [true, false] {
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        hears(&store, turn_started("a1", &[]), cx);
+        if ends {
+            let delta = TurnDelta {
+                chat_id: "c1".into(),
+                message_id: "a1".into(),
+                text: "Tide".into(),
+                append: None,
+                reasoning: None,
+            };
+            hears(&store, Event::TurnDelta(delta), cx);
+            hears(&store, completed_turn("a1"), cx);
+        }
+    }
+    assert_eq!(finished.borrow().len(), 1);
+    for (stored, told) in [(1, 1), (2, 1), (3, 2)] {
+        now(&daemon, tides(stored, false), facts(false, false));
+        gap(&store, cx);
+        assert_eq!(finished.borrow().len(), told, "{stored} stored");
+    }
+}
+
 /// An answer that waited in the outbox and fails before a word is told, its
 /// end missed: the empty row it waited in was no attempt. After an attempt
 /// that failed as empty, the same row may still be that one, and is not.

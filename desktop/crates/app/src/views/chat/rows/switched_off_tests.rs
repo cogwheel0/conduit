@@ -32,6 +32,7 @@ fn a_message_offers_only_what_the_chats_abilities_leave_it() {
     let offer = |abilities: ChatAbilities| {
         let flags = RowFlags {
             can_branch: true,
+            can_run_again: true,
             abilities,
             ..Default::default()
         };
@@ -85,6 +86,47 @@ fn a_message_offers_only_what_the_chats_abilities_leave_it() {
     assert_eq!(got.available, full.available);
 }
 
+/// A temporary chat's answer can be asked for again, but has no branch, edit
+/// or rating.
+#[test]
+fn a_temporary_chat_runs_an_answer_again_and_no_more() {
+    use MessageAction as A;
+    let item = RowItem {
+        stored: true,
+        last_answer: true,
+        runs_again: true,
+        retry_without_effort: true,
+        continuable: true,
+        text: "High water is at noon.".into(),
+        ..Default::default()
+    };
+    let flags = RowFlags {
+        can_run_again: true,
+        abilities: ChatAbilities {
+            fork: true,
+            rate: true,
+            branch: true,
+            delete_messages: true,
+            continue_response: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let l10n = crate::l10n::L10n::new("en");
+    let offer = AnswerActions::offered(&item, &flags, true, true, &l10n);
+    for (action, offered) in [
+        (A::Regenerate, true),
+        (A::RetryWithoutEffort, true),
+        (A::Fork, false),
+        (A::EditAnswer, false),
+        (A::ContinueResponse, false),
+        (A::Delete, false),
+    ] {
+        assert_eq!(offer.available.contains(&action), offered, "{action:?}");
+    }
+    assert!(offer.regenerate_with && !offer.rate && !flags.can_edit());
+}
+
 /// The answer being read aloud keeps its Stop, also where the account may have
 /// none read any more.
 #[test]
@@ -133,6 +175,7 @@ fn a_comparisons_other_answer_is_rated_only_where_the_account_may() {
     for rate in [true, false] {
         let flags = RowFlags {
             can_branch: true,
+            can_run_again: true,
             abilities: ChatAbilities {
                 rate,
                 ..Default::default()

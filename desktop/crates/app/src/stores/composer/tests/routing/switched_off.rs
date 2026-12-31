@@ -158,3 +158,64 @@ fn an_at_models_own_answer_counts_and_follows_a_change(cx: &mut TestAppContext) 
         assert!(!s.context_offered(), "`#` still lists notes");
     });
 }
+
+/// A file of the last account's is answered, taken or refused, once another
+/// account's file is in the box: that one stays as it is, and nothing is said.
+#[gpui_kit::test]
+fn a_late_answer_for_the_last_accounts_file_is_not_the_next_ones(cx: &mut TestAppContext) {
+    for taken in [true, false] {
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, LISTS);
+        type Answer = Result<conduit_protocol::UploadedFile, UploadError>;
+        let answers: Arc<Mutex<Vec<futures::channel::oneshot::Sender<Answer>>>> = Arc::default();
+        let out = answers.clone();
+        let uploader: Uploader = Arc::new(move |_| {
+            let (tell, told) = futures::channel::oneshot::channel();
+            out.lock().unwrap().push(tell);
+            Box::pin(async move {
+                // Never answered: the test is over.
+                let over = |_| Err(UploadError::manual("the test is over"));
+                told.await.unwrap_or_else(over)
+            })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+        let seen = events(&store, cx);
+        let attach = |name: &str, cx: &mut TestAppContext| {
+            open_chat(&store, "c-owui", cx);
+            let file = a_file(name);
+            store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&file), cx));
+            cx.run_until_parked();
+        };
+        attach("tides.txt", cx);
+        store.update(cx, |s, cx| s.reset(cx));
+        attach("heron.txt", cx);
+        assert_eq!(answers.lock().unwrap().len(), 2, "both went out");
+
+        let late = answers.lock().unwrap().remove(0);
+        let answer = match taken {
+            true => Ok(serde_json::from_value(
+                json!({"id": "file-tides", "name": "tides.txt", "size": 3}),
+            )
+            .unwrap()),
+            false => Err(UploadError::manual("refused")),
+        };
+        assert!(late.send(answer).is_ok(), "still waited for");
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let [heron] = &s.attachments[..] else {
+                panic!("one file, the next account's");
+            };
+            assert_eq!(heron.name, "heron.txt");
+            assert!(
+                matches!(heron.state, UploadState::Uploading { .. }),
+                "taken {taken}"
+            );
+        });
+        let said = (seen.lock().unwrap().iter())
+            .any(|e| matches!(e, ComposerEvent::AttachmentFailed { .. }));
+        assert!(!said, "taken {taken}");
+    }
+}

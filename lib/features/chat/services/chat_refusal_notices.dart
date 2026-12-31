@@ -103,6 +103,7 @@ class ChatRefusalNotices {
     return switch (refusal) {
       ChatRefusal.changed => l10n.chatChangeRefused(name),
       ChatRefusal.moved => l10n.chatMoveRefused(name),
+      ChatRefusal.deleted => l10n.chatDeleteRefused(name),
       ChatRefusal.gone => l10n.chatGoneFromServer(name),
     };
   }

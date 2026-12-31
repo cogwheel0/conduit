@@ -54,6 +54,7 @@ import 'package:conduit_core/services/temporary_chat_summaries.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/steady_stopwatch.dart';
 
+part 'streaming_helper_order.dart';
 part 'streaming_helper_reasoning.dart';
 part 'streaming_helper_recovery.dart';
 
@@ -400,6 +401,10 @@ typedef _ServerMessageSnapshot = ({
 
   /// How many errors the stream had written when the read began.
   int errorRevision,
+
+  /// The live piece it goes up to, while the server says so.
+  int? asOf,
+  _ReadSince since,
 });
 
 class _AssistantServerPatch {
@@ -452,6 +457,8 @@ Future<void> _handleReconnectRecovery({
     List<Map<String, dynamic>>? output,
     ChatMessageError? error,
     required int errorRevisionAtRead,
+    required int? asOf,
+    required _ReadSince since,
   })
   applyServerContent,
   required void Function() syncImages,
@@ -485,6 +492,8 @@ Future<void> _handleReconnectRecovery({
         output: result.output,
         error: result.error,
         errorRevisionAtRead: result.errorRevision,
+        asOf: result.asOf,
+        since: result.since,
       );
       if (applied) {
         syncImages();
@@ -572,6 +581,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   required List<ChatMessage> Function() getMessages,
   required String? Function() getVisibleStreamingContent,
   void Function()? onObsoleteStreamRetired,
+
+  /// The answer was found finished by asking the server, which knows it as
+  /// `messageId` and its chat by `title`, if it says so: its last event did not
+  /// come. Not called where another reply follows by itself, as that event's
+  /// `has_upcoming_reply` says.
+  void Function(String messageId, String? title)? onFoundFinished,
 
   /// Flushes buffered streaming content into state so
   /// [getMessages] returns up-to-date content. Must be
@@ -1318,6 +1333,19 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     }
   }
 
+  String? foundTitle;
+  bool anotherFollows = false;
+  void finishFound() {
+    final missed = !hasFinished && !completionDoneHandled && !anotherFollows;
+    wrappedFinishStreaming();
+    if (missed) {
+      onFoundFinished?.call(
+        boundRemoteMessageId ?? assistantMessageId,
+        foundTitle,
+      );
+    }
+  }
+
   // For taskSocket transport, we still need a StreamController so the
   // StreamingResponseController can manage the stream lifecycle.
   // For httpStream/jsonCompletion, these are unused.
@@ -1337,6 +1365,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 
   final hasSocketSignals = socketService != null;
   late final _MissedDoneRecovery missedDoneRecovery;
+  late final _PieceOrder pieces;
 
   // Only a task-socket stream waits on its socket for done.
   void startMissedDoneRecovery() {
@@ -2042,6 +2071,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return null;
     }
     final errorRevisionAtRead = errorRevision;
+    final since = pieces.begin();
     try {
       final chatId = activeConversationId;
       if (chatId == null || chatId.isEmpty || isTemporaryChat(chatId)) {
@@ -2057,6 +2087,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       final data = resp.data as Map<String, dynamic>?;
       final chatObj = data?['chat'] as Map<String, dynamic>?;
       if (chatObj == null && data == null) return null;
+      if (data?['title'] case final String title when title.isNotEmpty) {
+        foundTitle = title;
+      }
 
       final history = _asStringMap(chatObj?['history']);
       final historyMessages = _asStringMap(history?['messages']);
@@ -2122,6 +2155,14 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               serverMsg['done'] != false &&
               serverMsg['isStreaming'] != true &&
               (content.isNotEmpty || errorContent != null));
+      // Asked before the answer ends here: in the background nothing more may
+      // run after that.
+      anotherFollows =
+          isDone &&
+          !completionDoneHandled &&
+          onFoundFinished != null &&
+          (_hasWaitingMessage(historyMessages, serverMsg['id']) ||
+              await _runsGoOn(api, chatId));
 
       return (
         content: content,
@@ -2130,6 +2171,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         isDone: isDone,
         error: error,
         errorRevision: errorRevisionAtRead,
+        asOf: _pieceNumber(
+          _asStringMap(data?['stream_sequences'])?[serverMsg['id']],
+        ),
+        since: since,
       );
     } catch (e) {
       DebugLogger.log(
@@ -2178,6 +2223,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return null;
     }
     final errorRevisionAtRead = errorRevision;
+    final since = pieces.begin();
     final TemporaryChatResume? resumed;
     try {
       resumed = await api.resumeTemporaryChat(chatId, sessionId: sessionId);
@@ -2194,6 +2240,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           content: TemporaryChatUnavailable.userMessage,
         ),
         errorRevision: errorRevisionAtRead,
+        asOf: null,
+        since: since,
       );
     } catch (e) {
       DebugLogger.log(
@@ -2242,6 +2290,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       isDone: lost,
       error: lost ? TemporaryChatResume.connectionLost : null,
       errorRevision: errorRevisionAtRead,
+      asOf: _pieceNumber(stream?['sequence']),
+      since: since,
     );
   }
 
@@ -2336,6 +2386,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     List<Map<String, dynamic>>? output,
     ChatMessageError? error,
     required int errorRevisionAtRead,
+    required int? asOf,
+    required _ReadSince since,
   }) {
     if (isObsoleteStream) {
       return false;
@@ -2371,26 +2423,30 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     // so raw lengths can grow while the actual answer shrinks — a mid-write
     // server body with a long reasoning block and a partial answer must not
     // replace a complete local answer.
-    final localComparableBody = stripRenderedSemanticDetails(
-      comparisonSnapshot.comparisonContent,
-    );
-    final serverComparableBody = stripRenderedSemanticDetails(content);
+    final localWords = assistantBodyWords(comparisonSnapshot.comparisonContent);
+    final serverWords = assistantBodyWords(content);
     // Equal bodies keep the local render: the server never stores timing
     // for provider-owned reasoning items, so its equal-length copy would
     // only strip the duration the client measured while streaming.
+    // With a number there is nothing to weigh.
+    final isNews = output == null || asOf == null
+        ? null
+        : pieces.whole(asOf, since: since);
     final shouldAdoptOutput =
         output != null &&
-        !serverBodyTruncatesLocal(
-          comparisonSnapshot.comparisonContent,
-          content,
-        ) &&
-        !serverBodyDropsLocalSemanticDetails(
-          comparisonSnapshot.comparisonContent,
-          content,
-        );
+        (isNews ??
+            !serverBodyTruncatesLocal(
+                  comparisonSnapshot.comparisonContent,
+                  content,
+                ) &&
+                !serverBodyDropsLocalSemanticDetails(
+                  comparisonSnapshot.comparisonContent,
+                  content,
+                ));
     final shouldAdoptContent =
         shouldAdoptOutput ||
-        (content.isNotEmpty &&
+        (isNews == null &&
+            content.isNotEmpty &&
             !serverBodyDropsLocalSemanticDetails(
               comparisonSnapshot.comparisonContent,
               content,
@@ -2399,7 +2455,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               comparisonSnapshot.comparisonContent,
               content,
             ) &&
-            serverComparableBody.length > localComparableBody.length);
+            serverWords.length > localWords.length);
     if (shouldAdoptContent) {
       DebugLogger.log(
         '$source: adopting server content (${content.length} chars)',
@@ -2451,13 +2507,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 
     if (shouldAdoptContent && isVisibleTarget) {
       if (finishIfDone && isDone && visibleTargetIsStreaming) {
-        wrappedFinishStreaming();
+        finishFound();
       }
       return true;
     }
 
     if (finishIfDone && isDone && isVisibleTarget) {
-      wrappedFinishStreaming();
+      finishFound();
       return true;
     }
 
@@ -2694,7 +2750,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return false;
     }
 
-    wrappedFinishStreaming();
+    finishFound();
     return true;
   }
 
@@ -2749,6 +2805,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         output: result.output,
         error: result.error,
         errorRevisionAtRead: result.errorRevision,
+        asOf: result.asOf,
+        since: result.since,
       );
       if (applied) {
         syncImages();
@@ -2910,6 +2968,41 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         currentAssistantTargetId() == assistantMessageId,
     reconcileSession: reconcileStreamSession,
     poll: pollForMissedDone,
+  );
+
+  pieces = _PieceOrder(
+    read: () async {
+      final chatId = activeConversationId;
+      final sessionId = socketService?.sessionId;
+      final result = chatId == null || !isTemporaryChat(chatId)
+          ? await pollServerForMessage(
+              maxAttempts: 1,
+              inferDoneFromMissingStreaming: false,
+            )
+          : sessionId == null
+          ? null
+          : await resumeTemporaryChatSnapshot(
+              chatId,
+              sessionId,
+              sessionIsCurrent: () => socketService?.sessionId == sessionId,
+              maxAttempts: 1,
+            );
+      // Without a number the answer has ended, which is told in its own way.
+      if (result?.asOf == null || hasFinished) return;
+      final applied = applyServerContent(
+        result!.content,
+        result.followUps,
+        finishIfDone: false,
+        isDone: false,
+        source: 'Gap in the live pieces',
+        output: result.output,
+        error: result.error,
+        errorRevisionAtRead: result.errorRevision,
+        asOf: result.asOf,
+        since: result.since,
+      );
+      if (applied) syncImages();
+    },
   );
 
   if (hasSocketSignals) {
@@ -3279,13 +3372,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             // reasoning duration would otherwise defeat the prefix check),
             // and skip echoes that only differ by those wrappers or are a
             // strict prefix of the streamed body.
-            final currentBody = stripRenderedSemanticDetails(current.content);
-            final newBody = stripRenderedSemanticDetails(newContent);
-            if (newBody == currentBody) return current;
-            if (isStaleServerPrefix(
-              localBody: currentBody,
-              serverBody: newBody,
-            )) {
+            if (stripRenderedSemanticDetails(newContent) ==
+                    stripRenderedSemanticDetails(current.content) ||
+                serverBodyDropsLocalSemanticDetails(
+                  current.content,
+                  newContent,
+                ) ||
+                serverBodyTruncatesLocal(current.content, newContent)) {
               return current;
             }
             // Preserve original content before filter modification
@@ -3483,6 +3576,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                 output: result.output,
                 error: result.error,
                 errorRevisionAtRead: result.errorRevision,
+                asOf: result.asOf,
+                since: result.since,
               );
             }
             await refreshConversationSnapshot();
@@ -3700,7 +3795,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           allowBindingForeignMessage: true,
         );
         if (responseTargetId == null) return;
-        applyResponseStreamEvent(payload, targetId: responseTargetId);
+        pieces.piece(_pieceNumber(payload['sequence']), () {
+          if (hasFinished || localResourcesDisposed || isObsoleteStream) return;
+          applyResponseStreamEvent(payload, targetId: responseTargetId);
+        });
         return;
       }
 
@@ -3713,6 +3811,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             allowBindingForeignMessage: true,
           );
           if (completionTargetId == null) return;
+          final isDone = payload['done'] == true;
+          if (payload['output'] is List) {
+            final number = isDone ? null : _pieceNumber(payload['sequence']);
+            if (!pieces.whole(number)) return;
+          } else if (isDone) {
+            pieces.end();
+          }
           // The provider's error that Open WebUI relays mid-answer (its own
           // web client shows it as the answer's error): the answer failed,
           // whatever `done` follows.
@@ -3891,6 +3996,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         final cancelOutput = payload is Map ? payload['output'] : null;
+        if (cancelOutput is! List) pieces.end();
         if (cancelOutput is List) {
           latestResponseOutputItems = mergeOpenWebUIReasoningTiming(
             latestResponseOutputItems,
@@ -4210,6 +4316,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         // Tool setup can report a recoverable error and continue generation.
         // Only an explicit terminal error ends the response in Open WebUI.
         if (payload is Map && payload['done'] == true) {
+          pieces.end();
           if (activeConversationId != null && activeConversationId.isNotEmpty) {
             onChatActiveChanged?.call(activeConversationId, false);
           }
@@ -4649,6 +4756,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                     output: result.output,
                     error: result.error,
                     errorRevisionAtRead: result.errorRevision,
+                    asOf: result.asOf,
+                    since: result.since,
                   );
                   if (applied) {
                     syncImages();

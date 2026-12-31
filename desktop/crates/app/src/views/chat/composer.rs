@@ -462,8 +462,15 @@ impl ChatComposer {
                     }
                     ComposerEvent::DraftSwitched => {
                         // What waits is the draft's it was given for.
-                        let store = store.read(cx);
-                        this.waiting.retain(|(ticket, _)| store.keeps(*ticket));
+                        let (stay, left): (Vec<_>, Vec<_>) = std::mem::take(&mut this.waiting)
+                            .into_iter()
+                            .partition(|(ticket, _)| store.read(cx).keeps(*ticket));
+                        this.waiting = stay;
+                        for (_, given) in left {
+                            if let Given::Refused(text, used, Some(way)) = given {
+                                store.update(cx, |s, cx| s.box_left(way, &text, *used, cx));
+                            }
+                        }
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
                         this.menu = None;
                         // The last draft's prompt form and panel go with it:
@@ -480,20 +487,21 @@ impl ChatComposer {
                     // The draft read landed: the stored draft goes into the
                     // field, before the words of a new chat that was opened as
                     // temporary. It never writes over text.
-                    ComposerEvent::DraftLoaded { key, text }
+                    ComposerEvent::DraftLoaded { key, words }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
                         let typed = this.text(cx);
-                        if typed.is_empty() {
-                            this.set_text(text, window, cx);
+                        let picked = words.mentions();
+                        if typed.is_empty() && picked.is_empty() {
+                            this.set_text(words, window, cx);
                         } else if typed.trim().is_empty() {
-                            this.restore_with(text, &[], window, cx);
+                            this.restore_with(words, picked, window, cx);
                             this.text_changed(cx);
                         } else {
                             // Someone may be typing: the caret stays with it.
                             let state = this.input.read(cx);
                             let after = state.value().len() - state.cursor();
-                            this.restore_with(text, &[], window, cx);
+                            this.restore_with(words, picked, window, cx);
                             this.input.update(cx, |s, cx| {
                                 let caret = s.value().len() - after;
                                 s.set_selected_range(caret..caret, cx);
@@ -505,10 +513,24 @@ impl ChatComposer {
                     // in now, after the draft.
                     ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),
                     ComposerEvent::DraftBack(text, mentions) => {
+                        let input = this.input.read(cx);
+                        let (before, caret) = (input.value(), input.selected_range());
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
                         let left = store.read(cx).left_mentions();
                         let mentions = left.as_ref().unwrap_or(mentions);
                         this.restore_with(text, mentions, window, cx);
+                        // More came behind what was there: the caret stays in that,
+                        // unless it was at its end and the words go on there.
+                        this.input.update(cx, |s, cx| {
+                            let value = s.value();
+                            let at_end = caret == (before.len()..before.len());
+                            let stays = value
+                                .strip_prefix(&*before)
+                                .is_some_and(|more| !at_end || more.starts_with("\n\n"));
+                            if stays && !before.is_empty() {
+                                s.set_selected_range(caret, cx);
+                            }
+                        });
                         this.text_changed(cx);
                         this.give_waiting(window, cx);
                     }
@@ -1114,10 +1136,15 @@ impl ChatComposer {
     /// and Send Next need no more: they go to the turn or chat already
     /// running, not to a model the list names.
     fn has_message(&self, cx: &App) -> bool {
+        !self.composer.read(cx).uploading() && self.has_something_to_send(cx)
+    }
+
+    /// [`Self::has_message`], a file still on its way or not: without a model
+    /// it waits for one, which Send then says.
+    fn has_something_to_send(&self, cx: &App) -> bool {
         let composer = self.composer.read(cx);
         let has_text = !self.text(cx).trim().is_empty();
         !self.offline
-            && !composer.uploading()
             && !composer.send_blocked()
             && !composer.draft_reading()
             && !composer.awaiting_content()
@@ -1243,13 +1270,21 @@ impl ChatComposer {
         if !self.can_send(cx) {
             // No list for the chat (it failed, or a new daemon session has
             // not answered): Send asks for it again.
-            let had_message = self.has_message(cx);
+            let had_message = self.has_something_to_send(cx);
             self.composer
                 .update(cx, |c, cx| c.ask_list_again(had_message, cx));
             if self.streaming && self.has_message(cx) {
-                let waits = self.waits;
-                self.composer
-                    .update(cx, |c, cx| c.say_not_queueable(waits, cx));
+                // The queue and a running Hermes turn take words: files without
+                // any wait for its end.
+                let queues = self.follow_ups && self.queues(cx);
+                let (waits, words_alone) = (self.waits, queues || self.steers(cx));
+                self.composer.update(cx, |c, cx| {
+                    if words_alone {
+                        c.say_kept(waits, cx);
+                    } else {
+                        c.say_not_queueable(waits, cx);
+                    }
+                });
             }
             return;
         }
@@ -1299,21 +1334,34 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.give_home(text, used, None, window, cx);
+    }
+
+    /// [`Self::give_back`], on its `way` home from other drafts.
+    pub fn give_home(
+        &mut self,
+        text: &str,
+        used: crate::stores::composer::OneShot,
+        way: Option<crate::stores::composer::WayHome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Not sent: what was its draft's stays, whoever's draft it is now.
         self.message_kept(&used, cx);
         let ticket = self.composer.read(cx).goes_back_to(&used);
         self.give_for(
             ticket,
-            Given::Refused(text.into(), Box::new(used)),
+            Given::Refused(text.into(), Box::new(used), way),
             window,
             cx,
         );
     }
 
     /// A turn's send that failed with `error`: [`Self::give_back`], and a
-    /// refusal naming one of its files ([`ComposerStore::refused_at_send`])
-    /// marks that file's chip with its sentence. Every turn send's failure
-    /// comes here. True when a chip took the refusal: it says so itself.
+    /// refusal naming one of its files ([`OneShot::refused_with`])
+    /// marks that file's chip with its sentence. True when a chip took the
+    /// refusal: it says so itself. So it is once another account is in charge, to
+    /// which nothing is said of it.
     pub fn send_failed(
         &mut self,
         text: &str,
@@ -1322,25 +1370,19 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.give_back(text, used.unresolved(error), window, cx);
-        self.refused_at_send(error, cx)
-    }
-
-    /// [`ComposerStore::refused_at_send`], also for a message given back that
-    /// waits for its draft to be read.
-    pub fn refused_at_send(
-        &mut self,
-        error: &conduit_daemon::RpcError,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let mut waits = false;
-        for (_, given) in &mut self.waiting {
-            if let Given::Refused(_, used) = given {
-                waits |= used.refused_at_send(error);
-            }
+        if !self.composer.read(cx).takes_back(&used) {
+            self.message_kept(&used, cx);
+            self.composer.update(cx, |c, cx| c.let_go(&used, cx));
+            return true;
         }
-        let shown = (self.composer).update(cx, |c, cx| c.refused_at_send(error, cx));
-        waits || shown
+        let mut used = used.unresolved(error);
+        let refused = used.refused_with(error);
+        self.give_back(text, used, window, cx);
+        let Some(file) = refused else {
+            return false;
+        };
+        (self.composer).update(cx, |c, cx| c.file_refused(file, cx));
+        true
     }
 
     /// What the last message took along from the draft, held until its send
@@ -1436,8 +1478,9 @@ impl ChatComposer {
         let state = self.input.read(cx);
         let value = state.value().to_string();
         let cursor = state.cursor();
+        let mentions = self.mentions(cx);
         self.composer
-            .update(cx, |c, cx| c.draft_changed(&value, cx));
+            .update(cx, |c, cx| c.draft_changed(&value, mentions, cx));
         let options = self.composer.read(cx).options.clone();
         // `#` as the model the message goes to takes context (an `@` one's).
         let context = self.composer.read(cx).context_offered();
@@ -3135,15 +3178,6 @@ impl ChatComposer {
         menu.show(at, window, cx);
     }
 
-    /// Clears the field after its text was kept as a note.
-    pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.take_text(window, cx);
-        let along = self.along.clone();
-        self.composer
-            .update(cx, |c, cx| c.draft_settled(&along, true, cx));
-        cx.notify();
-    }
-
     // ── Panels ──────────────────────────────────────────────────────────
 
     fn open_server_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3525,7 +3559,8 @@ fn context_chip(
 }
 
 pub(crate) use super::composer_notices::{
-    composer_notice, composer_notice_about, send_blocked_about, send_blocked_why,
+    attachment_failed_text, composer_notice, composer_notice_about, send_blocked_about,
+    send_blocked_why,
 };
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.
@@ -3596,7 +3631,14 @@ fn attachment_view(
         .read(cx)
         .held_destination(a)
         .map(|(name, apple)| held_destination_text(&l10n, name.as_deref(), apple));
-    let label = attachment_label(&a.name, &detail, destination.as_deref());
+    // The chip has one short line: the rest of why it failed is said here.
+    let why = (a.said().filter(|_| a.refusal().is_none()))
+        .map(|said| attachment_failed_text(&a.name, Some(said), &l10n));
+    let label = attachment_label(
+        &a.name,
+        why.as_deref().unwrap_or(&detail),
+        destination.as_deref(),
+    );
     let id = a.local_id;
     let retry = a.can_retry().then(|| {
         let composer = composer.clone();
@@ -3632,9 +3674,9 @@ fn attachment_view(
         .id(ElementId::NamedInteger("composer-attachment".into(), id))
         .role(Role::Group)
         .aria_label(SharedString::from(label))
-        .when_some(destination, |d, goes| {
+        .when_some(destination.or(why), |d, more| {
             d.tooltip(conduit_components::views::focus::tooltip_builder(
-                goes.into(),
+                more.into(),
                 None,
             ))
         })
@@ -4574,7 +4616,7 @@ impl Render for ChatComposer {
                     gpui_kit::MouseButton::Left,
                     cx.listener(|c, _, _, cx| {
                         if !c.send_offered(cx) {
-                            let had_message = c.has_message(cx);
+                            let had_message = c.has_something_to_send(cx);
                             c.composer
                                 .update(cx, |s, cx| s.ask_list_again(had_message, cx));
                         }
@@ -5310,6 +5352,7 @@ mod tests {
     mod keyboard;
     mod mcp_content;
     mod menu_keys;
+    mod no_model;
     mod placeholder;
     mod waiting_answer;
 
@@ -6847,7 +6890,7 @@ mod tests {
                 ]
             ))
         );
-        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.update(|window, cx| view.update(cx, |c, cx| c.take_text(window, cx)));
         cx.simulate_input("Read @sr");
         settle(cx);
         assert_eq!(
@@ -6864,7 +6907,7 @@ mod tests {
         );
         cx.simulate_keystrokes("enter");
         assert_eq!(value(&view, cx), "Read @file:src/tides.py ");
-        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.update(|window, cx| view.update(cx, |c, cx| c.take_text(window, cx)));
         cx.simulate_input("/queue li");
         settle(cx);
         assert_eq!(
@@ -6879,7 +6922,7 @@ mod tests {
         );
         // Words with nothing to complete: no menu shows, and the keys go to
         // the field.
-        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.update(|window, cx| view.update(cx, |c, cx| c.take_text(window, cx)));
         cx.simulate_input("/queue tidy the shed");
         settle(cx);
         for key in ["up", "down", "tab"] {

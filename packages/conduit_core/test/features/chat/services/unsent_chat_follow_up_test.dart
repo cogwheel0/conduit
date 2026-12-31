@@ -317,11 +317,16 @@ void main() {
       ];
       box.addNote(noteId: 'seen', displayName: 'Seen');
       await send();
-      final failed = c.read(activeConversationProvider)!;
-      check(isUnstoredChat(failed)).isTrue();
+      final failed = c.read(activeConversationProvider);
+      // A message stands there with Retry. A comparison is New Chat's again.
+      check(failed == null).equals(compares);
+      check(isUnstoredChat(failed)).equals(!compares);
       check(shown()).deepEquals(['seen']);
       if (compares) {
-        final other = failed.copyWith(id: 'other');
+        final at = DateTime.utc(2026);
+        final other = Conversation(
+          id: 'other', title: 'Other', createdAt: at, updatedAt: at,
+        );
         c.read(draftBoxesProvider).opening(other);
         c.read(activeConversationProvider.notifier).set(other);
         check(shown()).isEmpty();
@@ -1022,10 +1027,11 @@ void main() {
           chat['pinned'],
           chat['archived'],
         ),
-      ).equals(('Wading birds', 'birds', true, true));
+        // Archived, it left its folder.
+      ).equals(('Wading birds', null, true, true));
       final row = (await db.select(db.chats).get()).single;
       check((row.id, row.title, row.folderId, row.pinned, row.archived))
-          .equals((chatId, 'Wading birds', 'birds', true, true));
+          .equals((chatId, 'Wading birds', null, true, true));
       check(client.createChatCalls).equals(1);
       check(await waiting()).isEmpty();
     }
@@ -1378,6 +1384,10 @@ void main() {
       await pumpEventQueue();
       client.holdCreate!.complete();
       await Future.wait([sending, arranging]);
+      await db
+          .select(db.outboxOps)
+          .watch()
+          .firstWhere((waiting) => waiting.isEmpty);
 
       final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
       final made = server.getChatById(chatId)!;
@@ -1388,9 +1398,9 @@ void main() {
           made['pinned'],
           made['archived'],
         ),
-      ).equals(('Wading birds', 'birds', true, true));
+      ).equals(('Wading birds', null, true, true));
       final chat = '/api/v1/chats/$chatId';
-      check(app.web.asked)..contains(chat)..contains('$chat/folder');
+      check(app.web.asked.where((path) => path.startsWith(chat))).isEmpty();
       check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
     });
 

@@ -1,6 +1,19 @@
 //! How Quick Ask is drawn.
 
 use super::*;
+use crate::stores::composer::is_hermes_agent_id;
+
+impl QuickAskView {
+    /// Whether the next answer is saved with the chats: not where the account
+    /// may have temporary chats alone, but for a Hermes agent's, which are not
+    /// that server's.
+    pub(super) fn answer_saved(&self, cx: &App) -> bool {
+        let next = self.composer_store.read(cx).next_model();
+        let session = self.stores.session.read(cx);
+        !session.capabilities().temporary_chats_only
+            || next.is_some_and(|m| is_hermes_agent_id(&m.id))
+    }
+}
 
 impl Render for QuickAskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -161,8 +174,15 @@ impl Render for QuickAskView {
                             .id("quick-ask-notice")
                             .role(Role::Status)
                             .aria_label(SharedString::from(n.clone()))
+                            // One line is all there is room for.
+                            .when(n.contains('\n'), |d| {
+                                d.tooltip(conduit_components::views::focus::tooltip_builder(
+                                    n.clone().into(),
+                                    None,
+                                ))
+                            })
                             .truncate()
-                            .child(SharedString::from(n))
+                            .child(SharedString::from(n.replace('\n', " ")))
                     })),
             )
             .child(crate::views::chat::inline_web::frame_end())

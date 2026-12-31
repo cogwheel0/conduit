@@ -7,6 +7,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
@@ -41,6 +42,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
@@ -108,6 +110,16 @@ final class HermesService {
             if (sessionId != null) unawaited(_announceRetitled(sessionId));
           },
         );
+    // A change is shown while Hermes is asked, and no longer once it refused.
+    _askedWatch = _container.listen<int>(
+      hermesSessionsShownOtherwiseProvider,
+      (_, _) => _announce(),
+    );
+    // The windows read their chats again, with their thoughts or without.
+    _thinkingWatch = _container.listen<int>(
+      hermesThinkingChangesProvider,
+      (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
+    );
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -152,6 +164,8 @@ final class HermesService {
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
+  ProviderSubscription<int>? _askedWatch;
+  ProviderSubscription<int>? _thinkingWatch;
   ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
   _titleWatch;
 
@@ -176,6 +190,8 @@ final class HermesService {
     _serverWatch?.close();
     connection.dispose();
     _scheduledWatch?.close();
+    _askedWatch?.close();
+    _thinkingWatch?.close();
     _titleWatch?.close();
   }
 
@@ -259,6 +275,7 @@ final class HermesService {
         debugMessage: '${error.message}',
       );
     }
+    await endDemoForHermes(_container);
     _announce();
     return settings();
   }
@@ -446,17 +463,25 @@ final class HermesService {
     // revokes it instead of writing tokens onto a different connection.
     final writeCredentials = _config.nativeCredentialsWriter();
     try {
-      await const HermesDesktopConnectionCoordinator().signInNative(
-        _container.read(hermesConfigProvider),
-        service: service,
-        onCredentialsChanged: writeCredentials,
-      );
+      final signedIn = await const HermesDesktopConnectionCoordinator()
+          .signInNative(
+            _container.read(hermesConfigProvider),
+            service: service,
+            onCredentialsChanged: writeCredentials,
+          );
+      if (!signedIn) {
+        throw const RpcError(
+          code: ConduitErrorCodes.cancelled,
+          debugMessage: 'the browser was closed',
+        );
+      }
     } on DioException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.unauthorized,
         debugMessage: 'Hermes sign-in failed (${error.response?.statusCode})',
       );
     }
+    await endDemoForHermes(_container);
     _announce();
     return settings();
   }
@@ -486,6 +511,10 @@ final class HermesService {
       // Both lists are read from one connection: rows read before another
       // came into use are never kept, shown or read on for it.
       final generation = _generationNow;
+      // Hermes is still asked: the list it gave last, with that.
+      if (hermesIsChangingSessions(_container.read(hermesApiServiceProvider))) {
+        if (_lastListed() case final last?) return last;
+      }
       final began = _listBegins();
       final read = await _readLists();
       if (generation == _generationNow) return _listed(read, began);
@@ -542,16 +571,17 @@ final class HermesService {
       for (final id in _opened)
         if (_known[id] case final session? when !session.hidden) session,
     ];
-    final active = [
+    final service = _container.read(hermesApiServiceProvider);
+    final active = hermesRowsAsAsked(service, archived: false, [
       ...sessions,
       for (final session in opened)
         if (!session.archived) session,
-    ];
-    final archivedRows = [
+    ]);
+    final archivedRows = hermesRowsAsAsked(service, archived: true, [
       ...archived,
       for (final session in opened)
         if (session.archived) session,
-    ];
+    ]);
     // Scheduled agents' runs are left out here, as the phone's list leaves
     // them out, when a server could not leave them out itself; how many
     // is said, so a list of only runs does not read as empty.
@@ -915,31 +945,6 @@ final class HermesService {
       args: <String, String>{'sessionId': id},
       debugMessage: 'no such Hermes session',
     );
-  }
-
-  Future<HermesSessions> rename(HermesRename request) =>
-      _guard(() => _changingRow(request.id, () => _rename(request)));
-
-  Future<HermesSessions> _rename(HermesRename request) async {
-    final generation = _serverGeneration;
-    final title = hermesSessionRename(request.title);
-    if (title == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a session needs a title',
-      );
-    }
-    final deletes = _deletes;
-    await _sessions().rename(request.id, title);
-    _stillServer(generation);
-    // A session opened past the list keeps its row here.
-    if (_known[request.id] case final known?
-        when !_deletedSince(request.id, deletes)) {
-      _known[request.id] = known.copyWith(title: title);
-      _rowChanged(request.id);
-    }
-    _announce();
-    return _sessionsAfterChange(generation);
   }
 
   Future<HermesSessions> delete(String id) =>
@@ -1868,12 +1873,7 @@ final class HermesService {
     } on RpcError {
       rethrow;
     } on StateError catch (error) {
-      if (hermesSignedOut(error)) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthorized,
-          args: <String, String>{'reason': 'signedOut'},
-        );
-      }
+      if (hermesSignedOut(error)) throw hermesSignedOutRefusal;
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         retryable: true,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
+import '../answer_keeper.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_compile_service.dart';
 import '../markdown_document_controller.dart';
@@ -608,21 +609,39 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
         onError: (Object error, StackTrace stackTrace) {
           if (!mounted ||
               !identical(_latexStartupFuture, startupFuture) ||
-              !widget.document.hasLatex ||
-              LatexRenderingServer.isStarted) {
+              !widget.document.hasLatex) {
             return;
           }
+          LatexRenderingServer.running
+            ..removeListener(_onLatexRuns)
+            ..addListener(_onLatexRuns);
+          _onLatexRuns();
           _scheduleLatexStartupRetry();
         },
       ),
     );
   }
 
+  /// Another text can start the engine: this one draws its formulas then, too.
+  void _onLatexRuns() {
+    if (!LatexRenderingServer.isStarted) return;
+    _cancelLatexStartupRetry();
+    context
+        .getInheritedWidgetOfExactType<AnswerKeeperScope>()
+        ?.keeper
+        .engineRuns(context);
+    _startLatexStartup(notify: true);
+  }
+
   void _scheduleLatexStartupRetry() {
-    if (_latexStartupRetryTimer != null) {
+    if (_latexStartupRetryTimer != null || LatexRenderingServer.isStarted) {
       return;
     }
     if (_latexStartupRetryCount >= _maxLatexStartupRetryCount) {
+      context
+          .getInheritedWidgetOfExactType<AnswerKeeperScope>()
+          ?.keeper
+          .engineGivenUp(context);
       return;
     }
 
@@ -640,6 +659,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   }
 
   void _cancelLatexStartupRetry() {
+    LatexRenderingServer.running.removeListener(_onLatexRuns);
     _latexStartupRetryTimer?.cancel();
     _latexStartupRetryTimer = null;
   }

@@ -27,6 +27,7 @@ final class ChatRefusalsPort {
       refusal: switch (refusal) {
         ChatRefusal.changed => ChatRefusalKind.changed,
         ChatRefusal.moved => ChatRefusalKind.moved,
+        ChatRefusal.deleted => ChatRefusalKind.deleted,
         ChatRefusal.gone => ChatRefusalKind.gone,
       },
       title: shownChatNameOf(title),

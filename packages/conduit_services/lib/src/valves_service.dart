@@ -60,13 +60,13 @@ final class ValvesService {
     final model = await _model(query.modelId);
     sameAccount();
     Map<String, dynamic>? permissions;
+    (Object, StackTrace)? unread;
     try {
-      permissions = await readSettled(
-        _container,
-        userPermissionsProvider.future,
-      );
-    } on Object {
-      permissions = null;
+      forgetFailure(_container, userPermissionsProvider);
+      permissions = await readFirstAnswer(_container, userPermissionsProvider);
+    } on Object catch (error, stackTrace) {
+      permissions = _container.read(userPermissionsProvider).value;
+      if (!refusedByServer(error)) unread = (error, stackTrace);
     }
     List<core.Model> models;
     try {
@@ -90,6 +90,12 @@ final class ValvesService {
       selectedToolIds: query.toolIds,
       selectedFilterIds: query.filterIds,
     );
+    // None, as nobody could say what the account may do: a failure, which the
+    // window asks again about.
+    if (unread case (final error, final stackTrace)?
+        when permissions == null && found.isEmpty) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
     return ValveTargets(
       targets: <ValveTarget>[
         for (final target in found)

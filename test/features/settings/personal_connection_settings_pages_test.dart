@@ -59,6 +59,17 @@ Map<String, dynamic> _terminal(String url, {bool enabled = false}) =>
       'config': <String, dynamic>{},
     };
 
+/// The API of the account [token] signs in, on [server].
+ApiService _apiOf(FakeUserSettingsServer server, String token) => ApiService(
+  serverConfig: const ServerConfig(
+    id: 'server-1',
+    name: 'Home server',
+    url: 'https://owui.example',
+  ),
+  workerManager: WorkerManager(),
+  authToken: token,
+)..dio.httpClientAdapter = server;
+
 /// The pages of Settings for personal connections, driven as either renderer
 /// drives them, over a fake settings server answering on real time.
 final class _Rig {
@@ -123,6 +134,21 @@ final class _Rig {
   Future<void> change(String id, [Object? value = true]) =>
       settle(module.handleChange(id, value, _l10n));
 
+  /// Another account is signed in, over its own API, and its list is read.
+  Future<void> signInAnother() {
+    final api = _apiOf(server, 'token-b');
+    current = false;
+    useSession(
+      PersonalConnectionsSession(
+        api: api,
+        authSnapshot: api.captureAuthSnapshot(),
+        accountName: 'Sam',
+        isCurrent: () => true,
+      ),
+    );
+    return settle(container.read(personalConnectionsProvider.future));
+  }
+
   Future<void> leave(String id) async {
     module.pageLeft(id);
     await settle(Future<void>.value());
@@ -133,7 +159,8 @@ final class _Rig {
   /// without timers, so draining the event queue is enough.
   Future<void> settle(Future<Object?> work) async {
     await work;
-    await pumpEventQueue();
+    // A switch lets go of the page before its server has answered.
+    await pumpEventQueue(times: 60);
   }
 }
 
@@ -152,16 +179,7 @@ void main() {
         'system': 'Be brief',
       },
     });
-    api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'server-1',
-        name: 'Home server',
-        url: 'https://owui.example',
-      ),
-      workerManager: WorkerManager(),
-      authToken: 'token-a',
-    );
-    api.dio.httpClientAdapter = server;
+    api = _apiOf(server, 'token-a');
   });
 
   Future<_Rig> pump({
@@ -646,6 +664,60 @@ void main() {
       await rig.change(_row('name'), 'Alpha renamed');
       expect(rig.row(_alpha, '$_alpha-test-result'), isNull);
     });
+
+    test('a switch on its way for one account is not shown to the next', () async {
+      final rig = await pump();
+      await rig.open(_list);
+      bool? waits() => rig.row(_list, _alpha)?.pending;
+      rig.server.gateFirstPost();
+      final saving = rig.module.handleChange(
+        '${_row('enabled')}:off',
+        true,
+        _l10n,
+      );
+      await rig.server.postEntered.future;
+      await rig.settle(saving);
+      expect(waits(), isTrue);
+
+      await rig.signInAnother();
+      expect(waits(), isNull);
+      rig.server.releasePost.complete();
+      await rig.settle(Future<void>.value());
+      expect(waits(), isNull);
+    });
+
+    test("a switch's failure is said to the account it was pressed for", () async {
+      final rig = await pump();
+      await rig.open(_list);
+      String? notice() => rig.row(_list, '$_list-notice')?.title;
+      rig.server.refusePosts = 1;
+      await rig.change('${_row('enabled')}:off');
+      expect(notice(), isNotNull);
+      await rig.signInAnother();
+      expect(notice(), isNull);
+    });
+
+    for (final ownFailure in [false, true]) {
+      test('a failure that comes once another account is signed in is not said '
+          'to it${ownFailure ? ", and leaves that account's own" : ''}', () async {
+        final rig = await pump();
+        await rig.open(_list);
+        String? notice() => rig.row(_list, '$_list-notice')?.title;
+        rig.server
+          ..refusePosts = 2
+          ..gateFirstPost();
+        await rig.change('${_row('enabled')}:off');
+        await rig.server.postEntered.future;
+
+        await rig.signInAnother();
+        if (ownFailure) await rig.change('${_row('enabled')}:off');
+        expect(notice(), ownFailure ? isNotNull : isNull);
+
+        rig.server.releasePost.complete();
+        await rig.settle(Future<void>.value());
+        expect(notice(), ownFailure ? isNotNull : isNull);
+      });
+    }
 
     test('an entry the form cannot edit shows its values read-only, '
         'and its switch saves at once', () async {

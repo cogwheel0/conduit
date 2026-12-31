@@ -21,6 +21,9 @@ final class ScriptedOpenAi {
   final List<List<Map<String, dynamic>>> requests =
       <List<Map<String, dynamic>>>[];
 
+  /// How many of the next questions are refused, as `fail` is.
+  int refusals = 0;
+
   /// Answers for a question, given in turn.
   final Map<String, List<String>> replies = <String, List<String>>{};
   final Map<String, Completer<void>> _holds = <String, Completer<void>>{};
@@ -105,7 +108,8 @@ final class ScriptedOpenAi {
       return true;
     });
 
-    if (question == 'fail') {
+    if (question == 'fail' || refusals > 0) {
+      if (refusals > 0) refusals--;
       response
         ..statusCode = 500
         ..headers.contentType = ContentType.json

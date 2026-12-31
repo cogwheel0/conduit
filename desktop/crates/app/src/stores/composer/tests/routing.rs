@@ -5,8 +5,10 @@
 use super::*;
 
 mod context;
+mod folder_pair;
 mod librechat;
 mod limits;
+mod no_model;
 mod recheck;
 mod switched_off;
 
@@ -270,6 +272,7 @@ fn a_file_the_core_refuses_says_why_and_stays_for_try_again(cx: &mut TestAppCont
                 reason: Some("tooManyImages".into()),
                 limit: Some(4),
                 refusal: None,
+                said: None,
             })
         })
     });
@@ -480,6 +483,7 @@ fn a_librechat_file_refused_for_https_says_where_to_sign_in() {
         id: Some(1),
         name: "Tide table.txt".into(),
         https_only: Some(whose),
+        said: None,
     };
     assert_eq!(
         crate::views::chat::composer::composer_notice(&l, &failed),
@@ -506,6 +510,7 @@ fn a_chip_that_leaves_or_is_tried_again_says_which(cx: &mut TestAppContext) {
                 reason: Some("documentTooLarge".into()),
                 limit: None,
                 refusal: None,
+                said: None,
             })
         })
     });
@@ -551,6 +556,37 @@ fn a_chip_that_leaves_or_is_tried_again_says_which(cx: &mut TestAppContext) {
     cx.run_until_parked();
     store.update(cx, |s, cx| s.discard_message(cx));
     assert_eq!(gone(&seen), [first, second, second], "emptied unsent");
+}
+
+/// A message just sent shows its picture from what the window holds: no server
+/// has it, and the daemon let it go. The message carries its name, not its
+/// bytes, and they go with it.
+#[gpui_kit::test]
+fn a_sent_message_shows_the_picture_held_for_it(cx: &mut TestAppContext) {
+    use crate::stores::held_pictures;
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT]), ("c-owui", &["kestrel"])];
+    for (chat, held) in [("c-direct", true), ("c-owui", false)] {
+        let (_daemon, store, _asked) = routed_store(LISTS, true, cx);
+        open_chat(&store, chat, cx);
+        let picture = a_file("heron.png");
+        let bytes = std::fs::read(&picture).unwrap();
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&picture), cx));
+        cx.run_until_parked();
+        let sent = store.read_with(cx, |s, _| s.pending_message("What is this?".into()));
+        assert_eq!(sent.files[0].data_url, None, "{chat}");
+        let file = sent.files[0].in_chat.as_ref().map(|picture| {
+            assert_eq!(picture.size, bytes.len() as i64);
+            held_pictures::file(&picture.name).expect("one the window holds")
+        });
+        assert_eq!(file.is_some(), held, "{chat}");
+        let Some(file) = file else { continue };
+        assert_eq!(held_pictures::read(&file).as_deref(), Some(&bytes));
+        store.update(cx, |s, cx| s.clear_message(cx));
+        cx.run_until_parked();
+        assert!(held_pictures::read(&file).is_some(), "still shown");
+        drop(sent);
+        assert!(held_pictures::read(&file).is_none(), "kept for nothing");
+    }
 }
 
 /// Review (4873525383): a file added for an `@` model whose verdict is

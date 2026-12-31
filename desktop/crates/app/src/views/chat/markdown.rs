@@ -21,10 +21,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::with_alpha;
-use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, InlineMath};
+use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, FillOf, InlineMath, placed};
 use gpui_kit::base::text::{
-    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-    TextViewMotion, markdown_ast as mdast,
+    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
+    MarkdownPlugin, TextViewMotion, markdown_ast as mdast,
 };
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
@@ -35,25 +35,30 @@ use gpui_kit::{
 
 use super::CitationTarget;
 use super::fence::{Fences, Line};
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::views::channels::link;
 
 /// The TextView for one message's markdown. `key` names the message, so a
 /// citation knows whose sources it points into.
-pub fn chat_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    chat_text_live(state, key, false)
+pub fn chat_text(state: &Entity<TextViewState>, key: SharedString, l10n: &L10n) -> TextView {
+    chat_text_live(state, key, false, l10n)
 }
 
 /// [`chat_text`] for words Open WebUI holds (a channel's, an app's, a report
 /// its server wrote): a link in them to a channel there opens here.
-pub fn server_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    chat_text_of(state, key, true)
+pub fn server_text(state: &Entity<TextViewState>, key: SharedString, l10n: &L10n) -> TextView {
+    chat_text_of(state, key, true, l10n)
 }
 
 /// [`chat_text`] whose links are Open WebUI's when `server` says so, as an
 /// answer carries it.
-pub fn chat_text_of(state: &Entity<TextViewState>, key: SharedString, server: bool) -> TextView {
-    chat_text_in(state, key, server, None, false)
+pub fn chat_text_of(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    server: bool,
+    l10n: &L10n,
+) -> TextView {
+    chat_text_in(state, key, server, None, false, false, l10n)
 }
 
 /// [`chat_text`] for a message that may still be `streaming`: a diagram's
@@ -62,8 +67,9 @@ pub fn chat_text_live(
     state: &Entity<TextViewState>,
     key: SharedString,
     streaming: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, false, None, streaming)
+    chat_text_in(state, key, false, None, streaming, false, l10n)
 }
 
 /// [`chat_text_live`] for one stretch of an answer's text, whose Python
@@ -75,8 +81,19 @@ pub fn chat_answer_text(
     server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, server, part, streaming)
+    chat_text_in(state, key, server, part, streaming, false, l10n)
+}
+
+/// [`chat_text`] of one's own message, `in_bubble` where it stands in one.
+pub fn chat_question_text(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    in_bubble: bool,
+    l10n: &L10n,
+) -> TextView {
+    chat_text_in(state, key, false, None, false, in_bubble, l10n)
 }
 
 fn chat_text_in(
@@ -85,21 +102,47 @@ fn chat_text_in(
     server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
+    in_bubble: bool,
+    l10n: &L10n,
 ) -> TextView {
     let link_key = key.clone();
+    let fill = super::found::fill_of(state.entity_id());
     TextView::new(state)
+        // A note's title is read in the app's language, and whether a PDF's link opens
+        // goes by whose words they are: read again as either changes.
+        .markdown_extensions(
+            MarkdownExtensions::default()
+                .parser_revision(super::note_title::revision(l10n) << 1 | u64::from(server)),
+        )
         .motion(stream_motion())
-        .plugin(InlineMath)
-        .plugin(BlockMath)
+        .plugin(super::note_title::NoteQuotePlugin)
+        .plugin(InlineMath {
+            fill: Some(fill.clone()),
+        })
+        .plugin(BlockMath {
+            fill: Some(fill.clone()),
+        })
         .plugin(super::diagrams::ChatCodePlugin {
             key: key.clone(),
             part,
             streaming,
+            in_bubble,
+            text: state.entity_id(),
         })
-        .plugin(super::remote_image::MediaBlockPlugin { server })
-        .plugin(super::pdf_card::PdfLinkPlugin { server })
-        .plugin(super::remote_image::ImagePlugin)
-        .plugin(CitePlugin { key })
+        .plugin(super::remote_image::MediaBlockPlugin {
+            server,
+            text: state.entity_id(),
+        })
+        .plugin(super::pdf_card::PdfLinkPlugin {
+            server,
+            fill: fill.clone(),
+        })
+        .plugin(super::remote_image::ImagePlugin { fill: fill.clone() })
+        .plugin(super::note_title::NoteTitlePlugin {
+            locale: l10n.locale(),
+            fill: fill.clone(),
+        })
+        .plugin(CitePlugin { key, fill })
         .image_source(resolve_image)
         .on_link_click(move |url, event, window, cx| {
             if let Some(target) = url.strip_prefix(CITE_SCHEME) {
@@ -185,6 +228,7 @@ struct Cite {
 /// Citation pills that open the source popover.
 struct CitePlugin {
     key: SharedString,
+    fill: FillOf,
 }
 
 impl MarkdownPlugin for CitePlugin {
@@ -227,6 +271,7 @@ impl MarkdownPlugin for CitePlugin {
         cx: &mut App,
     ) -> Option<InlineElement> {
         let cite = node.data::<Cite>()?.clone();
+        let fill = (self.fill)(node, cx);
         let t = cx.conduit();
         let r = t.roles;
         let size = (f32::from(context.font_size()) * 0.72).round();
@@ -271,14 +316,19 @@ impl MarkdownPlugin for CitePlugin {
             .items_center()
             .justify_center()
             .rounded(px(h / 2.))
-            .when(background, |d| {
-                d.bg(with_alpha(r.text, if t.dark { 0.14 } else { 0.08 }))
+            .map(|d| match &fill {
+                // The match's colour is the pill's own, under words that read on it.
+                Some(fill) => d.bg(fill.color).text_color(r.text),
+                None => d
+                    .when(background, |d| {
+                        d.bg(with_alpha(r.text, if t.dark { 0.14 } else { 0.08 }))
+                    })
+                    .hover(|s| s.bg(with_alpha(r.text, if t.dark { 0.22 } else { 0.14 })))
+                    .text_color(r.text_subtle),
             })
-            .hover(|s| s.bg(with_alpha(r.text, if t.dark { 0.22 } else { 0.14 })))
             .cursor_pointer()
             .text_size(px(size))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(r.text_subtle)
             .child(div().truncate().child(SharedString::from(label)))
             .on_hover(move |hovered: &bool, window, cx| {
                 let Some(transcript) = hover_target.as_ref().and_then(|t| t.upgrade()) else {
@@ -295,7 +345,7 @@ impl MarkdownPlugin for CitePlugin {
                 cx.stop_propagation();
                 show_citation(&key, numbers.clone(), event.position(), window, cx)
             });
-        Some(InlineElement::new(pill).with_baseline(px(h - 3.)))
+        Some(InlineElement::new(placed(pill, fill)).with_baseline(px(h - 3.)))
     }
 }
 
@@ -407,24 +457,134 @@ mod tests {
 #[cfg(test)]
 mod parser_tests {
     use gpui_kit::component::text::TextViewState;
-    use gpui_kit::gpui::{self, AppContext as _, TestAppContext};
+    use gpui_kit::gpui::{self, TestAppContext};
+    use gpui_kit::prelude::*;
+    use gpui_kit::{Context, Entity, Window, div};
+
+    /// A text's view alone in a window.
+    struct Drawn(Entity<TextViewState>);
+
+    impl Render for Drawn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(super::chat_text(
+                &self.0,
+                "deep".into(),
+                &crate::l10n::L10n::new("en"),
+            ))
+        }
+    }
+
+    /// Quotes and lists are drawn up to 10 deep with 8 marks in them, and what is
+    /// deeper as text: read on a thread like the system's smallest, which reads
+    /// the longer texts, and drawn on this one.
+    #[gpui::test]
+    fn what_is_deeper_than_the_limit_is_text(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mix = |times: usize, marks: usize| {
+            "> - ".repeat(times) + &"**a <b>b ".repeat(marks) + "tide" + &" b</b> a**".repeat(marks)
+        };
+        let around = |open: &str, close: &str| open.repeat(3_000) + "tide" + &close.repeat(3_000);
+        // Each with how many `>` are left in it as text.
+        for (text, left) in [
+            (mix(5, 4), 0),
+            (mix(6, 4), 1),
+            (mix(5, 5), 2),
+            (around("> - ", ""), 3_000 - 5),
+            (around("**a <b>b ", " b</b> a**"), 2 * (3_000 - 4)),
+            (around("<div>", "</div>"), 2 * 3_000),
+        ] {
+            let read = text.clone();
+            let is_read = std::thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn(move || {
+                    gpui_kit::base::text::editor_host::parse_markdown(&read, Default::default())
+                        .is_ok()
+                })
+                .unwrap()
+                .join()
+                .unwrap();
+            assert!(is_read, "{}", &text[..12]);
+            let start = &text[..12];
+            let state = cx.new(|cx| TextViewState::markdown(&text, cx));
+            cx.run_until_parked();
+            let shown = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
+            assert!(shown.contains("tide"), "{start}");
+            assert_eq!(shown.matches('>').count(), left, "{start}");
+            assert!(left > 0 || !shown.contains(['*', '<']), "{start}: {shown}");
+            // Words are lost nowhere.
+            let words = |text: &str| text.matches('a').count();
+            assert_eq!(words(&shown), words(&text), "{start}");
+            let (_, window) = cx.add_window_view(move |_, _| Drawn(state));
+            window.run_until_parked();
+        }
+    }
+
+    /// The kinds of `node` and of what is in it.
+    fn outline(node: &markdown::mdast::Node) -> String {
+        let written = format!("{node:?}");
+        let kind = written.split([' ', '(']).next().unwrap();
+        match node.children() {
+            Some(children) if !children.is_empty() => {
+                let children: Vec<_> = children.iter().map(outline).collect();
+                format!("{kind}({})", children.join(" "))
+            }
+            _ => kind.to_string(),
+        }
+    }
 
     /// What the parser stumbled over (vendor/markdown/PATCHES.md), each with the
-    /// words that are shown.
+    /// words that are shown and the tree it is read as.
     #[gpui::test]
     fn a_text_view_reads_every_text(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        for (text, shown) in [
-            ("1. Run:\n   ```sh\n   ls\n\n- then", &["ls", "then"][..]),
-            ("- ```sh\n  ls\n1. then", &["ls", "then"]),
-            ("1. Depth:\n   $$\n   d\n- then", &["Depth", "then"]),
-            ("- | depth |\n  |---|\n- <3 m", &["depth", "<3 m"]),
+        for (text, shown, tree) in [
+            (
+                "1. Run:\n   ```sh\n   ls\n\n- then",
+                &["ls", "then"][..],
+                "Root(List(ListItem(Paragraph(Text) Code)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "- ```sh\n  ls\n1. then",
+                &["ls", "then"],
+                "Root(List(ListItem(Code)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "1. Depth:\n   $$\n   d\n- then",
+                &["Depth", "then"],
+                "Root(List(ListItem(Paragraph(Text) Math)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "- | depth |\n  |---|\n- <b",
+                &["depth", "<b"],
+                "Root(List(ListItem(Table(TableRow(TableCell(Text)))) ListItem(Paragraph(Text))))",
+            ),
+            (
+                "> | depth |\n# Tides\n\n| high |\n|---|",
+                &["depth", "Tides", "high"],
+                "Root(Blockquote(Paragraph(Text)) Heading(Text) Table(TableRow(TableCell(Text))))",
+            ),
+            (
+                "[a]: b\n-\nTides\n-",
+                &["Tides"],
+                "Root(Definition Heading(Text))",
+            ),
             (
                 "See [the tides](https://a.example/ \"High  \nlow\") here",
                 &["the tides", "here"],
+                "Root(Paragraph(Text Link(Text) Text))",
             ),
-            ("![map](a.png \"harbour@a.example  \nlow\") here", &["here"]),
+            (
+                "![map](a.png \"harbour@a.example\nlow\") here",
+                &["here"],
+                "Root(Paragraph(Image Text))",
+            ),
         ] {
+            // A text the guard gives as it is written has these words, too.
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            options.constructs.math_flow = true;
+            let read = outline(&markdown::to_mdast(text, &options).unwrap());
+            assert_eq!(read, tree, "{text:?}");
             let state = cx.new(|cx| TextViewState::markdown(text, cx));
             cx.run_until_parked();
             let read = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());

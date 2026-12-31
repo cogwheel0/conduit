@@ -14,11 +14,14 @@ import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -67,12 +70,35 @@ ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
 
 final _composerDraftStoreProvider =
     Provider.family<ComposerDraftStore, AppDatabase>(
-      (ref, database) => ComposerDraftStore(database),
+      (ref, database) =>
+          ComposerDraftStore(database, going: ref.watch(_goingProvider)),
     );
+
+/// The messages of this run that are on their way or wait, in every store.
+final _goingProvider = Provider<Set<String>>((_) => {});
 
 /// The store of the drafts in [database].
 ComposerDraftStore composerDraftStoreOf(Ref ref, AppDatabase database) =>
     ref.read(_composerDraftStoreProvider(database));
+
+/// The saved connection that a Hermes [chat]'s session is on, whichever is in use;
+/// that one where the chat doesn't say, or its own isn't saved any more. A chat's
+/// draft goes by it.
+HermesConnectionProfile? hermesConnectionOfChat(
+  ComposerDraftRead read,
+  Conversation? chat,
+) {
+  final saved = read(hermesConnectionsProvider);
+  if (chat?.metadata[kHermesConnectionIdentityMetadataKey]
+      case final String identity) {
+    final own = read(hermesConfigProvider.notifier)
+        .sessionOwners
+        .ownerOf(identity, saved);
+    if (own != null) return own;
+  }
+  final inUse = read(hermesActiveConnectionIdProvider);
+  return saved.where((profile) => profile.id == inUse).firstOrNull;
+}
 
 /// Where the drafts of the Hermes chats of [draftOwner] are.
 ({String scope, ComposerDraftStore store}) hermesChatDrafts(
@@ -90,14 +116,19 @@ typedef ComposerDraftRead = T Function<T>(ProviderListenable<T> provider);
 /// Stored chats use the same account/provenance database as their messages.
 /// Draft rows stay outside chat history, sync payloads, and the send queue.
 final composerDraftContextProvider = Provider<ComposerDraftContext>(
-  (ref) => resolveComposerDraftContext(
-    ref.watch,
-    active: ref.watch(activeConversationProvider),
-    selected: ref.watch(selectedModelProvider),
-    pendingFolderId: ref.watch(newChatDraftFolderProvider),
-    temporaryEnabled: openChatIsTemporary(ref.watch),
-  ),
+  openChatDraftContext,
 );
+
+/// [composerDraftContextProvider] of the chat open where [ref] is: a chat scope
+/// makes its own.
+ComposerDraftContext openChatDraftContext(Ref ref) =>
+    resolveComposerDraftContext(
+      ref.watch,
+      active: ref.watch(activeConversationProvider),
+      selected: ref.watch(selectedModelProvider),
+      pendingFolderId: ref.watch(newChatDraftFolderProvider),
+      temporaryEnabled: openChatIsTemporary(ref.watch),
+    );
 
 /// Where [active]'s composer draft lives (or a new chat's, in
 /// [pendingFolderId], when [active] is null): its owner, scope, chat id and
@@ -116,11 +147,18 @@ ComposerDraftContext resolveComposerDraftContext(
   final hermes = active != null
       ? isNativeHermesConversation(active)
       : selected != null && isHermesModel(selected);
-  final hermesOwner = hermes ? read(hermesDraftOwnerProvider) : null;
+  final inUse = hermes ? read(hermesDraftOwnerProvider) : null;
+  final connection = hermes && active != null
+      ? hermesConnectionOfChat(read, active)
+      : null;
+  final hermesOwner = connection == null
+      ? inUse
+      : HermesConnectionStore.draftOwner(connection);
   final ComposerDraftOwner owner = hermes
       ? (
           backend: 'hermes',
-          account: read(hermesActiveConnectionIdProvider) ?? '',
+          account:
+              connection?.id ?? read(hermesActiveConnectionIdProvider) ?? '',
           principal: hermesOwner ?? '',
           session: null,
         )
@@ -146,7 +184,10 @@ ComposerDraftContext resolveComposerDraftContext(
             : 'chat'
       : '${hermes ? 'new:hermes:$hermesOwner' : 'new'}:${pendingFolderId ?? ''}';
   AppDatabase? database;
-  if (!temporary && !readOnly && !(hermes && hermesOwner == null)) {
+  if (!temporary &&
+      !readOnly &&
+      !(hermes && hermesOwner == null) &&
+      !demoIsOn(read)) {
     if (active != null) {
       if (chatStorageKindOf(active) == ChatStorageKind.libreChat) {
         database = read(libreChatDatabaseProvider);
@@ -163,16 +204,53 @@ ComposerDraftContext resolveComposerDraftContext(
       );
     }
   }
+  final store = database == null
+      ? null
+      : read(_composerDraftStoreProvider(database));
+  if (connection != null &&
+      inUse != null &&
+      inUse != hermesOwner &&
+      !_isListedHere(read, active!.id)) {
+    // Once kept with the connection in use, and seen while it was.
+    final listedLater = read(_listedHereProvider);
+    store?.takesFrom(
+      'hermes:$inUse',
+      scope,
+      active.id,
+      staysThere: () => listedLater(active.id),
+    );
+  }
   return (
     owner: owner,
     scope: scope,
     chatId: active?.id ?? '',
-    store: database == null
-        ? null
-        : read(_composerDraftStoreProvider(database)),
+    store: store,
     temporary: temporary,
   );
 }
+
+/// Whether the Hermes in use is known to have a session of the chat [chatId]'s id
+/// itself: what is kept with it is that one's then.
+bool _isListedHere(ComposerDraftRead read, String chatId) =>
+    read(hermesSessionsProvider.exists) &&
+    read(
+      hermesSessionsProvider.select(
+        (listed) =>
+            !listed.isLoading &&
+            (listed.value?.any(
+                  (session) =>
+                      chatId ==
+                      '$kHermesSessionConversationIdPrefix${session.id}',
+                ) ??
+                false),
+      ),
+    );
+
+/// [_isListedHere] for a later moment, when the `read` of now may be over.
+final _listedHereProvider = Provider<bool Function(String chatId)>(
+  (ref) =>
+      (chatId) => _isListedHere(ref.container.read, chatId),
+);
 
 /// Whether the host's windows keep their drafts: as plain texts, and one for a new
 /// chat, whatever model it is for ([newChatDraftOfAnyModel]).
@@ -237,9 +315,12 @@ bool _isDirect(ComposerDraftRead read, Model? model) => model == null
 /// The account that has the chats, as the owner of what is no Hermes draft.
 ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
   backend: 'account',
-  // Two LibreChat accounts share the rest of the owner: without its own id,
-  // one's unsent text would stay in the other's composer.
-  account: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+  // The demo is nobody's, whichever account it is shown over. Two LibreChat
+  // accounts share the rest of the owner: without its own id, one's unsent text
+  // would stay in the other's composer.
+  account: demoIsOn(read)
+      ? 'demo'
+      : read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
       ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
       : read(activeServerProvider).value?.id ?? 'local',
   principal: _userId(read),
@@ -253,6 +334,8 @@ AppDatabase? _newChatDatabase(
   required bool hermes,
   required bool Function() onDevice,
 }) {
+  // Nothing of the demo is kept: it would be there after it.
+  if (demoIsOn(read)) return null;
   if (!hermes &&
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     // The account's, whatever model is picked, or none yet (offline after a

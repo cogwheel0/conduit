@@ -23,9 +23,11 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        defaultModelProvider,
         modelsProvider,
         openWebUiAccountStorageIsCertified,
-        reviewerModeProvider;
+        reviewerModeProvider,
+        selectedModelProvider;
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/settings_service.dart'
@@ -41,6 +43,7 @@ import 'package:drift/isolate.dart' show DatabaseOpener, DriftIsolate;
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart' show addTearDown;
 
 import 'fake_owui_auth_server.dart';
@@ -53,6 +56,23 @@ final List<Override> signedOut = <Override>[
   isAuthLoadingProvider2.overrideWithValue(false),
   authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
 ];
+
+/// Leaves no store to the test after this one. The loader outlives a reset, and
+/// would hand out this test's store, with who was in charge in it, to whatever
+/// loads the preferences next in the same isolate.
+void dropTestPreferences() {
+  PreferencesStore.debugReset();
+  PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
+}
+
+/// Selects model [id] in [app] as one nobody picked. The search for the default
+/// could still replace such a one, so it has ended first.
+Future<void> selectUnpicked(ProviderContainer app, String id) async {
+  final models = await readSettled(app, modelsProvider.future);
+  await readSettled(app, defaultModelProvider.future);
+  final model = models.firstWhere((model) => model.id == id);
+  app.read(selectedModelProvider.notifier).set(model);
+}
 
 /// The core as the service tests host it, with nothing of the desktop's:
 /// preferences and credentials in memory, Hive and the account databases
@@ -100,7 +120,7 @@ Future<CoreRuntime> startTestCore(
     for (final box in boxes) {
       await box.close();
     }
-    PreferencesStore.debugReset();
+    dropTestPreferences();
   }
 
   Future<Box<dynamic>> open(String name) async {

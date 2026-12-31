@@ -883,6 +883,15 @@ impl RenderOnce for ChatColumn {
     }
 }
 
+/// What an empty chat says, as the title of its page: one line, cut where the
+/// name in it is too long.
+pub fn chat_greeting(text: impl Into<SharedString>, t: &crate::ConduitTheme) -> Stateful<Div> {
+    heading("greeting", text, 1, 22., FontWeight::SEMIBOLD, t.roles.text)
+        .max_w_full()
+        .truncate()
+        .text_center()
+}
+
 /// The empty chat as the phone draws it: the greeting in the middle of the
 /// page and the composer at the bottom, where every chat has it. (The
 /// phone offers no starter prompts; `suggestions` are not drawn.)
@@ -893,7 +902,6 @@ pub fn empty_chat(
     cx: &App,
 ) -> Div {
     let t = cx.conduit().clone();
-    let r = t.roles;
     div()
         .flex_1()
         .min_h_0()
@@ -907,14 +915,7 @@ pub fn empty_chat(
                 .items_center()
                 .justify_center()
                 .px(px(32.))
-                .child(heading(
-                    "greeting",
-                    greeting,
-                    1,
-                    28.,
-                    FontWeight::BOLD,
-                    r.text,
-                )),
+                .child(chat_greeting(greeting, &t)),
         )
         .child(
             div()

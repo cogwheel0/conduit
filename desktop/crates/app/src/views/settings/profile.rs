@@ -313,7 +313,7 @@ impl ProfilePane {
                         }
                         Err(e) => {
                             log::warn!("profile.setStatus: {e}");
-                            s.status_note = Some(false);
+                            s.status_note = Some(crate::stores::rpc::was_written(&e));
                         }
                     }
                     cx.notify();
@@ -390,13 +390,10 @@ impl ProfilePane {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(
-                    div()
-                        .px(px(12.))
-                        .text_size(px(cx.conduit().metrics.small))
-                        .text_color(cx.conduit().roles.text_subtle)
-                        .child(SharedString::from(l10n.account_status())),
-                )
+                .child(conduit_components::views::kit::group_title(
+                    l10n.account_status(),
+                    cx,
+                ))
                 .child(form_group(rows, cx))
                 .children(note)
                 .child(controls::buttons(vec![
@@ -894,13 +891,10 @@ impl ProfilePane {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(
-                div()
-                    .px(px(12.))
-                    .text_size(px(cx.conduit().metrics.small))
-                    .text_color(cx.conduit().roles.text_subtle)
-                    .child(SharedString::from(l10n.profile_details())),
-            )
+            .child(conduit_components::views::kit::group_title(
+                l10n.profile_details(),
+                cx,
+            ))
             .child(form_group(rows, cx))
             .child(form_group(vec![variables], cx))
             .children(note)
@@ -1040,13 +1034,10 @@ impl ProfilePane {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(
-                div()
-                    .px(px(12.))
-                    .text_size(px(cx.conduit().metrics.small))
-                    .text_color(cx.conduit().roles.text_subtle)
-                    .child(SharedString::from(l10n.change_password_title())),
-            )
+            .child(conduit_components::views::kit::group_title(
+                l10n.change_password_title(),
+                cx,
+            ))
             .child(form_group(rows, cx))
             .child(forms::group_footer(
                 l10n.desktop_password_change_footer(),
@@ -1403,13 +1394,21 @@ mod tests {
             assert!(p.status_emoji.read(cx).value().is_empty());
             assert!(p.status_message.read(cx).value().is_empty());
         });
+        // Set, with a profile that then couldn't be read: not told as failed.
+        let mut written =
+            conduit_daemon::RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        written.args.insert("written".into(), "true".into());
+        daemon.once::<methods::ProfileSetStatus>(Err(written));
+        view.update_in(vcx, |p, window, cx| p.set_status(true, window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| assert_eq!(p.status_note, Some(true)));
         // A server without statuses: Set Status does nothing.
         view.update_in(vcx, |p, window, cx| {
             p.profile.as_mut().unwrap().status_editable = false;
             p.set_status(false, window, cx);
         });
         vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 2);
+        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 3);
     }
 
     #[gpui_kit::test]

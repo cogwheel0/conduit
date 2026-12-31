@@ -24,6 +24,7 @@ import '../tables/chats.dart';
 import '../tables/messages.dart';
 import 'chat_envelope_changes.dart';
 import 'chat_list_entry.dart';
+import 'chat_title_clock.dart';
 import 'chats_dao_bulk_scope.dart';
 import 'folders_dao.dart';
 import 'outbox_dao.dart';
@@ -148,7 +149,7 @@ extension ChatServerCopy on ChatRow {
 
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase>
-    with _$ChatsDaoMixin, ChatEnvelopeChanges {
+    with _$ChatsDaoMixin, ChatEnvelopeChanges, ChatTitleClock {
   ChatsDao(super.db);
 
   final _taskEventVersions = <String, int>{};
@@ -290,43 +291,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
-  int _titleClock = 0;
-  final _titleWrittenAt = <String, int>{};
-  final _titlesWrittenHere = <String, String>{};
-
-  /// Advances whenever this device writes a chat's title on the server
-  /// ([noteTitleWritten]). A reader of the server's chats, one chat or a
-  /// whole list, takes it before its request, and keeps the stored title of
-  /// a chat whose title was written since ([titleWrittenSince]): what it
-  /// read may be the title the server held before.
-  int get localTitleClock => _titleClock;
-
-  bool titleWrittenSince(String chatId, int since) =>
-      (_titleWrittenAt[chatId] ?? 0) > since;
-
-  /// This device wrote [title] as chat [chatId]'s title on the server: a
-  /// rename, or a title it had generated. Called in the chat's lock, once
-  /// the server took the title.
-  void noteTitleWritten(String chatId, String title) {
-    _titleWrittenAt[chatId] = ++_titleClock;
-    _titlesWrittenHere[chatId] = title;
-  }
-
-  /// Whether [title], from a copy of chat [chatId] read at a time not known
-  /// here, would change [storedTitle] where this device's last title is one
-  /// of the two: a copy older than that title, or one of that title older
-  /// than what a pull stored since. A pull, which knows when it read,
-  /// decides instead.
-  bool _replacesTitleWrittenHere(
-    String chatId,
-    String storedTitle,
-    String title,
-  ) {
-    final writtenHere = _titlesWrittenHere[chatId];
-    return title != storedTitle &&
-        (writtenHere == storedTitle || writtenHere == title);
-  }
-
   /// The model list stored with chat [chatId], or null when it has none.
   Future<List<Object?>?> storedChatModels(String chatId) async {
     final row = await getChat(chatId);
@@ -381,6 +345,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// chat list read once it got here shows them all
   /// ([ChatListEntry.readStatesStored]).
   int get readStatesStored => _readStatesStored;
+  void noteDeletedHere() => _readStatesStored++;
 
   /// Counts a read or unread as stored, then has the chat lists read again:
   /// drift had them read when the write landed, before this count.
@@ -466,7 +431,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           : ChatUpdateEdits.none;
       final pin = !edits.pin && pinned != null && pinned != existing.pinned;
       final archive =
-          !edits.archive && archived != null && archived != existing.archived;
+          !edits.holdsArchive(existing.folderId) &&
+          archived != null &&
+          archived != existing.archived;
       final folder =
           folderId.present &&
           !edits.folder &&
@@ -1820,7 +1787,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           pinned: edits.pin || pinned == null
               ? const Value.absent()
               : Value(pinned),
-          archived: edits.archive || archived == null
+          archived: edits.holdsArchive(existing.folderId) || archived == null
               ? const Value.absent()
               : Value(archived),
           folderId: edits.folder ? const Value.absent() : folderId,
@@ -1874,7 +1841,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     if (keepTitleWrittenHere && title.present) {
       final stored = await getChat(chatId);
       if (stored != null &&
-          _replacesTitleWrittenHere(chatId, stored.title, title.value)) {
+          replacesTitleWrittenHere(chatId, stored.title, title.value)) {
         keptTitle = const Value.absent();
       }
     }
@@ -1931,11 +1898,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     String chatId,
     String title, {
     bool renamedHere = false,
+    int? chosenSince,
   }) {
     return transaction(() async {
       final existing = await getChat(chatId);
       if (existing == null) return null;
-
       Map<String, dynamic> blobMeta;
       try {
         final decoded = jsonDecode(existing.blobMeta);
@@ -1952,8 +1919,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       final blobHadTitle = blobMeta['blobHadTitle'] == true;
       final hasPendingLocalTitle =
           !renamedHere &&
-          existing.dirty &&
-          (!blobHadTitle || blobMeta['blobTitleValue'] != existing.title);
+          (chosenSince != null && titleWrittenSince(chatId, chosenSince) ||
+              existing.dirty &&
+                  (!blobHadTitle ||
+                      blobMeta['blobTitleValue'] != existing.title ||
+                      (await _outboxDao.pendingChatEdits(chatId)).title));
       final persistedTitle = hasPendingLocalTitle ? existing.title : title;
       blobMeta['v'] ??= 1;
       blobMeta['blobHadTitle'] = true;

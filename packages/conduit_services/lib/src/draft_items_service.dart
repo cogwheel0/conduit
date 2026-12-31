@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io' show File;
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatDatabaseProvider;
@@ -20,13 +22,45 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
 import 'composer_wire.dart';
+import 'draft_mentions.dart';
 
 /// A save under way, for [account]: the [names] of the copies that it is about
 /// to store, and of those [free] for it though no draft names them.
 typedef _Save = ({AccountScope account, Set<String> names, Set<String> free});
+
+final _storeProvider = Provider.autoDispose
+    .family<ComposerDraftStore, AppDatabase>(composerDraftStoreOf);
+
+/// Of a save on its way, what its draft held as it began, or was given by another
+/// save since: anything else in it came back with a message, and stays.
+final class SeenInDraft {
+  SeenInDraft._(ComposerDraftContext draft)
+    : _store = draft.store!,
+      _scope = draft.scope,
+      _chatId = draft.chatId {
+    _looked = _look()..ignore();
+  }
+
+  final ComposerDraftStore _store;
+  final String _scope;
+  final String _chatId;
+  final _items = <String>{};
+  List<String> _before = const [];
+
+  /// Asked of the storage before anything that the save writes, which need not wait
+  /// for it: that comes after.
+  late final Future<void> _looked;
+
+  Future<void> _look() async {
+    _before = await _store.itemsThere(_scope, _chatId);
+    // What was picked in its words is theirs: it stays as it is by the write.
+    _items.addAll(DraftMentions.without(_before));
+  }
+}
 
 /// What the windows' unsent messages hold beside their words, stored with
 /// their drafts, and the copies of their files. The phone's own interface does
@@ -76,6 +110,8 @@ final class DraftItemsService {
 
   final _saving = <_Save>[];
 
+  final _seen = <SeenInDraft>[];
+
   /// The copies that a draft was given while a sweep read who names them.
   final _named = <String>{};
 
@@ -96,14 +132,96 @@ final class DraftItemsService {
   /// Those whose drafts the account in charge has: its own, and this
   /// computer's, which are nobody's.
   List<AppDatabase> get _inCharge => [
-    ?_container.read(
-      _container.read(primaryAccountKindProvider) ==
-              PrimaryAccountKind.libreChat
-          ? libreChatDatabaseProvider
-          : appDatabaseProvider,
-    ),
+    ?ofAccount,
     _container.read(directLocalDatabaseProvider),
   ];
+
+  /// The storage of the account in charge.
+  AppDatabase? get ofAccount => storageOfAccount(_container);
+
+  static AppDatabase? storageOfAccount(ProviderContainer container) =>
+      container.read(
+        container.read(primaryAccountKindProvider) ==
+                PrimaryAccountKind.libreChat
+            ? libreChatDatabaseProvider
+            : appDatabaseProvider,
+      );
+
+  /// [Draft.keptIn]: an id that is stored with the drafts in [database], and goes with
+  /// them. Null where it can't be read, as while that is closed.
+  static Future<String?> idOf(AppDatabase? database) async {
+    const key = 'stored_drafts_id';
+    try {
+      return await database?.transaction(() async {
+        final there = await database.syncMetaDao.getValue(key);
+        if (there != null) return there;
+        final id = const Uuid().v4();
+        await database.syncMetaDao.setValue(key, id);
+        return id;
+      });
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'stored-drafts-id-unread',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
+  }
+
+  /// [text] is [draft]'s from now on, with what was [picked] in it
+  /// ([DraftMentions.encode]). All else beside it stays, as it is at the moment of
+  /// the write: not all that changes it waits for its turn. A message that never
+  /// went out is left for the next read, too: [ComposerDraftStore.readItems] would
+  /// put it into the words that go here. [wordsFor], the model they are for goes
+  /// along ([ComposerDraftStore.saveModel]): neither stands there without the other.
+  Future<void> saveWords(
+    ComposerDraftContext draft,
+    String text,
+    String? picked, {
+    List<String> returned = const [],
+    ({StoredComposerModel? model})? wordsFor,
+  }) {
+    final ComposerDraftContext(:scope, :chatId) = draft;
+    final database = _open.firstWhere(
+      (database) =>
+          identical(_container.read(_storeProvider(database)), draft.store),
+    );
+    return database.trackComposerDraftWrite(
+      () => database.transaction(() async {
+        if (returned.isNotEmpty) {
+          await draft.store!.hasReturned(
+            scope,
+            chatId,
+            returned,
+            atOnce: true,
+          );
+        }
+        final items = database.composerItemsDao;
+        final there = await items.read(scope, chatId);
+        var beside = DraftMentions.without(there);
+        final own = beside;
+        if (wordsFor != null) {
+          beside = ComposerDraftStore.withModel(
+            beside,
+            wordsFor.model,
+            picked: false,
+          );
+        }
+        if (picked != null ||
+            own.length != there.length ||
+            !const ListEquality<String>().equals(own, beside)) {
+          await items.replace(scope, chatId, [...beside, ?picked]);
+        }
+        await database.composerDraftsDao.saveDraft(
+          scope: scope,
+          chatId: chatId,
+          content: text,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+      }),
+    );
+  }
 
   /// The copies that the drafts in [databases] name, in whatever version's way.
   static Future<Set<String>> _namedIn(List<AppDatabase> databases) async => {
@@ -142,54 +260,118 @@ final class DraftItemsService {
     ];
   }
 
-  /// [draft] holds exactly [items] from now on. A copy that is not this
-  /// account's is not named. False for a deleted chat's, which holds nothing.
-  /// Nothing is written when [atWrite] throws.
-  Future<bool> save(
+  /// [draft] holds exactly [items] from now on. A copy that is not this account's
+  /// is not named. The answer is [items] as they are stored: null for a deleted
+  /// chat's, which holds nothing. Nothing is written when [atWrite] throws.
+  /// [seen]: from [beforeSave], where the save began before this.
+  Future<List<String>?> save(
     ComposerDraftContext draft,
     List<DraftItemDto> items, {
     required void Function() atWrite,
+    SeenInDraft? seen,
   }) async {
-    // Whatever lets go of them meanwhile, as another window can.
-    final save = (
-      account: AccountScope.capture(_container),
-      names: {for (final item in items) ?item.file?.kept},
-      free: {
-        for (final MapEntry(:key, :value) in _made.entries)
-          if (value.isSameAccount) key,
-      },
-    );
-    _saving.add(save);
-    var stored = false;
+    final save = _begin(items);
+    final own = seen == null ? _seeing(draft) : null;
+    List<String>? stored;
     try {
-      return stored = await _save(draft, items, save, atWrite: atWrite);
+      return stored = await _save(
+        draft,
+        items,
+        save,
+        seen ?? own!,
+        atWrite: atWrite,
+      );
     } finally {
+      _seen.remove(own);
       _saving.removeWhere((other) => identical(other.names, save.names));
-      if (!stored) _look();
+      if (stored == null) _look();
     }
   }
 
-  Future<bool> _save(
+  /// Whatever lets go of the copies in [items] until the save is over, as another
+  /// window can, they stay, and are free for it.
+  _Save _begin(List<DraftItemDto> items) {
+    final names = {for (final item in items) ?item.file?.kept};
+    final save = (
+      account: AccountScope.capture(_container),
+      names: names,
+      free: {
+        for (final MapEntry(:key, :value) in _made.entries)
+          if (value.isSameAccount) key,
+        for (final other in _saving)
+          if (other.account.isSameAccount) ...other.free.where(names.contains),
+      },
+    );
+    _saving.add(save);
+    return save;
+  }
+
+  SeenInDraft _seeing(ComposerDraftContext draft) {
+    final seen = SeenInDraft._(draft);
+    _seen.add(seen);
+    return seen;
+  }
+
+  /// Runs [work], which waits its turn to [save] these [items] in [draft].
+  Future<T> beforeSave<T>(
     ComposerDraftContext draft,
     List<DraftItemDto> items,
-    _Save save, {
+    Future<T> Function(SeenInDraft seen) work,
+  ) async {
+    final save = _begin(items);
+    final seen = _seeing(draft);
+    void end() {
+      _seen.remove(seen);
+      _saving.removeWhere((other) => identical(other.names, save.names));
+    }
+
+    try {
+      final result = await work(seen);
+      end();
+      return result;
+    } on Object {
+      end();
+      // It may never have come to the save.
+      _look();
+      rethrow;
+    }
+  }
+
+  Future<List<String>?> _save(
+    ComposerDraftContext draft,
+    List<DraftItemDto> items,
+    _Save save,
+    SeenInDraft seen, {
     required void Function() atWrite,
   }) async {
     final store = draft.store!;
-    final before = await store.readItems(draft.scope, draft.chatId);
-    final had = {
-      for (final payload in before) ?StoredComposerItem.keptName(payload),
+    await seen._looked;
+    final before = seen._before;
+    Set<String> had() => {
+      for (final payload in seen._items) ?StoredComposerItem.keptName(payload),
     };
-    final known = {...had, ...await _namedIn(_inCharge), ...save.free};
+    final known = {...had(), ...await _namedIn(_inCharge), ...save.free};
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
-      for (final payload in before)
+      for (final payload in DraftMentions.without(before))
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
     atWrite();
-    final stored = await store.saveItems(draft.scope, draft.chatId, after);
-    if (!stored) return false;
+    final gone = had();
+    for (final other in _seen) {
+      if (other._scope == draft.scope && other._chatId == draft.chatId) {
+        other._items.addAll(after);
+      }
+    }
+    if (!await store.saveItems(
+      draft.scope,
+      draft.chatId,
+      after,
+      seen: seen._items,
+    )) {
+      return null;
+    }
     final names = {
       for (final payload in after) ?StoredComposerItem.keptName(payload),
     };
@@ -197,14 +379,14 @@ final class DraftItemsService {
       // Another account can be in charge by now: what this one let go of is not
       // that one's.
       if (!save.account.isSameAccount || !other.account.isSameAccount) continue;
-      other.free.addAll(had.difference(names).where(other.names.contains));
+      other.free.addAll(gone.difference(names).where(other.names.contains));
     }
     // A sweep can have read this draft before, and the one a file comes from
     // after.
     _named.addAll(names);
     // Not before they are stored: nobody would need them meanwhile.
     _made.removeWhere((name, _) => names.contains(name));
-    return true;
+    return after;
   }
 
   static StoredComposerItem? _stored(DraftItemDto item, Set<String> known) {
@@ -265,9 +447,9 @@ final class DraftItemsService {
 
   /// The copy that [draft] names [name].
   Future<Uint8List> bytes(ComposerDraftContext draft, String name) async {
-    final stored = await draft.store?.readItems(draft.scope, draft.chatId);
+    final stored = await draft.store?.show(draft.scope, draft.chatId);
     if (stored != null &&
-        stored.any((payload) => StoredComposerItem.keptName(payload) == name)) {
+        stored.unsent.items.any((payload) => StoredComposerItem.keptName(payload) == name)) {
       final file = await keptFile(name);
       if (file != null && await file.exists()) return file.readAsBytes();
     }

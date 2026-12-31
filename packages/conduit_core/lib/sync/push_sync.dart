@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:dio/dio.dart' show DioException;
 import 'package:drift/drift.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
@@ -19,6 +21,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kCompletionHeldMetadataKey,
         kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
+        kWrittenHereMetadataKey,
         kTakenFromServerMetadataKey,
         kStoppedHereMetadataKey;
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
@@ -28,7 +31,12 @@ import 'package:conduit_core/services/answer_copies.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
-    show answerAt, kMessageTextFields, withDerivedChildren;
+    show
+        answerAt,
+        cutOffGivesWay,
+        isOwnRun,
+        kMessageTextFields,
+        withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
@@ -41,6 +49,8 @@ import 'package:conduit_core/sync/refused_chat_changes.dart' show chatIsGone;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 part 'push_sync_flags.dart';
+part 'push_sync_meanwhile.dart';
+part 'push_sync_place.dart';
 part 'push_sync_prints.dart';
 part 'push_sync_stop.dart';
 part 'push_sync_waiting.dart';
@@ -137,7 +147,7 @@ class PushSync {
           // chat left dirty keeps that change through a pull (one asked for
           // by name refreshes a clean chat) until its update sends it.
           final sent = _snapshotMatches(chat, messages, contentHash);
-          final owed = await _db.outboxDao.hasUnconfirmedUpdate(localId);
+          final owed = await _db.outboxDao.owesServer(localId);
           await _clearDirty(
             chatId: localId,
             messageIds: sent ? [for (final m in messages) m.id] : const [],
@@ -149,16 +159,18 @@ class PushSync {
     }
 
     final client = _ownedClient(localId);
-    return _chatLocks.runExclusive(localId, () async {
+    final meanwhile = _Meanwhile(_db, _chatLocks, localId);
+    return _chatLocks.runInBackground(localId, () async {
       final (:chat, :folderGone) = await _chatAndFolder(localId);
       if (chat == null) {
         // Annihilated by a delete before we ran, or already remapped.
         return null;
       }
       final messages = await _db.messagesDao.getForChat(localId);
+      meanwhile.read(messages);
       final rows = chatRowsFromDb(chat, messages);
       final prints = await _printsOf(messages);
-      final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
+      final blob = ChatBlobMapper.rowsToBlob(_forServer(rows))..['id'] = '';
       if (folderGone) {
         // Outside any folder, as one the server no longer has.
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
@@ -172,19 +184,23 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
-      final found = await findSentChatElseNote(client, _db, seq, rows);
+      final found = await meanwhile.out(
+        findSentChatElseNote(client, _db, seq, rows),
+      );
       Map<String, dynamic> resp;
       try {
         resp =
             found ??
-            await client.createChat(
-              blob,
-              folderId: folderGone ? null : chat.folderId,
+            await meanwhile.out(
+              client.createChat(
+                blob,
+                folderId: folderGone ? null : chat.folderId,
+              ),
             );
       } on ChatFolderGoneException {
         // The server made nothing: the chat is created outside any folder,
         // here too, as a refused move is.
-        resp = await client.createChat(blob);
+        resp = await meanwhile.out(client.createChat(blob));
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
       }
       final serverId = resp['id'];
@@ -195,7 +211,6 @@ class PushSync {
         serverId: serverId,
         serverCreatedAt: _epoch(resp['created_at']) ?? chat.createdAt,
         serverUpdatedAt: _epoch(resp['updated_at']) ?? chat.updatedAt,
-        capturedMessageIds: [for (final m in messages) m.id],
       );
 
       // Keep the local-id lock while acquiring the server-id lock for remap.
@@ -227,10 +242,10 @@ class PushSync {
           case ChatRemapResult.alreadyCommitted:
             break;
         }
-        // Dirty-clear (§7.2): the whole reconstruct+POST happened under one
-        // local-id lock span, and remap+clear share this server-id lock span.
-        // Clear only the captured message snapshot (now living under serverId)
-        // and the chat row.
+        // Dirty-clear (§7.2): remap+clear share this server-id lock span. Clear
+        // only the captured message snapshot (now living under serverId) and the
+        // chat row. What a turn wrote since is still to send, by the update it
+        // queued.
         // Joined with what may have changed since it was sent, the chat has
         // its marks from the remap.
         final joined = await _db.chatsDao.getChat(pushed.serverId);
@@ -246,10 +261,16 @@ class PushSync {
             rows,
             const {},
           );
+          final here = await meanwhile.unchanged(chatId: pushed.serverId);
           await _clearDirty(
             chatId: pushed.serverId,
-            messageIds: pushed.capturedMessageIds,
-            chatRow: !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
+            messageIds: [
+              for (final message in messages)
+                if (here.ids.contains(message.id)) message.id,
+            ],
+            chatRow:
+                here.all &&
+                !await _db.outboxDao.owesServer(pushed.serverId),
           );
         });
       });
@@ -291,7 +312,8 @@ class PushSync {
   }) async {
     final client = _ownedClient(chatId);
     final tellMoveRefused = onMoveRefused?.call();
-    await _chatLocks.runExclusive(chatId, () async {
+    final meanwhile = _Meanwhile(_db, _chatLocks, chatId);
+    await _chatLocks.runInBackground(chatId, () async {
       var found = await _chatAndFolder(chatId);
       bool waitsForFolder() =>
           !found.folderGone &&
@@ -302,7 +324,7 @@ class PushSync {
         // The server may never take the folder. A chat that is gone waits for
         // none: this read says so ([saysChatIsGone]). The folder can be there
         // once it has.
-        await client.getChatRaw(chatId);
+        await meanwhile.out(client.getChatRaw(chatId));
         found = await _chatAndFolder(chatId);
       }
       final (:chat, :folderGone) = found;
@@ -310,7 +332,12 @@ class PushSync {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
       }
-      if (!chat.bodySynced) {
+      final messages = await _db.messagesDao.getForChat(chatId);
+      meanwhile.read(messages);
+      // Asked for without an op, the chat is saved whole.
+      final placeOnly =
+          opSeq != null && _changesPlaceOnly(chat, edit, messages);
+      if (!chat.bodySynced && !placeOnly) {
         throw _OutboxDeferred(
           'updateChat deferred until body sync completes: $chatId',
         );
@@ -327,7 +354,17 @@ class PushSync {
           'updateChat deferred until folder remap completes: $chatId',
         );
       }
-      final messages = await _db.messagesDao.getForChat(chatId);
+      if (placeOnly) {
+        return _pushPlaceOnly(
+          client,
+          chat,
+          edit,
+          meanwhile: meanwhile,
+          folderGone: folderGone,
+          opSeq: opSeq,
+          tellMoveRefused: tellMoveRefused,
+        );
+      }
       final capturedMessageIds = [for (final m in messages) m.id];
       final waiting = await _answersToCome(chatId, messages);
       // A held turn's empty answers never go back: Open WebUI answers a held
@@ -339,7 +376,7 @@ class PushSync {
         // A server that replaces its messages with the save loses what it is
         // not sent.
         if (waiting.below.isNotEmpty &&
-            await client.keepsAnswersLeftOut(again: true))
+            await meanwhile.out(client.keepsAnswersLeftOut(again: true)))
           ...waiting.below,
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
@@ -347,6 +384,7 @@ class PushSync {
       final stop = _ChatStop(
         client,
         chatId,
+        meanwhile: meanwhile,
         onAsking: () => _db.messagesDao.forgetServerCopy(chatId),
         onTaken: () => _db.chatsDao.notePushLanded(chatId),
       );
@@ -369,7 +407,7 @@ class PushSync {
           if (_endUnknown(message)) message.id,
       };
       final recovered = {...settled};
-      var keepsLeftOut = await client.keepsAnswersLeftOut();
+      var keepsLeftOut = await meanwhile.out(client.keepsAnswersLeftOut());
       // What the last save left out.
       var leftOut = const <String>{};
       rows = (await _withSettledAnswers(
@@ -391,8 +429,10 @@ class PushSync {
             )
           : const <String>{};
       if (textless.isNotEmpty) {
-        if (!await client.mergesMessageFields()) textless = const {};
-        keepsLeftOut = await client.keepsAnswersLeftOut();
+        if (!await meanwhile.out(client.mergesMessageFields())) {
+          textless = const {};
+        }
+        keepsLeftOut = await meanwhile.out(client.keepsAnswersLeftOut());
       }
 
       // With [repair] the save before took all but those of its messages: they
@@ -451,12 +491,12 @@ class PushSync {
           chatId,
           but: {...leftOut, ...textless},
         );
-        final answer = await client.updateChat(chatId, blob);
+        final answer = await meanwhile.out(client.updateChat(chatId, blob));
         textUnread = answer == null ? const {} : textless;
         if (textUnread.isEmpty) return answer;
         // The answer has these as they were sent, not with the text they keep.
         try {
-          final chat = await client.getChatRaw(chatId);
+          final chat = await meanwhile.out(client.getChatRaw(chatId));
           textUnread = const {};
           return chat;
         } catch (error) {
@@ -517,7 +557,7 @@ class PushSync {
         // Gone with what was left out, or deleted elsewhere: the answer looks
         // the same, so the server says whether it still keeps such messages.
         if (missing == _Missing.all &&
-            await client.keepsAnswersLeftOut(again: true)) {
+            await meanwhile.out(client.keepsAnswersLeftOut(again: true))) {
           missing = _Missing.nothing;
         }
         final (rows: placed, :owed) = missing == _Missing.all
@@ -540,7 +580,8 @@ class PushSync {
         textless = textless.difference(bare);
         rows = placed;
         keepsLeftOut =
-            missing != _Missing.all && await client.keepsAnswersLeftOut();
+            missing != _Missing.all &&
+            await meanwhile.out(client.keepsAnswersLeftOut());
         if (stopNow) {
           final outcome = await stop.ask(resp);
           if (outcome != _StopOutcome.taken) {
@@ -585,141 +626,17 @@ class PushSync {
       }
       final serverUpdatedAt = _epoch(resp['updated_at']) ?? chat.updatedAt;
 
-      // The move, the pin and the archive are asked for one by one: one that
-      // is refused holds back no other, nor what the server took above.
-      SyncTerminalException? refused;
-      Future<bool> takes(Future<void> Function() change) async {
-        try {
-          await change();
-          return true;
-        } on SyncTerminalException catch (error) {
-          refused ??= error;
-          return false;
-        }
-      }
+      final refused = await _pushPlace(
+        client,
+        chat,
+        edit,
+        resp,
+        meanwhile: meanwhile,
+        folderGone: folderGone,
+        opSeq: opSeq,
+        tellMoveRefused: tellMoveRefused,
+      );
 
-      try {
-        // folder-move delta runs BEFORE the pin/archive reconcile: the server's
-        // update_chat_folder_id forces pinned=false on every move (vendored
-        // models/chats.py), so a pin reconcile must run AFTER the move to re-
-        // assert the desired pinned state — otherwise a pinned chat that is
-        // moved in the same coalesced update silently loses its pin.
-        //
-        // update_chat IGNORES folder_id, so a changed folder must go through
-        // the dedicated /folder endpoint.
-        //
-        // FOLDER-BEFORE-CHAT ORDERING (§7.6, non-negotiable 6): never send a
-        // `local:`-prefixed folder id — the folder's createChat hasn't been
-        // drained+remapped yet, so the server would 400/404 the move. The
-        // pre-flight guard above throws before updateChat so the drainer backs
-        // off this same op until IdRemapper rewrites chats.folderId to the real
-        // server id.
-        final serverFolderId = resp['folder_id'] is String
-            ? resp['folder_id'] as String
-            : null;
-        var movedFolder = edit.folder && chat.folderId != serverFolderId;
-        if (movedFolder &&
-            !edit.pin &&
-            opSeq != null &&
-            resp['pinned'] == true) {
-          // The move clears the server's pin. Its op owns the pin from here,
-          // so a retry after the move landed still puts it back.
-          await _db.transaction(() async {
-            await _db.chatsDao.updateEnvelope(
-              chatId,
-              pinned: const Value(true),
-            );
-            await _db.outboxDao.addUpdateChatEdits(opSeq, const {'pinEdit'});
-          });
-        }
-        Object? moved;
-        if (movedFolder &&
-            !folderGone &&
-            !await takes(() async {
-              moved = await client.moveChatToFolder(chatId, chat.folderId);
-            })) {
-          movedFolder = false;
-        }
-        if (movedFolder && moved == null) {
-          movedFolder = false;
-          // Open WebUI answers 404 for a folder it no longer has (a missing
-          // chat is a 401): the chat stays where the server keeps it, here
-          // too, or every later push would ask again.
-          await _db.chatsDao.updateEnvelope(
-            chatId,
-            folderId: Value(serverFolderId),
-          );
-          if (!folderGone) tellMoveRefused?.call(chat.title);
-        }
-
-        // pin/archive toggle-delta (B1): the server only exposes stateless
-        // toggle endpoints for these axes, so the sync path always drives them
-        // through desired-state reconcilers that probe before toggling and
-        // confirm after. A retry after a post-toggle timeout re-probes and
-        // therefore cannot double-flip. After a folder move the server's pin
-        // is not known (the pre-move ChatResponse copy is stale): Open WebUI
-        // unpinned a moved chat before 0.14.1 and keeps its pin since, so the
-        // reconciler reads it where the pin wanted is on. A move never pins a
-        // chat, so a pin found where none is wanted was made elsewhere.
-        final serverPinned = resp['pinned'] == true;
-        final serverArchived = resp['archived'] == true;
-        final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
-        final needsPinCheck =
-            (movedFolder && desiredPin) ||
-            (edit.pin && desiredPin != serverPinned);
-        final needsArchiveCheck =
-            edit.archive && chat.archived != serverArchived;
-
-        if (needsPinCheck && !needsArchiveCheck) {
-          // Pin lives in a join table; confirm against /pinned (authoritative)
-          // rather than the ChatResponse copy. This path intentionally skips
-          // getChatRaw; no archive liveness check is needed for a pin-only
-          // delta.
-          await takes(
-            () => _setChatPinned(client, chatId, desired: desiredPin),
-          );
-        } else if (needsArchiveCheck) {
-          // A liveness fetch is needed only for archive reconciliation: the
-          // archive flag rides the ChatResponse, while pin has a dedicated
-          // authoritative endpoint below.
-          final liveRaw = await client.getChatRaw(chatId);
-          if (liveRaw != null) {
-            if (needsPinCheck) {
-              await takes(
-                () => _setChatPinned(client, chatId, desired: desiredPin),
-              );
-            }
-            await takes(
-              () => _setChatArchived(
-                client,
-                chatId,
-                desired: chat.archived,
-                initialRaw: liveRaw,
-              ),
-            );
-          }
-        }
-      } finally {
-        // Noted again however this ends: the folder move, pin and archive
-        // above write too, and one may land before a later request fails, so
-        // a copy or list read between them and the update is older than the
-        // chat as pushed.
-        _db.chatsDao.notePushLanded(chatId);
-      }
-
-      // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
-      // any row dirtied after the capture (none possible inside this single
-      // lock span, but defensively) stays dirty.
-      final sent = [
-        for (final id in capturedMessageIds)
-          if (![
-            stop.unsent,
-            kept,
-            waiting.below,
-            textUnread,
-          ].any((s) => s.contains(id)))
-            id,
-      ];
       final taken = {
         for (final message in rows.messages)
           if (_isTakenFromServer(message)) message.id,
@@ -742,6 +659,20 @@ class PushSync {
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
+        // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
+        // what a turn wrote since is still to send, by the update it queued.
+        final here = await meanwhile.unchanged();
+        final sent = [
+          for (final id in capturedMessageIds)
+            if (here.ids.contains(id) &&
+                ![
+                  stop.unsent,
+                  kept,
+                  waiting.below,
+                  textUnread,
+                ].any((s) => s.contains(id)))
+              id,
+        ];
         await _afterSave(
           chatId,
           messages,
@@ -769,13 +700,11 @@ class PushSync {
           // next pull reads it. The date alone, when the server's messages
           // are others than here.
           chatRow:
+              here.all &&
               refused == null &&
               textUnread.isEmpty &&
               (opSeq == null ||
-                  !await _db.outboxDao.hasUnconfirmedUpdate(
-                    chatId,
-                    exceptSeq: opSeq,
-                  )),
+                  !await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)),
           serverUpdatedAt:
               refused == null &&
                   (leftOut.isEmpty && textless.isEmpty ||
@@ -842,10 +771,15 @@ class PushSync {
                     ..remove('error')
                     ..['done'] = false,
             )
-          : _isSettledHere(message) || _isTakenFromServer(message)
+          : _isSettledHere(message) ||
+                _isTakenFromServer(message) ||
+                _isWrittenHere(message)
           ? _withoutMark(
-              _withoutMark(message, kSettledHereMetadataKey),
-              kTakenFromServerMetadataKey,
+              _withoutMark(
+                _withoutMark(message, kSettledHereMetadataKey),
+                kTakenFromServerMetadataKey,
+              ),
+              kWrittenHereMetadataKey,
             )
           : message,
   ]);
@@ -855,6 +789,9 @@ class PushSync {
 
   static bool _isSettledHere(MessageRowData message) =>
       _metadataOf(message.payload)?[kSettledHereMetadataKey] == true;
+
+  static bool _isWrittenHere(MessageRowData message) =>
+      _metadataOf(message.payload)?[kWrittenHereMetadataKey] == true;
 
   static bool _endUnknown(MessageRowData message) =>
       _metadataOf(message.payload)?[kEndUnknownMetadataKey] == true;
@@ -937,11 +874,14 @@ class PushSync {
     MessageRowData message,
     MessageRowData? copy,
     List<MessageRowData> rows,
+    _Meanwhile meanwhile,
   ) async {
     if (copy == null ||
         message.role != 'assistant' ||
-        message.payload['done'] == true && !_endUnknown(message) ||
-        copy.payload['done'] != true) {
+        isOwnRun(message, copy) ||
+        !cutOffGivesWay(message, copy) &&
+            (message.payload['done'] == true && !_endUnknown(message) ||
+                copy.payload['done'] != true)) {
       return message;
     }
     final unknown = _endUnknown(message);
@@ -954,7 +894,7 @@ class PushSync {
       taken = _marked(taken, kTakenFromServerMetadataKey);
     }
     if (_differs(taken, message)) {
-      await _db.transaction(() async {
+      await meanwhile.write(message.id, () async {
         // A rating given here meanwhile is still to be sent.
         await _db.messagesDao.upsertLocalEcho(taken, keepDirty: unknown);
         if (news) await _db.chatsDao.holdUnread(taken.chatId);
@@ -1016,21 +956,26 @@ class PushSync {
   /// Stores [answer] finished here; with [news], text taken from the
   /// server's copy that was never shown here, its chat is held unread with
   /// it, until it is read here.
-  Future<void> _storeFinished(MessageRowData answer, {required bool news}) =>
-      _db.transaction(() async {
-        await _db.messagesDao.upsertLocalEcho(answer, keepDirty: true);
-        await (_db.update(_db.messages)..where(
-              (t) => t.chatId.equals(answer.chatId) & t.id.equals(answer.id),
-            ))
-            .write(const MessagesCompanion(dirty: Value(true)));
-        if (news) await _db.chatsDao.holdUnread(answer.chatId);
-      });
+  Future<void> _storeFinished(
+    MessageRowData answer,
+    _Meanwhile meanwhile, {
+    required bool news,
+  }) => meanwhile.write(answer.id, () async {
+    await _db.messagesDao.upsertLocalEcho(answer, keepDirty: true);
+    await (_db.update(_db.messages)..where(
+          (t) => t.chatId.equals(answer.chatId) & t.id.equals(answer.id),
+        ))
+        .write(const MessagesCompanion(dirty: Value(true)));
+    if (news) await _db.chatsDao.holdUnread(answer.chatId);
+  });
 
   /// Drops the mark of each answer [ids] of [chatId] settled here, sent and
   /// landed now: it holds what the server holds, and a later edit of it goes
   /// as made.
-  Future<void> _clearSettledMarks(String chatId, Iterable<String> ids) =>
-      _clearMarks(chatId, ids, kSettledHereMetadataKey);
+  Future<void> _clearSettledMarks(String chatId, Iterable<String> ids) async {
+    await _clearMarks(chatId, ids, kSettledHereMetadataKey);
+    await _clearMarks(chatId, ids, kWrittenHereMetadataKey);
+  }
 
   /// Drops the metadata mark [key] from the messages [ids] of chat [chatId]
   /// that carry it, in one transaction.
@@ -1067,14 +1012,14 @@ class PushSync {
   // ---- deleteChat (§7.5) ----
 
   /// Confirms the server delete (or 404 already-gone), then purges the local
-  /// rows. On a terminal 401/403 the [SyncTerminalException] propagates so the
-  /// drainer parks the op; the rows stay tombstoned (NOT purged).
+  /// rows. On the server's final no the [SyncTerminalException] propagates, and
+  /// the rows stay tombstoned (NOT purged).
   Future<void> pushDeleteChat(String chatId) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
       // 404 -> false (already gone) -> still proceed to purge. 401/403 throws
       // and aborts the purge.
-      await client.deleteChat(chatId);
+      await _finallyRefused(() => client.deleteChat(chatId));
       await _db.chatsDao.purgeReconciledChat(chatId);
     });
   }
@@ -1373,13 +1318,11 @@ class _CreatePush {
     required this.serverId,
     required this.serverCreatedAt,
     required this.serverUpdatedAt,
-    required this.capturedMessageIds,
   });
 
   final String serverId;
   final int serverCreatedAt;
   final int serverUpdatedAt;
-  final List<String> capturedMessageIds;
 }
 
 List<Map<String, dynamic>>? _outputOf(MessageRowData message) {

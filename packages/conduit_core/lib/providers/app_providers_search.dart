@@ -80,6 +80,18 @@ final chatSearchSourcesProvider = Provider<ChatSearchSources>((ref) {
   );
 });
 
+/// The account a search now would ask, null with none.
+String? _searchedAccount(T Function<T>(ProviderListenable<T>) read) =>
+    read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+    ? 'librechat:${read(libreChatActiveAccountIdProvider)}'
+    : read(apiServiceProvider)?.serverConfig.id ??
+          read(settledActiveAccountIdProvider);
+
+/// The account a query was typed in, for as long as it is searched for.
+final _askedInProvider = Provider.autoDispose.family<String?, String>(
+  (ref, query) => _searchedAccount(ref.read),
+);
+
 /// The sidebar's chat search ([searchChats]).
 @riverpod
 Future<List<Conversation>> serverSearch(Ref ref, String query) async {
@@ -104,10 +116,13 @@ Future<List<Conversation>> serverSearch(Ref ref, String query) async {
         .toList(growable: false);
   }
 
-  // Watching the sources reruns the search when the account that owns the
-  // Chats tab changes (Open WebUI parked, one LibreChat account for
-  // another), and a search finishing after that change is dropped.
+  // Watching the sources reruns the search when what can be asked changes, and
+  // a search finishing after that is dropped. Never of another account than the
+  // words were typed in: they are not for its server, and the list says so
+  // before the field is emptied.
+  final askedIn = ref.watch(_askedInProvider(query));
   final sources = ref.watch(chatSearchSourcesProvider);
+  if (_searchedAccount(ref.read) != askedIn) return const [];
   if (sources.openWebUi == null && sources.libreChat == null) {
     _rerunWhenChatsChange(ref, sources.repository);
   }

@@ -1,6 +1,7 @@
 //! NotePane's recording strip, player, files list and footer, moved out of pane.rs whole.
 
 use super::*;
+use crate::views::chat::rows::queued::https_in_use;
 
 impl NotePane {
     pub(super) fn recording_strip(
@@ -164,6 +165,7 @@ impl NotePane {
         let l = self.l(cx);
         let r = t.roles;
         let entity = cx.entity().downgrade();
+        let moved = https_in_use(cx);
         let rows: Vec<AnyElement> = self
             .recordings
             .iter()
@@ -173,7 +175,7 @@ impl NotePane {
                         l.desktop_recording_waiting()
                     }
                     NoteRecordingState::Uploading => l.desktop_recording_uploading(),
-                    NoteRecordingState::Failed if rec.needs_https => {
+                    NoteRecordingState::Failed if rec.needs_https && !moved => {
                         l.server_takes_files_https_only()
                     }
                     NoteRecordingState::Failed => l.desktop_recording_upload_failed(),

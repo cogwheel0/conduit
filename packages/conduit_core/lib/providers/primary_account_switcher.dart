@@ -17,6 +17,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, openWebUiAccountsProvider;
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -188,6 +189,7 @@ final class PrimaryAccountSwitcher {
   /// left that account.
   Future<void> openWebUiSignedIn(String accountId) =>
       _afterLastSwitch(() async {
+        noWayBackToDemo(_ref.container);
         if (!await _isActiveOpenWebUi(accountId) ||
             _ref.read(preferredBackendProvider) == PreferredBackend.direct) {
           return;
@@ -233,7 +235,7 @@ final class PrimaryAccountSwitcher {
   /// Makes [config] the Open WebUI account to sign in to: see
   /// [AuthStateManager.selectUnauthenticatedServerConfig]. One not saved
   /// before is the account of the addition in progress, which Cancel may
-  /// remove ([addedAccountProvider]).
+  /// remove ([addedAccountProvider]). The demo ends for it.
   Future<bool> selectUnauthenticatedOpenWebUi(
     ServerConfig config, {
     bool Function()? canCommit,
@@ -252,15 +254,27 @@ final class PrimaryAccountSwitcher {
         }
       }
       await _ref.read(keepWaitingMessagesProvider)();
-      return _ref
-          .read(authStateManagerProvider.notifier)
-          .selectUnauthenticatedServerConfig(
-            config,
-            canCommit: canCommit,
-            joins: joins,
-          );
+      return endingDemo(
+        _ref.container,
+        () => _ref
+            .read(authStateManagerProvider.notifier)
+            .selectUnauthenticatedServerConfig(
+              config,
+              canCommit: canCommit,
+              joins: joins,
+            ),
+        took: (selected) => selected,
+        added: config.id,
+      );
     });
   }
+
+  /// See [OpenWebUiAccountsController.dropPendingAccount].
+  Future<bool> dropPendingOpenWebUi(String accountId) => _afterLastSwitch(
+    () => _ref
+        .read(openWebUiAccountsControllerProvider)
+        .dropPendingAccount(accountId),
+  );
 
   /// Leaves the addition in progress as this is asked, unless its account
   /// signed in, and ends it. Back to the account that has the chats at its
@@ -485,17 +499,21 @@ final class PrimaryAccountSwitcher {
         ? null
         : _ref.read(accountAdditionOriginProvider.notifier).endLater();
     return _afterLastSwitch(
-      () => _orSomebodyInCharge(
-        PrimaryAccountRef(PrimaryAccountKind.libreChat, accountId),
-        () => _useLibreChat(
-          accountId,
-          force: force,
-          leaving: leaving,
-          endAddition: endAddition,
-          mayLeave: mayLeave,
-          stillFrom: stillFrom,
-          stillCurrent: stillCurrent,
+      () => endingDemo(
+        _ref.container,
+        () => _orSomebodyInCharge(
+          PrimaryAccountRef(PrimaryAccountKind.libreChat, accountId),
+          () => _useLibreChat(
+            accountId,
+            force: force,
+            leaving: leaving,
+            endAddition: endAddition,
+            mayLeave: mayLeave,
+            stillFrom: stillFrom,
+            stillCurrent: stillCurrent,
+          ),
         ),
+        took: (result) => result == PrimarySwitchResult.done,
       ),
     );
   }
@@ -738,14 +756,18 @@ final class PrimaryAccountSwitcher {
     required bool force,
     required Future<bool> Function()? mayLeave,
     required bool Function()? stillFrom,
-  }) => _orSomebodyInCharge(
-    PrimaryAccountRef(PrimaryAccountKind.openWebUi, accountId),
-    () => _useOpenWebUi(
-      accountId,
-      force: force,
-      mayLeave: mayLeave,
-      stillFrom: stillFrom,
+  }) => endingDemo(
+    _ref.container,
+    () => _orSomebodyInCharge(
+      PrimaryAccountRef(PrimaryAccountKind.openWebUi, accountId),
+      () => _useOpenWebUi(
+        accountId,
+        force: force,
+        mayLeave: mayLeave,
+        stillFrom: stillFrom,
+      ),
     ),
+    took: (result) => _primaryResult(result) == PrimarySwitchResult.done,
   );
 
   Future<OpenWebUiAccountChangeResult?> _useOpenWebUi(

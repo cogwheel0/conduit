@@ -17,6 +17,18 @@ abstract class EmbedDocumentQuery with _$EmbedDocumentQuery {
     /// at that height: it posts `{"type":"height","height":N}`, in points, to
     /// the web view's message handler `conduitHost`, from its main frame.
     @Default(false) bool reportsHeight,
+
+    /// Whether an HTML page is under the rule of the account's server
+    /// (`Capabilities.embedRule`), and waits while that isn't known. False only
+    /// for one in a chat that isn't that server's: a Direct connection's, an
+    /// Apple model's, Hermes's or LibreChat's.
+    @Default(true) bool underServerRule,
+
+    /// Whether an HTML page may ask to send a message, for a window that puts
+    /// it to the person by the core's rule (`page_messages.json`): it posts
+    /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+    /// frame. Never for a web page's address.
+    @Default(false) bool asksToSend,
   }) = _EmbedDocumentQuery;
 
   factory EmbedDocumentQuery.fromJson(Map<String, dynamic> json) =>
@@ -40,8 +52,9 @@ abstract class EmbedDocument with _$EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     @Default('') String pageScript,
 
-    /// Run this too in every frame, before the page's own scripts; empty where
-    /// the host's network setting lets a page load.
+    /// Run this too in every frame, before the page's own scripts: what keeps a
+    /// page that may load nothing from loading, and what tells the height when
+    /// it was asked for. Empty when there is neither.
     @Default('') String frameScripts,
 
     /// WebKit content rules (a rule list's JSON) that let the page load

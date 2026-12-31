@@ -124,6 +124,93 @@ class SettledActiveAccountId extends Notifier<String?> {
   }
 }
 
+/// Another value once somebody else has signed in to the active Open WebUI
+/// account. Its id stays then: whatever holds something of the account's, and
+/// goes by the id for "another account", asks this too. The same person signing
+/// in again changes nothing, however long nobody was signed in.
+///
+/// The value is one for all accounts, and only tells that it happened: whose
+/// something held is, is [ActiveAccountHolder.of] its account.
+final activeAccountHolderProvider = NotifierProvider<ActiveAccountHolder, int>(
+  ActiveAccountHolder.new,
+);
+
+/// The active Open WebUI account, and who has it: by [Object.==] another one
+/// with another account, or another person in the same one.
+final activePersonProvider = Provider<({String? account, int holder})>(
+  (ref) {
+    ref.watch(activeAccountHolderProvider);
+    final account = ref.watch(settledActiveAccountIdProvider);
+    return (
+      account: account,
+      holder: ref.read(activeAccountHolderProvider.notifier).of(account),
+    );
+  },
+);
+
+class ActiveAccountHolder extends Notifier<int> {
+  String? _account;
+  String? _person;
+  final _of = <String, int>{};
+
+  /// Another value once somebody else has signed in to [account].
+  int of(String? account) => _of[account] ?? 0;
+
+  @override
+  int build() {
+    // The container's: this provider's own would pause while nothing on screen
+    // watches it.
+    final auth = ref.container.listen(authStateManagerProvider, (_, next) {
+      if (_takesOver(next)) state++;
+    });
+    ref.onDispose(auth.close);
+    _takesOver(ref.read(authStateManagerProvider));
+    return 0;
+  }
+
+  bool _takesOver(AsyncValue<AuthState> value) {
+    final auth = value.asData?.value;
+    final person = auth?.user?.id.trim() ?? '';
+    if (auth == null || !auth.isAuthenticated || person.isEmpty) return false;
+    final account = auth.account ?? ref.read(settledActiveAccountIdProvider);
+    final before = account == _account ? _person : _ownerOf(account);
+    _account = account;
+    _person = person;
+    if (account == null || before == null || before == person) return false;
+    _of[account] = of(account) + 1;
+    // Before anything reads them for the one who comes.
+    unawaited(_forgetChoices(account));
+    // What was posted for the one before goes as after a sign-out.
+    scheduleMicrotask(() {
+      if (ref.mounted) notifyHostSignedOut(ref, account);
+    });
+    return true;
+  }
+
+  /// Whose the data of [account] is, as an earlier run left it.
+  String? _ownerOf(String? account) {
+    if (account == null) return null;
+    final owner = ref
+        .read(openWebUiAccountOwnerMarkerStoreProvider)
+        .read(account)
+        ?.userId
+        .trim();
+    return owner == null || owner.isEmpty ? null : owner;
+  }
+
+  Future<void> _forgetChoices(String account) async {
+    try {
+      await clearOpenWebUiAccountChoices(account);
+    } catch (error) {
+      DebugLogger.error(
+        'account-choices-not-forgotten',
+        scope: 'auth/accounts',
+        error: error,
+      );
+    }
+  }
+}
+
 /// One saved Open WebUI account, as the account list shows it.
 @immutable
 final class OpenWebUiAccountEntry {

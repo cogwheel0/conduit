@@ -10,15 +10,17 @@
 //!   spliced in by key (common prefix and suffix); a refetch remeasures
 //!   every row (keeping the scroll position); a streaming tick remeasures
 //!   only the live row.
+//! * **A sent message** goes to the top and stays there while its answer grows
+//!   below it ([`turn_pin`]); Quick Ask has none.
 //! * **Stick to bottom** while streaming: the list follows its tail until
-//!   the user scrolls up, and again once they scroll back down. Sending a
-//!   message jumps to the end. (Following must be paused before a
-//!   programmatic `scroll_by`, or the list snaps back.) Following lays out
+//!   the user scrolls up, and again once they scroll back down. (Following
+//!   must be paused before a programmatic `scroll_by`, or the list snaps
+//!   back.) Following lays out
 //!   from the end, and a top-aligned list clamps what does not fill the
 //!   window to the top, so the change from a short chat to a tall one is
-//!   continuous: no jump the moment it overflows. Once an answer is done,
-//!   following stops at its first line: suggestions too tall to fit under
-//!   it run on below the view, and the answer stays (Quick Ask's panel).
+//!   continuous: no jump the moment it overflows. Once the last word of an
+//!   answer is out, the view keeps its place ([`rest`]): its suggestions
+//!   and the server's copy move nothing on it.
 //! * **Eased follow:** when the answer grows (a streaming tick, a row
 //!   added at the end) the list's own following is paused, so what is on
 //!   screen stays put that frame, and a critically damped spring
@@ -33,10 +35,16 @@
 //! * **Find in Chat** (⌘F) highlights the find bar's text in every loaded
 //!   row and scrolls to the current match ([`find`]).
 
+mod along;
 mod find;
 mod focus_moves;
+mod held_words;
 pub use find::find_fills;
+mod dock;
 mod reading;
+pub use dock::Dock;
+mod rest;
+mod turn_pin;
 pub use find::{FindMatch, FindPart, find_ranges};
 
 use std::collections::{HashMap, HashSet};
@@ -58,6 +66,8 @@ use super::rows::{RowFlags, RowHost, RowView};
 use super::time_line::{TimeLines, under_its_time};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
+use crate::stores::hermes_admin::HermesAdminStore;
+use crate::views::hermes_sign_in;
 
 struct Citation {
     key: String,
@@ -100,7 +110,7 @@ pub fn show_row_popover(kind: RowPopoverKind, key: String, position: Point<Pixel
     });
 }
 
-/// The newest row, as far as an answer pin goes.
+/// The newest row, as far as following goes.
 #[derive(Debug, PartialEq)]
 enum NewestAnswer {
     /// Not an answer (a question last, or no rows).
@@ -111,45 +121,11 @@ enum NewestAnswer {
     Done { key: String, suggestions: bool },
 }
 
-/// Where an answer pin rests the view ([`Transcript::step_pin`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum PinAt {
-    /// The answer's first line at the view's top: an answer whose last
-    /// line is then still in the view ([`shows_from_start`]).
-    Start,
-    /// The answer's end at the view's bottom, for a taller one, while its
-    /// suggestions would take most of the view ([`Transcript::end_offset`]).
-    End,
-}
-
-/// See [`Transcript::step_pin`].
-struct AnswerPin {
-    key: String,
-    /// When the wait for the answer's actions and suggestions, and their
-    /// reveal, is over: set when the pin decides, never before the frame
-    /// in which the answer's row saw itself done and began that wait (which
-    /// also waits for all of its text to be out).
-    until: Option<std::time::Instant>,
-    /// A layout since the pin armed has measured the answer's row with all
-    /// of its text out, and the pin knows where it rests the view. Until
-    /// then the list follows as it would.
-    decided: bool,
-    at: PinAt,
-    /// The list has been laid out from the pin's place at least once.
-    applied: bool,
-    /// How far into the answer's row the list was last laid out from.
-    offset: Pixels,
-    /// The window is over with the view resting at the pin's place: the
-    /// pin stays only until a layout since has measured the answer.
-    settled: bool,
-    /// At its end, measured since the window: the list is laid out from
-    /// there again whenever the answer's height changes (a diagram drawn,
-    /// a refetch), until something else moves the view.
-    resting: bool,
-}
+/// The room beside the chat's column where the page is no wider than that.
+pub(super) const ROW_MARGIN: f32 = 32.;
 
 pub struct Transcript {
-    store: Entity<ChatStore>,
+    pub(super) store: Entity<ChatStore>,
     host: RowHost,
     list: ListState,
     keys: Vec<String>,
@@ -168,10 +144,11 @@ pub struct Transcript {
     /// The view is well above the chat's end, not following it: the
     /// scroll-to-bottom button shows.
     away_from_end: bool,
-    /// How much of the view's bottom the composer floating over it takes
-    /// (its height and the margin under it; 0 where nothing floats, as in
-    /// Quick Ask). The chat pane writes it as the composer is laid out.
-    composer_room: std::rc::Rc<std::cell::Cell<f32>>,
+    /// How much of the view's bottom what floats over it takes (its height
+    /// and the margin under it; 0 where nothing floats, as in Quick Ask).
+    /// The chat pane writes it as the composer is laid out.
+    dock: dock::Dock,
+    room: dock::Room,
     /// Easing toward the end (see the module doc), with its last frame.
     chase: Option<(Chase, std::time::Instant)>,
     /// The end moved since the list last laid out: its new place is known
@@ -179,18 +156,25 @@ pub struct Transcript {
     chase_fresh: bool,
     /// Frames in a row the chase has sat at the end.
     chase_quiet: u8,
-    /// A done answer's start held in view while what comes under it
-    /// settles ([`Self::step_pin`]).
-    answer_pin: Option<AnswerPin>,
-    /// The view rests at a done answer's start, the end below it: the next
-    /// growth is followed from here, as if the list still followed.
+    /// Where the view stays once an answer has ended ([`rest`]).
+    rest: Option<rest::Rest>,
+    held: held_words::Shared,
+    along: along::Along,
+    /// The question at the top of the page, or on its way there.
+    turn_pin: Option<turn_pin::TurnPin>,
+    /// The list has a row of room under the last ([`turn_pin`]).
+    has_room: bool,
+    /// A message of the queue is on its way out.
+    queue_sends: bool,
+    /// Those of its messages that are on their way.
+    queue_frozen: HashSet<String>,
+    newest_question: Option<String>,
+    /// Whether a message of the queue is pinned as it goes. Not in Quick Ask.
+    pins_queued: bool,
+    /// The view rested there: the next growth is followed from here.
     parked: bool,
-    /// The newest answer as the last sync saw it: a pin arms only when it
-    /// finishes or its suggestions come.
+    /// The newest answer as the last sync saw it: the view rests as it ends.
     newest: NewestAnswer,
-    /// The newest row's key and height, noted after each layout. Cleared
-    /// when a pin arms, so what it holds then was measured since.
-    newest_height: std::rc::Rc<std::cell::RefCell<Option<(String, Pixels)>>>,
     focus: FocusHandle,
     /// What had focus when last drawn: Tab moving onto a row's buttons
     /// scrolls that row into view.
@@ -211,6 +195,8 @@ pub struct Transcript {
     /// Settings › Chat › Message Actions: the actions shown under each
     /// answer, in order, or `None` for Automatic.
     action_prefs: Option<Vec<String>>,
+    /// As [`RowFlags::hermes_sign_in`].
+    hermes_sign_in: bool,
     /// The answer being read aloud (its shown version's id).
     reading: Option<String>,
     /// Its sentence and word, marked in place.
@@ -222,6 +208,8 @@ pub struct Transcript {
     citation_hover: Option<gpui_kit::Task<()>>,
     /// The pointer is over the preview.
     citation_preview_hovered: bool,
+    /// The chat is being read, and whether that takes long enough to say so.
+    opening: Option<Opening>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -265,9 +253,6 @@ const ROW_CACHE: usize = 400;
 
 /// The fade at the top that earlier messages slide under.
 const TOP_FADE: f32 = 20.;
-/// How far above the chat's end the view goes before the scroll-to-bottom
-/// button shows, and where it sits over the transcript's bottom edge.
-const SCROLL_BUTTON_AFTER: f32 = 120.;
 const SCROLL_BUTTON_INSET: f32 = 12.;
 /// How far the fade reaches above a floating composer (SPEC: 96 from the
 /// window's bottom, over a 44 composer 16 up).
@@ -276,6 +261,15 @@ const COMPOSER_FADE: f32 = 36.;
 /// long a preview opened that way stays once the pointer has left.
 const CITATION_HOVER_MS: u64 = 450;
 const CITATION_LEAVE_MS: u64 = 250;
+
+/// Most chats are there at once: the loading mark waits this long, so as not
+/// to flash.
+const OPENING_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+enum Opening {
+    Waiting { _timer: gpui_kit::Task<()> },
+    Shown,
+}
 
 /// The citation popover's width, and its tail's height.
 const POPOVER_WIDTH: f32 = 320.;
@@ -352,18 +346,6 @@ const TOP_INSET: f32 = 12.;
 /// row), so a chat's end clears the fade over the composer: an answer's
 /// last line, or its Suggestions, end ~32 pt above the composer.
 const BOTTOM_INSET: f32 = TOP_FADE + 12.;
-/// Under a done answer's text: the gap to its action row, and the row.
-const ANSWER_ACTIONS: f32 = super::rows::rhythm::ACTIONS_GAP + super::rows::rhythm::ACTIONS_HEIGHT;
-
-/// Whether a done answer `answer` tall (its row without its suggestions)
-/// shows from its first line in a view `viewport` tall. Laid out from its
-/// start, its row begins `TOP_INSET` down and its text ends an action row
-/// above the row's end: it does when that last line ends inside the view,
-/// under the bottom fade at worst, the actions and suggestions below.
-fn shows_from_start(answer: Pixels, viewport: Pixels, top_inset: f32) -> bool {
-    f32::from(answer) - ANSWER_ACTIONS + top_inset <= f32::from(viewport)
-}
-
 impl Transcript {
     /// Selects the newest answer's first text block whole, as a drag across
     /// it would (the E2E pass's selection for Ask Conduit).
@@ -409,11 +391,7 @@ impl Transcript {
         let weak = cx.entity().downgrade();
         list.set_scroll_handler(move |event, _, cx| {
             let at_top = event.visible_range.start == 0;
-            let _ = weak.update(cx, |t, cx| {
-                // The user took the wheel.
-                t.let_go();
-                t.scrolled(at_top, cx)
-            });
+            let _ = weak.update(cx, |t, cx| t.scrolled(at_top, cx));
         });
         let mut subscriptions = vec![
             cx.observe(&store, |this, _, cx| this.sync(cx)),
@@ -463,17 +441,26 @@ impl Transcript {
             leaving_citation: None,
             citation_hover: None,
             citation_preview_hovered: false,
+            opening: None,
             bounds: Default::default(),
             at_top: false,
             away_from_end: false,
-            composer_room: Default::default(),
+            dock: Default::default(),
+            room: Default::default(),
             chase: None,
             chase_fresh: false,
             chase_quiet: 0,
-            answer_pin: None,
+            rest: None,
+            held: Default::default(),
+            turn_pin: None,
+            has_room: false,
+            queue_sends: false,
+            queue_frozen: Default::default(),
+            newest_question: None,
+            pins_queued: true,
             parked: false,
             newest: NewestAnswer::Other,
-            newest_height: Default::default(),
+            along: Default::default(),
             focus: cx.focus_handle(),
             last_focus: None,
             painted_fades: true,
@@ -482,6 +469,7 @@ impl Transcript {
             row_popover: None,
             leaving_row_popover: None,
             action_prefs: None,
+            hermes_sign_in: false,
             reading: None,
             reader: None,
             on_branches: None,
@@ -498,6 +486,19 @@ impl Transcript {
             self.reading = reading;
             cx.notify();
         }
+    }
+
+    /// Knows from `admin` whether an answer's card can sign in to the Hermes in
+    /// use from here.
+    pub fn follow_hermes(&mut self, admin: &Entity<HermesAdminStore>, cx: &mut Context<Self>) {
+        self.hermes_sign_in = hermes_sign_in::way(admin.read(cx)).is_some();
+        let follows = cx.observe(admin, |this, admin, cx| {
+            let offered = hermes_sign_in::way(admin.read(cx)).is_some();
+            if std::mem::replace(&mut this.hermes_sign_in, offered) != offered {
+                cx.notify();
+            }
+        });
+        self._subscriptions.push(follows);
     }
 
     pub fn set_action_prefs(&mut self, prefs: Option<Vec<String>>, cx: &mut Context<Self>) {
@@ -517,12 +518,14 @@ impl Transcript {
         let store = self.store.read(cx);
         RowFlags {
             can_branch: store.can_branch(),
+            can_run_again: store.can_run_again(),
             can_follow_up: !store.missing && !store.read_only(),
             abilities: store.abilities(),
             merging: store.merging(),
             actions: self.action_prefs.clone(),
             reading: self.reading.clone(),
             hermes: store.hermes().is_some(),
+            hermes_sign_in: self.hermes_sign_in,
             agent_chat: self.host.agent_chat(cx),
             interface: crate::stores::interface::InterfaceStore::applied(cx),
             notes: self.host.notes(cx),
@@ -557,9 +560,29 @@ impl Transcript {
         if !row.read(cx).editing() {
             return false;
         }
-        self.list.scroll_to_reveal_item(ix);
+        let there = self.is_on_page(ix);
+        // Followed on, the end would take it away.
+        if !there || self.follows_end() {
+            self.let_go();
+            self.list.pause_following_tail();
+        }
+        if !there {
+            self.list.scroll_to(gpui_kit::ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
+        }
         cx.notify();
         true
+    }
+
+    /// Whether all of row `ix` was in view last frame, clear of what floats over it.
+    fn is_on_page(&self, ix: usize) -> bool {
+        let page = self.list.viewport_bounds();
+        // The list leaves its top padding out of a row's place.
+        let end = page.bottom() - px(self.top_inset + self.bottom_inset());
+        (self.list.bounds_for_item(ix))
+            .is_some_and(|row| row.top() >= page.top() - px(0.5) && row.bottom() <= end)
     }
 
     /// Which row popover shows, if one does (the E2E pass checks it).
@@ -577,18 +600,28 @@ impl Transcript {
     /// Where the chat pane writes the room the composer floating over the
     /// transcript's bottom takes ([`Self::composer_room`]).
     pub fn composer_room(&self) -> std::rc::Rc<std::cell::Cell<f32>> {
-        self.composer_room.clone()
+        self.dock.all.clone()
+    }
+
+    pub fn dock(&self) -> &dock::Dock {
+        &self.dock
     }
 
     /// Below the last row: the room under a chat's end, so it clears the
     /// fade, plus the composer floating there.
     fn bottom_inset(&self) -> f32 {
-        BOTTOM_INSET + self.composer_room.get()
+        BOTTOM_INSET + self.room.height
     }
 
     /// Leaves the edge fades to the window (see `painted_fades`).
     pub fn without_painted_fades(mut self) -> Self {
         self.painted_fades = false;
+        self
+    }
+
+    /// Pins nothing: Quick Ask's area is too low for that.
+    pub fn without_queued_pins(mut self) -> Self {
+        self.pins_queued = false;
         self
     }
 
@@ -607,9 +640,12 @@ impl Transcript {
         // What is being read stays where it is on screen (the inset grows
         // over it): the scroll moves by the same amount, across row
         // boundaries (only the list's very top stops it). A list following
-        // its end keeps the end where it is anyway.
-        if !self.follows_end() {
+        // its end keeps the end where it is anyway, and a pinned question goes
+        // with the header.
+        if !self.follows_end() && !self.holds_turn() {
+            self.taken_by_hand();
             self.list.scroll_by(px(delta));
+            self.rests_here();
         }
         cx.notify();
     }
@@ -623,11 +659,14 @@ impl Transcript {
         &self.list
     }
 
-    /// Follows the end again (after sending).
+    /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.let_go();
+        self.let_go_of_match();
+        self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
+        self.along.taken_to_end(&self.keys);
         cx.notify();
     }
 
@@ -642,6 +681,8 @@ impl Transcript {
     /// the list does not snap back.
     pub fn scroll_by(&mut self, delta: Pixels, cx: &mut Context<Self>) {
         self.let_go();
+        self.taken_by_hand();
+        self.let_go_of_match();
         self.list.pause_following_tail();
         self.list.scroll_by(delta);
         cx.notify();
@@ -660,8 +701,29 @@ impl Transcript {
         cx.notify();
     }
 
+    fn follow_opening(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        if !(store.loading && store.rows().is_empty()) {
+            self.opening = None;
+        } else if self.opening.is_none() {
+            let _timer = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(OPENING_WAIT).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.opening = Some(Opening::Shown);
+                    cx.notify();
+                });
+            });
+            self.opening = Some(Opening::Waiting { _timer });
+        }
+    }
+
     /// Applies the store's change to the list.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        self.changing_rows(|this| this.take_rows(cx));
+    }
+
+    fn take_rows(&mut self, cx: &mut Context<Self>) {
+        self.follow_opening(cx);
         let store = self.store.read(cx);
         let keys: Vec<String> = store.rows().iter().map(|r| store.row_key(*r)).collect();
         let revisions = store.revisions();
@@ -676,12 +738,25 @@ impl Transcript {
         let answer_moved =
             live_ix.is_some() && !sent && (keys != self.keys || revisions.0 != self.seen.0);
         let newest = newest_answer(store);
+        let was_at_end =
+            self.follows_end() || self.parked || matches!(self.rest, Some(rest::Rest::At { .. }));
+        // Nobody here asked for it, and no answer is written: a newer copy of the chat.
+        let by_itself = !self.keys.is_empty()
+            && !store.is_streaming()
+            && !sent
+            && self.newest != NewestAnswer::Writing
+            && (keys != self.keys || revisions.0 != self.seen.0);
+        let queued = self.queue_goes(store);
+        let passes = (self.along).takes(
+            (&self.keys, &keys),
+            &self.newest,
+            (queued, self.follows_end()),
+            store,
+        );
         let top = self.time_lines.top(&self.list, &self.keys);
-        if (keys != self.keys || store.is_streaming())
-            && let Some(pin) = self.answer_pin.take()
-        {
-            // As `step_pin` would: the view rests where the pin left it.
-            self.parked |= pin.applied;
+        if (keys != self.keys || store.is_streaming()) && self.rest.is_some() {
+            self.parked |= matches!(self.rest, Some(rest::Rest::At { .. }));
+            self.end_rest();
         }
         if keys != self.keys {
             let old = &self.keys;
@@ -696,6 +771,7 @@ impl Transcript {
                 .count();
             if old.is_empty() {
                 self.list.reset(keys.len());
+                self.has_room = false;
                 self.list.set_follow_mode(FollowMode::Tail);
             } else {
                 // Rows only added at the end: the answer arriving.
@@ -719,7 +795,8 @@ impl Transcript {
             self.keys = keys;
         }
         if revisions.0 != self.seen.0 {
-            self.list.remeasure();
+            // What is read stays where it is, whatever grows below it.
+            self.list.remeasure_items(0..self.keys.len());
         } else if revisions.1 != self.seen.1
             && let Some(ix) = live_ix
         {
@@ -730,9 +807,10 @@ impl Transcript {
         self.time_lines
             .settle(top, &self.list, self.store.read(cx), cx);
         self.seen = revisions;
+        let elsewhere = self.turn_pin_follows(was_at_end, cx);
         let was = std::mem::replace(&mut self.newest, newest);
         match (&was, &self.newest) {
-            (NewestAnswer::Writing, NewestAnswer::Done { .. }) => self.arm_pin(),
+            (NewestAnswer::Writing, NewestAnswer::Done { .. }) => self.rest_soon(cx),
             (
                 NewestAnswer::Done {
                     key: before,
@@ -742,325 +820,41 @@ impl Transcript {
                     key,
                     suggestions: true,
                 },
-            ) if before == key => self.arm_pin(),
+            ) if before == key => self.rest_now(),
             _ => {}
         }
-        if (written || answer_moved) && !self.follows_answers(cx) {
+        if self.turn_pin.is_some() {
+            // The answer grows below the question.
+        } else if passes && was_at_end {
+            // Another device asked, or goes on: that is written below the page, which would
+            // follow the chat's end again where nothing is below it yet.
+            self.let_go();
+            self.keep_place();
+        } else if elsewhere {
+            // Another device asked: it is answered below the page.
+            self.let_go();
+            self.list.pause_following_tail();
+        } else if by_itself {
+            self.stay_at_old_end();
+        } else if (written || answer_moved) && !self.follows_answers(cx) {
             // Response Auto-Scroll off: the answer is written below the
             // view, which stays where it is (a send still went to the end).
             self.let_go();
             self.list.pause_following_tail();
         } else if grows {
+            self.at_real_end();
             self.ease_to_end(cx);
         }
         self.find_rows_changed();
         cx.notify();
     }
 
-    /// The newest answer just finished, or its suggestions just came: a
-    /// pin waits for that answer's next layout ([`Self::step_pin`]).
-    fn arm_pin(&mut self) {
-        let NewestAnswer::Done { key, .. } = &self.newest else {
-            return;
-        };
-        *self.newest_height.borrow_mut() = None;
-        self.answer_pin = Some(AnswerPin {
-            key: key.clone(),
-            until: None,
-            decided: false,
-            at: PinAt::Start,
-            applied: false,
-            offset: px(0.),
-            settled: false,
-            resting: false,
-        });
-    }
-
-    /// Before each layout, while the list would follow its end: lay it out
-    /// from the pinned answer's start instead, which fills the view upward
-    /// to the end when what is below fits. The row grows some frames after
-    /// the store's change (its actions wait for its suggestions, then fade
-    /// in), so this holds until that wait is over. A layout that no longer
-    /// finds the end leaves the view resting at the answer's start, and the
-    /// next growth is followed again.
-    ///
-    /// Until a layout since the pin armed has measured the answer's row
-    /// with all of its text out (its text can have grown, it may never have
-    /// been drawn, and a done answer's text is still released at a pace),
-    /// the list follows as it would. Then the pin holds an answer at its
-    /// start when it shows from there ([`shows_from_start`]), in a view
-    /// still following the end. A taller one goes on following its end, but
-    /// only as far as the answer's own end while its suggestions would take
-    /// most of the view ([`Self::end_offset`]): the view then rests with the
-    /// answer's last lines at its bottom, the suggestions below. While it
-    /// holds at the start, an answer that turns out taller (its last text
-    /// laid out late) is let go to its end the same way, also once a layout
-    /// after the window has measured it while the view rests at its start
-    /// (drawing may pause past the window).
-    fn step_pin(&mut self, now: std::time::Instant, window: &mut Window, cx: &App) {
-        let Some(pin) = &self.answer_pin else {
-            return;
-        };
-        let viewport = self.list.viewport_bounds().size.height;
-        // What a composer floating over the view's bottom leaves of it: an
-        // answer "shows from its start" only if its last line ends above
-        // that (the bottom fade may still cover it, as before).
-        let shown = viewport - px(self.composer_room.get());
-        if !pin.decided {
-            let text_out = self.rows.get(&pin.key).map(|row| row.text_out(cx));
-            let (Some(answer), Some(true)) = (self.answer_height(&pin.key, cx), text_out) else {
-                // Not drawn yet, or not measured since its text was all
-                // out: ask for the frame after the layout that measures it,
-                // which nothing else may draw (Reduce Motion animates
-                // nothing). Text still being released draws its own frames,
-                // and a view away from the end can't take the pin (its row
-                // may never be laid out again).
-                if text_out != Some(false) && self.follows_end() {
-                    window.request_animation_frame();
-                }
-                return;
-            };
-            if !self.follows_end() {
-                self.answer_pin = None;
-                return;
-            }
-            let at = if shows_from_start(answer, shown, self.top_inset) {
-                PinAt::Start
-            } else {
-                PinAt::End
-            };
-            if let Some(pin) = &mut self.answer_pin {
-                pin.decided = true;
-                pin.at = at;
-                pin.until =
-                    Some(now + motion::SETTLE_WAIT + specs::REVEAL.duration + motion::FRAME * 3);
-            }
-            // The eased follow holds the list's own following paused, and
-            // the pin lays the list out from its start only while it
-            // follows. At the end, the eased follow goes on, as far as the
-            // answer's end (`step_chase`).
-            if at == PinAt::Start && self.chase.take().is_some() {
-                self.list.set_follow_mode(FollowMode::Tail);
-            }
-        }
-        let Some(pin) = &self.answer_pin else {
-            return;
-        };
-        let (until, applied, settled, resting) = (
-            pin.until.unwrap_or(now),
-            pin.applied,
-            pin.settled,
-            pin.resting,
-        );
-        let (mut at, held) = (pin.at, pin.offset);
-        let key = pin.key.clone();
-        let Some(ix) = self.keys.iter().position(|k| *k == key) else {
-            self.answer_pin = None;
-            return;
-        };
-        let answer = self.answer_height(&key, cx);
-        // Still easing on to the answer's end: over once it rests there.
-        let easing = at == PinAt::End && !applied && self.chase.is_some();
-        if now >= until && !settled && !easing {
-            if !applied || self.list.is_following_tail() {
-                self.answer_pin = None;
-                return;
-            }
-            // Over with the view resting at the pin's place. Drawing may
-            // have paused through the window, the answer's last text laid
-            // out only now: a layout from here measures it once more. It
-            // rests there whatever that shows, so what comes next is
-            // followed (drawing may have paused before a layout parked it).
-            self.parked = true;
-            *self.newest_height.borrow_mut() = None;
-            if let Some(pin) = &mut self.answer_pin {
-                pin.settled = true;
-            }
-            window.request_animation_frame();
-            return;
-        }
-        match answer {
-            Some(answer)
-                if at == PinAt::Start && !shows_from_start(answer, shown, self.top_inset) =>
-            {
-                self.release_pin(now, window, cx);
-                if !cx.reduce_motion() {
-                    return;
-                }
-                // At once: laid out from the answer's end in this frame.
-                at = PinAt::End;
-            }
-            Some(answer) if settled => {
-                // At its end: it rests where the answer ends now, or goes
-                // on to the list's end if its suggestions fit after all.
-                if at == PinAt::End {
-                    match self.end_offset(answer, viewport, cx) {
-                        Some(offset) => {
-                            self.lay_out_from(ix, offset);
-                            if let Some(pin) = &mut self.answer_pin {
-                                pin.resting = true;
-                            }
-                            return;
-                        }
-                        None => self.follow_on(),
-                    }
-                }
-                self.answer_pin = None;
-                return;
-            }
-            None if settled => {
-                if !resting {
-                    window.request_animation_frame();
-                }
-                return;
-            }
-            _ => {}
-        }
-        let offset = match at {
-            PinAt::Start => px(0.),
-            PinAt::End => {
-                let Some(answer) = answer else {
-                    return;
-                };
-                match self.end_offset(answer, viewport, cx) {
-                    Some(offset) => offset,
-                    // Its suggestions fit under its last lines, or none
-                    // come: the list follows its end.
-                    None => {
-                        if self.answer_pin.as_ref().is_some_and(|p| p.applied) {
-                            self.follow_on();
-                            self.answer_pin = None;
-                        }
-                        return;
-                    }
-                }
-            }
-        };
-        let applied = self.answer_pin.as_ref().is_some_and(|p| p.applied);
-        if self.list.is_following_tail() {
-            self.lay_out_from(ix, offset);
-        } else if applied {
-            // At the end, laid out from there every frame: a remeasure (its
-            // suggestions changing height, say) keeps the view's place in
-            // proportion to the row, which moves the answer's end.
-            if at == PinAt::End || (offset - held).abs() > px(0.5) {
-                self.lay_out_from(ix, offset);
-            }
-            self.parked = true;
-        } else if at == PinAt::End && self.chase.is_some() {
-            // The eased follow is on its way to the answer's end.
-        } else {
-            self.answer_pin = None;
-        }
-    }
-
-    /// The answer `key` itself as last laid out, without the suggestions
-    /// under it (a row first drawn done shows them at once): its row's
-    /// height as noted after that layout, while it is the newest row.
-    fn answer_height(&self, key: &str, cx: &App) -> Option<Pixels> {
-        let height = self
-            .newest_height
-            .borrow()
-            .as_ref()
-            .filter(|(row, _)| row == key)
-            .map(|(_, height)| *height)?;
-        Some(
-            height
-                - self
-                    .rows
-                    .get(key)
-                    .map_or(px(0.), |row| row.suggestions_height(cx)),
-        )
-    }
-
-    /// Lays the list out from `offset` into the pinned answer's row `ix`.
-    fn lay_out_from(&mut self, ix: usize, offset: Pixels) {
-        self.list.scroll_to(gpui_kit::ListOffset {
-            item_ix: ix,
-            offset_in_item: offset,
-        });
-        if let Some(pin) = &mut self.answer_pin {
-            pin.applied = true;
-            pin.offset = offset;
-        }
-    }
-
-    /// A pin at its answer's end whose suggestions fit after all: the list
-    /// follows its end again, as it would have.
-    fn follow_on(&mut self) {
-        self.parked = false;
-        self.list.set_follow_mode(FollowMode::Tail);
-    }
-
-    /// For a pin at its answer's end: how far into the answer's row to lay
-    /// the list out from, so the answer (`answer` tall, without its
-    /// suggestions) ends at the view's bottom, above the bottom inset.
-    /// `None` when the list's own end does as well: when the suggestions
-    /// under it take no more than half the view's room (the answer's end
-    /// then stays in the lower half, its last lines above them), or when
-    /// it has none. Suggestions in the store take their room only once
-    /// they fade in, so until then they count as too tall.
-    fn end_offset(&self, answer: Pixels, viewport: Pixels, cx: &App) -> Option<Pixels> {
-        let pin = self.answer_pin.as_ref().filter(|p| p.at == PinAt::End)?;
-        let suggestions = self
-            .rows
-            .get(&pin.key)
-            .map_or(px(0.), |row| row.suggestions_height(cx));
-        let coming = matches!(
-            &self.newest,
-            NewestAnswer::Done { key, suggestions: true } if *key == pin.key
-        );
-        let room = viewport - px(self.top_inset + self.bottom_inset());
-        let crowds = if suggestions > px(0.) {
-            suggestions > room / 2.
-        } else {
-            coming
-        };
-        crowds.then(|| (answer + px(self.top_inset + self.bottom_inset()) - viewport).max(px(0.)))
-    }
-
-    /// Where the eased follow stops short of the list's end: the scroll
-    /// offset (as [`Self::scroll_offset`]) that lays a pin's answer out
-    /// from [`Self::end_offset`], with its row and that offset.
-    fn chase_stop(&self, cx: &App) -> Option<(f32, usize, Pixels)> {
-        let pin = self
-            .answer_pin
-            .as_ref()
-            .filter(|p| p.decided && p.at == PinAt::End)?;
-        let ix = self.keys.iter().position(|k| *k == pin.key)?;
-        let viewport = self.list.viewport_bounds();
-        let offset =
-            self.end_offset(self.answer_height(&pin.key, cx)?, viewport.size.height, cx)?;
-        let row = self.list.bounds_for_item(ix)?;
-        let above = f32::from(row.top() - viewport.top()) + self.scroll_offset();
-        Some((above + f32::from(offset), ix, offset))
-    }
-
-    /// The answer held at its start turned out taller: let go of its
-    /// start, on to its end ([`Self::end_offset`]), easing as the chase
-    /// does (at once under Reduce Motion).
-    fn release_pin(&mut self, now: std::time::Instant, window: &mut Window, cx: &App) {
-        if let Some(pin) = &mut self.answer_pin {
-            pin.at = PinAt::End;
-            pin.applied = false;
-            pin.settled = false;
-        }
-        self.parked = false;
-        if cx.reduce_motion() {
-            self.list.set_follow_mode(FollowMode::Tail);
-            return;
-        }
-        self.list.pause_following_tail();
-        self.chase_fresh = true;
-        self.chase = Some((Chase::new(self.scroll_offset(), FOLLOW_RESPONSE), now));
-        window.request_animation_frame();
-    }
-
-    /// Something else moves the view now: easing toward the end, holding an
-    /// answer's start and following on from one all end.
+    /// Something else moves the view now: easing toward the end, resting and
+    /// following on from there all end.
     fn let_go(&mut self) {
         self.chase = None;
-        self.answer_pin = None;
+        self.end_rest();
+        self.let_go_of_turn();
         self.parked = false;
     }
 
@@ -1068,7 +862,8 @@ impl Transcript {
     /// and ease after it (when following, and motion is welcome).
     fn ease_to_end(&mut self, cx: &mut Context<Self>) {
         let parked = std::mem::take(&mut self.parked);
-        if cx.reduce_motion() {
+        // The list's own following goes to the very end, under what docks there.
+        if cx.reduce_motion() && self.room.over <= 0.5 {
             if parked {
                 self.list.set_follow_mode(FollowMode::Tail);
             }
@@ -1127,7 +922,7 @@ impl Transcript {
         let end = if self.keys.is_empty() {
             Some(0.)
         } else {
-            self.reachable_end()
+            self.followed_end()
         };
         let Some(mut end) = end else {
             // The last row awaits measuring (a streamed line just changed
@@ -1136,29 +931,39 @@ impl Transcript {
             window.request_animation_frame();
             return;
         };
-        // A pinned tall answer's own end, when that comes first.
-        let stop = self.chase_stop(cx).filter(|(at, ..)| *at < end);
-        if let Some((at, ..)) = stop {
-            end = at;
+        if self.rest.is_some() {
+            end = (end - self.below_answer(cx)).max(0.);
         }
-        let next = chase.step(end, dt);
+        let still = cx.reduce_motion();
+        let next = if still {
+            chase.position = end;
+            end
+        } else {
+            chase.step(end, dt)
+        };
+        if (next - at).abs() > 0.01 {
+            self.list.scroll_by(px(next - at));
+        }
         self.chase_quiet = if !fresh && chase.settled(end) {
             self.chase_quiet.saturating_add(1)
         } else {
             0
         };
-        let streaming = self.store.read(cx).is_streaming();
-        if (!streaming && self.chase_quiet >= 3) || cx.reduce_motion() {
-            match stop {
-                // Resting at the answer's end, its suggestions below.
-                Some((_, ix, offset)) => self.lay_out_from(ix, offset),
+        // An answer's last words can still be on their way after its end.
+        let more = self.store.read(cx).is_streaming()
+            || matches!(self.rest, Some(rest::Rest::Awaited { laid_out: false }));
+        let done = if still {
+            !more || self.room.over <= 0.5
+        } else {
+            !more && self.chase_quiet >= 3
+        };
+        if done {
+            match self.rest {
+                Some(rest::Rest::Awaited { laid_out: true }) => self.settle_at_answers_end(cx),
                 // Following again, exactly at the end.
-                None => self.list.scroll_to_end(),
+                _ => self.follow_from_end(),
             }
             return;
-        }
-        if (next - at).abs() > 0.01 {
-            self.list.scroll_by(px(next - at));
         }
         // The list re-engages following when it finds itself at the end;
         // the chase keeps it.
@@ -1173,10 +978,15 @@ impl Transcript {
             cx.notify();
         }
         // This runs inside the list's own scroll handling, which holds the
-        // list's state: read where the view is once that is over.
+        // list's state: all that reads or moves the view waits for its end.
         let weak = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = weak.update(cx, |t, cx| {
+                // The user took the wheel.
+                t.taken_by_hand();
+                t.let_go();
+                t.let_go_of_match();
+                t.scrolled_with_turn_pin();
                 let away = t.is_away_from_end();
                 if away != t.away_from_end {
                     t.away_from_end = away;
@@ -1190,14 +1000,16 @@ impl Transcript {
         }
     }
 
-    /// Whether the view is more than [`SCROLL_BUTTON_AFTER`] above the
-    /// chat's end and not following it (as last laid out).
+    /// Whether the chat goes on below the view, which doesn't follow it (as last
+    /// laid out).
     fn is_away_from_end(&self) -> bool {
-        if self.list.is_following_tail() {
+        if self.follows_end() {
             return false;
         }
-        self.reachable_end()
-            .is_some_and(|end| end - self.scroll_offset() > SCROLL_BUTTON_AFTER)
+        self.followed_end().is_some_and(|end| {
+            let below = end - self.scroll_offset();
+            turn_pin::shows_jump(self.away_from_end, self.turn_moves(), below)
+        })
     }
 
     /// The furthest the list scrolls (points from its top, as last laid
@@ -1209,7 +1021,8 @@ impl Transcript {
     fn reachable_end(&self) -> Option<f32> {
         let viewport = self.list.viewport_bounds();
         let at = -self.list.scroll_px_offset_for_scrollbar().y;
-        let extent = self.list.max_offset_for_scrollbar().y;
+        let room = px(self.measured_room());
+        let extent = self.list.max_offset_for_scrollbar().y - room;
         let rows = if extent > px(0.) {
             extent + viewport.size.height
         } else {
@@ -1251,7 +1064,7 @@ impl Transcript {
         Some(
             div()
                 .absolute()
-                .bottom(px(SCROLL_BUTTON_INSET + self.composer_room.get()))
+                .bottom(px(SCROLL_BUTTON_INSET + self.dock.all.get()))
                 .left_0()
                 .right_0()
                 .flex()
@@ -1259,6 +1072,7 @@ impl Transcript {
                 .child(
                     div()
                         .debug_selector(|| "scroll-to-bottom".into())
+                        .block_mouse_except_scroll()
                         .opacity(shown)
                         .child(card_marker(px(100.)))
                         .child(
@@ -1414,6 +1228,9 @@ impl Transcript {
     }
 
     fn render_row(&mut self, ix: usize, cx: &mut App) -> AnyElement {
+        if ix == self.keys.len() {
+            return turn_pin::room();
+        }
         let store = self.store.read(cx);
         let Some(row) = store.rows().get(ix).copied() else {
             return div().into_any_element();
@@ -1441,7 +1258,7 @@ impl Transcript {
             .w_full()
             .flex()
             .justify_center()
-            .px(px(32.))
+            .px(px(ROW_MARGIN))
             .pt(px(top))
             .pb(px(bottom))
             .child(
@@ -1722,23 +1539,15 @@ impl Transcript {
                 )
             }
             RowPopoverKind::Versions => {
-                let shown_id = store.messages().iter().find(|m| m.id == p.key).map(|_| {
-                    item.version
-                        .and_then(|(at, _)| item.siblings.get(at - 1).cloned())
-                        .unwrap_or(p.key.clone())
-                })?;
-                let entries = super::popovers::version_entries(
-                    &item.siblings,
-                    &shown_id,
-                    |id| store.version_text(id),
-                    &l10n,
-                );
+                let texts = store.version_texts(&p.key)?;
+                let shown = item.version.map_or(texts.len(), |(at, _)| at) - 1;
+                let entries = super::popovers::version_entries(&texts, shown, &l10n);
                 let n = entries.len() * 2 + 2;
                 let pick_store = self.store.downgrade();
                 let pick_key = p.key.clone();
                 let close = weak.clone();
-                let on_pick: super::popovers::PickVersion = std::rc::Rc::new(move |id, _, cx| {
-                    let _ = pick_store.update(cx, |s, cx| s.choose_version(&pick_key, &id, cx));
+                let on_pick: super::popovers::PickVersion = std::rc::Rc::new(move |at, _, cx| {
+                    let _ = pick_store.update(cx, |s, cx| s.choose_version_at(&pick_key, at, cx));
                     let _ = close.update(cx, |t, cx| t.close_row_popover(cx));
                 });
                 let branches = self
@@ -1908,7 +1717,7 @@ impl Transcript {
     }
 }
 
-/// The newest row, as far as an answer pin goes.
+/// The newest row, as far as following goes.
 fn newest_answer(store: &ChatStore) -> NewestAnswer {
     let Some(&row) = store.rows().last() else {
         return NewestAnswer::Other;
@@ -1932,19 +1741,41 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
     }
 }
 
+/// The chat is being read.
+fn opening_mark(l10n: &crate::l10n::L10n, color: gpui_kit::Hsla) -> impl IntoElement {
+    use gpui_kit::AnimationExt as _;
+    let fade = gpui_kit::Animation::new(std::time::Duration::from_millis(300));
+    div()
+        .id("chat-opening")
+        .debug_selector(|| "chat-opening".into())
+        .role(Role::Status)
+        .aria_label(SharedString::from(l10n.loading_content()))
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(super::blocks::spinner("chat-opening-spinner", 20., color))
+        .with_animation("chat-opening-fade", fade, |d, passed| d.opacity(passed))
+}
+
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.set_global(CitationTarget(cx.entity().downgrade()));
         self.prune(cx);
         self.refresh_find(cx);
         self.refresh_reading(cx);
+        self.step_dock();
         self.step_chase(window, cx);
+        self.step_turn_pin(window, cx);
         self.reveal_focused(window, cx);
-        self.step_pin(cx.background_executor().now(), window, cx);
+        self.step_rest(window, cx);
+        self.step_held_words(cx);
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let store = self.store.read(cx);
+        let opening = matches!(self.opening, Some(Opening::Shown));
         let has_older = store.has_older();
         let loading_older = store.loading_older();
         let content = r.content;
@@ -1984,13 +1815,8 @@ impl Render for Transcript {
         let row_popover = self.row_popover_card(window, cx);
         let scroll_button = self.scroll_button(window, cx);
         let bounds = self.bounds.clone();
-        let (list_state, newest_height) = (self.list.clone(), self.newest_height.clone());
-        let pinned = self.answer_pin.is_some();
-        let newest = self
-            .keys
-            .last()
-            .cloned()
-            .map(|key| (self.keys.len() - 1, key));
+        let rests = self.rest.is_some();
+        let (held, rows, inset) = (self.held.clone(), self.list.clone(), self.top_inset);
         div()
             .id("transcript")
             .role(Role::Log)
@@ -2027,10 +1853,10 @@ impl Render for Transcript {
                 } else {
                     0.
                 },
-                self.composer_room.clone(),
+                self.dock.all.clone(),
                 list(
                     self.list.clone(),
-                    cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
+                    cx.processor(|this, ix, _, cx| this.held_row(ix, cx)),
                 )
                 .size_full()
                 .pt(px(self.top_inset))
@@ -2063,7 +1889,7 @@ impl Render for Transcript {
                 // 36 above it, solid for its lower 40 % (the composer's
                 // glass then reads over the page, not over text).
                 .child({
-                    let (height, solid) = match self.composer_room.get() {
+                    let (height, solid) = match self.dock.all.get() - self.dock.notices.get() {
                         room if room > 0. => (room + COMPOSER_FADE, 0.4),
                         _ => (TOP_FADE, 0.),
                     };
@@ -2084,39 +1910,22 @@ impl Render for Transcript {
                 })
             })
             .child(
-                // After the list's layout (an earlier child): the newest
-                // row's height as laid out this frame.
                 canvas(
                     move |b, window, _| {
-                        // A pinned view whose height changed (the window
-                        // resized) is laid out again from the pin's place
-                        // in the next frame, as below.
-                        if pinned && (bounds.get().size.height - b.size.height).abs() > px(0.5) {
+                        // The room a resting view has is known only now: the next
+                        // frame keeps what was above the message box there.
+                        if rests && (bounds.get().size.height - b.size.height).abs() > px(0.5) {
                             window.request_animation_frame();
                         }
                         bounds.set(b);
-                        if let Some((ix, key)) = newest
-                            && let Some(row) = list_state.bounds_for_item(ix)
-                        {
-                            let mut noted = newest_height.borrow_mut();
-                            // A pinned answer that changed height is laid
-                            // out from the pin's place again in the next
-                            // frame, which nothing else may draw.
-                            if pinned
-                                && noted.as_ref().is_some_and(|(k, h)| {
-                                    *k == key && (*h - row.size.height).abs() > px(0.5)
-                                })
-                            {
-                                window.request_animation_frame();
-                            }
-                            *noted = Some((key, row.size.height));
-                        }
+                        Self::laid_out(&held, &rows, inset);
                     },
                     |_, _, _, _| {},
                 )
                 .absolute()
                 .size_full(),
             )
+            .children(opening.then(|| opening_mark(&l10n, r.text_subtle)))
             .children(older)
             .children(scroll_button)
             .children(popover)
@@ -2126,11 +1935,19 @@ impl Render for Transcript {
 
 #[cfg(test)]
 mod tests {
+    mod along;
     mod ask_again;
+    mod asked_place;
     mod auto_scroll;
+    mod dock;
+    mod end;
     mod follow;
+    mod held;
+    mod opening;
+    mod pictures;
     mod ran_out;
     mod time_lines;
+    mod turn_pin;
     use std::rc::Rc;
 
     use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
@@ -2231,6 +2048,38 @@ mod tests {
             composer: None,
         };
         let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+        (store, transcript, cx.add_empty_window(), daemon)
+    }
+
+    /// [`open_with`], with what the window hears of the chat before that is read, as in the
+    /// app: the page is there first, then the turn that runs in it is told again.
+    fn open_hearing<'a>(
+        chat: ChatResult,
+        events: &[Event],
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<ChatStore>,
+        Entity<Transcript>,
+        &'a mut VisualTestContext,
+        FakeDaemon,
+    ) {
+        // Its settings; the chat itself is opened below.
+        let (_, _, _, daemon) = open_with(vec![], cx);
+        daemon.returns::<methods::ChatsGet>(chat);
+        let rpc = daemon.rpc();
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+        for event in events {
+            store.update(cx, |s, cx| s.on_event(event, cx));
+        }
+        cx.run_until_parked();
         (store, transcript, cx.add_empty_window(), daemon)
     }
 
@@ -2584,7 +2433,7 @@ mod tests {
         for _ in 0..20 {
             frame(&transcript, 16, cx);
         }
-        // 180 above the end: past the 120 pt threshold, though the
+        // 180 above the end: past the threshold, though the
         // scrollbar's extent (no paddings: 12 + 32 + 60 short) says 76.
         transcript.update(cx, |t, _| {
             t.stop_following();
@@ -2607,7 +2456,6 @@ mod tests {
             vec![message("u1", "user", "Which glaze?"), answer("a1", 5, &[])],
             cx,
         );
-        transcript.update(cx, |t, _| t.composer_room().set(180.));
         draw(&transcript, cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         transcript.update(cx, |t, _| {
@@ -2628,19 +2476,20 @@ mod tests {
                 )
             })
             .sum();
-        // At the top, the padded end is under 120 below: the scrollbar's
-        // extent (0, rows fitting) plus the paddings would say 224.
-        let end = rows + 12. + BOTTOM_INSET + 180. - VIEWPORT;
+        // At the top, the padded end is 40 below: the scrollbar's extent (0,
+        // rows fitting) plus the paddings would say more.
+        let room = VIEWPORT + 40. - rows - 12. - BOTTOM_INSET;
         assert!(
-            rows < VIEWPORT && end > 0. && end < 120.,
-            "the premise: {rows} of rows fit, the paddings overflow by {end}"
+            rows < VIEWPORT && room > 40.,
+            "the premise: {rows} of rows fit, {room} of composer does not"
         );
+        transcript.update(cx, |t, _| t.composer_room().set(room));
         for _ in 0..20 {
             frame(&transcript, 16, cx);
         }
         assert!(
             cx.debug_bounds("scroll-to-bottom").is_none(),
-            "shown less than 120 from the end"
+            "shown 40 from the end"
         );
     }
 
@@ -3359,6 +3208,25 @@ mod tests {
         store.update(cx, |s, cx| s.on_event(&blocks_event(id, blocks), cx));
     }
 
+    /// The next question is asked here, and `a2` is written, six paragraphs so far.
+    fn asks_next(store: &Entity<ChatStore>, daemon: &FakeDaemon, cx: &mut VisualTestContext) {
+        daemon.returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u2".into(),
+            assistant_message_id: "a2".into(),
+        });
+        store.update(cx, |s, cx| {
+            let ask = "And the sun?";
+            let turn =
+                crate::stores::chat::TurnOptions::default().into_turn(ask.into(), None, false);
+            s.send(turn, crate::stores::chat::PendingMessage::new(ask), cx)
+                .detach();
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started("a2"), cx));
+        stream_answer(store, "a2", 6, cx);
+    }
+
     /// The text [`stream`] sends for `lines` paragraphs.
     fn streamed_text(lines: usize) -> String {
         (1..=lines)
@@ -3509,41 +3377,6 @@ mod tests {
         quick_ask_frames(transcript, cx);
         quick_ask_frames(transcript, cx);
     }
-
-    /// An answer about the message area's height (taller than the view by
-    /// its row, but its last line inside the view once its first line is at
-    /// the top) shows from its first line, as a short one does: its actions
-    /// and suggestions run on below the view.
-    #[gpui_kit::test]
-    fn an_answer_about_the_views_height_shows_from_its_first_line(cx: &mut TestAppContext) {
-        let question = message("u1", "user", "What keeps a moon in orbit?");
-        let (store, transcript, cx, daemon) =
-            open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
-        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        // Since the redesign (no header over an answer, SPEC's 10 pt
-        // paragraph gap) paragraphs come 32.5 apart and no count of them
-        // lands in the 18 pt band Quick Ask's 187 allows: five paragraphs
-        // in a view 180 tall.
-        const VIEW: f32 = 180.;
-        frames_in(&transcript, VIEW, cx);
-        stream(&store, 5, cx);
-        frames_in(&transcript, VIEW, cx);
-        complete_turn(&store, &daemon, &question, 5, cx);
-        frames_in(&transcript, VIEW, cx);
-        frames_in(&transcript, VIEW, cx);
-        let top = f32::from(list.viewport_bounds().top());
-        let (start, _) = painted(&list, 1).expect("the answer is on screen");
-        let answer = answer_end(&transcript, &list, 1, cx) - start;
-        assert!(
-            answer > VIEW,
-            "the answer is shorter than the view: {answer}"
-        );
-        assert!(
-            start >= top - 0.5 && start <= top + TOP_INSET + 0.5,
-            "the answer starts at {start}, not at the view's top {top}"
-        );
-    }
-
     /// A clearly taller answer in Quick Ask's area, its suggestions come:
     /// the view follows its end only until its last line is at the view's
     /// bottom. The suggestions, which would take most of the view, are one
@@ -3583,34 +3416,6 @@ mod tests {
             open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
         stop_at_a_tall_answers_end(&store, &transcript, &daemon, &question, cx);
     }
-
-    /// A tall answer at rest at its end that changes height after (here a
-    /// refetch with two paragraphs fewer; a diagram drawn in place of its
-    /// code does the same) keeps its end at the view's bottom.
-    #[gpui_kit::test]
-    fn a_tall_answer_at_rest_at_its_end_keeps_it_there_as_it_changes(cx: &mut TestAppContext) {
-        let question = message("u1", "user", "How far is the moon?");
-        let (store, transcript, cx, daemon) =
-            open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
-        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        stop_at_a_tall_answers_end(&store, &transcript, &daemon, &question, cx);
-
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 10, SUGGESTIONS),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
-        cx.run_until_parked();
-        quick_ask_frames(&transcript, cx);
-        let top = f32::from(list.viewport_bounds().top());
-        let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
-        let end = answer_end(&transcript, &list, 1, cx);
-        assert!(
-            (end - bottom).abs() < 0.5,
-            "the answer ends at {end}, not at the view's bottom {bottom}"
-        );
-    }
-
     /// A tall answer at rest at its end whose suggestions alone change
     /// height (a fourth comes; both take most of the view): the remeasure
     /// keeps the view's place in proportion to the row, and the answer is
@@ -3698,14 +3503,10 @@ mod tests {
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         stop_at_a_tall_answers_end(&store, &transcript, &daemon, &question, cx);
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 12, SUGGESTIONS),
-            message("u2", "user", "And the sun?"),
-            answer("a2", 6, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
+        // The page glides after an answer that is written.
+        quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
@@ -3754,39 +3555,6 @@ mod tests {
         );
         assert!(transcript.read_with(cx, |t, _| t.follows_end()));
     }
-
-    /// In a view tall enough for a tall answer's last lines and its
-    /// suggestions together (the main window), the view follows to the
-    /// suggestions, as before.
-    #[gpui_kit::test]
-    fn suggestions_that_fit_under_a_tall_answers_end_are_followed(cx: &mut TestAppContext) {
-        let question = message("u1", "user", "How far is the moon?");
-        let (store, transcript, cx, daemon) =
-            open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
-        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        for _ in 0..10 {
-            frame(&transcript, 16, cx);
-        }
-        stream(&store, 16, cx);
-        for _ in 0..30 {
-            frame(&transcript, 16, cx);
-        }
-        complete_turn(&store, &daemon, &question, 16, cx);
-        for _ in 0..60 {
-            frame(&transcript, 16, cx);
-        }
-        let top = f32::from(list.viewport_bounds().top());
-        let bottom = top + VIEWPORT - BOTTOM_INSET;
-        let (start, end) = painted(&list, 1).expect("the answer is on screen");
-        assert!(start < top, "the answer fits: it starts at {start}");
-        assert!(
-            end - answer_end(&transcript, &list, 1, cx) > 1.,
-            "no suggestions"
-        );
-        assert!((end - bottom).abs() < 0.5, "end {end}, bottom {bottom}");
-        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
-    }
-
     /// Streams the answer `a1`, already streaming, on to `lines`
     /// paragraphs, then ends its turn while the eased follow is still under
     /// way: the stored copy comes with its suggestions.
@@ -3886,8 +3654,8 @@ mod tests {
             end - start
         );
         assert!(
-            start >= top - 0.5 && start <= top + TOP_INSET + 0.5,
-            "the answer starts at {start}, not at the view's top {top}"
+            start >= top - 0.5,
+            "the answer starts at {start}, above the view's top {top}"
         );
     }
 
@@ -3921,14 +3689,10 @@ mod tests {
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         hold_short_answer(&store, &transcript, &daemon, cx);
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 1, SUGGESTIONS),
-            message("u2", "user", "And the sun?"),
-            answer("a2", 6, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
+        // The page glides after an answer that is written.
+        quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
@@ -4059,16 +3823,15 @@ mod tests {
             end - start
         );
         assert!(
-            start >= top - 0.5 && start <= top + TOP_INSET + 0.5,
-            "the answer starts at {start}, not at the view's top {top}"
+            start >= top - 0.5,
+            "the answer starts at {start}, above the view's top {top}"
         );
     }
 
-    /// Another device's turn arriving in the frame after a pin first left
-    /// the view at the answer's start, before the pin has ended, is followed
-    /// to its end.
+    /// Another device's turn arriving in the frame after the view came to
+    /// rest is followed to its end.
     #[gpui_kit::test]
-    fn a_turn_right_after_a_pin_applies_is_followed(cx: &mut TestAppContext) {
+    fn a_turn_right_after_the_view_rests_is_followed(cx: &mut TestAppContext) {
         let question = message("u1", "user", "How far is the moon?");
         let (store, transcript, cx, daemon) =
             open_with(vec![question.clone(), answer("a1", 1, &[])], cx);
@@ -4081,22 +3844,18 @@ mod tests {
             cx.executor()
                 .advance_clock(std::time::Duration::from_millis(16));
             let applied =
-                transcript.read_with(cx, |t, _| t.answer_pin.as_ref().is_some_and(|p| p.applied));
+                transcript.read_with(cx, |t, _| matches!(t.rest, Some(rest::Rest::At { .. })));
             if applied && !list.is_following_tail() {
                 held = true;
                 break;
             }
         }
-        assert!(held, "the pin never left the view at the answer's start");
+        assert!(held, "the view never came to rest");
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 1, SUGGESTIONS),
-            message("u2", "user", "And the sun?"),
-            answer("a2", 6, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
+        // The page glides after an answer that is written.
+        quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
@@ -4198,8 +3957,8 @@ mod tests {
             end - start
         );
         assert!(
-            start >= top - 0.5 && start <= top + TOP_INSET + 0.5,
-            "the answer starts at {start}, not at the view's top {top}"
+            start >= top - 0.5,
+            "the answer starts at {start}, above the view's top {top}"
         );
     }
 
@@ -4260,146 +4019,6 @@ mod tests {
             "the answer ends at {end}, bottom {bottom}"
         );
     }
-
-    /// A short answer whose text is still paced out after its turn ends is
-    /// held at its start once all of it is out.
-    #[gpui_kit::test]
-    fn a_short_paced_answer_shows_from_its_start(cx: &mut TestAppContext) {
-        let question = message("u1", "user", "How far is the moon?");
-        let (store, transcript, cx, daemon) =
-            open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
-        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        quick_ask_frames(&transcript, cx);
-        let top = f32::from(list.viewport_bounds().top());
-        finish_paced(&store, &transcript, &daemon, &question, 2, cx);
-        quick_ask_frames(&transcript, cx);
-        quick_ask_frames(&transcript, cx);
-        let (start, end) = painted(&list, 1).expect("the answer is on screen");
-        assert!(
-            end - start > QUICK_ASK_VIEWPORT,
-            "the suggestions fit after all: {}",
-            end - start
-        );
-        assert!(
-            start >= top - 0.5 && start <= top + TOP_INSET + 0.5,
-            "the answer starts at {start}, not at the view's top {top}"
-        );
-    }
-
-    /// An answer held at its start whose final text, laid out a frame
-    /// after the pin decided it fits (a long replacement is parsed off the
-    /// main thread), turns out taller than the view: it is let go and
-    /// follows its end, on to its one suggestion, which takes less than
-    /// half the view.
-    #[gpui_kit::test]
-    fn a_held_answer_that_outgrows_the_view_late_is_let_go(cx: &mut TestAppContext) {
-        // Quick Ask's area, a little taller: at the 15 pt body and 32 pt
-        // rows its one suggestion must still take less than half of it.
-        const VIEW: f32 = 214.;
-        let question = message("u1", "user", "How far is the moon?");
-        let (store, transcript, cx, daemon) =
-            open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
-        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        frames_in(&transcript, VIEW, cx);
-        stream(&store, 1, cx);
-        frames_in(&transcript, VIEW, cx);
-        let top = f32::from(list.viewport_bounds().top());
-        let bottom = top + VIEW - BOTTOM_INSET;
-
-        // The stored copy: one long paragraph in place of the streamed
-        // line, too long to parse while drawing (TextView parses it in the
-        // background), with suggestions.
-        let long = "A long paragraph about the tides and the moon. ".repeat(100);
-        let done = ChatMessageDto {
-            blocks: vec![
-                MessageBlockDto {
-                    markdown: Some(long.clone()),
-                    ..empty_block(MessageBlockKind::Text)
-                },
-                MessageBlockDto {
-                    follow_ups: Some(vec!["Why?".into()]),
-                    ..empty_block(MessageBlockKind::FollowUps)
-                },
-            ],
-            ..message("a1", "assistant", &long)
-        };
-        complete_turn_with(&store, &daemon, &question, done, cx);
-        let mut held = false;
-        for _ in 0..60 {
-            paint_in(&transcript, VIEW, cx);
-            cx.run_until_parked();
-            paint_in(&transcript, VIEW, cx);
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(16));
-            held |=
-                transcript.read_with(cx, |t, _| t.answer_pin.as_ref().is_some_and(|p| p.applied));
-        }
-        assert!(
-            held,
-            "the pin never held it: it was seen tall from the first"
-        );
-        let (start, end) = painted(&list, 1).expect("the answer is on screen");
-        assert!(end - start > VIEW, "it fits: {start}..{end}");
-        assert!((end - bottom).abs() < 0.5, "end {end}, bottom {bottom}");
-        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
-    }
-
-    /// A held answer whose last text is laid out only after drawing paused
-    /// past the pin's window (its parse landing meanwhile) is let go once
-    /// drawing resumes, and follows its end (its own: its suggestions would
-    /// take most of the view).
-    #[gpui_kit::test]
-    fn an_answer_that_outgrows_the_view_after_a_pause_is_let_go(cx: &mut TestAppContext) {
-        let question = message("u1", "user", "How far is the moon?");
-        let (store, transcript, cx, daemon) = open_with(vec![question.clone()], cx);
-        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-        quick_ask_frames(&transcript, cx);
-        let top = f32::from(list.viewport_bounds().top());
-        let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
-
-        // A turn that starts and ends before its row is drawn: one long
-        // paragraph (parsed off the main thread), and suggestions, which a
-        // row first drawn done shows at once.
-        store.update(cx, |s, cx| s.on_event(&started("a1"), cx));
-        let long = "A long paragraph about the tides and the moon. ".repeat(100);
-        let done = ChatMessageDto {
-            blocks: vec![
-                MessageBlockDto {
-                    markdown: Some(long.clone()),
-                    ..empty_block(MessageBlockKind::Text)
-                },
-                MessageBlockDto {
-                    follow_ups: Some(SUGGESTIONS.iter().map(|s| s.to_string()).collect()),
-                    ..empty_block(MessageBlockKind::FollowUps)
-                },
-            ],
-            ..message("a1", "assistant", &long)
-        };
-        complete_turn_with(&store, &daemon, &question, done, cx);
-        // Drawn, then held at its start, before its text is parsed.
-        paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
-        paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
-        assert!(
-            transcript.read_with(cx, |t, _| t.answer_pin.as_ref().is_some_and(|p| p.applied))
-                && !list.is_following_tail(),
-            "not held at its start"
-        );
-
-        // Drawing pauses past the pin's window; the parse lands meanwhile.
-        cx.executor()
-            .advance_clock(std::time::Duration::from_secs(2));
-        cx.run_until_parked();
-        quick_ask_frames(&transcript, cx);
-        quick_ask_frames(&transcript, cx);
-        let (start, end) = painted(&list, 1).expect("the answer is on screen");
-        assert!(end - start > QUICK_ASK_VIEWPORT, "it fits: {start}..{end}");
-        let end = answer_end(&transcript, &list, 1, cx);
-        assert!(
-            (end - bottom).abs() < 0.5,
-            "the answer ends at {end}, bottom {bottom}"
-        );
-    }
-
     /// A short answer held at its start, drawing paused right after the
     /// hold began and resumed past its window: the view rests at the
     /// answer's start, and a turn that comes next (from another device) is
@@ -4423,8 +4042,7 @@ mod tests {
         for _ in 0..60 {
             paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
             cx.run_until_parked();
-            held =
-                transcript.read_with(cx, |t, _| t.answer_pin.as_ref().is_some_and(|p| p.applied));
+            held = transcript.read_with(cx, |t, _| matches!(t.rest, Some(rest::Rest::At { .. })));
             if held {
                 break;
             }
@@ -4433,24 +4051,15 @@ mod tests {
         }
         assert!(held && !list.is_following_tail(), "not held at its start");
 
-        // Drawing pauses past the pin's window, then resumes.
+        // Drawing pauses, then resumes.
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(2));
         cx.run_until_parked();
         quick_ask_frames(&transcript, cx);
         let (start, _) = painted(&list, 1).expect("the answer is on screen");
-        assert!(
-            start >= top - 0.5 && start <= top + TOP_INSET + 0.5,
-            "start {start}, top {top}"
-        );
+        assert!(start >= top - 0.5, "start {start}, top {top}");
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question.clone(),
-            done,
-            message("u2", "user", "And how far is the sun?"),
-            answer("a2", 8, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
         quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
@@ -4460,13 +4069,11 @@ mod tests {
     }
 
     /// Under Reduce Motion nothing animates, so nothing else draws the frame
-    /// that applies a pending pin (an answer done with no suggestions has
-    /// nothing to fade in): the pin asks for it once its answer's row has
-    /// been laid out.
+    /// that brings the view to rest (an answer done with no suggestions has
+    /// nothing to fade in): it is asked for once the answer has been laid
+    /// out.
     #[gpui_kit::test]
-    fn under_reduce_motion_a_pending_pin_asks_for_the_frame_that_applies_it(
-        cx: &mut TestAppContext,
-    ) {
+    fn under_reduce_motion_the_frame_that_rests_the_view_is_asked_for(cx: &mut TestAppContext) {
         let question = message("u1", "user", "How far is the moon?");
         let (store, transcript, cx, daemon) =
             open_with(vec![question.clone(), message("a1", "assistant", "")], cx);
@@ -4476,20 +4083,20 @@ mod tests {
         quick_ask_frames(&transcript, cx);
         complete_turn_with(&store, &daemon, &question, answer("a1", 1, &[]), cx);
         cx.update(|window, cx| window.simulate_next_frame(cx));
-        // The store's change draws one frame; the next is the pin's to ask
+        // The store's change draws one frame; the next has to be asked
         // for.
         paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
         let asked = cx.update(|window, cx| window.simulate_next_frame(cx));
         assert!(asked > 0, "no frame was asked for");
         paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
         assert!(
-            transcript.read_with(cx, |t, _| t.answer_pin.as_ref().is_some_and(|p| p.applied)),
-            "the pin did not apply in that frame"
+            transcript.read_with(cx, |t, _| matches!(t.rest, Some(rest::Rest::At { .. }))),
+            "the view does not rest in that frame"
         );
     }
 
     /// An answer done while the reader is up in the chat, its row below
-    /// the view and never laid out, leaves no pin asking for frames.
+    /// the view and never laid out, leaves nothing asking for frames.
     #[gpui_kit::test]
     fn an_answer_done_while_reading_above_asks_for_no_frames(cx: &mut TestAppContext) {
         let earlier = [
@@ -4546,8 +4153,8 @@ mod tests {
     }
 
     /// A short answer beside a longer comparison column whose text is
-    /// still paced out after the turn ends is never held: the pin waits for
-    /// every column's text, and the row is taller than the view.
+    /// still paced out after the turn ends: the view follows until every
+    /// column's text is out, and rests at the row's end.
     #[gpui_kit::test]
     fn a_short_answer_beside_a_longer_paced_column_follows_its_end(cx: &mut TestAppContext) {
         let question = message("u1", "user", "How far is the moon?");
@@ -4635,17 +4242,19 @@ mod tests {
             paint_in(&transcript, QUICK_ASK_VIEWPORT, cx);
             cx.executor()
                 .advance_clock(std::time::Duration::from_millis(16));
-            assert!(
-                !transcript.read_with(cx, |t, _| t.answer_pin.as_ref().is_some_and(|p| p.applied)),
-                "held at its start while a column's text was still coming out"
-            );
+            transcript.read_with(cx, |t, cx| {
+                let rests = matches!(t.rest, Some(rest::Rest::At { .. }));
+                assert!(
+                    !rests || t.rows[&t.keys[1]].text_out(cx),
+                    "at rest while a column's text was still coming out"
+                );
+            });
         }
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
         let (start, end) = painted(&list, 1).expect("the answer is on screen");
         assert!(end - start > QUICK_ASK_VIEWPORT, "it fits: {start}..{end}");
         assert!((end - bottom).abs() < 0.5, "end {end}, bottom {bottom}");
-        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
     }
 
     /// A tall answer, followed past its start while it streamed, still

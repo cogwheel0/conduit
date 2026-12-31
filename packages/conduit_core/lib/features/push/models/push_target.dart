@@ -53,9 +53,17 @@ final class OpenWebUiPushTarget extends PushTarget {
     required this.accountId,
     required this.label,
     this.hasSession = true,
+    this.userId,
   });
 
   final String accountId;
+
+  /// Whose the account is, where that is known.
+  final String? userId;
+
+  /// Whether somebody else had the account as [before].
+  bool tookOver(OpenWebUiPushTarget before) =>
+      userId != null && before.userId != null && userId != before.userId;
 
   @override
   final String label;
@@ -70,8 +78,7 @@ final class OpenWebUiPushTarget extends PushTarget {
   @override
   PushTargetKind get kind => PushTargetKind.openWebUi;
 
-  // An account is one user on one server: an address edit keeps both, so
-  // the subscription stays.
+  // An address edit keeps the user and the server, so the subscription stays.
   @override
   String? get serverIdentity => null;
 
@@ -80,10 +87,11 @@ final class OpenWebUiPushTarget extends PushTarget {
       other is OpenWebUiPushTarget &&
       other.accountId == accountId &&
       other.label == label &&
-      other.hasSession == hasSession;
+      other.hasSession == hasSession &&
+      other.userId == userId;
 
   @override
-  int get hashCode => Object.hash(accountId, label, hasSession);
+  int get hashCode => Object.hash(accountId, label, hasSession, userId);
 }
 
 /// One saved Hermes connection.

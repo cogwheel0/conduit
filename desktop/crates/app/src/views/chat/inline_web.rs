@@ -88,7 +88,8 @@ pub fn frame_start() -> AnyElement {
 /// views it did not draw.
 pub fn frame_end() -> AnyElement {
     canvas(
-        |_, window, _| {
+        |_, window, cx| {
+            super::visualization::live::frame_ended(window, cx);
             let key = window_key(window);
             let stale: Vec<Rc<InlineWebView>> = FRAMES.with(|f| {
                 let mut frames = f.borrow_mut();
@@ -143,14 +144,25 @@ impl InlineWebView {
         frame_hosts: &[String],
     ) -> Option<Rc<Self>> {
         use super::held_page;
+        let rules = held_page::host_rules(hosts, frame_hosts);
+        Self::held_by(builder, window, &held_page::frame_scripts(), &rules)
+    }
+
+    /// [`Self::held`] by content `rules` (a rule list's JSON) and
+    /// `frame_scripts` the daemon gave with the page.
+    #[cfg(target_os = "macos")]
+    pub fn held_by(
+        builder: wry::WebViewBuilder,
+        window: &Window,
+        frame_scripts: &str,
+        rules: &serde_json::Value,
+    ) -> Option<Rc<Self>> {
         let builder =
-            builder.with_initialization_script_for_main_only(held_page::frame_scripts(), false);
+            builder.with_initialization_script_for_main_only(frame_scripts.to_string(), false);
         let builder = super::dropped_files::keep_from_page(builder);
         let inner = mac::Inner::new(builder, window)?;
         let page = match &inner.content {
-            mac::Content::Web(web) => {
-                held_page::hold(web, &held_page::host_rules(hosts, frame_hosts))
-            }
+            mac::Content::Web(web) => super::held_page::hold(web, rules),
             mac::Content::View(_) => return None,
         };
         Some(Rc::new(Self {
@@ -168,6 +180,16 @@ impl InlineWebView {
         _: &Window,
         _: &[String],
         _: &[String],
+    ) -> Option<Rc<Self>> {
+        None
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn held_by(
+        _: wry::WebViewBuilder,
+        _: &Window,
+        _: &str,
+        _: &serde_json::Value,
     ) -> Option<Rc<Self>> {
         None
     }
@@ -326,6 +348,13 @@ impl InlineWebView {
     /// Where its page begins in the window, while it is drawn there.
     pub fn top(&self) -> Option<Pixels> {
         self.shown.get().then(|| self.top.get())
+    }
+
+    /// Shows it at `bounds` of its window without a frame: GPUI draws none
+    /// while the window is covered (the fixtures).
+    #[cfg(feature = "harness")]
+    pub fn show_at(&self, bounds: Bounds<Pixels>) {
+        self.place(bounds, bounds);
     }
 
     /// Puts the view at `document` (window coordinates), showing only the

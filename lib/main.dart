@@ -127,9 +127,9 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
     show composerTraySendProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        answerHoldProvider,
         chatWakelockCoordinatorProvider,
-        isChatStreamingProvider,
-        localChatGenerationActiveProvider;
+        isChatStreamingProvider;
 import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
 
 import 'features/release_notes/release_notes_coordinator.dart';
@@ -184,7 +184,10 @@ import 'features/chat/services/chat_handoff_host.dart';
 import 'features/chat/services/chat_refusal_notices.dart';
 import 'shared/services/navigation_service.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show chatRefusalOwnerProvider, primaryAccountProvider;
+    show
+        chatRefusalOwnerProvider,
+        personInChargeProvider,
+        primaryAccountProvider;
 import 'core/services/media_upload_controller.dart'
     show captureSentComposerTray;
 
@@ -442,19 +445,6 @@ void main() {
               tablet: _shortestSideAtLeast(600),
             ),
           ),
-          // A reply streaming in the background (screen locked, another chat
-          // open) is cut off by an account switch just like a visible one.
-          accountChangeReplyGuardProvider.overrideWith((ref) {
-            return () {
-              try {
-                return ref.read(isChatStreamingProvider) ||
-                    ref.read(localChatGenerationActiveProvider) ||
-                    BackgroundStreamingHandler.instance.hasActiveReplyStreams;
-              } catch (_) {
-                return false;
-              }
-            };
-          }),
           // Replies still being written in the background are Open WebUI's,
           // which arrive through the active account's address.
           addressChangeReplyGuardProvider.overrideWith((ref) {
@@ -802,15 +792,19 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     // it listens to (docs/internals/long-lived-providers.md).
     ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
     // A notice can name what is the last account's.
-    ref.listenManual(primaryAccountProvider, (last, next) {
+    var had = ref.read(primaryAccountProvider).id != null;
+    ref.listenManual(personInChargeProvider, (_, _) {
+      final last = had;
+      had = ref.read(primaryAccountProvider).id != null;
       final context = NavigationService.context;
-      if (last?.id == null || last == next || context == null) return;
+      if (!last || context == null) return;
       AdaptiveSnackBar.clear(context);
     });
     ref.listenManual(openWebUiDuplicateAccountReconcilerProvider, (_, _) {});
     ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
+    ref.listenManual(answerHoldProvider, (_, _) {});
     ref.listenManual(proxySignInNoticeProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the

@@ -135,6 +135,9 @@ final class SignOutDevice {
   /// The shared WebView's cookie store; one per device, across processes.
   final webView = FakeWebView();
 
+  /// While set, the sign-in through the system's browser.
+  BrowserSignInService? browserSignIn;
+
   /// While set, a browser sign-in's renewal fails so.
   BrowserSignInFailure? browserRenewalFails;
 
@@ -327,7 +330,9 @@ final class SignOutDevice {
         ),
         hostSignedOutProvider.overrideWithValue(hostToldSignedOut.add),
         browserSignInServiceProvider.overrideWith(
-          (ref) => _Renewals(ref.watch(browserAuthPortProvider), this),
+          (ref) =>
+              browserSignIn ??
+              _Renewals(ref.watch(browserAuthPortProvider), this),
         ),
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         databaseManagerProvider.overrideWithValue(_Databases()),
@@ -507,6 +512,9 @@ final class CountingTailscale implements TailscaleRuntimePort {
 
   @override
   void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
+
+  @override
+  void rebind() {}
 
   @override
   Future<void> logout() async {}
@@ -1003,6 +1011,9 @@ final class FakeWebView implements CookieJarPort {
   final marks = <Map<String, String>>[];
   Future<Map<String, String>> Function()? heldAtMark;
 
+  /// How many of them were for everybody's sign-ins, Hermes' too.
+  var marksForAll = 0;
+
   /// While set, that write does not answer until it completes.
   Completer<void>? holdMark;
 
@@ -1033,8 +1044,9 @@ final class FakeWebView implements CookieJarPort {
   }
 
   @override
-  Future<bool> clearBeforeNextSignIn() async {
+  Future<bool> clearBeforeNextSignIn({bool everything = false}) async {
     marks.add(await heldAtMark?.call() ?? const {});
+    if (everything) marksForAll++;
     if (holdMark case final hold?) await hold.future;
     return keepsMark;
   }

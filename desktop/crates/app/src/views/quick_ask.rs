@@ -44,7 +44,7 @@ use crate::stores::settings::SettingsStore;
 use crate::views::chat::composer::{
     ChatComposer, ChatComposerEvent, send_blocked_about, send_blocked_why,
 };
-use crate::views::chat::rows::{RowHost, RowSink};
+use crate::views::chat::rows::{RowHost, RowSink, again::failed_words};
 use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::earlier::{Asker, send_asking};
 use crate::views::chat_pane::send_refusal::{action_failure_text, or_by_code, send_failure_text};
@@ -60,6 +60,7 @@ pub struct QuickChat {
     _subscriptions: Vec<Subscription>,
 }
 
+mod not_read;
 mod render;
 mod requests;
 mod send_here;
@@ -142,7 +143,7 @@ impl QuickAskView {
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
             c.set_prefs(prefs, cx);
-            // Quick Ask's chats are ordinary chats, not temporary ones.
+            // Quick Ask asks for no temporary chat; a server may make it one.
             c.saves_without_draft = true;
         });
         let placeholder = cx.l10n().message_hint_text();
@@ -174,7 +175,7 @@ impl QuickAskView {
                     this.forget(window, cx);
                 }
             }),
-            cx.observe(&stores.session, |_, _, cx| cx.notify()),
+            requests::follow_session(&stores, window, cx),
             {
                 let composer_store = composer_store.clone();
                 cx.observe(&stores.app_settings, move |_, settings, cx| {
@@ -204,13 +205,17 @@ impl QuickAskView {
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
             }),
+            not_read::follow_server(&stores, cx),
             // Another gateway: files it held for the last one are held again.
             cx.subscribe(
                 &stores.hermes_admin,
                 |this, _, event: &crate::stores::hermes_admin::HermesAdminEvent, cx| {
-                    if let crate::stores::hermes_admin::HermesAdminEvent::Switched { .. } = event {
-                        this.composer_store
-                            .update(cx, |c, cx| c.hermes_connection_changed(cx));
+                    use crate::stores::hermes_admin::HermesAdminEvent;
+                    match event {
+                        HermesAdminEvent::Switched { .. } => (this.composer_store)
+                            .update(cx, |c, cx| c.hermes_connection_changed(cx)),
+                        HermesAdminEvent::SignedIn => this.read_failed_chat_again(cx),
+                        HermesAdminEvent::SkillsReloaded => {}
                     }
                 },
             ),
@@ -573,7 +578,8 @@ impl QuickAskView {
                 }
             }
             ConnectionEvent::Reachable => {
-                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx));
+                self.read_failed_chat_again(cx);
             }
             ConnectionEvent::LocalDataReset { .. } => {}
         }
@@ -648,7 +654,9 @@ impl QuickAskView {
         // (see `body`): the transcript paints no fades of its own, which on
         // the translucent panel would never match what is beneath.
         cx.new(|cx| {
-            let t = Transcript::new(store.clone(), host, cx);
+            let mut t = Transcript::new(store.clone(), host, cx);
+            t.follow_hermes(&self.stores.hermes_admin, cx);
+            let t = t.without_queued_pins();
             if cfg!(target_os = "macos") {
                 t.without_painted_fades()
             } else {
@@ -703,16 +711,17 @@ impl QuickAskView {
             cx.subscribe_in(
                 &store,
                 window,
-                |this, _, event: &ChatStoreEvent, window, cx| match event {
+                |this, store, event: &ChatStoreEvent, window, cx| match event {
+                    ChatStoreEvent::AsksEarlier { .. } => this.ask_again(store, event, window, cx),
                     ChatStoreEvent::InsertText { text } => {
                         this.composer
                             .update(cx, |c, cx| c.give_text(text, window, cx));
                     }
                     // Heard as well as drawn, as in the main window.
                     ChatStoreEvent::AnswerFailed { error } => {
-                        let text = crate::views::chat::error_words::error_text(error, cx.l10n());
+                        let Some(chat) = &this.chat else { return };
                         conduit_components::announce::announce(
-                            text,
+                            failed_words(error, chat.transcript.read(cx), cx),
                             conduit_components::announce::Priority::High,
                             cx,
                         );
@@ -721,7 +730,7 @@ impl QuickAskView {
                         let (text, priority) = crate::views::chat::rows::queued_announcement(
                             *state,
                             cx.l10n(),
-                            crate::shell::sso::proxy_sign_in::os(cx),
+                            crate::views::proxy_sign_in_again::Way::now(cx),
                         );
                         conduit_components::announce::announce(text, priority, cx);
                     }
@@ -796,7 +805,7 @@ impl QuickAskView {
             return;
         }
         self.notice = None;
-        let files = self.composer_store.read(cx).pending_files();
+        let pending = self.composer_store.read(cx).pending_message(text.clone());
         let model = self
             .composer_store
             .read(cx)
@@ -821,21 +830,16 @@ impl QuickAskView {
             return;
         };
         self.composer.update(cx, |c, _| c.went_out());
-        let pending = PendingMessage {
-            files,
-            ..PendingMessage::new(text.clone())
-        };
         if self.chat.is_some() {
-            self.send_here(options, pending, model, Some(used), window, cx);
+            self.send_here(options, pending, model, Some(used), window, cx)
+                .detach();
             return;
         }
-        let turn = options.into_turn(text.clone(), None, false);
-        let call = self
-            .stores
-            .connection
-            .read(cx)
-            .rpc()
-            .call::<methods::TurnsSend>(&turn);
+        let mut turn = options.into_turn(text.clone(), None, false);
+        // Its box is not New Chat's, whose pick may wait.
+        turn.picked.get_or_insert_default();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = rpc.call::<methods::TurnsSend>(&turn);
         self.first_begins(pending.clone(), model.clone(), cx);
         let generation = self.generation;
         cx.notify();
@@ -843,8 +847,11 @@ impl QuickAskView {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // New Chat or another account since: this send is no longer
-                // the panel's (the chat stays in the sidebar).
+                // the panel's (the chat stays in the sidebar), but its words are.
                 if this.generation != generation {
+                    if let Err(e) = &result {
+                        this.not_sent(&text, used, e, window, cx);
+                    }
                     return;
                 }
                 this.first = None;
@@ -859,20 +866,7 @@ impl QuickAskView {
                     }
                     Err(e) => {
                         log::warn!("turns.send (quick ask): {e}");
-                        // A file the daemon refused says so on its own chip.
-                        if !this
-                            .composer
-                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
-                        {
-                            let models = this.composer_store.read(cx).models.clone();
-                            let said = send_failure_text(&e.args, models.as_ref(), cx.l10n());
-                            this.notice = Some(or_by_code(
-                                said,
-                                Some(&e.code),
-                                e.args.get("reason").map(String::as_str),
-                                cx.l10n(),
-                            ));
-                        }
+                        this.not_sent(&text, used, &e, window, cx);
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
                         this.composer_store.update(cx, |m, cx| m.refresh_models(cx));
@@ -967,10 +961,10 @@ impl QuickAskView {
             chrome.sync_fade(None, 0., 0.);
         }
         let ready = self.ready(cx);
-        let text = if ready {
-            l10n.desktop_quick_ask_empty()
-        } else {
-            l10n.desktop_quick_ask_needs_setup()
+        let text = match (ready, self.answer_saved(cx)) {
+            (true, true) => l10n.desktop_quick_ask_empty(),
+            (true, false) => l10n.desktop_quick_ask_empty_not_saved(),
+            (false, _) => l10n.desktop_quick_ask_needs_setup(),
         };
         div()
             .id("quick-ask-empty")
@@ -1471,6 +1465,7 @@ mod tests {
 
     mod failed_sends;
     mod new_chat_settings;
+    mod not_read;
     mod notices;
     mod requests;
     mod sent_once;

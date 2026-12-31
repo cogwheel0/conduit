@@ -47,6 +47,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -76,13 +77,17 @@ mod answer_group;
 mod earlier;
 mod message_actions;
 mod names;
+mod not_read;
+pub mod queue_calls;
 mod queue_read;
 mod queued_state;
 mod sending;
+mod stale;
 pub use answer_group::{AnswerGroup, hover_moves, words_of};
-pub use earlier::EarlierMessages;
+pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
+pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -154,9 +159,9 @@ pub struct LiveTurn {
     /// A regenerate answered under a new id: the answer it replaces, whose
     /// row the overlay takes over until it settles.
     pub replaces: Option<String>,
-    /// A regenerate that keeps the answer's id (Direct does): the old text,
-    /// which the stored copy still has until the new answer is synced.
-    pub stale_text: Option<String>,
+    /// A regenerate that keeps the answer's id (Direct does): what the stored
+    /// copy is until the new answer is synced.
+    pub stale: Option<Stale>,
     /// A regenerate made before the daemon named its answer: the overlay
     /// stands under the old answer's id until `turns.regenerate` replies or
     /// the turn's first event names the new one, whichever comes first.
@@ -173,14 +178,16 @@ pub struct LiveTurn {
     /// away) never is, and gives way to the stored row that shows it
     /// queued ([`ChatStore::settle`]).
     pub heard: bool,
+    /// It was asked for in this window, as was known when it began.
+    asked_here: bool,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
     /// It is over by what the daemon said of the chat: its own end was not
     /// heard.
     missed: bool,
-    /// The finished words that stood under its id as its turn started.
-    before: Option<String>,
+    /// The finished answer that stood under its id as its turn started.
+    before: Option<Stale>,
 }
 
 impl LiveTurn {
@@ -195,11 +202,12 @@ impl LiveTurn {
             artifacts: vec![],
             phase: LivePhase::Streaming,
             replaces: None,
-            stale_text: None,
+            stale: None,
             awaiting_id: false,
             behind: 0,
             continued: None,
             heard: false,
+            asked_here: false,
             since: 0,
             missed: false,
             before: None,
@@ -369,6 +377,9 @@ pub struct PendingMessage {
     pub message_id: Option<String>,
     pub text: String,
     pub files: Vec<ChatFileDto>,
+    /// The pictures of `files` that only this window has
+    /// ([`super::held_pictures`]), kept as long as it is shown.
+    pub held: Vec<Arc<Vec<u8>>>,
     /// The question an edit replaces.
     pub replaces: Option<String>,
     /// When it was sent, as its stored copy will say.
@@ -381,6 +392,7 @@ impl PendingMessage {
             message_id: None,
             text: text.into(),
             files: vec![],
+            held: vec![],
             replaces: None,
             sent_ms: chrono::Local::now().timestamp_millis(),
         }
@@ -414,6 +426,8 @@ pub struct RowItem {
     /// Stable across frames: the message id, or `pending`.
     pub key: String,
     pub role: Role,
+    /// Who asked the question, where that was somebody else than the account.
+    pub author: Option<String>,
     /// The message's text (the shown version's, for answers).
     pub text: String,
     /// A question's text as drawn, where it is another ([`RowItem::shown`]).
@@ -644,8 +658,16 @@ pub enum ChatStoreEvent {
         /// `models`, a Hermes file refusal's `refusal`).
         args: BTreeMap<String, String>,
     },
+    /// `again` goes out only after a yes to `earlier`
+    /// ([`ChatStore::run_again`]).
+    AsksEarlier {
+        earlier: EarlierMessages,
+        again: RunAgain,
+    },
     /// The chat no longer exists (deleted elsewhere).
     Missing,
+    /// The chat was read, and is there.
+    Read,
     /// An MCP App's host has something for its view.
     McpApp(McpAppEvent),
     /// Words the core gives the chat's composer (`composer.insertText`):
@@ -849,6 +871,14 @@ impl ToldFailures {
             .entry((chat.to_string(), answer.to_string()))
             .or_default() += 1;
     }
+
+    /// It didn't run after all: this is the same attempt still.
+    fn not_run(&mut self, chat: &str, answer: &str) {
+        let key = (chat.to_string(), answer.to_string());
+        if let Some(attempt) = self.attempts.get_mut(&key) {
+            *attempt = attempt.saturating_sub(1);
+        }
+    }
 }
 
 /// Where a step of an answer's version arrows landed: version `index`
@@ -899,7 +929,7 @@ pub struct ChatStore {
     pub detail: names::Held,
     pub loading: bool,
     pub missing: bool,
-    /// Why the chat couldn't be read, while the page has nothing of it to show.
+    /// Why the last read of the chat failed ([`Self::not_loaded`]).
     pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
     pub pending: Option<PendingMessage>,
@@ -983,6 +1013,8 @@ pub struct ChatStore {
     /// Messages queued behind the running answer (`queue.*`), and whether
     /// one typed now would be.
     pub queue: QueueState,
+    /// What the queue's card keeps itself: Undo, and what is on its way.
+    pub queue_card: queue_calls::QueueCard,
     /// A Compare Models turn's other answers, streaming beside `live`.
     pub companions: Vec<LiveTurn>,
     /// The merge writing into an answer (`messages.merge`), until the stored
@@ -993,6 +1025,8 @@ pub struct ChatStore {
     /// A version chosen while a switch was on its way: made the chat's once
     /// that one has landed (the last choice wins).
     queued_version: Option<String>,
+    /// The answers read as waiting to go out ([`Self::waited_got_through`]).
+    waited: std::collections::HashSet<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
     /// The parts the pointer is over, by the answer row that acts on them.
@@ -1144,10 +1178,12 @@ impl ChatStore {
             speaker_scans: Default::default(),
             artifacts_rev: 0,
             queue: empty_queue(String::new()),
+            queue_card: Default::default(),
             companions: vec![],
             merge: None,
             switching: false,
             queued_version: None,
+            waited: Default::default(),
             editing_answer: None,
             hovered_parts: HashMap::new(),
             answer_target: None,
@@ -1447,79 +1483,6 @@ impl ChatStore {
         self.messages().iter().any(|m| m.queued.is_some())
     }
 
-    /// Runs a `queue.*` call and shows the queue it answers with; a refusal
-    /// is reported (the task says whether it went through).
-    fn queue_call<M>(&mut self, params: M::Params, cx: &mut Context<Self>) -> Task<bool>
-    where
-        M: conduit_daemon::protocol::RpcMethod<Result = QueueState>,
-    {
-        let call = self.rpc.call::<M>(&params);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            this.update(cx, |s, cx| match result {
-                Ok(queue) => {
-                    s.set_queue(queue, cx);
-                    true
-                }
-                Err(e) => {
-                    s.failed(ChatAction::Queue, &e, cx);
-                    false
-                }
-            })
-            .unwrap_or(false)
-        })
-    }
-
-    /// Queues a message behind the running answer.
-    pub fn queue_add(&mut self, add: QueueAdd, cx: &mut Context<Self>) -> Task<bool> {
-        self.queue_call::<methods::QueueAdd>(add, cx)
-    }
-
-    pub fn queue_edit(&mut self, draft_id: &str, text: &str, cx: &mut Context<Self>) -> Task<bool> {
-        let edit = QueueEdit {
-            chat_id: self.chat_id.clone(),
-            draft_id: draft_id.to_string(),
-            text: text.to_string(),
-        };
-        self.queue_call::<methods::QueueEdit>(edit, cx)
-    }
-
-    pub fn queue_remove(&mut self, draft_id: &str, cx: &mut Context<Self>) -> Task<bool> {
-        let draft = QueueDraftRef {
-            chat_id: self.chat_id.clone(),
-            draft_id: draft_id.to_string(),
-        };
-        self.queue_call::<methods::QueueRemove>(draft, cx)
-    }
-
-    /// Stops the running answer and sends one queued message now. The task
-    /// says the core's outcome (`admitted`, `stopFailed`, ...).
-    pub fn queue_send_now(
-        &mut self,
-        draft_id: &str,
-        cx: &mut Context<Self>,
-    ) -> Task<Option<String>> {
-        let call = self.rpc.call::<methods::QueueSendNow>(&QueueDraftRef {
-            chat_id: self.chat_id.clone(),
-            draft_id: draft_id.to_string(),
-        });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            this.update(cx, |s, cx| match result {
-                Ok(QueueSendNowResult { outcome, queue }) => {
-                    s.set_queue(queue, cx);
-                    Some(outcome)
-                }
-                Err(e) => {
-                    s.failed(ChatAction::Queue, &e, cx);
-                    None
-                }
-            })
-            .ok()
-            .flatten()
-        })
-    }
-
     // ── Hermes busy turn ────────────────────────────────────────────────
 
     /// A message typed while Hermes works: steers the running turn,
@@ -1634,6 +1597,10 @@ impl ChatStore {
                     self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
+                    cx.emit(ChatStoreEvent::Read);
+                    if self.waited_got_through() {
+                        super::files::retry_failed_images(cx);
+                    }
                     let ends = self.missed_ends();
                     if self.settle() {
                         self.fetch_again(cx);
@@ -1652,17 +1619,10 @@ impl ChatStore {
             },
             Err(e) => {
                 log::warn!("chats.get: {e}");
-                // A Hermes chat whose history may have changed on the
-                // gateway, which could not be read: what it showed before is
-                // not shown as current.
-                if e.args.get("reason").map(String::as_str) == Some("staleNotRead")
-                    && let Some(detail) = self.detail.get_mut()
-                {
-                    detail.messages.clear();
+                if e.args.get("reason").map(String::as_str) == Some("staleNotRead") {
+                    self.forget_stale();
                 }
-                if self.detail.as_ref().is_none_or(|d| d.messages.is_empty()) {
-                    self.load_failed = Some(e.clone());
-                }
+                self.load_failed = Some(e.clone());
                 cx.emit(ChatStoreEvent::Failed {
                     action: ChatAction::Load,
                     error: e.to_string(),
@@ -1686,6 +1646,7 @@ impl ChatStore {
     /// the overlay stays until the stored copy has caught up (or a few
     /// fetches later, when the stored copy wins).
     fn settle(&mut self) -> bool {
+        self.pictures_stored();
         let Some(detail) = self.detail.as_ref() else {
             return false;
         };
@@ -1707,7 +1668,7 @@ impl ChatStore {
             if l.continued.is_some() && !l.streaming() {
                 None
             } else {
-                l.stale_text.as_deref()
+                l.stale.as_ref()
             }
         });
         // A comparison's first answer holds the columns: it stays until the
@@ -1718,7 +1679,7 @@ impl ChatStore {
                 || (!live.heard && stored_queued(messages, &live.message_id)))
             && stored_has_answer(messages, &live.message_id, stale)
         {
-            if live.behind < BEHIND_TRIES && stored_behind(messages, &live.message_id, &live.text) {
+            if live.behind < BEHIND_TRIES && stored_behind(messages, live) {
                 behind = true;
             } else {
                 self.live = None;
@@ -2048,7 +2009,7 @@ impl ChatStore {
                     .find(|m| m.id == e.message_id && !m.streaming && m.queued.is_none())
                     // An empty one that did not fail was no attempt.
                     .filter(|m| m.error_code.is_some() || !m.content.trim().is_empty())
-                    .map(|m| m.content.clone());
+                    .map(Stale::of);
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
                 // Told again after a reconnect, it is the same attempt.
@@ -2056,6 +2017,7 @@ impl ChatStore {
                     live.before = before;
                 }
                 live.heard = true;
+                live.asked_here |= asked;
                 live.missed = false;
                 live.model = Some(e.model.clone());
                 live.model_name = e.display_names.get(&e.message_id).cloned();
@@ -2334,7 +2296,7 @@ impl ChatStore {
             let old = std::mem::replace(&mut live.message_id, message_id.to_string());
             live.awaiting_id = false;
             // A new id never holds the old text.
-            live.stale_text = None;
+            live.stale = None;
             self.keep_row_key(message_id, &old);
             return self.live.as_mut().expect("just checked");
         }
@@ -2950,6 +2912,7 @@ impl ChatStore {
                     } else {
                         Role::User
                     },
+                    author: m.author_name.clone(),
                     text,
                     shown_text: shown.map_or(&m.shown_text, |v| &v.shown_text).clone(),
                     blocks,
@@ -3045,9 +3008,10 @@ impl ChatStore {
                     None => l
                         .replaces
                         .as_deref()
-                        .or(l.stale_text.is_some().then_some(l.message_id.as_str()))
+                        .or(l.stale.is_some().then_some(l.message_id.as_str()))
                         .and_then(|id| self.messages().iter().find(|m| m.id == id))
-                        .map(|m| (m.versions.len() + 2, m.versions.len() + 2)),
+                        .map(|m| l.stale.as_ref().map_or(m.versions.len(), Stale::versions) + 2)
+                        .map(|total| (total, total)),
                 };
                 // A regenerate with nothing new to show yet: the answer it
                 // replaces, dimmed (rather than a "waiting" line for a
@@ -3221,11 +3185,41 @@ impl ChatStore {
             .is_some_and(|d| d.read_only || d.summary.read_only)
     }
 
-    /// Edit, regenerate and rate apply: a stored chat of this account with
-    /// nothing streaming (and not a Hermes session another Hermes app owns).
+    /// Another person's chat that takes this account's messages: the message box
+    /// is there, though the chat is [`Self::read_only`].
+    pub fn takes_replies(&self) -> bool {
+        let detail = self.detail.as_ref().filter(|_| !self.missing);
+        detail.is_some_and(|d| d.abilities.takes_replies)
+    }
+
+    /// The chat was gone as it was opened. One that goes while it is open keeps its
+    /// message box: words being written there can still be copied.
+    pub fn never_there(&self) -> bool {
+        self.missing && self.detail.is_none()
+    }
+
+    /// A temporary chat, as it was opened or, opened again, as the daemon says.
+    pub fn is_temporary(&self) -> bool {
+        self.temporary || self.detail.as_ref().is_some_and(|d| d.temporary)
+    }
+
+    /// Save Chat made it a stored one: also before it is read again.
+    pub fn becomes_stored(&mut self) {
+        self.temporary = false;
+        if let Some(detail) = self.detail.get_mut() {
+            detail.temporary = false;
+        }
+    }
+
+    /// Edit and rate apply, too: [`Self::can_run_again`] in a stored chat.
     pub fn can_branch(&self) -> bool {
-        !self.temporary
-            && !self.read_only()
+        !self.is_temporary() && self.can_run_again()
+    }
+
+    /// An answer may be asked for again: a chat of this account with nothing
+    /// streaming (and not a Hermes session another Hermes app owns).
+    pub fn can_run_again(&self) -> bool {
+        !self.read_only()
             && !self.hermes_read_only()
             && !self.is_streaming()
             && !self.answer_queued()
@@ -3373,6 +3367,31 @@ impl ChatStore {
                 .find(|v| v.id == id)
                 .map(|v| v.shown_text.as_ref().unwrap_or(&v.content).clone())
         })
+    }
+
+    /// What each version of `message_id` says, itself included, in the order its
+    /// arrows go: by its versions' places where their ids don't tell them apart.
+    pub fn version_texts(&self, message_id: &str) -> Option<Vec<String>> {
+        let m = self.messages().iter().find(|m| m.id == message_id)?;
+        if !m.sibling_ids.is_empty() {
+            let text = |id: &String| self.version_text(id).unwrap_or_default();
+            return Some(m.sibling_ids.iter().map(text).collect());
+        }
+        let earlier = m.versions.iter().map(|v| (&v.shown_text, &v.content));
+        let all = earlier.chain([(&m.shown_text, &m.content)]);
+        Some(all.map(|(s, c)| s.as_ref().unwrap_or(c).clone()).collect())
+    }
+
+    /// Shows the version at place `at` of [`Self::version_texts`].
+    pub fn choose_version_at(&mut self, message_id: &str, at: usize, cx: &mut Context<Self>) {
+        let Some(m) = self.messages().iter().find(|m| m.id == message_id) else {
+            return;
+        };
+        if let Some(target) = m.sibling_ids.get(at).cloned() {
+            self.choose_version(message_id, &target, cx);
+        } else if m.sibling_ids.is_empty() && at <= m.versions.len() {
+            self.show_version(message_id, at, cx);
+        }
     }
 
     /// Makes `message_id` the chat's current answer on the server (the
@@ -3648,32 +3667,41 @@ impl ChatStore {
         without_effort: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.can_branch() {
-            return;
-        }
-        let switches = self.switches(cx);
-        cx.default_global::<ToldFailures>()
-            .run_again(&self.chat_id, message_id);
-        let call = self.rpc.call::<methods::TurnsRegenerate>(&RegenerateTurn {
-            chat_id: self.chat_id.clone(),
+        let again = RunAgain {
             message_id: message_id.to_string(),
             model,
-            without_reasoning_effort: without_effort,
+            without_effort,
+        };
+        self.run_again(again, None, cx);
+    }
+
+    /// `agreed` is the person's yes to [`ChatStoreEvent::AsksEarlier`].
+    pub fn run_again(&mut self, again: RunAgain, agreed: Option<String>, cx: &mut Context<Self>) {
+        if !self.can_run_again() {
+            return;
+        }
+        let (asked, went_on) = (self.chat_id.clone(), agreed.is_some());
+        let old = again.message_id.clone();
+        let switches = self.switches(cx);
+        let before = self.before_again(&old);
+        cx.default_global::<ToldFailures>()
+            .run_again(&self.chat_id, &old);
+        let call = self.rpc.call::<methods::TurnsRegenerate>(&RegenerateTurn {
+            chat_id: self.chat_id.clone(),
+            message_id: old.clone(),
+            model: again.model.clone(),
+            without_reasoning_effort: again.without_effort,
             web_search: switches.as_ref().map(|s| s.web_search),
             image_generation: switches.as_ref().map(|s| s.image_generation),
             code_interpreter: switches.as_ref().map(|s| s.code_interpreter),
             tool_ids: switches.map(|s| s.tool_ids),
+            earlier_messages: agreed,
         });
         // Shown as an answer on its way straight away, over the old one.
-        let old = message_id.to_string();
-        let stale_text = self
-            .messages()
-            .iter()
-            .find(|m| m.id == old)
-            .map(|m| m.content.clone());
+        let stale = self.stale_before(&old);
         self.live = Some(LiveTurn {
             replaces: Some(old.clone()),
-            stale_text,
+            stale,
             awaiting_id: true,
             ..LiveTurn::new(old.clone())
         });
@@ -3694,7 +3722,7 @@ impl ChatStore {
                         if accepted.assistant_message_id != old {
                             live.message_id = accepted.assistant_message_id.clone();
                             // A new id never holds the old text.
-                            live.stale_text = None;
+                            live.stale = None;
                         }
                     }
                     s.keep_row_key(&accepted.assistant_message_id, &old);
@@ -3703,20 +3731,31 @@ impl ChatStore {
                         s.expect_answer(&accepted.assistant_message_id, Some(old));
                     }
                     s.rebuild(cx);
+                    // The chat that took this one's place, whose `route.remap`
+                    // can come later.
+                    if went_on {
+                        s.remap(&asked, &accepted.chat_id, cx);
+                    }
                     // A Stop pressed while it was on its way goes out now.
                     if std::mem::take(&mut s.stop_requested) {
                         s.stop(cx);
                     }
                 }
                 Err(e) => {
-                    s.stop_requested = false;
+                    let stopped = std::mem::take(&mut s.stop_requested);
                     if s.live.as_ref().is_some_and(|l| l.message_id == old) {
                         s.live = None;
                     }
                     // The answer says so itself, where it is kept.
                     if e.args.contains_key("inAnswer") {
                         s.fetch(cx);
+                    } else if let Some(earlier) = EarlierMessages::of(&e.args) {
+                        s.not_asked_again(&old, before, cx);
+                        if !stopped {
+                            cx.emit(ChatStoreEvent::AsksEarlier { earlier, again });
+                        }
                     } else {
+                        s.not_asked_again(&old, before, cx);
                         s.failed(ChatAction::Regenerate, &e, cx);
                     }
                     s.rebuild(cx);
@@ -3765,7 +3804,7 @@ impl ChatStore {
             replaces: Some(id.clone()),
             // The stored copy keeps these words until the longer answer
             // is synced.
-            stale_text: Some(answer.content),
+            stale: Some(Stale::of(&answer)),
             awaiting_id: true,
             ..LiveTurn::new(id.clone())
         });
@@ -4386,23 +4425,25 @@ impl ChatStore {
 
 /// Whether the stored transcript has `message_id`'s answer: the message
 /// with content, an error or blocks and no longer streaming (and not still
-/// the `stale` text a same-id regenerate replaces), a version of another
-/// message with content, or the answer queued (its request waits to go
-/// out, which the stored row shows).
+/// the `stale` answer a same-id regenerate replaces), a version of another
+/// message with content (one of its own under its id is what it said before),
+/// or the answer queued (its request waits to go out, which the stored row
+/// shows).
 pub fn stored_has_answer(
     messages: &[ChatMessageDto],
     message_id: &str,
-    stale: Option<&str>,
+    stale: Option<&Stale>,
 ) -> bool {
     messages.iter().any(|m| {
         (m.id == message_id && m.queued.is_some())
             || (m.id == message_id
                 && !m.streaming
-                && stale.is_none_or(|old| old != m.content)
+                && stale.is_none_or(|old| !old.is(m))
                 && (!m.content.trim().is_empty() || m.error_code.is_some() || !m.blocks.is_empty()))
-            || m.versions
-                .iter()
-                .any(|v| v.id == message_id && !v.content.trim().is_empty())
+            || (m.id != message_id
+                && m.versions
+                    .iter()
+                    .any(|v| v.id == message_id && !v.content.trim().is_empty()))
     })
 }
 
@@ -4412,16 +4453,6 @@ pub fn stored_queued(messages: &[ChatMessageDto], message_id: &str) -> bool {
     messages
         .iter()
         .any(|m| m.id == message_id && m.queued.is_some())
-}
-
-/// Whether the stored `message_id` is a strict beginning of the answer
-/// `live` (the copy the server saved mid-stream, not the finished one).
-pub fn stored_behind(messages: &[ChatMessageDto], message_id: &str, live: &str) -> bool {
-    let live = live.trim_end();
-    messages.iter().any(|m| {
-        let stored = m.content.trim_end();
-        m.id == message_id && stored.len() < live.len() && live.starts_with(stored)
-    })
 }
 
 /// The merged response the stored copy has on answer `id` (a message or
@@ -4595,6 +4626,7 @@ mod tests {
             merged: None,
             answer: None,
             question_actions: None,
+            author_name: None,
             retry_without_effort: false,
             comparison: vec![],
             mergeable_ids: vec![],
@@ -5953,6 +5985,7 @@ mod tests {
             assert!(s.read_only());
             // No edit, regenerate or rating on a stored chat that isn't ours.
             assert!(!s.can_branch());
+            assert!(!s.takes_replies());
         });
 
         // The account's own chat branches as before.
@@ -6836,14 +6869,17 @@ mod tests {
 
     mod answer_group;
     mod answer_links;
+    mod behind;
     mod comparison_ends;
     mod model_names;
+    mod queue_calls;
     mod queue_read;
     mod queued_comparison;
     mod queued_effort;
     mod ran_out;
     mod sent_once;
     mod shown_questions;
+    mod temporary_again;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an
@@ -8583,15 +8619,30 @@ mod tests {
             usage: None,
             blocks: vec![],
         }];
-        assert!(stored_has_answer(&[newer], "a1", None));
-        // A same-id regenerate: the old text is not the answer yet.
+        assert!(stored_has_answer(std::slice::from_ref(&newer), "a1", None));
+        // A same-id regenerate: the old answer is not the new one yet, which can
+        // say the same, and then has one version more.
         let old = message("a1", "assistant", "old");
+        let stale = Stale::of(&old);
         assert!(!stored_has_answer(
             std::slice::from_ref(&old),
             "a1",
-            Some("old")
+            Some(&stale)
         ));
-        assert!(stored_has_answer(&[old], "a1", Some("older")));
+        let other = message("a1", "assistant", "new");
+        assert!(stored_has_answer(&[other], "a1", Some(&stale)));
+        let mut same = old.clone();
+        same.versions = newer.versions.clone();
+        assert!(stored_has_answer(
+            std::slice::from_ref(&same),
+            "a1",
+            Some(&stale)
+        ));
+        assert!(!stored_has_answer(
+            std::slice::from_ref(&same),
+            "a1",
+            Some(&Stale::of(&same))
+        ));
         // Queued: still a placeholder, but the stored row shows the wait.
         let mut queued = message("a1", "assistant", "");
         queued.streaming = true;

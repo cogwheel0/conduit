@@ -414,7 +414,7 @@ void main() {
           resetOpenWebUiAccountState(c);
           await Future<void>.delayed(const Duration(milliseconds: 1));
           check(c.read(selectedModelProvider)).isNull();
-          check(c.read(modelsProvider).hasValue).isTrue();
+          check(c.read(modelsProvider).hasValue).equals(reading == 'again');
         }
         ModelForSend? found;
         unawaited(

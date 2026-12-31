@@ -262,9 +262,7 @@ void main() {
         final firstLine = result.split('\n').first;
         check(firstLine).startsWith('<details');
         check(firstLine).endsWith('>');
-        // Newlines inside the attribute value are folded to spaces.
-        check(firstLine.contains('line one')).isTrue();
-        check(firstLine.contains('line three&quot;}]">')).isTrue();
+        check(firstLine).contains('line one&#10;line two&#10;line three');
       },
     );
 
@@ -796,11 +794,18 @@ after''';
         '[a](https://a.example/b%20c)',
         'a',
       ),
-      ('[a][t]\n\n[t]: <', '[a][t]', '[a][t]'),
+      // No definition to the parser, so words like others.
+      ('[a][t]\n\n[t]: <', '[a][t]\n\n[t]: <', '[a][t] [t]: <'),
+      ('[a][t]\n\n[t]: /b_(c', '[a][t]\n\n[t]: /b_(c', '[a][t] [t]: /b_(c'),
+      (
+        '[a][t]\n\n[t]: /b (one (two)',
+        '[a][t]\n\n[t]: /b (one (two)',
+        '[a][t] [t]: /b (one (two)',
+      ),
       ('[a][t]\n\n[t]: <https://a.example/<b>', '[a][t]', '[a][t]'),
-      ('[a][t]\n\n[t]: /b_(c)_(d "x"', '[a](/b_%28c%29_%28d "x")', 'a'),
+      ('[a][t]\n\n[t]: /b_(c)_\\(d "x"', '[a](/b_%28c%29_%28d "x")', 'a'),
       ("[a][t]\n\n[t]: /b 'say \"hi\"'", "[a](/b 'say \"hi\"')", 'a'),
-      ('[a][t]\n\n[t]: /b (one (two)', r'[a](/b (one \(two))', 'a'),
+      ('[a][t]\n\n[t]: /b (one \\(two)', r'[a](/b (one \(two))', 'a'),
       (
         '| [a][t] |\n|---|\n\n[t]: /b?c|d "e|f"',
         '| [a](/b?c%7Cd "e\\|f") |\n|---|',

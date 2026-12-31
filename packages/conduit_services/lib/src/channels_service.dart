@@ -6,10 +6,11 @@ import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
-import 'package:conduit_core/features/channels/providers/channel_posts.dart';
+import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
+import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
@@ -50,9 +51,12 @@ import 'server_said_args.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+import 'openwebui_answers.dart' show failedOrNotReachedCode;
 import 'tailscale_refusal_error.dart';
 
+part 'channels_changes.dart';
 part 'channels_reads.dart';
+part 'channels_sends.dart';
 part 'channels_thread_roots.dart';
 
 /// Implements `channels.*` over the core's channel providers.
@@ -91,7 +95,18 @@ final class ChannelsService {
         _snapshots.clear();
         _pages.clear();
         _roots.clear();
+        _rootsTold.clear();
       }),
+    );
+    _changes = _container.read(channelChangesProvider.notifier);
+    _changes.taken.add(_changeRoot);
+    _sends = _container.read(channelSendsProvider.notifier);
+    _sends.foundLate.add(_foundLate);
+    _watches.add(
+      _container.listen<Map<String, ChannelChange>>(
+        channelChangesProvider,
+        _announceChanges,
+      ),
     );
     if (events == null) return;
     _watches.addAll(<ProviderSubscription<Object?>>[
@@ -142,6 +157,8 @@ final class ChannelsService {
 
   void dispose() {
     _disposed = true;
+    _changes.taken.remove(_changeRoot);
+    _sends.foundLate.remove(_foundLate);
     for (final watch in _watches) {
       watch.close();
     }
@@ -150,6 +167,7 @@ final class ChannelsService {
       watch.close();
     }
     _watched.clear();
+    _again.clear();
     for (final watch in _refusals.values) {
       watch.close();
     }
@@ -163,6 +181,12 @@ final class ChannelsService {
   }
 
   final ProviderContainer _container;
+  late final ChannelChanges _changes;
+  late final ChannelSends _sends;
+
+  /// Messages windows wait for the answer to, by the id they have until then,
+  /// and those of them that are in a list already ([_answered]).
+  final Map<String, ChannelMessage?> _answering = <String, ChannelMessage?>{};
   final EventBus? _events;
 
   /// Whether this service keeps the channel list in step with the socket:
@@ -215,6 +239,12 @@ final class ChannelsService {
   /// list when it is older than the channel's page. [_changeRoot] is the one
   /// way it changes.
   final Map<String, ChannelMessage> _roots = <String, ChannelMessage>{};
+
+  /// Each as the windows were told of it last, with what is under way.
+  final Map<String, ChannelMessage> _rootsTold = <String, ChannelMessage>{};
+
+  /// Tells what is shown of each watched list again.
+  final Map<String, void Function()> _again = <String, void Function()>{};
 
   /// Lists reloaded from scratch (after a reconnect): the next change is
   /// announced whole.
@@ -335,26 +365,22 @@ final class ChannelsService {
 
   Future<ChannelList> delete(String id) async {
     final session = _session();
-    await _api().deleteChannel(id);
+    _api();
+    final deleted = _container.read(channelsListProvider.notifier).delete(id);
+    if (_focused == id) _setFocused(null);
+    await deleted;
     _sameAccount(session);
-    _forget(id);
     return list();
   }
 
   Future<ChannelList> leave(String id) async {
     final session = _session();
-    await _api().updateMemberActiveStatus(id, isActive: false);
-    _sameAccount(session);
-    _forget(id);
-    return list();
-  }
-
-  void _forget(String id) {
-    _container.read(channelsListProvider.notifier).removeChannel(id);
-    if (_container.read(activeChannelProvider)?.id == id) {
-      _container.read(activeChannelProvider.notifier).clear();
-    }
+    _api();
+    final left = _container.read(channelsListProvider.notifier).leave(id);
     if (_focused == id) _setFocused(null);
+    await left;
+    _sameAccount(session);
+    return list();
   }
 
   Future<ChannelList> setMuted(ChannelMute mute) async {
@@ -501,9 +527,8 @@ final class ChannelsService {
         debugMessage: 'a message needs text or a file',
       );
     }
-    final session = _session();
     _api();
-    var message = await _container.read(channelPostsProvider)!.post(
+    return _send(
       post.channelId,
       content: content,
       parentId: post.parentId,
@@ -521,25 +546,6 @@ final class ChannelsService {
           },
       ],
     );
-    _sameAccount(session);
-    // The post endpoint answers with a bare row that names only the
-    // sender's id.
-    final me = _container.read(currentUserProvider2);
-    if (me != null) message = message.withSenderIfMissing(me);
-    // Shown at once rather than when the socket echoes it; the provider
-    // drops the echo as a duplicate.
-    final parentId = post.parentId;
-    if (parentId == null) {
-      _container
-          .read(channelMessagesProvider(post.channelId).notifier)
-          .prependMessage(message);
-    } else {
-      final thread = threadMessagesProvider(post.channelId, parentId);
-      if (_container.read(thread.exists)) {
-        _container.read(thread.notifier).prependMessage(message);
-      }
-    }
-    return _message(message);
   }
 
   Future<ChannelMessageDto> editMessage(ChannelMessageEdit edit) async {
@@ -551,94 +557,54 @@ final class ChannelsService {
       );
     }
     final session = _session();
-    final json = await _api().updateChannelMessage(
-      edit.channelId,
-      edit.messageId,
-      content: content,
-    );
+    _api();
+    final before = _held(edit.channelId, edit.messageId);
+    await _changes.edit(edit.channelId, edit.messageId, content);
     _sameAccount(session);
-    final response = ChannelMessage.fromJson(json);
-    _container
-        .read(channelMessagesProvider(edit.channelId).notifier)
-        .applyEditResponse(response);
-    _forThreads(edit.channelId, (thread) => thread.updateMessage(response));
-    _changeRoot(
-      edit.channelId,
-      edit.messageId,
-      (root) => root.withEditResponse(response),
+    // A list read again meanwhile can be without it.
+    return _message(
+      _shown(_held(edit.channelId, edit.messageId)) ??
+          before?.copyWith(content: content) ??
+          ChannelMessage(
+            id: edit.messageId,
+            channelId: edit.channelId,
+            content: content,
+          ),
     );
-    final shown =
-        _find(edit.channelId, edit.messageId) ??
-        _roots['${edit.channelId}/${edit.messageId}'] ??
-        response;
-    return _message(shown);
   }
 
   Future<void> deleteMessage(ChannelMessageRef ref) async {
     final session = _session();
-    await _api().deleteChannelMessage(ref.channelId, ref.messageId);
+    _api();
+    await _changes.delete(ref.channelId, ref.messageId);
     _sameAccount(session);
-    _container
-        .read(channelMessagesProvider(ref.channelId).notifier)
-        .removeMessage(ref.messageId);
-    _forThreads(ref.channelId, (thread) => thread.removeMessage(ref.messageId));
   }
 
+  /// Shown in every window with the press ([_announceChanges]); the answer says
+  /// whether the server took it.
   Future<void> react(ChannelReact react) async {
-    final api = _api();
-    if (react.add) {
-      await api.addEmojiReaction(
-        react.channelId,
-        react.messageId,
-        react.emoji,
-      );
-    } else {
-      final message =
-          _find(react.channelId, react.messageId) ??
-          _roots['${react.channelId}/${react.messageId}'];
-      try {
-        await api.removeEmojiReaction(
-          react.channelId,
-          react.messageId,
-          react.emoji,
-          reactions: message?.reactions ?? const [],
-          userId: _me,
-        );
-      } on Object {
-        // It can be gone under one of its names.
-        await _refresh(react.channelId, react.messageId)
-            .then((_) {}, onError: (_) {});
-        rethrow;
-      }
-    }
-    await _refresh(react.channelId, react.messageId);
+    final session = _session();
+    _api();
+    await _changes.react(
+      react.channelId,
+      _held(react.channelId, react.messageId) ??
+          ChannelMessage(id: react.messageId, channelId: react.channelId),
+      react.emoji,
+      on: react.add,
+    );
+    _sameAccount(session);
   }
 
   Future<void> pin(ChannelPin pin) async {
     final session = _session();
-    final json = await _api().pinMessage(
+    _api();
+    await _changes.pin(
       pin.channelId,
-      pin.messageId,
-      isPinned: pin.pinned,
+      _held(pin.channelId, pin.messageId) ??
+          ChannelMessage(id: pin.messageId, channelId: pin.channelId),
+      pinned: pin.pinned,
     );
     _sameAccount(session);
-    if (json == null) {
-      await _refresh(pin.channelId, pin.messageId);
-      return;
-    }
-    final response = ChannelMessage.fromJson(json);
-    if (response.parentId == null) {
-      _container
-          .read(channelMessagesProvider(pin.channelId).notifier)
-          .applyPinResponse(response);
-      _changeRoot(
-        pin.channelId,
-        pin.messageId,
-        (root) => root.withPinResponse(response),
-      );
-    } else {
-      await _refresh(pin.channelId, pin.messageId);
-    }
   }
 
   void typing(ChannelTyping typing) => _container
@@ -855,12 +821,9 @@ final class ChannelsService {
       if (_container.read(activeChannelProvider)?.id == channelId) {
         _container.read(activeChannelProvider.notifier).set(channel);
       }
-      final listed = _listed(channelId);
-      if (listed != null) {
-        _container
-            .read(channelsListProvider.notifier)
-            .updateChannel(listed.copyWith(userCount: channel.userCount));
-      }
+      _container
+          .read(channelsListProvider.notifier)
+          .setUserCount(channelId, channel.userCount);
     } on Object {
       // The count catches up the next time the channel opens.
     }
@@ -1169,6 +1132,13 @@ final class ChannelsService {
         _announce(key, channelId, parentId, next.requireValue, list);
       }),
     );
+    _again[key] = () {
+      final held = _container.read(provider);
+      if (held.isLoading || !held.hasValue || !_snapshots.containsKey(key)) {
+        return;
+      }
+      _announce(key, channelId, parentId, held.requireValue, list);
+    };
   }
 
   /// Tells a window what changed in the list [key] since it was last told.
@@ -1176,10 +1146,11 @@ final class ChannelsService {
     String key,
     String channelId,
     String? parentId,
-    List<ChannelMessage> next,
+    List<ChannelMessage> held,
     LiveMessages Function() list,
   ) {
     final events = _events;
+    final next = _allShown(held);
     final before = _snapshots[key];
     _snapshots[key] = next;
     if (events == null) return;
@@ -1223,7 +1194,7 @@ final class ChannelsService {
       if (parentId != null && message.id == parentId) continue;
       final old = previous[message.id];
       if (old == null || (!identical(old, message) && old != message)) {
-        upserts.add(_message(message));
+        if (!_waitsForAnswer(message)) upserts.add(_message(message));
       }
     }
     final removed = <String>[
@@ -1269,20 +1240,6 @@ final class ChannelsService {
     final thread = threadMessagesProvider(channelId, parentId);
     if (_container.read(thread.exists)) {
       _container.read(thread.notifier).updateMessage(message);
-    }
-  }
-
-  /// Runs [apply] on every loaded thread of [channelId].
-  void _forThreads(String channelId, void Function(ThreadMessages) apply) {
-    for (final key in _watched.keys) {
-      if (!key.startsWith('$channelId/')) continue;
-      final thread = threadMessagesProvider(
-        channelId,
-        key.substring(channelId.length + 1),
-      );
-      if (_container.read(thread.exists)) {
-        apply(_container.read(thread.notifier));
-      }
     }
   }
 

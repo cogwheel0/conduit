@@ -278,7 +278,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       isActive: true,
       hasStoredSession: true,
     ),
-    user: AccountUser(name: 'Ada Lovelace', email: 'ada@example.com'),
+    user: AccountUser(
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      greetingName: 'Ada',
+    ),
     isActive: true,
     hasSession: true,
     lastUsedMs: 1758412800000,
@@ -331,6 +335,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     askedOver: '3e9d2c1b-0a8f-4e7d-9c6b-5a4f3e2d1c0b',
   ),
   'accountSignOut': const AccountSignOut(force: true),
+  'accountLeaving': const AccountLeaving(keepsQueued: true),
   'keptOnlyHereQuery': const KeptOnlyHereQuery(
     accountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
   ),
@@ -338,6 +343,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'accountChangeResult': const AccountChangeResult(
     outcome: AccountChangeOutcome.blockedByActiveReply,
     accounts: AccountList(),
+    leaving: AccountLeaving(
+      answering: true,
+      keepsQueued: true,
+      losesQueued: true,
+    ),
   ),
   'accountsChanged': const AccountsChanged(
     activeAccountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
@@ -2831,6 +2841,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
+  'draftReturned': const Draft(
+    text: 'And the ebb?',
+    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
+  ),
+  'draftSaveReturned': const DraftSave(
+    chatId: 'chat-7c1f0b2a',
+    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
+  ),
   'draftModel': const Draft(
     text: 'Half a thought',
     model: DraftModelDto(
@@ -3199,6 +3217,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     imageGeneration: false,
     codeInterpreter: true,
     toolIds: <String>[],
+    earlierMessages: 'srv-1 local:7c1f 4b',
   ),
   'chatSummary': const ChatSummary(
     id: 'chat-7c1f0b2a',
@@ -3270,6 +3289,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         content: 'How does <@M:tide|Tide> order writes?',
         shownText: 'How does @Tide order writes?',
         questionActions: ['copy'],
+        authorName: 'Wren',
         timeLineMs: 1700000000000,
         timestampMs: 1758412700000,
       ),
@@ -3508,6 +3528,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'interfaceSettingsDto': const InterfaceSettingsDto(
     available: true,
+    keptOnly: true,
     autoTags: false,
     chatBubble: false,
     widescreenMode: true,
@@ -3834,6 +3855,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'embedDocumentQuery': const EmbedDocumentQuery(
     embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
     reportsHeight: true,
+    underServerRule: false,
+    asksToSend: true,
   ),
   'embedDocument': const EmbedDocument(
     html: "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
@@ -4517,6 +4540,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     undoLastTurn: true,
     continueResponse: true,
     runCode: true,
+    takesReplies: true,
   ),
   'runCode': const RunCode(
     chatId: 'chat-7c1f0b2a',

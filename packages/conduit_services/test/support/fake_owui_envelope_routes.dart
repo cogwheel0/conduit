@@ -6,7 +6,7 @@ import 'dart:io';
 /// `DELETE`) change them, over [stored] (the fake's
 /// chats by id): the chat as it is now, or null when [path] is none of
 /// them, or names a chat it does not hold.
-Future<Map<String, dynamic>?> fakeOwuiEnvelopeRoute(
+Future<Object?> fakeOwuiEnvelopeRoute(
   HttpRequest request,
   String path,
   Map<String, Map<String, dynamic>> stored,
@@ -35,6 +35,10 @@ Future<Map<String, dynamic>?> fakeOwuiEnvelopeRoute(
     final row = stored[pin[1]]!;
     row['pinned'] = row['pinned'] != true;
     return row;
+  }
+  final pinned = RegExp(r'^/api/v1/chats/([^/]+)/pinned$').firstMatch(path);
+  if (pinned != null && stored.containsKey(pinned[1])) {
+    return stored[pinned[1]]!['pinned'] == true;
   }
   // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
   // chat as it is now.

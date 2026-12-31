@@ -107,9 +107,10 @@ pub enum HermesAdminEvent {
     /// Another connection is in use, or Hermes was turned on or off:
     /// `enabled` is the switch now.
     Switched { enabled: bool },
-    /// The gateway read its skills again (Reload Skills): a Hermes chat's
-    /// `/` list is read again.
+    /// Reload Skills ran: a Hermes chat's `/` list is read again.
     SkillsReloaded,
+    /// Somebody signed in at the connection in use.
+    SignedIn,
 }
 
 #[derive(Default)]

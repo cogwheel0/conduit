@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -14,8 +16,9 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 /// Open WebUI 0.13.4 pins and archives a chat without moving its
 /// `updated_at` (`toggle_chat_pinned_by_id`, `toggle_chat_archive_by_id`),
 /// so the watermark pull never reads the chat again for either. The server
-/// holds the truth for every chat of [accountId]: Conduit pins and archives
-/// an Open WebUI chat on the server first and never queues either.
+/// holds the truth for every chat of [accountId], but for a pin, an archive or a
+/// folder changed here that the outbox has still to send: its mark there keeps
+/// it ([ChatsDao.applyServerPinAndArchive]).
 ///
 /// Each cycle reads the pinned list, which comes whole, and the number of
 /// archived chats. The archived list is read, to its last page, only when
@@ -49,9 +52,23 @@ Future<int> syncServerPinsAndArchives({
     return owner != null && owner != accountId;
   }
 
+  // Those the server is still to be told of may count there or not.
+  final (:waiting, :refused) = await db.outboxDao.archivesNotThere();
+  final doubt = {
+    for (final id in waiting)
+      if (local.containsKey(id) && !othersChat(id)) id,
+  };
+  final going = await db.chatsDao.archivedTombstones();
   int archivedHere() => local.entries
-      .where((entry) => entry.value.archived && !othersChat(entry.key))
+      .where(
+        (entry) =>
+            entry.value.archived != refused.contains(entry.key) &&
+            !doubt.contains(entry.key) &&
+            !othersChat(entry.key),
+      )
       .length;
+  bool agree(int server, int here) =>
+      server >= here && server <= here + doubt.length + going;
 
   int? archivedOnServer;
   try {
@@ -69,7 +86,7 @@ Future<int> syncServerPinsAndArchives({
       memo?.archivedCountsUnsettled(archivedOnServer, countedHere) ?? false;
   Set<String>? archived;
   if (archivedOnServer != null &&
-      archivedOnServer != countedHere &&
+      !agree(archivedOnServer, countedHere) &&
       !unsettled) {
     try {
       archived = await _archivedChatIds(client);
@@ -107,7 +124,7 @@ Future<int> syncServerPinsAndArchives({
     String? ownerId,
   }) async {
     try {
-      final stored = await locks.runExclusive(id, () async {
+      final stored = await locks.runInBackground(id, () async {
         if (locks.generation != generation ||
             db.chatsDao.envelopeChangedSince(id, since)) {
           return null;
@@ -199,9 +216,9 @@ Future<int> syncServerPinsAndArchives({
       if (!await adopt(id)) settled = false;
     }
     final here = archivedHere();
-    if (settled && here != archivedOnServer) {
+    if (settled && !agree(archivedOnServer!, here)) {
       memo?.noteArchivedCountsUnsettled(
-        archivedOnServer!,
+        archivedOnServer,
         here,
         unsure: unsure,
       );

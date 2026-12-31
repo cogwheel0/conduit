@@ -314,6 +314,21 @@ bool _reachesAnalyzer(String path) {
       configs.contains(path.split('/').last);
 }
 
+/// The licence texts outside the packages, and what the native ones are written
+/// from. No import leads from them to the tests that read them.
+const _notices = {
+  'THIRD_PARTY_NOTICES.md',
+  'native/THIRD_PARTY_NOTICES.md',
+  'ios/THIRD_PARTY_NOTICES.md',
+  'ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+  'android/app/src/foss/assets/flutter_assets/android/licenses.md',
+  'android/app/src/play/assets/flutter_assets/android/licenses.md',
+};
+const _noticesTests = [
+  'test/core/services/bundled_licenses_test.dart',
+  'test/tool/native_licenses_test.dart',
+];
+
 /// Picks the checks for [changed], the changed paths from the repository
 /// root. [exists] says whether a path is still there; deleted files count as
 /// changes but have no test to run. [base] is the commit the branch is
@@ -501,8 +516,12 @@ Plan planChecks(
     ..sort((a, b) => _order(a).compareTo(_order(b)));
   final transitiveTests = importGraph?.affectedTests(changed);
   final arbChanged = any(RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch);
+  final noticesChanged = any(_notices.contains);
   for (final member in members) {
-    final arbReaders = {
+    final readers = {
+      if (noticesChanged && member == appMember)
+        for (final path in _noticesTests)
+          if (exists(path)) path,
       if (arbChanged)
         for (final path in arbTests)
           if (workspace.memberOf(path) == member)
@@ -522,8 +541,7 @@ Plan planChecks(
       continue;
     }
     if (transitiveTests != null) {
-      final files = {...?transitiveTests[member], ...arbReaders}.toList()
-        ..sort();
+      final files = {...?transitiveTests[member], ...readers}.toList()..sort();
       if (files.isEmpty) continue;
       final totalInMember = importGraph!.testsByMember[member]?.length ?? 0;
       // Above 24 files, compiling separate test entrypoints is slower than
@@ -545,7 +563,7 @@ Plan planChecks(
       }
       continue;
     }
-    final tests = {...arbReaders};
+    final tests = {...readers};
     for (final path in changed) {
       if (workspace.memberOf(path) != member) continue;
       final relative = member == appMember
@@ -704,8 +722,13 @@ Plan planChecks(
         any(
           (path) =>
               path.startsWith('android/') ||
+              path.startsWith('native/tailscale/') ||
               path.startsWith('pigeons/') ||
               path.startsWith('third_party/') ||
+              path.startsWith('push/test-vectors/') ||
+              path == 'native/THIRD_PARTY_NOTICES.md' ||
+              path == 'tool/native_licenses.dart' ||
+              path == '.gitmodules' ||
               path == 'pubspec.yaml' ||
               path == 'pubspec.lock' ||
               path == '.github/workflows/ci.yml',

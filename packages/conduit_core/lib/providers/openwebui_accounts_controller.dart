@@ -37,9 +37,11 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
+        accountChatRunsProvider,
         chatMessagesProvider,
         chatSessionRegistryProvider,
         isChatStreamingProvider,
+        localChatGenerationActiveProvider,
         openWebUiReplyStreamingProvider,
         stopAllLibreChatRunsProvider,
         stopGenerationSettledProvider,
@@ -111,13 +113,32 @@ bool _rootChatEnds(Ref ref) => accountChangeEndsChat(
 /// would cut off: in the root's chat, or in a chat session scope, the change
 /// closes. A chat kept on this device stays open and its reply runs on, so
 /// it is not counted (nor the on-device generation counter every chat's
-/// Direct run shares). The phone widens it with the background streams it
-/// tracks.
+/// Direct run shares). Nor is an Open WebUI answer in a chat left meanwhile: its
+/// server writes that to its end. Any other in a chat of the account's is
+/// ([accountChatRunsProvider]), as the change ends it.
 final accountChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   return () {
     try {
       return (_rootChatEnds(ref) && ref.read(isChatStreamingProvider)) ||
           _accountChatScopes(ref)
+              .any((scope) => scope.container.read(isChatStreamingProvider)) ||
+          ref.read(accountChatRunsProvider)();
+    } catch (_) {
+      return false;
+    }
+  };
+});
+
+/// Whether a reply is still being written that signing out of everything would cut
+/// off: also one in a chat kept on this device, open or not, as those chats and
+/// their connections go, too.
+final fullSignOutReplyGuardProvider = Provider<bool Function()>((ref) {
+  return () {
+    try {
+      return ref.read(accountChangeReplyGuardProvider)() ||
+          ref.read(isChatStreamingProvider) ||
+          ref.read(localChatGenerationActiveProvider) ||
+          _liveChatScopes(ref)
               .any((scope) => scope.container.read(isChatStreamingProvider));
     } catch (_) {
       return false;
@@ -255,10 +276,11 @@ final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
     ]) {
       leaveWaitingMessages(container);
     }
-    // The root's chat as the host's guard counted it: the phone's asks about
-    // the chat on screen whoever owns it.
-    final stops = ref.read(replyStopsProvider)
-      ..add(ref.read(stopGenerationSettledProvider)());
+    final stops = ref.read(replyStopsProvider);
+    // One in a chat kept on this device runs on.
+    if (_rootChatEnds(ref)) {
+      stops.add(ref.read(stopGenerationSettledProvider)());
+    }
     // Each chat session scope's reply too, as the guard counts them.
     for (final scope in _accountChatScopes(ref)) {
       stops.add(scope.container.read(stopGenerationSettledProvider)());
@@ -303,25 +325,27 @@ void fullSignOutOver(ProviderContainer container) {
 final waitingMessagesProvider = Provider<({bool kept, bool lost}) Function()>((
   ref,
 ) {
-  return () {
-    final container = ref.container;
-    if (!container.read(chatDraftQueueProvider.exists)) {
-      return (kept: false, lost: false);
-    }
-    final leaving = container
-        .read(chatDraftQueueProvider)
-        .where(
-          (queue) =>
-              (queue.kind == ChatDraftQueueChat.openWebUi ||
-                  queue.kind == ChatDraftQueueChat.libreChat) &&
-              queue.account == chatDraftQueueAccount(container.read, queue.kind),
-        );
-    return (
-      kept: leaving.any((queue) => !queue.goesWithAccount),
-      lost: leaving.any((queue) => queue.goesWithAccount),
-    );
-  };
+  return () => waitingMessagesOf(ref.container);
 });
+
+/// [waitingMessagesProvider], of the chats whose queues [container] holds.
+({bool kept, bool lost}) waitingMessagesOf(ProviderContainer container) {
+  if (!container.read(chatDraftQueueProvider.exists)) {
+    return (kept: false, lost: false);
+  }
+  final leaving = container
+      .read(chatDraftQueueProvider)
+      .where(
+        (queue) =>
+            (queue.kind == ChatDraftQueueChat.openWebUi ||
+                queue.kind == ChatDraftQueueChat.libreChat) &&
+            queue.account == chatDraftQueueAccount(container.read, queue.kind),
+      );
+  return (
+    kept: leaving.any((queue) => !queue.goesWithAccount),
+    lost: leaving.any((queue) => queue.goesWithAccount),
+  );
+}
 
 /// Whether the user is asked before the account is left for another one: a
 /// reply would be cut off, or a waiting message lost.
@@ -443,10 +467,9 @@ final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
         !container.read(draftItemsProvider.exists)) {
       return;
     }
-    await container.read(chatDraftQueueProvider.notifier).keepAll((
-      queue,
-      files,
-    ) async {
+    final queues = container.read(chatDraftQueueProvider.notifier);
+    await queues.keepAll((queue, files) async {
+      final instead = await queues.keptOf(queue);
       return _keepInStoredChat(ref, queue.id, (chat) async {
         final lost = await container
             .read(draftItemsProvider)
@@ -457,6 +480,7 @@ final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
               beside: [
                 for (final draft in queue.drafts) ...draft.contextAttachments,
               ],
+              instead: instead,
             );
         if (lost.isNotEmpty) {
           DebugLogger.warning(
@@ -813,6 +837,19 @@ class OpenWebUiAccountsController {
     return _afterLastChange(() => _abandonPendingSignIn(stillInProgress));
   }
 
+  /// Drops [accountId], whose sign-in never finished, whoever is there beside it:
+  /// signed-out accounts, or none. The demo needs nobody to take over. False where a
+  /// sign-in reached it meanwhile, which storage decides as it removes it.
+  Future<bool> dropPendingAccount(String accountId) => _afterLastChange(
+    () async {
+      if (_signedIn() || await _activeAccountId() != accountId) return false;
+      return _leavePending(
+        accountId,
+        thenActivate: await _nextAccountAfter(accountId),
+      );
+    },
+  );
+
   Future<bool> _abandonPendingSignIn(bool Function() stillInProgress) async {
     if (!stillInProgress()) return false;
     // Only the account the addition made is left: one carried over from before
@@ -852,6 +889,15 @@ class OpenWebUiAccountsController {
         !stillInProgress()) {
       return false;
     }
+    return _leavePending(activeId, thenActivate: next);
+  }
+
+  /// Removes [accountId], which has no session, for [next] to take over.
+  Future<bool> _leavePending(
+    String accountId, {
+    required String? thenActivate,
+  }) async {
+    final next = thenActivate;
     // Not signed out of: it has no session for its server to end, and asking
     // would leave a window for one to land and be revoked. Storage checks
     // once more as it removes the account, and refuses one a sign-in reached.
@@ -859,7 +905,7 @@ class OpenWebUiAccountsController {
     try {
       left = await _ref
           .read(authStateManagerProvider.notifier)
-          .abandonPendingAccount(activeId, thenActivate: next);
+          .abandonPendingAccount(accountId, thenActivate: next);
     } catch (error, stackTrace) {
       // What storage did is not known: the list is read again, as when it
       // refuses, and the caller hears only that the account was not left.
@@ -893,7 +939,9 @@ class OpenWebUiAccountsController {
       return true;
     }
     if (now == next) {
-      await _ref.read(openWebUiAccountSummariesProvider.notifier).touch(next);
+      if (next != null) {
+        await _ref.read(openWebUiAccountSummariesProvider.notifier).touch(next);
+      }
       _afterActiveAccountChanged(next);
     } else {
       _ref.invalidate(openWebUiAccountsProvider);

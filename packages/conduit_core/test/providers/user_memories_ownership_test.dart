@@ -284,6 +284,219 @@ void main() {
     });
   });
 
+  group('shown at once', () {
+    late _FakeMemoriesApi api;
+    late _Session session;
+    late UserMemories memories;
+
+    List<(String, String)> shown() => [
+      for (final memory
+          in session.container.read(userMemoriesProvider).requireValue)
+        (memory.id.startsWith('local:') ? 'local' : memory.id, memory.content),
+    ];
+
+    Future<void> start() async {
+      api = _FakeMemoriesApi()
+        ..memories = [_memory('m1'), _memory('m2', updatedAtEpoch: 5)];
+      session = await _Session.start(api);
+      addTearDown(session.dispose);
+      session.container.listen(userMemoriesProvider, (_, _) {});
+      await session.container.read(userMemoriesProvider.future);
+      memories = session.container.read(userMemoriesProvider.notifier);
+    }
+
+    final asIs = [('m1', 'm1'), ('m2', 'm2')];
+    final changes =
+        <
+          String,
+          (
+            Future<void> Function(),
+            List<(String, String)> atOnce,
+            List<(String, String)> taken,
+          )
+        >{
+          'an add': (
+            () => memories.add('new'),
+            [('local', 'new'), ...asIs],
+            [('created-1', 'new'), ...asIs],
+          ),
+          'an edit': (
+            () => memories.updateItem('m2', 'other words'),
+            [('m2', 'other words'), ('m1', 'm1')],
+            [('m2', 'other words'), ('m1', 'm1')],
+          ),
+          'a delete': (
+            () => memories.deleteItem('m1'),
+            [('m2', 'm2')],
+            [('m2', 'm2')],
+          ),
+          'clearing them all': (() => memories.clearAll(), [], []),
+        };
+
+    for (final MapEntry(key: name, value: (change, atOnce, taken))
+        in changes.entries) {
+      test('$name, and stays so once the server has it', () async {
+        await start();
+        final hold = api.holdWrites = Completer<void>();
+        final done = change();
+        check(shown()).deepEquals(atOnce);
+        await pumpEventQueue();
+        check(because: 'the windows have what the server said', memories.said)
+            .isNotNull()
+            .length
+            .equals(2);
+        hold.complete();
+        await done;
+        check(shown()).deepEquals(taken);
+      });
+
+      test('$name that is refused is put back, and told', () async {
+        await start();
+        final hold = api.holdWrites = Completer<void>();
+        final done = check(change()).throws<StateError>();
+        await pumpEventQueue();
+        hold.completeError(StateError('refused'));
+        await done;
+        check(shown()).deepEquals(asIs);
+      });
+
+      test('$name is not undone by a list asked for before', () async {
+        await start();
+        api.holdLoads = true;
+        final read = memories.refresh();
+        await pumpEventQueue();
+        final hold = api.holdWrites = Completer<void>();
+        final done = change();
+        await pumpEventQueue();
+        hold.complete();
+        await done;
+        // From before the change; the next one has it.
+        api.loads[0].complete(api.memories);
+        await pumpEventQueue();
+        api.loads[1].complete([_memory('m9')]);
+        await read;
+        check(shown()).deepEquals([('m9', 'm9')]);
+      });
+
+      test('$name asked for by one account is not shown to another', () async {
+        await start();
+        final hold = api.holdWrites = Completer<void>();
+        final done = change();
+        await pumpEventQueue();
+        api.memories = [_memory('b1')];
+        session.switchAccount();
+        await session.container.read(userMemoriesProvider.future);
+        check(shown()).deepEquals([('b1', 'b1')]);
+        hold.complete();
+        await done;
+        check(shown()).deepEquals([('b1', 'b1')]);
+      });
+    }
+
+    test('a memory still being added can be edited and deleted: that goes out '
+        'under the id the server gave it', () async {
+      await start();
+      final hold = api.holdWrites = Completer<void>();
+      final added = memories.add('new');
+      final own = session.container
+          .read(userMemoriesProvider)
+          .requireValue
+          .first
+          .id;
+      final edited = memories.updateItem(own, 'newer');
+      final deleted = memories.deleteItem(own);
+      check(shown()).deepEquals(asIs);
+      api.memories = [...api.memories, _memory('created-1')];
+      hold.complete();
+      await Future.wait([added, edited, deleted]);
+      check(api.updated.single.content).equals('newer');
+      check(api.deleted).deepEquals(['created-1']);
+      check(shown()).deepEquals(asIs);
+    });
+
+    test('a list that has a memory before its add was answered doesn\'t undo '
+        'what was done to it since', () async {
+      for (final delete in [false, true]) {
+        await start();
+        final hold = api.holdWrites = Completer<void>();
+        final added = memories.add('new');
+        final own = session.container
+            .read(userMemoriesProvider)
+            .requireValue
+            .first
+            .id;
+        final changed = delete
+            ? memories.deleteItem(own)
+            : memories.updateItem(own, 'newer');
+        final after = [if (!delete) ('local', 'newer'), ...asIs];
+        check(shown()).deepEquals(after);
+        api.memories = [
+          ...api.memories,
+          _memory('created-1', content: 'new', updatedAtEpoch: 99),
+        ];
+        await memories.refresh();
+        check(shown()).deepEquals(after);
+        hold.complete();
+        await Future.wait([added, changed]);
+      }
+    });
+
+    test('the same words added twice are two memories', () async {
+      await start();
+      final hold = api.holdWrites = Completer<void>();
+      final added = [memories.add('new'), memories.add('new', path: 'b')];
+      check(shown()).deepEquals([('local', 'new'), ('local', 'new'), ...asIs]);
+      // The server has the first one by now.
+      api.memories = [
+        ...api.memories,
+        _memory('created-1', content: 'new', updatedAtEpoch: 99),
+      ];
+      await memories.refresh();
+      check(shown()).deepEquals([('local', 'new'), ('local', 'new'), ...asIs]);
+      hold.complete();
+      await Future.wait(added);
+      check(shown().map((it) => it.$1))
+          .unorderedEquals(['created-1', 'created-2', 'm1', 'm2']);
+    });
+
+    test('a new type goes out with the words the server has, not with those it '
+        'has just refused', () async {
+      await start();
+      final hold = api.holdWrites = Completer<void>();
+      final edited = check(
+        memories.updateItem('m1', 'other words'),
+      ).throws<StateError>();
+      final typed = memories.updateItem('m1', null, type: 'context');
+      check(shown().first).equals(('m1', 'other words'));
+      await pumpEventQueue();
+      api.holdWrites = null;
+      hold.completeError(StateError('refused'));
+      await edited;
+      await typed;
+      check(api.updated.last.content).equals('m1');
+      check(shown().first).equals(('m1', 'm1'));
+    });
+
+    test('an edit of a memory whose add was refused is refused, too', () async {
+      await start();
+      final hold = api.holdWrites = Completer<void>();
+      final added = check(memories.add('new')).throws<StateError>();
+      final own = session.container
+          .read(userMemoriesProvider)
+          .requireValue
+          .first
+          .id;
+      final edited = check(
+        memories.updateItem(own, 'newer'),
+      ).throws<StateError>();
+      await pumpEventQueue();
+      hold.completeError(StateError('refused'));
+      await Future.wait([added, edited]);
+      check(api.updated).isEmpty();
+      check(shown()).deepEquals(asIs);
+    });
+  });
+
   group('memory permission', () {
     test(
       'a user without the memories permission neither reads nor writes',
@@ -487,6 +700,9 @@ final class _FakeMemoriesApi extends ApiService {
   Completer<void>? holdCreate;
   Completer<void>? holdDelete;
 
+  /// Holds the answer to every change.
+  Completer<void>? holdWrites;
+
   final loads = <Completer<List<ServerMemory>>>[];
   final created = <_Write>[];
   final updated = <_Write>[];
@@ -532,7 +748,13 @@ final class _FakeMemoriesApi extends ApiService {
       snapshotted: authSnapshot != null,
     ));
     await holdCreate?.future;
-    return _memory('created-${created.length}', content: content, type: type);
+    await holdWrites?.future;
+    return _memory(
+      'created-${created.length}',
+      content: content,
+      type: type,
+      updatedAtEpoch: 99,
+    );
   }
 
   @override
@@ -551,6 +773,7 @@ final class _FakeMemoriesApi extends ApiService {
     ));
     // The server keeps what it stores for every field the request omits.
     final stored = memories.firstWhere((memory) => memory.id == memoryId);
+    await holdWrites?.future;
     return _memory(
       memoryId,
       content: content,
@@ -567,11 +790,13 @@ final class _FakeMemoriesApi extends ApiService {
   }) async {
     deleted.add(memoryId);
     await holdDelete?.future;
+    await holdWrites?.future;
   }
 
   @override
   Future<void> clearAllMemories({ApiAuthSnapshot? authSnapshot}) async {
     cleared += 1;
+    await holdWrites?.future;
   }
 }
 

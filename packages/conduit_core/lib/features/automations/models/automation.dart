@@ -59,6 +59,24 @@ class Automation {
   /// Null when the route does not compute them (list items).
   final List<int>? nextRunsNs;
 
+  /// This task as active or not, before the server has said when it runs next.
+  Automation withActive(bool active) => Automation(
+    id: id,
+    userId: userId,
+    folderId: folderId,
+    name: name,
+    data: data,
+    meta: meta,
+    isActive: active,
+    lastRunAtNs: lastRunAtNs,
+    nextRunAtNs: nextRunAtNs,
+    expiresAtNs: expiresAtNs,
+    createdAtNs: createdAtNs,
+    updatedAtNs: updatedAtNs,
+    lastRun: lastRun,
+    nextRunsNs: nextRunsNs,
+  );
+
   /// What a run does: `data.action` from Open WebUI 0.14.0, and [data] itself
   /// before it.
   Map<String, dynamic> get action => _map(data['action']) ?? data;

@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import '../../features/chat/composer/composer_draft_store.dart'
+    show draftWithMessages;
 import '../../features/chat/composer/stored_composer_item.dart';
 import '../app_database.dart';
 
 /// The words of a message from the press of Send until it is safe: stored in its
-/// chat, or taken by its server.
+/// chat, or taken by its server. So are those that wait in a queue.
 @immutable
 final class SentWords {
   const SentWords(
@@ -19,6 +21,7 @@ final class SentWords {
     this.before = const [],
     this.startsChat,
     this.edit,
+    this.place,
   });
 
   /// As they go back into the message box.
@@ -46,6 +49,10 @@ final class SentWords {
   /// tells whether it was taken ([SentWordsRows.settleEdit]).
   final EditPlace? edit;
 
+  /// Where it stands among those that wait in the same queue, if it does. No
+  /// message box has had it since.
+  final double? place;
+
   SentWords as({
     String? said,
     String? messageId,
@@ -61,11 +68,12 @@ final class SentWords {
     before: before ?? this.before,
     startsChat: startsChat ?? this.startsChat,
     edit: edit,
+    place: place,
   );
 
-  /// The same as an edit that goes to [place]; null while that isn't known, when
+  /// The same as an edit that goes to [goes]; null while that isn't known, when
   /// nothing has gone out yet.
-  SentWords at(EditPlace? place) => SentWords(
+  SentWords at(EditPlace? goes) => SentWords(
     text,
     plain: plain,
     said: said,
@@ -73,7 +81,8 @@ final class SentWords {
     parentId: parentId,
     before: before,
     startsChat: startsChat,
-    edit: place,
+    edit: goes,
+    place: place,
   );
 
   SentWords get _settled => SentWords(text, plain: plain, said: said);
@@ -88,6 +97,7 @@ final class SentWords {
     if (before.isNotEmpty) 'before': before,
     'startsChat': ?startsChat,
     'edit': ?edit?._toJson(),
+    'place': ?place,
   });
 
   static SentWords? _decode(String content) {
@@ -103,6 +113,7 @@ final class SentWords {
             before: [...?(map['before'] as List?)?.whereType<String>()],
             startsChat: map['startsChat'] as String?,
             edit: EditPlace._of(map['edit']),
+            place: (map['place'] as num?)?.toDouble(),
           ),
         _ => null,
       };
@@ -211,7 +222,8 @@ extension SentWordsRows on AppDatabase {
   /// [words] are on their way from the draft [scope]/[chatId], with what is
   /// stored beside its words, unless not [withItems]. With [takes] that is out of
   /// the draft then. [model] is the one they are sent to, as it is stored: never
-  /// the draft's, which can be for another.
+  /// the draft's, which can be for another. Nor is what was picked in plain words:
+  /// that is [picked], as [StoredPicks] has it.
   Future<void> putSentWords(
     String id,
     String scope,
@@ -219,6 +231,7 @@ extension SentWordsRows on AppDatabase {
     SentWords words, {
     required bool withItems,
     required bool takes,
+    String? picked,
     String? model,
   }) => transaction(() async {
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
@@ -235,22 +248,123 @@ extension SentWordsRows on AppDatabase {
     final beside = await composerItemsDao.read(scope, resolved);
     await composerItemsDao.replace(own, resolved, [
       if (withItems)
-        ...beside.where((item) => !StoredComposerModel.isOne(item)),
+        ...beside.where(
+          (item) => !StoredComposerModel.isOne(item) && !StoredPicks.isOne(item),
+        ),
+      ?picked,
       ?model,
     ]);
-    if (!takes) return;
+    if (takes) await _take(scope, resolved, words);
+    if (takes && withItems) await composerItemsDao.discardChat(scope, resolved);
+  });
+
+  /// [words] are out of the draft [scope]/[chatId], unless that is newer.
+  Future<void> _take(String scope, String chatId, SentWords words) async {
     // Stored a moment after it is typed, the draft can be behind the message.
-    final draft = await composerDraftsDao.readDraft(scope, resolved);
-    if (draft != null && words.text.startsWith(draft.content.trim())) {
+    final draft = await composerDraftsDao.readDraft(scope, chatId);
+    final typed = draft?.content.trim();
+    if (draft != null &&
+        typed != null &&
+        (words.text.startsWith(typed) ||
+            // A plain draft has what was picked by its name.
+            words.plain &&
+                draftWithMessages('', [words.text], plain: true)
+                    .startsWith(typed))) {
       await composerDraftsDao.saveDraft(
         scope: scope,
-        chatId: resolved,
+        chatId: chatId,
         content: '',
         updatedAt: draft.updatedAt,
       );
+      // What was picked in them goes with them: else it would be the next ones'.
+      final beside = await composerItemsDao.read(scope, chatId);
+      if (beside.any(StoredPicks.isOne)) {
+        await composerItemsDao.replace(scope, chatId, [
+          ...beside.where((item) => !StoredPicks.isOne(item)),
+        ]);
+      }
     }
-    if (withItems) await composerItemsDao.discardChat(scope, resolved);
+  }
+
+  /// Message [id] waits in the queue of the chat whose draft is [scope]/[chatId],
+  /// with [items] beside its words. A chat that isn't stored yet has no draft of
+  /// its own: until it is ([placeWaitingWords]) they are New Chat's, with the
+  /// [model] they are for. With [takes] both are out of the draft then, and what
+  /// else came into that stays. Whether they are where they belong.
+  Future<bool> putWaitingWords(
+    String id,
+    String scope,
+    String chatId,
+    SentWords words,
+    List<String> items, {
+    required String? model,
+    bool takes = false,
+  }) => transaction(() async {
+    await dropSentWords(id);
+    final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
+    final gone = await composerDraftsDao.chatGone(scope, resolved);
+    final deleted =
+        gone &&
+        (scope != 'chat' || await chatsDao.getChat(resolved) != null);
+    if (deleted) return true;
+    final own = _scopeOf(id, gone ? 'new:' : scope);
+    final place = gone ? '' : resolved;
+    await into(composerDrafts).insert(
+      ComposerDraftsCompanion.insert(
+        scope: own,
+        chatId: place,
+        content: words._encode(),
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await composerItemsDao.replace(own, place, [
+      ...items,
+      if (gone) ?model,
+    ]);
+    if (takes) {
+      await _take(scope, resolved, words);
+      final left = await composerItemsDao.read(scope, resolved);
+      for (final item in items) {
+        final at = left.indexWhere((other) => sameComposerItem(other, item));
+        if (at >= 0) left.removeAt(at);
+      }
+      final only = left.every(StoredComposerModel.isOne);
+      await composerItemsDao.replace(scope, resolved, only ? const [] : left);
+    }
+    return !gone;
   });
+
+  /// Message [id], which waited with New Chat's draft, is chat [chatId]'s once
+  /// that is stored. Whether nothing is left to be done.
+  Future<bool> placeWaitingWords(String id, String chatId) =>
+      transaction(() async {
+        final resolved = await composerDraftsDao.resolveChatId('chat', chatId);
+        final chat = await chatsDao.getChat(resolved);
+        if (chat == null) return false;
+        if (chat.deleted) {
+          await dropSentWords(id);
+          return true;
+        }
+        final row = await (select(
+          composerDrafts,
+        )..where((row) => _isOf(row.scope, id))).getSingleOrNull();
+        if (row == null) return true;
+        final items = await composerItemsDao.read(row.scope, row.chatId);
+        await dropSentWords(id);
+        final own = _scopeOf(id, 'chat');
+        await into(composerDrafts).insert(
+          ComposerDraftsCompanion.insert(
+            scope: own,
+            chatId: resolved,
+            content: row.content,
+            updatedAt: row.updatedAt,
+          ),
+        );
+        await composerItemsDao.replace(own, resolved, [
+          ...items.where((item) => !StoredComposerModel.isOne(item)),
+        ]);
+        return true;
+      });
 
   /// Tells more of message [id], if it is still kept.
   Future<void> updateSentWords(String id, SentWords words) =>
@@ -265,12 +379,15 @@ extension SentWordsRows on AppDatabase {
   });
 
   /// What was sent from the draft [scope]/[chatId] and is not known to be safe,
-  /// the oldest first, but for [going]. Each is out of here with this: those that
-  /// turn out to be safe are left out.
-  Future<List<({SentWords words, List<String> items})>> takeSentWords(
+  /// the oldest first and what waited in a queue last, but for [going]. Each is out
+  /// of here with this, or those of [only]: those that turn out to be safe are left
+  /// out, and gone.
+  Future<List<({String id, SentWords words, List<String> items})>>
+  takeSentWords(
     String scope,
     String chatId, {
     required Set<String> going,
+    Set<String>? only,
   }) => transaction(() async {
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
     final rows =
@@ -281,15 +398,29 @@ extension SentWordsRows on AppDatabase {
               )
               ..orderBy([(row) => OrderingTerm.asc(row.updatedAt)]))
             .get();
-    final taken = <({SentWords words, List<String> items})>[];
-    for (final row in rows) {
+    final kept = [
+      for (final (at, row) in rows.indexed)
+        (at: at, row: row, words: SentWords._decode(row.content)),
+    ]..sort((one, other) {
+        final (first, second) = (one.words?.place, other.words?.place);
+        return switch ((first, second)) {
+          (null, final _?) => -1,
+          (final _?, null) => 1,
+          (final first?, final second?) when first != second =>
+            first.compareTo(second),
+          _ => one.at.compareTo(other.at),
+        };
+      });
+    final taken = <({String id, SentWords words, List<String> items})>[];
+    for (final (at: _, :row, :words) in kept) {
       final id = _idIn(row.scope);
       if (going.contains(id)) continue;
-      final words = SentWords._decode(row.content);
       // Its chat was not read yet since.
       if (words?.edit != null) continue;
       if (words != null && !await _isSafe(words, resolved)) {
+        if (only?.contains(id) == false) continue;
         taken.add((
+          id: id,
           words: words,
           items: await composerItemsDao.read(row.scope, resolved),
         ));
@@ -322,6 +453,28 @@ extension SentWordsRows on AppDatabase {
               items: await composerItemsDao.read(row.scope, resolved),
             ),
     ];
+  }
+
+  /// Whether a message sent from the draft [scope]/[chatId] is kept. With [but]
+  /// only an edit counts, or one of those, which are on their way.
+  Future<bool> keepsSentWords(
+    String scope,
+    String chatId, {
+    Set<String>? but,
+  }) async {
+    final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
+    final rows =
+        await (select(composerDrafts)..where(
+              (row) =>
+                  row.chatId.equals(resolved) & _sentFrom(row.scope, scope),
+            ))
+            .get();
+    return rows.any(
+      (row) =>
+          but == null ||
+          but.contains(_idIn(row.scope)) ||
+          SentWords._decode(row.content)?.edit != null,
+    );
   }
 
   /// The edits sent in chat [scope]/[chatId], but for [going], that nobody has said

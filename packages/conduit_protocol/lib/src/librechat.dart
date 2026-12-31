@@ -328,6 +328,9 @@ abstract class LibreChatSignInResult with _$LibreChatSignInResult {
 
     /// For [LibreChatSignInOutcome.needsHttps].
     String? httpsAddress,
+
+    /// With [LibreChatSignInOutcome.blockedByActiveReply].
+    AccountLeaving? leaving,
   }) = _LibreChatSignInResult;
 
   factory LibreChatSignInResult.fromJson(Map<String, dynamic> json) =>

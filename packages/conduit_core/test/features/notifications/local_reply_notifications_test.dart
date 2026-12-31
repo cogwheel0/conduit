@@ -4,6 +4,8 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show LibreChatTurnCompletion;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show HermesTurnCompletion;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -193,6 +195,33 @@ void main() {
       registry.dispose();
       registry.announceCompletion(reservation, _completion());
     });
+  });
+
+  test('a Hermes answer in an Open WebUI chat is that chat\'s, and no push is '
+      'waited for', () {
+    for (final (error, kind, body) in [
+      (null, NotificationKind.chatCompletion, 'Low tide is at noon.'),
+      ('model overloaded', NotificationKind.replyFailed, ''),
+    ]) {
+      final n = appNotificationForHermesTurn(
+        HermesTurnCompletion(
+          connectionId: 'conn-1',
+          // One that failed before it had a session.
+          sessionId: error == null ? 's-1' : '',
+          message: _reply('Low tide is at noon.', error: error),
+          runId: 'run-1',
+          title: 'Tides',
+          openWebUiChat: (accountId: 'acct-1', chatId: 'chat-1'),
+        ),
+      )!;
+      check(n.kind).equals(kind);
+      check(n.body).equals(body);
+      check(n.scope).equals('owui:acct-1');
+      check(n.sourceId).equals('chat-1');
+      check(n.group).equals('chat:chat-1');
+      check(n.dedupKey).equals('owui:acct-1|hermes:chat-1:assistant-1:run-1');
+      check(n.sharesPushDedupKey).isTrue();
+    }
   });
 
   group('appNotificationForLibreChatTurn', () {

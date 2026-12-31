@@ -19,6 +19,9 @@ final class PreferenceKeys {
   static const String darkMode = 'dark_mode';
   static const String slidingSidebarEnabled = 'sliding_sidebar_enabled';
   static const String defaultModel = 'default_model';
+
+  /// Of an Open WebUI account: its Interface settings, as its server last said.
+  static const String lastInterfaceSettings = 'last_interface_settings_v1';
   static const String openRouterImageGenerationModel =
       'openrouter_image_generation_model_v1';
   static const String voiceLocaleId = 'voice_locale_id';
@@ -348,6 +351,10 @@ final class PreferenceKeys {
   /// `caches` box (it needs a synchronous read). Combined with a safe-encoded
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
+
+  /// What an Open WebUI account may do, as its server last said, and to whom
+  /// (stored per account): for the time until the server says it again.
+  static const String accountPermissions = 'account_permissions_v1';
 
   /// The chats an Open WebUI MCP server's form waits in, by when the server
   /// stops waiting (chat id to milliseconds since the epoch), so a relaunch

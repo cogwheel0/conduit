@@ -41,8 +41,8 @@ class AdaptiveSnackBar {
   /// popup lies over the page: then they go on in [_queued].
   static final List<_QueuedNotice> _onPage = [];
 
-  /// Shows [message]. What it returns takes the message away again: nothing
-  /// happens once it has gone by itself, and nothing for iOS's own toast.
+  /// Shows [message]. What it returns, called, takes the message away again:
+  /// nothing happens once it has gone by itself, and nothing for iOS's own toast.
   ///
   /// [maxLines] is for a message with words that are not the app's, which can
   /// be any length: what does not fit is neither shown nor read out. With
@@ -52,7 +52,7 @@ class AdaptiveSnackBar {
   /// [whileMeant] marks one the user must not miss. It waits until no native
   /// sheet lies over the app, and for those before it, and is dropped if it is
   /// false by then.
-  static VoidCallback show(
+  static ShownNotice show(
     BuildContext context, {
     required String message,
     AdaptiveSnackBarType type = AdaptiveSnackBarType.info,
@@ -87,7 +87,7 @@ class AdaptiveSnackBar {
         duration: nativeDuration,
         style: style,
       );
-      return _nothing;
+      return const ShownNotice._(_nothing);
     }
 
     if (!PlatformUiCapabilities.isIOS) {
@@ -95,7 +95,9 @@ class AdaptiveSnackBar {
       final busy = (_activeOverlay?.mounted ?? false) && _activeEntry != null;
       final over = busy ? _activeOverlay : _overPopup(context);
       final messenger = ScaffoldMessenger.maybeOf(context);
-      if (over == null && messenger == null) return _nothing;
+      if (over == null && messenger == null) {
+        return const ShownNotice._(_nothing);
+      }
       // Only the one on screen can be closed: one still waiting behind
       // another, or sliding in, closes as soon as it is there.
       var visible = false;
@@ -191,7 +193,7 @@ class AdaptiveSnackBar {
         } else {
           _queued.add(notice);
         }
-        return notice.takeAway;
+        return ShownNotice._(notice.takeAway, notice);
       }
       _onPage.add(notice..messenger = messenger);
       // Each scaffold that draws it finds that it means nothing any more. Taken
@@ -210,11 +212,11 @@ class AdaptiveSnackBar {
         gone = true;
         _onPage.remove(notice);
       }).ignore();
-      return close;
+      return ShownNotice._(close, notice);
     }
 
     final overlay = contextOverlay ?? Navigator.maybeOf(context)?.overlay;
-    if (overlay == null) return _nothing;
+    if (overlay == null) return const ShownNotice._(_nothing);
     Widget banner(VoidCallback dismiss) => _IOSBanner(
       message: message,
       type: type,
@@ -229,7 +231,7 @@ class AdaptiveSnackBar {
     // a sheet rather than after it.
     if (whileMeant == null &&
         (NativeSheetCover.instance.value || _activeNotice == null)) {
-      return _insert(overlay, banner);
+      return ShownNotice._(_insert(overlay, banner));
     }
     final notice = _QueuedNotice(
       // The page may be gone by the time it shows.
@@ -240,7 +242,7 @@ class AdaptiveSnackBar {
     _queued.add(notice);
     _forgetGonePages();
     if (_activeNotice == null) _showQueued();
-    return notice.takeAway;
+    return ShownNotice._(notice.takeAway, notice);
   }
 
   /// Follows the sheets only while a notice of iOS's waits for one or may be
@@ -383,6 +385,25 @@ class AdaptiveSnackBar {
     if (value == const Duration(seconds: 5)) return CNToastDuration.long;
     return null;
   }
+}
+
+/// A message [AdaptiveSnackBar.show] was given.
+class ShownNotice {
+  const ShownNotice._(this._takeAway, [this._notice]);
+
+  final VoidCallback _takeAway;
+  final _QueuedNotice? _notice;
+
+  /// Takes it away.
+  void call() => _takeAway();
+
+  /// Whether it is on screen or still to come. Known of Android's and of those
+  /// not to be missed; false for any other.
+  bool get isThere =>
+      _notice != null &&
+      (identical(AdaptiveSnackBar._activeNotice, _notice) ||
+          AdaptiveSnackBar._queued.contains(_notice) ||
+          AdaptiveSnackBar._onPage.contains(_notice));
 }
 
 /// A message that waits for its turn on [overlay].

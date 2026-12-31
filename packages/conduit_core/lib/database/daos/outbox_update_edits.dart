@@ -5,12 +5,27 @@ import 'package:drift/drift.dart';
 import '../app_database.dart';
 import 'outbox_dao.dart';
 
+export 'outbox_kept_deletes.dart' show OutboxKeptDeletes;
+
 /// The last error of a refused update that runs again with a newer one
 /// ([OutboxUpdateEdits.takeRefusedAlong]), until that try has ended: an answer
 /// behind it still waits, which the op in flight alone does not say.
 const String kRefusedRunsAgain = 'refused, runs again';
 
 extension OutboxUpdateEdits on OutboxDao {
+  /// Has the server told the title chat [chatId] has here.
+  Future<void> sendTitleAgain(String chatId) => transaction(() async {
+    final chats = attachedDatabase.chats;
+    await (update(chats)..where((t) => t.id.equals(chatId))).write(
+      const ChatsCompanion(dirty: Value(true)),
+    );
+    await enqueue(
+      kind: OutboxKind.updateChat,
+      chatId: chatId,
+      payload: const {'titleEdit': true},
+    );
+  });
+
   /// Adds [flags] to `updateChat` op [seq], claimed or not, so a retry of it
   /// carries them. An unversioned op already covers the envelope fields.
   Future<void> addUpdateChatEdits(int seq, Set<String> flags) {

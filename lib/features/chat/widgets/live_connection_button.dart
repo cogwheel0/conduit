@@ -1,6 +1,7 @@
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/socket_service.dart' show SocketService;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,15 +17,22 @@ import '../../auth/services/proxy_sign_in_again.dart';
 /// The existing socket owns reconnection and health checks; this only observes it.
 final liveConnectionDisconnectedProvider = StreamProvider.autoDispose<bool>((
   ref,
-) async* {
-  if (!ref.watch(openWebUiAccountAvailableProvider)) return;
+) {
+  // Outside of the generator, which first runs once it is listened to: it may
+  // have been made anew by then.
+  if (!ref.watch(openWebUiAccountAvailableProvider)) {
+    return const Stream.empty();
+  }
   final service = ref.watch(socketServiceProvider);
-  if (service == null) return;
+  return service == null ? const Stream.empty() : _away(service);
+});
+
+Stream<bool> _away(SocketService service) async* {
   // The first try of an account just opened says nothing until it has ended.
   bool isAway(SocketHealth health) => !health.isConnected && health.tried;
   yield isAway(service.currentHealth);
   yield* service.healthStream.map(isAway).distinct();
-});
+}
 
 enum _DetailsChoice { retry, signInToProxy }
 
@@ -86,6 +94,10 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
     required bool proxyAsks,
   }) async {
     final l10n = AppLocalizations.of(context)!;
+    final signInToProxy = proxySignInWords(
+      l10n,
+      ref.read(activeServerProvider).value,
+    ).action;
     if (PlatformUiCapabilities.usesNativeIOS26) {
       try {
         final result = await NativeSheetBridge.instance.presentSheet(
@@ -111,7 +123,7 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
                   if (proxyAsks)
                     NativeSheetItemConfig(
                       id: _DetailsChoice.signInToProxy.name,
-                      title: l10n.proxyAuthSignInAgain,
+                      title: signInToProxy,
                       sfSymbol: 'lock.shield',
                       showsDisclosure: false,
                       dismissOnSelect: true,
@@ -152,7 +164,7 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
         ),
         if (proxyAsks)
           AlertAction(
-            title: l10n.proxyAuthSignInAgain,
+            title: signInToProxy,
             style: AlertActionStyle.primary,
             onPressed: () => choice = _DetailsChoice.signInToProxy,
           ),

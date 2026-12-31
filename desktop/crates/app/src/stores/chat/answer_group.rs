@@ -279,7 +279,7 @@ impl ChatStore {
     /// ([`Self::written_again_from`]). That is the live one until its stored copy is fetched, not the one before it. None
     /// while the chat can't, or for one that is not run again.
     pub fn last_answer_to_regenerate(&self) -> Option<String> {
-        if !self.can_branch() {
+        if !self.can_run_again() {
             return None;
         }
         let (row, id) = match &self.live {
@@ -335,6 +335,24 @@ impl ChatStore {
     pub fn regenerate_whole(&mut self, part: &str, model: Option<String>, cx: &mut Context<Self>) {
         let from = self.written_again_from(part);
         self.regenerate(&from, model, cx);
+    }
+
+    /// Whether the answer of `part` still says that the sign-in at Hermes has
+    /// ended, and may be run again.
+    pub fn waits_for_hermes_sign_in(&self, part: &str) -> bool {
+        let signs_in = |block: &MessageBlockDto| {
+            (block.hermes_error.as_ref())
+                .is_some_and(|e| e.actions.iter().any(|a| a == "signInToGateway"))
+        };
+        self.can_branch()
+            && (self.rows().iter())
+                .filter_map(|row| self.item(*row))
+                .any(|item| {
+                    item.key == part
+                        && !item.streaming
+                        && item.runs_again
+                        && item.blocks.iter().any(signs_in)
+                })
     }
 
     /// [`Self::regenerate_whole`], with the reasoning effort back to automatic.

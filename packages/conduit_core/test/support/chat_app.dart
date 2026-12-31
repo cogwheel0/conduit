@@ -320,7 +320,9 @@ class ChatApp {
   ChatApp(
     this.db,
     AppDatabase device,
-    ChatSyncClient client, {
+
+    /// Null for the app's own, whose requests go to [web], too.
+    ChatSyncClient? client, {
     List<Override> also = const [],
     required this.online,
     FakeOpenWebUiServer? answering,
@@ -351,7 +353,9 @@ class ChatApp {
         socketServiceProvider.overrideWithValue(null),
         if (!selects) selectedModelProvider.overrideWithValue(model1),
         modelsProvider.overrideWith(ChatModels.new),
-        syncApiClientProvider.overrideWithValue(client),
+        syncApiClientProvider.overrideWithValue(
+          client ?? ApiSyncApiClient(api, ownsDatabase: (_) => true),
+        ),
         isOnlineProvider.overrideWith((ref) => online),
         // A failed try goes again only when a test asks for a drain.
         backoffProvider.overrideWithValue(

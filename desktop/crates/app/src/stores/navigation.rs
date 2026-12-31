@@ -21,6 +21,7 @@ pub enum Area {
     Chats,
     Hermes,
     Notes,
+    Artifacts,
     Terminal,
     Channels,
     Workspace,
@@ -29,10 +30,11 @@ pub enum Area {
 }
 
 impl Area {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Chats,
         Self::Hermes,
         Self::Notes,
+        Self::Artifacts,
         Self::Terminal,
         Self::Channels,
         Self::Workspace,
@@ -46,6 +48,7 @@ impl Area {
             Self::Chats => "chats",
             Self::Hermes => "hermes",
             Self::Notes => "notes",
+            Self::Artifacts => "artifacts",
             Self::Terminal => "terminal",
             Self::Channels => "channels",
             Self::Workspace => "workspace",
@@ -99,6 +102,8 @@ pub enum AreaItem {
     /// Every note, searchable, in time groups (the notes list pane).
     AllNotes,
     Note(String),
+    /// The artifacts the account's server keeps.
+    Artifacts,
     Channel(String),
     /// A Hermes session, by its session id: its chat
     /// (`local:hermes_<id>`), in the chat pane.
@@ -133,6 +138,7 @@ impl AreaItem {
     pub fn area(&self) -> Area {
         match self {
             Self::AllNotes | Self::Note(_) => Area::Notes,
+            Self::Artifacts => Area::Artifacts,
             Self::Channel(_) => Area::Channels,
             Self::HermesSession(_)
             | Self::HermesHidden
@@ -220,6 +226,10 @@ pub struct OpenRequested {
     pub from_outside: bool,
 }
 
+/// The open Hermes chat was deleted, and a new chat shows in its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HermesChatLeft;
+
 /// How many steps Back remembers.
 pub const HISTORY_LIMIT: usize = 64;
 
@@ -271,6 +281,7 @@ impl Default for NavigationStore {
 
 impl EventEmitter<NavigationEvent> for NavigationStore {}
 impl EventEmitter<OpenRequested> for NavigationStore {}
+impl EventEmitter<HermesChatLeft> for NavigationStore {}
 
 impl NavigationStore {
     pub fn new() -> Self {
@@ -322,6 +333,12 @@ impl NavigationStore {
 
     pub fn new_chat(&mut self, temporary: bool, cx: &mut Context<Self>) {
         self.open_new_chat(temporary, false, cx);
+    }
+
+    /// A new chat in place of the open Hermes chat, which was deleted.
+    pub fn leave_hermes_chat(&mut self, cx: &mut Context<Self>) {
+        self.new_chat(false, cx);
+        cx.emit(HermesChatLeft);
     }
 
     /// The new chat for what comes from outside: what came in before stays.

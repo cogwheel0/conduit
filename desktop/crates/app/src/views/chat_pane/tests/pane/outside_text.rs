@@ -13,16 +13,18 @@ const SHARED: &str = "Shared note";
 
 /// The account's stored drafts, by chat (a new chat's under ""), as the
 /// daemon keeps them.
-type Kept = Arc<Mutex<BTreeMap<String, String>>>;
+pub(super) type Kept = Arc<Mutex<BTreeMap<String, String>>>;
 
-fn keep_drafts(daemon: &FakeDaemon) -> Kept {
+pub(super) fn keep_drafts(daemon: &FakeDaemon) -> Kept {
     let kept = Kept::default();
     let chat = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
     let to = kept.clone();
     daemon.on::<methods::DraftsSave>(move |p| {
-        let text = p["text"].as_str().unwrap_or_default().to_string();
-        to.lock().unwrap().insert(chat(p), text.clone());
-        Ok(serde_json::json!({"text": text}))
+        // Without words it saves the model alone.
+        if let Some(text) = p["text"].as_str() {
+            to.lock().unwrap().insert(chat(p), text.to_string());
+        }
+        Ok(serde_json::json!({"text": p["text"].as_str().unwrap_or_default()}))
     });
     let from = kept.clone();
     daemon.on::<methods::DraftsGet>(move |p| {
@@ -396,6 +398,103 @@ fn changed_words_from_outside_are_stored_before_the_draft(cx: &mut TestAppContex
             assert_draft_is_back(&pane, vcx);
         }
         assert_eq!(kept.lock().unwrap()[""], DRAFT, "{end}");
+    }
+}
+
+/// The draft could not be read as the text came in over what was typed: it is
+/// asked for again, and what the user wrote is stored with it then; in a temporary
+/// chat only what was typed before the text came in.
+#[gpui_kit::test]
+fn changed_words_from_outside_are_stored_once_a_draft_that_failed_is_read(cx: &mut TestAppContext) {
+    for temporary in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        kept.lock().unwrap().insert(String::new(), "Beans".into());
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        let away = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let (fails, from) = (away.clone(), kept.clone());
+        daemon.on::<methods::DraftsGet>(move |_| {
+            if fails.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(conduit_daemon::protocol::error("rpc.timeout", "not yet"));
+            }
+            Ok(serde_json::json!({"text": from.lock().unwrap()[""]}))
+        });
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(DRAFT);
+        share(SHARED, true, &pane, vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(" and mine");
+        if temporary {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            vcx.run_until_parked();
+        }
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(20));
+        vcx.run_until_parked();
+        assert_eq!(text_of(&pane, vcx), format!("{SHARED} and mine"));
+        assert_eq!(kept.lock().unwrap()[""], "Beans", "written over unread");
+
+        away.store(false, std::sync::atomic::Ordering::SeqCst);
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(20));
+        wait_past_saves(vcx);
+        let draft = format!("Beans\n\n{DRAFT}");
+        if temporary {
+            assert_eq!(kept.lock().unwrap()[""], draft);
+            continue;
+        }
+        let all = format!("{SHARED} and mine\n\n{draft}");
+        assert_eq!(kept.lock().unwrap()[""], all);
+        empty_by_hand(&pane, vcx);
+        assert_eq!(text_of(&pane, vcx), draft);
+    }
+}
+
+/// The account is left before the draft could be read: a text from outside is below it
+/// once the account is back, if it was changed and not in a temporary chat. What was
+/// typed before it is New Chat's draft all the same.
+#[gpui_kit::test]
+fn a_text_from_outside_over_an_unread_draft_comes_back_with_the_account(cx: &mut TestAppContext) {
+    use super::draft_read::{has_the_chats, two_accounts};
+    for (changed, temporary) in [(true, false), (true, true), (false, false)] {
+        let at = format!("changed: {changed}, temporary: {temporary}");
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let accounts = two_accounts(&daemon);
+        accounts.lock().unwrap().settling = true;
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input("Peas first");
+        share("Shared note", true, &pane, vcx);
+        assert_eq!(text_of(&pane, vcx), "Shared note", "{at}");
+        if changed {
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input(" and mine");
+        }
+        if temporary {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            vcx.run_until_parked();
+            pane.read_with(vcx, |p, cx| {
+                assert!(p.composer_store.read(cx).is_temporary(), "{at}")
+            });
+            assert_eq!(text_of(&pane, vcx), "Shared note and mine", "{at}");
+        }
+        wait_past_saves(vcx);
+        assert!(accounts.lock().unwrap().drafts.is_empty(), "{at}");
+        accounts.lock().unwrap().settling = false;
+        has_the_chats("b", &accounts, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), "", "{at}");
+        (accounts.lock().unwrap().drafts).insert("a".into(), "Beans".into());
+        has_the_chats("a", &accounts, &stores, vcx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        wait_past_saves(vcx);
+        let all = match changed && !temporary {
+            true => "Beans\n\nShared note and mine\n\nPeas first",
+            false => "Beans\n\nPeas first",
+        };
+        assert_eq!(accounts.lock().unwrap().drafts["a"], all, "{at}");
     }
 }
 

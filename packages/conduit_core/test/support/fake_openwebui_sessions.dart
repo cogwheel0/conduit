@@ -45,6 +45,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// The one transport `/api/config` allows, if it names one.
   bool? websocketOnly;
 
+  /// What `/health` answers; not 200 while the server restarts.
+  var healthStatus = 200;
+
   /// While set, a read of the voices waits for it.
   Completer<void>? holdVoices;
 
@@ -96,6 +99,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
 
   /// The `Cookie` header each password or LDAP sign-in came with.
   final signInCookies = <String?>[];
+
+  /// The cookies of every request, in order.
+  final cookies = <String?>[];
 
   /// While set, a sign-out sent to [holdSignOutsTo] waits for it;
   /// [signOutAsked] completes when one does.
@@ -199,6 +205,7 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     requests.add('${options.method} $path');
+    cookies.add(options.headers['Cookie'] as String?);
     if (hangs) await Completer<void>().future;
     if (offline) {
       throw DioException.connectionError(
@@ -230,6 +237,10 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         ?.replaceFirst('Bearer ', '');
     final native = version != '0.14.1';
     switch ((options.method, path)) {
+      case ('GET', '/health') when healthStatus != 200:
+        return _detail(healthStatus, 'Later.');
+      case ('GET', '/health'):
+        return _json({'status': true});
       case ('GET', '/api/v1/audio/voices'):
         await holdVoices?.future;
         return _json({'voices': <Object?>[]});

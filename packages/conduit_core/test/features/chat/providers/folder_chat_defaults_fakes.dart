@@ -27,7 +27,24 @@ class _GatedModels extends Models {
   Completer<List<Model>> gate;
 
   @override
-  Future<List<Model>> build() => gate.future;
+  Future<List<Model>> build() async {
+    return _read = await gate.future;
+  }
+
+  List<Model>? _read;
+
+  /// Whether a list that came counts as the server's own.
+  static var fromServer = false;
+
+  @override
+  bool get openWebUiHasAnswered => fromServer && _read != null;
+
+  @override
+  List<Model>? get allModels => openWebUiHasAnswered ? _read : null;
+
+  @override
+  Future<List<Model>?> serverModelsJustRead() async =>
+      fromServer ? allModels : await super.serverModelsJustRead();
 }
 
 class _Selected extends SelectedModel {
@@ -110,7 +127,10 @@ class _ServerApi extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => _offered;
+  }) async => offers;
+
+  /// Its models, the hidden ones too.
+  List<Model> offers = _offered;
 
   final defaultAsked = Completer<void>();
   final defaultAnswer = Completer<String?>();
@@ -184,6 +204,10 @@ Map<String, dynamic> _folder(
 
 final _callProvider = FutureProvider(
   (ref) => resolveVoiceCallEligibility(ref, newChat: true),
+);
+
+final _hastyCall = FutureProvider(
+  (ref) => resolveVoiceCallEligibility(ref, readinessTimeout: Duration.zero),
 );
 
 typedef _Since = void Function(ProviderContainer);

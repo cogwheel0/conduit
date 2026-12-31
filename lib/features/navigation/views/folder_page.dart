@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -28,7 +29,6 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../shared/services/navigation_service.dart';
-import '../../../shared/services/user_friendly_error_handler.dart';
 
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
@@ -53,7 +53,6 @@ import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
@@ -98,6 +97,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../providers/conversation_selection_provider.dart';
 import '../utils/chat_list_back.dart';
+import '../utils/open_listed_chat.dart';
 import '../widgets/sidebar_page_leading_button.dart';
 import '../widgets/conversation_tile.dart';
 import '../widgets/folder_emoji_field.dart';
@@ -726,10 +726,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
     void Function()? retireFiles;
-    // The message is in its chat, failed, and its files are in the tray still.
+    // The message is in its chat, failed: its files go out of the box with it,
+    // unless only the box can send it again.
     void leaveFiles() {
       final (id, retire) = (pendingSend?.userMessageId, retireFiles);
       if (id == null || retire == null) return;
+      if (!pendingSend!.backInBox) return retire();
       container.read(leftInBoxProvider).left(id, retire);
     }
 
@@ -1020,66 +1022,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       return;
     }
 
-    if (Platform.isIOS) {
-      unawaited(() async {
-        try {
-          final container = ProviderScope.containerOf(context, listen: false);
-          forgetFailure(container, userFilesProvider);
-          final files = await readFirstAnswer(container, userFilesProvider);
-          if (!mounted || files.isEmpty) {
-            return;
-          }
-          final selectedId = await NativeSheetBridge.instance
-              .presentOptionsSelector(
-                title: AppLocalizations.of(context)!.files,
-                options: [
-                  for (final file in files)
-                    NativeSheetOptionConfig(
-                      id: file.id,
-                      label: file.displayName,
-                      subtitle: file.filename,
-                      sfSymbol: 'doc',
-                    ),
-                ],
-                rethrowErrors: true,
-              );
-          if (selectedId == null || !mounted) {
-            return;
-          }
-          for (final file in files) {
-            if (file.id == selectedId) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-              break;
-            }
-          }
-          return;
-        } catch (_) {
-          if (!mounted) {
-            return;
-          }
-        }
-        ThemedSheets.showCustom<void>(
-          context: context,
-          routeSettings: const ClosesForChat(),
-          isScrollControlled: true,
-          builder: (_) => ServerFilePickerSheet(
-            onSelected: (file) {
-              ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-            },
-          ),
-        );
-      }());
-      return;
-    }
-
-    ThemedSheets.showCustom<void>(
-      context: context,
-      routeSettings: const ClosesForChat(),
-      isScrollControlled: true,
-      builder: (_) => ServerFilePickerSheet(
-        onSelected: (file) {
-          ref.read(attachedFilesProvider.notifier).addRemoteFile(file);
-        },
+    unawaited(
+      showServerFilePicker(
+        context,
+        onSelected: (file) =>
+            ref.read(attachedFilesProvider.notifier).addRemoteFile(file),
       ),
     );
   }
@@ -1530,41 +1477,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     context.goNamed(RouteNames.folder, pathParameters: {'id': folderId});
   }
 
-  Future<void> _selectConversation(Conversation conversation) async {
-    final originRoute = NavigationService.currentRoute;
-    final originRouteRevision = NavigationService.currentRouteRevision;
-    final result = await ref
-        .read(conversationSelectionProvider.notifier)
-        .select(conversation);
-    switch (result.disposition) {
-      case ConversationSelectionDisposition.committed:
-        if (!mounted ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        NavigationService.router.go(Routes.chat);
-        return;
-      case ConversationSelectionDisposition.canceled:
-        return;
-      case ConversationSelectionDisposition.failed:
-        if (!mounted ||
-            result.error == null ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        UserFriendlyErrorHandler().showErrorSnackbar(
-          context,
-          result.error,
-          onRetry: () {
-            if (mounted) unawaited(_selectConversation(conversation));
-          },
-        );
-    }
-  }
+  final _sendFlight = ChatPageSendFlight();
+
+  Future<void> _selectConversation(Conversation conversation) =>
+      openSidebarConversation(context, ref, conversation);
 
   @override
   Widget build(BuildContext context) {
@@ -1592,7 +1508,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         backgroundColor: context.conduitTheme.surfaceBackground,
         extendBodyBehindAppBar: true,
         appBar: _buildAdaptiveAppBar(context, l10n, folder),
-        body: _buildBody(context, foldersAsync),
+        // The words sent from here stand until the chat opens.
+        body: _sendFlight.scope(context, _buildBody(context, foldersAsync)),
       ),
     );
   }
@@ -1688,7 +1605,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         .watch(conversationsProvider)
         .maybeWhen(
           data: (conversations) => conversations
-              .where((conversation) => conversation.folderId == folder.id)
+              .where(
+                (conversation) =>
+                    conversation.folderId == folder.id &&
+                    !conversation.archived,
+              )
               .toList(growable: false),
           orElse: () => const <Conversation>[],
         );

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:conduit_core/models/rights_unread.dart';
+import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/automations/automation_draft.dart';
 import 'package:conduit_core/features/automations/automation_format.dart';
@@ -20,6 +22,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'server_rules.dart';
 import 'server_said_args.dart';
 import 'account_scope.dart' show accountSwitchCountProvider;
 import 'event_bus.dart';
@@ -681,27 +684,12 @@ final class AutomationsService {
 
   // ── Helpers ────────────────────────────────────────────────────────────
 
-  /// Whether the account may use the scheduled tasks, once the server's config and
-  /// the account's permissions have loaded (both read as no while loading).
-  Future<bool> _available() async {
-    if (_container.read(automationsAvailableProvider)) return true;
-    if (_container.read(apiServiceProvider) == null) return false;
-    // The config answers with its cached copy first and refreshes behind
-    // it, so right after a sign-in the rule can still read the old one.
-    try {
-      await _container
-          .read(backendConfigProvider.notifier)
-          .refresh()
-          .timeout(const Duration(seconds: 10));
-      await readSettled(
-        _container,
-        userPermissionsProvider.future,
-      ).timeout(const Duration(seconds: 10));
-    } on Object {
-      // A failed read leaves the rule at its answer, which is no.
-    }
-    return _container.read(automationsAvailableProvider);
-  }
+  /// Whether the scheduled tasks are there for the account ([offeredOrUnread]).
+  Future<bool> _available() => offeredOrUnread(
+    _container,
+    automationsAvailableProvider,
+    switchedOn: (config) => config.enableAutomations,
+  );
 
   /// The editor open under [token] after a wait that began with [editor]:
   /// refused once it was closed (or pushed out by newer ones) meanwhile, or
@@ -790,10 +778,11 @@ final class AutomationsService {
 
   static RpcError _rpcError(Object error) {
     final reason = _failure(error);
-    if (error is DioException && error.response == null) {
+    if (error is DioException && error.response == null ||
+        error is RightsUnread && gotNoAnswer(error)) {
       return RpcError(
         code: ConduitErrorCodes.connectionFailed,
-        debugMessage: error.message,
+        debugMessage: error is DioException ? error.message : '$error',
         retryable: true,
       );
     }

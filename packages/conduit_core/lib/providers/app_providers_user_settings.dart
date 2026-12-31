@@ -26,11 +26,30 @@ class ReviewerMode extends _$ReviewerMode {
 
   Future<void> setEnabled(bool enabled) async {
     _loadGeneration++;
+    final begins = !state && enabled;
+    final ends = state && !enabled;
+    if (begins) {
+      // The open chat is the account's, and so is a model picked for a new one.
+      ref.read(activeConversationProvider.notifier).clear();
+      ref.read(isManualModelSelectionProvider.notifier).set(false);
+    }
     state = enabled;
+    // Its chats are nowhere else, and nobody's.
+    if (ends) ref.read(activeConversationProvider.notifier).clear();
     await _storage.setReviewerMode(enabled);
   }
 
   Future<void> toggle() => setEnabled(!state);
+}
+
+/// Whether the demo is on, by [read] or a `watch`. Not where nothing is stored that
+/// could say so.
+bool demoIsOn(Object? Function(ProviderListenable<Object?> provider) read) {
+  try {
+    return read(reviewerModeProvider) == true;
+  } catch (_) {
+    return false;
+  }
 }
 
 // User Settings providers
@@ -70,18 +89,33 @@ final rawUserSettingsProvider = FutureProvider<Map<String, dynamic>>((
   }
 });
 
+/// Whose settings: an account keeps its server's id when another person has it.
+typedef _SettingsOwner = ({String? server, int holder});
+
 @Riverpod(keepAlive: true)
 class PersonalizationSettings extends _$PersonalizationSettings {
   int _pinnedModelsWriteGeneration = 0;
-  String? _settingsServerId;
-  ServerUserSettings? _settingsSnapshot;
+  _SettingsOwner? _settingsOwner;
+
+  /// [_settingsOwner]'s. The client sends them one after the other itself.
+  var _changes = UnansweredChanges<ServerUserSettings>(inTurn: false);
   // Server is mirrored into local notification prefs once per server (on first
   // load / server switch). Re-applying on every settings reload could clobber a
   // just-made local toggle whose write-through hasn't reached the server yet.
-  String? _notificationPrefsAppliedServerId;
+  _SettingsOwner? _notificationPrefsAppliedFor;
+
+  /// A read or a write that was asked for by another than this lands nowhere.
+  _SettingsOwner _ownerNow() {
+    final server = ref.read(apiServiceProvider)?.serverConfig.id;
+    return (
+      server: server,
+      holder: ref.read(activeAccountHolderProvider.notifier).of(server),
+    );
+  }
 
   @override
   FutureOr<ServerUserSettings> build() {
+    ref.watch(activeAccountHolderProvider);
     ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     if (!apiAlive) {
@@ -104,13 +138,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
       changes = null;
       if (api == null) return;
       void follow() {
-        final serverId = api.serverConfig.id;
-        if (state case AsyncData(:final value)
-            when serverId == _settingsServerId && _isCurrentServer(serverId)) {
-          final followed = _withMemoryDefault(value);
-          if (followed.memoryEnabled == value.memoryEnabled) return;
-          _settingsSnapshot = followed;
-          state = AsyncData(followed);
+        final now = _ownerNow();
+        if ((state, _changes.said) case (AsyncData(), final said?)
+            when now == _settingsOwner && now.server == api.serverConfig.id) {
+          final followed = _withMemoryDefault(said);
+          if (followed.memoryEnabled == said.memoryEnabled) return;
+          _changes.read(followed);
+          _show();
         }
       }
 
@@ -128,18 +162,57 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     return settings.copyWith(memoryEnabled: api.serverMemoryDefault);
   }
 
-  /// Shows the settings a write returned, for [serverId] still in use.
-  ServerUserSettings _commitWrite(
-    String? serverId,
-    ServerUserSettings written,
-  ) {
-    final shown = _withMemoryDefault(written);
-    _settingsServerId = serverId;
-    _settingsSnapshot = shown;
-    state = AsyncData(shown);
+  /// The settings as the server last said they are, without a change it has not
+  /// answered: for a host whose windows show those themselves.
+  ServerUserSettings? get said =>
+      _settingsOwner == _ownerNow() ? _changes.said : null;
+
+  void _show() {
+    if (_changes.shown case final shown?) state = AsyncData(shown);
+  }
+
+  /// The settings and changes are [owner]'s from now on.
+  void _belongTo(_SettingsOwner owner) {
+    if (owner == _settingsOwner) return;
+    _settingsOwner = owner;
+    _changes = UnansweredChanges(inTurn: false);
+  }
+
+  /// Shows [over] at once, and saves it with [send]; it is gone again when that is
+  /// refused. Before the account's settings are known it shows with their answer.
+  Future<ServerUserSettings> _change(
+    ServerUserSettings Function(ServerUserSettings settings) over,
+    Future<ServerUserSettings?> Function(ApiService api) send,
+  ) async {
+    final api = ref.read(apiServiceProvider);
+    if (api == null) {
+      throw StateError('No API service available');
+    }
+    final owner = _ownerNow();
+    _belongTo(owner);
+    final changes = _changes;
+    bool still() =>
+        ref.mounted && _isCurrent(owner) && identical(changes, _changes);
+    final answer = await changes.change(
+      over: over,
+      send: () => send(api),
+      // Saved but not read back: the rest stays as shown until a read.
+      taken: (said, answer) => switch (answer) {
+        final answer? => still() ? _withMemoryDefault(answer) : answer,
+        null => _withMemoryDefault(over(said ?? const ServerUserSettings())),
+      },
+      shows: () {
+        if (still()) _show();
+      },
+    );
+    if (!still()) {
+      return ref.mounted
+          ? _currentSettingsOrDefault()
+          : answer ?? const ServerUserSettings();
+    }
     ref.invalidate(rawUserSettingsProvider);
     ref.invalidate(userSettingsProvider);
-    return shown;
+    return changes.shown!;
   }
 
   Future<void> refresh() async {
@@ -147,111 +220,60 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     state = await AsyncValue.guard(_loadSettings);
   }
 
-  Future<ServerUserSettings> setSystemPrompt(String? systemPrompt) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) {
-      throw StateError('No API service available');
-    }
+  Future<ServerUserSettings> setSystemPrompt(String? systemPrompt) => _change(
+    (settings) => settings.copyWith(
+      systemPrompt: normalizeServerSettingText(systemPrompt),
+    ),
+    (api) => api.updateUserSystemPrompt(systemPrompt),
+  );
 
-    final serverId = api.serverConfig.id;
-    // Saved but not read back: the rest stays as shown until a read.
-    final updated =
-        await api.updateUserSystemPrompt(systemPrompt) ??
-        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
-    if (!ref.mounted) {
-      return updated;
-    }
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
-    }
-    return _commitWrite(serverId, updated);
-  }
+  Future<ServerUserSettings> setMemoryEnabled(bool enabled) => _change(
+    (settings) =>
+        settings.copyWith(memoryEnabled: enabled, memorySetting: enabled),
+    (api) => api.updateUserMemoryEnabled(enabled),
+  );
 
-  Future<ServerUserSettings> setMemoryEnabled(bool enabled) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) {
-      throw StateError('No API service available');
-    }
+  Future<ServerUserSettings> setReasoningEffort(String? effort) => _change(
+    (settings) =>
+        settings.copyWith(reasoningEffort: normalizeServerSettingText(effort)),
+    (api) => api.updateUserReasoningEffort(effort),
+  );
 
-    final serverId = api.serverConfig.id;
-    // Saved but not read back: the rest stays as shown until a read.
-    final updated =
-        await api.updateUserMemoryEnabled(enabled) ??
-        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(memoryEnabled: enabled, memorySetting: enabled);
-    if (!ref.mounted) {
-      return updated;
-    }
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
-    }
-    return _commitWrite(serverId, updated);
-  }
-
-  Future<ServerUserSettings> setReasoningEffort(String? effort) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) {
-      throw StateError('No API service available');
-    }
-
-    final serverId = api.serverConfig.id;
-    // Saved but not read back: the rest stays as shown until a read.
-    final updated =
-        await api.updateUserReasoningEffort(effort) ??
-        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(reasoningEffort: normalizeServerSettingText(effort));
-    if (!ref.mounted) return updated;
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
-    }
-    return _commitWrite(serverId, updated);
-  }
-
+  /// Refused, the account's own pins are shown again, and this throws, unless they
+  /// were changed once more since.
   Future<ServerUserSettings> setPinnedModels(List<String> modelIds) async {
     final sanitized = SettingsService.sanitizePinnedModels(modelIds);
     final api = ref.read(apiServiceProvider);
-    final serverId = api?.serverConfig.id;
-    final current =
-        _currentSettingsForServer(serverId) ?? const ServerUserSettings();
-    final optimistic = current.copyWith(pinnedModelIds: sanitized);
+    final owner = _ownerNow();
     final writeGeneration = ++_pinnedModelsWriteGeneration;
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = optimistic;
-    state = AsyncData(optimistic);
-    await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
+    _belongTo(owner);
+    if (_changes.said == null) _changes.read(const ServerUserSettings());
 
     if (api == null) {
-      return optimistic;
+      _changes.read(_changes.said!.copyWith(pinnedModelIds: sanitized));
+      _show();
+      await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
+      return _changes.shown!;
     }
 
+    final saved = _change(
+      (settings) => settings.copyWith(pinnedModelIds: sanitized),
+      (api) => api.updateUserPinnedModels(sanitized),
+    );
+    // Looked at below, whichever ends first.
+    saved.ignore();
+    await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
     try {
-      // Saved but not read back: the pins over what is shown now, which may
-      // have changed while the write was out.
-      final updated =
-          await api.updateUserPinnedModels(sanitized) ??
-          (_currentSettingsForServer(serverId) ?? optimistic).copyWith(
-            pinnedModelIds: sanitized,
-          );
-      if (!ref.mounted) {
-        return updated;
+      final settings = await saved;
+      if (ref.mounted && _isCurrent(owner)) {
+        _cachePinnedModelsLocally(settings.pinnedModelIds, owner: owner);
       }
-      if (!_isCurrentServer(serverId)) {
-        return _currentSettingsForActiveServerOrDefault();
-      }
-      if (writeGeneration != _pinnedModelsWriteGeneration) {
-        return state.asData?.value ?? updated;
-      }
-
-      _cachePinnedModelsLocally(updated.pinnedModelIds, accountId: serverId);
-      return _commitWrite(serverId, updated);
+      return settings;
     } catch (error, stackTrace) {
-      if (!_isCurrentServer(serverId)) {
-        return _currentSettingsForActiveServerOrDefault();
-      }
-      if (writeGeneration != _pinnedModelsWriteGeneration) {
-        return state.asData?.value ?? optimistic;
+      if (!ref.mounted) rethrow;
+      if (!_isCurrent(owner) ||
+          writeGeneration != _pinnedModelsWriteGeneration) {
+        return _currentSettingsOrDefault();
       }
       DebugLogger.error(
         'server-pinned-models-update-failed',
@@ -259,7 +281,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
         error: error,
         stackTrace: stackTrace,
       );
-      return optimistic;
+      _cachePinnedModelsLocally(
+        _currentSettingsOrDefault().pinnedModelIds,
+        owner: owner,
+      );
+      rethrow;
     }
   }
 
@@ -270,9 +296,9 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final api = ref.read(apiServiceProvider);
-    final currentSettings = _currentSettingsForServer(api?.serverConfig.id);
+    final currentSettings = _currentSettingsOf(_ownerNow());
     if (api != null && currentSettings == null) {
-      return Future.value(_currentSettingsForActiveServerOrDefault());
+      return Future.value(_currentSettingsOrDefault());
     }
 
     final currentPinned = currentSettings?.pinnedModelIds;
@@ -288,39 +314,47 @@ class PersonalizationSettings extends _$PersonalizationSettings {
   Future<ServerUserSettings> _loadSettings() async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
-      _settingsServerId = null;
+      _belongTo(_ownerNow());
       final localSettings = _localPinnedModelSettings();
-      _settingsSnapshot = localSettings;
+      _changes.read(localSettings);
       return localSettings;
     }
-    final serverId = api.serverConfig.id;
-    final readGeneration = _pinnedModelsWriteGeneration;
+    final owner = _ownerNow();
+    final notificationChoices = ref
+        .read(appSettingsProvider.notifier)
+        .notificationChoices;
+    final (changes, answers) = (_changes, _changes.answers);
     final loaded = await api.getServerUserSettingsModel();
     if (!ref.mounted) {
       return loaded;
     }
-    if (!_isCurrentServer(serverId)) {
-      return _currentSettingsForActiveServerOrDefault();
+    if (!_isCurrent(owner)) {
+      return _currentSettingsOrDefault();
     }
     final settings = _withMemoryDefault(loaded);
     // Server is authoritative for the Open WebUI-aligned notification prefs;
     // mirror them into local settings for cross-device parity (no-ops nulls).
     // Only once per server so a fresh local toggle isn't overwritten by a
     // settings reload that raced the write-through.
-    if (_notificationPrefsAppliedServerId != serverId) {
+    if (_notificationPrefsAppliedFor != owner) {
       // Lock the flag only after a successful mirror so a failed apply retries
       // on a later reload instead of staying out of sync for the session.
       unawaited(
         ref
             .read(appSettingsProvider.notifier)
             .applyServerNotificationPrefs(
-              accountId: serverId,
+              accountId: api.serverConfig.id,
               enabled: settings.notificationEnabled,
               sound: settings.notificationSound,
               soundAlways: settings.notificationSoundAlways,
+              readAt: notificationChoices,
             )
             .then(
-              (_) => _notificationPrefsAppliedServerId = serverId,
+              (_) {
+                if (ref.mounted && _isCurrent(owner)) {
+                  _notificationPrefsAppliedFor = owner;
+                }
+              },
               onError: (Object e, StackTrace st) {
                 DebugLogger.error(
                   'failed to mirror server notification prefs',
@@ -332,56 +366,27 @@ class PersonalizationSettings extends _$PersonalizationSettings {
             ),
       );
     }
-    if (readGeneration != _pinnedModelsWriteGeneration) {
-      final merged = _settingsWithCurrentPinnedModels(settings, serverId);
-      _settingsServerId = serverId;
-      _settingsSnapshot = merged;
-      return merged;
-    }
-
-    _settingsServerId = serverId;
-    _settingsSnapshot = settings;
-    _cachePinnedModelsLocally(settings.pinnedModelIds, accountId: serverId);
-    return settings;
+    _belongTo(owner);
+    // A change answered since says more than a read from before it.
+    final older = identical(changes, _changes) && answers != changes.answers;
+    if (!older || _changes.said == null) _changes.read(settings);
+    final shown = _changes.shown!;
+    _cachePinnedModelsLocally(shown.pinnedModelIds, owner: owner);
+    return shown;
   }
 
-  ServerUserSettings _settingsWithCurrentPinnedModels(
-    ServerUserSettings settings,
-    String? serverId,
-  ) {
-    final currentPinned = _currentSettingsForServer(serverId)?.pinnedModelIds;
-    return settings.copyWith(
-      pinnedModelIds: SettingsService.sanitizePinnedModels(
-        currentPinned ?? const <String>[],
-      ),
-    );
+  ServerUserSettings? _currentSettingsOf(_SettingsOwner owner) {
+    return owner == _settingsOwner ? _changes.shown : null;
   }
 
-  ServerUserSettings? _currentSettingsForServer(String? serverId) {
-    if (serverId != _settingsServerId) {
-      return null;
-    }
-    final current = state.asData?.value;
-    return current ?? _settingsSnapshot;
-  }
+  bool _isCurrent(_SettingsOwner owner) => owner == _ownerNow();
 
-  bool _isCurrentServer(String? serverId) {
-    return serverId == _currentApiServerId();
-  }
-
-  String? _currentApiServerId() {
-    return ref.read(apiServiceProvider)?.serverConfig.id;
-  }
-
-  ServerUserSettings _currentSettingsForActiveServerOrDefault() {
-    return _currentSettingsForServer(_currentApiServerId()) ??
-        const ServerUserSettings();
-  }
+  ServerUserSettings _currentSettingsOrDefault() =>
+      _currentSettingsOf(_ownerNow()) ?? const ServerUserSettings();
 
   bool get canTogglePinnedModels {
     final api = ref.read(apiServiceProvider);
-    return api == null ||
-        _currentSettingsForServer(api.serverConfig.id) != null;
+    return api == null || _currentSettingsOf(_ownerNow()) != null;
   }
 
   ServerUserSettings _localPinnedModelSettings() {
@@ -390,11 +395,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     );
   }
 
-  /// Keeps [modelIds], the pins [accountId]'s server answered with, as that
+  /// Keeps [modelIds], the pins [owner]'s server answered with, as that
   /// account's local copy.
   void _cachePinnedModelsLocally(
     List<String> modelIds, {
-    required String? accountId,
+    required _SettingsOwner owner,
   }) {
     final local = ref.read(appSettingsProvider).pinnedModels;
     if (const ListEquality<Object?>().equals(local, modelIds)) {
@@ -411,7 +416,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
         final landsUnder =
             currentPreferenceAccountId() ??
             ref.read(activeServerProvider).asData?.value?.id;
-        if (landsUnder != accountId) return;
+        if (landsUnder != owner.server || !_isCurrent(owner)) return;
         await ref.read(appSettingsProvider.notifier).setPinnedModels(modelIds);
       }).catchError((Object error, StackTrace stackTrace) {
         // The local copy is a cache: a write refused while signing out
@@ -487,12 +492,8 @@ final class MemoryOwner {
   final OpenWebUiCacheOwnershipSnapshot _ownership;
 }
 
-/// The API, auth and ownership state one memory operation was admitted under.
-typedef _MemoryOperation = ({
-  ApiService api,
-  ApiAuthSnapshot auth,
-  OpenWebUiCacheOwnershipSnapshot ownership,
-});
+/// What one memory operation goes out with.
+typedef _MemoryOperation = ({ApiService api, ApiAuthSnapshot auth});
 
 // A failed read is not retried behind the page: Riverpod keeps `.future`
 // pending for a retry that runs only while something listens, and the Memory
@@ -501,9 +502,29 @@ typedef _MemoryOperation = ({
 Duration? _doNotRetryMemoriesRead(int retryCount, Object error) => null;
 
 @Riverpod(keepAlive: true, retry: _doNotRetryMemoriesRead)
-class UserMemories extends _$UserMemories {
+class UserMemories extends _$UserMemories
+    with HeldForAccount<List<ServerMemory>> {
+  /// This account's: what its server said, and the changes on their way.
+  var _changes = UnansweredChanges<List<ServerMemory>>();
+  OpenWebUiCacheOwnershipSnapshot? _changesOf;
+
+  /// The server's ids of memories shown before it had named them, by the ones they
+  /// were shown with.
+  final _named = <String, String>{};
+
+  /// The memories as the server last said they are, without a change it has not
+  /// answered: for a host whose windows show those themselves.
+  List<ServerMemory>? get said => switch (_changes.said) {
+    final said? => _sortedMemories(said),
+    null => null,
+  };
+
+  /// The id [memoryId] has by now ([add]).
+  String currentId(String memoryId) => _named[memoryId] ?? memoryId;
+
   @override
   Future<List<ServerMemory>> build() async {
+    startForAccount();
     ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
     // A same-server account switch keeps the same ApiService, so the auth
     // session is what retires one account's memories for the next.
@@ -517,17 +538,40 @@ class UserMemories extends _$UserMemories {
     if (ownership == null) {
       return const <ServerMemory>[];
     }
+    _keepChangesOf(ownership);
     final auth = api.captureAuthSnapshot();
     // Watched, so that memories allowed later are read then.
     if (!await ref.watch(memoriesPermittedProvider.future) ||
         !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
       return const <ServerMemory>[];
     }
-    final memories = await api.getMemories(authSnapshot: auth);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
-      return const <ServerMemory>[];
+    return _read(api, auth, ownership);
+  }
+
+  void _keepChangesOf(OpenWebUiCacheOwnershipSnapshot ownership) {
+    final before = _changesOf;
+    if (before != null && openWebUiCacheOwnershipIsCurrent(ref, before)) return;
+    _changes = UnansweredChanges();
+    _named.clear();
+    _changesOf = ownership;
+  }
+
+  Future<List<ServerMemory>> _read(
+    ApiService api,
+    ApiAuthSnapshot auth,
+    OpenWebUiCacheOwnershipSnapshot ownership,
+  ) async {
+    while (true) {
+      final answers = _changes.answers;
+      final memories = await api.getMemories(authSnapshot: auth);
+      if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+        return const <ServerMemory>[];
+      }
+      // Asked for before a change that has been answered since: read again.
+      if (answers != _changes.answers) continue;
+      _changes.read(memories);
+      return _sortedMemories(_changes.shown!);
     }
-    return _sortedMemories(memories);
   }
 
   Future<void> refresh() async {
@@ -570,6 +614,10 @@ class UserMemories extends _$UserMemories {
   /// Adds a memory. Entered memories are classified [type] (`user`, matching
   /// the web client) because the server would otherwise store them as context.
   ///
+  /// Like every change here it is shown at once, and gone again when it is refused:
+  /// this ends with the server's answer. Until then the memory has an id of its own
+  /// ([currentId]), which an edit or a delete may name.
+  ///
   /// With an [owner], throws [MemoryOwnerChangedException] instead of sending
   /// anything when that account is no longer the signed-in one.
   Future<ServerMemory> add(
@@ -578,78 +626,160 @@ class UserMemories extends _$UserMemories {
     String? path,
     MemoryOwner? owner,
   }) async {
-    final operation = await _beginOperation(owner);
-    final memory = await operation.api.createMemory(
-      content: content,
-      type: type,
-      path: path,
-      authSnapshot: operation.auth,
+    final own = 'local:${const Uuid().v4()}';
+    final known = {...?_changes.said?.map((memory) => memory.id)};
+    return _change(
+      owner,
+      over: (shown) {
+        // A list read meanwhile can have it already, under an id that the changes
+        // after this one don't know: it keeps [own] until this is answered.
+        final there = shown.where(
+          (memory) =>
+              memory.content == content &&
+              !known.contains(memory.id) &&
+              !memory.id.startsWith('local:') &&
+              !_named.containsValue(memory.id),
+        ).firstOrNull;
+        final now = _nowAfter(shown);
+        return [
+          ServerMemory(
+            id: own,
+            userId: there?.userId ?? '',
+            content: content,
+            type: there?.type ?? type,
+            path: there?.path ?? path,
+            createdAtEpoch: there?.createdAtEpoch ?? now,
+            updatedAtEpoch: there?.updatedAtEpoch ?? now,
+          ),
+          for (final memory in shown)
+            if (!identical(memory, there)) memory,
+        ];
+      },
+      send: (operation) async {
+        final memory = await operation.api.createMemory(
+          content: content,
+          type: type,
+          path: path,
+          authSnapshot: operation.auth,
+        );
+        _named[own] = memory.id;
+        return memory;
+      },
+      taken: (said, memory) => [
+        ...said.where((other) => other.id != memory.id),
+        memory,
+      ],
     );
-    if (!openWebUiCacheOwnershipIsCurrent(ref, operation.ownership)) {
-      return memory;
-    }
-
-    _replaceState([..._currentMemories(), memory]);
-    return memory;
   }
 
   /// Updates a memory's content. [type] and [path] are sent only when given, so
   /// a content-only edit keeps whatever classification the server holds. An
-  /// [owner] fences the update as in [add].
+  /// [owner] fences the update as in [add]. Without [content] the memory keeps the
+  /// words that the server has as this goes out.
   Future<ServerMemory> updateItem(
     String memoryId,
-    String content, {
+    String? content, {
     String? type,
     String? path,
     MemoryOwner? owner,
-  }) async {
-    final operation = await _beginOperation(owner);
-    final updated = await operation.api.updateMemory(
-      memoryId: memoryId,
-      content: content,
+  }) => _change(
+    owner,
+    over: (shown) => [
+      for (final memory in shown)
+        if (_isIt(memory, memoryId))
+          ServerMemory(
+            id: memory.id,
+            userId: memory.userId,
+            content: content ?? memory.content,
+            type: type ?? memory.type,
+            path: path == null ? memory.path : (path.isEmpty ? null : path),
+            createdAtEpoch: memory.createdAtEpoch,
+            updatedAtEpoch: _nowAfter(shown),
+          )
+        else
+          memory,
+    ],
+    send: (operation) => operation.api.updateMemory(
+      memoryId: _idToSend(memoryId),
+      content: content ?? _contentOf(memoryId),
       type: type,
       path: path,
       authSnapshot: operation.auth,
-    );
-    if (!openWebUiCacheOwnershipIsCurrent(ref, operation.ownership)) {
-      return updated;
-    }
+    ),
+    taken: (said, updated) => [
+      for (final memory in said)
+        if (_isIt(memory, memoryId)) updated else memory,
+    ],
+  );
 
-    final current = _currentMemories();
-    final next = _transformItemById(
-      current,
-      memoryId,
-      (_) => updated,
-      idOf: (memory) => memory.id,
-    );
-    _replaceState(next?.items ?? current);
-    return updated;
+  Future<void> deleteItem(String memoryId, {MemoryOwner? owner}) => _change(
+    owner,
+    over: (shown) => _without(shown, memoryId),
+    send: (operation) => operation.api.deleteMemory(
+      _idToSend(memoryId),
+      authSnapshot: operation.auth,
+    ),
+    taken: (said, _) => _without(said, memoryId),
+  );
+
+  Future<void> clearAll({MemoryOwner? owner}) => _change(
+    owner,
+    over: (_) => const <ServerMemory>[],
+    send: (operation) =>
+        operation.api.clearAllMemories(authSnapshot: operation.auth),
+    taken: (_, _) => const <ServerMemory>[],
+  );
+
+  bool _isIt(ServerMemory memory, String memoryId) =>
+      memory.id == memoryId || memory.id == currentId(memoryId);
+
+  List<ServerMemory> _without(List<ServerMemory> memories, String memoryId) => [
+    for (final memory in memories)
+      if (!_isIt(memory, memoryId)) memory,
+  ];
+
+  /// The server's id of [memoryId]. The changes go out in order, so one added here
+  /// has its own by now, unless the server refused it.
+  String _idToSend(String memoryId) {
+    final id = currentId(memoryId);
+    if (id.startsWith('local:')) throw StateError('The memory was not added');
+    return id;
   }
 
-  Future<void> deleteItem(String memoryId, {MemoryOwner? owner}) async {
-    final operation = await _beginOperation(owner);
-    await operation.api.deleteMemory(memoryId, authSnapshot: operation.auth);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, operation.ownership)) {
-      return;
+  String _contentOf(String memoryId) {
+    for (final memory in _changes.said ?? const <ServerMemory>[]) {
+      if (_isIt(memory, memoryId)) return memory.content;
     }
-
-    _replaceState(
-      _removeItemById(
-        _currentMemories(),
-        memoryId,
-        idOf: (memory) => memory.id,
-      ).items,
-    );
+    throw StateError('The memory is gone');
   }
 
-  Future<void> clearAll({MemoryOwner? owner}) async {
-    final operation = await _beginOperation(owner);
-    await operation.api.clearAllMemories(authSnapshot: operation.auth);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, operation.ownership)) {
-      return;
-    }
+  /// A time that puts a memory first among [shown], in the unit theirs have.
+  static int _nowAfter(List<ServerMemory> shown) {
+    final newest = shown.fold(0, (last, m) => math.max(last, m.updatedAtEpoch));
+    final now = clock.now().millisecondsSinceEpoch;
+    return math.max(newest > 1000000000000 ? now : now ~/ 1000, newest + 1);
+  }
 
-    _replaceState(const <ServerMemory>[]);
+  /// Shows a change for the account that asked for it, and sends it for that one.
+  Future<R> _change<R>(
+    MemoryOwner? asked, {
+    required List<ServerMemory> Function(List<ServerMemory> shown) over,
+    required Future<R> Function(_MemoryOperation operation) send,
+    required List<ServerMemory> Function(List<ServerMemory> said, R answer) taken,
+  }) async {
+    final owner = asked ?? captureOwner();
+    if (owner == null) throw StateError('No account can hold memories now');
+    if (!isCurrentOwner(owner)) throw MemoryOwnerChangedException();
+    _keepChangesOf(owner._ownership);
+    final changes = _changes;
+    return changes.change(
+      over: over,
+      send: () async => send(await _beginOperation(owner)),
+      taken: (said, answer) => said == null ? null : taken(said, answer),
+      shows: () {
+        if (identical(changes, _changes) && isCurrentOwner(owner)) _show();
+      },
+    );
   }
 
   OpenWebUiCacheOwnershipSnapshot? _captureOwnership(ApiService api) {
@@ -660,33 +790,13 @@ class UserMemories extends _$UserMemories {
     );
   }
 
-  /// Admits a mutation for the account that asked for it, then confirms that
-  /// account may use memories. That is the form's [owner] when it has one,
-  /// otherwise whoever is signed in now. The returned auth snapshot keeps the
-  /// request itself bound to that account.
-  Future<_MemoryOperation> _beginOperation(MemoryOwner? owner) async {
-    final ApiService api;
-    final OpenWebUiCacheOwnershipSnapshot ownership;
-    final ApiAuthSnapshot auth;
-    if (owner != null) {
-      if (!openWebUiCacheOwnershipIsCurrent(ref, owner._ownership)) {
-        throw MemoryOwnerChangedException();
-      }
-      api = owner._api;
-      ownership = owner._ownership;
-      auth = owner._auth;
-    } else {
-      final current = ref.read(apiServiceProvider);
-      if (current == null) {
-        throw StateError('No API service available');
-      }
-      final captured = _captureOwnership(current);
-      if (captured == null) {
-        throw StateError('Memory ownership is unavailable');
-      }
-      api = current;
-      ownership = captured;
-      auth = current.captureAuthSnapshot();
+  /// Admits a mutation for [owner], the account that asked for it, then confirms that
+  /// account may use memories. The auth snapshot keeps the request itself bound to
+  /// that account.
+  Future<_MemoryOperation> _beginOperation(MemoryOwner owner) async {
+    final MemoryOwner(:_api, :_ownership, :_auth) = owner;
+    if (!openWebUiCacheOwnershipIsCurrent(ref, _ownership)) {
+      throw MemoryOwnerChangedException();
     }
 
     // Asked directly rather than through memoriesPermittedProvider: awaiting
@@ -694,19 +804,17 @@ class UserMemories extends _$UserMemories {
     // a build that was already replaced.
     final permitted = await _fetchMemoriesPermitted(
       ref,
-      api,
+      _api,
       ref.read(currentUserProvider2),
-      ownership,
+      _ownership,
     );
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
-      throw owner != null
-          ? MemoryOwnerChangedException()
-          : StateError('Memory ownership changed before the request');
+    if (!openWebUiCacheOwnershipIsCurrent(ref, _ownership)) {
+      throw MemoryOwnerChangedException();
     }
     if (!permitted) {
       throw const MemoriesNotPermittedException();
     }
-    return (api: api, auth: auth, ownership: ownership);
+    return (api: _api, auth: _auth);
   }
 
   Future<List<ServerMemory>> _loadMemories(
@@ -723,19 +831,18 @@ class UserMemories extends _$UserMemories {
     if (!permitted || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
       return const <ServerMemory>[];
     }
-    return _sortedMemories(await api.getMemories(authSnapshot: auth));
+    _keepChangesOf(ownership);
+    return _read(api, auth, ownership);
   }
 
-  List<ServerMemory> _currentMemories() =>
-      state.asData?.value ?? const <ServerMemory>[];
-
-  void _replaceState(List<ServerMemory> memories) {
-    // A list on its way was asked for before the change: it is read anew.
-    if (state.isLoading) {
+  void _show() {
+    final shown = _changes.shown;
+    if (shown != null) {
+      state = AsyncData<List<ServerMemory>>(_sortedMemories(shown));
+    } else if (state is AsyncError && !state.isLoading) {
+      // A list that failed holds none of the others: it is read anew.
       ref.invalidateSelf();
-      return;
     }
-    state = AsyncData<List<ServerMemory>>(_sortedMemories(memories));
   }
 
   List<ServerMemory> _sortedMemories(List<ServerMemory> memories) {
@@ -749,9 +856,15 @@ class UserMemories extends _$UserMemories {
 
 @Riverpod(keepAlive: true)
 class AccountProfile extends _$AccountProfile {
-  /// The server the profile held was read from. A copy kept through a
-  /// reload or a failed read may be another server's.
-  String? _serverId;
+  /// The server the profile held was read from, and for which of the people
+  /// who had the account. A copy kept through a reload or a failed read may be
+  /// another's.
+  (String, int)? _readFor;
+
+  (String, int) _now(String serverId) => (
+    serverId,
+    ref.read(activeAccountHolderProvider.notifier).of(serverId),
+  );
 
   @override
   Future<AccountMetadata?> build() async {
@@ -763,17 +876,17 @@ class AccountProfile extends _$AccountProfile {
     // A build another server's replaced meanwhile: its result is dropped,
     // and it says nothing about the profile held.
     if (identical(ref.read(apiServiceProvider), api)) {
-      _serverId = api.serverConfig.id;
+      _readFor = _now(api.serverConfig.id);
     }
     return profile;
   }
 
   /// The profile held, the copy kept from before a refresh included, when
-  /// it was read from server [serverId]: null when it is another server's,
-  /// as after a switch whose read failed.
+  /// it was read from server [serverId] for who has the account now: null when
+  /// it is another's, as after a switch whose read failed.
   AccountMetadata? profileOn(String serverId) {
-    final server = _serverId;
-    if (server != null && server != serverId) return null;
+    final read = _readFor;
+    if (read != null && read != _now(serverId)) return null;
     return state.value;
   }
 
@@ -790,7 +903,7 @@ class AccountProfile extends _$AccountProfile {
     if (!ref.mounted || !identical(ref.read(apiServiceProvider), api)) return;
     // A newer refresh began meanwhile: its answer is the one kept.
     if (refresh != _refreshes) return;
-    if (next.hasValue && api != null) _serverId = api.serverConfig.id;
+    if (next.hasValue && api != null) _readFor = _now(api.serverConfig.id);
     state = next;
   }
 
@@ -883,7 +996,7 @@ class AccountProfile extends _$AccountProfile {
       return updated;
     }
 
-    _serverId = api.serverConfig.id;
+    _readFor = _now(api.serverConfig.id);
     // A refresh still on its way read the profile before this save: its
     // answer is older than what was just saved, and is dropped.
     _refreshes++;

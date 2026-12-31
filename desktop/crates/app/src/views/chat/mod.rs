@@ -24,6 +24,7 @@ pub mod embed;
 pub mod error_words;
 pub mod export;
 mod fence;
+mod found;
 pub mod held_page;
 pub mod hermes_blocks;
 pub mod hermes_work;
@@ -35,8 +36,10 @@ pub mod live_connection;
 pub mod made_artifact_chip;
 mod made_item_chip;
 pub mod markdown;
+mod note_title;
 pub mod pace;
 pub mod page_holes;
+mod page_message;
 pub mod page_scroll;
 pub mod pdf_card;
 pub mod popovers;
@@ -59,6 +62,7 @@ mod terminal_file_chip;
 mod time_line;
 pub mod transcript;
 pub mod video;
+pub mod visualization;
 pub mod web_guard;
 
 use gpui_kit::{Global, WeakEntity};
@@ -92,7 +96,7 @@ pub const WIDESCREEN_COLUMN: f32 = 100_000.;
 /// it is drawn, without the marks and the indent of what it stands in.
 pub fn last_code_block(markdown: &str) -> Option<String> {
     let blocks = diagrams::code_blocks(markdown).into_iter();
-    let mut whole = blocks.filter(|(code, source)| diagrams::fence_closed(source, code));
+    let mut whole = blocks.filter(|(code, source)| fence::fence_closed(source, code));
     Some(whole.next_back()?.0)
 }
 

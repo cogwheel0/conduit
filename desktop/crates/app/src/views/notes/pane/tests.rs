@@ -413,6 +413,127 @@ fn a_note_reopened_under_another_account_gets_its_own_pane(cx: &mut gpui_kit::Te
     vcx.run_until_parked();
 }
 
+/// Another person has the account now, whose id stays: the open note and one left with
+/// words not saved go, and nothing of them is sent to be saved any more.
+#[gpui_kit::test]
+fn notes_go_with_the_person_who_had_the_account(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesSave>(|_| {
+        let mut e = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::SessionExpired);
+        e.args.insert("reason".into(), "account".into());
+        Err(e)
+    });
+    for left in [true, false] {
+        let pane = bench::pane(&area, vcx);
+        pane.update(vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx))
+        });
+        if left {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+            vcx.run_until_parked();
+        }
+        let saves = daemon.calls::<methods::NotesSave>().len();
+        vcx.update(|_, cx| crate::stores::chat_list::another_person(&stores, cx));
+        vcx.run_until_parked();
+        drop(pane);
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(120));
+        vcx.run_until_parked();
+        let now = daemon.calls::<methods::NotesSave>().len();
+        assert_eq!(now, saves, "saved after they went, left: {left}");
+        area.read_with(vcx, |a, _| assert!(a.note_pane().is_none()));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+        vcx.run_until_parked();
+        let shown = bench::pane(&area, vcx);
+        assert!(!bench::text(&shown, vcx).contains("Cairn"));
+    }
+}
+
+/// The question about a draft that was refused, answered once another person has the
+/// account: no note is made of it, and it isn't shown.
+#[gpui_kit::test]
+fn a_question_about_a_note_goes_with_the_person(cx: &mut gpui_kit::TestAppContext) {
+    use crate::shell::sheet::HeldAnswers;
+    use crate::stores::navigation::AreaItem;
+    for keeps in [true, false] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        daemon.on::<methods::NotesSave>(|p| {
+            if p["id"].is_string() {
+                let mut e = conduit_daemon::protocol::error("conflict", "read-only now");
+                e.args.insert("reason".into(), "readOnly".into());
+                return Err(e);
+            }
+            Ok(serde_json::to_value(bench::detail("n2", "main", "kept")).unwrap())
+        });
+        bench::pane(&area, vcx).update(vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx))
+        });
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+        vcx.run_until_parked();
+        let mut asked = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+        assert_eq!(asked.len(), 1);
+        vcx.update(|_, cx| crate::stores::chat_list::another_person(&stores, cx));
+        vcx.run_until_parked();
+        asked.remove(0).send(keeps).unwrap();
+        vcx.run_until_parked();
+        let saves = daemon.calls::<methods::NotesSave>();
+        assert!(saves.iter().all(|save| save["id"] == "n1"), "{saves:?}");
+        area.read_with(vcx, |a, _| assert!(a.note_pane().is_none()));
+        let shown = stores
+            .navigation
+            .read_with(vcx, |n, _| n.selected_item().cloned());
+        assert_eq!(shown, None, "keeps: {keeps}");
+    }
+}
+
+/// A link in a note opens as one in an answer Open WebUI holds: a chat, a
+/// channel and a file of the account's server in the app, a path alone among
+/// them, and any other in the browser.
+#[gpui_kit::test]
+fn a_notes_link_opens_as_any_link_the_server_holds(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    let pane = bench::pane(&area, vcx);
+    daemon.returns::<methods::ChatsOpenShared>(
+        serde_json::from_value(serde_json::json!({"outcome": "unknown"})).unwrap(),
+    );
+    daemon.returns::<methods::FilesResolveLink>(conduit_protocol::FileLinkTarget { file: None });
+    daemon.returns::<methods::ChannelsResolveLink>(conduit_protocol::ChannelLinkTarget {
+        channel_id: None,
+        thread_id: None,
+    });
+    let mut click = |url: &str| {
+        let editor = pane.read_with(vcx, |p, _| p.editor.clone());
+        vcx.update(|_, cx| cx.open_url("about:none"));
+        editor.update(vcx, |_, cx| cx.emit(EditorEvent::OpenLink(url.into())));
+        vcx.run_until_parked();
+        let asked = [
+            daemon.calls::<methods::ChatsOpenShared>().len(),
+            daemon.calls::<methods::ChannelsResolveLink>().len(),
+            daemon.calls::<methods::FilesResolveLink>().len(),
+        ];
+        (asked, vcx.opened_url().unwrap())
+    };
+    let none = "about:none".to_string();
+    assert_eq!(click("/c/chat-9").0, [1, 0, 0]);
+    assert_eq!(click("/s/share-1").0, [2, 0, 0]);
+    assert_eq!(click("https://garden.example/s/abc").0, [3, 0, 0]);
+    assert_eq!(click("/channels/c1?thread=m7").0[1], 1);
+    assert_eq!(click("/api/v1/files/f-42/content").0[2], 1);
+    let web = "https://example.com/tides";
+    assert_eq!(click(web).1, web);
+    assert_eq!(click("mailto:ada@example.com").1, "mailto:ada@example.com");
+    assert_eq!(click("file:///etc/hosts").1, none);
+}
+
 mod changed_elsewhere;
 mod columns;
 mod columns_edges;

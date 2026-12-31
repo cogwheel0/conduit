@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/hermes/widgets/hermes_background_work_chip.dart';
 import 'package:conduit/features/hermes/widgets/hermes_background_work_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -21,6 +24,9 @@ final class _FakeWork extends HermesBackgroundWorkController {
   final stopped = <String>[];
   final killed = <String>[];
   bool steerQueued = true;
+
+  /// Holds the next stop or kill until completed.
+  Completer<void>? hold;
   HermesProcessKillResult killResult = const HermesProcessKillResult(
     status: HermesProcessKillStatus.killed,
   );
@@ -39,12 +45,14 @@ final class _FakeWork extends HermesBackgroundWorkController {
   @override
   Future<bool> stop(String subagentId) async {
     stopped.add(subagentId);
+    await hold?.future;
     return true;
   }
 
   @override
   Future<HermesProcessKillResult> kill(String processId) async {
     killed.add(processId);
+    await hold?.future;
     return killResult;
   }
 }
@@ -113,6 +121,7 @@ void main() {
       hermesSubagentTailProvider.overrideWith2(_FakeTail.new),
     ],
     child: MaterialApp(
+      navigatorKey: NavigationService.navigatorKey,
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -368,6 +377,76 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('closes for a tapped notification, but not with words for a '
+        'subagent in it', (tester) async {
+      await tester.pumpWidget(
+        app(const SizedBox(), _work(subagents: [_survey])),
+      );
+      Future<void> open() async {
+        showHermesBackgroundWorkSheet(NavigationService.context!).ignore();
+        await tester.pumpAndSettle();
+      }
+
+      final row = find.byKey(const ValueKey('hermes-subagent-row-sa-1'));
+      await open();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.enterText(steerField(), 'Only check May');
+      check(NavigationService.closeOverChat()).isFalse();
+      await tester.pumpAndSettle();
+      expect(find.text('Only check May'), findsOneWidget);
+
+      await tester.enterText(steerField(), '');
+      check(NavigationService.closeOverChat()).isTrue();
+      await tester.pumpAndSettle();
+      expect(steerField(), findsNothing);
+      // Nothing of the closed one holds.
+      await open();
+      expect(row, findsOneWidget);
+      check(NavigationService.closeOverChat()).isTrue();
+    });
+
+    testWidgets('stays for a tapped notification while a kill or a stop is '
+        'under way', (tester) async {
+      await tester.pumpWidget(
+        app(const SizedBox(), _work(subagents: [_survey], processes: [_server])),
+      );
+      showHermesBackgroundWorkSheet(NavigationService.context!).ignore();
+      await tester.pumpAndSettle();
+
+      final killing = work.hold = Completer<void>();
+      await tester.tap(
+        find.byKey(const ValueKey('hermes-process-kill-proc_a')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kill'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      check(work.killed).deepEquals(['proc_a']);
+      check(NavigationService.closeOverChat()).isFalse();
+      killing.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Process killed.'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('hermes-subagent-row-sa-1')),
+      );
+      await tester.pumpAndSettle();
+      final stopping = work.hold = Completer<void>();
+      final stop = find.byKey(const ValueKey('hermes-subagent-stop'));
+      await tester.ensureVisible(stop);
+      await tester.tap(stop);
+      await tester.pump();
+      check(work.stopped).deepEquals(['sa-1']);
+      check(NavigationService.closeOverChat()).isFalse();
+      stopping.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Asked the agent to stop.'), findsOneWidget);
+      check(NavigationService.closeOverChat()).isTrue();
+      await tester.pumpAndSettle();
+      expect(stop, findsNothing);
     });
 
     testWidgets('reads, steers and stops a subagent', (tester) async {

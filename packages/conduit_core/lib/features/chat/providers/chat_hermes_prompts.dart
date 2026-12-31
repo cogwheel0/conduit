@@ -43,25 +43,37 @@ Set<String> _hermesOpenPromptIds(Map<String, dynamic>? metadata) {
   };
 }
 
+/// The chat a prompt's alert names, and opens.
+typedef HermesPromptChat = ({
+  NotificationScope scope,
+  String chatId,
+  String group,
+  String? title,
+});
+
 /// Tells the waiting alerts about the prompts a Hermes turn's answer opens
 /// and settles, as its projection changes, and settles those still open
-/// when the turn ends. Only a turn of a Hermes connection has one: a Hermes
-/// turn inside an Open WebUI chat belongs to that chat.
+/// when the turn ends.
 final class HermesPromptWatch {
   HermesPromptWatch(
     this._ref, {
     required this.connectionId,
-    required this.fallbackSessionId,
-    required this.title,
+    required this.chat,
+    this.waits,
   });
 
   final dynamic _ref;
-  final String connectionId;
+  final String? connectionId;
 
-  /// The session the turn began in, for an answer Hermes has not yet named
-  /// its session in.
-  final String? fallbackSessionId;
-  final String? Function(String sessionId) title;
+  /// The chat that waits, by its answer so far. None opens no prompt; it is
+  /// asked again on the next change.
+  final HermesPromptChat? Function(ChatMessage message) chat;
+
+  /// Told whether the turn waits for the person, after each change.
+  final void Function(bool waits)? waits;
+
+  /// The prompts it waits on, and those of them the alerts were told about.
+  Set<String> _waiting = const <String>{};
   Set<String> _open = const <String>{};
   bool _ended = false;
 
@@ -80,51 +92,185 @@ final class HermesPromptWatch {
 
   void observe(ChatMessage message) {
     if (_ended) return;
-    final now = _hermesOpenPromptIds(
-      message.metadata,
-    ).difference(_answered);
-    for (final id in _open.difference(now)) {
-      announceWaitingPrompt(_ref, WaitingPromptSettled(_key(id)));
+    _waiting = _hermesOpenPromptIds(message.metadata).difference(_answered);
+    _open.difference(_waiting).forEach(_settled);
+    _open = _open.intersection(_waiting);
+    final opened = _waiting.difference(_open);
+    final chat = opened.isEmpty ? null : this.chat(message);
+    if (chat != null) {
+      for (final id in opened) {
+        _openings.update(id, (n) => n + 1, ifAbsent: () => 1);
+        announceWaitingPrompt(
+          _ref,
+          WaitingPromptOpened(
+            _key(id),
+            scope: chat.scope,
+            chatId: chat.chatId,
+            group: chat.group,
+            title: chat.title,
+          ),
+        );
+      }
+      _open = _waiting;
     }
-    final named = message.metadata?['hermesSessionId'];
-    final sessionId = named is String && named.isNotEmpty
-        ? named
-        : fallbackSessionId;
-    if (sessionId == null || sessionId.isEmpty) {
-      // Not yet attributable: tried again on the next change.
-      _open = _open.intersection(now);
-      return;
-    }
-    for (final id in now.difference(_open)) {
-      _openings.update(id, (n) => n + 1, ifAbsent: () => 1);
-      announceWaitingPrompt(
-        _ref,
-        WaitingPromptOpened(
-          _key(id),
-          scope: NotificationScope.hermes(connectionId),
-          chatId: sessionId,
-          group: 'hermes:$sessionId',
-          title: title(sessionId),
-        ),
-      );
-    }
-    _open = now;
+    waits?.call(_waiting.isNotEmpty);
   }
 
   /// Settles the question [promptId], answered here.
   void settle(String promptId) {
-    if (_ended || !_answered.add(promptId) || !_open.contains(promptId)) {
+    if (_ended || !_answered.add(promptId) || !_waiting.contains(promptId)) {
       return;
     }
+    _waiting = _waiting.difference({promptId});
+    waits?.call(_waiting.isNotEmpty);
+    if (!_open.contains(promptId)) return;
     _open = _open.difference({promptId});
-    announceWaitingPrompt(_ref, WaitingPromptSettled(_key(promptId)));
+    _settled(promptId);
   }
+
+  void _settled(String promptId) =>
+      announceWaitingPrompt(_ref, WaitingPromptSettled(_key(promptId)));
 
   void end() {
     _ended = true;
-    for (final id in _open) {
-      announceWaitingPrompt(_ref, WaitingPromptSettled(_key(id)));
-    }
-    _open = const <String>{};
+    _open.forEach(_settled);
+    _open = _waiting = const <String>{};
+    waits?.call(false);
   }
+}
+
+/// The chat of [owner]'s turn: its Open WebUI chat, or the session of
+/// connection [connectionId] that [message] is answered in. [fallbackSessionId]
+/// is the one the turn began in, for an answer Hermes has not yet named its
+/// session in.
+HermesPromptChat? _hermesPromptChat(
+  dynamic ref,
+  _HermesConversationOwner owner,
+  ChatMessage message, {
+  required String? connectionId,
+  required String? fallbackSessionId,
+  required String? Function(String sessionId) knownTitle,
+}) {
+  if (owner.usesOpenWebUiBackend) {
+    final place = _openWebUiPlace(ref, owner, 'waiting', connectionId);
+    if (place == null) return null;
+    return (
+      scope: NotificationScope.openWebUi(place.accountId),
+      chatId: place.chatId,
+      group: 'chat:${place.chatId}',
+      title: place.title,
+    );
+  }
+  final named = message.metadata?['hermesSessionId'];
+  final sessionId = named is String && named.isNotEmpty
+      ? named
+      : fallbackSessionId;
+  if (connectionId == null ||
+      connectionId.isEmpty ||
+      sessionId == null ||
+      sessionId.isEmpty) {
+    return null;
+  }
+  return (
+    scope: NotificationScope.hermes(connectionId),
+    chatId: sessionId,
+    group: 'hermes:$sessionId',
+    title: _hermesChatTitleAtFinish(
+      ref,
+      owner._conversationSnapshot,
+      sessionId,
+      knownTitle(sessionId),
+    ),
+  );
+}
+
+/// [owner]'s chat, in the Open WebUI account that keeps it. That server only
+/// stores what Hermes answers, so only this device can tell of a prompt or an
+/// end there. None for a temporary chat, which a tap could not open again, nor
+/// where Hermes's own push tells of [event], as it does of a turn that Hermes
+/// [took].
+({String accountId, String chatId, String? title})? _openWebUiPlace(
+  dynamic ref,
+  _HermesConversationOwner owner,
+  String event,
+  String? connectionId, {
+  bool took = true,
+}) {
+  final database = owner._mutationOwner.openWebUiDatabase;
+  final chatId = owner._conversationId;
+  final began = owner._conversationSnapshot;
+  if (database == null ||
+      chatId == null ||
+      isUnstoredChat(began) ||
+      took && _hermesPushesEvery(ref, event, connectionId)) {
+    return null;
+  }
+  final accountId = (ref.read(databaseManagerProvider) as DatabaseManager)
+      .serverIdForDatabase(database);
+  if (accountId == null || accountId.isEmpty) return null;
+  final listed = listedChatName(
+    ref.read,
+    chatId,
+    account: PrimaryAccountRef.openWebUi(accountId),
+  );
+  return (
+    accountId: accountId,
+    chatId: chatId,
+    title: owner.isActive(ref)
+        ? (ref.read(activeConversationProvider) as Conversation?)?.title
+        : listed.isEmpty
+        ? began?.title
+        : listed,
+  );
+}
+
+/// What to tell of the end of [owner]'s turn, answered by [message] in run
+/// [runId], which Hermes [took] or not; the rest as for [_hermesPromptChat]. Null when no chat can be named,
+/// or another way tells of it.
+HermesTurnCompletion? _hermesTurnCompletion(
+  dynamic ref,
+  _HermesConversationOwner owner,
+  ChatMessage message, {
+  required String runId,
+  required bool took,
+  required String? connectionId,
+  required String? fallbackSessionId,
+  required String? Function(String sessionId) knownTitle,
+}) {
+  final named = message.metadata?['hermesSessionId'] ?? fallbackSessionId;
+  final sessionId = named is String ? named : '';
+  if (owner.usesOpenWebUiBackend) {
+    final event = message.error == null ? 'reply' : 'reply_failed';
+    final place = _openWebUiPlace(
+      ref,
+      owner,
+      event,
+      connectionId,
+      took: took,
+    );
+    if (place == null) return null;
+    return HermesTurnCompletion(
+      connectionId: connectionId ?? '',
+      sessionId: sessionId,
+      message: message,
+      runId: runId,
+      title: place.title,
+      openWebUiChat: (accountId: place.accountId, chatId: place.chatId),
+    );
+  }
+  if (connectionId == null || connectionId.isEmpty || sessionId.isEmpty) {
+    return null;
+  }
+  return HermesTurnCompletion(
+    connectionId: connectionId,
+    sessionId: sessionId,
+    message: message,
+    runId: runId,
+    title: _hermesChatTitleAtFinish(
+      ref,
+      owner._conversationSnapshot,
+      sessionId,
+      knownTitle(sessionId),
+    ),
+  );
 }

@@ -32,6 +32,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'push_coordinator.g.dart';
+part 'push_coordinator_environment.dart';
 part 'push_coordinator_hermes_watch.dart';
 part 'push_coordinator_lost_keys.dart';
 
@@ -552,7 +553,9 @@ class PushCoordinator extends _$PushCoordinator {
   void _onTargets(List<PushTarget> next) {
     if (!ref.mounted) return;
     final firstLoad = _targets == null;
-    final previous = {for (final t in _targets ?? const []) t.scope: t};
+    final previous = {
+      for (final t in _targets ?? const <PushTarget>[]) t.scope: t,
+    };
     _targets = next;
     _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
@@ -583,6 +586,7 @@ class PushCoordinator extends _$PushCoordinator {
       unawaited(_startup());
       return;
     }
+    _forgetTakenOver(previous, next);
     if (!state.enabled) return;
     final added = <OpenWebUiPushTarget>[];
     for (final target in next) {
@@ -590,6 +594,14 @@ class PushCoordinator extends _$PushCoordinator {
       if (before == null) {
         if (target is OpenWebUiPushTarget) added.add(target);
         unawaited(_reconcile(target));
+      } else if (before is OpenWebUiPushTarget &&
+          target is OpenWebUiPushTarget &&
+          target.tookOver(before)) {
+        // Nothing of the one before arrives any more; this one's setup waits
+        // for that.
+        added.add(target);
+        unawaited(_release(target.scope, target: before));
+        if (target.hasSession) unawaited(_reconcile(target));
       } else if (before is OpenWebUiPushTarget &&
           target is OpenWebUiPushTarget &&
           before.hasSession != target.hasSession) {
@@ -2189,8 +2201,8 @@ class PushCoordinator extends _$PushCoordinator {
 
   /// Turns on the notifications switch of every Open WebUI account that never
   /// stored one, and of the active account; an inactive account that turned
-  /// its switch off keeps it off. The device-level switch Hermes and Direct
-  /// follow goes on too.
+  /// its switch off keeps it off. The device-level switch Hermes, Direct and
+  /// LibreChat follow goes on too.
   ///
   /// An account's switch is a copy of its server's setting, which replaces
   /// the copy the next time the account loads, so each one turned on here is
@@ -2520,12 +2532,11 @@ class PushCoordinator extends _$PushCoordinator {
 /// its stored copy for any other.
 ///
 /// Hermes, Direct and LibreChat belong to the device, not an account, so
-/// they follow the device-level switch: the value stored without an
-/// account. It is what the Notifications page shows and edits while no Open
-/// WebUI account is active, and the page keeps it in step with the active
-/// account's switch otherwise ([SettingsService.setNotificationsEnabled]),
-/// so it is always the one the user set last. One never stored follows
-/// [activeValue], except for LibreChat, which only that choice turns on.
+/// they follow the device-level switch ([deviceNotificationsEnabled]). It is
+/// what the Notifications page shows and edits while no Open WebUI account is
+/// active. With one, turning the account's switch on or off here sets it too,
+/// but the account's can change without it (on its server, or with another
+/// account), so the page shows it as a switch of its own.
 bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
   switch (NotificationScope.tryParse(scope)) {
     case OpenWebUiNotificationScope(:final accountId):
@@ -2533,9 +2544,8 @@ bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
       return openWebUiAccountNotificationsEnabled(accountId);
     case null:
       return activeValue;
-    case final scope:
-      return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
-          (scope is! LibreChatNotificationScope && activeValue);
+    case _:
+      return deviceNotificationsEnabled(activeValue: activeValue);
   }
 }
 
@@ -2586,26 +2596,6 @@ final class _PendingTest {
   void complete(bool arrived) {
     if (!_completer.isCompleted) _completer.complete(arrived);
   }
-}
-
-final class _Environment {
-  const _Environment({
-    this.transport,
-    this.token,
-    this.relayInfo,
-    this.distributor,
-    this.status,
-    this.failure,
-  });
-
-  final PushTransport? transport;
-  final PushDeviceToken? token;
-  final PushRelayInfo? relayInfo;
-  final String? distributor;
-
-  /// Set when no target can get past the transport step.
-  final PushStatus? status;
-  final PushFailure? failure;
 }
 
 /// Ends one target's setup with [status].

@@ -27,6 +27,7 @@ import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
@@ -1054,6 +1055,29 @@ void main() {
       ),
     );
   }
+
+  testWidgets('a formula starts its engine as it opens in the stream, a price '
+      'does not', (tester) async {
+    addTearDown(LatexRenderingServer.debugReset);
+    for (final (content, starts) in [
+      (r'It costs $5.', 0),
+      (r'It costs $5 to $x', 0),
+      (r'Set $HOME and \$x ', 0),
+      ('It costs \$5.\n\n\$\$\\frac{', 1),
+      (r'Where $x^', 1),
+      (r'Where $\fr', 1),
+    ]) {
+      LatexRenderingServer.debugReset();
+      LatexRenderingServer.debugStartOverride = () => Completer<void>().future;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(buildHarness(content, isStreaming: true));
+      await tester.pump(const Duration(milliseconds: 400));
+      check(
+        because: content,
+        LatexRenderingServer.debugStartInvocationCount,
+      ).equals(starts);
+    }
+  });
 
   Widget buildAssistantHarness({
     required ProviderContainer container,
@@ -2663,7 +2687,7 @@ Tail keeps growing
       debugResetCompiledMarkdownCache();
       final compiler = _PrepareCountingMarkdownCompileService();
       addTearDown(compiler.dispose);
-      final baseContent = List<String>.filled(80, 'Stable sentence.').join(' ');
+      final baseContent = List<String>.filled(1300, 'Stable sentence.').join(' ');
       final hiddenTrailingToolCall = [
         baseContent,
         '<details type="tool_calls" done="true" name="run_command">',
@@ -2712,7 +2736,7 @@ Tail keeps growing
     debugResetCompiledMarkdownCache();
     final compiler = _PrepareCountingMarkdownCompileService();
     addTearDown(compiler.dispose);
-    final content = List<String>.filled(80, 'Settled sentence.').join(' ');
+    final content = List<String>.filled(1300, 'Settled sentence.').join(' ');
 
     Widget buildHarness(bool streaming) {
       return ProviderScope(
@@ -3534,7 +3558,7 @@ Tail keeps growing
   );
 
   testWidgets(
-    'streaming markdown resolves the final document when streaming ends',
+    'streaming markdown is whole when streaming ends, whatever is being compiled',
     (tester) async {
       final compiler = _DelayedMarkdownCompileService();
       addTearDown(compiler.dispose);
@@ -3552,7 +3576,7 @@ Tail keeps growing
             home: Scaffold(
               body: SingleChildScrollView(
                 child: StreamingMarkdownWidget(
-                  content: 'Final response',
+                  content: isStreaming ? 'Final' : 'Final response',
                   isStreaming: isStreaming,
                 ),
               ),
@@ -3562,20 +3586,9 @@ Tail keeps growing
       }
 
       await tester.pumpWidget(buildDelayedHarness(true));
-      await tester.pump();
-
-      expect(find.text('Final response', findRichText: true), findsNothing);
-      expect(skeletonFinder, findsNothing);
+      expect(find.text('Final', findRichText: true), findsOneWidget);
 
       await tester.pumpWidget(buildDelayedHarness(false));
-      await tester.pump();
-
-      expect(skeletonFinder, findsOneWidget);
-      expect(find.text('Final response', findRichText: true), findsNothing);
-
-      compiler.release();
-      await tester.pump();
-      await tester.pump();
 
       expect(skeletonFinder, findsNothing);
       expect(find.text('Final response', findRichText: true), findsOneWidget);
@@ -3585,10 +3598,10 @@ Tail keeps growing
   testWidgets(
     'keeps the last streaming render visible while the final long document compiles',
     (tester) async {
-      final streamingContent = List<String>.generate(
-        40,
-        (index) => 'Line $index',
-      ).join('\n');
+      final streamingContent = [
+        for (var index = 0; index < 40; index++) 'Line $index',
+        'More words. ' * 2000,
+      ].join('\n');
       final finalContent = '$streamingContent\n\nFinal settling line';
       final compiler = _SelectiveDelayedMarkdownCompileService(
         delayedPreparedContent: prepareMarkdownContent(

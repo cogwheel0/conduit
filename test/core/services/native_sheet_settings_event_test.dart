@@ -19,12 +19,16 @@ import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatWakelockCoordinatorProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endVoiceCallsProvider;
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show fullSignOutReplyGuardProvider;
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -888,6 +892,38 @@ void main() {
     check(saved()).isFalse();
     check((await SettingsService.loadSettings()).computerEnabled).isFalse();
   });
+
+  for (final goesOn in [false, true]) {
+    testWidgets('Sign Out while a reply is written asks before anything goes: '
+        '${goesOn ? 'Sign Out Anyway' : 'Cancel'}', (tester) async {
+      var began = 0;
+      await pumpApp(
+        tester,
+        overrides: [
+          fullSignOutReplyGuardProvider.overrideWithValue(() => true),
+          // The first thing that a sign-out does.
+          endVoiceCallsProvider.overrideWithValue(({over}) {
+            began++;
+            throw StateError('far enough');
+          }),
+        ],
+      );
+      NativeSheetBridge.instance.onControlChanged(
+        PlatformNativeSheetControlChangedEvent(
+          id: nativeSignOutActionId,
+          value: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      check(began).equals(0);
+      expect(find.text(_l10nEn.accountsSignOutStopsReply), findsOneWidget);
+      await tester.tap(
+        find.text(goesOn ? _l10nEn.accountsSignOutAnyway : _l10nEn.cancel),
+      );
+      await tester.pumpAndSettle();
+      check(began).equals(goesOn ? 1 : 0);
+    });
+  }
 
   testWidgets('the native citation background toggle saves only booleans', (
     tester,

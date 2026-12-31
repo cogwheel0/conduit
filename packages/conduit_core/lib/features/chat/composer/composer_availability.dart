@@ -16,8 +16,11 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
@@ -94,18 +97,20 @@ ComposerAttachmentKinds composerAttachmentKinds(
 /// [composerAttachmentKinds] while the message box has no model, where a file
 /// waits for one (`MediaUploadCoordinator`, as on the phones): whether the
 /// model reads it is said once it is there. What the server keeps waits for
-/// nothing, and an account that may not add files is not offered them.
+/// nothing, and an account that may not add files is not offered them. [chat]
+/// is the one shown, null for a new one.
 ComposerAttachmentKinds composerAttachmentKindsBeforeModel(
   ComposerAvailabilityRead read,
+  Conversation? chat,
 ) {
   final waits =
-      isDirectLocalConversation(read(activeConversationProvider)) ||
+      isDirectLocalConversation(chat) ||
       read(openWebUiAttachingSwitchedOnProvider);
   return (
     file: waits,
     serverFile: false,
     image: waits,
-    web: webPagesAllowedFor(read, null),
+    web: webPagesAllowedFor(read, null) && !demoIsOn(read),
     mcpContent: false,
   );
 }
@@ -173,8 +178,19 @@ bool composerContextAvailable(ComposerAvailabilityRead read, Model? model) =>
         !isLibreChatModel(model) &&
         attachingAllowedFor(read, model));
 
-/// Whether [model] sends to a Hermes Desktop Gateway, which takes a busy
-/// turn's messages itself: to steer it, or as the next message.
+/// Whether a Hermes Desktop Gateway takes the messages typed in [chat] while
+/// [model] answers there, to steer the turn or as the next one: in a chat
+/// Hermes keeps, or a new one ([chat] null). A turn it starts by itself has no
+/// place in a chat kept elsewhere: that one queues them here.
+bool hermesTakesBusyMessages(
+  ComposerAvailabilityRead read,
+  Model? model,
+  Conversation? chat,
+) =>
+    isHermesDesktopComposer(read, model) &&
+    (chat == null || isNativeHermesConversation(chat));
+
+/// Whether [model] sends to a Hermes Desktop Gateway.
 bool isHermesDesktopComposer(ComposerAvailabilityRead read, Model? model) =>
     model != null &&
     isHermesModel(model) &&
@@ -183,8 +199,12 @@ bool isHermesDesktopComposer(ComposerAvailabilityRead read, Model? model) =>
 /// Whether a running turn of [model] can be redirected, keeping its work so
 /// far (Hermes Desktop's Redirect): a Desktop Gateway that serves
 /// `session.redirect`, which it says once a chat is open on it.
-bool composerRedirectAvailable(ComposerAvailabilityRead read, Model? model) {
-  if (!isHermesDesktopComposer(read, model)) return false;
+bool composerRedirectAvailable(
+  ComposerAvailabilityRead read,
+  Model? model,
+  Conversation? chat,
+) {
+  if (!hermesTakesBusyMessages(read, model, chat)) return false;
   // Read so that a host recomputes once the gateway's contract is known.
   read(hermesDesktopContractProvider);
   final service = read(hermesApiServiceProvider);

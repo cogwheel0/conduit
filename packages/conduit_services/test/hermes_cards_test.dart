@@ -13,6 +13,8 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -43,7 +45,20 @@ void main() {
       seen = <EventEnvelope>[];
       events.attach('w1', seen.add);
       broker = UiRequestsService(events);
-      container = ProviderContainer();
+      container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(
+            () => _Chat(
+              Conversation(
+                id: 'c1',
+                title: 'Garden shed',
+                createdAt: DateTime.utc(2026, 11, 11),
+                updatedAt: DateTime.utc(2026, 11, 11),
+              ),
+            ),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
       held = <String>[];
       cards = HermesCardsService(
@@ -714,7 +729,7 @@ final class _Chat extends ActiveConversationNotifier {
   final Conversation conversation;
 
   @override
-  Conversation? build() => conversation;
+  Conversation? build() => markNativeHermesConversation(conversation);
 }
 
 /// Asks [route] for each request's route, then fails it: the server is down.

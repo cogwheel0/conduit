@@ -9,6 +9,7 @@ import '../../../../core/services/ios_native_dropdown_bridge.dart';
 import '../../../theme/color_tokens.dart' show accentTextOf;
 import '../../../theme/theme_extensions.dart' show Alpha;
 import 'adaptive_focus_target.dart';
+import 'native_button.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
 import 'sf_symbols.dart';
@@ -277,7 +278,7 @@ class AdaptiveButton extends StatelessWidget {
             // has that label's width, or 0.3 s. A width the parent sets never
             // comes to it, and the held label lands over a newer one.
             config: configFor(shrinkWrap: !constraints.hasTightWidth),
-          ),
+          ).hosted,
         );
       } else if (symbol != null) {
         button = CNButton.icon(
@@ -287,7 +288,7 @@ class AdaptiveButton extends StatelessWidget {
           enabled: active,
           tint: color ?? _accent(context),
           config: config,
-        );
+        ).hosted;
       } else if (icon case final iconData?) {
         final symbolName = conduitSfSymbolForIcon(iconData);
         button = CNButton.icon(
@@ -303,7 +304,7 @@ class AdaptiveButton extends StatelessWidget {
               color ??
               _accent(context),
           config: config,
-        );
+        ).hosted;
       } else {
         button = CNButton(
           label: label ?? '',
@@ -312,7 +313,7 @@ class AdaptiveButton extends StatelessWidget {
           enabled: active,
           tint: color ?? _accent(context),
           config: config,
-        );
+        ).hosted;
       }
       // UIKit buttons otherwise remain above a Flutter dialog's barrier.
       button = Offstage(
@@ -682,7 +683,7 @@ class AdaptivePopupMenuButton<T> {
         shrinkWrap: shrinkWrap,
         buttonStyle: _nativeButtonStyle(buttonStyle),
       );
-      return _newPerAppearance(tint, button);
+      return _newPerAppearance(tint, button.hosted);
     }
     return _flutterMenu<T>(
       key: key,
@@ -736,7 +737,7 @@ class AdaptivePopupMenuButton<T> {
         size: size,
         buttonStyle: _nativeButtonStyle(buttonStyle),
       );
-      button = _newPerAppearance(tint, native);
+      button = _newPerAppearance(tint, native.hosted);
     } else {
       button = _flutterMenu<T>(
         key: key,

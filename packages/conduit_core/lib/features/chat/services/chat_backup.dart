@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:conduit_core/database/mappers/device_text.dart';
-import 'package:conduit_core/models/answer_failure.dart';
 import 'package:meta/meta.dart';
 
 /// Why a backup, restore or export did not complete.
@@ -226,7 +225,7 @@ final class ChatImportPreview {
 /// app does not know stays inside `chat`, `meta` and `variables` exactly as
 /// stored. Left out is what no request takes to a server, as the client can't
 /// look into these bytes: why an answer failed here, and the text of documents
-/// ([withoutDeviceText]). Top-level fields outside the server's import form
+/// ([withoutDeviceOwn]). Top-level fields outside the server's import form
 /// (`id`, `user_id`, `share_id`, `title`) are not part of that form and are not
 /// sent.
 ///
@@ -263,7 +262,7 @@ ChatImportPreview prepareChatImport(Uint8List bytes) {
       );
     }
     final map = _stringKeyed(
-      withoutDeviceText(withoutAnswerFailures(entry))! as Map,
+      withoutDeviceOwn(entry)! as Map,
     );
     final nested = map['chat'];
     if (nested is Map) {

@@ -231,6 +231,10 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// unknown ids. Absent or empty means no actions.
     List<String>? questionActions,
 
+    /// Who asked this question, where that was somebody else than the account:
+    /// a chat shared with replies has questions of several people.
+    String? authorName,
+
     /// True while the daemon is still appending to [content].
     @Default(false) bool streaming,
 
@@ -397,9 +401,10 @@ abstract class ChatSourceDto with _$ChatSourceDto {
 ///
 /// By id: the renderer loads it from the daemon's `/files/{server}/{id}`,
 /// which proxies it with the server's credentials, so the window never
-/// holds one. [dataUrl] is only for old conversations whose images were
-/// stored inline; a remote URL is deliberately not carried, because an
-/// image fetched from anywhere is a tracking pixel.
+/// holds one. A picture that the chat itself holds is [inChat], or a small
+/// one, and any of a host that names none, its [dataUrl]. A remote URL is
+/// deliberately not carried, because an image fetched from anywhere is a
+/// tracking pixel.
 @freezed
 abstract class ChatFileDto with _$ChatFileDto {
   const factory ChatFileDto({
@@ -408,6 +413,7 @@ abstract class ChatFileDto with _$ChatFileDto {
     @Default(false) bool image,
     String? contentType,
     String? dataUrl,
+    ChatPictureDto? inChat,
 
     /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
     /// `collection`, the core's `LibraryAttachmentKind`) rather than a
@@ -422,6 +428,22 @@ abstract class ChatFileDto with _$ChatFileDto {
 
   factory ChatFileDto.fromJson(Map<String, dynamic> json) =>
       _$ChatFileDtoFromJson(json);
+}
+
+/// A picture that a chat holds itself: read by its [name] from
+/// `GET /chat-pictures/{name}`, for the chat its message is in.
+@freezed
+abstract class ChatPictureDto with _$ChatPictureDto {
+  const factory ChatPictureDto({
+    /// Made from what the picture is: another one has another.
+    required String name,
+
+    /// In bytes.
+    required int size,
+  }) = _ChatPictureDto;
+
+  factory ChatPictureDto.fromJson(Map<String, dynamic> json) =>
+      _$ChatPictureDtoFromJson(json);
 }
 
 /// How an answer was produced, in the figures people read.
@@ -662,6 +684,11 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
     /// on a server with context compaction on. Refused while it answers.
     @Default(false) bool compact,
+
+    /// Another person's chat ([ChatDetail.readOnly]) that takes this account's
+    /// messages: its message box is there. Nothing else its owner may do is
+    /// offered with it.
+    @Default(false) bool takesReplies,
   }) = _ChatAbilities;
 
   factory ChatAbilities.fromJson(Map<String, dynamic> json) =>

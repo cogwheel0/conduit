@@ -11,6 +11,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/read_settled.dart';
 
+import '../utils/channel_parting.dart';
 import '../utils/channel_presentation.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
@@ -118,6 +119,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
             ? Icons.notifications_none_rounded
             : Icons.check_rounded,
         label: l10n.channelNotifyAllMessages,
+        checked: !muted,
         onSelected: () async => _setChannelMuted(channel, false),
       ),
       ConduitContextMenuAction(
@@ -129,6 +131,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
             ? Icons.check_rounded
             : Icons.notifications_off_outlined,
         label: l10n.channelNotifyMentionsOnly,
+        checked: muted,
         onSelected: () async => _setChannelMuted(channel, true),
       ),
     ];
@@ -220,38 +223,14 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
         )) {
       return;
     }
-    try {
-      await api.updateMemberActiveStatus(channel.id, isActive: false);
-      if (!mounted ||
-          !isChannelRequestOwnerCurrent(
-            ref: ref,
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-          )) {
-        return;
-      }
-      ref.read(channelsListProvider.notifier).removeChannel(channel.id);
-      if (_activeChannelId == channel.id) {
-        ref.read(activeChannelProvider.notifier).clear();
-        NavigationService.router.go(Routes.chat);
-      }
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'leave-channel-failed',
-        scope: 'channels/list-tab',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (!mounted ||
-          !isChannelRequestOwnerCurrent(
-            ref: ref,
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-          )) {
-        return;
-      }
-      _showChannelActionError(l10n.errorMessage);
-    }
+    final open = _activeChannelId == channel.id;
+    await partWithChannel(
+      context,
+      channel,
+      close: () {
+        if (open) NavigationService.router.go(Routes.chat);
+      },
+    );
   }
 
   Future<void> _editChannel(Channel channel) async {

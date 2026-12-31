@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiNotConnectedException;
@@ -348,7 +349,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Project Settings'), findsOneWidget);
+      expect(find.text('Folder Settings'), findsOneWidget);
       expect(find.text('Share Folder'), findsNothing);
       expect(find.text('Edit Folder'), findsNothing);
       expect(find.text('System Prompt'), findsNothing);
@@ -1505,10 +1506,10 @@ void main() {
     );
     const modelB = Model(id: 'm-b', name: 'Model B');
     const readOnlyMessage =
-        "This shared folder is read-only, so its project settings can't be changed.";
+        "This shared folder is read-only, so its settings can't be changed.";
     const ownerChangedMessage =
-        'The signed-in account changed, so nothing was saved. Reopen project '
-        'settings to continue.';
+        'The signed-in account changed, so nothing was saved. Reopen the '
+        "folder's settings to continue.";
 
     late AppDatabase db;
     late _ProjectApi api;
@@ -1682,7 +1683,7 @@ void main() {
       } else {
         await tester.tap(overflow());
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Project Settings'));
+        await tester.tap(find.text('Folder Settings'));
       }
       await settle(tester);
     }
@@ -1736,13 +1737,13 @@ void main() {
             name: 'an owner',
             permission: null,
             role: 'admin',
-            items: ['Use for New Chats', 'Edit Folder', 'Project Settings'],
+            items: ['Use for New Chats', 'Edit Folder', 'Folder Settings'],
           ),
           (
             name: 'a write grant',
             permission: 'write',
             role: 'admin',
-            items: ['Use for New Chats', 'Project Settings'],
+            items: ['Use for New Chats', 'Folder Settings'],
           ),
           (name: 'a read grant', permission: 'read', role: 'user', items: []),
         ];
@@ -1765,7 +1766,7 @@ void main() {
             'Use for New Chats',
             'Edit Folder',
             'System Prompt',
-            'Project Settings',
+            'Folder Settings',
           ])
             if (find.text(label).evaluate().isNotEmpty) label,
         ], menuCase.items);
@@ -2317,7 +2318,7 @@ void main() {
         expect(find.text('Model A'), findsOneWidget);
         expect(
           find.text(
-            "This project's saved models can't all be used, so the chat "
+            "This folder's saved models can't all be used, so the chat "
             'starts with fewer of them. A comparison uses exactly two.',
           ),
           findsOneWidget,
@@ -2469,7 +2470,7 @@ void main() {
           expect(NavigationService.currentRoute, '/elsewhere');
         });
 
-        testWidgets('a page with Project Settings open takes the user to the '
+        testWidgets('a page with Folder Settings open takes the user to the '
             'chat once they close it', (tester) async {
           await sendHeld(tester);
           await openSheet(tester);
@@ -2598,7 +2599,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Project Settings'), findsNothing);
+      expect(find.text('Folder Settings'), findsNothing);
       // Nothing checked yet: nothing to add.
       expect(
         tester
@@ -2610,7 +2611,7 @@ void main() {
       await tester.tap(key('folder-project-picker-cancel'));
       await settle(tester);
       expect(key('folder-project-form'), findsOneWidget);
-      expect(find.text('Project Settings'), findsWidgets);
+      expect(find.text('Folder Settings'), findsWidgets);
     });
 
     testWidgets('Cancel sends nothing', (tester) async {

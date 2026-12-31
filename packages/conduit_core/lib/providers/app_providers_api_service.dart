@@ -17,6 +17,9 @@ final class ApiAuthTokenMirror extends Notifier<String?> {
   @override
   String? build() => null;
 
+  /// The account the token is the session of.
+  String? get account => _account;
+
   /// [token] is the session of [account] from here on.
   void set(String? token, {required String? account}) {
     _account = token == null ? null : account;

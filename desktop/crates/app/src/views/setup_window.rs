@@ -40,7 +40,7 @@ use crate::stores::session::Route;
 use crate::views::add_account::needs_fit;
 use crate::views::approvals::ApprovalsView;
 use crate::views::connection_issue::ConnectionIssueView;
-use crate::views::librechat_sign_in::LibreChatSignInView;
+use crate::views::librechat_sign_in::{LibreChatSignInEvent, LibreChatSignInView};
 use crate::views::onboarding::{OnboardingView, Step};
 use crate::views::sign_in::SignInView;
 use crate::views::status::{reconnect_banner, status_screen};
@@ -173,6 +173,14 @@ impl SetupWindow {
             }),
             cx.observe(&connection_issue, |_, _, cx| cx.notify()),
             cx.observe(&librechat, |_, _, cx| cx.notify()),
+            // Its first step was come to from the ended account's sign-in:
+            // that starts again with the next frame.
+            cx.subscribe(&librechat, |s, _, e: &LibreChatSignInEvent, cx| {
+                if *e == LibreChatSignInEvent::Back {
+                    s.librechat_for = None;
+                    cx.notify();
+                }
+            }),
             cx.observe(&approvals, |_, _, cx| cx.notify()),
             // Moved to another display, or its display changed: fitted
             // to the one it is on.
@@ -863,6 +871,70 @@ mod choice_tests {
             // No window was tried: that would have failed here, and said so.
             form.read_with(&vcx.cx, |f, _| assert!(f.error.is_none()));
         }
+    }
+
+    /// Back from Use a Different Server is at the sign-in of the account whose
+    /// session ended, as before.
+    #[gpui_kit::test]
+    fn back_from_another_server_is_the_ended_accounts_sign_in(cx: &mut TestAppContext) {
+        use crate::views::librechat_sign_in::Step as At;
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::LibrechatProbe>(|p| {
+            Ok(serde_json::json!({
+                "outcome": "found",
+                "server": {
+                    "baseUrl": p["url"], "title": "Harbour",
+                    "passwordSignIn": true, "ldap": false, "ldapUsesUsername": false,
+                    "ssoProviders": [],
+                },
+            }))
+        });
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let ended = serde_json::from_value(serde_json::json!({
+            "accounts": [],
+            "primary": "libreChat",
+            "activeLibreChatAccountId": "lc-harbour",
+            "libreChatSession": "needsSignIn",
+            "libreChatAccounts": [{
+                "id": "lc-harbour", "title": "Harbour",
+                "baseUrl": "https://harbour.example.org", "isActive": true,
+            }],
+        }))
+        .unwrap();
+        stores.accounts.update(cx, |a, cx| a.adopt(ended, cx));
+        stores
+            .connection
+            .update(cx, |c, _| c.set_starting_for_test());
+        stores
+            .session
+            .update(cx, |s, cx| s.preview_route(Some(Route::SignIn), cx));
+        let (view, vcx) = cx.add_window_view(|window, cx| SetupWindow::new(stores, window, cx));
+        let form = view.read_with(vcx, |v, _| v.librechat.clone());
+        let at = |vcx: &mut VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+            form.read_with(vcx, |f, cx| {
+                (f.step, f.ended.clone(), forms::text(&f.address, cx))
+            })
+        };
+        let sign_in = at(vcx);
+        assert_eq!(sign_in.0, At::Methods);
+        assert!(sign_in.1.is_some(), "it says whose session ended");
+
+        form.update_in(vcx, |f, window, cx| f.back(window, cx));
+        assert_eq!(at(vcx).0, At::Server);
+        form.update_in(vcx, |f, window, cx| {
+            f.address.update(cx, |i, cx| {
+                i.set_value("https://quay.example.org", window, cx)
+            });
+            f.back(window, cx)
+        });
+        assert_eq!(at(vcx), sign_in);
     }
 
     /// The setup window on Connect Directly, focus where the window put it.

@@ -3,6 +3,7 @@
 //! message, not by its length.
 
 use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
+use conduit_components::views::code_marks::{CodeMarks, Place};
 use conduit_components::views::markdown::CodeBlock;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -138,4 +139,127 @@ fn the_scroll_steps_stop_at_the_ends() {
     assert_eq!(code_scroll_step("left", -20., 400.), Some(0.));
     assert_eq!(code_scroll_step("end", 0., 400.), Some(-400.));
     assert_eq!(code_scroll_step("up", 0., 400.), None);
+}
+
+/// A card with a mark to show, `collapsed` until it is opened.
+#[derive(Default)]
+struct Marked {
+    code: String,
+    marks: CodeMarks,
+    collapsed: bool,
+}
+
+impl Render for Marked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(300.)).child(
+            CodeBlock::new(self.code.clone())
+                .lang(Some("rust".into()))
+                .collapsed(self.collapsed)
+                .marks(self.marks.clone())
+                .fold_key("a1-0"),
+        )
+    }
+}
+
+fn marked<'a>(
+    code: &str,
+    collapsed: bool,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Marked>, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(
+            ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+            cx,
+        );
+        cx.set_global(conduit_components::Strings::default());
+    });
+    let card = Marked {
+        code: code.into(),
+        collapsed,
+        ..Default::default()
+    };
+    cx.add_window_view(|_, _| card)
+}
+
+/// Marks `word` in the code, and shows it if there is a `place` to say.
+fn mark(card: &Entity<Marked>, word: &str, place: Option<&Place>, cx: &mut VisualTestContext) {
+    card.update(cx, |card, cx| {
+        let at = card.code.find(word).expect(word);
+        let range = at..at + word.len();
+        card.marks = CodeMarks {
+            fills: vec![(range.clone(), gpui_kit::black())],
+            show: place.map(|place| (range, place.clone())),
+        };
+        cx.notify();
+    });
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
+/// A mark far to the right is brought into view, and one back at the start; after
+/// that the block stays where the reader moves it.
+#[gpui_kit::test]
+fn a_mark_in_a_wide_line_is_scrolled_to(cx: &mut TestAppContext) {
+    let code = format!(
+        "let ebb = 1;\nlet tide = \"{}mooring\";",
+        "high-water-".repeat(20)
+    );
+    let (card, cx) = marked(&code, false, cx);
+    mark(&card, "mooring", None, cx);
+    let at_rest = text_left(cx);
+    let place = Place::default();
+    let shown = |word: &str, cx: &mut VisualTestContext| {
+        mark(&card, word, Some(&place), cx);
+        let (at, body) = (
+            place.get().expect(word),
+            cx.debug_bounds("code-card-body").unwrap(),
+        );
+        assert!(at.size.width > px(10.), "{word}: {at:?}");
+        assert!(
+            at.left() >= body.left() && at.right() <= body.right(),
+            "{word}: {at:?}"
+        );
+        text_left(cx)
+    };
+    let far = shown("mooring", cx);
+    let back = shown("ebb", cx);
+    assert!(far < back - 50., "{far}, then {back}");
+    shown("mooring", cx);
+    mark(&card, "mooring", None, cx);
+    cx.simulate_mouse_move(point(px(150.), px(50.)), None, Modifiers::default());
+    cx.simulate_event(ScrollEvent {
+        position: point(px(150.), px(50.)),
+        delta: ScrollDelta::Pixels(point(px(5_000.), px(0.))),
+        ..Default::default()
+    });
+    mark(&card, "mooring", None, cx);
+    assert_eq!(text_left(cx), at_rest, "pulled to the mark again");
+}
+
+/// A folded block opens for the mark that is shown, not for others, and stays open.
+#[gpui_kit::test]
+fn a_folded_block_opens_for_its_mark(cx: &mut TestAppContext) {
+    let (card, cx) = marked("let mooring = 1;", true, cx);
+    let place = Place::default();
+    for (place, open) in [(None, false), (Some(&place), true), (None, true)] {
+        mark(&card, "mooring", place, cx);
+        assert_eq!(cx.debug_bounds("code-card-body").is_some(), open);
+    }
+}
+
+/// Copy gives the code, whatever is marked in it.
+#[gpui_kit::test]
+fn copy_gives_the_code_alone(cx: &mut TestAppContext) {
+    let code = "let mooring = 1;\nlet ebb = 2;\n";
+    let (card, cx) = marked(code, false, cx);
+    mark(&card, "mooring", None, cx);
+    let head = cx.debug_bounds("code-card").expect("the card");
+    cx.simulate_click(
+        point(head.right() - px(18.), head.top() + px(18.)),
+        Modifiers::default(),
+    );
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some(code));
 }

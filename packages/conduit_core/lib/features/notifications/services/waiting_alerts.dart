@@ -177,7 +177,7 @@ final class WaitingAlerts {
 /// approvals of the server's first list, which comes a moment later. The
 /// host keeps it alive from startup.
 final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
-  String? account;
+  ({String? account, int holder})? person;
   var waiting = <String>{};
   var listed = false;
   // The approvals listed when the set was last seen, how many clears it had
@@ -209,6 +209,10 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
 
   void follow() {
     final accountNow = ref.read(settledActiveAccountIdProvider);
+    final personNow = (
+      account: accountNow,
+      holder: ref.read(activeAccountHolderProvider.notifier).of(accountNow),
+    );
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
     final approvalsNow = ref.read(pendingApprovalChatIdsProvider);
     final cleared = !approvals.loaded && approvals.clears != clearsSeen;
@@ -218,10 +222,10 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     // A list still loaded as the account changes may be the last one's,
     // cleared after the switch: the first list is taken as what already
     // waited once one comes after the account does, or after any clear.
-    if (accountNow != account || !approvals.loaded) listed = false;
-    if (accountNow != account) {
+    if (personNow != person || !approvals.loaded) listed = false;
+    if (personNow != person) {
       settleAll();
-      account = accountNow;
+      person = personNow;
       waiting = now();
       held = <String>{};
       return;
@@ -275,6 +279,7 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   ref.listen(openWebUiQuestionChatIdsProvider, (_, _) => follow());
   ref.listen(openWebUiLivePromptProvider, (_, _) => follow());
   ref.listen(settledActiveAccountIdProvider, (_, _) => follow());
+  ref.listen(activeAccountHolderProvider, (_, _) => follow());
   follow();
 });
 

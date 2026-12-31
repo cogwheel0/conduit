@@ -117,6 +117,18 @@ void main() {
           model: _directModel(),
           overrides: const <Override>[],
         ),
+        "a Hermes Desktop Gateway's agent in an Open WebUI chat": (
+          chat: chat('chat-o3'),
+          model: hermesSyntheticModel(),
+          overrides: const <Override>[],
+        ),
+        "a Hermes Desktop Gateway's agent in a temporary chat": (
+          chat: chat('local:t3'),
+          model: hermesSyntheticModel(),
+          overrides: <Override>[
+            temporaryChatEnabledProvider.overrideWith(_TemporaryOn.new),
+          ],
+        ),
       };
 
   for (final MapEntry(key: name, value: route) in routes.entries) {
@@ -126,11 +138,17 @@ void main() {
         route.chat,
         model: route.model,
         reviewer: name == 'reviewer mode',
+        desktop: name.contains('Desktop Gateway'),
         overrides: route.overrides,
       );
 
       check(q.read(chatDraftQueueOfferProvider)).isTrue();
-      check(q.read(composerBusyFactsProvider).queue).isTrue();
+      final facts = q.read(composerBusyFactsProvider);
+      check(facts.hermes).equals(ComposerBusyHermes.none);
+      final box = composerBusyActions(facts, typed: true);
+      check((box.queue, box.steer)).equals((true, false));
+      check(box.returnKey).equals(ComposerBusyReturn.queue);
+      check(q.read(composerRedirectOfferedProvider)).isFalse();
       check(q.queue.enqueue('And the shelves?')).isNotNull();
       check(q.sent).isEmpty();
 
@@ -162,7 +180,7 @@ void main() {
         .deepEquals([note]);
   });
 
-  test("a Hermes Desktop Gateway's chat keeps its own queue", () {
+  test("a Hermes Desktop Gateway's own chat keeps its own queue", () {
     final q = _Queue.start(
       routes["Hermes's API server"]!.chat,
       model: hermesSyntheticModel(),
@@ -550,14 +568,14 @@ void main() {
     }
 
     // Each of them is in the chat, and out of the queue, at once.
-    for (final name in [
-      'LibreChat',
-      'a Direct connection, kept on the device',
-      "Hermes's API server",
-      'a temporary Open WebUI chat',
+    for (final (name, stays) in [
+      ('LibreChat', false),
+      ('a temporary Open WebUI chat', false),
+      ('a Direct connection, kept on the device', true),
+      ("Hermes's API server", true),
     ]) {
-      test('$name: a batch on its way to its server as the account is left does '
-          'not go there', () async {
+      test('$name: a batch on its way to its server as the account is left '
+          '${stays ? 'goes there' : 'does not go there'}', () async {
         final route = routes[name]!;
         final q = _Queue.start(
           route.chat,
@@ -570,6 +588,10 @@ void main() {
         q.queue.leaveAccount();
         q.commitOn!.complete();
         await q.settled();
+        if (stays) {
+          check(q.sent).deepEquals(['Mine']);
+          return;
+        }
         check(q.sent).isEmpty();
         check(q.active!.drafts.single.text).equals('Mine');
         check(q.active!.admissionFailed).isTrue();
@@ -1136,6 +1158,7 @@ final class _Queue {
           onCommitted,
           agreed,
           askedBy,
+          kept,
         }) async {
           q._asked.add(null);
           try {

@@ -286,6 +286,12 @@ final class _DirectConversationOwner {
 
   /// The run's place among the chats answering here, while it runs.
   AnsweringHereHold? answering;
+
+  /// The run's place among the app's running generations, while it runs.
+  ChatGenerationHold? generation;
+
+  /// Its answer is stored here, however it ended; the upload can go on.
+  void Function()? onAnswerStored;
   final ChatDatabaseLocation? location;
   final String? persistenceOwnerId;
   DatabaseLifetimeLease? databaseLease;
@@ -566,6 +572,22 @@ bool _isDirectSendConversationOwnerActive(
       _conversationMatchesDirectRunOwner(ref, active, ownerConversationId);
 }
 
+/// Whether no run here writes [answer], a Direct one, any more, nor can another
+/// device ([directAnswerIsCutOff]). Direct transports are client-owned: there is no
+/// server task to resume then. Loading the chat ends it in the store, too.
+bool _directRunWasCutOff(
+  Ref ref,
+  DirectRunRegistry registry,
+  ChatMessage answer,
+  ChatStorageKind? storage,
+) =>
+    !registry.hasLiveIntentForMessage(answer.id) &&
+    directAnswerIsCutOff(
+      answer,
+      storage: storage,
+      now: ref.read(syncClockProvider).nowEpochSeconds(),
+    );
+
 /// Keeps a direct completion's durable owner aligned with a synchronous
 /// local-to-server chat id remap. The callback shape makes the race invariant
 /// directly testable without exposing the private owner object.
@@ -591,12 +613,13 @@ Future<String> persistWithResolvedDirectConversationOwner({
   required String recordedChatId,
   required Future<String?> Function(String recordedId) resolveCurrentId,
   required Future<void> Function(String currentId) persist,
+  bool turnWrite = false,
 }) async {
   var lockChatId = recordedChatId;
   for (var attempt = 0; attempt < 2; attempt++) {
     String? rerouteChatId;
     var didPersist = false;
-    await locks.runExclusive(lockChatId, () async {
+    Future<void> write() async {
       final resolvedChatId = await resolveCurrentId(lockChatId);
       if (resolvedChatId == null) {
         throw StateError('Direct conversation owner is no longer available.');
@@ -607,7 +630,11 @@ Future<String> persistWithResolvedDirectConversationOwner({
       }
       await persist(resolvedChatId);
       didPersist = true;
-    });
+    }
+
+    await (turnWrite
+        ? locks.runTurnWrite(lockChatId, write)
+        : locks.runExclusive(lockChatId, write));
     if (didPersist) return lockChatId;
     if (rerouteChatId == null) break;
     lockChatId = rerouteChatId!;

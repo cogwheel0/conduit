@@ -76,9 +76,9 @@
       "enabled": ["share"], "disabled": ["copy", "regenerate"]
     },
     {
-      "name": "A temporary chat cannot regenerate",
-      "temporary": true, "canRegenerate": false,
-      "enabled": ["copy", "share", "delete"], "disabled": ["tts", "regenerate"]
+      "name": "A temporary chat can regenerate",
+      "temporary": true, "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "share", "delete"], "disabled": ["tts"]
     },
     {
       "name": "Another turn is running",
@@ -110,6 +110,16 @@
     {
       "name": "A Hermes turn that failed offers a retry",
       "hermes": true, "failure": "serverProblem", "canRegenerate": true,
+      "enabled": ["copy", "retry", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "The same, a question whose file can't be sent again",
+      "hermes": true, "failure": "serverProblem", "questionFile": "hermes_desktop_file", "canRegenerate": false,
+      "enabled": ["copy", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "The same, a question whose file it holds",
+      "hermes": true, "failure": "serverProblem", "questionFile": "hermes_local", "canRegenerate": true,
       "enabled": ["copy", "retry", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
     },
     {

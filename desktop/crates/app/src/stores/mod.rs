@@ -39,6 +39,7 @@ pub mod accounts;
 pub mod app_settings;
 pub mod apple_models;
 pub mod areas;
+pub mod artifacts;
 pub mod calendar;
 pub mod call;
 pub mod channel;
@@ -48,6 +49,7 @@ pub mod composer;
 pub mod connection;
 pub mod dictation;
 pub mod files;
+pub mod held_pictures;
 pub mod hermes_admin;
 pub mod hermes_agent_settings;
 pub mod hermes_default_model;
@@ -60,6 +62,7 @@ pub mod layout;
 pub(crate) mod list_retry;
 pub mod location;
 pub mod media;
+pub mod memories;
 pub mod navigation;
 pub mod notifications;
 pub mod palette;
@@ -101,7 +104,7 @@ pub fn answered_now() -> u64 {
 }
 
 /// Whether a Hermes read failed as the sign-in there has ended.
-fn hermes_signed_out(error: &conduit_daemon::RpcError) -> bool {
+pub fn hermes_signed_out(error: &conduit_daemon::RpcError) -> bool {
     error.args.get("reason").is_some_and(|r| r == "signedOut")
 }
 
@@ -126,6 +129,7 @@ pub struct Stores {
     /// The Open WebUI account's Interface settings (transcript, composer,
     /// speech, Settings).
     pub interface: Entity<interface::InterfaceStore>,
+    pub memories: Entity<memories::MemoriesStore>,
     /// Settings › Notifications.
     pub notifications: Entity<notifications::NotificationsStore>,
     /// Read aloud: the reading, and this window's voice and player.
@@ -135,6 +139,7 @@ pub struct Stores {
     pub call: Entity<call::CallStore>,
     pub calendar: Entity<calendar::CalendarStore>,
     pub tasks: Entity<tasks::TasksStore>,
+    pub artifacts: Entity<artifacts::SavedArtifactsStore>,
     /// Hermes's bots and Group Chats, and the room the main window shows.
     pub hermes_rooms: Entity<hermes_rooms::HermesRoomsStore>,
     /// Apple's on-device model: the Swift engine the daemon's chats use.
@@ -190,7 +195,7 @@ impl Stores {
             let (rpc, accounts) = (rpc.clone(), accounts.clone());
             cx.new(|cx| SessionStore::new(rpc, accounts, cx))
         };
-        Self {
+        let stores = Self {
             connection: connection.clone(),
             accounts,
             session,
@@ -204,17 +209,21 @@ impl Stores {
             sections: cx.new(|_| SectionsStore::load(None)),
             app_settings: cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone())),
             interface: cx.new(|_| interface::InterfaceStore::new(rpc.clone())),
+            memories: cx.new(|_| memories::MemoriesStore::new(rpc.clone())),
             speech: cx.new(|cx| speech::SpeechStore::new(rpc.clone(), connection.clone(), cx)),
             call: cx.new(|cx| call::CallStore::new(rpc.clone(), connection, cx)),
             calendar: cx.new(|_| calendar::CalendarStore::new(rpc.clone())),
             tasks: cx.new(|_| tasks::TasksStore::new(rpc.clone())),
+            artifacts: cx.new(|_| artifacts::SavedArtifactsStore::new(rpc.clone())),
             hermes_rooms: cx.new(|_| hermes_rooms::HermesRoomsStore::new(rpc.clone())),
             hermes_admin: cx.new(|_| hermes_admin::HermesAdminStore::new(rpc.clone())),
             apple: cx.new(|_| apple_models::AppleModelsStore::for_test(rpc.clone())),
             notifications: cx.new(|_| notifications::NotificationsStore::new(rpc.clone())),
             location: cx.new(|_| location::LocationStore::new(rpc.clone())),
             tailscale: cx.new(|_| tailscale::TailscaleStore::new(rpc)),
-        }
+        };
+        toasts::wire(&stores, cx);
+        stores
     }
 
     /// Creates the stores over `connection` and wires the events.
@@ -242,6 +251,7 @@ impl Stores {
         let sections = cx.new(|_| SectionsStore::load(Some(sections_file)));
         let app_settings = cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone()));
         let interface = cx.new(|_| interface::InterfaceStore::new(rpc.clone()));
+        let memories = cx.new(|_| memories::MemoriesStore::new(rpc.clone()));
         let notifications = cx.new(|_| notifications::NotificationsStore::new(rpc.clone()));
         let speech = {
             let connection = connection.clone();
@@ -260,6 +270,7 @@ impl Stores {
         };
         let calendar = cx.new(|_| calendar::CalendarStore::new(rpc.clone()));
         let tasks = cx.new(|_| tasks::TasksStore::new(rpc.clone()));
+        let artifacts = cx.new(|_| artifacts::SavedArtifactsStore::new(rpc.clone()));
         let hermes_rooms = cx.new(|_| hermes_rooms::HermesRoomsStore::new(rpc.clone()));
         let apple = {
             let rpc = rpc.clone();
@@ -282,33 +293,40 @@ impl Stores {
             sections,
             app_settings,
             interface,
+            memories,
             notifications,
             speech,
             call,
             calendar,
             tasks,
+            artifacts,
             hermes_rooms,
             apple,
             location,
             tailscale,
         };
         connection.update(cx, |c, _| c.subscribe("session", SESSION_EVENTS, vec![]));
+        toasts::wire(&stores, cx);
         chat_list::wire(&stores, cx);
         list_retry::wire(&stores, cx);
         areas::wire(&stores, cx);
         hermes_admin::wire(&stores, cx);
         app_settings::wire(&stores, cx);
         interface::wire(&stores, cx);
+        memories::wire(&stores, cx);
         notifications::wire(&stores, cx);
         speech::wire(&stores, cx);
         call::wire(&stores, cx);
         calendar::wire(&stores, cx);
         tasks::wire(&stores, cx);
+        artifacts::wire(&stores, cx);
+        files::wire(&stores, cx);
         hermes_rooms::wire(&stores, cx);
         apple_models::wire(&stores, cx);
         location::wire(&stores, cx);
         tailscale::wire(&stores, cx);
         crate::views::account_menu::wire(&stores, cx);
+        crate::views::hermes_sign_in::wire(&stores, cx);
         {
             // The server answers again after the window opened without it:
             // the session (a token may have lapsed meanwhile) and the chat
@@ -498,7 +516,7 @@ impl Stores {
             if let AccountsEvent::Notice(notice) = event
                 && let Some((level, text)) = word(notice, cx)
             {
-                toasts.update(cx, |t, cx| t.show(level, text, cx));
+                toasts.update(cx, |t, cx| t.outlasting(|t| t.show(level, text, cx)));
             }
         })
         .detach();

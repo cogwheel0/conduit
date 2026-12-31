@@ -360,7 +360,7 @@ class _Queue extends ChatDraftQueueController {
   final queued = <String>[];
 
   @override
-  QueuedChatDraft? enqueue(String text, {Model? model}) {
+  QueuedChatDraft? enqueue(String text, {Model? model, bool alone = false}) {
     queued.add(text);
     return null;
   }
@@ -419,10 +419,11 @@ final class _HeldDraftStore extends ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) async {
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) async {
     await gate?.future;
-    return super.saveOver(scope, chatId, content);
+    return super.saveOver(scope, chatId, content, instead: instead);
   }
 }
 

@@ -9,7 +9,9 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/navigation/providers/listed_chat_name.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 
@@ -18,12 +20,16 @@ import '../../../platform/uncover_app.dart';
 import '../../../platform/way_to_chat.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../chat/widgets/chat_opening_page.dart';
+import '../../hermes/widgets/hermes_chat_opening_page.dart';
 import '../../hermes/widgets/hermes_session_tile.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 import '../../navigation/providers/sidebar_providers.dart';
 import '../../profile/widgets/account_actions.dart' as accounts;
 
 import 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef;
 
 export 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
 
@@ -124,10 +130,59 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   void showError() => _showMessage(currentAppLocalizations().errorMessage);
 
   @override
-  Future<void> openOpenWebUiChat(
-    String chatId, {
-    bool Function()? stillLatest,
+  Future<void> openServerChat(
+    ChatOpening chat, {
+    required Future<String?> Function(ChatOpenAttempt page) ready,
+    required bool Function() wanted,
+    PrimaryAccountRef? account,
   }) async {
+    var shown = false;
+    final opened = await openChatOnItsPage(
+      _ref.container,
+      ChatOpening(
+        kind: chat.kind,
+        id: chat.id,
+        title: openingTitle(
+          listed: listedChatName(_ref.read, chat.id, account: account),
+          told: chat.title,
+        ),
+      ),
+      onShown: () {
+        shown = true;
+        _dismissSidebar();
+        unawaited(uncoverApp());
+      },
+      attempt: (page) async {
+        final id = await ready(page);
+        return id == null
+            ? ChatOpenTry.overtaken
+            : _select(chat.kind, id, chat.title, page);
+      },
+      wanted: wanted,
+      account: account,
+    );
+    // What another tap opened while the chat loaded stays in front.
+    if (shown || !_ref.mounted || !wanted()) return;
+    switch (opened) {
+      case ChatOpenTry.opened:
+        await _showChat();
+      case ChatOpenTry.overtaken:
+        break;
+      case ChatOpenTry.failed:
+        showError();
+    }
+  }
+
+  /// The chat list's selection flow: it waits for the account's storage,
+  /// which a switch may still be settling, loads the chat (from the server
+  /// when there is no copy here) and makes it the active conversation,
+  /// clearing what belonged to the one it replaces.
+  Future<ChatOpenTry> _select(
+    ChatOpeningKind kind,
+    String chatId,
+    String title,
+    ChatOpenAttempt page,
+  ) async {
     final active = _ref.read(activeConversationProvider);
     if (active?.id == chatId &&
         isTemporaryChat(chatId) &&
@@ -135,56 +190,45 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       // A temporary chat only lives while it is open: nothing to load, and
       // another chat still loading must not take over from it.
       _ref.read(conversationSelectionProvider.notifier).cancel();
-      await _showChat();
-      return;
+      return ChatOpenTry.opened;
     }
-    var result = await _selectOpenWebUiChat(chatId);
-    if (!_ref.mounted) return;
-    if (result.disposition == ConversationSelectionDisposition.failed &&
-        isTemporaryChat(chatId)) {
+    final storage = kind == ChatOpeningKind.libreChat
+        ? ChatStorageKind.libreChat
+        : ChatStorageKind.openWebUi;
+    Future<ChatOpenTry> select(String id) => selectForItsPage(
+      _ref.container,
+      _summary(id, title: title, storage: storage),
+      page,
+    );
+
+    var result = await select(chatId);
+    if (!_ref.mounted) return ChatOpenTry.overtaken;
+    if (result == ChatOpenTry.failed && isTemporaryChat(chatId)) {
       // The server may have given the chat its own id since it was looked up.
-      final choice = chatChoice();
       final (id: now, :gone) = await openableChatId(_ref, chatId);
-      if (!_ref.mounted ||
-          chatChoice() != choice ||
-          !(stillLatest?.call() ?? true)) {
-        return;
-      }
+      if (!_ref.mounted || !page.stillWanted) return ChatOpenTry.overtaken;
       if (gone != null) {
         showChatGone(gone);
-        return;
+        return ChatOpenTry.overtaken;
       }
-      if (now != null && now != chatId) {
-        result = await _selectOpenWebUiChat(now);
-        if (!_ref.mounted) return;
-      }
+      if (now != null && now != chatId) result = await select(now);
     }
-    // What another tap opened while the chat loaded stays in front.
-    if (!(stillLatest?.call() ?? true)) return;
-    await _finishSelection(
-      notificationSelectionAction(result.disposition, direct: false),
-    );
+    return result;
   }
 
-  /// The chat list's selection flow: it waits for the account's storage,
-  /// which a switch may still be settling, loads the chat (from the server
-  /// when there is no copy here) and makes it the active conversation,
-  /// clearing what belonged to the one it replaces.
-  Future<ConversationSelectionResult> _selectOpenWebUiChat(String chatId) {
+  Conversation _summary(
+    String id, {
+    required String title,
+    required ChatStorageKind storage,
+  }) {
     final now = DateTime.now();
-    return _ref
-        .read(conversationSelectionProvider.notifier)
-        .select(
-          Conversation(
-            id: chatId,
-            title: '',
-            createdAt: now,
-            updatedAt: now,
-            metadata: {
-              kChatStorageKindMetadataKey: ChatStorageKind.openWebUi.name,
-            },
-          ),
-        );
+    return Conversation(
+      id: id,
+      title: title,
+      createdAt: now,
+      updatedAt: now,
+      metadata: {kChatStorageKindMetadataKey: storage.name},
+    );
   }
 
   Future<void> _showChat() async {
@@ -212,10 +256,16 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     }
   }
 
+  /// A chat still loading opens nothing any more.
+  void _dropOpening() {
+    _ref.read(chatOpeningProvider.notifier).leave();
+    _ref.read(conversationSelectionProvider.notifier).cancel();
+  }
+
   @override
   void openChannel(String channelId, {String? threadId}) {
     // A chat still loading is not opened, and marked read, behind it.
-    _ref.read(conversationSelectionProvider.notifier).cancel();
+    _dropOpening();
     NavigationService.navigateToChannel(channelId, threadId: threadId);
     _dismissSidebar();
     unawaited(uncoverApp());
@@ -229,13 +279,55 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }) async {
     final context = await _context();
     if (context == null || !context.mounted) return;
+    _dismissSidebar();
+    final opened = openHermesChatOnItsPage(
+      _ref.container,
+      sessionId: sessionId,
+      title: openingTitle(
+        listed: listedHermesName(_ref, sessionId, connectionId: connectionId),
+        told: title,
+      ),
+      open: ({stillWanted, onFailed}) => _openHermesSession(
+        context,
+        sessionId,
+        connectionId: connectionId,
+        title: title,
+        stillWanted: stillWanted,
+        onFailed: onFailed,
+      ),
+    );
+    unawaited(uncoverApp());
+    await opened;
+  }
+
+  Future<HermesSessionOpenOutcome> _openHermesSession(
+    BuildContext context,
+    String sessionId, {
+    required String connectionId,
+    required String title,
+    bool Function()? stillWanted,
+    void Function(Object error)? onFailed,
+  }) async {
+    const overtaken = HermesSessionOpenOutcome.overtaken;
+    // Claimed before anything is waited for: a chat picked meanwhile wins.
+    final navigation = _ref.read(hermesSessionNavigationEpochProvider.notifier);
+    final opening = _ref.read(hermesOpeningSessionIdProvider.notifier);
+    final open = beginHermesClaimedOpen(navigation, opening);
+    HermesSessionOpenOutcome unread(HermesSessionOpenOutcome outcome) {
+      endHermesOpenUnread(navigation, opening, open.cancelToken);
+      return outcome;
+    }
+
     // A switch rebuilds the service; a cold start may still be loading it.
     final deadline = clock.now().add(const Duration(seconds: 5));
     while (_ref.read(hermesApiServiceProvider) == null) {
-      if (clock.now().isAfter(deadline)) return showError();
+      if (open.cancelToken.isCancelled) return unread(overtaken);
+      if (clock.now().isAfter(deadline)) {
+        return unread(HermesSessionOpenOutcome.failed);
+      }
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
-    if (!_hermesConnectionInUse(connectionId)) return;
+    if (!_hermesConnectionInUse(connectionId)) return unread(overtaken);
     var sessionTitle = title;
     try {
       final sessions = await _ref
@@ -253,19 +345,18 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     // Opening reads whichever connection is in use. Another tap, or the
     // user, may have switched while the list loaded, and the session id
     // means nothing there.
-    if (!context.mounted || !_hermesConnectionInUse(connectionId)) return;
-    final outcome = await openHermesSessionReading(
+    if (!context.mounted || !_hermesConnectionInUse(connectionId)) {
+      return unread(overtaken);
+    }
+    return openHermesSessionReading(
       context,
       _ref.read,
       HermesSessionSummary(id: sessionId, title: sessionTitle),
       invalidate: _ref.invalidate,
+      begun: open,
+      stillWanted: stillWanted,
+      onFailed: onFailed,
     );
-    // It closes the sidebar of the context it is given, and the root
-    // navigator's is above the sidebar.
-    if (outcome == HermesSessionOpenOutcome.opened && _ref.mounted) {
-      _dismissSidebar();
-    }
-    if (outcome != HermesSessionOpenOutcome.overtaken) unawaited(uncoverApp());
   }
 
   /// Whether [connectionId] is the Hermes connection in use, its service
@@ -288,7 +379,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     Map<String, String> query = const {},
   }) {
     // A chat still loading would open over it.
-    _ref.read(conversationSelectionProvider.notifier).cancel();
+    _dropOpening();
     unawaited(
       NavigationService.router.pushNamed<void>(
         name,
@@ -323,18 +414,13 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       await _showChat();
       return;
     }
-    final now = DateTime.now();
     final result = await _ref
         .read(conversationSelectionProvider.notifier)
         .select(
-          Conversation(
-            id: conversationId,
+          _summary(
+            conversationId,
             title: title,
-            createdAt: now,
-            updatedAt: now,
-            metadata: {
-              kChatStorageKindMetadataKey: ChatStorageKind.directLocal.name,
-            },
+            storage: ChatStorageKind.directLocal,
           ),
         );
     if (!_ref.mounted) return;
@@ -351,32 +437,6 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }) => _ref
       .read(primaryAccountSwitcherProvider)
       .useLibreChat(accountId, force: force, stillFrom: stillFrom);
-
-  @override
-  Future<void> openLibreChatConversation(
-    String conversationId, {
-    required String title,
-  }) async {
-    // As the chat list opens it: from this account's copy, or the server.
-    final now = DateTime.now();
-    final result = await _ref
-        .read(conversationSelectionProvider.notifier)
-        .select(
-          Conversation(
-            id: conversationId,
-            title: title,
-            createdAt: now,
-            updatedAt: now,
-            metadata: {
-              kChatStorageKindMetadataKey: ChatStorageKind.libreChat.name,
-            },
-          ),
-        );
-    if (!_ref.mounted) return;
-    await _finishSelection(
-      notificationSelectionAction(result.disposition, direct: false),
-    );
-  }
 }
 
 /// The app's notification tap router. keepAlive: taps arrive any time.

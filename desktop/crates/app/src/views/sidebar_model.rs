@@ -147,6 +147,13 @@ fn creates_cycle(node: &str, parent: &str, by_id: &HashMap<&str, &FolderSummary>
     false
 }
 
+/// Whether `folder` only stands where the server is asked to make one: nothing can be
+/// done with it, and its id is not the one it gets. One of `local:` alone is stored,
+/// and the server is still to get it.
+pub fn is_being_made(folder: &FolderSummary) -> bool {
+    folder.id.starts_with("local:making:")
+}
+
 /// Sorts `list` into sections.
 pub fn build_sidebar<Tz: TimeZone>(list: &ChatList, now: &DateTime<Tz>) -> SidebarSections {
     let listed: &[FolderSummary] = if list.folders_enabled {
@@ -404,6 +411,8 @@ pub enum Hint {
 pub enum TopRow {
     /// Every note: the notes list pane.
     Notes,
+    /// The artifacts the account's server keeps.
+    Artifacts,
     /// One row for the workspace: the section last opened.
     Workspace,
     Calendar,
@@ -422,8 +431,9 @@ pub enum TopRow {
 
 impl TopRow {
     /// The destinations, in the order the rows show them.
-    pub const DESTINATIONS: [Self; 6] = [
+    pub const DESTINATIONS: [Self; 7] = [
         Self::Notes,
+        Self::Artifacts,
         Self::Workspace,
         Self::Calendar,
         Self::ScheduledTasks,
@@ -435,6 +445,7 @@ impl TopRow {
     pub fn area(self) -> Option<Area> {
         match self {
             Self::Notes => Some(Area::Notes),
+            Self::Artifacts => Some(Area::Artifacts),
             Self::Workspace => Some(Area::Workspace),
             Self::Calendar => Some(Area::Calendar),
             Self::ScheduledTasks => Some(Area::Automations),
@@ -456,6 +467,7 @@ impl TopRow {
     pub fn of_item(item: &AreaItem) -> Option<Self> {
         match item {
             AreaItem::AllNotes | AreaItem::Note(_) => Some(Self::Notes),
+            AreaItem::Artifacts => Some(Self::Artifacts),
             AreaItem::Workspace(_) | AreaItem::WorkspaceSections => Some(Self::Workspace),
             AreaItem::Calendar => Some(Self::Calendar),
             AreaItem::Automations => Some(Self::ScheduledTasks),
@@ -479,6 +491,7 @@ impl TopRow {
     pub fn id(self) -> &'static str {
         match self {
             Self::Notes => "notes",
+            Self::Artifacts => "artifacts",
             Self::Workspace => "workspace",
             Self::Calendar => "calendar",
             Self::ScheduledTasks => "scheduled-tasks",
@@ -566,6 +579,7 @@ impl History {
                 | AreaItem::HermesCapabilities
                 | AreaItem::HermesHidden => Some(Self::Hermes),
                 AreaItem::AllNotes
+                | AreaItem::Artifacts
                 | AreaItem::Workspace(_)
                 | AreaItem::WorkspaceSections
                 | AreaItem::Terminal(_)
@@ -644,7 +658,8 @@ pub fn list_areas(areas: &[Area], notes: Option<&[NoteSummary]>) -> Vec<Area> {
         .filter(|area| match area {
             Area::Notes => pinned,
             // Under the Channels row, not a section of their own.
-            Area::Workspace
+            Area::Artifacts
+            | Area::Workspace
             | Area::Calendar
             | Area::Automations
             | Area::Terminal
@@ -788,7 +803,7 @@ pub struct AreaLists<'a> {
     pub hermes: Option<&'a HermesSessions>,
     /// Somebody waits for it and the archived ones: neither's failure shows.
     pub hermes_asked: bool,
-    /// Its list could not be read as the sign-in there has ended.
+    /// One of its lists could not be read as the sign-in there has ended.
     pub hermes_signed_out: bool,
     /// The Hermes connection in use, by name, and how many are saved: the
     /// section's switcher row.
@@ -1020,11 +1035,10 @@ pub fn area_rows<Tz: TimeZone>(
     now: &DateTime<Tz>,
 ) -> Vec<SidebarItem> {
     let missing = |area: Area| {
-        if lists.failed.contains(&area) {
-            match area == Area::Hermes && lists.hermes_signed_out {
-                true => AreaHint::SignedOut,
-                false => AreaHint::Failed,
-            }
+        if area == Area::Hermes && lists.hermes_signed_out {
+            AreaHint::SignedOut
+        } else if lists.failed.contains(&area) {
+            AreaHint::Failed
         } else {
             AreaHint::Loading
         }
@@ -1132,7 +1146,9 @@ pub fn area_rows<Tz: TimeZone>(
         }
         Area::Hermes => hermes_rows(lists, missing(area), session, now),
         // Top rows, not sections of the list ([`list_areas`]).
-        Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => vec![],
+        Area::Artifacts | Area::Workspace | Area::Calendar | Area::Automations | Area::Terminal => {
+            vec![]
+        }
     }
 }
 
@@ -3269,7 +3285,7 @@ mod tests {
     /// (the areas' own), so each number names what it named before.
     #[test]
     fn each_setup_has_its_top_rows_list_and_go_sections() {
-        use crate::stores::areas::visible_areas;
+        use crate::stores::areas::{go_order, visible_areas};
         use TopRow::*;
         use conduit_protocol::Capabilities;
         let admin = Capabilities {
@@ -3286,6 +3302,7 @@ mod tests {
         let user = Capabilities {
             channels: true,
             calendar: true,
+            artifacts: true,
             ..Default::default()
         };
         let both = Capabilities {
@@ -3331,9 +3348,10 @@ mod tests {
             (
                 "user",
                 &user,
-                vec![Calendar, Channels],
+                vec![Artifacts, Calendar, Channels],
                 vec![Area::Chats],
-                vec![Area::Chats, Area::Channels, Area::Calendar],
+                // Artifacts has the number after all the others.
+                vec![Area::Chats, Area::Channels, Area::Calendar, Area::Artifacts],
             ),
             (
                 "both",
@@ -3377,8 +3395,7 @@ mod tests {
             let areas = visible_areas(caps);
             assert_eq!(top_rows(&areas, true, false), top, "{setup}: top rows");
             assert_eq!(list_areas(&areas, Some(&unpinned)), list, "{setup}: list");
-            assert_eq!(areas, go, "{setup}: Go");
-            assert!(go.len() <= crate::actions::GO_SECTIONS, "{setup}: ⌘9");
+            assert_eq!(go_order(areas), go, "{setup}: Go");
         }
         // Hermes alone on a connection with no scheduled agents: Hidden
         // Chats only.

@@ -22,12 +22,14 @@ final class _ChatStop {
   _ChatStop(
     this._client,
     this._chatId, {
+    required this.meanwhile,
     required this.onAsking,
     required this.onTaken,
   });
 
   final SyncApiClient _client;
   final String _chatId;
+  final _Meanwhile meanwhile;
   final Future<void> Function() onAsking;
   final void Function() onTaken;
   Future<_StopOutcome>? _outcome;
@@ -58,19 +60,19 @@ final class _ChatStop {
         if (openWebUiChatStopRejectsPrompt(chat) &&
             openWebUiChatStopRejectsPrompt(
               chat,
-              userId: await _client.sessionUserId(),
+              userId: await meanwhile.out(_client.sessionUserId()),
             )) {
           return _StopOutcome.promptWaits;
         }
         final List<String> running;
         try {
-          running = await _client.getChatTaskIds(_chatId);
+          running = await meanwhile.out(_client.getChatTaskIds(_chatId));
         } on FormatException catch (error) {
           throw _AnswersOwed(_chatId, 'no task list: ${error.message}');
         }
         if (running.isNotEmpty) return _StopOutcome.taskRuns;
         await onAsking();
-        await _client.stopChatTasks(_chatId);
+        await meanwhile.out(_client.stopChatTasks(_chatId));
         onTaken();
         return _StopOutcome.taken;
       }();
@@ -108,7 +110,7 @@ extension _SettledAnswers on PushSync {
     _ChatStop stop,
   ) async {
     if (settled.isEmpty && uncertain.isEmpty) return rows;
-    final raw = await client.getChatRaw(chatId);
+    final raw = await stop.meanwhile.out(client.getChatRaw(chatId));
     final server = stop.copies = PushSync._serverMessages(chatId, raw?['chat']);
     // One the server holds not finished, `done: false` or a copy saved
     // while it streamed: its Stop is still owed.
@@ -138,8 +140,8 @@ extension _SettledAnswers on PushSync {
       final unknown = PushSync._endUnknown(message);
       if (unknown
           ? copy?.payload['done'] == true
-          : !settled.contains(message.id)) {
-        messages.add(await _caughtUp(message, copy, rows.messages));
+          : !settled.contains(message.id) || cutOffGivesWay(message, copy)) {
+        messages.add(await _caughtUp(message, copy, rows.messages, stop.meanwhile));
       } else if (copy == null) {
         if (PushSync._isStoppedHere(message) || unknown) {
           absent.add(message.id);
@@ -153,7 +155,9 @@ extension _SettledAnswers on PushSync {
           withDerivedChildren(answerAt(copy, message), rows.messages),
         );
       } else {
-        messages.add(await _settledOver(message, copy, rows.messages));
+        messages.add(
+          await _settledOver(message, copy, rows.messages, stop.meanwhile),
+        );
       }
     }
     return rows.withMessages(messages).withoutMessages(absent);
@@ -177,7 +181,7 @@ extension _SettledAnswers on PushSync {
   }) async {
     final after = stop.copies = PushSync._serverMessages(
       chatId,
-      (await client.getChatRaw(chatId))?['chat'],
+      (await stop.meanwhile.out(client.getChatRaw(chatId)))?['chat'],
     );
     final absent = <String>{};
     var finishedNow = false;
@@ -197,7 +201,8 @@ extension _SettledAnswers on PushSync {
         messages.add(
           withDerivedChildren(answerAt(copy, message), rows.messages),
         );
-      } else if (ours.contains(message.id)) {
+      } else if (ours.contains(message.id) &&
+          !cutOffGivesWay(message, copy)) {
         final held = before[message.id];
         // Nothing but this stop came between.
         final asHeld =
@@ -218,11 +223,12 @@ extension _SettledAnswers on PushSync {
             message,
             copy,
             rows.messages,
+            stop.meanwhile,
             serverFinished: !finishedByStop,
           ),
         );
       } else {
-        messages.add(await _caughtUp(message, copy, rows.messages));
+        messages.add(await _caughtUp(message, copy, rows.messages, stop.meanwhile));
       }
     }
     if (finishedNow) throw _WordsMayFollow(chatId);
@@ -235,7 +241,8 @@ extension _SettledAnswers on PushSync {
   Future<MessageRowData> _settledOver(
     MessageRowData local,
     MessageRowData server,
-    List<MessageRowData> all, {
+    List<MessageRowData> all,
+    _Meanwhile meanwhile, {
     bool serverFinished = true,
   }) async {
     var finished = withDerivedChildren(
@@ -246,7 +253,9 @@ extension _SettledAnswers on PushSync {
     if (news || PushSync._isTakenFromServer(local)) {
       finished = PushSync._marked(finished, kTakenFromServerMetadataKey);
     }
-    if (PushSync._differs(finished, local)) await _storeFinished(finished, news: news);
+    if (PushSync._differs(finished, local)) {
+      await _storeFinished(finished, meanwhile, news: news);
+    }
     return finished;
   }
 }
@@ -271,7 +280,9 @@ Set<String> _answersKeptUnfinished(
 /// harm: over the server's [copies] they say nothing new. Between that read and
 /// the save the server may write the rest of one, and a save that names a
 /// finished answer replaces it. One it held unfinished it takes from no save,
-/// so naming it does something only when the server has finished it since.
+/// so naming it does something only when the server has finished it since. A Direct
+/// answer's copy without a word on its end is no such one: nobody but this device
+/// ends it.
 Set<String> _addingNothing(
   ChatRows rows,
   Set<String> ids,
@@ -280,7 +291,10 @@ Set<String> _addingNothing(
   for (final message in rows.messages)
     if (ids.contains(message.id))
       if (copies[message.id] case final copy?
-          when copy.payload['done'] == false || !_addsTo(message, copy))
+          when copy.payload['done'] == false ||
+              !_addsTo(message, copy) &&
+                  !(PushSync._isWrittenHere(message) &&
+                      copy.payload['done'] == null))
         message.id,
 };
 
@@ -389,7 +403,7 @@ MessageRowData _finishedOver(
   MessageRowData server, {
   bool serverFinished = true,
 }) {
-  if (storedAnswerHoldsMoreThan(
+  if (!isOwnRun(local, server) && storedAnswerHoldsMoreThan(
     server.content,
     _outputOf(server),
     local.content,

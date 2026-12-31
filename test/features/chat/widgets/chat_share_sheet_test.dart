@@ -12,8 +12,10 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
+import 'package:conduit_core/testing.dart'
+    show openWebUiStorageOpenOverrides, signedInToLibreChat;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -73,6 +75,9 @@ class _RecordingShareApiService extends ApiService {
   /// While set, reads of the chat wait for it.
   Completer<void>? heldReads;
 
+  /// While set, making and deleting a link wait for it.
+  Completer<void>? heldChange;
+
   @override
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
@@ -90,6 +95,7 @@ class _RecordingShareApiService extends ApiService {
   @override
   Future<String?> shareConversation(String id) async {
     shareCalls += 1;
+    await heldChange?.future;
     if (changeError case final error?) throw error;
     sharedConversationIds.add(id);
     return 'share-$shareCalls';
@@ -98,6 +104,7 @@ class _RecordingShareApiService extends ApiService {
   @override
   Future<void> deleteSharedConversation(String id) async {
     deleteCalls += 1;
+    await heldChange?.future;
     if (changeError case final error?) throw error;
     deletedConversationIds.add(id);
   }
@@ -170,10 +177,11 @@ Future<void> _pumpSignedInSheet(
   WidgetTester tester, {
   required ApiService api,
   required Conversation conversation,
+  bool shares = true,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _signedInOverrides(api),
+      overrides: _signedInOverrides(api, shares: shares),
       child: MaterialApp(
         theme: AppTheme.light(TweakcnThemes.t3Chat),
         localizationsDelegates: conduitLocalizationsDelegates,
@@ -358,15 +366,22 @@ void main() {
       WidgetTester tester,
       Future<String?> Function(dynamic ref, String conversationId) lookUp, {
       bool canPublish = true,
+      Future<LibreChatCapabilities>? capabilities,
       Conversation? chat,
     }) async {
       await tester.pumpWidget(
         ProviderScope(
+          retry: (_, _) => null,
           overrides: [
             apiServiceProvider.overrideWithValue(null),
             conversationsProvider.overrideWith(_TestConversations.new),
+            libreChatSessionProvider.overrideWithBuild(
+              (_, _) => signedInToLibreChat(),
+            ),
             libreChatCapabilitiesProvider.overrideWith(
-              (ref) async => LibreChatCapabilities(sharedLinks: canPublish),
+              (ref) async =>
+                  await capabilities ??
+                  LibreChatCapabilities(sharedLinks: canPublish),
             ),
           ],
           child: MaterialApp(
@@ -421,6 +436,43 @@ void main() {
       check(copyButton(tester).text).equals(l10n.copyLink);
       expect(find.byKey(const Key('chat-share-system')), findsOneWidget);
       expect(find.byKey(const Key('chat-share-delete')), findsOneWidget);
+    });
+
+    testWidgets('without a link and the right to make one, says so once the '
+        'server has said both', (tester) async {
+      final lookUp = Completer<String?>();
+      final capabilities = Completer<LibreChatCapabilities>();
+      await pumpSheet(
+        tester,
+        (_, _) => lookUp.future,
+        capabilities: capabilities.future,
+      );
+      expect(find.text(l10n.libraryAccessAccountCantShare), findsNothing);
+
+      lookUp.complete('');
+      await tester.pump();
+      expect(find.text(l10n.libraryAccessAccountCantShare), findsNothing);
+
+      capabilities.complete(const LibreChatCapabilities());
+      await tester.pump();
+      expect(find.text(l10n.libraryAccessAccountCantShare), findsOneWidget);
+      expect(find.text(l10n.shareChatDescription), findsNothing);
+    });
+
+    testWidgets('offers to make a link when its rights cannot be read', (
+      tester,
+    ) async {
+      final capabilities = Completer<LibreChatCapabilities>();
+      await pumpSheet(
+        tester,
+        (_, _) async => '',
+        capabilities: capabilities.future,
+      );
+      capabilities.completeError(StateError('offline'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(l10n.libraryAccessAccountCantShare), findsNothing);
+      check(copyButton(tester).onPressed).isNotNull();
     });
 
     testWidgets('asks through the app, which outlives the sheet', (
@@ -483,6 +535,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Neuer Chat'), findsOneWidget);
       expect(find.text('New Chat'), findsNothing);
+    });
+
+    testWidgets('without a link and the right to make one, says so', (
+      tester,
+    ) async {
+      final api = _RecordingShareApiService();
+      await _pumpSignedInSheet(
+        tester,
+        api: api,
+        conversation: summary,
+        shares: false,
+      );
+      await tester.pump();
+
+      expect(find.text(l10n.libraryAccessAccountCantShare), findsOneWidget);
+      expect(find.text(l10n.shareChatDescription), findsNothing);
+      expect(find.byKey(const Key('chat-share-copy')), findsNothing);
     });
 
     testWidgets('offers a first share for a chat without a link', (
@@ -667,9 +736,12 @@ void main() {
       }
     });
 
-    testWidgets('the native iOS sheet copies the link as it is where the account may not share', (
-      tester,
-    ) async {
+    Future<void> openNativeWhereItMayNotShare(
+      WidgetTester tester,
+      String? serverShareId,
+      void Function(List<PlatformNativeSheetResultRequest> requests) verify, {
+      Future<LibreChatCapabilities>? libreChat,
+    }) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
       NativeSheetBridge.instance.debugIsIOSOverride = true;
@@ -687,10 +759,18 @@ void main() {
         },
       );
       try {
-        final api = _RecordingShareApiService(serverShareId: 'web-link');
+        final api = _RecordingShareApiService(serverShareId: serverShareId);
         await tester.pumpWidget(
           ProviderScope(
-            overrides: _signedInOverrides(api, shares: false),
+            overrides: [
+              ..._signedInOverrides(api, shares: false),
+              if (libreChat != null) ...[
+                libreChatSessionProvider.overrideWithBuild(
+                  (_, _) => signedInToLibreChat(),
+                ),
+                libreChatCapabilitiesProvider.overrideWith((_) => libreChat),
+              ],
+            ],
             child: MaterialApp(
               theme: AppTheme.light(TweakcnThemes.t3Chat),
               localizationsDelegates: conduitLocalizationsDelegates,
@@ -700,7 +780,12 @@ void main() {
                   builder: (context) => TextButton(
                     onPressed: () => showChatShareSheet(
                       context: context,
-                      conversation: summary,
+                      conversation: libreChat == null
+                          ? summary
+                          : withChatStorageProvenance(
+                              stampLibreChatProvenance(summary),
+                              ChatStorageKind.libreChat,
+                            ),
                     ),
                     child: const Text('open'),
                   ),
@@ -714,7 +799,24 @@ void main() {
         await tester.tap(find.text('open'));
         await tester.pump();
         await tester.pump();
+        if (libreChat != null) await tester.pump(const Duration(seconds: 6));
 
+        verify(requests);
+        await _settleToasts(tester);
+      } finally {
+        messenger.setMockDecodedMessageHandler<Object?>(
+          _presentResultSheetChannel,
+          null,
+        );
+        NativeSheetBridge.instance.debugIsIOSOverride = null;
+        debugDefaultTargetPlatformOverride = null;
+        PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
+      }
+    }
+
+    testWidgets('the native iOS sheet copies the link as it is where the '
+        'account may not share', (tester) async {
+      await openNativeWhereItMayNotShare(tester, 'web-link', (requests) {
         final shown = requests.single.root;
         check([
           for (final section in shown.sections)
@@ -726,16 +828,36 @@ void main() {
         ]);
         check(shown.sections.first.items.first.title).equals(l10n.copyLink);
         check(shown.subtitle).equals(l10n.shareChatExisting);
-      } finally {
-        messenger.setMockDecodedMessageHandler<Object?>(
-          _presentResultSheetChannel,
-          null,
-        );
-        NativeSheetBridge.instance.debugIsIOSOverride = null;
-        debugDefaultTargetPlatformOverride = null;
-        PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
-      }
+      });
     });
+
+    testWidgets('the native iOS sheet stays away and the reason is said where '
+        'there is neither a link nor the right to make one', (tester) async {
+      await openNativeWhereItMayNotShare(tester, null, (requests) {
+        check(requests).isEmpty();
+        expect(find.text(l10n.libraryAccessAccountCantShare), findsOneWidget);
+      });
+    });
+
+    for (final late in [true, false]) {
+      testWidgets(
+        'for LibreChat, rights that ${late ? 'come too late leave the sheet' : 'say '
+                  'no are told as that'}',
+        (tester) async {
+          final rights = Completer<LibreChatCapabilities>();
+          Timer(Duration(seconds: late ? 7 : 1), () {
+            rights.complete(LibreChatCapabilities(sharedLinks: late));
+          });
+          await openNativeWhereItMayNotShare(tester, null, (requests) {
+            check(requests).length.equals(late ? 1 : 0);
+            expect(
+              find.text(l10n.libraryAccessAccountCantShare),
+              late ? findsNothing : findsOneWidget,
+            );
+          }, libreChat: rights.future);
+        },
+      );
+    }
   });
 
   testWidgets('copying an existing share re-snapshots every time', (
@@ -884,6 +1006,69 @@ void main() {
     expect(api.shareCalls, 0);
     await _settleToasts(tester);
   });
+
+  for (final (key, said) in [
+    ('chat-share-copy', l10n.sharedChatCopied),
+    ('chat-share-delete', l10n.sharedLinkDeleted),
+  ]) {
+    testWidgets('$key: the sheet stays for a tapped notification while the '
+        'link changes, and its end is said also once it was closed by hand', (
+      tester,
+    ) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final api = _RecordingShareApiService(serverShareId: 'existing-share');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _signedInOverrides(api),
+          child: MaterialApp(
+            navigatorKey: NavigationService.navigatorKey,
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(),
+          ),
+        ),
+      );
+      final sheet = find.byType(ChatShareSheet);
+      Future<void> press() async {
+        api.heldChange = Completer<void>();
+        showChatShareSheet(
+          context: NavigationService.context!,
+          conversation: _chat().copyWith(shareId: 'existing-share'),
+        ).ignore();
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+      }
+
+      await press();
+      expect(NavigationService.closeOverChat(), isFalse);
+      expect(sheet, findsOneWidget);
+      api.heldChange!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(said), findsOneWidget);
+      expect(NavigationService.closeOverChat(), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sheet, findsNothing);
+      await _settleToasts(tester);
+
+      await press();
+      NavigationService.navigator!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sheet, findsNothing);
+      api.heldChange!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(said), findsOneWidget);
+      await _settleToasts(tester);
+    });
+  }
 
   testWidgets('platform share uses the latest re-snapshotted URL', (
     tester,
@@ -1113,44 +1298,38 @@ void main() {
     },
   );
 
-  testWidgets(
-    'on iOS, Who has access appears as soon as a link is created',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
-      try {
-        final api = _RecordingShareApiService();
-        await _pumpSignedInSheet(
-          tester,
-          api: api,
-          conversation: _chat(),
-        );
+  testWidgets('on iOS, Who has access appears as soon as a link is created', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+    try {
+      final api = _RecordingShareApiService();
+      await _pumpSignedInSheet(tester, api: api, conversation: _chat());
 
-        expect(find.byKey(const Key('chat-share-audience')), findsNothing);
-        expect(find.byKey(const Key('chat-share-delete')), findsNothing);
+      expect(find.byKey(const Key('chat-share-audience')), findsNothing);
+      expect(find.byKey(const Key('chat-share-delete')), findsNothing);
 
-        await tester.tap(find.text(l10n.copyLink));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text(l10n.copyLink));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-        check(api.shareCalls).equals(1);
-        expect(find.byKey(const Key('chat-share-audience')), findsOneWidget);
-        expect(find.text(l10n.chatShareAudience), findsOneWidget);
-        expect(find.byKey(const Key('chat-share-delete')), findsOneWidget);
-        expect(find.text(l10n.updateAndCopyLink), findsOneWidget);
-        check(
-          tester.getTopLeft(find.byKey(const Key('chat-share-audience'))).dy,
-        ).isLessThan(
-          tester.getTopLeft(find.byKey(const Key('chat-share-delete'))).dy,
-        );
+      check(api.shareCalls).equals(1);
+      expect(find.byKey(const Key('chat-share-audience')), findsOneWidget);
+      expect(find.text(l10n.chatShareAudience), findsOneWidget);
+      expect(find.byKey(const Key('chat-share-delete')), findsOneWidget);
+      expect(find.text(l10n.updateAndCopyLink), findsOneWidget);
+      check(tester.getTopLeft(find.byKey(const Key('chat-share-audience'))).dy)
+          .isLessThan(
+            tester.getTopLeft(find.byKey(const Key('chat-share-delete'))).dy,
+          );
 
-        await _settleToasts(tester);
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-        PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
-      }
-    },
-  );
+      await _settleToasts(tester);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
+    }
+  });
 
   testWidgets(
     'the native iOS sheet comes back with Who has access after creating a '

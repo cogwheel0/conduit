@@ -237,6 +237,7 @@ class NativeProfileRootVisibility {
     this.showNotificationsWithoutAccount = false,
     this.showLibreChatPersonalization = false,
     this.showLabs = false,
+    this.inDemo = false,
   });
 
   final bool showCalendar;
@@ -258,6 +259,10 @@ class NativeProfileRootVisibility {
   /// offered, a build with them on an iPhone.
   final bool showLabs;
 
+  /// The demo is on, which is nobody's account: Sign out leaves it, and touches no
+  /// account that was there before.
+  final bool inDemo;
+
   @override
   bool operator ==(Object other) =>
       other is NativeProfileRootVisibility &&
@@ -269,7 +274,8 @@ class NativeProfileRootVisibility {
       other.showNotificationsWithoutAccount ==
           showNotificationsWithoutAccount &&
       other.showLibreChatPersonalization == showLibreChatPersonalization &&
-      other.showLabs == showLabs;
+      other.showLabs == showLabs &&
+      other.inDemo == inDemo;
 
   @override
   int get hashCode => Object.hash(
@@ -281,6 +287,7 @@ class NativeProfileRootVisibility {
     showNotificationsWithoutAccount,
     showLibreChatPersonalization,
     showLabs,
+    inDemo,
   );
 }
 
@@ -493,7 +500,22 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
         ...buildNativeSupportItems(l10n),
       ],
     ),
-    if (hasAccount)
+    if (visibility.inDemo)
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: nativeDemoLeaveActionId,
+            title: l10n.signOut,
+            sfSymbol: 'rectangle.portrait.and.arrow.right',
+            destructive: true,
+            dismissOnSelect: true,
+            showsDisclosure: false,
+            actionId: nativeDemoLeaveActionId,
+            actionValue: true,
+          ),
+        ],
+      )
+    else if (hasAccount)
       NativeSheetSectionConfig(
         items: [
           // With several accounts, Sign out leaves this one and the next
@@ -1093,6 +1115,9 @@ const nativeSignOutActionId = 'sign-out';
 const nativeAccountSwitchActionId = 'account-switch';
 const nativeAccountAddActionId = 'account-add';
 const nativeAccountSignOutActionId = 'account-sign-out';
+
+/// Leaves the demo.
+const nativeDemoLeaveActionId = 'demo-leave';
 
 /// Signs out of the saved Open WebUI account it names, active or not.
 const nativeAccountSignOutOfActionId = 'account-sign-out-of';
@@ -1922,17 +1947,38 @@ NativeSheetItemConfig? buildNativeOpenRouterImageGenerationModelItem(
   );
 }
 
+/// The row of Your System Prompt that sends again the text the server did not
+/// take. The Settings controller keeps that text.
+const nativeSystemPromptRetryId = 'system-prompt-retry';
+
+/// [notice] says why the text on the page is not saved.
 NativeSheetDetailConfig buildNativeSystemPromptDetail(
   AppLocalizations l10n, {
   required String value,
   String? subtitle,
+  String? notice,
 }) {
   return NativeSheetDetailConfig(
     id: 'system-prompt',
     title: l10n.yourSystemPrompt,
     subtitle: subtitle ?? l10n.yourSystemPromptDescription,
     discardPrompt: nativeDiscardPrompt(l10n),
+    edited: notice != null,
     items: [
+      if (notice != null) ...[
+        NativeSheetItemConfig(
+          id: 'system-prompt-notice',
+          title: notice,
+          sfSymbol: 'exclamationmark.triangle',
+          kind: NativeSheetItemKind.info,
+        ),
+        NativeSheetItemConfig(
+          id: nativeSystemPromptRetryId,
+          title: l10n.retry,
+          sfSymbol: 'arrow.clockwise',
+          accent: true,
+        ),
+      ],
       NativeSheetItemConfig(
         id: 'system-prompt',
         title: l10n.yourSystemPrompt,
@@ -2011,6 +2057,7 @@ const nativePushDistributorsRetryId = 'push-distributors-retry';
 
 /// Control id of the Notifications page's Waiting for You switch.
 const nativeNotificationWaitingId = 'notification-waiting';
+const nativeNotificationOtherChatsId = 'notification-other-chats';
 
 /// The push groups of the Notifications page, on iOS and Android alike: the
 /// switch, and while push is on, a row into the per-target list and the

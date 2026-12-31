@@ -17,6 +17,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -107,6 +108,12 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
     // The Share action depends on this; watching rebuilds the menu when the
     // account's permissions arrive or change.
     ref.watch(workspaceCapabilitiesProvider);
+    // The words go with the account they were typed in.
+    ref.listen(personInChargeProvider, (_, _) {
+      _debounce?.cancel();
+      _searchController.clear();
+      setState(() => _query = '');
+    });
     // Check if notes feature is enabled - redirect to chat if disabled
     final notesEnabled = ref.watch(notesFeatureEnabledProvider);
     if (!notesEnabled) {

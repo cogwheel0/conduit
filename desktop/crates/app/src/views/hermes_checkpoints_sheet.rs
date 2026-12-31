@@ -609,13 +609,14 @@ impl Render for CheckpointsSheet {
                         .flex()
                         .flex_col()
                         .gap(px(6.))
-                        .child(
-                            div()
-                                .text_size(px(m.small))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(r.text_subtle)
-                                .child(SharedString::from(l.desktop_hermes_checkpoint_changes())),
-                        )
+                        .child(heading(
+                            "hermes-checkpoint-changes-title",
+                            l.desktop_hermes_checkpoint_changes(),
+                            2,
+                            m.small,
+                            FontWeight::SEMIBOLD,
+                            r.text_subtle,
+                        ))
                         .child(changes)
                         .into_any_element(),
                 );

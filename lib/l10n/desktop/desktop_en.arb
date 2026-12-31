@@ -1958,6 +1958,10 @@
   "@desktopReadingPage": {
     "description": "The Web Page panel while the server reads the page (or the video's transcript)."
   },
+  "desktopQueuedFileFailed": "A file didn't upload. Remove it or the message.",
+  "@desktopQueuedFileFailed": {
+    "description": "Under a queued message, one of whose files could not be uploaded, so that it is not sent. The Mac can't upload it again there: the file or the whole message can be removed, each with a button."
+  },
   "desktopRemoveFromQueue": "Remove from Queue",
   "@desktopRemoveFromQueue": {
     "description": "Button and tooltip on a queued message that takes it out of the queue, in Title Case."
@@ -4606,6 +4610,14 @@
   "@desktopQuickAskEmpty": {
     "description": "Empty state of the Quick Ask window before the first question."
   },
+  "desktopQuickAskEmptyNotSaved": "Ask anything. The answer shows here.",
+  "@desktopQuickAskEmptyNotSaved": {
+    "description": "Empty state of the Quick Ask window before the first question, where the answer is not saved: the server allows this account temporary chats only."
+  },
+  "desktopQuickAskNotSentInChat": "Your message wasn't sent. It's in its chat's message box.",
+  "@desktopQuickAskNotSentInChat": {
+    "description": "In the Quick Ask window's footer after New Chat: a message sent before that, in a chat that is stored, was not sent. Its words wait unsent in the message box of that chat, in the main window."
+  },
   "desktopOpenInConduit": "Open in Conduit",
   "@desktopOpenInConduit": {
     "description": "Button in the Quick Ask window that shows the main window on the same conversation."
@@ -5031,7 +5043,7 @@
   "@desktopCloseToMenuBar": {
     "description": "Switch in Settings > Desktop: closing the main window keeps the app running with a menu-bar item."
   },
-  "desktopCloseToMenuBarDescription": "Closing the window keeps Conduit running in the menu bar, so Quick Ask and notifications keep working.",
+  "desktopCloseToMenuBarDescription": "Closing the window keeps Conduit running in the menu bar, so Quick Ask and notifications keep working. While this is on, Conduit has no Dock icon and no menus at the top of the screen.",
   "@desktopCloseToMenuBarDescription": {
     "description": "Help under the close-to-menu-bar switch."
   },
@@ -7416,6 +7428,14 @@
   "@desktopContinueResponse": {
     "description": "Item in an answer's More menu on the desktop: the model keeps writing the chat's last answer in that same message (Open WebUI's Continue Response)."
   },
+  "desktopHttpsThenSendAgain": "This server only takes messages at its https address. Choose Use https, then send your message again.",
+  "@desktopHttpsThenSendAgain": {
+    "description": "On an answer that failed in a temporary chat, beside the button serverHttpsOfferAccept (Use https), which moves the server to its https:// address and sends nothing: such an answer has no Retry, so the message is to be sent again. The first sentence is queuedNeedsHttps. Name the button as serverHttpsOfferAccept does, and keep https in lower case."
+  },
+  "desktopHttpsNowSendAgain": "This server is used at its https address now. Send your message again.",
+  "@desktopHttpsNowSendAgain": {
+    "description": "In place of desktopHttpsThenSendAgain once the server is used at its https:// address: the answer that failed in a temporary chat has no Retry, so the message is to be sent again. Keep https in lower case."
+  },
   "desktopCloneChat": "Clone Chat",
   "@desktopCloneChat": {
     "description": "Button under a shared chat opened from its link on the desktop: copies it into the user's own chats (Open WebUI's Clone Chat)."
@@ -8691,5 +8711,82 @@
   "desktopVoicesNotLoaded": "Couldn't load the server's voices.",
   "@desktopVoicesNotLoaded": {
     "description": "Settings › Voice: under the voice menu when the server's voices couldn't be read, with Try Again beside it."
+  },
+  "desktopArtifacts": "Artifacts",
+  "@desktopArtifacts": {
+    "description": "The sidebar's row below Notes, its page and the Go menu's item: the pages a model made with Open WebUI, which the server keeps. Open WebUI's own name for them."
+  },
+  "desktopArtifactsSearch": "Search artifacts",
+  "@desktopArtifactsSearch": {
+    "description": "Artifacts: the placeholder of the field that searches the titles."
+  },
+  "desktopArtifactsAll": "All",
+  "@desktopArtifactsAll": {
+    "description": "Artifacts: the first choice of what the list shows: one's own and those shared with one."
+  },
+  "desktopArtifactsMine": "Mine",
+  "@desktopArtifactsMine": {
+    "description": "Artifacts: the choice that shows one's own only."
+  },
+  "desktopArtifactsShared": "Shared with Me",
+  "@desktopArtifactsShared": {
+    "description": "Artifacts: the choice that shows other people's that are shared with one."
+  },
+  "desktopArtifactsEmpty": "No Artifacts Yet",
+  "@desktopArtifactsEmpty": {
+    "description": "Artifacts: in place of the list when there are none."
+  },
+  "desktopArtifactsEmptyHint": "When a model makes a page for you in a chat, such as a tracker or a game, your server keeps it, and it's listed here.",
+  "@desktopArtifactsEmptyHint": {
+    "description": "Artifacts: under desktopArtifactsEmpty, how one comes to be there."
+  },
+  "desktopArtifactsNoMatch": "No artifacts match.",
+  "@desktopArtifactsNoMatch": {
+    "description": "Artifacts: in place of the list when no title matches the search, or none is of the kind chosen."
+  },
+  "desktopArtifactsShowAll": "Show All Artifacts",
+  "@desktopArtifactsShowAll": {
+    "description": "Artifacts: the button under desktopArtifactsNoMatch that ends the search and shows all."
+  },
+  "desktopArtifactsLoadFailed": "Your artifacts couldn't be loaded.",
+  "@desktopArtifactsLoadFailed": {
+    "description": "Artifacts: the list couldn't be read, with Try Again."
+  },
+  "desktopArtifactsOffline": "Your artifacts are kept on your server, which can't be reached right now.",
+  "@desktopArtifactsOffline": {
+    "description": "Artifacts: the list couldn't be read as the server can't be reached, with Try Again."
+  },
+  "desktopArtifactsSignedOut": "Sign in again to see your artifacts.",
+  "@desktopArtifactsSignedOut": {
+    "description": "Artifacts: the list couldn't be read as the session ended."
+  },
+  "desktopArtifactsNotAllowed": "This account isn't allowed to use artifacts on this server.",
+  "@desktopArtifactsNotAllowed": {
+    "description": "Artifacts: the server has them switched off, or doesn't let the account use them."
+  },
+  "desktopArtifactDeleteTitle": "Delete “{title}”?",
+  "@desktopArtifactDeleteTitle": {
+    "description": "Artifacts: the question before one's own is deleted.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopArtifactDeleteMessage": "It's deleted for everyone it's shared with, along with everything saved in it. This can't be undone.",
+  "@desktopArtifactDeleteMessage": {
+    "description": "Artifacts: under desktopArtifactDeleteTitle. What the page saved goes too."
+  },
+  "desktopArtifactNotDeleted": "The artifact wasn't deleted.",
+  "@desktopArtifactNotDeleted": {
+    "description": "Artifacts: a notice when the server refused to delete one."
+  },
+  "desktopArtifactDeleteOffline": "Your server can't be reached, so the artifact may not have been deleted.",
+  "@desktopArtifactDeleteOffline": {
+    "description": "Artifacts: a notice when the server couldn't be reached while one was being deleted: it may be gone all the same."
+  },
+  "desktopArtifactOpen": "Open",
+  "@desktopArtifactOpen": {
+    "description": "Artifacts: a row's menu item that opens its page here."
   }
 }

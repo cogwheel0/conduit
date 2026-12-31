@@ -534,15 +534,16 @@ class Conversations extends _$Conversations {
     if (current == null || index == null || index < 0) {
       // Not listed yet: the stored row still moves up, and nothing else of
       // this copy is written.
-      _writeEnvelope(active, activityOnly: true);
+      _writeEnvelope(active, activityOnly: true, inBackground: true);
       return;
     }
     final summary = current[index].copyWith(
       updatedAt: active.updatedAt,
-      messages: const [],
+      // The demo has them nowhere else.
+      messages: demoIsOn(ref.read) ? active.messages : const [],
     );
     _replaceState([...current]..[index] = summary);
-    _writeEnvelope(summary, before: current[index]);
+    _writeEnvelope(summary, before: current[index], inBackground: true);
   }
 
   void updateConversation(
@@ -663,7 +664,7 @@ class Conversations extends _$Conversations {
         : _conversationIndexForSelection(current, id);
     final listed = index >= 0 ? current![index] : null;
     final db = _readDatabase(listed, identity);
-    final temporary = isTemporaryChat(rawId);
+    final temporary = isTemporaryChat(rawId) || demoIsOn(ref.read);
     if (db == null && !temporary) {
       return Future<void>.error(StateError('no database holds chat $rawId'));
     }
@@ -1087,10 +1088,12 @@ class Conversations extends _$Conversations {
     state = AsyncData<List<Conversation>>(rows);
   }
 
+  /// [inBackground] when nobody asked for it ([ChatLocks.runInBackground]).
   void _writeEnvelope(
     Conversation conversation, {
     Conversation? before,
     bool activityOnly = false,
+    bool inBackground = false,
   }) {
     // A LibreChat chat's rows are written by its own sync and mutations, in
     // its account's database; never here, and never to Open WebUI's.
@@ -1111,9 +1114,11 @@ class Conversations extends _$Conversations {
     final folderConversationRefresh = ref.read(
       _folderConversationRefreshTickProvider.notifier,
     );
+    final write = inBackground
+        ? locks.runInBackground<void>
+        : locks.runExclusive<void>;
     unawaited(
-      locks
-          .runExclusive(conversation.id, () async {
+      write(conversation.id, () async {
             if (before == null) {
               if (activityOnly ||
                   directLocal ||
@@ -1200,11 +1205,13 @@ class Conversations extends _$Conversations {
       title: 'Welcome to Conduit (Demo)',
       createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
       updatedAt: DateTime.now().subtract(const Duration(minutes: 10)),
+      // Nothing keeps a read in the demo.
+      lastReadAt: DateTime.now(),
       messages: [
         ChatMessage(
           id: 'demo-msg-1',
           role: 'assistant',
-          content: '**Welcome to Conduit Demo Mode**\n\nThis is a demo for app review - responses are pre-written, not from real AI.\n\nTry these features:\n• Send messages\n• Attach images\n• Use voice input\n• Switch models (tap header)\n• Create new chats (menu)\n\nAll features work offline. No server needed.',
+          content: '**Welcome to Conduit Demo Mode**\n\nThis is a demo for app review - responses are pre-written, not from real AI.\n\nTry these features:\n• Send messages\n• Switch models\n• Create new chats\n\nIt all works offline. No server needed.',
           timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
           model: 'Gemma 2 Mini (Demo)',
           isStreaming: false,
@@ -1361,16 +1368,22 @@ final folderConversationSummariesProvider =
         // The server lists this user's own chats there too. Only one it does
         // not have yet, or not there, is missing.
         for (final entry in entries)
-          if (!isShared ||
-              isTemporaryChat(entry.id) ||
-              moving.containsKey(entry.id))
+          // Nor does the server list an archived one in its folder.
+          if (!entry.archived &&
+              (!isShared ||
+                  isTemporaryChat(entry.id) ||
+                  moving.containsKey(entry.id)))
             withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
           ),
       ];
       if (remote.isEmpty) return local;
-      final localIds = {for (final c in local) c.id};
+      final localIds = {
+        for (final c in local) c.id,
+        for (final entry in entries)
+          if (entry.archived) entry.id,
+      };
       return [
         ...local,
         for (final c in remote)

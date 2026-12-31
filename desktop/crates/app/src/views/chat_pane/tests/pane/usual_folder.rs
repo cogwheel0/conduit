@@ -202,6 +202,65 @@ fn another_account_has_no_folder_of_the_last_one(cx: &mut TestAppContext) {
     assert_eq!(next(&pane, vcx).1, None);
 }
 
+/// Where the usual folder saved two models to compare, its new chat has both, as
+/// one opened in the folder does. No Folder, or another usual folder, ends the
+/// comparison; the second model taken away stays away with the words.
+#[gpui_kit::test]
+fn the_usual_folders_two_models_answer_together(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = folders_bench(cx);
+    let _kept = super::outside_text::keep_drafts(&daemon);
+    daemon.on::<methods::FoldersDraftModel>(|p| {
+        let (saved, compare) = match p["folderId"].as_str().unwrap() {
+            "boats" => (vec!["o", "k"], true),
+            "skiffs" => (vec!["k", "o"], true),
+            _ => (vec!["o"], false),
+        };
+        Ok(json!({"folderId": p["folderId"], "modelIds": saved, "compare": compare}))
+    });
+    let store = store_of(&pane, vcx);
+    let compared = |vcx: &mut VisualTestContext| {
+        store.read_with(vcx, |c, _| c.turn_options(vec![]).compare_models)
+    };
+    let alone = Vec::<String>::new();
+
+    for (folder, answer) in [
+        ("boats", vec!["o", "k"]),
+        ("skiffs", vec!["k", "o"]),
+        ("kites", vec![]),
+        ("boats", vec!["o", "k"]),
+    ] {
+        usually(folder, &stores, vcx);
+        assert_eq!(compared(vcx), answer, "{folder}");
+    }
+    pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+    vcx.run_until_parked();
+    assert_eq!(compared(vcx), alone);
+    assert_eq!(next(&pane, vcx), goes("o", ""), "on the model it had");
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(compared(vcx), ["o", "k"], "put back");
+    put_in(None, &pane, vcx);
+    assert_eq!(compared(vcx), alone);
+
+    visit_another_chat(&stores, vcx);
+    assert_eq!(compared(vcx), ["o", "k"], "a new chat");
+    store.update(vcx, |c, cx| c.remove_compare_with("k", cx));
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.set_text("Pack the kite", window, cx));
+    });
+    wait_past_saves(vcx);
+    visit_another_chat(&stores, vcx);
+    assert_eq!(composer_text(&pane, vcx), "Pack the kite");
+    assert_eq!(compared(vcx), alone, "taken away, with the words");
+    usually("skiffs", &stores, vcx);
+    assert_eq!(compared(vcx), ["k", "o"], "another folder's");
+
+    store.update(vcx, |c, cx| c.select_model("o", cx));
+    vcx.run_until_parked();
+    usually("boats", &stores, vcx);
+    assert_eq!(compared(vcx), alone, "beside a model picked by hand");
+}
+
 fn visit_another_chat(stores: &Stores, vcx: &mut VisualTestContext) {
     stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
     vcx.run_until_parked();
@@ -629,6 +688,102 @@ fn new_chat_goes_by_the_usual_folder_it_was_in_already(cx: &mut TestAppContext) 
     assert_eq!(next(&pane, vcx), goes("o", "boats"));
 }
 
+/// What a first message says of the pick in its box: the model picked there,
+/// whatever this message goes to, or that there is none. Where New Chat shows
+/// the account's model it says nothing.
+#[gpui_kit::test]
+fn a_first_message_tells_the_pick_of_its_box(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = folders_bench(cx);
+    let store = store_of(&pane, vcx);
+    let told = |vcx: &mut VisualTestContext| {
+        store.read_with(vcx, |c, _| {
+            let turn = c.turn_options(vec![]);
+            (turn.model, turn.picked)
+        })
+    };
+    let says = |model: &str, picked: Option<&str>| (Some(model.into()), picked.map(Into::into));
+    assert_eq!(told(vcx), says("k", None));
+    usually("boats", &stores, vcx);
+    assert_eq!(told(vcx), says("o", Some("")), "the folder's");
+
+    store.update(vcx, |c, cx| c.select_model("k", cx));
+    vcx.run_until_parked();
+    assert_eq!(told(vcx), says("k", Some("k")));
+    // `@` is for the one message.
+    let owl = serde_json::from_value(json!({"id": "o", "name": "Owl"})).unwrap();
+    store.update(vcx, |c, cx| c.set_mention(Some(owl), cx));
+    assert_eq!(told(vcx), says("o", Some("k")));
+    store.update(vcx, |c, cx| c.set_mention(None, cx));
+
+    // Of a comparison, too: the chat goes on with the one picked.
+    let owl = serde_json::from_value(json!({"id": "o", "name": "Owl"})).unwrap();
+    store.update(vcx, |c, cx| c.toggle_compare_with(owl, cx));
+    let compared = store.read_with(vcx, |c, _| c.turn_options(vec![]));
+    assert_eq!(compared.compare_models, ["k", "o"]);
+    assert_eq!(compared.picked.as_deref(), Some("k"));
+    store.update(vcx, |c, cx| c.clear_compare(cx));
+
+    // Another box's pick is the account's by now: this one keeps its own.
+    let listed = |models: serde_json::Value| {
+        daemon.on::<methods::ModelsList>(move |_| Ok(json!({"models": models, "selectedId": "o"})));
+    };
+    listed(json!([{"id": "k", "name": "Kestrel"}, {"id": "o", "name": "Owl"}]));
+    store.update(vcx, |c, cx| c.refresh_models(cx));
+    vcx.run_until_parked();
+    assert_eq!(told(vcx), says("k", Some("k")));
+    // It is gone.
+    listed(json!([{"id": "o", "name": "Owl"}]));
+    store.update(vcx, |c, cx| c.refresh_models(cx));
+    vcx.run_until_parked();
+    assert_eq!(told(vcx), says("o", Some("")));
+
+    // A folder's own page is another box, also on the account's model.
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder("kites".into(), cx));
+    vcx.run_until_parked();
+    assert_eq!(told(vcx), says("o", Some("")));
+}
+
+/// A pick the daemon refuses is none: what the chat had before is back.
+#[gpui_kit::test]
+fn a_refused_pick_gives_way_to_the_one_before(cx: &mut TestAppContext) {
+    for first in [false, true] {
+        let (daemon, stores, pane, vcx) = folders_bench(cx);
+        usually("boats", &stores, vcx);
+        let store = store_of(&pane, vcx);
+        if first {
+            store.update(vcx, |c, cx| c.select_model("k", cx));
+            vcx.run_until_parked();
+        }
+        daemon.on::<methods::ModelsSelect>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+        });
+        let refused = if first { "o" } else { "k" };
+        store.update(vcx, |c, cx| c.select_model(refused, cx));
+        vcx.run_until_parked();
+        let back = if first { "k" } else { "o" };
+        assert_eq!(next(&pane, vcx), goes(back, "boats"), "first {first}");
+    }
+}
+
+/// The Temporary switch was just moved, and the list for that kind of chat is on
+/// its way: a call names the account's model that went along.
+#[gpui_kit::test]
+fn a_call_right_after_the_temporary_switch_names_the_model(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = folders_bench(cx);
+    let lists = daemon.hold::<methods::ModelsList>();
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    vcx.run_until_parked();
+    assert!(!store_of(&pane, vcx).read_with(vcx, |c, _| c.list_answered()));
+    pane.update(vcx, |p, cx| p.call_in_new_chat(cx));
+    vcx.run_until_parked();
+    let calls = daemon.calls::<methods::CallsStart>();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["model"], "k");
+    lists.release();
+}
+
 /// New Chat pressed while an empty one shows already: taken out of its folder,
 /// that chat keeps the folder's model as any other does.
 #[gpui_kit::test]
@@ -641,4 +796,43 @@ fn new_chat_pressed_twice_is_put_elsewhere_on_its_model(cx: &mut TestAppContext)
     assert_eq!(next(&pane, vcx), goes("o", ""));
     put_in(Some("boats"), &pane, vcx);
     assert_eq!(next(&pane, vcx), goes("o", "boats"));
+}
+
+/// Words for a picked model that is gone go to no other as they are sent: Send empties
+/// the box first, and a refusal puts them back there.
+#[gpui_kit::test]
+fn words_for_a_model_that_is_gone_are_sent_to_no_other(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = folders_bench(cx);
+    let store = store_of(&pane, vcx);
+    store.update(vcx, |c, cx| c.select_model("k", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.offline = false;
+            c.set_text("When is it low?", window, cx);
+        });
+    });
+    wait_past_saves(vcx);
+    daemon.on::<methods::ModelsList>(|_| {
+        Ok(json!({"models": [{"id": "o", "name": "Owl"}], "selectedId": "o"}))
+    });
+    store.update(vcx, |c, cx| c.refresh_models(cx));
+    vcx.run_until_parked();
+    daemon.on::<methods::TurnsSend>(|p| {
+        let mut gone = conduit_daemon::protocol::error("resource.notFound", "gone");
+        let model = p["model"].as_str().unwrap_or_default().to_string();
+        gone.args.insert("model".into(), model);
+        Err(gone)
+    });
+    for sent in 1..=2 {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.submit(window, cx))
+        });
+        wait_past_saves(vcx);
+        let sends = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sends.len(), sent);
+        assert_eq!(sends[sent - 1]["model"], "k", "the {sent}. time");
+        assert_eq!(composer_text(&pane, vcx), "When is it low?");
+        assert!(store.read_with(vcx, |c, _| c.selected_model().is_none()));
+    }
 }

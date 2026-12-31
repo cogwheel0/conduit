@@ -25,12 +25,14 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -186,8 +188,28 @@ final class _HeldFolders extends Folders {
   }
 }
 
+/// Runs [next] as a chat is next looked for.
+final class _ChatReads extends QueryInterceptor {
+  void Function()? next;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('FROM "chats"')) {
+      final now = next;
+      next = null;
+      now?.call();
+    }
+    return executor.runSelect(statement, args);
+  }
+}
+
 void main() {
   late AppDatabase db;
+  late _ChatReads reads;
   late _Api asked;
   late _Api rebuilt;
   late _Api? client;
@@ -201,7 +223,8 @@ void main() {
   late ProviderContainer container;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    reads = _ChatReads();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     addTearDown(db.close);
     asked = _Api();
     addTearDown(asked.dispose);
@@ -329,13 +352,7 @@ void main() {
   });
 
   for (final (sent, change) in <(String, Future<void> Function())>[
-    ('archive', () => archiveConversation(container, 'local:new', true)),
     ('delete', () => deleteConversation(container, 'local:new')),
-    ('pin', () => pinConversation(container, 'local:new', true)),
-    (
-      'rename',
-      () => renameOpenWebUiConversation(container, 'local:new', 'Seeds'),
-    ),
   ]) {
     test('a chat created on the server while its $sent waits for it is known '
         'there by its new id, and has that one\'s lock', () async {
@@ -371,6 +388,75 @@ void main() {
       await changing;
 
       check(asked.sent).deepEquals(['$sent srv-new']);
+    });
+  }
+
+  test('a pin of a chat not on this device is not sent as an account that '
+      'took over while it was looked for', () async {
+    reads.next = changeAccount;
+    await check(
+      pinConversation(container, 'elsewhere', true),
+    ).throws<OpenWebUiAccountChangedException>();
+
+    check(reads.next).isNull();
+    check(asked.sent).isEmpty();
+  });
+
+  for (final (what, change, made)
+      in <
+        (
+          String,
+          Future<void> Function(),
+          bool Function(ChatRow chat, ChatUpdateEdits edits),
+        )
+      >[
+        (
+          'pin',
+          () => pinConversation(container, 'local:new', true),
+          (chat, edits) => chat.pinned && edits.pin,
+        ),
+        (
+          'archive',
+          () => archiveConversation(container, 'local:new', true),
+          (chat, edits) => chat.archived && edits.archive,
+        ),
+        (
+          'rename',
+          () => renameOpenWebUiConversation(container, 'local:new', 'Seeds'),
+          (chat, edits) => chat.title == 'Seeds' && edits.title,
+        ),
+      ]) {
+    test('a chat created on the server while its $what waits for it is changed '
+        'and queued under its new id', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'local:new',
+        title: 'New',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      final created = Completer<void>();
+      final creating = container
+          .read(chatLocksProvider)
+          .runExclusive('local:new', () => created.future);
+
+      final changing = change();
+      await pumpEventQueue();
+      final remapper = IdRemapper(db);
+      addTearDown(remapper.dispose);
+      await remapper.remapChat(
+        localId: 'local:new',
+        serverId: 'srv-new',
+        serverCreatedAt: 1,
+        serverUpdatedAt: 1,
+      );
+      created.complete();
+      await creating;
+      await changing;
+
+      final chat = (await db.chatsDao.getChat('srv-new'))!;
+      final edits = await db.outboxDao.pendingChatEdits('srv-new');
+      check(made(chat, edits)).isTrue();
+      check(asked.sent).isEmpty();
     });
   }
 
@@ -637,7 +723,11 @@ void main() {
       check((await db.chatsDao.getChat('chat'))!.archived).isTrue();
     });
 
-    test('a delete leaves a chat of its id made since alone', () async {
+    test('a delete of somebody else\'s leaves a chat of its id made since '
+        'alone', () async {
+      await db
+          .update(db.chats)
+          .write(const ChatsCompanion(userId: Value('mara')));
       // Next in the chat's lock, right behind the delete.
       late final Future<void> madeAgain;
       asked.whileDeleting = () => madeAgain = container

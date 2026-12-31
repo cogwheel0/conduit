@@ -31,6 +31,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +94,36 @@ void main() {
       expect(find.byType(NotesListTab).hitTestable(), findsOneWidget);
     },
   );
+
+  testWidgets("a page's search words go with their account", (tester) async {
+    final account = NotifierProvider<_Account, PrimaryAccountRef>(_Account.new);
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        shellChat: _chat(),
+        initialLocation: Routes.notes,
+        extraOverrides: [
+          primaryAccountProvider.overrideWith((ref) => ref.watch(account)),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('destination-search-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'low tide');
+    await tester.pumpAndSettle();
+    String words() =>
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+    expect(words(), 'low tide');
+
+    ProviderScope.containerOf(tester.element(find.byType(EditableText)))
+        .read(account.notifier)
+        .use(const PrimaryAccountRef.libreChat('orchard'));
+    await tester.pumpAndSettle();
+    expect(words(), isEmpty);
+  });
 
   testWidgets('disabled layout redirects an initial main-pane destination', (
     tester,
@@ -1109,6 +1140,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
+    // The server's answer, not a search that failed.
+    expect(find.text('No results'), findsOneWidget);
     expect(tester.widget<TextField>(mainSearch).controller!.text, 'unmatched');
     await tester.tapAt(const Offset(380, 420));
     await tester.pumpAndSettle();
@@ -1126,4 +1159,10 @@ void main() {
 class _MutableLayoutSettings extends AppSettingsNotifier {
   @override
   AppSettings build() => const AppSettings(slidingSidebarEnabled: true);
+}
+
+final class _Account extends Notifier<PrimaryAccountRef> {
+  @override
+  PrimaryAccountRef build() => const PrimaryAccountRef.openWebUi('harbour');
+  void use(PrimaryAccountRef account) => state = account;
 }

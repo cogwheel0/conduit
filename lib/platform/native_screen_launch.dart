@@ -6,7 +6,7 @@ import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show primaryAccountProvider;
+    show personInChargeProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,8 +31,9 @@ import '../features/navigation/providers/sidebar_providers.dart'
         closeSidebarSearch,
         sidebarHistoryTabProvider,
         sidebarNavigationSnapshotProvider;
+import '../features/navigation/utils/open_listed_chat.dart';
 import '../features/navigation/widgets/chats_drawer.dart'
-    show openSidebarConversation, showSidebarFolderPage;
+    show showSidebarFolderPage;
 import '../features/navigation/widgets/drawer_shell_page.dart'
     show openAppSettings;
 import '../features/navigation/widgets/sidebar_page.dart'
@@ -77,7 +78,7 @@ Future<NativeScreenOutcome> presentNativeScreen(
   whereShown: () => whereFlutterShows(context, ref),
   openChat: (chat) async {
     if (!context.mounted) return;
-    await openSidebarConversation(context, ref, chat);
+    await openSidebarConversation(context, ref, chat, page: false);
   },
   shareChat: (chat) async {
     if (!context.mounted) return;
@@ -102,7 +103,12 @@ NativeDrawerHandOffs nativeDrawerHandOffs(
       context.mounted ? resolveHandedBackChat(ref, chatId) : null,
   openChat: (chat) async {
     if (!context.mounted) return PlatformNativeDrawerHandOffOutcome.cancelled;
-    return switch (await openSidebarConversation(context, ref, chat)) {
+    return switch (await openSidebarConversation(
+      context,
+      ref,
+      chat,
+      page: false,
+    )) {
       ConversationSelectionDisposition.committed =>
         PlatformNativeDrawerHandOffOutcome.committed,
       ConversationSelectionDisposition.canceled =>
@@ -232,7 +238,7 @@ Object? whereFlutterShows(BuildContext context, WidgetRef ref) =>
         NavigationService.currentRouteRevision,
         ref.read(conversationSelectionProvider).generation,
         ref.read(activeConversationProvider)?.id,
-        ref.read(primaryAccountProvider),
+        ref.read(personInChargeProvider),
       )
     : null;
 

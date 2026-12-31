@@ -615,7 +615,8 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       try {
         permissions = await ref.read(userPermissionsProvider.future);
       } catch (_) {
-        // Unreadable permissions grant a non-admin nothing.
+        // The server's last word, or, without one, nothing.
+        if (ref.mounted) permissions = ref.read(accountPermissionsProvider);
       }
     }
     if (!_ownerIsCurrent) {

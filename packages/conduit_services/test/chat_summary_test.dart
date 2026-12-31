@@ -198,6 +198,17 @@ void main() {
       );
     });
 
+    test('none where an answer kept its id as it was written again: by id its '
+        'versions are not to be told apart', () {
+      for (final (id, versions) in [
+        ('b1', ['a1', 'a1']),
+        ('b1', ['a1', 'b1']),
+        ('a1', ['a1', 'a1']),
+      ]) {
+        expect(siblingIdsOf(message(id, versions: versions), null), isEmpty);
+      }
+    });
+
     test('versions then the shown one when the parent does not say', () {
       expect(
         siblingIdsOf(message('a2', versions: <String>['a1']), null),

@@ -305,12 +305,14 @@ class DraftItems implements DraftBoxesWatcher {
   /// behind its words: their [texts], and beside them their [files] as they are,
   /// uploads and all, and [beside]. All of it is stored when this is done, or
   /// nothing, which it then throws: a [StateError] where the chat has no draft.
-  /// The answer are the files that can't be stored.
+  /// The answer are the files that can't be stored. What was kept of them as they
+  /// waited ([instead]) goes in the same write.
   Future<List<FileUploadState>> append(
     String scopedId, {
     required List<String> texts,
     required List<FileUploadState> files,
     required List<ChatContextAttachment> beside,
+    Set<String> instead = const {},
   }) async {
     final box = _draftsOf(scopedId).firstOrNull;
     final context = (_drafts[box]?.context ?? _reading[box]?.context);
@@ -343,7 +345,7 @@ class DraftItems implements DraftBoxesWatcher {
         final draft = boxes.withMessages(store, chatId, row, texts);
         inBoxes = draft.stored;
         return draft.row;
-      }, stored: () => inBoxes());
+      }, stored: () => inBoxes(), instead: instead);
       _wrote(draft, items);
       lost.addAll([
         for (final file in files)
@@ -363,6 +365,22 @@ class DraftItems implements DraftBoxesWatcher {
       _onTheWay.remove(more);
     }
     return lost;
+  }
+
+  /// What a message that waits holds beside its words, as a draft stores it.
+  /// [known] is what was stored of it before.
+  Future<List<String>> storedAs(
+    List<FileUploadState> files,
+    List<ChatContextAttachment> beside, {
+    List<String> known = const [],
+  }) async {
+    final held = (files: files, beside: beside);
+    _onTheWay.add(held);
+    try {
+      return await _encoded(held, _filesIn(known));
+    } finally {
+      _onTheWay.remove(held);
+    }
   }
 
   _Held _heldBy(BoxDraft draft) => (
@@ -479,11 +497,19 @@ class DraftItems implements DraftBoxesWatcher {
     }
   }
 
-  Future<List<String>> _payloads(_Draft draft, _Held held) async {
+  Future<List<String>> _payloads(_Draft draft, _Held held) async => [
+    ...await _encoded(held, draft.files),
+    ...draft.unreadable,
+  ];
+
+  Future<List<String>> _encoded(
+    _Held held,
+    Map<String, StoredComposerFile> stored,
+  ) async {
     final files = <String, StoredComposerFile>{};
     for (final file in held.files) {
       final id = file.storedId;
-      final known = draft.files[id];
+      final known = stored[id];
       final now = await _fileOf(file, id, known);
       if ((now == null ? known : known?.updatedBy(now) ?? now)
           case final stored?) {
@@ -494,7 +520,6 @@ class DraftItems implements DraftBoxesWatcher {
       for (final file in files.values) file.encode(),
       for (final attachment in held.beside)
         StoredComposerContext(attachment).encode(),
-      ...draft.unreadable,
     ];
   }
 
@@ -709,10 +734,11 @@ class DraftItems implements DraftBoxesWatcher {
     var fileId = file.fileId;
     var failed = file.failed;
     var error = file.error;
-    // No stored upload says how far one to LibreChat had come.
+    // LibreChat deletes what isn't sent within the hour: nothing is left twice
+    // where one goes up again. Only a try that failed waits for Try Again.
     var unsure =
-        file.unsure ||
-        !failed && file.destination == AttachmentDestination.libreChat;
+        file.unsure &&
+        (failed || file.destination != AttachmentDestination.libreChat);
     final rows = <String>[];
     if (fileId == null) {
       final names = {

@@ -20,14 +20,17 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla, Image,
-    ImageFormat, RenderImage, Rgba, Role, SharedString, StyledText, SvgRenderer, Window, div, img,
-    px, relative,
+    AnyElement, App, BorderStyle, ClipboardItem, Div, Edges, ElementId, Entity, FontWeight,
+    HighlightStyle, Hsla, Image, ImageFormat, Pixels, RenderImage, Rgba, Role, SharedString,
+    StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative, transparent_black,
 };
+
+use ratex_parser::macro_expander::{FnMacroHandler, MacroDefinition};
 
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, mono_font, with_alpha};
+use crate::views::code_marks::{self, CodeMarks, Place};
 use crate::views::focus::{ControlExt as _, Ring};
 use crate::views::kit::ClickHandler;
 
@@ -37,8 +40,8 @@ pub const CITE_SCHEME: &str = "conduit-cite:";
 /// A TextView over `state` with every Conduit plugin.
 pub fn text_view(state: &Entity<TextViewState>) -> TextView {
     TextView::new(state)
-        .plugin(InlineMath)
-        .plugin(BlockMath)
+        .plugin(InlineMath::default())
+        .plugin(BlockMath::default())
         .plugin(CodeBlockPlugin::default())
         .plugin(CitationPlugin)
 }
@@ -54,6 +57,94 @@ pub fn previewable(lang: &str) -> bool {
         lang.to_ascii_lowercase().as_str(),
         "html" | "svg" | "mermaid" | "chart" | "vega-lite"
     )
+}
+
+/// What is behind an element that stands in the text for a node.
+#[derive(Clone)]
+pub struct Fill {
+    pub color: Hsla,
+    /// Takes where the element is laid out.
+    pub place: Option<Place>,
+}
+
+/// The fill for a node's element, if it has one: the text view paints its own behind
+/// words alone.
+///
+/// A node that nothing is drawn for has none: the text view draws its words then, in
+/// one piece as wide as the line, and can't be told a fill for them.
+pub type FillOf = Arc<dyn Fn(&MarkdownNode, &App) -> Option<Fill> + Send + Sync>;
+
+/// `element`, as it stands in a line, on its `fill`. It takes the same room with
+/// one as without.
+pub fn filled(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
+    let Some(color) = fill.as_ref().map(|fill| fill.color) else {
+        return element.into_any_element();
+    };
+    let ground = div().flex().flex_none().rounded(px(3.)).bg(color);
+    placed(ground.child(element), fill)
+}
+
+/// [`filled`] for an element that has the fill's colour as a ground of its own.
+pub fn placed(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
+    let Some(Fill { color, place }) = fill else {
+        return element.into_any_element();
+    };
+    // Not a block, through which the margins of `element` would fall together.
+    div()
+        .on_children_prepainted(move |bounds, _, _| {
+            if let Some(place) = &place {
+                place.set(bounds.first().copied());
+            }
+        })
+        .flex()
+        .flex_none()
+        .debug_selector(move || format!("fill-{:.2}", color.a))
+        .child(element)
+        .into_any_element()
+}
+
+/// `element` in `holder`, framed in its `fill`'s colour: a picture, or a card, covers
+/// what is behind it. It takes the same room with a frame as without.
+pub fn framed(
+    holder: Div,
+    element: impl IntoElement,
+    fill: Option<Fill>,
+    radius: Pixels,
+) -> AnyElement {
+    let Some(Fill { color, place }) = fill else {
+        return holder.child(element).into_any_element();
+    };
+    let at = Place::default();
+    let frame = canvas(|_, _, _| {}, {
+        let at = at.clone();
+        // Behind words a colour is easier to see than as a line.
+        let color = color.alpha((color.a * 2.).min(1.));
+        move |_, _, window, _| {
+            if let Some(bounds) = at.get() {
+                let line = quad(
+                    bounds,
+                    radius,
+                    transparent_black(),
+                    Edges::all(px(3.)),
+                    color,
+                    BorderStyle::Solid,
+                );
+                window.paint_quad(line);
+            }
+        }
+    });
+    holder
+        .relative()
+        .on_children_prepainted(move |bounds, _, _| {
+            at.set(bounds.first().copied());
+            if let Some(place) = &place {
+                place.set(at.get());
+            }
+        })
+        .debug_selector(move || format!("fill-{:.2}", color.a))
+        .child(element)
+        .child(frame.absolute().size_full())
+        .into_any_element()
 }
 
 // ── Math ─────────────────────────────────────────────────────────────────
@@ -110,7 +201,7 @@ fn draw_math(
 ) -> Option<MathImage> {
     let mut options = ratex_layout::LayoutOptions::default();
     (options.color.r, options.color.g, options.color.b) = (color.r, color.g, color.b);
-    let math = ratex_layout::layout(&ratex_parser::parse(latex).ok()?, &options);
+    let math = ratex_layout::layout(&parse_math(latex)?, &options);
     let mut page = ratex_render::RenderOptions {
         font_size,
         padding: MATH_PAD,
@@ -132,6 +223,61 @@ fn draw_math(
     ))
 }
 
+fn parse_math(latex: &str) -> Option<Vec<ratex_parser::ParseNode>> {
+    if !latex.contains(PROVIDE) {
+        return ratex_parser::parse(latex).ok();
+    }
+    let mut parser = ratex_parser::Parser::new(without_math_delimiters(latex));
+    let provide = MacroDefinition::Function(PROVIDE_COMMAND);
+    parser.gullet.set_macro(PROVIDE.into(), provide);
+    parser.parse().ok()
+}
+
+/// `latex` without `$` or `$$` around it, which `ratex_parser::parse` takes off
+/// and the parser itself doesn't.
+fn without_math_delimiters(latex: &str) -> &str {
+    let latex = latex.trim();
+    ["$$", "$"]
+        .iter()
+        .find_map(|d| latex.strip_prefix(d)?.strip_suffix(d))
+        .map_or(latex, str::trim)
+}
+
+const PROVIDE: &str = r"\providecommand";
+
+/// RaTeX's own: it defines the name, taken or not.
+static DEFINE: std::sync::LazyLock<Option<FnMacroHandler>> =
+    std::sync::LazyLock::new(
+        || match ratex_parser::Parser::new("").gullet.get_macro(PROVIDE) {
+            Some(MacroDefinition::Function(define)) => Some(*define),
+            _ => None,
+        },
+    );
+
+/// [`DEFINE`], but for a name that is taken, which it leaves alone, as in TeX
+/// and KaTeX.
+const PROVIDE_COMMAND: FnMacroHandler = |gullet| {
+    // A macro's tokens are in the order of a stack, the first one last.
+    let Some(name) = gullet.consume_arg(None)?.tokens.pop() else {
+        return Err(ratex_parser::ParseError::msg("a name was expected"));
+    };
+    if !gullet.is_defined(&name.text) {
+        let Some(define) = *DEFINE else {
+            return Err(ratex_parser::ParseError::msg("nothing defines it"));
+        };
+        gullet.push_token(name);
+        return define(gullet);
+    }
+    gullet.consume_spaces();
+    while gullet.future().text == "[" {
+        gullet.pop_token();
+        gullet.consume_arg(Some(&["]"]))?;
+        gullet.consume_spaces();
+    }
+    gullet.consume_arg(None)?;
+    Ok(vec![])
+};
+
 /// Formulas kept rendered. A streamed formula passes through many partial
 /// strings, so the cache starts over once it holds this many.
 const MATH_CACHE_MAX: usize = 256;
@@ -144,7 +290,10 @@ fn bounded_insert<K: std::hash::Hash + Eq, V>(cache: &mut HashMap<K, V>, key: K,
 }
 
 /// `$…$`, through RaTeX.
-pub struct InlineMath;
+#[derive(Default)]
+pub struct InlineMath {
+    pub fill: Option<FillOf>,
+}
 
 impl MarkdownPlugin for InlineMath {
     fn name(&self) -> &str {
@@ -177,6 +326,7 @@ impl MarkdownPlugin for InlineMath {
         let math = node.data::<Math>()?;
         let size = f32::from(context.font_size());
         let color = cx.theme().foreground;
+        let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
         let (image, w, h, baseline) = render_math(
             &math.latex,
             size,
@@ -184,17 +334,35 @@ impl MarkdownPlugin for InlineMath {
             color,
             cx.svg_renderer(),
         )?;
+        let baseline = px(baseline - MATH_PAD);
+        // The fill is that of a word in its line, and more where the formula is higher
+        // or deeper. It reaches out of the formula's box, which keeps its room.
+        let ground = fill.as_ref().map(|fill| {
+            let (text, line) = (window.text_system(), context.line_height());
+            let font = text.resolve_font(&context.text_style().font());
+            let size = context.font_size();
+            // A font tells its descent below zero, which `baseline_offset` overlooks.
+            let (ascent, descent) = (text.ascent(font, size), text.descent(font, size).abs());
+            let above = baseline - ((line - ascent - descent) / 2. + ascent);
+            let top = above.min(px(0.));
+            let bottom = (above + line).max(px(h - 2. * MATH_PAD));
+            let ground = div().absolute().left_0().right_0().top(top).h(bottom - top);
+            ground.rounded(px(3.)).bg(fill.color)
+        });
         // Pull in the raster padding so neighbouring words keep their gap.
-        Some(
-            InlineElement::new(
-                img(image)
-                    .w(px(w))
-                    .h(px(h))
-                    .mx(px(-MATH_PAD + 1.))
-                    .my(px(-MATH_PAD)),
-            )
-            .with_baseline(px(baseline - MATH_PAD)),
-        )
+        let formula = img(image)
+            .w(px(w))
+            .h(px(h))
+            .mx(px(-MATH_PAD + 1.))
+            .my(px(-MATH_PAD));
+        let formula = match ground {
+            Some(ground) => {
+                let on_ground = div().relative().flex().flex_none();
+                placed(on_ground.child(ground).child(formula), fill)
+            }
+            None => formula.into_any_element(),
+        };
+        Some(InlineElement::new(formula).with_baseline(baseline))
     }
 }
 
@@ -206,7 +374,10 @@ struct DisplayMath {
 }
 
 /// `$$…$$`, through RaTeX.
-pub struct BlockMath;
+#[derive(Default)]
+pub struct BlockMath {
+    pub fill: Option<FillOf>,
+}
 
 impl MarkdownPlugin for BlockMath {
     fn is_block(&self) -> bool {
@@ -243,14 +414,29 @@ impl MarkdownPlugin for BlockMath {
         let color = cx.theme().foreground;
         let size = cx.conduit().metrics.body * 1.3;
         let images = cx.svg_renderer();
+        let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
+        let ground = fill.as_ref().map(|fill| fill.color);
         let body = match render_math(&latex, size, window.scale_factor(), color, images) {
-            Some((image, w, h, _)) => img(image).w(px(w)).h(px(h)).into_any_element(),
+            Some((image, w, h, _)) => img(image)
+                .w(px(w))
+                .h(px(h))
+                .when_some(ground, |d, color| d.rounded(px(3.)).bg(color))
+                .into_any_element(),
             None => div()
                 .font_family(mono_font())
+                .when_some(ground, |d, color| d.rounded(px(3.)).bg(color))
                 .child(SharedString::from(latex.clone()))
                 .into_any_element(),
         };
         div()
+            .when_some(fill, |d, Fill { color, place }| {
+                d.debug_selector(move || format!("fill-{:.2}", color.a))
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(place) = &place {
+                            place.set(bounds.first().copied());
+                        }
+                    })
+            })
             .id(ElementId::NamedInteger("math".into(), at as u64))
             .role(Role::Math)
             .aria_label(format!("math: {latex}"))
@@ -327,7 +513,7 @@ impl MarkdownPlugin for CodeBlockPlugin {
 }
 
 type Highlights = Vec<(std::ops::Range<usize>, HighlightStyle)>;
-type HighlightKey = (String, u64, bool);
+type HighlightKey = (String, u64);
 
 /// Highlighted code kept: a block streaming into an open fence is a new
 /// text every frame, so the cache is emptied when it outgrows this.
@@ -375,19 +561,35 @@ fn highlights(lang: &str, code: &str, cx: &App) -> Highlights {
         static CACHE: std::cell::RefCell<HashMap<HighlightKey, Highlights>> = Default::default();
     }
     let theme = cx.theme().highlight_theme.clone();
-    let dark = cx.theme().is_dark();
+    let look = cx.conduit();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     code.hash(&mut hasher);
-    let key = (lang.to_string(), hasher.finish(), dark);
+    // The colours follow the panel's, on the page and in a bubble.
+    for fill in [look.code_fill(false), look.code_fill(true)] {
+        [fill.h, fill.s, fill.l].map(f32::to_bits).hash(&mut hasher);
+    }
+    let key = (lang.to_string(), hasher.finish());
     if let Some(hit) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return hit;
     }
     let rope = gpui_kit::component::Rope::from_str(code);
-    let styles = with_highlighter(lang, |highlighter| {
+    let mut styles = with_highlighter(lang, |highlighter| {
         highlighter.update(None, &rope, None);
         highlighter.styles(&(0..code.len()), theme.as_ref())
     })
     .unwrap_or_default();
+    // A handful of colours, over and over.
+    let mut known: Vec<(Hsla, Hsla)> = vec![];
+    for color in styles.iter_mut().filter_map(|(_, s)| s.color.as_mut()) {
+        let from = *color;
+        *color = match known.iter().find(|(known, _)| *known == from) {
+            Some((_, reads)) => *reads,
+            None => {
+                known.push((from, look.code_color(from)));
+                known[known.len() - 1].1
+            }
+        };
+    }
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() >= HIGHLIGHT_CACHE_MAX {
@@ -507,9 +709,12 @@ pub struct CodeBlock {
     footer: Option<AnyElement>,
     /// Starts folded to its header (Always Collapse Code Blocks).
     collapsed: bool,
+    /// Stands in the user's bubble.
+    in_bubble: bool,
     /// What the reader's fold choice is kept under: the block in its
     /// message, which stays the same as streamed code grows.
     fold_key: Option<SharedString>,
+    marks: CodeMarks,
 }
 
 impl CodeBlock {
@@ -521,7 +726,9 @@ impl CodeBlock {
             run: None,
             footer: None,
             collapsed: false,
+            in_bubble: false,
             fold_key: None,
+            marks: CodeMarks::default(),
         }
     }
     /// Run in the header (a Python block whose chat's server runs code).
@@ -544,6 +751,14 @@ impl CodeBlock {
     /// it); otherwise open until folded.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+    pub fn marks(mut self, marks: CodeMarks) -> Self {
+        self.marks = marks;
+        self
+    }
+    pub fn in_bubble(mut self, in_bubble: bool) -> Self {
+        self.in_bubble = in_bubble;
         self
     }
     pub fn lang(mut self, lang: Option<String>) -> Self {
@@ -609,7 +824,12 @@ impl RenderOnce for CodeBlock {
         };
         let chosen =
             window.use_keyed_state(ElementId::Name(fold_id.into()), cx, |_, _| None::<bool>);
-        let open = chosen.read(cx).unwrap_or(!self.collapsed);
+        let mut open = chosen.read(cx).unwrap_or(!self.collapsed);
+        if !open && self.marks.show.is_some() {
+            // As its chevron opens it: to stay.
+            chosen.update(cx, |chosen, _| *chosen = Some(true));
+            open = true;
+        }
         // A folded block shows no code: nothing to highlight.
         let styles = if open {
             self.lang
@@ -681,7 +901,7 @@ impl RenderOnce for CodeBlock {
             .flex_col()
             // SPEC's Code Card: the code-card fill, radius 10, no border.
             .rounded(px(t.radii().code))
-            .bg(t.colors.card)
+            .bg(t.code_fill(self.in_bubble))
             .overflow_hidden()
             .child(
                 div()
@@ -769,6 +989,11 @@ impl RenderOnce for CodeBlock {
                     .clone();
                 let wide = scroll.max_offset().x > px(0.5);
                 let keys = scroll.clone();
+                let text = code_text(
+                    &self.code,
+                    &code_marks::marked(styles, &self.marks.fills, r.text),
+                );
+                let (layout, show, view) = (text.layout().clone(), self.marks.show, scroll.clone());
                 let name =
                     crate::strings::fill(&strings.code_block, &[("name", &language_name(&lang))]);
                 d.child(
@@ -801,8 +1026,8 @@ impl RenderOnce for CodeBlock {
                                 )
                         })
                         .pt(px(2.))
-                        .px(px(12.))
-                        .pb(px(12.))
+                        .px(px(CODE_PAD))
+                        .pb(px(CODE_PAD))
                         .font_family(mono_font())
                         .text_size(px(t.metrics.code))
                         .line_height(relative(CODE_LEADING))
@@ -813,9 +1038,16 @@ impl RenderOnce for CodeBlock {
                         .flex()
                         .child(
                             div()
+                                .on_children_prepainted(move |_, window, _| {
+                                    if let Some((range, place)) = &show {
+                                        place.set(code_marks::show(
+                                            range, &layout, &view, CODE_PAD, window,
+                                        ));
+                                    }
+                                })
                                 .debug_selector(|| "code-card-text".into())
                                 .flex_none()
-                                .child(code_text(&self.code, &styles)),
+                                .child(text),
                         ),
                 )
             })
@@ -868,6 +1100,8 @@ const CODE_GROUP: &str = "conduit-code-card";
 /// action labels 11).
 const CODE_HEAD_BUTTON: f32 = 24.;
 const CODE_HEAD_TEXT: f32 = 11.;
+/// The room around the code.
+const CODE_PAD: f32 = 12.;
 /// Code's line height (SPEC: 1.45).
 const CODE_LEADING: f32 = 1.45;
 
@@ -1135,6 +1369,54 @@ mod tests {
         assert!(shows(r"\colorbox{yellow}{x}", [255, 255, 0]));
         // As written, on a dark page too.
         assert!(shows(r"\color{black}{x}", [0; 3]));
+    }
+
+    /// The phones' engine draws the same cases.
+    #[test]
+    fn providecommand_leaves_a_name_that_is_taken() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../packages/conduit_core/test/fixtures/transcript/provide_command.json"
+        );
+        let file: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let ink = gpui_kit::gpui::white();
+        for case in file["cases"].as_array().unwrap() {
+            let at = |key: &str| case[key].as_str().unwrap();
+            // RaTeX knows no argument with a value of its own, with \newcommand
+            // neither: it draws the brackets.
+            if at("name") == "a free name with an argument of its own" {
+                continue;
+            }
+            assert_eq!(
+                pixels(at("formula"), ink),
+                pixels(at("same"), ink),
+                "{}",
+                at("name")
+            );
+        }
+        // What only this engine's own handling can get wrong: `\newcommand` made
+        // another name for it, and a formula in its delimiters.
+        for (formula, same) in [
+            (
+                r"\let\newcommand\providecommand\providecommand{\foo}{r}\foo",
+                "r",
+            ),
+            (r"$\providecommand{\R}{r}\R$", r"\R"),
+            (r"$$ \providecommand{\R}{r}\R $$", r"\R"),
+        ] {
+            assert_eq!(pixels(formula, ink), pixels(same, ink), "{formula}");
+        }
+        // Cut off while it is still being written.
+        for latex in [
+            PROVIDE,
+            r"\providecommand{\R}[",
+            r"\providecommand{\R}[1",
+            r"\providecommand{\R}{",
+            r"\frac{\providecommand{\R}[}{2}",
+        ] {
+            assert!(parse_math(latex).is_none(), "{latex}");
+        }
     }
 
     #[test]

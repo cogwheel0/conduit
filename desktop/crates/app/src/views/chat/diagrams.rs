@@ -45,8 +45,9 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, mono_font, with_alpha};
+use conduit_components::views::code_marks::CodeMarks;
 use conduit_components::views::focus::{ControlExt as _, Ring};
-use conduit_components::views::markdown::{CodeBlock, code_lines, language_name};
+use conduit_components::views::markdown::{CodeBlock, code_lines, framed, language_name};
 use gpui_kit::base::text::{
     MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast as mdast,
 };
@@ -57,6 +58,7 @@ use gpui_kit::{
     relative,
 };
 
+use super::fence::fence_closed;
 use super::inline_web::InlineWebView;
 use super::preview::{self, PreviewTheme};
 use crate::l10n::ActiveL10n as _;
@@ -130,23 +132,6 @@ pub(super) fn code_blocks(markdown: &str) -> Vec<(String, &str)> {
     out
 }
 
-/// Whether a block's source ends with its closing fence: with a line of the
-/// fence's marks that the parser didn't take for one of its `code`. So nothing
-/// has to be told from what is before it on the line: that can be the marks of a
-/// quote or code that looks like them.
-pub fn fence_closed(source: &str, code: &str) -> bool {
-    let source = source.trim_end_matches(['\n', '\r']);
-    let Some(mark) = source.chars().next().filter(|c| matches!(c, '`' | '~')) else {
-        // An indented block: complete as it stands.
-        return true;
-    };
-    let run = source.chars().take_while(|c| *c == mark).count();
-    let last = source.lines().next_back().unwrap_or_default().trim_end();
-    let marks = last.chars().rev().take_while(|c| *c == mark).count();
-    let code_lines = code.split('\n').count() * usize::from(!code.is_empty());
-    marks >= run && source.lines().count() > code_lines + 1
-}
-
 /// Fenced code in a message: Mermaid and charts drawn inline once complete
 /// (see the module notes), everything else a code block with Copy and,
 /// for HTML, Preview.
@@ -158,6 +143,10 @@ pub struct ChatCodePlugin {
     pub part: Option<super::code_runs::RunPart>,
     /// The message is still being written.
     pub streaming: bool,
+    /// It stands in a bubble, which its blocks stand apart from.
+    pub in_bubble: bool,
+    /// The state of the text it is in.
+    pub text: gpui_kit::EntityId,
 }
 
 impl MarkdownPlugin for ChatCodePlugin {
@@ -198,55 +187,59 @@ impl MarkdownPlugin for ChatCodePlugin {
             at: 0,
         });
         let kind = data.lang.as_deref().and_then(diagram_kind);
+        let marks = super::found::in_block(self.text, node, cx);
         match kind {
             Some(kind) if data.closed || !self.streaming => {
-                diagram_block(&self.key, data.at, kind, &data.code, window, cx)
+                let fill = super::found::fill_in(&marks, 0..data.code.len());
+                let diagram = diagram_block(
+                    &self.key,
+                    data.at,
+                    kind,
+                    &data.code,
+                    self.in_bubble,
+                    window,
+                    cx,
+                );
+                let radius = px(cx.conduit().radii().code);
+                match fill {
+                    Some(_) => framed(div().w_full().flex().flex_col(), diagram, fill, radius),
+                    None => diagram,
+                }
             }
-            _ => code_block(
-                data.lang,
-                data.code,
-                crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
-                self.key.clone(),
-                SharedString::from(format!("{}-{}", self.key, data.at)),
-                self.part
-                    .as_ref()
-                    .map(|part| (self.key.as_ref(), part, data.at)),
-                cx,
-            ),
+            _ => self.code_block(data, marks, cx),
         }
     }
 }
 
-/// Code as a code block, with Preview for HTML, Mermaid and charts, and
-/// Run for Python where the chat's server runs code (`run`: the answer
-/// row's key, the stretch of its text and where the block starts in it);
-/// folded to its header with Always Collapse Code Blocks.
-fn code_block(
-    lang: Option<String>,
-    code: String,
-    collapsed: bool,
-    message: SharedString,
-    key: SharedString,
-    run: Option<(&str, &super::code_runs::RunPart, usize)>,
-    cx: &mut App,
-) -> AnyElement {
-    let block = CodeBlock::new(code.clone())
-        .lang(lang.clone())
-        .collapsed(collapsed)
-        .fold_key(key);
-    let block = match run {
-        Some((key, part, at)) => {
-            super::code_runs::decorate(block, key, part, at, lang.as_deref(), &code, cx)
+impl ChatCodePlugin {
+    /// Code as a code block, with Preview for HTML, Mermaid and charts, and
+    /// Run for Python where the chat's server runs code; folded to its header
+    /// with Always Collapse Code Blocks.
+    fn code_block(&self, data: CodeData, marks: CodeMarks, cx: &mut App) -> AnyElement {
+        let CodeData { lang, code, at, .. } = data;
+        let block = CodeBlock::new(code.clone())
+            .lang(lang.clone())
+            .collapsed(crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks)
+            .in_bubble(self.in_bubble)
+            .marks(marks)
+            .fold_key(format!("{}-{at}", self.key));
+        let block = match &self.part {
+            Some(part) => {
+                super::code_runs::decorate(block, &self.key, part, at, lang.as_deref(), &code, cx)
+            }
+            None => block,
+        };
+        match lang {
+            Some(lang) if preview::preview_kind(&lang).is_some() => {
+                let message = self.key.clone();
+                block
+                    .on_preview(Rc::new(move |_, window, cx| {
+                        preview::open_block_preview(&message, &lang, &code, window, cx)
+                    }))
+                    .into_any_element()
+            }
+            _ => block.into_any_element(),
         }
-        None => block,
-    };
-    match lang {
-        Some(lang) if preview::preview_kind(&lang).is_some() => block
-            .on_preview(Rc::new(move |_, window, cx| {
-                preview::open_block_preview(&message, &lang, &code, window, cx)
-            }))
-            .into_any_element(),
-        _ => block.into_any_element(),
     }
 }
 
@@ -1073,6 +1066,7 @@ pub fn diagram_block(
     at: usize,
     kind: DiagramKind,
     code: &str,
+    in_bubble: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -1285,7 +1279,7 @@ pub fn diagram_block(
         .flex_col()
         // The code card's frame (SPEC): its fill, radius 10, no border.
         .rounded(px(t.radii().code))
-        .bg(t.colors.card)
+        .bg(t.code_fill(in_bubble))
         .overflow_hidden()
         .child(header)
         .children(note)

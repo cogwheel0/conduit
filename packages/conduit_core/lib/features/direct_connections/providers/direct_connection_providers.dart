@@ -25,6 +25,7 @@ import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart'
     show appleOnDeviceOfferedProvider, appleOnDeviceStatusProvider;
@@ -1310,7 +1311,8 @@ typedef _DirectTransportCleanupResources = ({
 /// A dependency-triggered rebuild revokes the previous store's routing authority
 /// synchronously, before the next account/server request is allowed to publish.
 class OpenWebUiDirectConnectionsController
-    extends AsyncNotifier<OpenWebUiDirectConnectionsSnapshot?> {
+    extends AsyncNotifier<OpenWebUiDirectConnectionsSnapshot?>
+    with HeldForAccount<OpenWebUiDirectConnectionsSnapshot?> {
   Future<void> _mutationQueue = Future<void>.value();
   OpenWebUiDirectConnectionStore? _publishedStore;
   OpenWebUiDirectConnectionsSnapshot? _publishedSnapshot;
@@ -1318,6 +1320,7 @@ class OpenWebUiDirectConnectionsController
 
   @override
   Future<OpenWebUiDirectConnectionsSnapshot?> build() async {
+    startForAccount();
     final generation = ++_loadGeneration;
     final cleanup = _captureCleanupResources();
     final store = ref.watch(openWebUiDirectConnectionStoreProvider);

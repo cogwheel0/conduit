@@ -33,13 +33,14 @@ accepted licence (`about.toml`), every Dart package in `conduitd` has a
 licence file, and every directly bundled component's licence is found.
 
 - `about.toml`, `about.hbs`: cargo-about's configuration and template for
-  the Rust crates.
+  the Rust crates. It leaves out crates that say `publish = false`: Conduit's
+  own, and the vendored ones, which `notices.py` lists itself.
 - `notices.py`: puts the file together, with the components bundled
   directly (vendored gpui-pre, accesskit_macos and markdown, the Chromium code
   in AccessKit, Sparkle, WinSparkle, whisper.cpp, the Go modules in the inbuilt
   Tailscale library, SQLite, the Dart runtime, Chart.js, mermaid and
-  dart_dagre in the diagram engine, noVNC, Lucide, Material Symbols' hub mark,
-  the KaTeX fonts) and the Dart packages.
+  dart_dagre in the diagram engine, the models.dev logos, ddgs, noVNC, Lucide,
+  Material Symbols' hub mark, the KaTeX fonts) and the Dart packages.
 - `texts/`: licence texts that no package manager provides (whisper.cpp,
   SQLite's blessing, Chart.js, mermaid, Material Symbols, Chromium's for
   AccessKit; `winsparkle-*`: WinSparkle's and those of wxWidgets, Expat,

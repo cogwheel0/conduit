@@ -21,6 +21,14 @@ pub fn file_needs_https(e: &RpcError) -> bool {
     e.args.get("httpsOnly").is_some_and(|only| only == "true")
 }
 
+/// Whether what `e` ended had written what it was asked to: only the answer to
+/// it couldn't be read. Told as failed, it would be written a second time.
+pub fn was_written(e: &RpcError) -> bool {
+    e.args
+        .get("written")
+        .is_some_and(|written| written == "true")
+}
+
 /// A boxed, `'static` call.
 pub type CallFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
 

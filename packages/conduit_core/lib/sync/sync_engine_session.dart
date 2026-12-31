@@ -1,6 +1,19 @@
 part of 'sync_engine.dart';
 
 extension _SyncSession on SyncEngine {
+  Future<int?> _readWatermark(int cycleEpoch) async {
+    final db = _boundDb;
+    if (db == null) return null;
+    if (!_cycleStillBound(cycleEpoch, 'before-watermark-state-read')) {
+      return null;
+    }
+    final watermark = await db.syncMetaDao.getPullWatermark();
+    if (!_cycleStillBound(cycleEpoch, 'after-watermark-state-read')) {
+      return null;
+    }
+    return watermark;
+  }
+
   void _schedulePreservedJoinable() {
     if (_joinable == null) {
       return;
@@ -68,6 +81,24 @@ extension _SyncSession on SyncEngine {
     }
     _drainer = null;
     _drainerStaleAfterDrain = false;
+  }
+  void _retireActiveDrainerRemapperForCleanup() {
+    final drainer = _drainer;
+    final remapper = _remapper;
+    final forward = _remapForward;
+    if (drainer != null && remapper != null) {
+      (_retiredDrainerRemappers[drainer] ??= <IdRemapper>[]).add(remapper);
+      if (forward != null) {
+        (_retiredDrainerRemapForwards[drainer] ??=
+                <StreamSubscription<RemapEvent>>[])
+            .add(forward);
+      }
+    } else {
+      unawaited(forward?.cancel());
+      unawaited(remapper?.dispose());
+    }
+    _remapForward = null;
+    _remapper = null;
   }
 }
 

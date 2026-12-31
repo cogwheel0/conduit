@@ -58,7 +58,10 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
   /// The account is about to be left, and its answers stopped for that: what
   /// waits for them does not follow.
   void leaveAccount() {
-    final active = _active?.id;
+    // Its answer runs on through the change.
+    final stays =
+        chatOwnerOf(ref.read(activeConversationProvider)) == ChatOwner.device;
+    final active = stays ? null : _active?.id;
     for (final queue in state) {
       if (queue.id == active ||
           queue.kind == ChatDraftQueueChat.openWebUi ||
@@ -79,8 +82,9 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
   /// chat's can't be stored, nor another person's, whose goes once the account
   /// is left ([_dropLeftShared]). A batch that can't be taken back any more, as
   /// it is being written, is waited for, [atMost] that long. When [keep] throws,
-  /// the account stays, and what is left waits as it did before.
-  Future<void> keepAll(
+  /// the account stays, and what is left waits as it did before: the answer does
+  /// that where the account stays for another reason.
+  Future<void Function()> keepAll(
     Future<bool> Function(ChatDraftQueue queue, List<FileUploadState> files)
     keep, {
     Duration atMost = const Duration(seconds: 3),
@@ -91,19 +95,23 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
         if (queue.admissionFailed) queue.id,
     };
     leaveAccount();
+    void stay() {
+      if (!ref.mounted) return;
+      for (final id in _left.difference(left)) {
+        _left.remove(id);
+        if (refused.contains(id)) continue;
+        _replace(id, (queue) => queue._copyWith(admissionFailed: false));
+      }
+      _scheduleDrain();
+    }
+
     try {
       await _keepLeft(keep, atMost);
     } catch (_) {
-      if (ref.mounted) {
-        for (final id in _left.difference(left)) {
-          _left.remove(id);
-          if (refused.contains(id)) continue;
-          _replace(id, (queue) => queue._copyWith(admissionFailed: false));
-        }
-        _scheduleDrain();
-      }
+      stay();
       rethrow;
     }
+    return stay;
   }
 
   Future<void> _keepLeft(

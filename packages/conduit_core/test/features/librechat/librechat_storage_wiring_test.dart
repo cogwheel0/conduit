@@ -9,6 +9,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -226,7 +227,15 @@ void main() {
     auth.close();
     await container
         .read(libreChatAccountsProvider)
-        .saveSignedIn(server: server, session: signedIn.session);
+        .saveSignedIn(
+          server: server,
+          session: signedIn.session,
+          info: LibreChatServerInfo.fromJson(const {
+            'appTitle': 'Harbour home',
+            'emailLoginEnabled': true,
+            'serverDomain': '',
+          }),
+        );
     await container.read(libreChatSessionProvider.future);
 
     fake
@@ -558,6 +567,20 @@ void main() {
     ).deepEquals(shown.map((m) => m.id));
   });
 
+  test('a synced reply that failed names the server as the app does', () async {
+    const failed = {
+      'messageId': 'a1',
+      'conversationId': 'c1',
+      'isCreatedByUser': false,
+      'error': true,
+      'text': 'The tide is out.',
+    };
+    fake.addConversation('c1', messageList: [failed]);
+    await container.read(libreChatSyncEngineProvider)!.pull();
+    final stored = await libreChatDb.messagesDao.getForChat('c1');
+    check(stored.single.payload).contains('"name":"Harbour home"');
+  });
+
   test('a delete leaves the list and the server, never coming back', () async {
     await pull();
     final scoped = const ChatStorageIdentity(
@@ -684,6 +707,22 @@ void main() {
     container.read(_otherAccountProvider.notifier).set(true);
     gate.complete();
     await check(load).throws<LibreChatAccountChangedException>();
+  });
+
+  test('a chat looked for on this device across an account switch is not asked '
+      'for at the next account\'s server', () async {
+    final subscription = container.listen(
+      loadConversationProvider('lc-2'),
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    final load = container.read(loadConversationProvider('lc-2').future);
+    // Before the device has said that it doesn't have it.
+    container.read(_otherAccountProvider.notifier).set(true);
+    await check(load).throws<LibreChatAccountChangedException>();
+    check(
+      fake.requests.where((request) => request.path.contains('lc-2')),
+    ).isEmpty();
   });
 
   test('a chat fetched across an account switch lands in its own account',

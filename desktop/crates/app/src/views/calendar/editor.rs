@@ -1150,13 +1150,10 @@ impl Render for EventEditor {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(
-                        div()
-                            .px(px(12.))
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(l.calendar_field_attendees())),
-                    )
+                    .child(conduit_components::views::kit::group_title(
+                        l.calendar_field_attendees(),
+                        cx,
+                    ))
                     .child(forms::form_group(people, cx))
                     .child(forms::group_footer(l.calendar_attendees_note(), cx))
                     .into_any_element(),
@@ -1166,13 +1163,10 @@ impl Render for EventEditor {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(
-                        div()
-                            .px(px(12.))
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(l.calendar_field_description())),
-                    )
+                    .child(conduit_components::views::kit::group_title(
+                        l.calendar_field_description(),
+                        cx,
+                    ))
                     .child(forms::form_group(
                         vec![
                             div()

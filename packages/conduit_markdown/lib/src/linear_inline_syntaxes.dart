@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_tags.dart' show PictureSyntax;
 import 'escaped_text.dart';
 
 // package:markdown's inline parser tries every syntax at every character it
@@ -19,19 +20,37 @@ import 'escaped_text.dart';
 // below keep the parser's output identical and make that work linear.
 
 /// [md.ExtensionSet.gitHubWeb] with its extended autolink syntax replaced by
-/// [LinearAutolinkExtensionSyntax].
+/// [LinearAutolinkExtensionSyntax], and with [EntityBehindBacktickSyntax].
 ///
 /// Use with [LongAlphanumericRunSyntax] first in the document's inline
-/// syntaxes.
+/// syntaxes. With [PictureSyntax], so not for making HTML of a text.
 final md.ExtensionSet conduitGitHubWebExtensionSet = md.ExtensionSet(
   md.ExtensionSet.gitHubWeb.blockSyntaxes,
   List<md.InlineSyntax>.unmodifiable(<md.InlineSyntax>[
+    EntityBehindBacktickSyntax(),
     for (final syntax in md.ExtensionSet.gitHubWeb.inlineSyntaxes)
       syntax is md.AutolinkExtensionSyntax
           ? LinearAutolinkExtensionSyntax()
           : syntax,
+    PictureSyntax(),
   ]),
 );
+
+/// Reads an entity right behind a backtick, which [md.DecodeHtmlSyntax] leaves
+/// as it is: an answer is stored with entities, so one often stands behind a
+/// code span.
+final class EntityBehindBacktickSyntax extends md.DecodeHtmlSyntax {
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final at = startMatchPos ?? parser.pos;
+    if (at == 0 || parser.charAt(at - 1) != 0x60) return false;
+    final entity = pattern.matchAsPrefix(parser.source, at);
+    if (entity == null) return false;
+    parser.writeText();
+    if (onMatch(parser, entity)) parser.consume(entity[0]!.length);
+    return true;
+  }
+}
 
 /// Consumes a long run of ASCII letters and digits as plain text in one step,
 /// so the plain-text accelerator is not retried at every character.

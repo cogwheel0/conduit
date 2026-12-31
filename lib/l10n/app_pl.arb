@@ -3624,6 +3624,24 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "Conduit nie mógł opuścić „{channel}”. Spróbuj ponownie.",
+  "@channelLeaveRefused": {
+    "description": "Notice when the server did not leave a channel that was already taken off the list; the channel is in the list again.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "channelDeleteRefused": "Conduit nie mógł usunąć „{channel}”. Spróbuj ponownie.",
+  "@channelDeleteRefused": {
+    "description": "Notice when the server did not delete a channel that was already taken off the list; the channel is in the list again.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "channelEdit": "Edytuj kanał",
   "@channelEdit": {
     "description": "Button label to edit channel details"
@@ -4920,6 +4938,8 @@
   "@notificationsEnabledDescription": {
     "description": "Master toggle description."
   },
+  "notificationOtherChatsTitle": "Inne czaty na tym urządzeniu",
+  "notificationOtherChatsDescription": "Powiadomienia z czatów, których nie ma w Open WebUI.",
   "notificationSoundTitle": "Dźwięk",
   "@notificationSoundTitle": {
     "description": "Toggle title for the notification sound/haptic cue."
@@ -7827,6 +7847,13 @@
       "title": {"type": "String"}
     }
   },
+  "chatDeleteRefused": "Serwer nie usunął czatu „{title}”. Czat jest znów wśród Twoich czatów.",
+  "@chatDeleteRefused": {
+    "description": "Notice when the server refused to delete a chat that was already taken off the list: it is in the list again. The refusal stays, so it doesn't say to try again. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "chatGoneFromServer": "Czatu „{title}” nie ma już na serwerze, więc zmiana nie została tam zapisana.",
   "@chatGoneFromServer": {
     "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",
@@ -7930,7 +7957,7 @@
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
   "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
-  "folderProjectSettings": "Ustawienia projektu",
+  "folderProjectSettings": "Ustawienia folderu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",
   "folderProjectModels": "Modele domyślne",
   "folderProjectModelsHint": "Nowy czat zaczyna się od pierwszego dostępnego z tych modeli.",
@@ -7945,8 +7972,8 @@
   "folderProjectKindCollection": "Baza wiedzy",
   "folderProjectKindFile": "Plik",
   "folderProjectKindNote": "Notatka",
-  "folderProjectOwnerChanged": "Zalogowane konto się zmieniło, więc nic nie zapisano. Otwórz ustawienia projektu ponownie, aby kontynuować.",
-  "folderProjectReadOnly": "Ten udostępniony folder jest tylko do odczytu, więc jego ustawień projektu nie można zmienić.",
+  "folderProjectOwnerChanged": "Zalogowane konto się zmieniło, więc nic nie zapisano. Otwórz ustawienia folderu ponownie, aby kontynuować.",
+  "folderProjectReadOnly": "Ten udostępniony folder jest tylko do odczytu, więc jego ustawień nie można zmienić.",
   "folderProjectGone": "Ten folder nie jest już dostępny.",
   "folderProjectModelFallbackNotice": "Model domyślny tego folderu jest niedostępny, więc używany jest Twój model domyślny.",
   "@folderProjectMoveUp": {"placeholders": {"name": {"type": "String"}}},
@@ -8042,6 +8069,7 @@
   "queuedDraftsTitle": "Wiadomości w kolejce",
   "queuedDraftsCount": "{count, plural, one{{count} wiadomość w kolejce} few{{count} wiadomości w kolejce} many{{count} wiadomości w kolejce} other{{count} wiadomości w kolejce}}",
   "queuedDraftsSessionNote": "Wiadomości w kolejce są przechowywane tylko, dopóki Conduit jest otwarty. Gdy odpowiedź się zakończy, zostaną wysłane razem jako jedna wiadomość.",
+  "queuedDraftsKeptNote": "Gdy odpowiedź się zakończy, wiadomości z kolejki zostaną wysłane razem jako jedna wiadomość. Jeśli Conduit zamknie się wcześniej, będą w polu wiadomości tego czatu.",
   "queuedDraftSendNow": "Zatrzymaj i wyślij",
   "queuedDraftUploading": "Czekam na zakończenie przesyłania pliku",
   "queuedDraftFileFailed": "Nie udało się przesłać pliku. Spróbuj ponownie lub usuń go.",
@@ -8407,7 +8435,7 @@
   "chatMergeErrorOwnerChanged": "Konto lub czat zostały zmienione, więc scalanie zostało zatrzymane.",
   "chatComparisonStopAnswerAction": "Zatrzymaj tę odpowiedź",
   "chatMergeChooseDescription": "Wybierz odpowiedzi do scalenia. Wybierz co najmniej dwie; oryginały pozostają bez zmian.",
-  "folderProjectComparisonFallbackNotice": "Nie wszystkie zapisane modele tego projektu mogą być użyte, więc czat rozpoczyna się z mniejszą ich liczbą. Porównanie używa dokładnie dwóch.",
+  "folderProjectComparisonFallbackNotice": "Nie wszystkie zapisane modele tego folderu mogą być użyte, więc czat rozpoczyna się z mniejszą ich liczbą. Porównanie używa dokładnie dwóch.",
   "advancedFeaturesFooter": "Dodaje porównywanie modeli, ustawienia czatu, ustawienia narzędzi, zaplanowane zadania, połączenia osobiste, webhooki i zarządzanie danymi. Wyłączenie tylko je ukrywa; to, co już skonfigurowano, nadal działa.",
   "profileAdvancedFooter": "Widoczne, ponieważ opcja Zaawansowane jest włączona w sekcji Czaty.",
   "advancedRequiredTitle": "Część trybu Zaawansowane",
@@ -10386,6 +10414,8 @@
   "pushExplainSettingUp": "Conduit rejestruje to urządzenie na serwerze.",
   "pushExplainVerifying": "Serwer wysyła powiadomienie testowe na to urządzenie.",
   "pushExplainNotificationsOff": "Push jest skonfigurowany, ale powiadomienia tego konta są wyłączone, więc się nie wyświetlają.",
+  "pushStatusOtherChatsOff": "Włączone · Powiadomienia są wyłączone na tym urządzeniu",
+  "pushExplainOtherChatsOff": "Push jest skonfigurowany, ale powiadomienia z Hermes są wyłączone na tym urządzeniu, więc się nie wyświetlają.",
   "pushExplainNeedsAdminSetup": "Push wymaga na tym serwerze funkcji open source Conduit Push, a zainstalować ją może tylko administrator. Wyślij administratorowi link do konfiguracji.",
   "pushExplainCanInstall": "Push wymaga na tym serwerze funkcji open source Conduit Push. Jesteś administratorem, więc możesz ją teraz zainstalować.",
   "pushExplainUpdateAvailable": "Push działa. Ta aplikacja zawiera nowszą wersję funkcji Conduit Push.",

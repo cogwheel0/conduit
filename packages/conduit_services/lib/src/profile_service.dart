@@ -21,6 +21,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'accounts_service.dart';
+import 'after_write.dart';
 import 'auth_service.dart';
 import 'settled.dart';
 
@@ -337,7 +338,7 @@ final class ProfileService {
     );
     _stillIn(session, api);
     _container.invalidate(accountProfileProvider);
-    return _dto(await _metadata(), session, api);
+    return afterWrite(() async => _dto(await _metadata(), session, api));
   }
 
   Future<ProfileDto> removeImage() {
@@ -424,8 +425,8 @@ final class ProfileService {
 
   /// Signs out of every saved account, the one in charge of the chats last,
   /// each as `accounts.remove` does: LibreChat's too, and those of them that
-  /// can't be read. A reply being written in the one in charge stops it, before
-  /// any is gone, unless [SignOutAll.force].
+  /// can't be read. A reply being written in the one in charge, or a message that
+  /// waits there, stops it before any is gone, unless [SignOutAll.force].
   Future<AccountChangeResult> signOutAll(SignOutAll request) async {
     final accounts =
         _accounts ??
@@ -434,11 +435,14 @@ final class ProfileService {
           debugMessage: 'the core is not up yet',
         ));
     final list = await accounts.list();
-    if (!request.force && accounts.leavingEndsReply) {
-      return AccountChangeResult(
-        outcome: AccountChangeOutcome.blockedByActiveReply,
-        accounts: list,
-      );
+    if (!request.force) {
+      if (accounts.leavingEnds(signsOut: true) case final leaving?) {
+        return AccountChangeResult(
+          outcome: AccountChangeOutcome.blockedByActiveReply,
+          accounts: list,
+          leaving: leaving,
+        );
+      }
     }
     final inCharge = list.primary == PrimaryAccount.libreChat
         ? list.activeLibreChatAccountId

@@ -107,6 +107,7 @@ fn a_file_for_an_https_address_says_why_in_a_channel_too(cx: &mut TestAppContext
                     id: Some(7),
                     name: "slipway.pdf".into(),
                     https_only: Some(crate::stores::composer::HttpsOnly::OpenWebUi),
+                    said: None,
                 },
                 vec![words.clone()],
             ),
@@ -119,6 +120,67 @@ fn a_file_for_an_https_address_says_why_in_a_channel_too(cx: &mut TestAppContext
             });
             assert_eq!(shown, said);
         }
+    }
+}
+
+/// A file is refused once another account is in use, whether its channel was left
+/// before or is still shown: the next account hears nothing of it.
+#[gpui_kit::test]
+fn a_file_refused_after_a_switch_is_not_named_to_the_next_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::composer::{ComposerEvent, HttpsOnly};
+    use crate::views::sheet::bench::switch_account;
+
+    let mut said = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+    for (key, value) in [("name", "Harbour"), ("detail", "Not a type we take")] {
+        said.args.insert(key.into(), value.into());
+    }
+    let refusals = [
+        (None, Some(Box::new(said))),
+        (Some(HttpsOnly::OpenWebUi), None),
+    ];
+    for left in [true, false] {
+        let (_daemon, stores, vcx) = bench(cx);
+        let (area, vcx) = area(&stores, vcx);
+        let accounts = vec![
+            account("a", "Avery", true, true),
+            account("b", "Blake", false, true),
+        ];
+        (stores.accounts).update(vcx, |a, cx| a.adopt(list(accounts), cx));
+        vcx.run_until_parked();
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "Kelp on the slipway", vcx);
+        let boxes = pane.read_with(vcx, |p, _| {
+            [p.composer_store.clone(), p.thread_store.clone()]
+        });
+        drop(pane);
+        // One after the other: no more than three notices show at once.
+        let refuse = |vcx: &mut VisualTestContext| {
+            let mut told = 0;
+            for store in &boxes {
+                for (id, (https_only, said)) in refusals.iter().cloned().enumerate() {
+                    store.update(vcx, |_, cx| {
+                        cx.emit(ComposerEvent::AttachmentFailed {
+                            id: Some(id as u64),
+                            name: "slipway.pdf".into(),
+                            https_only,
+                            said,
+                        })
+                    });
+                    vcx.run_until_parked();
+                    told += stores
+                        .toasts
+                        .update(vcx, |t, _| std::mem::take(&mut t.toasts).len());
+                }
+            }
+            told
+        };
+        assert_eq!(refuse(vcx), 4, "its own account in use, left {left}");
+        if left {
+            show(&stores, &area, None, vcx);
+        }
+        switch_account(&stores, vcx);
+        assert_eq!(refuse(vcx), 0, "another one in use, left {left}");
     }
 }
 
@@ -482,4 +544,51 @@ fn a_post_refused_after_the_channel_was_left_gives_its_words_back(cx: &mut TestA
     vcx.run_until_parked();
     let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
     assert_eq!(written(&pane, vcx), "Kelp on the slipway");
+}
+
+/// What wasn't sent goes back to its own box as the channel goes, behind what is
+/// written there by then: at once or, still on its way, as it fails.
+#[gpui_kit::test]
+fn a_message_that_was_not_sent_goes_back_behind_the_words_there(cx: &mut TestAppContext) {
+    use crate::stores::channel::sending::tests::written as message;
+
+    let (daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let away = || conduit_daemon::protocol::error("net.connectionFailed", "away");
+    for late in [false, true] {
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "", vcx);
+        daemon.on::<conduit_protocol::methods::ChannelsPost>(move |_| Err(away()));
+        let held = late.then(|| daemon.hold::<conduit_protocol::methods::ChannelsPost>());
+        pane.update_in(vcx, |p, window, cx| {
+            p.store
+                .update(cx, |s, cx| s.reply_to(Some("m1".into()), cx));
+            let mut written = message("Low tide at six", None);
+            written.used = p.composer_store.read(cx).one_shot();
+            let answer = p
+                .store
+                .update(cx, |s, cx| s.post(written, "Robin".into(), cx));
+            p.follow_post(answer, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(answers(&pane, vcx), None);
+        write(&pane, "Bring boots", vcx);
+
+        let other = show(&stores, &area, Some("c2"), vcx).unwrap();
+        if let Some(held) = held {
+            held.release();
+            vcx.run_until_parked();
+        }
+        assert_eq!(written(&other, vcx), "");
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        assert_eq!(
+            written(&pane, vcx),
+            "Bring boots\n\nLow tide at six",
+            "late: {late}"
+        );
+        assert_eq!(answers(&pane, vcx).as_deref(), Some("m1"));
+        pane.update_in(vcx, |p, _, cx| {
+            p.store.update(cx, |s, cx| s.reply_to(None, cx))
+        });
+    }
 }

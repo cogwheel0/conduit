@@ -8,5 +8,10 @@
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""
+  },
+  "leaving": {
+    "answering": true,
+    "keepsQueued": true,
+    "losesQueued": true
   }
 }

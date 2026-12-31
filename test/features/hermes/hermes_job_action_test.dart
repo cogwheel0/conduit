@@ -11,6 +11,7 @@ import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dar
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -126,6 +127,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           localizationsDelegates: conduitLocalizationsDelegates,
           home: Builder(
             builder: (context) => Scaffold(
@@ -165,6 +167,43 @@ void main() {
     expect(find.text('Schedule 20').hitTestable(), findsOneWidget);
     check(tester.getRect(find.byType(HermesJobsSheet)).bottom)
         .isLessOrEqual(874 - 34);
+  });
+
+  testWidgets('the jobs sheet stays for a tapped notification until every job '
+      'being switched is, and says which could not be', (tester) async {
+    final jobs = _ManyJobsController();
+    await openJobsSheet(tester, () => jobs);
+    for (final id in ['job-1', 'job-2']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('hermes-job-sheet-$id')),
+          matching: find.byType(AdaptiveSwitch),
+        ),
+      );
+      await tester.pump();
+    }
+    check(jobs.switching.keys).deepEquals(['job-1', 'job-2']);
+
+    // Out of sight, their rows are gone from the list.
+    await tester.drag(find.text('Schedule 3'), const Offset(0, -3000));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Schedule 1'), findsNothing);
+    check(NavigationService.closeOverChat()).isFalse();
+
+    jobs.switching['job-1']!.complete();
+    await tester.pump();
+    check(NavigationService.closeOverChat()).isFalse();
+    jobs.switching['job-2']!.completeError(StateError('not paused'));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text(AppLocalizationsEn().hermesJobPauseFailed),
+      findsOneWidget,
+    );
+    check(NavigationService.closeOverChat()).isTrue();
+    await tester.pumpAndSettle();
+    expect(find.byType(HermesJobsSheet), findsNothing);
   });
 
   testWidgets('the opened jobs sheet is no taller than one schedule needs', (
@@ -442,6 +481,13 @@ class _UnreadJobsController extends HermesJobsController {
 }
 
 class _ManyJobsController extends HermesJobsController {
+  /// The jobs being switched, each until its own is completed.
+  final switching = <String, Completer<void>>{};
+
+  @override
+  Future<void> setEnabled(String id, bool enabled) =>
+      (switching[id] = Completer<void>()).future;
+
   @override
   Future<List<HermesJob>> build() async => [
     for (var index = 1; index <= 20; index++)

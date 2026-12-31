@@ -22,6 +22,10 @@ final class _ChatSession {
   /// ([TurnsService._followAppTurn]).
   final Set<String> toldElsewhere = <String>{};
 
+  /// The next answer to stream here with no request of ours is another
+  /// device's ([_AnswersElsewhere]).
+  bool followsElsewhere = false;
+
   _PendingTurn? pending;
   _Turn? turn;
 
@@ -74,6 +78,24 @@ final class _ChatSession {
 
   /// The last turn's post-turn sync, while it runs.
   Future<void>? settling;
+
+  /// Until the last answer is stored here, which is all the next turn waits
+  /// for: a Direct one's [settling] lasts on, until its chat is uploaded.
+  Future<void>? storing;
+
+  /// [sync] is the last turn's, whose answer is [stored] here first, if so.
+  void settlesWith(Future<void> sync, {Future<void>? stored}) {
+    settling = sync;
+    final here = storing = stored == null ? sync : Future.any([sync, stored]);
+    here.then((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(storing, here)) storing = null;
+    }).ignore();
+    unawaited(
+      sync.whenComplete(() {
+        if (identical(settling, sync)) settling = null;
+      }),
+    );
+  }
 
   /// The last turn's final blocks and terminal event, for a window that adds
   /// this chat after they went out.
@@ -220,7 +242,7 @@ final class _SessionHolds implements ChatTurnHostHolds {
   }
 
   @override
-  Future<void>? get storedCopy => _session().settling;
+  Future<void>? get storedCopy => _session().storing;
 
   /// A merge, a delete or a Save Chat out, or (unless the turn is already
   /// admitted, [ownPending]) a window's request on its way.

@@ -101,7 +101,8 @@ use crate::stores::connection::ConnectionStore;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
 use crate::views::accounts::{
-    accounts_sections, kept_only_here, remove_account, sign_out_message, sign_outs,
+    accounts_sections, kept_only_here, leaving_all_sheet, remove_account, sign_out_message,
+    sign_outs,
 };
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
@@ -895,6 +896,9 @@ impl SettingsView {
                 && let Some(profile) = self.profile.clone()
             {
                 profile.update(cx, |p, _| p.forget_security());
+            }
+            if self.tab == Tab::Personalization {
+                self.stores.memories.update(cx, |m, _| m.left());
             }
             // Recording belongs to the pane it started in, and so does
             // Preview Voice.
@@ -2391,11 +2395,25 @@ impl SettingsView {
     /// says.
     fn sign_out_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
+        use conduit_components::views::primitives::{CardRow, group_card};
+        if self.stores.session.read(cx).backend(cx) == Some(crate::stores::session::Backend::Demo) {
+            let stores = self.stores.clone();
+            let row = CardRow::new("sign-out-demo", l10n.desktop_sign_out())
+                .icon(IconName::LogOut)
+                .destructive()
+                .last(true)
+                .on_click(Rc::new(move |_, _, cx| {
+                    crate::views::accounts::leave_demo(&stores, cx)
+                }))
+                .into_any_element();
+            let card = group_card(vec![row], cx).into_any_element();
+            let section = settings_section(SharedString::default(), None, vec![card], cx);
+            return Some(section.into_any_element());
+        }
         let (several, in_charge) = sign_outs(self.stores.accounts.read(cx));
         if !several && in_charge.is_none() {
             return None;
         }
-        use conduit_components::views::primitives::{CardRow, group_card};
         // Red rows at the end of their card, each asking with its native
         // sheet (INSPIRATION.md: destructive actions as plain red rows).
         let mut rows = vec![];
@@ -2498,17 +2516,9 @@ impl SettingsView {
                         {
                             let again = cx.update(|window, cx| {
                                 let l10n = cx.l10n().clone();
-                                present_sheet(
-                                    window,
-                                    SheetSpec::new(
-                                        l10n.desktop_reply_in_progress(),
-                                        sign_out_all_message(&l10n),
-                                        l10n.desktop_sign_out_anyway(),
-                                        l10n.cancel(),
-                                    )
-                                    .destructive(),
-                                    cx,
-                                )
+                                let removes = sign_out_all_message(&l10n);
+                                let spec = leaving_all_sheet(r.leaving.as_ref(), removes, &l10n);
+                                present_sheet(window, spec, cx)
                             });
                             let Ok(task) = again else { return };
                             if !task.await {
@@ -2516,7 +2526,13 @@ impl SettingsView {
                             }
                             force = true;
                         }
-                        Ok(_) => break,
+                        Ok(r) => {
+                            let left = r.accounts;
+                            let _ = cx.update(|_, cx| {
+                                accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx))
+                            });
+                            break;
+                        }
                         Err(e) => {
                             log::warn!("profile.signOutAll: {e}");
                             break;
@@ -3823,6 +3839,36 @@ mod language_tests {
             profile.read_with(vcx, |p, _| p.security.is_none()),
             "the key outlives the tab"
         );
+    }
+
+    /// What was refused is said until its page is left, and is there when the page is
+    /// opened after it.
+    #[gpui_kit::test]
+    fn a_refused_memory_change_is_said_until_the_page_is_left(cx: &mut TestAppContext) {
+        use crate::stores::memories::Refused;
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Language, window, cx)
+        });
+        stores
+            .memories
+            .update(vcx, |m, _| m.failed = Some(Refused::Switch));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Personalization, cx));
+        assert_eq!(
+            stores.memories.read_with(vcx, |m, _| m.failed),
+            Some(Refused::Switch)
+        );
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        assert_eq!(stores.memories.read_with(vcx, |m, _| m.failed), None);
     }
 
     #[gpui_kit::test]

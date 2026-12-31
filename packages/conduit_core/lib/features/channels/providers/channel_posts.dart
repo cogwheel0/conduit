@@ -35,7 +35,15 @@ typedef _Post = ({
   String? replyToId,
   String content,
   String fileIds,
+
+  /// The message this is, where its sender names it: another one with the same
+  /// words is then another post.
+  String? tempId,
 });
+
+/// The ids of [message]'s files, to tell whether two are the same.
+String channelFileIds(ChannelMessage message) =>
+    ChannelPosts._idsOf(message.data?['files']);
 
 /// Posts messages so that a lost answer is not a second copy.
 ///
@@ -64,6 +72,18 @@ class ChannelPosts {
   /// be either's while both are out.
   final _running = <_Post, Future<void>>{};
 
+  /// The messages known to be one of ours: no other post is one of them.
+  final _taken = <String>{};
+
+  bool isTaken(String messageId) => _taken.contains(messageId);
+
+  /// The server has the post [tempId]: it is [message].
+  void taken(String tempId, ChannelMessage message) {
+    _unsettled.removeWhere((post, _) => post.tempId == tempId);
+    _taken.add(message.id);
+    _answered = max(_answered, message.createdAt ?? 0);
+  }
+
   /// The server's time of the newest message a post here was answered with:
   /// no later post is that one, though [loaded] may not hold it yet.
   int _answered = 0;
@@ -72,13 +92,17 @@ class ChannelPosts {
   static const _page = 50;
 
   /// The stored message. Throws when the server does not have it, or cannot
-  /// say: the message is then still the caller's.
+  /// say: the message is then still the caller's, who sends it again under the
+  /// same [tempId]. [onSend] is told the server's time of the newest message
+  /// there is as the post goes out.
   Future<ChannelMessage> post(
     String channelId, {
     required String content,
     String? parentId,
     String? replyToId,
     List<Map<String, dynamic>> files = const [],
+    String? tempId,
+    void Function(int after)? onSend,
   }) async {
     final post = (
       channelId: channelId,
@@ -86,13 +110,14 @@ class ChannelPosts {
       replyToId: replyToId,
       content: content,
       fileIds: _idsOf(files),
+      tempId: tempId,
     );
     final before = _running[post];
     final done = Completer<void>();
     _running[post] = done.future;
     try {
       await before;
-      return await _post(post, files);
+      return await _post(post, files, onSend);
     } finally {
       if (identical(_running[post], done.future)) _running.remove(post);
       done.complete();
@@ -102,6 +127,7 @@ class ChannelPosts {
   Future<ChannelMessage> _post(
     _Post post,
     List<Map<String, dynamic>> files,
+    void Function(int after)? onSend,
   ) async {
     final earlier = _unsettled[post];
     if (earlier != null) {
@@ -118,11 +144,12 @@ class ChannelPosts {
                     .map(ChannelMessage.fromJson),
           ),
         );
+    onSend?.call(since);
     try {
       final json = await _api.postChannelMessage(
         post.channelId,
         content: post.content,
-        tempId: clock.now().microsecondsSinceEpoch.toString(),
+        tempId: post.tempId ?? clock.now().microsecondsSinceEpoch.toString(),
         replyToId: post.replyToId,
         parentId: post.parentId,
         data: files.isEmpty ? null : {'files': files},
@@ -150,6 +177,7 @@ class ChannelPosts {
 
   ChannelMessage _settled(_Post post, ChannelMessage message) {
     _unsettled.remove(post);
+    _taken.add(message.id);
     _answered = max(_answered, message.createdAt ?? 0);
     return message;
   }
@@ -209,7 +237,8 @@ class ChannelPosts {
       for (final row in rows) {
         final message = ChannelMessage.fromJson(row);
         if ((message.createdAt ?? 0) <= since) return unread ? unknown() : null;
-        if (message.userId != me ||
+        if (_taken.contains(message.id) ||
+            message.userId != me ||
             message.content != post.content ||
             message.replyToId != post.replyToId) {
           continue;

@@ -14,13 +14,15 @@ import 'package:conduit_core/features/push/models/push_status.dart'
 import 'package:conduit_core/features/push/models/push_target.dart'
     show OpenWebUiPushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
-import 'package:conduit_core/models/server_memory.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show switchDemo;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show OpenWebUiAccountChangeResult;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart' show TextInput;
 import 'package:flutter/widgets.dart';
 
@@ -32,7 +34,6 @@ import '../../core/utils/native_unread_account_section.dart';
 import '../../core/utils/tts_voice_utils.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/theme/theme_providers.dart';
-import '../../shared/utils/ui_utils.dart';
 import '../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../shared/widgets/sign_out_options_dialog.dart';
 import '../auth/widgets/browser_sign_in_settings_sheet.dart'
@@ -45,6 +46,8 @@ import '../profile/widgets/stt_language_picker.dart'
     show showDeviceSttLanguagePickerSheet;
 import '../push/widgets/push_target_actions.dart'
     show setPushEnabledFromNativeSheet;
+import 'account_choices.dart';
+import 'memory_pages.dart';
 import 'settings_page_module.dart';
 import 'pages/push_page_ids.dart' show pushTargetSignInActionId;
 import 'pages/server_address_settings_pages.dart'
@@ -90,6 +93,18 @@ class SettingsController {
   /// visit doesn't report on the next.
   int _passwordVisit = 0;
   Future<void> _nativeSheetControlQueue = Future<void>.value();
+
+  late final _accountChoices = AccountChoices(
+    ref: () => ref,
+    owner: _controlOwner,
+    sayFailed: () => _sayFailed((l10n) => l10n.errorMessage),
+  );
+
+  late final _memoryPages = MemoryPages(
+    ref: () => ref,
+    owner: _controlOwner,
+    say: (message) => _sayFailed((_) => message),
+  );
 
   /// Hands over the app root's ref. Settings events that arrive before it
   /// are dropped, as there is no app to act in yet.
@@ -142,8 +157,8 @@ class SettingsController {
   void _forgetPages() {
     _nativeSheetDraftValues.clear();
     _passwordVisit++;
-    _clearNewMemoryDraft();
-    _startMemorySession();
+    _accountChoices.forget();
+    _memoryPages.forget();
     ref.read(settingsPagesProvider.notifier).clear();
   }
 
@@ -152,6 +167,8 @@ class SettingsController {
   /// [modules] it read while it was up, as no provider may be read then.
   void pageClosed(String detailId, {List<SettingsPageModule>? modules}) {
     if (detailId == 'password') _startPasswordVisit();
+    if (detailId == systemPromptPageId) _accountChoices.promptClosed();
+    if (_attached) _memoryPages.left(detailId);
     final List<SettingsPageModule> owners;
     if (modules != null) {
       owners = modules;
@@ -189,8 +206,8 @@ class SettingsController {
         }
         _nativeSheetDraftValues.clear();
         _passwordVisit++;
-        _clearNewMemoryDraft();
-        _startMemorySession();
+        _accountChoices.promptClosed();
+        _memoryPages.closed();
         // The sheet forgets every page it was handed as it closes; so does
         // Settings, so the next time it opens, a page hands the sheet again
         // the pages its rows lead to rather than taking them as drawn.
@@ -209,8 +226,9 @@ class SettingsController {
         // account may have taken over, and the change, made on a page of the
         // last one, is dropped rather than sent to the new one.
         final owner = _controlOwner();
-        final draft = _newMemoryDraftVisit;
+        final memoryVisit = _memoryPages.visit;
         final sequence = ++_controlsQueued;
+        _accountChoices.asked(sequence, event.id, event.value);
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
             if (owner != _controlOwner()) return;
@@ -218,7 +236,7 @@ class SettingsController {
             await _handleNativeSheetControlChanged(
               event,
               source,
-              newMemoryDraftVisit: draft,
+              memoryVisit: memoryVisit,
             );
           } finally {
             _controlHandled = null;
@@ -228,13 +246,10 @@ class SettingsController {
       case NativeSheetDetailAppeared(:final detailId):
         // A password typed on an earlier visit is not combined with this one.
         if (detailId == 'password') _startPasswordVisit();
-        // Back on the memory list, an Add Memory page left without Done is
-        // gone: the next one starts empty, as it is drawn. The memory pages
-        // are drawn again from the list too, without what they said.
-        if (detailId == 'memory-manage') {
-          _clearNewMemoryDraft();
-          _startMemorySession();
+        if (detailId == systemPromptPageId && _accountChoices.promptOpened()) {
+          return;
         }
+        _memoryPages.appeared(detailId);
         final hydration = ref.read(nativeSheetHydrationServiceProvider);
         // The native sheet fills in its own Profile page as it opens.
         if (detailId == NativeSheetRoutes.profile &&
@@ -321,6 +336,14 @@ class SettingsController {
             .read(nativeSheetHydrationServiceProvider)
             .hydrateDetail(serverAddressesPageId(entry.server.id));
         return true;
+      case nativeDemoLeaveActionId:
+        // Nothing of the demo is kept, so nothing is asked.
+        await switchDemo(
+          ProviderScope.containerOf(ref.context, listen: false),
+          on: false,
+        );
+        if (context != null && context.mounted) context.go(Routes.chat);
+        return true;
       case nativeAccountSignOutActionId:
         if (context == null) return true;
         final accounts = await ref.read(openWebUiAccountsProvider.future);
@@ -345,6 +368,9 @@ class SettingsController {
         resolvedKeepServerDetails = await showSignOutOptionsDialog(
           navigatorContext,
         );
+      } else if (NavigationService.context case final context?) {
+        // The page that asked is the sheet's own, or Settings'.
+        if (!await maySignOutOfEverything(context)) return;
       }
       if (!_attached || resolvedKeepServerDetails == null) return;
       await ref
@@ -394,18 +420,10 @@ class SettingsController {
   }
 
   Future<void> _handleNativeSheetControlChanged(
-    NativeSheetControlChanged sent,
+    NativeSheetControlChanged event,
     SettingsEventSource source, {
-    int? newMemoryDraftVisit,
+    int? memoryVisit,
   }) async {
-    // A memory page's Retry sends the text its page last failed to send, as
-    // the row it stands for; once a send from the page went through, there
-    // is nothing left to send.
-    final isMemoryRetry =
-        sent.id == nativeMemoryAddRetryId ||
-        sent.id.startsWith(nativeMemorySaveRetryPrefix);
-    final event = isMemoryRetry ? _memoryRetryChange(sent.id) : sent;
-    if (event == null) return;
     final value = event.value;
     try {
       // Accountless (Hermes, Direct, Apple) "Connect to Open WebUI" row.
@@ -456,54 +474,7 @@ class SettingsController {
 
       if (await _handlePushOption(event.id)) return;
 
-      if (await _handleMemoryEditorChange(
-        event.id,
-        value,
-        draftVisit: newMemoryDraftVisit,
-      )) {
-        return;
-      }
-
-      if (event.id.startsWith('memory-save:')) {
-        final encoded = event.id.substring('memory-save:'.length);
-        final memoryId = Uri.decodeComponent(encoded);
-        if (value is String) {
-          final session = _memorySession;
-          final refusal = await _runNativeMemoryAction(
-            (memories, owner) =>
-                memories.updateItem(memoryId, value, owner: owner),
-          );
-          if (session != _memorySession) return;
-          if (refusal != null) {
-            await _showMemoryEditRefusal(memoryId, refusal, content: value);
-          } else {
-            await _showMemoryChangeWent(memoryId);
-          }
-        }
-        return;
-      }
-
-      if (event.id.startsWith('memory-delete:')) {
-        final encoded = event.id.substring('memory-delete:'.length);
-        final memoryId = Uri.decodeComponent(encoded);
-        final session = _memorySession;
-        final refusal = await _runNativeMemoryAction(
-          (memories, owner) => memories.deleteItem(memoryId, owner: owner),
-        );
-        if (session != _memorySession) return;
-        if (refusal != null) {
-          // Text whose save failed stays on the page through it.
-          await _showMemoryEditRefusal(
-            memoryId,
-            refusal,
-            content: _memoryNotices[_memoryEditPageId(memoryId)],
-          );
-          return;
-        }
-        // The memory is gone, and so is its page.
-        await _surface.closeDetail('memory-edit:$encoded');
-        return;
-      }
+      if (_memoryPages.handle(event.id, value, visit: memoryVisit)) return;
 
       switch (event.id) {
         case 'voice-barge-in' || 'voice-hold-to-talk' when value is bool:
@@ -529,7 +500,7 @@ class SettingsController {
             ref.read,
             event.id,
             value,
-          ).onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
+          ).onError((_, _) => _sayFailed((l10n) => l10n.errorMessage));
           await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
@@ -550,51 +521,18 @@ class SettingsController {
               text: text,
             );
           }
-        case 'memory-add-content':
-          if (value is String && value.trim().isNotEmpty) {
-            final session = _memorySession;
-            final refusal = await _runNativeMemoryAction(
-              (memories, owner) => memories.add(value.trim(), owner: owner),
-            );
-            if (session != _memorySession) return;
-            _memoryNotices.remove(_memoryAddPageId);
-            if (refusal != null) {
-              _memoryNotices[_memoryAddPageId] = refusal.canRetry
-                  ? value
-                  : null;
-              await _surface.applyDetail(
-                buildNativeMemoryAddDetail(
-                  currentAppLocalizations(),
-                  content: value,
-                  notice: refusal.text,
-                  canRetry: refusal.canRetry,
-                ),
-              );
-              return;
-            }
-            await _surface.closeDetail('memory-add');
-          }
         case final id when id.startsWith(nativeDetailRetryPrefix):
           final page = id.substring(nativeDetailRetryPrefix.length);
           final pages = ref.read(nativeSheetHydrationServiceProvider);
           // It changes nothing, and can take long: later changes don't wait.
           unawaited(pages.retryDetail(page, l10n));
-        case 'memory-clear-all':
-          await _runNativeMemoryAction(
-            (memories, owner) => memories.clearAll(owner: owner),
-          );
-        case 'memory-enabled':
-          if (value is bool) {
-            await ref
-                .read(personalizationSettingsProvider.notifier)
-                .setMemoryEnabled(value);
-          }
-        case 'system-prompt':
-          if (value is String) {
-            await ref
-                .read(personalizationSettingsProvider.notifier)
-                .setSystemPrompt(value);
-          }
+        // The changes behind these don't wait for the server.
+        case memoryEnabledId when value is bool:
+          unawaited(_accountChoices.setMemory(_controlHandled!, value));
+        case systemPromptPageId when value is String:
+          unawaited(_accountChoices.setPrompt(_controlHandled!, value));
+        case nativeSystemPromptRetryId:
+          unawaited(_accountChoices.retryPrompt(_controlHandled!));
         case 'stt-engine':
           if (value == SttPreference.serverOnly.name) {
             await ref
@@ -695,12 +633,15 @@ class SettingsController {
                 .read(appSettingsProvider.notifier)
                 .setCitationBackground(value);
           }
-        case 'notifications-enabled':
+        case 'notifications-enabled' || nativeNotificationOtherChatsId:
           if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setNotificationsEnabled(value);
-            _syncNotificationPrefsToServer(enabled: value);
+            final settings = ref.read(appSettingsProvider.notifier);
+            if (event.id == nativeNotificationOtherChatsId) {
+              await settings.setDeviceNotificationsEnabled(value);
+            } else {
+              await settings.setNotificationsEnabled(value);
+              _syncNotificationPrefsToServer(enabled: value);
+            }
             // The options under the switch come and go with it.
             unawaited(
               ref
@@ -713,7 +654,7 @@ class SettingsController {
                   .read(notificationPermissionProvider.notifier)
                   .request();
               if (answer != NotificationPermission.allowed) {
-                _showMessage((l10n) => l10n.notificationsPermissionDenied);
+                _sayFailed((l10n) => l10n.notificationsPermissionDenied);
               }
             }
           }
@@ -722,7 +663,7 @@ class SettingsController {
               .read(localNotificationServiceProvider)
               .openSystemSettings();
           if (!opened) {
-            _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
+            _sayFailed((l10n) => l10n.notificationSystemSettingsOpenFailed);
           }
         case nativeNotificationCalendarExactId:
           await ref
@@ -977,140 +918,6 @@ class SettingsController {
       .read(nativeSheetHydrationServiceProvider)
       .hydrateDetail(nativeAccountSignOutOfDetailId);
 
-  /// Runs a memory action from the native Memory list for the account that
-  /// list was built for. With no list on record, or once the account has
-  /// changed, nothing is sent. Returns why the action did not go through,
-  /// and whether trying again could help (not once the account changed), or
-  /// null once it has.
-  Future<({String text, bool canRetry})?> _runNativeMemoryAction(
-    Future<void> Function(UserMemories memories, MemoryOwner owner) action,
-  ) async {
-    final l10n = currentAppLocalizations();
-    final accountChanged = (
-      text: l10n.personalizationMemoryAccountChanged,
-      canRetry: false,
-    );
-    final owner = ref.read(nativeSheetHydrationServiceProvider).memoryOwner;
-    if (owner == null) return accountChanged;
-    try {
-      await action(ref.read(userMemoriesProvider.notifier), owner);
-      return null;
-    } on MemoryOwnerChangedException {
-      return accountChanged;
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-memory-action-failed',
-        scope: 'native/sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return (text: l10n.errorMessage, canRetry: true);
-    }
-  }
-
-  /// Keeps the page of memory [memoryId] open after a change that did not go
-  /// through, saying why, with [content] -- the text that was to be saved --
-  /// still in it.
-  Future<void> _showMemoryEditRefusal(
-    String memoryId,
-    ({String text, bool canRetry}) refusal, {
-    String? content,
-  }) async {
-    final l10n = currentAppLocalizations();
-    final memory = ref
-        .read(userMemoriesProvider)
-        .asData
-        ?.value
-        .where((candidate) => candidate.id == memoryId)
-        .firstOrNull;
-    final pageId = _memoryEditPageId(memoryId);
-    _memoryNotices[pageId] = refusal.canRetry ? content : null;
-    if (memory == null) {
-      // Not in the list read now, so there is nothing left to edit: the
-      // page only says why.
-      await _surface.applyDetailPatch(
-        detailId: pageId,
-        items: [
-          NativeSheetItemConfig(
-            id: '$pageId-notice',
-            title: refusal.text,
-            sfSymbol: 'exclamationmark.triangle',
-            kind: NativeSheetItemKind.info,
-          ),
-        ],
-      );
-      return;
-    }
-    await _surface.applyDetail(
-      buildNativeMemoryEditDetail(
-        l10n,
-        memory,
-        advanced: ref.read(appSettingsProvider).advancedFeaturesEnabled,
-        content: content,
-        notice: refusal.text,
-        canRetry: refusal.canRetry,
-      ),
-    );
-  }
-
-  /// Counts the times the memory pages on screen stopped being the ones a
-  /// memory action was sent from: another account, Settings closing, the
-  /// memory list drawn again. An action's outcome shows only on the pages
-  /// it was sent from, never on a later visit's.
-  int _memorySession = 0;
-
-  void _startMemorySession() {
-    _memoryNotices.clear();
-    _memorySession++;
-  }
-
-  /// The memory pages showing why a change did not go through, by page id,
-  /// each with the text its Retry sends again (null with no Retry).
-  final Map<String, String?> _memoryNotices = {};
-
-  static const _memoryAddPageId = 'memory-add';
-
-  static String _memoryEditPageId(String memoryId) =>
-      'memory-edit:${Uri.encodeComponent(memoryId)}';
-
-  /// The change memory Retry row [retryId] stands for: its page's own row,
-  /// with the text that page last failed to send. Null once that went
-  /// through, or with no such page.
-  NativeSheetControlChanged? _memoryRetryChange(String retryId) {
-    if (retryId == nativeMemoryAddRetryId) {
-      final text = _memoryNotices[_memoryAddPageId];
-      return text == null
-          ? null
-          : NativeSheetControlChanged(id: 'memory-add-content', value: text);
-    }
-    final encoded = retryId.substring(nativeMemorySaveRetryPrefix.length);
-    final text = _memoryNotices['memory-edit:$encoded'];
-    return text == null
-        ? null
-        : NativeSheetControlChanged(id: 'memory-save:$encoded', value: text);
-  }
-
-  /// A change to memory [memoryId] went through: its page no longer says
-  /// why an earlier one did not, nor offers to send that again.
-  Future<void> _showMemoryChangeWent(String memoryId) async {
-    if (!_memoryNotices.containsKey(_memoryEditPageId(memoryId))) return;
-    _memoryNotices.remove(_memoryEditPageId(memoryId));
-    final memory = ref
-        .read(userMemoriesProvider)
-        .asData
-        ?.value
-        .where((candidate) => candidate.id == memoryId)
-        .firstOrNull;
-    if (memory == null) return;
-    await _surface.applyDetail(
-      buildNativeMemoryEditDetail(
-        currentAppLocalizations(),
-        memory,
-        advanced: ref.read(appSettingsProvider).advancedFeaturesEnabled,
-      ),
-    );
-  }
-
   /// Turns push on or off from the Notifications page's switch. The page
   /// shows the push targets row once push is on, and their statuses once
   /// setup has run, so it is drawn again at both points. A failure is logged
@@ -1135,7 +942,7 @@ class SettingsController {
         // As the Flutter switch did: a switch that did not go through says
         // so.
         if (message == 'native-push-toggle-failed') {
-          _showMessage((l10n) => l10n.errorMessage);
+          _sayFailed((l10n) => l10n.errorMessage);
         }
       },
     );
@@ -1153,7 +960,7 @@ class SettingsController {
           .read(localNotificationServiceProvider)
           .openSystemSettings();
       if (!opened) {
-        _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
+        _sayFailed((l10n) => l10n.notificationSystemSettingsOpenFailed);
       }
       return true;
     }
@@ -1175,7 +982,7 @@ class SettingsController {
                 error: error,
                 stackTrace: stack,
               );
-              _showMessage((l10n) => l10n.errorMessage);
+              _sayFailed((l10n) => l10n.errorMessage);
             })
             .whenComplete(() async {
               await hydration.hydrateDetail(
@@ -1216,7 +1023,7 @@ class SettingsController {
       );
       // The page is drawn again with whatever choice stands; it says the
       // one asked for did not go through.
-      _showMessage((l10n) => l10n.errorMessage);
+      _sayFailed((l10n) => l10n.errorMessage);
     }
     await hydration.hydrateDetail(NativeSheetRoutes.notificationSettings);
     return true;
@@ -1263,134 +1070,12 @@ class SettingsController {
     }
   }
 
-  /// The Add memory page's fields with Advanced on, kept until Done adds
-  /// the memory with all three, or until the page is left without it.
-  String? _newMemoryContent;
-  String? _newMemoryType;
-  String? _newMemoryPath;
-
-  /// Counts the Add Memory visits: a field change queued on one that has
-  /// since been left is not put into the next one's draft.
-  int _newMemoryDraftVisit = 0;
-
-  void _clearNewMemoryDraft() {
-    _newMemoryContent = _newMemoryType = _newMemoryPath = null;
-    _newMemoryDraftVisit++;
-  }
-
-  /// The Advanced memory rows: the new memory's fields and Done, and one
-  /// memory's type and path, saved as they change. Returns whether [id] was
-  /// one of them.
-  Future<bool> _handleMemoryEditorChange(
-    String id,
-    Object? value, {
-    int? draftVisit,
-  }) async {
-    final staleDraft = draftVisit != null && draftVisit != _newMemoryDraftVisit;
-    switch (id) {
-      case nativeMemoryNewContentId ||
-              nativeMemoryNewTypeId ||
-              nativeMemoryNewPathId ||
-              nativeMemoryNewSaveId
-          when staleDraft:
-        return true;
-      case nativeMemoryNewContentId:
-        if (value is String) _newMemoryContent = value;
-        return true;
-      case nativeMemoryNewTypeId:
-        if (value is String) _newMemoryType = value;
-        return true;
-      case nativeMemoryNewPathId:
-        if (value is String) _newMemoryPath = value;
-        return true;
-      case nativeMemoryNewSaveId:
-        final content = _newMemoryContent?.trim() ?? '';
-        if (content.isEmpty) return true;
-        final path = _newMemoryPath?.trim() ?? '';
-        final type = _newMemoryType ?? ServerMemory.userType;
-        final session = _memorySession;
-        final refusal = await _runNativeMemoryAction(
-          (memories, owner) => memories.add(
-            content,
-            type: type,
-            path: path.isEmpty ? null : path,
-            owner: owner,
-          ),
-        );
-        if (session != _memorySession) return true;
-        if (refusal != null) {
-          await _surface.applyDetail(
-            buildNativeMemoryAddDetail(
-              currentAppLocalizations(),
-              advanced: true,
-              content: _newMemoryContent ?? '',
-              type: type,
-              path: _newMemoryPath,
-              // Done stays, and sends it all again.
-              notice: refusal.text,
-            ),
-          );
-          return true;
-        }
-        _clearNewMemoryDraft();
-        await _surface.closeDetail('memory-add');
-        return true;
-    }
-    final typed = id.startsWith(nativeMemoryTypePrefix);
-    if (!typed && !id.startsWith(nativeMemoryPathPrefix)) return false;
-    if (value is! String) return true;
-    final memoryId = Uri.decodeComponent(
-      id.substring(
-        (typed ? nativeMemoryTypePrefix : nativeMemoryPathPrefix).length,
-      ),
-    );
-    final memory = ref
-        .read(userMemoriesProvider)
-        .asData
-        ?.value
-        .where((candidate) => candidate.id == memoryId)
-        .firstOrNull;
-    if (memory == null) {
-      // Gone from the server meanwhile (cleared, say): the page says so
-      // rather than seeming to take the change.
-      await _showMemoryEditRefusal(memoryId, (
-        text: currentAppLocalizations().personalizationMemoryGone,
-        canRetry: false,
-      ));
-      return true;
-    }
-    final session = _memorySession;
-    final refusal = await _runNativeMemoryAction(
-      (memories, owner) => memories.updateItem(
-        memory.id,
-        memory.content,
-        type: typed ? value : null,
-        path: typed ? null : value.trim(),
-        owner: owner,
-      ),
-    );
-    if (session != _memorySession) return true;
-    // Text whose save failed stays on the page, with its Retry, whatever
-    // becomes of the type or path: they are saved with the text as stored.
-    final unsavedText = _memoryNotices[_memoryEditPageId(memory.id)];
-    if (refusal != null) {
-      await _showMemoryEditRefusal(memory.id, refusal, content: unsavedText);
-    } else if (unsavedText == null) {
-      await _showMemoryChangeWent(memory.id);
-    }
-    return true;
-  }
-
-  /// Says why a row tapped in the native sheet did nothing: it went away
-  /// while the sheet was open (Advanced turned off, the account lost access).
-  /// The sheet has already closed, so the message shows over the app.
-  /// Shows a short message over the app, in the language it is in now.
-  void _showMessage(String Function(AppLocalizations l10n) message) {
-    final context = NavigationService.context;
-    if (context == null || !context.mounted) return;
-    final l10n = AppLocalizations.of(context);
-    if (l10n == null) return;
-    UiUtils.showMessage(context, message(l10n));
+  /// Says a short message where Settings is, in the language the app is in now.
+  /// Says that something did not go through.
+  void _sayFailed(String Function(AppLocalizations l10n) message) {
+    final l10n = currentAppLocalizations();
+    // An alert stays until it is answered; what comes next doesn't wait.
+    unawaited(_surface.say(l10n, message(l10n), isError: true));
   }
 
   Future<void> _handleNativeTtsVoicePick(

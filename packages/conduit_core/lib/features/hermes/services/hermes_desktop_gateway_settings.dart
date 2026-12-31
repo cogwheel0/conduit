@@ -74,6 +74,10 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
         setting: before,
       );
     }
+    // Also where the answer was lost: the change can have been made.
+    if (key == HermesGatewaySettingKeys.showReasoning) {
+      unawaited(_readWhetherThinkingShows());
+    }
     HermesGatewaySetting? after;
     try {
       after = await _gatewaySetting(key);

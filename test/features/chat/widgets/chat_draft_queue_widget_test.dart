@@ -8,6 +8,7 @@ import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -17,6 +18,8 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -34,6 +37,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sends_ahead.dart' show SendsAhead;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -277,6 +281,7 @@ Future<_Rig> _pump(
   List<Override> overrides = const [],
   VoidCallback? onVoiceCall,
   Model model = const Model(id: 'model-1', name: 'Model 1'),
+  bool hermesChat = false,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   _openDatabases.add(db);
@@ -306,18 +311,20 @@ Future<_Rig> _pump(
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
         activeConversationProvider.overrideWith(
-          () => _ActiveChat(
-            withChatStorageProvenance(
-              Conversation(
-                id: _chatId,
-                title: 'chat',
-                createdAt: DateTime.utc(2026, 10, 6),
-                updatedAt: DateTime.utc(2026, 10, 6),
-                messages: messages,
-              ),
-              ChatStorageKind.openWebUi,
-            ),
-          ),
+          () {
+            final chat = Conversation(
+              id: _chatId,
+              title: 'chat',
+              createdAt: DateTime.utc(2026, 10, 6),
+              updatedAt: DateTime.utc(2026, 10, 6),
+              messages: messages,
+            );
+            return _ActiveChat(
+              hermesChat
+                  ? markNativeHermesConversation(chat)
+                  : withChatStorageProvenance(chat, ChatStorageKind.openWebUi),
+            );
+          },
         ),
         chatMessagesProvider.overrideWith(_Messages.new),
         selectedModelProvider.overrideWith(() => _Selected(model)),
@@ -345,6 +352,7 @@ Future<_Rig> _pump(
         ...overrides,
       ],
       child: MaterialApp(
+        navigatorKey: NavigationService.navigatorKey,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -440,6 +448,39 @@ void main() {
     expect(find.text(queueLabel), findsNothing);
     // Nothing was sent to the server: the response is still running.
     expect(await pumpDatabaseOperation(tester, rig.userTurns), isEmpty);
+  });
+
+  testQueue('the queue sheet closes for a tapped notification, but not while '
+      'a message is edited', (tester) async {
+    final rig = await _pump(tester, advanced: false);
+    await rig.type('next question');
+    await tester.tap(find.text(queueLabel));
+    await tester.pump();
+    await openQueue(tester);
+    await tester.pumpAndSettle();
+    final sheet = find.text(en.queuedDraftsTitle);
+    expect(sheet, findsOneWidget);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is ConduitIconButton && widget.tooltip == en.edit,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final id = rig.drafts.single.id;
+    await tester.enterText(
+      find.byKey(Key('chat-draft-edit-$id')),
+      'another question',
+    );
+    expect(NavigationService.closeOverChat(), isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('another question'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('chat-draft-save-$id')));
+    await tester.pumpAndSettle();
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(rig.drafts.map((draft) => draft.text), ['another question']);
   });
 
   testQueue('another person\'s reply running in a shared chat offers Queue '
@@ -564,6 +605,7 @@ void main() {
     final rig = await _pump(
       tester,
       streaming: false,
+      hermesChat: true,
       model: hermesSyntheticModel(name: 'Hermes'),
       overrides: [
         chatDraftQueueOfferProvider.overrideWithValue(false),
@@ -737,6 +779,9 @@ void main() {
     ]);
     expect(rig.drafts, isEmpty);
     expect(rig.sent, isEmpty);
+    // Nothing drains the outbox here: the sync waits for the message as long as it
+    // ever does.
+    await tester.pump(SendsAhead.limit);
   });
 
   testQueue('a draft with a file that is still uploading says so and cannot '

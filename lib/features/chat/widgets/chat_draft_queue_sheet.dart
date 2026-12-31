@@ -35,6 +35,7 @@ import 'package:conduit/features/chat/widgets/chat_backend_not_ready_notice.dart
 import 'package:conduit/features/chat/widgets/earlier_messages_question.dart';
 import 'package:conduit/features/chat/widgets/use_https_button.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -249,6 +250,7 @@ Widget _queueRow(
 Future<void> showChatDraftQueueSheet(BuildContext context) {
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (_) => const ChatDraftQueueSheet(),
   );
@@ -288,7 +290,8 @@ class _RemovedDraft {
   final Timer expiry;
 }
 
-class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
+class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
+    with HoldsOpen {
   /// How long a removed draft can be put back from the sheet.
   static const _undoWindow = Duration(seconds: 5);
 
@@ -304,6 +307,15 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
   /// Whether a yes met the server's http address: said with the way to https,
   /// as long as that address is in use.
   bool _needsHttps = false;
+
+  /// Whether words for a message that is still in the queue are being edited.
+  @override
+  bool get holdsOpen => switch (_editingId) {
+    final id? =>
+      _editController.text.trim().isNotEmpty &&
+          ref.read(activeChatDraftQueueProvider)?.draftById(id) != null,
+    null => false,
+  };
 
   @override
   void dispose() {
@@ -728,7 +740,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
             if (!(queue.admissionFailed || queue.held) || busy) ...[
               const SizedBox(height: Spacing.sm),
               Text(
-                l10n.queuedDraftsSessionNote,
+                ref.watch(queueIsKeptProvider)
+                    ? l10n.queuedDraftsKeptNote
+                    : l10n.queuedDraftsSessionNote,
                 style: theme.bodySmall?.copyWith(color: theme.textSecondary),
               ),
             ],

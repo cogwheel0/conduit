@@ -926,7 +926,7 @@ void main() {
     final container = runtime.container;
     container
         .read(activeConversationProvider.notifier)
-        .set(await container.read(loadConversationProvider(chatId).future));
+        .set(await readSettled(container, loadConversationProvider(chatId).future));
     final page = container.listen(chatMessagesProvider, (_, _) {});
     addTearDown(page.close);
     container
@@ -1216,7 +1216,7 @@ void main() {
       final container = runtime.container;
       container
           .read(activeConversationProvider.notifier)
-          .set(await container.read(loadConversationProvider(chatId).future));
+          .set(await readSettled(container, loadConversationProvider(chatId).future));
       final app = TurnsService(
         container,
         events,

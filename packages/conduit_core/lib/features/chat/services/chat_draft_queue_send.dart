@@ -6,7 +6,9 @@ part of 'chat_draft_queue.dart';
 /// batch's files, held by the queue, whose ids are [fileIds]: the send checks
 /// and takes those, not the composer's. [onCommitted] runs once the send
 /// has committed the batch ([durableSend]'s own): from then on the batch is
-/// the send's, whatever becomes of its answer.
+/// the send's, whatever becomes of its answer. [kept] is the batch as the disk has
+/// it, where it is kept: it goes to [durableSend], or what waited is in the message
+/// box again after the next start.
 typedef ChatDraftQueueSend = Future<void> Function(
   dynamic ref,
   String text,
@@ -19,6 +21,7 @@ typedef ChatDraftQueueSend = Future<void> Function(
   void Function()? onCommitted,
   EarlierMessagesYes? agreed,
   ChatSendOwner? askedBy,
+  SentMessage? kept,
 });
 
 /// The send a queue's batch goes through. [durableSend] everywhere mobile
@@ -73,6 +76,7 @@ Future<void> _durableQueueSend(
   void Function()? onCommitted,
   EarlierMessagesYes? agreed,
   ChatSendOwner? askedBy,
+  SentMessage? kept,
 }) => durableSend(
   ref,
   queuedTextNow(ref, text, agreed: agreed),
@@ -84,4 +88,5 @@ Future<void> _durableQueueSend(
   onCommitted: onCommitted,
   agreed: agreed,
   askedBy: askedBy,
+  sent: kept,
 );

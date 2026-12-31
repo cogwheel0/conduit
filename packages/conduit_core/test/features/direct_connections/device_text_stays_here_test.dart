@@ -11,8 +11,11 @@ import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backup.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kRecoveryMarks, kWrittenHereMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -56,6 +59,9 @@ final class _Profiles extends DirectConnectionProfilesController {
 final class _Provider implements DirectProviderAdapter {
   final requests = <DirectCompletionRequest>[];
 
+  /// The answer of the next request, where it is not whole at once.
+  Stream<DirectStreamEvent>? writes;
+
   /// The words of the last request.
   String get asked => [
     for (final message in requests.last.messages)
@@ -83,10 +89,12 @@ final class _Provider implements DirectProviderAdapter {
       id: 'run-${requests.length}',
       profileId: profile.id,
       remoteModelId: request.remoteModelId,
-      events: Stream.fromIterable(const [
-        DirectContentDelta('Noted.'),
-        DirectStreamDone(),
-      ]),
+      events:
+          writes ??
+          Stream.fromIterable(const [
+            DirectContentDelta('Noted.'),
+            DirectStreamDone(),
+          ]),
       cancelToken: CancelToken(),
       done: Future<void>.value(),
     );
@@ -460,6 +468,90 @@ void main() {
     });
   }
 
+  // Another device takes an answer with the mark for one of its own that was cut
+  // off, and ends it.
+  test('a new chat goes up while its answer is written without what this device '
+      'notes of it, and stays running elsewhere', () async {
+    final device = _Device(server);
+    final writes = StreamController<DirectStreamEvent>();
+    device.provider.writes = writes.stream;
+    now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final asked = device.ask('When is the tide?');
+    writes.add(const DirectContentDelta('At'));
+    await pumpEventQueue();
+    await device.engine.drainNow();
+    final id = (server.getChatList(page: 1).single as Map)['id'] as String;
+    check(await device.stored(id)).contains(kWrittenHereMetadataKey);
+    check(onServer(id)).contains('When is the tide?');
+    check(onServer(id)).not((it) => it.contains('Here'));
+
+    final other = _Device(server);
+    await other.openPulled(id);
+    check(
+      other.container.read(chatMessagesProvider).last.isStreaming,
+    ).isTrue();
+
+    writes.add(const DirectStreamDone());
+    await writes.close();
+    await asked;
+  });
+
+  test('no way up carries what a device notes of its answers', () async {
+    final http = _Http(server);
+    final api = _api(server, http: http);
+    Map<String, dynamic> answer() => {
+      ..._message('a', 'assistant', 'At six.', parent: 'q'),
+      'metadata': {
+        'transport': 'direct',
+        for (final mark in kRecoveryMarks) mark: true,
+      },
+    };
+    Map<String, dynamic> chat() => {
+      ..._blob([
+        _message('q', 'user', 'When is the tide?', children: ['a']),
+        answer(),
+      ]),
+      'messages': [answer()],
+    };
+    final import = prepareChatImport(
+      utf8.encode(jsonEncode([{'id': 'c', 'title': 'Tides', 'chat': chat()}])),
+    );
+    String first() =>
+        (server.getChatList(page: 1).first as Map)['id'] as String;
+    final ways = <String, Future<Object?> Function()>{
+      'a new chat': () => api.createChatRaw(chat()),
+      'an update': () => api.updateChatRaw(first(), chat()),
+      'a message alone': () => api.updateChatRaw(first(), {
+        'history': {
+          'messages': {'a': answer()},
+        },
+      }),
+      'an inline new chat': () => api.createConversation(
+        title: 'Tides',
+        messages: [
+          ChatMessage(
+            id: 'a',
+            role: 'assistant',
+            content: 'At six.',
+            timestamp: DateTime(2026),
+            metadata: (answer()['metadata'] as Map).cast(),
+          ),
+        ],
+      ),
+      'any request': () => api.dio.post('/api/v1/any', data: {'chat': chat()}),
+      'an import': () async => http.sent.add(utf8.decode(import.body)),
+    };
+    for (final MapEntry(key: way, value: go) in ways.entries) {
+      http.sent.clear();
+      await go().then<void>((_) {}, onError: (Object _) {});
+      check(because: way, http.sent).isNotEmpty();
+      for (final mark in kRecoveryMarks) {
+        check(because: '$way, $mark', http.sent.join()).not((it) => it.contains(mark));
+      }
+      check(because: way, http.sent.join()).contains('At six.');
+    }
+  });
+
   test('a chat changed elsewhere before its message went out keeps the text '
       'here', () async {
     server.seedChat(
@@ -672,11 +764,12 @@ void main() {
     ).throws<FileRefusalException>(
       (it) => it
           .has((e) => e.refusal.reason, 'reason')
-          .equals(FileRefusalReason.fileUnreadable),
+          .equals(FileRefusalReason.notRegenerated),
     );
     check(device.provider.requests).isEmpty();
-    check(device.container.read(chatMessagesProvider).last.versions.single.content)
-        .equals('High tide at six.');
+    final answer = device.container.read(chatMessagesProvider).last;
+    check(answer.content).equals('High tide at six.');
+    check(answer.versions).isEmpty();
 
     await device.openPulled(saved.id);
     await device.ask('And tomorrow?');

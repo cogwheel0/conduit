@@ -31,6 +31,8 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/kept_only_here.dart'
+    show keptOnlyHereLimitProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
@@ -75,6 +77,7 @@ final class TwoKindsDevice {
     );
 
   final _processes = <ProviderContainer>[];
+  var _signIns = 0;
 
   /// While set, Open WebUI takes a request and answers once it completes.
   Completer<void>? openWebUiHeld;
@@ -102,9 +105,11 @@ final class TwoKindsDevice {
   Future<void> _answer(HttpRequest request) async {
     await openWebUiHeld?.future;
     final path = request.uri.path;
+    // Each sign-in has a session of its own.
+    if (path == '/api/v1/auths/signin') _signIns++;
     final body = switch (path) {
       '/api/v1/auths/' || '/api/v1/auths/signin' => {
-        'token': legacyToken(user: 'ada'),
+        'token': legacyToken(user: 'ada', exp: 4102444800 + _signIns),
         'id': 'ada',
         'name': 'Ada',
         'email': 'ada@example.com',
@@ -152,6 +157,8 @@ final class TwoKindsDevice {
         hermesConfigProvider.overrideWith(() => _Hermes(hermes)),
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        // The databases are real, and a busy machine may take its time.
+        keptOnlyHereLimitProvider.overrideWithValue(const Duration(days: 1)),
         ...overrides,
       ],
     );

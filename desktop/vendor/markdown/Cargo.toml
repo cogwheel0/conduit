@@ -14,6 +14,7 @@ edition = "2018"
 name = "markdown"
 version = "1.0.0"
 authors = ["Titus Wormer <tituswormer@gmail.com>"]
+publish = false
 build = false
 include = [
     "src/",
@@ -66,3 +67,10 @@ optional = true
 [dependencies.unicode-id]
 version = "0.3"
 features = ["no_std"]
+
+# Conduit's own (PATCHES.md): the versions gpui-base reads HTML with.
+[dependencies.html5ever]
+version = "0.27"
+
+[dependencies.markup5ever_rcdom]
+version = "0.3"

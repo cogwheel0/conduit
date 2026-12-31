@@ -113,6 +113,14 @@ abstract class SendTurn with _$SendTurn {
     /// draft stays as it is.
     @Default(false) bool fromDraft,
 
+    /// The model picked by hand in the message box this message comes from,
+    /// where it starts a chat: that chat goes on with it, whatever model this one
+    /// message, or its comparison, goes to. Empty when none was picked in that
+    /// box, as in Quick Ask or on a folder's page: a pick that waits in New Chat
+    /// stays there. Null for a caller that doesn't say: New Chat's pick goes to
+    /// the chat.
+    String? picked,
+
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
@@ -207,6 +215,10 @@ abstract class RegenerateTurn with _$RegenerateTurn {
     bool? imageGeneration,
     bool? codeInterpreter,
     List<String>? toolIds,
+
+    /// As [SendTurn.earlierMessages]: the same refusal, the same question, and
+    /// the yes to it.
+    String? earlierMessages,
   }) = _RegenerateTurn;
 
   factory RegenerateTurn.fromJson(Map<String, dynamic> json) =>

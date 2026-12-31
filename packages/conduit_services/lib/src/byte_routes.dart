@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/services/api_service.dart'
     show FileContentTooLargeException;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -17,6 +18,7 @@ import 'hermes_files_service.dart';
 import 'in_process_host.dart' show InProcessProtocolHost;
 import 'media_service.dart';
 import 'protocol_services.dart';
+import 'turns_service.dart' show OpenChatSend;
 
 /// A request on one of the protocol's byte routes, whatever carried it.
 final class ByteRequest {
@@ -168,6 +170,9 @@ final class ProtocolByteRoutes {
     if (path == ConduitHttpRoutes.draftFiles ||
         path.startsWith('${ConduitHttpRoutes.draftFiles}/')) {
       return _draftFile(request, path);
+    }
+    if (path.startsWith('${ConduitHttpRoutes.chatPictures}/')) {
+      return _chatPicture(request, path);
     }
     if (path == ConduitHttpRoutes.libreChatFiles) {
       return _libreChatFile(request);
@@ -602,6 +607,56 @@ final class ProtocolByteRoutes {
     }
   }
 
+  /// `GET /chat-pictures/{name}`: a picture that a chat holds itself.
+  Future<ByteResponse> _chatPicture(ByteRequest request, String path) async {
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'GET') {
+      return const ByteResponse(405, body: 'GET only');
+    }
+    ByteResponse none() =>
+        _problem(404, ConduitErrorCodes.notFound, 'no such picture');
+    try {
+      final name = path.substring(ConduitHttpRoutes.chatPictures.length + 1);
+      final chat = Uri.decodeComponent(request.headers['x-conduit-chat'] ?? '');
+      if (chat.isEmpty) return none();
+      final picture = await services.chats.picture(chat, name);
+      if (picture == null) return none();
+      return ByteResponse(
+        200,
+        body: picture.bytes,
+        headers: <String, String>{
+          'content-type': picture.type,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on ArgumentError {
+      return none();
+    } on RpcError catch (error) {
+      return _problem(_statusFor(error), error.code, 'the chat was not read');
+    } on Object catch (error) {
+      // Its kind alone: what it says can name the chat.
+      DebugLogger.warning(
+        'chat-picture-failed',
+        scope: 'daemon/chats',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'the picture could not be read',
+      );
+    }
+  }
+
   /// `x-conduit-tray`: the message's other files, each `name:size:kind`
   /// with the name percent-encoded, comma-separated.
   static List<DirectTrayFile> _trayOf(String? header) {
@@ -783,16 +838,13 @@ final class ProtocolByteRoutes {
       final (:api, :target) = await files.targetFor(modelId, account: account);
       // Past the server's own limit: refused before the body is read.
       final limit = await files.limitOf(api);
-      ByteResponse tooLarge() => _problem(
-        400,
-        ConduitErrorCodes.invalidParams,
-        'larger than the LibreChat server takes',
-        args: <String, String>{'reason': 'tooLarge', 'limit': '$limit'},
+      RpcError tooLarge() => OpenChatSend.fileRefused(
+        FileRefusal.over(FileRefusalReason.fileTooLarge, limit, name: name),
       );
       final length = int.tryParse(request.headers['content-length'] ?? '');
-      if (length != null && length > limit) return tooLarge();
+      if (length != null && length > limit) throw tooLarge();
       final bytes = await _collectUpTo(request.read(), limit: limit);
-      if (bytes == null) return tooLarge();
+      if (bytes == null) throw tooLarge();
       final uploaded = await files.upload(
         api: api,
         target: target,

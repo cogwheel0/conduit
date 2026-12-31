@@ -177,6 +177,10 @@ final class FakeOwuiAuthServer {
   /// Lets every request through all the same.
   bool proxyOpen = false;
 
+  /// Whether that proxy refuses with a 401, without a redirect, as Authelia
+  /// does what asks for no page.
+  bool proxyRefusesAtOnce = false;
+
   /// Another cookie it lets through.
   String? proxyAlsoTakes;
 
@@ -393,7 +397,9 @@ final class FakeOwuiAuthServer {
         return;
       }
       response
-        ..statusCode = HttpStatus.found
+        ..statusCode = proxyRefusesAtOnce
+            ? HttpStatus.unauthorized
+            : HttpStatus.found
         ..headers.set(
           HttpHeaders.locationHeader,
           'http://127.0.0.1:${_server.port}/oauth2/start',
@@ -575,6 +581,7 @@ final class FakeOwuiAuthServer {
     }
     if (models.isNotEmpty &&
         await chats._handle(request, path, _users[email]!, version)) {
+      chats._tellStored();
       return;
     }
     // Open WebUI's `update_password`: the current password is checked, the
@@ -639,6 +646,9 @@ final class FakeOwuiAuthServer {
       return json(<String, dynamic>{'status': true});
     }
     if (path == '/api/v1/folders/') return json(folders);
+    if (path == '/api/v1/files/' && request.method == 'POST') {
+      return json(<String, dynamic>{'id': 'file-${++_filesUploaded}'});
+    }
     if (path == '/api/v1/tools/' || path == '/api/v1/tools') {
       return json(tools);
     }
@@ -691,6 +701,8 @@ final class FakeOwuiAuthServer {
     }
     return json(request.method == 'GET' ? <Object>[] : <String, dynamic>{});
   }
+
+  var _filesUploaded = 0;
 
   Map<String, dynamic> _user(String email) {
     final user = _users[email]!;

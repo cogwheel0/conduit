@@ -53,9 +53,12 @@ mod approval;
 mod aside;
 mod compare_with;
 mod comparison;
+mod draft_words;
+mod folder_pair;
 mod kept_model;
 mod kind;
 mod lasting;
+mod left_behind;
 mod model_lines;
 mod new_chat;
 pub mod new_chat_model;
@@ -63,16 +66,22 @@ mod no_model;
 mod owed;
 mod picture_fit;
 mod pins;
+mod same_drafts;
 mod search;
 mod settings;
+mod whose;
 pub use aside::RequestTicket;
+pub use draft_words::DraftWords;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
+pub use owed::WayHome;
+pub use whose::DraftsRead;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;
-use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
+use super::chat::{PendingMessage, ReadSwitches, TurnOptions, TurnSwitches};
+use super::held_pictures;
 use super::rpc::Rpc;
 
 /// Characters past which a paste goes as a file in a Hermes chat (Hermes
@@ -218,6 +227,9 @@ pub struct UploadError {
     /// What is wrong with the file itself (`reason: fileRefused`): the core's
     /// `FileRefusalReason`, with [`Self::limit`].
     pub refusal: Option<String>,
+    /// The daemon's answer, where it has the server's words or why it refused
+    /// (`args.detail`, `args.failure`).
+    pub said: Option<Box<RpcError>>,
 }
 
 /// [`UploadError::reason`] where the model the file is for is no longer there.
@@ -233,6 +245,7 @@ impl UploadError {
             reason: None,
             limit: None,
             refusal: None,
+            said: None,
         }
     }
 
@@ -270,7 +283,19 @@ impl UploadError {
                 }),
             limit: e.args.get("limit").and_then(|l| l.parse().ok()),
             refusal,
+            said: ["detail", "failure"]
+                .iter()
+                .any(|arg| e.args.contains_key(*arg))
+                .then(|| Box::new(e.clone())),
         }
+    }
+
+    /// Whether the file might be taken with another one gone.
+    fn is_over_limit(&self) -> bool {
+        matches!(
+            self.reason.as_deref(),
+            Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
+        )
     }
 }
 
@@ -375,10 +400,10 @@ pub struct Along {
     pub recordings: Option<u64>,
     /// A temporary chat's stored draft: its words, back in the box, are stored
     /// no more.
-    pub draft: Option<(DraftKey, String)>,
+    pub draft: Option<(DraftKey, DraftWords)>,
     /// The draft it goes out from, and the number of that send
-    /// ([`ComposerStore::draft_settled`]).
-    pub sending: Option<(DraftKey, u64)>,
+    /// ([`ComposerStore::draft_settled`]); those of each, where several became one.
+    pub sending: Vec<(DraftKey, u64)>,
 }
 
 /// What one message uses up ([`ComposerStore::one_shot`]).
@@ -395,8 +420,11 @@ pub struct OneShot {
     /// The message's `@`/`$` mentions, so its text comes back with them
     /// ([`OneShot::with_mentions`]).
     pub mentions: Vec<ComposerMentionDto>,
-    /// Compare Models' other models.
+    /// Compare Models' other models, but for a folder's own second
+    /// ([`folder_pair`]).
     pub compare_with: Vec<ModelSummary>,
+    /// The person changed the folder's comparison: it is not shown again.
+    folder_changed: bool,
     /// Kept if it is refused.
     pub along: Along,
     /// It came from outside ([`ComposerStore::from_outside`]).
@@ -523,10 +551,11 @@ impl OneShot {
             } else {
                 later.compare_with
             },
+            folder_changed: first.folder_changed || later.folder_changed,
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
-                sending: later.along.sending.or(first.along.sending),
+                sending: [first.along.sending, later.along.sending].concat(),
             },
             from_outside: later.from_outside,
         };
@@ -584,6 +613,11 @@ pub struct Attachment {
     /// Refused for the message's limits (too many, or too large together):
     /// tried again when another file is removed.
     over_limit: bool,
+    /// Refused as its message was sent or queued, and not judged for its box yet
+    /// ([`ComposerStore::judge_refused`]).
+    refused_away: Option<UploadError>,
+    /// [`UploadError::said`] of the try that failed last.
+    said: Option<Box<RpcError>>,
     /// The Direct (or Apple) model that does not read it: tried again for
     /// another of those ([`ComposerStore::check_refused_again`]).
     refused_by: Option<String>,
@@ -655,6 +689,8 @@ impl Attachment {
             held_for: None,
             added_for: None,
             over_limit: false,
+            refused_away: None,
+            said: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -747,6 +783,40 @@ impl Attachment {
         matches!(self.state, UploadState::Failed { .. })
     }
 
+    /// [`Self::refuse`], until it is judged for the box it comes back to.
+    fn refuse_away(&mut self, e: UploadError) -> ComposerEvent {
+        let says = self.refuse(e.clone());
+        self.refused_away = Some(e);
+        says
+    }
+
+    /// Its model does not take it, for `e`'s reason. The event says so.
+    fn refuse(&mut self, e: UploadError) -> ComposerEvent {
+        log::warn!("attachment {}: {}", self.name, e.message);
+        let reason = e.reason.as_deref();
+        // Not a failure: the model does not take it (the chip says so, the
+        // notice says what to do).
+        self.refused = Some(match reason {
+            Some("uploadsNotAllowed") => Refusal::NotAllowed,
+            _ => Refusal::NotYetForModel,
+        });
+        self.over_limit = e.is_over_limit();
+        // About the model, not the file or how many there are.
+        self.refused_by = matches!(reason, Some("noImages" | "unsupportedDocument"))
+            .then(|| self.held_for.as_ref().map(|(model, ..)| model.clone()))
+            .flatten();
+        self.state = UploadState::Failed {
+            error: e.message,
+            retry: self.bytes.is_some(),
+        };
+        ComposerEvent::DirectFileRefused {
+            id: self.local_id,
+            name: self.name.clone(),
+            reason: e.reason.unwrap_or_default(),
+            limit: e.limit,
+        }
+    }
+
     /// The user may try this one again.
     pub fn can_retry(&self) -> bool {
         matches!(self.state, UploadState::Failed { retry: true, .. })
@@ -756,6 +826,11 @@ impl Attachment {
     /// failed.
     pub fn refusal(&self) -> Option<Refusal> {
         self.refused.clone().filter(|_| self.failed())
+    }
+
+    /// The daemon's answer it failed with, where that says why.
+    pub fn said(&self) -> Option<&RpcError> {
+        self.said.as_deref().filter(|_| self.failed())
     }
 }
 
@@ -830,13 +905,16 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
+    /// The account in charge has other stored drafts now ([`same_drafts`]).
+    DraftsReplaced,
     /// A file could not be added or uploaded (`id`: its chip, if it has
     /// one; `https_only`: for the server's address, as
-    /// [`Retry::HttpsOnly`]).
+    /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).
     AttachmentFailed {
         id: Option<u64>,
         name: String,
         https_only: Option<HttpsOnly>,
+        said: Option<Box<RpcError>>,
     },
     /// A file attached for another model (or held for another destination)
     /// stays out of the next message, which goes elsewhere now: Try Again
@@ -856,6 +934,8 @@ pub enum ComposerEvent {
     FilesRefusedForMessage,
     /// The same, as it would start a temporary chat the account may not have.
     FilesRefusedForTemporaryChat,
+    /// Files were refused, as the account may add none.
+    FilesNotAllowed,
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
@@ -879,6 +959,9 @@ pub enum ComposerEvent {
     ComparisonOff { answers: String },
     /// An MCP item's text was given up: the field holds too much for it.
     ContentTooLarge,
+    /// A folder saved models to compare that can't all be used: its new chat
+    /// starts with fewer of them.
+    FolderModelsLeftOut,
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },
@@ -904,6 +987,8 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// `models.setPinned` was refused: the model is as it was.
+    PinNotSaved,
     /// Hermes didn't change its approval mode: the one it has, None when that
     /// can't be read either.
     ApprovalModeNotChanged { kept: Option<String> },
@@ -911,7 +996,9 @@ pub enum ComposerEvent {
     ModelsNotRead(conduit_protocol::ErrorCode, Option<String>),
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
-    /// The new chat has a model by now: what was said of it goes.
+    /// Send, while a file waits for a model, in a chat whose own is gone.
+    OwnModelGone,
+    /// The chat has a model by now: what was said of it goes.
     ModelChosen,
     /// Another change of the approval mode was asked for: what was said of
     /// the last one is over.
@@ -922,7 +1009,7 @@ pub enum ComposerEvent {
     /// Another chat's draft is now the composer's: what it showed goes.
     DraftSwitched,
     /// The draft for [`DraftKey`] was read: the composer shows it.
-    DraftLoaded { key: DraftKey, text: String },
+    DraftLoaded { key: DraftKey, words: DraftWords },
     /// The draft read ended, however it ended (read, failed, another chat
     /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
     /// when it was read.
@@ -1118,6 +1205,13 @@ pub struct ComposerStore {
     /// How many compositions had settings of their own.
     new_chats: u64,
     new_chat_model: new_chat_model::NewChatModel,
+    /// The two models the folder compares in its new chats.
+    folder_pair: Option<folder_pair::FolderPair>,
+    /// As [`OneShot::folder_changed`], for the message in the box.
+    folder_changed: bool,
+    /// The new chats that wait with words and without their folder's second
+    /// model, which the person took away: a folder's own, or New Chat (none).
+    without_second: std::collections::HashSet<Option<String>>,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -1144,7 +1238,9 @@ pub struct ComposerStore {
     new_chat_folder: Option<String>,
     /// The folder the new chat is made in, whichever draft it has.
     filed_in: Option<String>,
-    draft_saved: String,
+    draft_saved: DraftWords,
+    /// What is picked in the words of the box ([`Self::box_words`]).
+    box_mentions: Vec<ComposerMentionDto>,
     /// The newest [`Self::draft_round`] given out.
     rounds: u64,
     /// How many fresh requests came in ([`Self::await_content`]).
@@ -1152,6 +1248,11 @@ pub struct ComposerStore {
     owed: owed::Owed,
     lasting: lasting::Lasting,
     kept_models: kept_model::KeptModels,
+    /// Words are in the box, stored yet or not.
+    box_has_words: bool,
+    /// What was in the box is being sent, by the send of that number where the box has
+    /// a draft.
+    box_sent: Option<Option<u64>>,
     /// The user's own choice for the new chat shown, by its switch or the
     /// setting: temporary. None: a chat was opened, or nothing is shown yet.
     asked_temporary: Option<bool>,
@@ -1171,6 +1272,7 @@ pub struct ComposerStore {
     /// shown, under whatever id that chat has by then.
     draft_reading: Option<u64>,
     _draft_read: Option<Task<()>>,
+    _waited_read: Option<Task<()>>,
     draft_reads: u64,
     next_id: u64,
     /// Bumped by [`Self::reset`]: answers to an older account are dropped.
@@ -1204,7 +1306,9 @@ pub struct ComposerStore {
     selecting: Option<(u64, conduit_protocol::ModelListQuery)>,
     _options: Option<Task<()>>,
     _searches: [Option<Task<()>>; 5],
-    _draft: Option<Task<()>>,
+    _draft: Option<Typing>,
+    left_behind: left_behind::LeftBehind,
+    same_drafts: same_drafts::SameDrafts,
     tool_sign_in_page: tool_sign_in::Page,
     comparison: comparison::Comparison,
 }
@@ -1304,6 +1408,9 @@ impl ComposerStore {
             new_chat: new_chat::NewChatSettings::new(0),
             new_chats: 0,
             new_chat_model: Default::default(),
+            folder_pair: None,
+            folder_changed: false,
+            without_second: Default::default(),
             model_options: None,
             model_options_for: None,
             model_options_read: None,
@@ -1317,12 +1424,15 @@ impl ComposerStore {
             draft: None,
             new_chat_folder: None,
             filed_in: None,
-            draft_saved: String::new(),
+            draft_saved: DraftWords::default(),
+            box_mentions: vec![],
             rounds: 0,
             fresh_requests: 0,
             owed: owed::Owed::default(),
             lasting: Default::default(),
             kept_models: Default::default(),
+            box_has_words: false,
+            box_sent: None,
             asked_temporary: None,
             temporary: true,
             aside: None,
@@ -1330,6 +1440,7 @@ impl ComposerStore {
             draft_unknown: false,
             draft_reading: None,
             _draft_read: None,
+            _waited_read: None,
             draft_reads: 0,
             next_id: 0,
             scope: 0,
@@ -1351,6 +1462,8 @@ impl ComposerStore {
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
             _draft: None,
+            left_behind: Default::default(),
+            same_drafts: Default::default(),
             tool_sign_in_page: crate::shell::sso::tool_sign_in::show,
             comparison: Default::default(),
         }
@@ -1413,45 +1526,6 @@ impl ComposerStore {
         list.selected_id
             .as_deref()
             .and_then(|id| find_model(list, id))
-    }
-
-    /// Whether a turn may go without a model though the list names none: in an
-    /// open chat, and in a new one with a pick (its `revision`). Theirs may be
-    /// gone, and the daemon says so.
-    fn keeps_own_model(&self) -> bool {
-        self.chat_id().is_some()
-            || self.models.as_ref().is_some_and(|l| l.revision > 0) && !self.misses_own_model()
-    }
-
-    /// Whether a turn would name a model: the `@` one, or the model the
-    /// open chat's own list shows. Until that list answered (still out, or
-    /// failed) the composer does not send. A chat that keeps its own model
-    /// and shows none sends naming none: the daemon knows it, or says that it
-    /// is gone. So does a new chat whose own model isn't listed, naming it
-    /// ([`Self::waits_for_model`]). A comparison needs a first model. A new chat
-    /// waits for its folder's.
-    /// A channel's message names no model.
-    pub fn can_name_model(&self) -> bool {
-        self.channel.is_some()
-            || (self.list_answered()
-                && (self.mention.is_some()
-                    || !self.folder_model_out()
-                        && (self.selected_model().is_some()
-                            || ((self.keeps_own_model() || self.waits_for_model().is_some())
-                                && self.compare_with.is_empty()))))
-    }
-
-    /// Whether the list shown is the open chat's own, from this daemon
-    /// session: what every new turn waits for.
-    pub fn list_answered(&self) -> bool {
-        self.models_for.as_ref() == Some(&self.list_query())
-    }
-
-    /// Whether the options shown are the answer for the chat and model on
-    /// screen. Until they are (still out, or failed), what depends on them
-    /// is unknown.
-    pub fn options_answered(&self) -> bool {
-        self.options_for.as_ref() == Some(&self.options_key())
     }
 
     /// What the options answer for: the chat (none for a new one), the model
@@ -1574,6 +1648,7 @@ impl ComposerStore {
         }
         self.ask_copies_again(cx);
         self.save_owed(cx);
+        self.read_what_waited(cx);
         self.hold_gateway_files_again();
         self.forget_models();
         cx.notify();
@@ -1740,6 +1815,7 @@ impl ComposerStore {
             // What was the new chat's went into it.
             self.filed_in = None;
             self.new_chat_model = Default::default();
+            self.end_page();
         }
         self.followed_chat = chat_id;
         if self.channel.is_none() {
@@ -2033,6 +2109,7 @@ impl ComposerStore {
         }
         self.lay_pins_over(&mut list);
         self.models = Some(list);
+        self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
         self.keep_picker_list();
@@ -3084,6 +3161,7 @@ impl ComposerStore {
                 }
         };
         if !self.context.iter().any(same) {
+            self.box_fills();
             self.context.push(item);
         }
         self.say_context_left_out(cx);
@@ -3099,6 +3177,7 @@ impl ComposerStore {
 
     pub fn add_knowledge(&mut self, item: KnowledgeSummary, cx: &mut Context<Self>) {
         if !self.knowledge.iter().any(|k| k.id == item.id) {
+            self.box_fills();
             self.knowledge.push(item);
         }
         self.say_context_left_out(cx);
@@ -3315,6 +3394,7 @@ impl ComposerStore {
     /// where they are taken.
     fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
         match files {
+            Files::Unknown if self.refused_before_model() => Some(ComposerEvent::FilesNotAllowed),
             Files::Take | Files::Gateway | Files::Device | Files::LibreChat | Files::Unknown => {
                 None
             }
@@ -3369,6 +3449,7 @@ impl ComposerStore {
         self.ask_hermes_files(cx);
         let files = self.files();
         if files == Files::Unknown {
+            self.refuse_what_waits(cx);
             return;
         }
         // Files the gateway holds go with a message to Hermes only: one to
@@ -3499,6 +3580,7 @@ impl ComposerStore {
         for (id, bytes) in held {
             self.upload(id, bytes, cx);
         }
+        self.judge_refused(cx);
         self.check_refused_again(cx);
         // A file restored, left out or held again shows so, whatever called.
         cx.notify();
@@ -3674,6 +3756,7 @@ impl ComposerStore {
                 id: None,
                 name: file.name.clone(),
                 https_only: None,
+                said: None,
             });
             return;
         }
@@ -3708,6 +3791,7 @@ impl ComposerStore {
     fn push(&mut self, name: String, size: u64, content_type: Option<String>) -> u64 {
         let file = self.new_attachment(name, size, content_type);
         let id = file.local_id;
+        self.box_fills();
         self.attachments.push(file);
         id
     }
@@ -3754,6 +3838,8 @@ impl ComposerStore {
             held_for: None,
             added_for,
             over_limit: false,
+            refused_away: None,
+            said: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -3770,7 +3856,7 @@ impl ComposerStore {
     }
 
     fn fail(&mut self, id: u64, error: String, retry: bool, cx: &mut Context<Self>) {
-        self.fail_for(id, error, retry, None, cx);
+        self.fail_for(id, error, retry, None, None, cx);
     }
 
     fn fail_for(
@@ -3779,6 +3865,7 @@ impl ComposerStore {
         error: String,
         retry: bool,
         https_only: Option<HttpsOnly>,
+        said: Option<Box<RpcError>>,
         cx: &mut Context<Self>,
     ) {
         if let Some(a) = self.get(id) {
@@ -3788,10 +3875,12 @@ impl ComposerStore {
                 a.bytes = None;
             }
             a.state = UploadState::Failed { error, retry };
+            a.said = said.clone();
             cx.emit(ComposerEvent::AttachmentFailed {
                 id: Some(id),
                 name,
                 https_only,
+                said,
             });
         }
         cx.notify();
@@ -3802,6 +3891,11 @@ impl ComposerStore {
             self.fail(id, "the daemon is not running".into(), false, cx);
             return;
         };
+        // Tried anew, it is judged by what comes of that.
+        if let Some(a) = self.get(id) {
+            a.refused_away = None;
+            a.said = None;
+        }
         // A parked file is another chat's: held until its draft is back.
         let shown = self.attachments.iter().any(|a| a.local_id == id);
         let files = if shown { self.files() } else { Files::Unknown };
@@ -3853,6 +3947,9 @@ impl ComposerStore {
                 return;
             };
             a.bytes = Some(bytes);
+            // Whoever the message goes to instead. One that Try Again took from
+            // its model is for none.
+            a.left_out = files != Files::Unknown && a.to == Some(UploadTo::Device);
             match files {
                 Files::Unknown => a.state = UploadState::Reading,
                 // Kept for Try Again once the message goes elsewhere, or
@@ -3862,6 +3959,7 @@ impl ComposerStore {
                         error: "this Hermes connection takes no files".into(),
                         retry: true,
                     };
+                    a.refused = a.left_out.then_some(Refusal::NotYetForModel);
                     cx.emit(refusal);
                 }
                 // A message the core refuses, or a LibreChat model's: never
@@ -3879,7 +3977,6 @@ impl ComposerStore {
                 // Accepted for another destination: kept for Try Again.
                 _ => {
                     a.refused = Some(Refusal::NotYetForModel);
-                    a.left_out = a.to == Some(UploadTo::Device);
                     a.state = UploadState::Failed {
                         error: "accepted for another destination".into(),
                         retry: true,
@@ -4224,10 +4321,7 @@ impl ComposerStore {
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
-                let over_limit = matches!(
-                    e.reason.as_deref(),
-                    Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
-                );
+                let over_limit = e.is_over_limit();
                 // Judged beside a file refused, removed or resized since: the
                 // tray it was refused for is gone, so it is judged again.
                 if over_limit
@@ -4250,7 +4344,7 @@ impl ComposerStore {
                     Retry::HttpsOnly(whose) => Some(whose),
                     _ => None,
                 };
-                self.fail_for(id, e.message, bytes.is_some(), https_only, cx)
+                self.fail_for(id, e.message, bytes.is_some(), https_only, e.said, cx)
             }
         }
     }
@@ -4261,32 +4355,8 @@ impl ComposerStore {
         let Some(a) = self.get(id) else {
             return;
         };
-        log::warn!("attachment {}: {}", a.name, e.message);
-        let name = a.name.clone();
-        // Not a failure: the model does not take it (the chip says so, the
-        // notice says what to do).
-        a.refused = Some(match e.reason.as_deref() {
-            Some("uploadsNotAllowed") => Refusal::NotAllowed,
-            _ => Refusal::NotYetForModel,
-        });
-        a.over_limit = over_limit;
-        // About the model, not the file or how many there are.
-        a.refused_by = matches!(
-            e.reason.as_deref(),
-            Some("noImages" | "unsupportedDocument")
-        )
-        .then(|| a.held_for.as_ref().map(|(model, ..)| model.clone()))
-        .flatten();
-        a.state = UploadState::Failed {
-            error: e.message,
-            retry: a.bytes.is_some(),
-        };
-        cx.emit(ComposerEvent::DirectFileRefused {
-            id,
-            name,
-            reason: e.reason.unwrap_or_default(),
-            limit: e.limit,
-        });
+        let refused = a.refuse(e);
+        cx.emit(refused);
         // Refused for what it is, it no longer counts beside the others.
         if !over_limit {
             self.make_room(cx);
@@ -4550,23 +4620,24 @@ impl ComposerStore {
 
     /// Whether the message may be queued behind a running answer, or handed
     /// to it: not one with models of its own, which would go to the chat's;
-    /// nor with a file held on this computer for an `@` model, whose files go
-    /// with that model's own request, never the queued one.
+    /// nor with a file held on this computer for the `@` model.
     pub fn queueable(&self) -> bool {
+        let for_mention = |a: &Attachment| a.to == Some(UploadTo::Device) || a.waiting();
         !self.has_own_models()
-            && !(self.mention.is_some()
-                && self
-                    .attachments
-                    .iter()
-                    .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+            && !(self.mention.is_some() && self.attachments.iter().any(for_mention))
     }
 
     /// Says why a message that may not be queued stays in the box, behind an
     /// answer that runs, or that `waits` to be sent.
     pub fn say_not_queueable(&self, waits: bool, cx: &mut Context<Self>) {
         if !self.queueable() {
-            cx.emit(ComposerEvent::KeptForAnswer { waits });
+            self.say_kept(waits, cx);
         }
+    }
+
+    /// Says that the message stays in the box until the answer has ended.
+    pub fn say_kept(&self, waits: bool, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::KeptForAnswer { waits });
     }
 
     /// Something to send besides text.
@@ -4575,6 +4646,17 @@ impl ComposerStore {
             .iter()
             .any(|a| matches!(a.state, UploadState::Done { .. }))
             || !self.context.is_empty()
+    }
+
+    /// `text` with the uploaded files, as it shows until it is stored. A
+    /// picture held on this computer for it is shown from here: no server has
+    /// it, and the daemon lets it go once it is sent.
+    pub fn pending_message(&self, text: String) -> PendingMessage {
+        PendingMessage {
+            files: self.pending_files(),
+            held: self.attachments.iter().filter_map(held_picture).collect(),
+            ..PendingMessage::new(text)
+        }
     }
 
     /// The uploaded files, as the sent message shows them until it is
@@ -4589,6 +4671,7 @@ impl ComposerStore {
                     image: a.image.is_some(),
                     content_type: a.content_type.clone(),
                     data_url: None,
+                    in_chat: held_picture(a).map(|b| held_pictures::named(&b)),
                     library_kind: None,
                     terminal: None,
                 }),
@@ -4640,6 +4723,7 @@ impl ComposerStore {
                 .or_else(|| self.selected_model().map(|m| m.id.clone()))
                 .or_else(|| self.waits_for_model().map(str::to_string)),
             folder_id: self.new_chats_folder(),
+            picked: self.picked_here(),
             chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),
@@ -4747,11 +4831,13 @@ impl ComposerStore {
         // temporary chat keeps no draft key to tell it by) saves nowhere.
         self.new_round();
         self.asked_temporary = None;
+        self.own_model_sent();
         self.outside_sent(cx);
         self.no_settings();
         self.new_chat_folder = None;
         self.filed_in = None;
         self.new_chat_model = Default::default();
+        self.drop_folder_pair();
         self.ask_mention_route(cx);
         cx.notify();
     }
@@ -4759,6 +4845,7 @@ impl ComposerStore {
     /// Clears what applies to one message: the `@` model, `#` context,
     /// attachments.
     pub fn clear_message(&mut self, cx: &mut Context<Self>) {
+        self.folder_pair_used();
         self.mention = None;
         self.compare_with.clear();
         self.knowledge.clear();
@@ -4834,11 +4921,14 @@ impl ComposerStore {
             self.save_now(&old, "", cx);
         }
         // What a refused message puts back is only what is stored.
-        let stored = if self.temporary { "" } else { text };
+        let stored = match self.temporary {
+            true => DraftWords::default(),
+            false => self.box_words(text),
+        };
         if !stored.is_empty() {
-            self.save_now(&key, stored, cx);
+            self.save_now(&key, stored.clone(), cx);
         }
-        self.draft_saved = stored.to_string();
+        self.draft_saved = stored;
         self.draft_unknown = false;
         self.lasting.begun(&key);
         self.draft = Some(key);
@@ -5000,28 +5090,35 @@ impl ComposerStore {
         if same {
             return;
         }
-        self.left_while_saved(text);
+        self.untold_pick_ends(text);
+        let words = self.box_words(text);
+        self.left_while_saved(&words);
+        self.leave_folder_pair(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         self.leave_message(cx);
+        self.leave_if_gone();
         // Left while its read is on its way: the stored draft stays as it was
         // (the field took no typing).
         if let Some(old) = self.draft.take()
             && self.draft_reading.is_none()
             && self.may_store(text)
-            && text != self.draft_saved
+            && words != self.draft_saved
         {
             if !self.draft_unknown {
-                self.save_now(&old, text, cx);
+                self.save_now(&old, words, cx);
             } else if !outside {
-                self.save_below(old, text, cx);
+                self.save_below(old, words, cx);
             }
         }
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
-        self.draft_saved = String::new();
+        self.draft_saved = DraftWords::default();
+        self.box_mentions.clear();
+        self.box_has_words = false;
         self.draft_unknown = false;
+        self.end_page();
         if let Some(key) = &key {
             self.owed.is_back(key);
         }
@@ -5038,9 +5135,11 @@ impl ComposerStore {
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
         self.new_chat_model = Default::default();
+        self.drop_folder_pair();
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
+        self.return_to_folder_pair();
         if opened || elsewhere {
             self.no_settings();
         }
@@ -5081,10 +5180,10 @@ impl ComposerStore {
                         return;
                     }
                     match (s.draft.clone(), draft) {
-                        (Some(key), Ok(text)) if s.holds(ticket) => {
+                        (Some(key), Ok(words)) if s.holds(ticket) => {
                             s.draft_unknown = false;
-                            s.draft_saved = text.clone();
-                            cx.emit(ComposerEvent::DraftLoaded { key, text });
+                            s.draft_saved = words.clone();
+                            cx.emit(ComposerEvent::DraftLoaded { key, words });
                         }
                         // Never settled on absence: not an empty draft.
                         (_, Err(e)) => {
@@ -5104,8 +5203,20 @@ impl ComposerStore {
         ));
     }
 
-    /// The text changed: kept 400 ms after it last did.
-    pub fn draft_changed(&mut self, text: &str, cx: &mut Context<Self>) {
+    /// `text`, all that is in the box, with what is picked in it.
+    fn box_words(&self, text: &str) -> DraftWords {
+        DraftWords::new(text, &self.box_mentions)
+    }
+
+    /// The text changed, `mentions` picked in it: kept 400 ms after it last did.
+    pub fn draft_changed(
+        &mut self,
+        text: &str,
+        mentions: Vec<ComposerMentionDto>,
+        cx: &mut Context<Self>,
+    ) {
+        self.box_mentions = mentions;
+        self.box_says(text);
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5120,37 +5231,48 @@ impl ComposerStore {
             self._draft = None;
             return;
         }
-        if text == self.draft_saved {
+        let words = self.box_words(text);
+        if words == self.draft_saved {
             self._draft = None;
             return;
         }
-        let text = text.to_string();
         // Not known, nothing is written over the stored draft.
         if self.draft_unknown {
-            self._draft = None;
+            self._draft = Some(Typing {
+                words: Some((key, words)),
+                unread: true,
+                _save: Task::ready(()),
+            });
             return;
         }
-        self._draft = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        self._draft = Some(Typing {
+            words: Some((key.clone(), words.clone())),
+            unread: false,
+            _save: cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(400))
                     .await;
                 let _ = this.update(cx, |s, cx| {
+                    if let Some(typing) = &mut s._draft {
+                        typing.words = None;
+                    }
+                    let key = s.owed.now(&key);
                     let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
                     // It can have become a temporary chat's meanwhile.
-                    if kept && s.may_store(&text) {
-                        s.save_now(&key, &text, cx);
-                        s.draft_saved = text;
+                    if kept && s.may_store(&words) {
+                        s.save_now(&key, words.clone(), cx);
+                        s.draft_saved = words;
                     }
                 });
             }),
-        );
+        });
     }
 
     /// The message goes out: its draft is empty here at once, and where it is
     /// stored once that is settled ([`Self::draft_settled`]). What it takes along.
     pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Along {
         self._draft = None;
+        self.box_goes_out();
         if !self.draft_unknown {
             self._draft_read = None;
         }
@@ -5160,9 +5282,11 @@ impl ComposerStore {
         let Some(key) = self.draft.clone().filter(|_| !self.draft_unknown) else {
             return Along::default();
         };
+        let sending = self.send_draft(&key, !stored.is_empty());
+        self.box_goes_out_as(sending.1);
         Along {
             recordings: None,
-            sending: Some(self.send_draft(&key, !stored.is_empty())),
+            sending: vec![sending],
             draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
     }
@@ -5170,23 +5294,51 @@ impl ComposerStore {
     /// Takes attachments another window's composer hands over (Quick Ask's
     /// Open in Conduit), under this window's ids.
     pub fn adopt_attachments(&mut self, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
-        for mut a in attachments {
-            self.next_id += 1;
-            a.local_id = self.next_id;
-            // Held under another composer's rounds: held again here (under
-            // the same hold key, so the daemon keeps one copy).
-            if a.to == Some(UploadTo::HermesGateway)
-                && a.bytes.is_some()
-                && matches!(a.state, UploadState::Done { .. })
-            {
-                a.attempt = 1;
-                a.state = UploadState::Reading;
-            }
+        for a in attachments {
+            let a = self.adopted(a);
             self.attachments.push(a);
         }
         // Where this window's next message goes decides them.
         self.release_held(cx);
         cx.notify();
+    }
+
+    /// `used`, for a box that has back whatever was sent from it: whichever
+    /// composition that was, it is of the one shown now.
+    pub fn for_this_box(&self, mut used: OneShot) -> OneShot {
+        if self.takes_back(&used) {
+            used.draft = self.draft_round;
+        }
+        used
+    }
+
+    /// `used` up in another window's composer, under this one's ids: that has let go
+    /// of it.
+    pub fn take_over(&mut self, used: OneShot) -> OneShot {
+        let files = used.attachments.into_iter().map(|a| self.adopted(a));
+        OneShot {
+            attachments: files.collect(),
+            scope: self.scope,
+            draft: 0,
+            along: Along::default(),
+            from_outside: false,
+            ..used
+        }
+    }
+
+    fn adopted(&mut self, mut a: Attachment) -> Attachment {
+        self.next_id += 1;
+        a.local_id = self.next_id;
+        // Held under another composer's rounds: held again here (under
+        // the same hold key, so the daemon keeps one copy).
+        if a.to == Some(UploadTo::HermesGateway)
+            && a.bytes.is_some()
+            && matches!(a.state, UploadState::Done { .. })
+        {
+            a.attempt = 1;
+            a.state = UploadState::Reading;
+        }
+        a
     }
 
     /// The uploaded attachments, taken out of this composer.
@@ -5217,7 +5369,8 @@ impl ComposerStore {
             context: self.context.clone(),
             mention: self.mention.clone(),
             mentions: vec![],
-            compare_with: self.compare_with.clone(),
+            compare_with: self.chosen_beside(),
+            folder_changed: self.folder_changed(),
             along: Along::default(),
             from_outside: self.from_outside(),
         }
@@ -5271,50 +5424,32 @@ impl ComposerStore {
             // Its answer may have gone with another `@` chosen meanwhile.
             self.ask_mention_route(cx);
         }
+        self.yield_folder_pair(!used.compare_with.is_empty() || used.folder_changed);
         if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;
         }
+        self.keep_folder_choice(used.folder_changed);
         self.release_held(cx);
         cx.notify();
         true
     }
 
-    /// A send given back because the daemon's count, at send, refused the
-    /// file it names (`args.fileId`): that file is marked as an upload the
-    /// limits refused, with its sentence, so the next Send carries the
-    /// others. False when no file here is that one.
-    pub fn refused_at_send(&mut self, e: &RpcError, cx: &mut Context<Self>) -> bool {
-        let Some(held) = e.args.get("fileId") else {
-            return false;
-        };
-        let Some(id) = self
-            .attachments
-            .iter()
-            .find(|a| a.held_id().as_ref() == Some(held))
-            .map(|a| a.local_id)
-        else {
-            let refusal = UploadError::from_rpc(e);
-            if refusal.reason.as_deref() == Some("heldFileGone") {
-                self.gone_from_unsent(held, &refusal.message);
-            }
-            return false;
-        };
-        let mut refusal = UploadError::from_rpc(e);
-        // Gone from where the daemon held it: not sent, and Try Again holds
-        // it anew from the composer's own copy.
-        if refusal.reason.as_deref() == Some("heldFileGone") {
-            let retry = self.get(id).is_some_and(|a| a.bytes.is_some());
-            self.fail(id, refusal.message, retry, cx);
-            return true;
+    /// The files here that were refused away from this box are judged for it, as
+    /// any other is that its model does not take: fitted, tried again where what
+    /// they were judged beside is gone, or refused. Not before it is known where
+    /// the message goes.
+    fn judge_refused(&mut self, cx: &mut Context<Self>) {
+        if self.files() != Files::Device {
+            return;
         }
-        if refusal.reason.is_none() {
-            return false;
+        let refused: Vec<_> = (self.attachments.iter_mut())
+            .filter_map(|a| Some((a.local_id, a.refused_away.take()?)))
+            .collect();
+        for (id, e) in refused {
+            // What was said of it meanwhile is said again, if it still holds.
+            cx.emit(ComposerEvent::FileGone { id });
+            self.upload_failed(id, e, cx);
         }
-        // Its Try Again holds it anew.
-        self.release_held_ids(vec![held.clone()], cx);
-        refusal.retry = Retry::Manual;
-        self.upload_failed(id, refusal, cx);
-        true
     }
 
     /// Another draft is shown in the same composer (a channel's thread
@@ -5368,6 +5503,7 @@ impl ComposerStore {
         self.no_settings();
         self.filed_in = None;
         self.new_chat_model = Default::default();
+        self.end_page();
         self.follow_chat(None, cx);
         self.follow_model_options(cx);
     }
@@ -5468,23 +5604,38 @@ impl ComposerStore {
         self.web_search = false;
         self.image_generation = false;
         self.code_interpreter = false;
-        self.draft = None;
-        (self.asked_temporary, self.temporary) = (None, true);
+        // What is left behind goes by the chat it was written in.
         self.drop_owed(cx);
         self.drop_aside(cx);
+        self.draft = None;
+        (self.asked_temporary, self.temporary) = (None, true);
         self.new_chat_folder = None;
         self.filed_in = None;
-        self.draft_saved = String::new();
+        self.draft_saved = DraftWords::default();
+        self.box_mentions.clear();
+        self.box_has_words = false;
+        self.end_page();
         self.draft_unknown = false;
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
         self.no_settings();
         self.new_chat_model = Default::default();
+        self.without_second.clear();
+        self.drop_folder_pair();
         self.refresh_models(cx);
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);
     }
+}
+
+/// The words in the box are stored once typing has stopped for a moment.
+struct Typing {
+    /// Until then. None of what came from outside ([`aside`]).
+    words: Option<(DraftKey, DraftWords)>,
+    /// Their draft could not be read: they are not stored before that.
+    unread: bool,
+    _save: Task<()>,
 }
 
 /// Whether `params` holds any setting.
@@ -5985,6 +6136,14 @@ fn extension_for(format: ImageFormat) -> &'static str {
         ImageFormat::Svg => "svg",
         _ => "img",
     }
+}
+
+/// `a`'s bytes, when it is a picture held on this computer for a Direct (or
+/// Apple) model.
+fn held_picture(a: &Attachment) -> Option<Arc<Vec<u8>>> {
+    (a.to == Some(UploadTo::Device) && a.is_picture())
+        .then(|| a.bytes.clone())
+        .flatten()
 }
 
 #[cfg(test)]
@@ -8421,19 +8580,21 @@ mod tests {
             // The model shown, never the folder's, which came back later.
             assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
         });
-        // One it was asked for, but isn't offered, gives way to no other.
+        // A model this account is not offered is not sent either: it gives way to the
+        // folder's, which the first words are for.
         store.update(cx, |s, _| {
-            s.new_chat_model.own = Some(new_chat_model::OwnModel {
-                id: "gone".into(),
-                from: new_chat_model::ModelFrom::Handoff,
-                offered: true,
-            })
+            s.choose_own(super::kept_model::WordsFor::Model(
+                new_chat_model::OwnModel {
+                    id: "gone".into(),
+                    from: new_chat_model::ModelFrom::Handoff,
+                    said: new_chat_model::Said::Chosen,
+                },
+            ));
         });
         store.read_with(cx, |s, _| {
-            assert_eq!(s.selected_model(), None);
-            assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("gone"));
+            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("b"));
+            assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("b"));
         });
-        store.update(cx, |s, _| s.new_chat_model.own = None);
         // A reasoning pick answered after another chat opened.
         daemon.returns::<methods::ModelsSetReasoningEffort>(conduit_protocol::ModelOptionsDto {
             model_id: Some("a".into()),
@@ -9164,7 +9325,7 @@ mod tests {
             text: "kept".into(),
             stored: true,
             items: None,
-            model: None,
+            ..Default::default()
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);
@@ -9191,14 +9352,14 @@ mod tests {
                 ComposerEvent::DraftReadEnded,
                 ComposerEvent::DraftLoaded {
                     key: key(Some("a")),
-                    text: "kept".into()
+                    words: "kept".into()
                 },
             ]
         );
         // Typed: kept 400 ms after the last change, once.
         store.update(cx, |s, cx| {
-            s.draft_changed("ne", cx);
-            s.draft_changed("new", cx);
+            s.draft_changed("ne", vec![], cx);
+            s.draft_changed("new", vec![], cx);
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
@@ -9207,7 +9368,7 @@ mod tests {
         // Another chat: what was typed since is kept for the chat it was
         // typed in, at once.
         store.update(cx, |s, cx| {
-            s.draft_changed("newer", cx);
+            s.draft_changed("newer", vec![], cx);
             s.switch_draft(Some(key(None)), "newer", cx);
         });
         let saves = daemon.calls::<methods::DraftsSave>();
@@ -9225,7 +9386,7 @@ mod tests {
         let before = daemon.calls::<methods::DraftsGet>().len();
         store.update(cx, |s, cx| {
             s.switch_draft(None, "", cx);
-            s.draft_changed("private", cx);
+            s.draft_changed("private", vec![], cx);
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
@@ -9246,6 +9407,7 @@ mod tests {
                 reason: None,
                 limit: None,
                 refusal: None,
+                said: None,
             }),
             uploaded("f1"),
             Err(UploadError::manual("the server may have it")),
@@ -10012,6 +10174,7 @@ mod tests {
                     reason: None,
                     limit: None,
                     refusal: None,
+                    said: None,
                 })
             })
         });
@@ -10102,6 +10265,7 @@ mod tests {
                     reason: None,
                     limit: None,
                     refusal: None,
+                    said: None,
                 })
             })
         });

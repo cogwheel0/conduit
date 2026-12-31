@@ -190,6 +190,10 @@ pub struct AccountUser {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// What an empty chat greets with, by the core's rule (`deriveGreetingName`):
+    /// the first name, where it can tell it. Null without any name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeting_name: Option<String>,
     /// As the server reported it: usually a server-relative path, which the
     /// window loads through `/files` like any other server image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -456,7 +460,9 @@ pub enum AccountChangeOutcome {
     #[serde(rename = "alreadyActive")]
     AlreadyActive,
     /// Refused: an answer is still being written in the account that would be
-    /// left. Ask the user, then call again with `force`.
+    /// left, or messages that wait there would be lost
+    /// (`AccountChangeResult.leaving`). Ask the user, then call again with
+    /// `force`.
     #[serde(rename = "blockedByActiveReply")]
     BlockedByActiveReply,
     /// Nothing changed: `accounts.cancelAdd` with no addition to leave, or one
@@ -469,12 +475,33 @@ pub enum AccountChangeOutcome {
     Unknown,
 }
 
+/// What leaving the account in charge takes along, for the question that
+/// `AccountChangeOutcome.blockedByActiveReply` is: it is also asked when
+/// messages that wait to be sent would be lost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountLeaving {
+    /// An answer is being written, which stops.
+    #[serde(default)]
+    pub answering: bool,
+    /// Messages that wait go to their chats' drafts.
+    #[serde(default)]
+    pub keeps_queued: bool,
+    /// Messages that wait are lost: a temporary chat's, or, signing out, any.
+    #[serde(default)]
+    pub loses_queued: bool,
+}
+
 /// Reply to the account changes: what happened, and the accounts after it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountChangeResult {
     pub outcome: AccountChangeOutcome,
     pub accounts: AccountList,
+    /// With `AccountChangeOutcome.blockedByActiveReply`. Null where the app's
+    /// own chat is in the way: an answer is being written there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<AccountLeaving>,
 }
 
 /// Payload of `accounts.changed`: the accounts, or which one is active,
@@ -5921,6 +5948,9 @@ pub enum ChatRefusalKind {
     /// Its move: it is in the folder it was in.
     #[serde(rename = "moved")]
     Moved,
+    /// Its delete: it is back.
+    #[serde(rename = "deleted")]
+    Deleted,
     /// Any change: the server no longer has it.
     #[serde(rename = "gone")]
     Gone,
@@ -6559,6 +6589,10 @@ pub struct ChatMessageDto {
     /// unknown ids. Absent or empty means no actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_actions: Option<Vec<String>>,
+    /// Who asked this question, where that was somebody else than the account:
+    /// a chat shared with replies has questions of several people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_name: Option<String>,
     /// True while the daemon is still appending to `content`.
     #[serde(default)]
     pub streaming: bool,
@@ -6719,9 +6753,10 @@ pub struct ChatSourceDto {
 ///
 /// By id: the renderer loads it from the daemon's `/files/{server}/{id}`,
 /// which proxies it with the server's credentials, so the window never
-/// holds one. `dataUrl` is only for old conversations whose images were
-/// stored inline; a remote URL is deliberately not carried, because an
-/// image fetched from anywhere is a tracking pixel.
+/// holds one. A picture that the chat itself holds is `inChat`, or a small
+/// one, and any of a host that names none, its `dataUrl`. A remote URL is
+/// deliberately not carried, because an image fetched from anywhere is a
+/// tracking pixel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatFileDto {
@@ -6734,6 +6769,8 @@ pub struct ChatFileDto {
     pub content_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_chat: Option<ChatPictureDto>,
     /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
     /// `collection`, the core's `LibraryAttachmentKind`) rather than a
     /// file: its `name` alone, with no `id` and nothing to open.
@@ -6744,6 +6781,17 @@ pub struct ChatFileDto {
     /// `/files` route holds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<ChatFileTerminalDto>,
+}
+
+/// A picture that a chat holds itself: read by its `name` from
+/// `GET /chat-pictures/{name}`, for the chat its message is in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPictureDto {
+    /// Made from what the picture is: another one has another.
+    pub name: String,
+    /// In bytes.
+    pub size: i64,
 }
 
 /// How an answer was produced, in the figures people read.
@@ -6987,6 +7035,11 @@ pub struct ChatAbilities {
     /// on a server with context compaction on. Refused while it answers.
     #[serde(default)]
     pub compact: bool,
+    /// Another person's chat (`ChatDetail.readOnly`) that takes this account's
+    /// messages: its message box is there. Nothing else its owner may do is
+    /// offered with it.
+    #[serde(default)]
+    pub takes_replies: bool,
 }
 
 impl Default for ChatAbilities {
@@ -7018,6 +7071,7 @@ impl Default for ChatAbilities {
             continue_response: Default::default(),
             run_code: Default::default(),
             compact: Default::default(),
+            takes_replies: Default::default(),
         }
     }
 }
@@ -9427,6 +9481,22 @@ pub struct EmbedDocumentQuery {
     /// the web view's message handler `conduitHost`, from its main frame.
     #[serde(default)]
     pub reports_height: bool,
+    /// Whether an HTML page is under the rule of the account's server
+    /// (`Capabilities.embedRule`), and waits while that isn't known. False only
+    /// for one in a chat that isn't that server's: a Direct connection's, an
+    /// Apple model's, Hermes's or LibreChat's.
+    #[serde(default = "default_embed_document_query_under_server_rule")]
+    pub under_server_rule: bool,
+    /// Whether an HTML page may ask to send a message, for a window that puts
+    /// it to the person by the core's rule (`page_messages.json`): it posts
+    /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+    /// frame. Never for a web page's address.
+    #[serde(default)]
+    pub asks_to_send: bool,
+}
+
+fn default_embed_document_query_under_server_rule() -> bool {
+    true
 }
 
 /// Reply to `embeds.document`: the page an embed is shown as, made by the
@@ -9444,8 +9514,9 @@ pub struct EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     #[serde(default)]
     pub page_script: String,
-    /// Run this too in every frame, before the page's own scripts; empty where
-    /// the host's network setting lets a page load.
+    /// Run this too in every frame, before the page's own scripts: what keeps a
+    /// page that may load nothing from loading, and what tells the height when
+    /// it was asked for. Empty when there is neither.
     #[serde(default)]
     pub frame_scripts: String,
     /// WebKit content rules (a rule list's JSON) that let the page load
@@ -14248,6 +14319,9 @@ pub struct LibreChatSignInResult {
     /// For `LibreChatSignInOutcome.needsHttps`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub https_address: Option<String>,
+    /// With `LibreChatSignInOutcome.blockedByActiveReply`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<AccountLeaving>,
 }
 
 /// Params for `librechat.composer`.
@@ -16497,7 +16571,7 @@ pub struct DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored.
+/// as it is stored, but for `DraftSave.mentions`, which go with the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16508,19 +16582,31 @@ pub struct DraftSave {
     /// Empty: the draft has no words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// What was picked in `text` (`@`, `$`). It is written with that: null beside a
+    /// text clears what was stored, and without one it is not looked at. One counts
+    /// only while its name stands at its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<ComposerMentionDto>>,
     /// All that the message holds beside its words, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
     /// The id of the model that somebody picked for this new chat, by hand, by a
     /// handoff or a link; empty where nobody did, on whatever model it stands.
-    /// Null for one that came with the draft and is not offered now
-    /// (`DraftModelDto.state`): sent as an id, it is picked anew.
+    /// Without `text` and `items` it is picked now: the one listed under that id.
+    /// With them it only goes along: one the draft has under that id already stays
+    /// the one it was, also while another service lists the id. Null leaves the
+    /// draft's as it is, as for words for two models that met.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The account that had the chats as it was written, of either server:
     /// refused (`auth.sessionExpired`) once another one has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// The messages of `Draft.returned` that the window has: what they brought is
+    /// the draft's from now on, and `text` and `items` take its place. Alone, that
+    /// is all it says. One that isn't named stays as it is, whatever is stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<Vec<String>>,
 }
 
 /// A composer's draft, as the account's database keeps it (the core's
@@ -16530,6 +16616,10 @@ pub struct DraftSave {
 pub struct Draft {
     #[serde(default)]
     pub text: String,
+    /// What was picked in `text`, where its name stands; null: nothing. The host's
+    /// own composer keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<ComposerMentionDto>>,
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
@@ -16543,15 +16633,29 @@ pub struct Draft {
     /// then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<DraftModelDto>,
+    /// Stands for the account's stored drafts, in the reply to `drafts.get`: the same
+    /// word for as long as they are there, and another once they were deleted. Null
+    /// where it can't be told, and from a host whose own composer keeps the drafts.
+    /// It means nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_in: Option<String>,
+    /// The messages that were not sent and are in this answer again, by their ids.
+    /// They are kept beside the draft until a save names them
+    /// (`DraftSave.returned`): this answer can be lost, or come too late.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<Vec<String>>,
 }
 
 impl Default for Draft {
     fn default() -> Self {
         Self {
             text: Default::default(),
+            mentions: None,
             stored: default_draft_stored(),
             items: None,
             model: None,
+            kept_in: None,
+            returned: None,
         }
     }
 }
@@ -16757,7 +16861,7 @@ pub enum QueuePhase {
 ///
 /// Every draft waiting when the answer finishes goes out as one message
 /// (the texts joined by a blank line, the files in order), as Open WebUI's
-/// own queue does. Queued drafts live in the daemon's memory only.
+/// own queue does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueState {
@@ -16815,9 +16919,14 @@ pub struct QueueState {
     /// What a Hermes Desktop Gateway takes while it works.
     #[serde(default = "default_queue_state_hermes")]
     pub hermes: QueueHermes,
+    /// What is queued here is in the chat's message box again if Conduit ends
+    /// before it was sent. False in a chat that keeps no drafts, such as a
+    /// temporary one: it is lost then.
+    #[serde(default)]
+    pub kept: bool,
     /// Only on `queue.add`'s reply: the first message queued in the queue
     /// controller's life (the app's on a phone, each chat's on a daemon).
-    /// Queued messages are not kept across a restart, which is said once.
+    /// Only where they are not `kept`, which is said once.
     #[serde(default)]
     pub first_in_session: bool,
 }
@@ -16845,6 +16954,12 @@ pub struct QueueAdd {
     pub file_ids: Vec<String>,
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
+    /// The windows' message box queues what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, is empty once the message is stored,
+    /// as with `turns.send`'s `fromDraft`. Nothing where it isn't stored
+    /// (`QueueState.kept`).
+    #[serde(default)]
+    pub from_draft: bool,
     /// Queue in the app's open chat (`chats.open`), as `turns.send`'s
     /// `openChat`: `chatId` is that chat's. Refused (`rpc.unsupported`) by a
     /// host with no such chat; refused (`conflict`) once another is open.
@@ -18418,13 +18533,20 @@ pub enum ChatTextDirectionDto {
 /// to the web and the phone. Each is the account's own value, else the
 /// server's default for every user, else Open WebUI's. Reply to
 /// `settings.interface` and `settings.setInterface`;
-/// `settings.interfaceChanged` follows a change from any window.
+/// `settings.interfaceChanged` follows a change, from any window or found on the
+/// server, and the server's first word since the start (`keptOnly`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InterfaceSettingsDto {
     /// An Open WebUI account is signed in, so these apply.
     #[serde(default)]
     pub available: bool,
+    /// These are what its server said in an earlier run, as it hasn't answered in
+    /// this one yet. What acts by itself (`responseAutoCopy`,
+    /// `responseAutoPlayback`, `speechAutoSend`) is off then, whatever the account
+    /// has: not to be shown as its setting.
+    #[serde(default)]
+    pub kept_only: bool,
     #[serde(default = "default_interface_settings_dto_title_auto_generate")]
     pub title_auto_generate: bool,
     #[serde(default = "default_interface_settings_dto_auto_follow_ups")]
@@ -18500,6 +18622,7 @@ impl Default for InterfaceSettingsDto {
     fn default() -> Self {
         Self {
             available: Default::default(),
+            kept_only: Default::default(),
             title_auto_generate: default_interface_settings_dto_title_auto_generate(),
             auto_follow_ups: default_interface_settings_dto_auto_follow_ups(),
             auto_tags: default_interface_settings_dto_auto_tags(),
@@ -20430,6 +20553,14 @@ pub struct SendTurn {
     /// draft stays as it is.
     #[serde(default)]
     pub from_draft: bool,
+    /// The model picked by hand in the message box this message comes from,
+    /// where it starts a chat: that chat goes on with it, whatever model this one
+    /// message, or its comparison, goes to. Empty when none was picked in that
+    /// box, as in Quick Ask or on a folder's page: a pick that waits in New Chat
+    /// stays there. Null for a caller that doesn't say: New Chat's pick goes to
+    /// the chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked: Option<String>,
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
@@ -20514,6 +20645,10 @@ pub struct RegenerateTurn {
     pub code_interpreter: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Vec<String>>,
+    /// As `SendTurn.earlierMessages`: the same refusal, the same question, and
+    /// the yes to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// Params for `turns.rate`: a thumb up or down on an answer.
@@ -23259,8 +23394,9 @@ pub mod methods {
     }
 
     /// The Open WebUI account's Interface settings kept on its server (auto-
-    /// generation, display, rendering, copying, input and voice switches);
-    /// `settings.interfaceChanged` follows a change.
+    /// generation, display, rendering, copying, input and voice switches). It
+    /// answers with what is known at once, and `settings.interfaceChanged` follows
+    /// if the server says something else, or says it for the first time.
     ///
     /// `settings.interface`: no params -> InterfaceSettingsDto.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -32251,8 +32387,9 @@ pub mod events {
     /// Core's `AppSettings` changed, from any window or the daemon itself.
     /// No payload; `settings.get` says what they are now.
     pub const SETTINGS_CHANGED: &str = "settings.changed";
-    /// The account's Interface settings changed from a window. No payload;
-    /// `settings.interface` says what they are now.
+    /// The account's Interface settings are others now, whether from a window or
+    /// found so on its server, or the server has said them for the first time since
+    /// the start. No payload; `settings.interface` says what they are now.
     pub const SETTINGS_INTERFACE_CHANGED: &str = "settings.interfaceChanged";
     /// The notification settings changed (`notifications.get` says how), from
     /// any window, the server's mirror or the daemon itself. No payload.
@@ -32799,8 +32936,9 @@ pub enum Event {
     ///
     /// `settings.changed`.
     SettingsChanged,
-    /// The account's Interface settings changed from a window. No payload;
-    /// `settings.interface` says what they are now.
+    /// The account's Interface settings are others now, whether from a window or
+    /// found so on its server, or the server has said them for the first time since
+    /// the start. No payload; `settings.interface` says what they are now.
     ///
     /// `settings.interfaceChanged`.
     SettingsInterfaceChanged,
@@ -33188,6 +33326,7 @@ pub mod conformance {
         "AccessState",
         "AccountChangeRef",
         "AccountChangeResult",
+        "AccountLeaving",
         "AccountList",
         "AccountRef",
         "AccountSecurityDto",
@@ -33391,6 +33530,7 @@ pub mod conformance {
         "ChatMessageDto",
         "ChatMessageVersionDto",
         "ChatOlderResult",
+        "ChatPictureDto",
         "ChatPromptAnswer",
         "ChatPromptAnswerItem",
         "ChatPromptDecision",
@@ -34100,6 +34240,7 @@ pub mod conformance {
             "AccessState" => roundtrip::<super::AccessState>(json),
             "AccountChangeRef" => roundtrip::<super::AccountChangeRef>(json),
             "AccountChangeResult" => roundtrip::<super::AccountChangeResult>(json),
+            "AccountLeaving" => roundtrip::<super::AccountLeaving>(json),
             "AccountList" => roundtrip::<super::AccountList>(json),
             "AccountRef" => roundtrip::<super::AccountRef>(json),
             "AccountSecurityDto" => roundtrip::<super::AccountSecurityDto>(json),
@@ -34307,6 +34448,7 @@ pub mod conformance {
             "ChatMessageDto" => roundtrip::<super::ChatMessageDto>(json),
             "ChatMessageVersionDto" => roundtrip::<super::ChatMessageVersionDto>(json),
             "ChatOlderResult" => roundtrip::<super::ChatOlderResult>(json),
+            "ChatPictureDto" => roundtrip::<super::ChatPictureDto>(json),
             "ChatPromptAnswer" => roundtrip::<super::ChatPromptAnswer>(json),
             "ChatPromptAnswerItem" => roundtrip::<super::ChatPromptAnswerItem>(json),
             "ChatPromptDecision" => roundtrip::<super::ChatPromptDecision>(json),
@@ -35028,7 +35170,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd82194a89a74, // dto AccessRef
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
-    0x2d334161a660, // dto AccountChangeResult
+    0xa6ae5071bfbe, // dto AccountChangeResult
+    0x9a0fb714e224, // dto AccountLeaving
     0xdcad0105f01e, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
@@ -35037,7 +35180,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7d9a9d62c7f2, // dto AccountSignOut
     0xa8f35f3e8a1a, // dto AccountSummary
     0x2c5d16557e66, // dto AccountTwoStepCode
-    0xcebc1e6d1cb8, // dto AccountUser
+    0x802f0b8de0e9, // dto AccountUser
     0xf26136dc5e2d, // dto AccountsChanged
     0x6c4b24e68c84, // dto AddAccount
     0x2aa387a5ef68, // dto AddMessagePair
@@ -35214,7 +35357,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
-    0xb5a86adbaab3, // dto ChatAbilities
+    0x243ba0b41570, // dto ChatAbilities
     0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
@@ -35224,14 +35367,15 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x181330a97e4f, // dto ChatElicitationFieldDto
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
-    0x57c733a6d73b, // dto ChatFileDto
+    0x4d269d09f75d, // dto ChatFileDto
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0x7bfaabf4cc08, // dto ChatMenuAbilities
-    0xed6c6b26e195, // dto ChatMessageDto
+    0x85264bbf4e94, // dto ChatMessageDto
     0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
+    0x65489d1927aa, // dto ChatPictureDto
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
     0x54727b11d9f6, // dto ChatPromptDecision
@@ -35318,16 +35462,16 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x28cdc6d37f34, // dto Draft
+    0x59ee16bf9d73, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
     0xbf6f48210bbf, // dto DraftModelDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0x41160ffc543a, // dto DraftSave
+    0x3d51f691c3f2, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument
-    0x9d6b3293cfef, // dto EmbedDocumentQuery
+    0x151022e4a218, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription
@@ -35517,7 +35661,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x305f278b94da, // dto IntentChatsQuery
     0x7f5002cb70b8, // dto IntentLink
     0x62e44d9bc686, // dto IntentLinkResult
-    0x61ad289f6474, // dto InterfaceSettingsDto
+    0x76b9bbf7b09f, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
     0x13f9518a7a4b, // dto KeptDraftFile
     0x1816ef598233, // dto KeptOnlyHereDto
@@ -35541,7 +35685,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xccd0c69f053b, // dto LibreChatSetRouting
     0x0659d43128a8, // dto LibreChatSetRoutingResult
     0x6ebb1fd833f1, // dto LibreChatSignIn
-    0xff1fd8d11a7a, // dto LibreChatSignInResult
+    0x4452cbf60de9, // dto LibreChatSignInResult
     0x0b545042b904, // dto LibreChatSsoCompletion
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
@@ -35658,13 +35802,13 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3fb51688ad35, // dto PromptInput
     0x94003f793ca7, // dto PromptList
     0x312ab9825e18, // dto PromptSummary
-    0xaf77b08fbd93, // dto QueueAdd
+    0x5bb31e1ae6ed, // dto QueueAdd
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
     0x36287ce2d0ab, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
-    0x7b6026350f3f, // dto QueueState
+    0xe7cae736d466, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
     0xd59c8cb38b73, // dto QueuedCompletionDto
     0x282c9b4a8ff8, // dto QueuedDraftDto
@@ -35685,7 +35829,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
     0x15b55aa3d42c, // dto RefreshModels
-    0xb50467801fdd, // dto RegenerateTurn
+    0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto
     0xb5e9af863876, // dto ReleaseNotesQuery
@@ -35703,7 +35847,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
-    0xe6a38485dc61, // dto SendTurn
+    0x42a5cb0c6d09, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
     0x09ebcc6e94ef, // dto ServerAddressCheckResult
@@ -35960,7 +36104,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9e46906c0e97, // enum ChatElicitationFormat
     0xe3f26cfcf37c, // enum ChatExportFormat
     0x09dc6a41be91, // enum ChatPromptKind
-    0xfba2106c512d, // enum ChatRefusalKind
+    0x5352c41e535c, // enum ChatRefusalKind
     0x8141bb0fc8d0, // enum ChatSettingError
     0x06251c8a3824, // enum ChatSettingKind
     0xa9817153a761, // enum ChatSettingMode
@@ -36767,6 +36911,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x615d48520d99, // name ConduitEvents.voiceChanged
     0xedde06183e6e, // name ConduitEvents.workspaceChanged
     0xd5bc3dca9e5e, // name ConduitFeatures.turnDeltaAppend
+    0xe4f605d23ad0, // name ConduitHttpRoutes.chatPictures
     0x4724d0fdf55d, // name ConduitHttpRoutes.directFiles
     0x5c237e737db4, // name ConduitHttpRoutes.draftFiles
     0x33b29dd7a96a, // name ConduitHttpRoutes.hermesFiles

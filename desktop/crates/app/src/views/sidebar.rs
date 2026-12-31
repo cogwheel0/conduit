@@ -98,8 +98,9 @@ use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, ChatsShown, DateBucket, HermesGroup, Hint, History,
     ListGroup, Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder,
     build_sidebar, collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated,
-    histories, history_areas, list_areas, list_now, model_rows, parse_snippet, section_of,
-    shown_history, terminal_row, top_rows, unread_label, with_new_folder, workspace_target,
+    histories, history_areas, is_being_made, list_areas, list_now, model_rows, parse_snippet,
+    section_of, shown_history, terminal_row, top_rows, unread_label, with_new_folder,
+    workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat};
 
@@ -476,6 +477,7 @@ pub fn area_label(area: Area, l: &L10n) -> String {
         Area::Chats => l.sidebar_chats_tab(),
         Area::Hermes => l.sidebar_hermes_tab(),
         Area::Notes => l.sidebar_notes_tab(),
+        Area::Artifacts => l.desktop_artifacts(),
         Area::Terminal => l.sidebar_terminal_tab(),
         Area::Channels => l.sidebar_channels_tab(),
         Area::Workspace => l.workspace_title(),
@@ -499,6 +501,7 @@ pub fn top_label(row: TopRow, l: &L10n) -> String {
 pub fn top_icon(row: TopRow) -> IconName {
     match row {
         TopRow::Notes => IconName::FileText,
+        TopRow::Artifacts => IconName::AppWindow,
         TopRow::Workspace => IconName::LayoutGrid,
         TopRow::Calendar => IconName::Calendar,
         TopRow::ScheduledTasks => IconName::CalendarClock,
@@ -525,6 +528,7 @@ pub fn workspace_label(section: WorkspaceSection, l: &L10n) -> String {
 pub fn item_icon(item: &AreaItem) -> IconName {
     match item {
         AreaItem::AllNotes => IconName::NotebookPen,
+        AreaItem::Artifacts => IconName::AppWindow,
         AreaItem::Note(_) => IconName::FileText,
         AreaItem::Channel(_) => IconName::Hash,
         AreaItem::HermesSession(_) => IconName::Sparkles,
@@ -557,6 +561,7 @@ pub fn item_title(item: &AreaItem, listed: Option<&str>, l: &L10n) -> String {
         AreaItem::Automations => l.desktop_scheduled_tasks_all(),
         AreaItem::HermesHidden => l.hermes_hidden_chats_title(),
         AreaItem::AllNotes => l.desktop_all_notes(),
+        AreaItem::Artifacts => l.desktop_artifacts(),
         AreaItem::HermesJobs => l.hermes_scheduled_agents_title(),
         AreaItem::HermesCapabilities => l.hermes_capabilities_title(),
         AreaItem::HermesSession(_) => named
@@ -681,6 +686,12 @@ pub fn badge_for(setup: crate::views::account_menu::MenuSetup, account: &Account
         },
         MenuSetup::Direct | MenuSetup::Other => AccountBadge::App,
     }
+}
+
+/// The account the account button stands for while a switch opens it.
+fn opening_account(stores: &Stores, cx: &App) -> Option<Account> {
+    let id = stores.accounts.read(cx).opening()?;
+    (crate::views::accounts::device_accounts(stores, cx).into_iter()).find(|a| a.id.as_ref() == id)
 }
 
 /// The account the sidebar's account button stands for.
@@ -823,6 +834,8 @@ pub struct SidebarView {
     /// The search field is open under the top row (the search button,
     /// Edit › Find, or a query typed into it).
     search_open: bool,
+    /// Whose list the field searches ([`ChatListStore::account`]).
+    searched_list: u64,
     /// Where the keyboard was when the search field opened: Esc in an
     /// empty field closes it and gives the keyboard back there.
     search_restore: Option<FocusHandle>,
@@ -876,8 +889,16 @@ impl SidebarView {
         let placeholder = cx.l10n().desktop_search();
         // Esc is handled here (`escape_search`): it clears the field, then
         // leaves it, as NSSearchField's.
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        // A search outlives its window, and the sign-in page over it: the field that says
+        // so comes back with its words.
+        let query = stores.chat_list.read(cx).query().to_string();
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .default_value(query)
+        });
         let list_focus = cx.focus_handle().tab_stop(true);
+        let searched_list = stores.chat_list.read(cx).account();
         let subscriptions = vec![
             // Coming into the list (Tab, Previous Area): the list scrolled
             // to the cursor's row, or the row the keyboard is on goes
@@ -888,7 +909,14 @@ impl SidebarView {
                     cx.notify();
                 }
             }),
-            cx.observe(&stores.chat_list, |_, _, cx| cx.notify()),
+            cx.observe_in(&stores.chat_list, window, |this, chats, window, cx| {
+                // Another account's list: the words went with the last one's.
+                let list = chats.read(cx).account();
+                if std::mem::replace(&mut this.searched_list, list) != list {
+                    this.clear_search(window, cx);
+                }
+                cx.notify()
+            }),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&stores.areas, |this, _, cx| {
                 this.resume_note_reveal(cx);
@@ -1064,6 +1092,7 @@ impl SidebarView {
             pending_new_folder: false,
             list_focus,
             search_open: false,
+            searched_list,
             search_restore: None,
             head_focus: cx.focus_handle(),
             cursor: None,
@@ -1106,6 +1135,10 @@ impl SidebarView {
     /// The list's scroll handle (the perf pass scrolls it).
     pub fn scroll_handle(&self) -> &VirtualListScrollHandle {
         &self.scroll
+    }
+
+    pub(crate) fn in_demo(&self, cx: &App) -> bool {
+        self.stores.session.read(cx).backend(cx) == Some(session::Backend::Demo)
     }
 
     fn bulk_supported(&self, cx: &App) -> bool {
@@ -1191,6 +1224,7 @@ impl SidebarView {
         match row {
             TopRow::Channels => None,
             TopRow::Notes => Some(AreaItem::AllNotes),
+            TopRow::Artifacts => Some(AreaItem::Artifacts),
             TopRow::Calendar => Some(AreaItem::Calendar),
             TopRow::ScheduledTasks => Some(AreaItem::Automations),
             TopRow::Workspace => Some(
@@ -1508,7 +1542,8 @@ impl SidebarView {
                 channels: lists.channels.as_deref(),
                 hermes: lists.hermes.as_ref(),
                 hermes_asked: lists.hermes_asked(),
-                hermes_signed_out: lists.hermes_signed_out,
+                hermes_signed_out: hermes_rooms.signed_out()
+                    || lists.hermes_signed_out && failed.contains(&Area::Hermes),
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
@@ -2297,23 +2332,37 @@ impl SidebarView {
                 let text = area_hint_text(*area, *hint, &l);
                 let retry = !matches!(hint, AreaHint::Loading | AreaHint::Empty);
                 let (area, hint) = (*area, *hint);
+                // Its button would cut the words short beside them.
+                let stacked = hint == AreaHint::SignedOut;
+                let row = t.metrics.row_height;
                 div()
                     .id(ElementId::Name(
                         format!("hint-{}-{}", area.id(), format!("{hint:?}").to_lowercase()).into(),
                     ))
                     .role(Role::Status)
                     .aria_label(SharedString::from(text.clone()))
-                    .h(px(t.metrics.row_height))
+                    .h(px(if stacked { row * 2. + 1. } else { row }))
                     .pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
                     .pr(px(ROW_CONTENT_INSET))
                     .flex()
-                    .items_center()
+                    .map(|d| match stacked {
+                        true => d.flex_col().items_start().justify_center(),
+                        false => d.items_center(),
+                    })
                     .gap(px(6.))
                     .text_size(px(t.metrics.small))
                     .text_color(r.sidebar_text_subtle)
-                    .child(div().flex_1().min_w_0().truncate().child(text))
+                    .child(
+                        div()
+                            .map(|d| if stacked { d.w_full() } else { d.flex_1() })
+                            .min_w_0()
+                            .truncate()
+                            .child(text),
+                    )
                     .when(retry, |d| {
-                        d.child(area_hint_button(area, hint, &self.stores, &l))
+                        let button = area_hint_button(area, hint, &self.stores, cx);
+                        // Under the line, its words begin where the line does.
+                        d.child(div().when(stacked, |d| d.ml(px(-12.))).child(button))
                     })
                     .into_any_element()
             }
@@ -3751,6 +3800,21 @@ impl SidebarView {
         t: &ConduitTheme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if is_being_made(folder) {
+            let line = FolderLine {
+                id: folder.id.clone().into(),
+                name: folder.name.clone().into(),
+                count: None,
+                count_label: SharedString::default(),
+                expanded: false,
+                badge: None,
+                emoji: None,
+            };
+            return folder_row(&line, place, RowState::default(), None, t)
+                .aria_level(depth + 1)
+                .cursor_default()
+                .into_any_element();
+        }
         let l = cx.l10n().clone();
         let id = folder.id.clone();
         let row = KeyRow::Folder(folder.id.clone());
@@ -4009,7 +4073,8 @@ impl SidebarView {
         // Hovering shows "…" alone, in place of the date: the commands are
         // in its menu (the row's context menu), as Mail's and Notes' rows
         // keep them, so the title keeps its room.
-        let actions = if hovered && field.is_none() && !read_only {
+        let commands = hovered && !self.menu_items(chat, cx).is_empty();
+        let actions = if commands && field.is_none() && !read_only {
             let quoted = format!("\u{201c}{title}\u{201d}");
             let this = cx.entity().downgrade();
             let menu_id = id.clone();
@@ -4356,7 +4421,7 @@ impl SidebarView {
         if still && !self.stores.chat_list.read(cx).is_expanded(id) {
             self.stores
                 .chat_list
-                .update(cx, |c, cx| c.toggle_folder(id, cx));
+                .update(cx, |c, cx| c.reveal_folders(&[id.to_string()], cx));
         }
     }
 
@@ -4378,6 +4443,11 @@ impl SidebarView {
         self.list_focus.focus(window, cx);
         self.ensure_cursor(cx);
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn searched_words(&self, cx: &App) -> String {
+        self.search.read(cx).value().to_string()
     }
 
     /// Whether the search field shows: opened (the search button, Edit ›
@@ -4942,8 +5012,9 @@ impl SidebarView {
             .map(|kind| (kind.label(l), ChatCommand::Export(kind)))
             .collect();
         // Another user's chat is only read: pin, rename, move, archive and
-        // delete all fail on it, and the core's rule still offers Export.
-        if chat.read_only {
+        // delete all fail on it, and the core's rule still offers Export. So they
+        // do in the demo, whose chats nothing stores.
+        if chat.read_only || self.in_demo(cx) {
             return export;
         }
         let mut items = vec![
@@ -6345,6 +6416,10 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
         SidebarItem::SearchHit(hit) if visible_snippet(hit).is_some() => row + SNIPPET_LINE,
         SidebarItem::Top { row: top, .. } if *top == TopRow::HermesJobs => row + DETAIL_LINE,
         SidebarItem::Hint(_) => 52.,
+        SidebarItem::AreaHint {
+            hint: AreaHint::SignedOut,
+            ..
+        } => row * 2.,
         _ => row,
     }
 }
@@ -6402,6 +6477,7 @@ pub fn area_item_id(item: &AreaItem) -> String {
         AreaItem::Terminal(id) => format!("terminal-{id}"),
         AreaItem::TerminalServers => "terminal".into(),
         AreaItem::Calendar => "calendar".into(),
+        AreaItem::Artifacts => "artifacts".into(),
         AreaItem::Automations => "automations".into(),
     }
 }
@@ -6630,10 +6706,19 @@ impl Render for SidebarView {
         let search_focused =
             gpui_kit::Focusable::focus_handle(self.search.read(cx), cx).is_focused(window);
         let this = cx.entity().downgrade();
-        let frame = SidebarFrame::new(body, sync, account)
+        let opening = opening_account(&self.stores, cx);
+        let badge = match opening {
+            Some(_) => AccountBadge::Working,
+            None => account_badge(&self.stores, cx),
+        };
+        let role = match opening {
+            Some(_) => Some(l.desktop_signing_in()),
+            None => footer_role(&self.stores, cx),
+        };
+        let frame = SidebarFrame::new(body, sync, opening.unwrap_or(account))
             .width(crate::views::main_window::SidebarWidth::of(cx))
-            .account_role(footer_role(&self.stores, cx).map(SharedString::from))
-            .badge(account_badge(&self.stores, cx))
+            .account_role(role.map(SharedString::from))
+            .badge(badge)
             .head_focus(self.head_focus.clone())
             .switcher(switcher)
             .search(search, self.search_shown(cx), search_focused)
@@ -6962,6 +7047,41 @@ mod selection_tests {
         });
         assert!(!stopped.get(), "Esc in the name field stopped a reply");
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
+    }
+
+    /// The words searched for in one account go with it: the next one's list
+    /// shows whole, under an empty field.
+    #[gpui_kit::test]
+    fn another_accounts_list_comes_with_an_empty_search_field(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        vcx.update(|_, cx| crate::stores::chat_list::wire(&stores, cx));
+        let blake = || account("b", "Blake", true, true);
+        let mut on_libre_chat = list(vec![blake()]);
+        on_libre_chat.primary = conduit_protocol::PrimaryAccount::LibreChat;
+        on_libre_chat.active_libre_chat_account_id = Some("l".into());
+        for (now, accounts) in [
+            ("another account", list(vec![blake()])),
+            ("LibreChat", on_libre_chat),
+            ("Open WebUI again", list(vec![blake()])),
+            ("no account", list(vec![])),
+        ] {
+            view.update_in(vcx, |s, window, cx| s.search_for("tide", window, cx));
+            vcx.run_until_parked();
+            // The same accounts told again change nothing.
+            stores.accounts.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, cx| {
+                assert_eq!(s.search.read(cx).value().as_ref(), "tide", "{now}");
+            });
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(accounts.clone(), cx));
+            vcx.run_until_parked();
+            assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+            view.read_with(vcx, |s, cx| {
+                assert_eq!(s.search.read(cx).value().as_ref(), "", "{now}");
+            });
+        }
     }
 
     /// Esc in the search field clears the query, and in the empty field

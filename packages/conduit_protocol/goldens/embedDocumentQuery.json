@@ -4,5 +4,7 @@
     "source": "<p>Tides</p>",
     "argsText": ""
   },
-  "reportsHeight": true
+  "reportsHeight": true,
+  "underServerRule": false,
+  "asksToSend": true
 }

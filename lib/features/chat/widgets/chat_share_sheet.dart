@@ -16,6 +16,7 @@ import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/not_reached_message.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
@@ -134,6 +135,7 @@ Future<void> showChatShareSheet({
   }
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     useSafeArea: true,
     isScrollControlled: true,
     builder: (_) => ChatShareSheet(conversation: conversation),
@@ -145,6 +147,26 @@ String _notShared(AppLocalizations l10n, Object error) =>
     error is chat.ChatShareForbiddenException
     ? l10n.libraryAccessAccountCantShare
     : failedOrNotReached(l10n, error, l10n.chatShareFailed);
+
+/// Why a chat without a link offers nothing: the account may not make one, or
+/// its server could not say. Null while it is being asked.
+String? _nothingToShare(
+  AppLocalizations l10n,
+  FeatureAvailabilityReader read,
+  Conversation conversation,
+) {
+  if (!isLibreChatConversation(conversation)) {
+    return openWebUiAccountMay(read, 'share')
+        ? l10n.unableToConnectServer
+        : l10n.libraryAccessAccountCantShare;
+  }
+  final capabilities = read(libreChatCapabilitiesProvider);
+  if (capabilities.isLoading) return null;
+  // Rights that came too late for the sheet can allow it after all.
+  return capabilities.asData?.value.sharedLinks == false
+      ? l10n.libraryAccessAccountCantShare
+      : l10n.unableToConnectServer;
+}
 
 Future<void> _showNativeChatShareSheet({
   required BuildContext context,
@@ -189,6 +211,14 @@ Future<void> _showNativeChatShareSheet({
   }) {
     if (!context.mounted) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
+  }
+
+  if (!canPublish && !hasExistingShare) {
+    showMessage(
+      _nothingToShare(l10n, container.read, conversation) ??
+          l10n.unableToConnectServer,
+    );
+    return;
   }
 
   Rect? shareOriginForContext() {
@@ -411,7 +441,8 @@ class ChatShareSheet extends ConsumerStatefulWidget {
   ConsumerState<ChatShareSheet> createState() => _ChatShareSheetState();
 }
 
-class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
+class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
+    with HoldsOpen {
   late final String _conversationSelectionId;
 
   /// The app's container, which outlives the sheet: a request still out when
@@ -434,9 +465,19 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   bool _isDeleting = false;
   bool _isLookingUp = false;
 
+  /// The link is being made, updated or deleted.
+  bool _changesLink = false;
+
+  /// Where to say how that ended once the sheet has gone.
+  late final BuildContext _app;
+
+  @override
+  bool get holdsOpen => _changesLink;
+
   @override
   void initState() {
     super.initState();
+    _app = Navigator.of(context, rootNavigator: true).context;
     _conversationSelectionId = conversationScopedId(widget.conversation);
     _container = ProviderScope.containerOf(context, listen: false);
     _shareId = widget.conversation.shareId;
@@ -488,16 +529,28 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     });
   }
 
+  Future<R> _changing<R>(Future<R> Function() change) async {
+    _changesLink = true;
+    try {
+      return await change();
+    } finally {
+      _changesLink = false;
+    }
+  }
+
   Future<String> _ensureShareUrl() async {
     // An existing share is snapshotted again each time the user copies the
     // link, so the URL points at the latest persisted conversation state.
-    final link = await chat.shareConversationLink(
-      _container,
-      _conversationSelectionId,
-      // Use the sheet's snapshot even if another lookup changed the stored row.
-      unconfirmedShareId: isLibreChatConversation(widget.conversation)
-          ? _shareId ?? ''
-          : _unconfirmedShareId,
+    final link = await _changing(
+      () => chat.shareConversationLink(
+        _container,
+        _conversationSelectionId,
+        // Use the sheet's snapshot even if another lookup changed the stored
+        // row.
+        unconfirmedShareId: isLibreChatConversation(widget.conversation)
+            ? _shareId ?? ''
+            : _unconfirmedShareId,
+      ),
     );
     _unconfirmedShareId = null;
     if (mounted) {
@@ -549,9 +602,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isDeleting = true);
     try {
-      await chat.deleteConversationShareLink(
-        _container,
-        _conversationSelectionId,
+      await _changing(
+        () => chat.deleteConversationShareLink(
+          _container,
+          _conversationSelectionId,
+        ),
       );
       _unconfirmedShareId = null;
       if (mounted) {
@@ -575,8 +630,9 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     String message, {
     AdaptiveSnackBarType type = AdaptiveSnackBarType.info,
   }) {
-    if (!mounted) return;
-    AdaptiveSnackBar.show(context, message: message, type: type);
+    final where = mounted ? context : _app;
+    if (!where.mounted) return;
+    AdaptiveSnackBar.show(where, message: message, type: type);
   }
 
   @override
@@ -589,24 +645,24 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     // role, Open WebUI's `chat.share`, an admin always), deleting one does
     // not: a chat with a link and no permission copies it as it is.
     final canPublish = isLibreChatConversation(widget.conversation)
-        ? ref.watch(
-            libreChatCapabilitiesProvider.select(
-              (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
-            ),
-          )
+        ? ref.watch(libreChatSharingOfferedProvider)
         : ref.watch(chat.openWebUiChatActionOfferedProvider('share'));
+    final accountChanged =
+        isLibreChatConversation(widget.conversation) &&
+        chat.libreChatActionAccountChanged(
+          openedFor: _libreChatAccount,
+          active: ref.watch(activeLibreChatAccountProvider)?.id,
+        );
     final rows = chatShareSheetRows(
-      unavailable:
-          isLibreChatConversation(widget.conversation) &&
-          chat.libreChatActionAccountChanged(
-            openedFor: _libreChatAccount,
-            active: ref.watch(activeLibreChatAccountProvider)?.id,
-          ),
+      unavailable: accountChanged,
       linked: hasExistingShare,
       canPublish: canPublish,
       audienceOffered: _audience != null,
     );
     final asIs = rows.contains(ChatShareSheetRow.copyLinkAsIs);
+    final nothingToShare = rows.isEmpty && !accountChanged && !_isLookingUp
+        ? _nothingToShare(l10n, ref.watch, widget.conversation)
+        : null;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -655,7 +711,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
             Text(
               hasExistingShare
                   ? l10n.shareChatExisting
-                  : l10n.shareChatDescription,
+                  : nothingToShare ?? l10n.shareChatDescription,
               style: AppTypography.bodyMediumStyle.copyWith(
                 color: theme.textSecondary,
                 height: 1.35,

@@ -14,6 +14,8 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -222,13 +224,13 @@ final class _Config extends HermesConfigController {
 
 final class _Chat extends ActiveConversationNotifier {
   @override
-  Conversation? build() => Conversation(
+  Conversation? build() => markNativeHermesConversation(Conversation(
     id: 'chat',
     title: 'Chat',
     createdAt: DateTime(2030),
     updatedAt: DateTime(2030),
     metadata: const {'hermesSessionId': 'stored-1'},
-  );
+  ));
 }
 
 final class _Messages extends ChatMessagesNotifier {

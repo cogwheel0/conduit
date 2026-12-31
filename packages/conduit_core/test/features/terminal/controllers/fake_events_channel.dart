@@ -3,11 +3,12 @@ import 'dart:convert';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-/// A terminal socket a test drives: it is ready a microtask after it opens,
-/// records what the client sends, and receives what the test pushes.
+/// A terminal socket a test drives: it is ready a microtask after it opens, or
+/// once its handshake is through, records what the client sends, and receives
+/// what the test pushes.
 final class FakeEventsChannel implements WebSocketChannel {
-  FakeEventsChannel() {
-    scheduleMicrotask(() {
+  FakeEventsChannel({Future<void>? handshake}) {
+    (handshake ?? Future<void>.microtask(() {})).then((_) {
       if (!_ready.isCompleted) _ready.complete();
     });
   }

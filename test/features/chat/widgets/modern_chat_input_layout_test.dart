@@ -37,8 +37,8 @@ void main() {
           apiServiceProvider.overrideWithValue(null),
           voiceInputAvailableProvider.overrideWith((ref) async => false),
           notesFeatureEnabledProvider.overrideWith(_NotesEnabled.new),
-          promptsListProvider.overrideWith(
-            (ref) async => [
+          promptsListProvider.overrideWithBuild(
+            (ref, _) async => [
               for (var i = 0; i < 20; i++)
                 Prompt(
                   command: '/paper-$i',

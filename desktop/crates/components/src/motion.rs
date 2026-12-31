@@ -170,8 +170,8 @@ pub mod specs {
     pub const REGEN_CROSSFADE: Spec = Spec::new(150, Curve::Standard);
     /// A new chat's first send: the greeting fades out…
     pub const HANDOFF_OUT: Spec = Spec::new(120, Curve::Linear);
-    /// …while the message rises into place from the composer's side and
-    /// fades in (the whole hand-off about 200 ms, as Messages').
+    /// …while the message rises into place from the composer's side (the
+    /// whole hand-off about 200 ms, as Messages').
     pub const HANDOFF_IN: Spec = Spec::new(200, Curve::Decelerate);
     /// Press feedback: down to [`super::PRESS_SCALE`] quickly, back a
     /// little slower, both ease-out (MOTION.md: 100 ms down, 160 ms up).

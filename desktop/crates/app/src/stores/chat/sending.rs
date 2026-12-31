@@ -3,13 +3,15 @@
 //! it. Until then what came into the chat after the send waits: it may be this
 //! very question, and only its id can tell (the same words twice are two).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_protocol::{ChatMessageDto, SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
-use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
+use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage, Row};
+use crate::stores::files::FileRef;
+use crate::stores::held_pictures;
 use crate::stores::rpc::Rpc;
 use conduit_daemon::RpcError;
 
@@ -22,6 +24,8 @@ pub(super) struct Sent {
     /// before its question), and those that an answer named since. None: the
     /// chat had not been read.
     known: Option<HashSet<String>>,
+    /// By a stored picture's name, the one shown for it as it was sent.
+    stand_ins: HashMap<String, FileRef>,
 }
 
 impl ChatStore {
@@ -78,8 +82,39 @@ impl ChatStore {
                 message_id: Some(accepted.user_message_id.clone()),
                 ..pending
             });
+            self.pictures_stored();
             self.answered(true, cx);
         }
+    }
+
+    /// The pictures of the question on its way stand for those of its stored
+    /// copy, if that is here.
+    pub(super) fn pictures_stored(&mut self) {
+        let Some(pending) = &self.pending else { return };
+        let mut stored = self.messages().iter();
+        let Some(stored) = stored.find(|m| Some(&m.id) == pending.message_id.as_ref()) else {
+            return;
+        };
+        // By their places: a small one comes with its message, unnamed.
+        let pairs = pending.files.iter().zip(&stored.files);
+        let stand_ins: Vec<_> = pairs
+            .filter_map(|(sent, now)| {
+                let (sent, now) = (sent.in_chat.as_ref()?, now.in_chat.as_ref()?);
+                let held = held_pictures::file(&sent.name)?;
+                (sent.size == now.size).then(|| (now.name.clone(), held))
+            })
+            .collect();
+        self.sent.stand_ins.extend(stand_ins);
+    }
+
+    /// What this window showed as it was sent for the chat's own picture `name`.
+    pub fn stand_in(&self, name: &str) -> Option<FileRef> {
+        self.sent.stand_ins.get(name).cloned()
+    }
+
+    #[cfg(test)]
+    pub fn stands_in(&mut self, name: &str, held: FileRef) {
+        self.sent.stand_ins.insert(name.into(), held);
     }
 
     /// Send `sent` was refused.
@@ -171,6 +206,47 @@ impl ChatStore {
         }
     }
 
+    /// The answer being written, or on its way, was asked for in this window.
+    pub fn asked_here(&self) -> bool {
+        self.awaiting
+            || self.live.as_ref().is_some_and(|live| {
+                live.asked_here
+                    || live.awaiting_id
+                    || self.asked.contains(&live.message_id)
+                    || self.retried_at.contains_key(&live.message_id)
+            })
+    }
+
+    /// The row of the answer being written, or on its way.
+    pub fn answer_written(&self) -> Option<String> {
+        if !self.is_streaming() {
+            return None;
+        }
+        let writes = |row: &Row| match row {
+            Row::Stored(at) => self.messages()[*at].streaming,
+            Row::Live | Row::Waiting | Row::Pending => true,
+        };
+        let row = self.rows().iter().rev().copied().find(writes);
+        row.or(self.rows().last().copied())
+            .map(|row| self.row_key(row))
+    }
+
+    /// An answer is being written, or the daemon says so of the chat: a turn runs in it, or
+    /// its server lists it as answering.
+    pub fn is_busy(&self) -> bool {
+        self.is_streaming() || (self.detail.as_ref()).is_some_and(|d| d.summary.answering)
+    }
+
+    /// The chat's last row is an answer with something in it, which isn't being written.
+    pub fn is_answered(&self) -> bool {
+        let Some(Row::Stored(at)) = self.rows().last() else {
+            return false;
+        };
+        let last = &self.messages()[*at];
+        let says = !last.content.trim().is_empty() || !last.blocks.is_empty();
+        last.role == "assistant" && !last.streaming && (says || last.error_code.is_some())
+    }
+
     /// Sends a message in this chat. The message shows at once; the task
     /// resolves with the daemon's answer (the composer restores its text
     /// on an error).
@@ -198,6 +274,13 @@ impl ChatStore {
                         if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none()
                         {
                             s.failed(ChatAction::Send, e, cx);
+                            // Its owner allows no replies any more.
+                            if e.args
+                                .get("reason")
+                                .is_some_and(|why| why == "sharedReplies")
+                            {
+                                s.fetch(cx);
+                            }
                         }
                     }
                 }

@@ -6,6 +6,8 @@ import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/pull_sync.dart'
     show kOpenWebUiChatListPageSize;
+import 'package:conduit_core/sync/sends_ahead.dart';
+import 'package:conduit_core/sync/sync_api_client.dart' show SyncApiClient;
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -98,6 +100,29 @@ class _ProbeHookClient extends FakeSyncApiClient {
   }
 }
 
+/// Asks whether a chat is still there once the messages going out have passed.
+class _AfterSendsClient extends FakeSyncApiClient implements KnowsSends {
+  _AfterSendsClient(super.server);
+
+  @override
+  final sendsAhead = SendsAhead();
+
+  @override
+  Future<bool> probeChatExists(String id) async {
+    await sendsAhead.letThemPass();
+    return super.probeChatExists(id);
+  }
+
+  @override
+  SyncApiClient afterSends() => this;
+
+  @override
+  Future<SyncApiClient> sendsPassed() async {
+    await sendsAhead.letThemPass();
+    return FakeSyncApiClient(server);
+  }
+}
+
 /// Runs [whileListLoads] after the server answers the first main list page
 /// and before the reconcile sees it, like a read made on this device
 /// meanwhile.
@@ -185,6 +210,28 @@ void main() {
     },
   };
 
+  test('a chat is not locked while a message goes out', () async {
+    await seedServerChat(db, id: 'ghost');
+    final client = _AfterSendsClient(server);
+    final message = client.sendsAhead.begin();
+    final run = DeletionReconcile(
+      client: client,
+      db: db,
+      locks: locks,
+      clock: clock,
+    ).run(ReconcileReason.manualRefresh);
+    await pumpEventQueue();
+
+    var free = false;
+    final locked = locks.runExclusive('ghost', () async => free = true);
+    await pumpEventQueue();
+    check(free).isTrue();
+
+    message.end();
+    await locked;
+    check((await run).purged).equals(1);
+  });
+
   group('pagination absence is NOT a delete signal', () {
     test('manual reconcile restores a server title changed without a timestamp bump', () async {
       await seedServerChat(db, id: 'retitled', updatedAt: 100);
@@ -205,6 +252,21 @@ void main() {
       check(row).isNotNull();
       check(row!.title).equals('Generated on server');
       check(row.updatedAt).equals(100);
+    });
+
+    test('a chat the server has given no title keeps its own', () async {
+      await seedServerChat(db, id: 'unnamed', updatedAt: 100);
+      server.seedChat(
+        id: 'unnamed',
+        blob: <String, dynamic>{...blobFor('unnamed'), 'title': 'New Chat'},
+        createdAt: 50,
+        updatedAt: 100,
+      );
+
+      await reconcile.run(ReconcileReason.manualRefresh);
+
+      check((await db.chatsDao.getChat('unnamed'))!.title)
+          .equals('Title unnamed');
     });
 
     test('manual title reconcile preserves a pending local rename', () async {

@@ -28,7 +28,10 @@ final class _Bench {
     this.harbour,
     this.orchard,
     this.call,
+    this.drafts,
   );
+
+  final DraftsService drafts;
 
   /// Says [words] in a call in the chat, and hears it answered.
   final Future<void> Function(String chatId, String model, String words) call;
@@ -107,7 +110,20 @@ final class _Bench {
       await speech.dispose();
     }
 
-    final bench = _Bench._(hermes, turns, admin, harbour, orchard, call);
+    final drafts = DraftsService(
+      container,
+      temporary: turns.temporary,
+      windowsPickModels: true,
+    )..hermesElsewhere = hermes.connection.elsewhere;
+    final bench = _Bench._(
+      hermes,
+      turns,
+      admin,
+      harbour,
+      orchard,
+      call,
+      drafts,
+    );
 
     final finished = StreamController<TurnFinished>.broadcast();
     addTearDown(finished.close);
@@ -343,6 +359,36 @@ void main() {
       held.scope.container.read(chatMessagesProvider).map((m) => m.content),
       contains(contains('From pier two.')),
     );
+  });
+
+  test('what is written in it and not sent is there with its own connection in '
+      'use', () async {
+    final bench = await _Bench.start(scopeGone: true);
+    bench.answered.ignore();
+    final ref = DraftRef(chatId: bench.chatId);
+    await bench.drafts.save(
+      DraftSave(chatId: bench.chatId, text: 'And the last ferry?'),
+    );
+    expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
+    await bench.admin.activate(bench.harbourId);
+    await bench.hermes.transcript(bench.harbourSession, reload: true);
+    expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
+  });
+
+  test('it is known whose it is after its connection came and went again, with '
+      'nothing of it read meanwhile', () async {
+    final bench = await _Bench.start(scopeGone: true);
+    bench.answered.ignore();
+    final ref = DraftRef(chatId: bench.chatId);
+    await bench.admin.activate(bench.harbourId);
+    await bench.admin.activate(bench.orchardId);
+    await bench.drafts.save(
+      DraftSave(chatId: bench.chatId, text: 'And the last ferry?'),
+    );
+    await bench.renewHarbour();
+    expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
+    await bench.admin.activate(bench.harbourId);
+    expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
   });
 
   test('typing in it is its connection\'s, also after its key is renewed, and '

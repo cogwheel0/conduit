@@ -69,9 +69,10 @@ ComposerBusyFacts composerBusyFactsOf({
 
 /// [ComposerBusyFacts] for the open chat, read through [read].
 ComposerBusyFacts composerBusyFacts(ComposerAvailabilityRead read) {
-  final hermesDesktop = isHermesDesktopComposer(
+  final hermesDesktop = hermesTakesBusyMessages(
     read,
     read(selectedModelProvider),
+    read(activeConversationProvider),
   );
   return composerBusyFactsOf(
     streaming:
@@ -95,7 +96,11 @@ ComposerBusyFacts _busyFacts(Ref ref) => composerBusyFacts(ref.watch);
 /// ([composerRedirectAvailable]).
 final composerRedirectOfferedProvider = Provider<bool>(
   (ref) =>
-      composerRedirectAvailable(ref.watch, ref.watch(selectedModelProvider)),
+      composerRedirectAvailable(
+        ref.watch,
+        ref.watch(selectedModelProvider),
+        ref.watch(activeConversationProvider),
+      ),
 );
 
 /// The busy rule's share of a chat scope: its facts made again in the scope,

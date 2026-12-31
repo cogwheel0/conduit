@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -26,6 +27,7 @@ Future<void> showHermesContextUsageSheet(
   required String sessionId,
 }) => ThemedSheets.showSurface<void>(
   context: context,
+  routeSettings: const ClosesForChat(),
   isScrollControlled: true,
   useSafeArea: true,
   constraints: BoxConstraints(
@@ -64,7 +66,8 @@ class HermesContextUsageSheet extends ConsumerStatefulWidget {
 }
 
 class _HermesContextUsageSheetState
-    extends ConsumerState<HermesContextUsageSheet> {
+    extends ConsumerState<HermesContextUsageSheet>
+    with HoldsOpen {
   final _focus = TextEditingController();
   bool _compacting = false;
   HermesCompactResult? _result;
@@ -84,6 +87,9 @@ class _HermesContextUsageSheetState
     super.initState();
     _service = ref.read(hermesApiServiceProvider);
   }
+
+  @override
+  bool get holdsOpen => _compacting || _focus.text.trim().isNotEmpty;
 
   HermesContextReportKey get _reportKey =>
       (service: _service, sessionId: widget.sessionId);
@@ -139,8 +145,11 @@ class _HermesContextUsageSheetState
       );
       if (!mounted) return;
       setState(() => _result = result);
-      if (result.changed) {
+      // Hermes has the words, also while it goes on in the background.
+      if (result.changed || result.outcome == HermesCompactOutcome.pending) {
         _focus.clear();
+      }
+      if (result.changed) {
         ref.invalidate(hermesContextReportProvider(_reportKey));
       }
     } on HermesDesktopRpcException catch (error) {

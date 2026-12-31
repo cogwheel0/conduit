@@ -4,19 +4,17 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit_core/features/navigation/providers/chat_opening.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/providers/answering_chats.dart'
     show answeringChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
-import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -26,16 +24,8 @@ import 'sidebar_page_test_support.dart';
 
 /// Open WebUI's Clone of any chat, as `copy-1`; records what it was asked.
 final class _CloningApi extends SidebarTestSidebarApiService {
-  static final _snapshots = ApiService(
-    serverConfig: const ServerConfig(id: 's', name: 'S', url: 'http://s'),
-    workerManager: WorkerManager(),
-  );
-
   final cloned = <String>[];
   Object? cloneFails;
-
-  @override
-  ApiAuthSnapshot captureAuthSnapshot() => _snapshots.captureAuthSnapshot();
 
   @override
   Future<Map<String, dynamic>> cloneChatRaw(
@@ -69,7 +59,10 @@ final class _Selection extends ConversationSelection {
   final opened = <Conversation>[];
 
   @override
-  Future<ConversationSelectionResult> select(Conversation summary) async {
+  Future<ConversationSelectionResult> select(
+    Conversation summary, {
+    ChatOpenAttempt? page,
+  }) async {
     opened.add(summary);
     return const ConversationSelectionResult.committed();
   }

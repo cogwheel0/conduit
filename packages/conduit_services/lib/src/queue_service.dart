@@ -8,6 +8,16 @@ part of 'turns_service.dart';
 /// app's own, on a phone), and how its batch goes out through
 /// [TurnsService]'s turns.
 extension TurnsQueue on TurnsService {
+  /// The windows' chats that a change of account closes, their queues with
+  /// them.
+  Iterable<ProviderContainer> get chatsAnAccountChangeEnds => [
+    for (final session in _sessions)
+      if (!session.root &&
+          !session.scope.isDisposed &&
+          _endedBy(AccountChange.chatsAccount, session))
+        session.scope.container,
+  ];
+
   /// [chatId]'s queue: the core's [ChatDraftQueueController] in the chat's
   /// scope. A chat with no scope has no answer running and nothing queued.
   QueueState queueGet(String chatId) {
@@ -38,11 +48,50 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
-  /// `queue.add`: [queueAdd], its context judged for the model the message
-  /// will go to ([_shownModel]), whichever wrote the running answer. Only
+  /// Done once the copies of queued files that are being made are.
+  Future<void> queuedCopiesMade() async {
+    while (_copying.isNotEmpty) {
+      await Future.wait([..._copying.values]);
+    }
+  }
+
+  /// `queue.add`, answered once the message is stored, where it can be: until
+  /// then only the window has it. [QueueState.kept] says whether it is. The queue
+  /// is told as it is by then.
+  Future<QueueState> queueAddStored(QueueAdd request) async {
+    final state = await queueAddToShown(request);
+    final session = _sessionOf(request.chatId);
+    if (session == null || session.root || session.scope.isDisposed) {
+      return state;
+    }
+    final scope = session.scope.container;
+    if (scope.read(activeChatDraftQueueProvider) case final queue?
+        when scope.read(queueIsKeptProvider)) {
+      final kept = await scope
+          .read(chatDraftQueueProvider.notifier)
+          .allKept(queue.id);
+      if (session.scope.isDisposed) return state.copyWith(kept: kept);
+      final now = _publishQueue(session);
+      return now.copyWith(
+        kept: now.kept && kept,
+        firstInSession: state.firstInSession,
+      );
+    }
+    return state;
+  }
+
+  /// `queue.add`: [queueAdd], its context and held files judged for the model the
+  /// message will go to ([_shownModel]), whichever wrote the running answer. Only
   /// judged: the scope keeps the running answer's model until the batch goes.
   Future<QueueState> queueAddToShown(QueueAdd request) async {
-    if (request.openChat || request.context.isEmpty) return queueAdd(request);
+    if (request.openChat ||
+        request.context.isEmpty &&
+            !request.fileIds.any(
+              (id) =>
+                  DirectFilesService.holds(id) || id.startsWith('data:image/'),
+            )) {
+      return queueAdd(request);
+    }
     final account = AccountScope.capture(_container);
     Model? shown;
     try {
@@ -79,34 +128,44 @@ extension TurnsQueue on TurnsService {
       );
     }
     if (request.openChat) return _queueInOpenChat(request);
-    // Files held on this computer, for Hermes or a Direct model, are not
-    // queued yet: a queued message would have to hold them, judged for its
-    // model, until its batch goes (docs/parity/desktop.md).
+    // A Desktop Gateway's chat has a queue of its own, on the gateway.
     if (request.fileIds.any(HermesFilesService.holds)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'files held for Hermes go only to a Hermes agent',
       );
     }
-    if (request.fileIds.any(DirectFilesService.holds)) {
-      throw TurnsService._directFilesElsewhere;
-    }
     final session = _queueSession(request.chatId);
     final scope = session.scope.container;
     _refuseUnqueueable(scope);
     // The app composer's tray is the app's own: only what it shows goes.
     if (session.root) _refuseWhileAppComposerHolds(scope);
+    final held = _heldForQueue(
+      request,
+      scope,
+      model ?? scope.read(selectedModelProvider),
+    );
     // The scope's tray is the draft's: the core captures it for the queue.
     final tray = scope.read(attachedFilesProvider.notifier)..clearAll();
     for (final id in request.fileIds) {
-      tray.addRemoteFile(_uploaded(id));
+      if (held[id] case final file?) {
+        tray.addUploaded([file]);
+      } else if (_files?.states([id]) case final file?) {
+        tray.addUploaded(file);
+      } else {
+        tray.addRemoteFile(_uploaded(id));
+      }
     }
     final context = scope.read(contextAttachmentsProvider.notifier)..clear();
     for (final attachment in request.context) {
       context.add(contextFromDto(attachment));
     }
     try {
-      return _enqueue(session, request, model: model);
+      final state = _enqueue(session, request, model: model);
+      _queuedFiles.addAll(held.keys);
+      _directFiles?.queuedIn(request.chatId, held.keys);
+      _copyQueued(session, held.values);
+      return state;
     } on RpcError {
       tray.clearAll();
       context.clear();
@@ -187,6 +246,7 @@ extension TurnsQueue on TurnsService {
         debugMessage: 'the answer ended before the message was queued',
       );
     }
+    if (request.fromDraft) queue.takeFromDraft(draft.id);
     final first = queue.takeLifetimeNotice();
     return _publishQueue(session, force: true).copyWith(firstInSession: first);
   }
@@ -236,6 +296,7 @@ extension TurnsQueue on TurnsService {
         seenOrder: <String>[for (final other in queue.drafts) other.id],
         at: at,
       );
+      _settleAfterRestoreWindow();
     }
     return _publishQueue(session, force: true);
   }
@@ -283,6 +344,8 @@ extension TurnsQueue on TurnsService {
   /// Stops the running answer and sends one queued message now; the others
   /// wait for that turn, as on mobile.
   Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
+    await _refuseSendNowFiles(_queueSession(request.chatId), request.draftId);
+    // The chat can have been closed meanwhile, and opened again.
     final session = _queueSession(request.chatId);
     final before = session.stoppedToSend;
     session.noteStopToSend();
@@ -342,12 +405,10 @@ extension TurnsQueue on TurnsService {
     debugMessage: 'that message is being sent, or is gone',
   );
 
-  /// A file this daemon uploaded (or one picked from the server), as the
-  /// server describes a file the tray takes as already uploaded.
+  /// A file this daemon did not upload to Open WebUI: LibreChat's, or one
+  /// picked from the server, as the tray takes one already uploaded.
   FileInfo _uploaded(String id) {
-    final known = _files?.describe(id);
     final name =
-        known?.name ??
         chatFileName(_container.read(libreChatUploadedFilesProvider)[id]) ??
         'file';
     final now = DateTime.now();
@@ -355,8 +416,8 @@ extension TurnsQueue on TurnsService {
       id: id,
       filename: name,
       originalFilename: name,
-      size: known?.size ?? 0,
-      mimeType: known?.contentType ?? '',
+      size: 0,
+      mimeType: '',
       createdAt: now,
       updatedAt: now,
     );
@@ -376,6 +437,9 @@ extension TurnsQueue on TurnsService {
     final facts = scope.read(composerBusyFactsProvider);
     final busy = QueueState(
       chatId: chatId,
+      kept:
+          scope.read(queueIsKeptProvider) &&
+          !scope.read(queueLacksOneProvider),
       offer: facts.queue,
       answering: facts.answering,
       stop: facts.stop,
@@ -480,6 +544,7 @@ extension TurnsQueue on TurnsService {
   /// (`queue.changed`), once per change, and keeps the scope while anything
   /// is queued.
   QueueState _publishQueue(_ChatSession session, {bool force = false}) {
+    _settleQueuedFiles();
     if (session.scope.isDisposed) {
       return QueueState(chatId: session.chatId ?? '');
     }
@@ -529,6 +594,7 @@ extension TurnsQueue on TurnsService {
     void Function()? onCommitted,
     EarlierMessagesYes? agreed,
     ChatSendOwner? askedBy,
+    SentMessage? kept,
   }) {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
@@ -555,6 +621,13 @@ extension TurnsQueue on TurnsService {
           // meanwhile can still talk over that answer.
           await _untilQuiet(session, waitedOut: waitedOut);
           final shown = await _shownModel(session);
+          final files = await _batchFiles(
+            session,
+            fileIds ?? const <String>[],
+            attachmentStates,
+            model: shown ?? model,
+          );
+          account.require('the queued files were read');
           try {
             await _run(
               session,
@@ -586,14 +659,16 @@ extension TurnsQueue on TurnsService {
                 session,
                 scope,
                 text,
-                fileIds,
-                attachmentStates: attachmentStates,
+                files?.attachmentIds ?? fileIds,
+                attachmentStates: files?.states ?? attachmentStates,
+                filesModelId: files == null ? null : (shown ?? model).id,
                 toolIds: toolIds,
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
                 agreed: agreed,
                 askedBy: askedBy,
+                kept: kept,
                 onCommitted: onCommitted,
                 sent: sent,
               ),
@@ -643,6 +718,7 @@ extension TurnsQueue on TurnsService {
     String text,
     List<String>? fileIds, {
     required List<FileUploadState> attachmentStates,
+    String? filesModelId,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -652,6 +728,7 @@ extension TurnsQueue on TurnsService {
     required Completer<void> sent,
     EarlierMessagesYes? agreed,
     ChatSendOwner? askedBy,
+    SentMessage? kept,
   }) async {
     final pending = session.pending;
     final sending = durableSend(
@@ -660,6 +737,7 @@ extension TurnsQueue on TurnsService {
       queuedTextNow(scope, text, agreed: agreed),
       fileIds,
       agreed: agreed,
+      sent: kept,
       // The window's model may have been set since the queue asked.
       askedBy: askedBy == null
           ? null
@@ -671,6 +749,7 @@ extension TurnsQueue on TurnsService {
               ),
             ),
       attachmentStates: attachmentStates,
+      filesModelId: filesModelId,
       toolIds: toolIds,
       contextAttachments: contextAttachments,
       onAssistantPlaceholderCreated: (handle) {

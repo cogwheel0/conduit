@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
@@ -41,7 +43,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatCapabilitiesProvider;
+    show libreChatSharingOfferedProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show
         LibreChatChatUnavailableException,
@@ -179,6 +181,7 @@ import 'librechat_copy_error.dart';
 import 'openwebui_answers.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
+import 'chat_pictures.dart';
 import 'chat_settings_service.dart';
 import 'chat_versions.dart';
 import 'direct_files_service.dart';
@@ -335,6 +338,7 @@ final class ChatsService {
     MessageBlocks? blocks,
     BlockParser? blockParser,
     QueuedCompletionsService? queued,
+    this.listsFoldersBeingMade = false,
   }) : _events = events,
        _hermes = hermes,
        _queued = queued,
@@ -360,6 +364,9 @@ final class ChatsService {
 
   /// The turns service, once the daemon has made it.
   ChatTurns? turns;
+
+  /// Names the chats' own pictures; null where they go inside their messages.
+  ChatPictures? pictures;
 
   /// Files held on this computer for a chat, let go when it is deleted.
   DirectFilesService? directFiles;
@@ -497,6 +504,13 @@ final class ChatsService {
   /// batch would have every window list two hundred conversations a dozen
   /// times in a row.
   void _announceListChanges() {
+    // Folders are shown changed while the server is asked, so at once.
+    for (final changed in [
+      foldersShownOtherwiseProvider,
+      foldersBeingMadeProvider,
+    ]) {
+      _container.listen<Object?>(changed, (_, _) => _folderChanged());
+    }
     Timer? pending;
     _container.listen<AsyncValue<List<Conversation>>>(conversationsProvider, (
       previous,
@@ -537,8 +551,7 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    // As last loaded: a read that fails and is retried says nothing new.
-    follow(libreChatCapabilitiesProvider.select((state) => state.value));
+    follow(libreChatSharingOfferedProvider);
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
@@ -550,6 +563,10 @@ final class ChatsService {
   }
 
   final ProviderContainer _container;
+
+  /// Whether a folder that the server is asked to make is listed already, with an
+  /// id of [kFolderBeingMadePrefix] and nothing to do with it.
+  final bool listsFoldersBeingMade;
 
   /// Where a background refresh announces that it landed. Optional so a test
   /// that only reads the list does not have to build one.
@@ -666,7 +683,13 @@ final class ChatsService {
   /// the sidebar a flat list, not a broken one.
   Future<List<FolderSummary>> _folders() async {
     try {
-      final folders = await readSettled(_container, foldersProvider.future);
+      final listed = await readSettled(_container, foldersProvider.future);
+      final folders = listsFoldersBeingMade
+          ? foldersWithThoseBeingMade(
+              listed,
+              _container.read(foldersBeingMadeProvider),
+            )
+          : listed;
       // Open or closed as the phone's sidebar shows it now, where one is.
       final shown = _container.read(expandedFoldersProvider);
       return <FolderSummary>[
@@ -838,6 +861,48 @@ final class ChatsService {
   /// onto a chat that has since been deleted elsewhere is an ordinary thing,
   /// not an error worth a banner.
   Future<ChatDetail?> get(String id) async {
+    final account = captureAccount();
+    final chat = await _get(id);
+    final pictures = this.pictures;
+    if (chat == null || pictures == null) return chat;
+    final messages = await pictures.named(
+      chat.summary.id,
+      chat.messages,
+      account: account,
+    );
+    return account.isCurrent ? chat.copyWith(messages: messages) : null;
+  }
+
+  /// Chat [id]'s picture [name] ([ChatFileDto.inChat]); null when it has none.
+  Future<({String type, Uint8List bytes})?> picture(
+    String id,
+    String name,
+  ) async {
+    final pictures = this.pictures;
+    if (pictures == null) return null;
+    if (_moved(id) case final moved?) id = await moved;
+    if (!pictures.has(id, name) || !_isThere(id)) {
+      // Another chat was read since, or the window was here before this host.
+      final chat = await (_reading[id] ??= get(id).whenComplete(() {
+        _reading.remove(id);
+      }));
+      if (chat == null) {
+        pictures.forget(id);
+        return null;
+      }
+      id = chat.summary.id;
+    }
+    return pictures.read(id, name);
+  }
+
+  final _reading = <String, Future<ChatDetail?>>{};
+
+  /// Whether chat [id], if it is one that is stored nowhere, is still open.
+  bool _isThere(String id) => mutations.isSharedLinkChatId(id)
+      ? _sharedLinks.read(id) != null
+      : _temporary.now(id, isOpen: _isOpen) is! TemporaryChatEnded;
+
+  Future<ChatDetail?> _get(String id) async {
     // A shared chat opened from its link: what was read then, read-only.
     if (mutations.isSharedLinkChatId(id)) {
       final account = captureAccount();
@@ -1054,8 +1119,6 @@ final class ChatsService {
       );
       if (!account.isCurrent) return null;
       if (_notRead(error) case final notRead?) throw notRead;
-      // Any other transcript that will not load is worth showing the envelope
-      // for rather than pretending the conversation does not exist.
     }
     final conversation = full ?? summary;
     if (conversation == null) return null;
@@ -1127,7 +1190,8 @@ final class ChatsService {
   }
 
   /// Why a chat whose load failed with [error] could not be read; null where
-  /// its server has no such chat, or that can't be told.
+  /// it is gone. A window that is told of an empty chat shows it so, over what it
+  /// had of it.
   static RpcError? _notRead(Object error) {
     final code = switch (error) {
       DioException() => switch (mutations.sharedChatRefusal(error)) {
@@ -1139,7 +1203,8 @@ final class ChatsService {
       LibreChatSessionExpiredException() => ConduitErrorCodes.sessionExpired,
       LibreChatApiException(statusCode: 404) => null,
       LibreChatApiException() => failedOrNotReachedCode(error),
-      _ => null,
+      LibreChatChatUnavailableException() || ChatNotKeptException() => null,
+      _ => ConduitErrorCodes.internal,
     };
     return code == null
         ? null
@@ -1191,6 +1256,7 @@ final class ChatsService {
         regenerate: offered.regenerate,
         readAloud: offered.readAloud,
         rate: offered.rate,
+        takesReplies: offered.takesReplies,
         markUnread: offered.markUnread,
         generateTitle: offered.generateTitle,
         share: offered.share,
@@ -1565,6 +1631,15 @@ final class ChatsService {
     _announceChange(ChatsChanged(chatId: chatId));
   }
 
+  /// Tells the windows of a change of [chatId] that is stored here already.
+  Future<void> _changedHere(String chatId) async {
+    final account = AccountScope.capture(_container);
+    chatId = await _current(chatId);
+    if (!account.isCurrent) return;
+    _container.invalidate(loadConversationProvider(chatId));
+    _announceChange(ChatsChanged(chatId: chatId));
+  }
+
   static List<TagDto> _tagsFrom(List<Map<String, dynamic>> rows) => <TagDto>[
     for (final row in rows)
       if (row['id'] != null)
@@ -1575,7 +1650,8 @@ final class ChatsService {
   // Mutations
   // -----------------------------------------------------------------------
   //
-  // Each writes to the server and then republishes the conversation list,
+  // A name, folder, pin or archive is kept here first and sent behind the
+  // answer. The rest writes to the server and then republishes the list,
   // because `conversationsProvider` is a projection of the local database
   // and the server write does not touch it. Without the refresh the sidebar
   // keeps showing the old title until something else happens to invalidate
@@ -1608,16 +1684,13 @@ final class ChatsService {
       return _refresh();
     }
     _refuseSignedOut();
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
-    // In the chat's lock, so a save of the chat under way cannot put back
-    // the title it read before.
     final current = await _asSession(
       'the chat was renamed',
       () => renameOpenWebUiConversation(_container, id, trimmed),
     );
     // Renamed in an account signed out of since: not one of these chats.
-    if (current) await _afterEnvelopeChange(id, madeIn: session);
-    return _refresh([id]);
+    if (current) await _changedHere(id);
+    return _relist();
   }
 
   Future<ChatList> setPinned(String id, {required bool value}) async {
@@ -1627,22 +1700,26 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
-      final session = _container.read(openWebUiAuthSessionEpochProvider);
-      final sentAs = await _pinOnServer(id, value);
-      _onOpenChat(
-        id,
-        sentAs,
-        session,
-        (open) => open.copyWith(pinned: value),
+      _refuseSignedOut();
+      await _asSession(
+        'the chat was pinned',
+        () => pinConversation(
+          _container,
+          ChatStorageIdentity(
+            rawId: ChatStorageIdentity.parse(id).rawId,
+            storage: ChatStorageKind.openWebUi,
+          ).scopedId,
+          value,
+        ),
       );
     }
-    return _refresh([id]);
+    return _relist();
   }
 
   Future<ChatList> setArchived(String id, {required bool value}) async {
     if (_moved(id) case final moved?) id = await moved;
     await _archive(id, value);
-    return _refresh([id]);
+    return _relist();
   }
 
   /// Direct's local chats and LibreChat's are archived where they are kept;
@@ -1657,19 +1734,23 @@ final class ChatsService {
     }
     // The chat the app shows leaves the screen by the core's rule, as the
     // sidebar's archive leaves it; brought back, it stays, unarchived.
+    _refuseSignedOut();
     final session = _container.read(openWebUiAuthSessionEpochProvider);
-    var sentAs = id;
-    await archiveOpenWebUiConversation(_container, id, value, () async {
-      final sent = await _onServer(
+    final sentAs = await _asSession(
+      'the chat was archived',
+      () => archiveOpenWebUiConversation(
+        _container,
         id,
-        'the chat was archived',
-        (api, id) => api.archiveConversation(id, value),
-        store: (database, id) =>
-            database.chatsDao.updateEnvelope(id, archived: Value(value)),
-        unsent: (database, id) => _archiveUnsent(database, id, value),
-      );
-      return sentAs = sent.id;
-    });
+        value,
+        () async => (await _onServer(
+          id,
+          'the chat was archived',
+          (api, id) => api.archiveConversation(id, value),
+          store: (database, id) =>
+              database.chatsDao.updateEnvelope(id, archived: Value(value)),
+        )).id,
+      ),
+    );
     if (!value) {
       _onOpenChat(
         id,
@@ -1715,7 +1796,7 @@ final class ChatsService {
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
     await _deleteNow(id);
-    return _refresh();
+    return _relist();
   }
 
   bool _isOpen(String id) =>
@@ -1769,10 +1850,17 @@ final class ChatsService {
       await mutations.deleteConversation(_container, _libreChatScoped(id));
     } else {
       _refuseSignedOut();
-      await _asSession(
+      final (:gone) = await _asSession(
         'the chat was deleted',
         () => mutations.deleteConversation(_container, id),
       );
+      // Its server may refuse, and the chat is back then with its files.
+      unawaited(
+        gone.then((gone) async {
+          if (gone) await directFiles?.releaseChat(id);
+        }),
+      );
+      return;
     }
     await directFiles?.releaseChat(id);
   }
@@ -1826,9 +1914,7 @@ final class ChatsService {
               await _deleteNow(id);
             }
           case BulkChatAction.move:
-            final session = _container.read(openWebUiAuthSessionEpochProvider);
             await _moveToFolder(id, request.folderId);
-            await _afterEnvelopeChange(id, madeIn: session);
         }
       } on Object catch (error) {
         DebugLogger.error(
@@ -1841,7 +1927,7 @@ final class ChatsService {
       }
     }
     account.require('the last chat was changed');
-    final list = await _refresh(request.chatIds);
+    final list = await _relist();
     account.require('the list was read');
     return BulkChatsResult(list: list, failed: failed);
   }
@@ -2949,18 +3035,18 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
     await _moveToFolder(request.chatId, request.folderId);
-    await _afterEnvelopeChange(request.chatId, madeIn: session);
-    return _refresh([request.chatId]);
+    return _relist();
   }
 
   Future<void> _moveToFolder(String id, String? folderId) async {
     _refuseSignedOut();
+    final account = AccountScope.capture(_container);
     await _asSession(
       'the chat was moved',
       () => moveOpenWebUiConversation(_container, id, folderId),
     );
+    if (account.isCurrent) await _changedHere(id);
   }
 
   /// The chat's link: made, or updated to the chat as it is now
@@ -3191,6 +3277,13 @@ final class ChatsService {
     );
   }
 
+  /// The list after a change kept here first: the server hears of it later, so
+  /// a pull has nothing of it to bring.
+  Future<ChatList> _relist() {
+    _recentSearch.forget();
+    return list();
+  }
+
   /// Re-reads the list after a server write, pulled first: the local database
   /// does not have it yet. Changes of chats [ids] that no server has are here.
   Future<ChatList> _refresh([Iterable<String>? ids]) async {
@@ -3271,12 +3364,16 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
+    // What another connection shows isn't known.
+    final shown =
+        answeredBy != null ||
+        hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
     messages = [
       for (final message in shownAnswers(
         messages,
         _container.read(apiServiceProvider),
       ))
-        withThoughts(message, chatId),
+        withThoughts(message, chatId, shown: shown),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,

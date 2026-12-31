@@ -9,6 +9,17 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// Refuses to go on once the [session] a request was made in is over.
+void requireWorkspaceSession(ProviderContainer container, Object session) {
+  if (identical(session, container.read(openWebUiAuthSessionEpochProvider))) {
+    return;
+  }
+  throw const RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'the account changed',
+  );
+}
+
 /// Saves who has access to a workspace item, tells that it is [written], and
 /// gives the item's [detail] as the server kept it. Not known to be saved, it
 /// says so by the reason a sharing sheet knows.
@@ -34,8 +45,11 @@ Future<WorkspaceDetail> saveWorkspaceAccess(
     );
     saved = true;
     written();
-    return await detail();
+    final kept = await detail();
+    requireWorkspaceSession(container, session);
+    return kept;
   } catch (error) {
+    if (saved) requireWorkspaceSession(container, session);
     final sameSession = identical(
       session,
       container.read(openWebUiAuthSessionEpochProvider),

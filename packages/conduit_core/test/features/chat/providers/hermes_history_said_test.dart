@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -18,6 +19,8 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -112,7 +115,10 @@ final class _Gateway extends HermesApiService
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
   }) async => HermesResponseStream(
-    events: Stream<HermesRunEvent>.value(const HermesRunDone()),
+    events: Stream<HermesRunEvent>.fromIterable(const [
+      HermesTokenDelta('At one.'),
+      HermesRunDone(),
+    ]),
     sessionId: sessionId,
   );
 }
@@ -174,6 +180,7 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         socketServiceProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),
+        coreStringsLocaleProvider.overrideWithValue('en'),
         hermesConfigProvider.overrideWith(_TwoConnections.new),
         hermesApiServiceProvider.overrideWithValue(gateway),
         selectedModelProvider.overrideWith(_HermesModel.new),
@@ -311,6 +318,121 @@ void main() {
     answering.complete();
     (await asking).answer.complete(false);
     await done;
+  });
+
+  Map<String, dynamic> file(String name) => {
+    'type': 'file',
+    'source': 'hermes_desktop_file',
+    'name': name,
+  };
+  final words = CoreStrings.of('en');
+  for (final (what, content, files, ids, told) in [
+    (
+      'a picture alone',
+      '',
+      [
+        {
+          'type': 'image',
+          'url': 'data:image/png;base64,AQID',
+          'name': 'pier.png',
+        },
+      ],
+      const <String>[],
+      words.attachmentLeftOut('pier.png'),
+    ),
+    // As a message to Hermes has them: the file by its name, its upload by an id.
+    (
+      'words and a file',
+      'Summarize this.',
+      [file('tides.csv')],
+      ['upload-1'],
+      words.attachmentLeftOut('tides.csv'),
+    ),
+    (
+      'two files that have only names',
+      '',
+      [file('tides.csv'), file('moon.csv')],
+      const <String>[],
+      words.attachmentsLeftOut(2),
+    ),
+    (
+      'more files than are looked at',
+      '',
+      [for (var i = 0; i < 600; i++) file('$i.csv')],
+      ['upload-1'],
+      words.attachmentsLeftOut(512),
+    ),
+    // As Open WebUI's are read: `parseConversation` gives these.
+    (
+      'a picture that Open WebUI has',
+      'Which pier?',
+      [
+        {
+          'type': 'image',
+          'url': 'https://webui.example/api/v1/files/img-1/content',
+          'name': 'pier.png',
+        },
+      ],
+      ['img-1'],
+      words.attachmentLeftOut('pier.png'),
+    ),
+    (
+      'a file and one that only has an id',
+      'Compare them.',
+      [
+        {
+          'type': 'file',
+          'id': 'doc-1',
+          'url': '/api/v1/files/doc-1',
+          'name': 'tides.csv',
+        },
+      ],
+      ['doc-1', 'doc-2'],
+      words.attachmentsLeftOut(2),
+    ),
+  ]) {
+    test('a chat with a question of $what goes on, and the answer says what '
+        'didn\'t', () async {
+      final scope = ChatSessionScope.open(root);
+      open(scope, 'tides', [
+        _question('shown', content).copyWith(files: files, attachmentIds: ids),
+        _answer('seen', 'A pier.'),
+      ]);
+      gateway.takes = true;
+      final asking = asks.future;
+      final sending = durableSend(scope.container, 'And at noon?', null);
+      (await asking).answer.complete(false);
+      await sending;
+
+      check(gateway.created).deepEquals([
+        [
+          [
+            if (content.isNotEmpty) content,
+            kDirectOmittedAttachmentsReplayText,
+          ].join('\n\n'),
+          'A pier.',
+        ],
+      ]);
+      check([
+        for (final status
+            in scope.container.read(chatMessagesProvider).last.statusHistory)
+          if (status.action == kAttachmentsLeftOutAction) status.description,
+      ]).deepEquals([told]);
+    });
+  }
+
+  test('a file told of at an earlier answer hides no other', () {
+    ChatStatusUpdate? told(String name, List<ChatMessage> messages) =>
+        attachmentsLeftOutStatus(
+          [directAttachmentOf(file(name))!],
+          messages: messages,
+          words: words,
+        );
+    final before = [
+      _answer('a', 'Six.').copyWith(statusHistory: [told('tides.csv', [])!]),
+    ];
+    check(told('tides.csv', before)).isNull();
+    check(told('moon.csv', before)).isNotNull();
   });
 
   // Each way a message or a new answer reaches its gateway takes its own

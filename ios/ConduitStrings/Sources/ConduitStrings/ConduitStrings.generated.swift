@@ -10241,7 +10241,7 @@ extension ConduitStrings {
 
   /// Not sent
   ///
-  /// Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot.
+  /// Under a message that did not go out: a question on the native iPhone chat page, where the reason follows after a middle dot, and a channel message, where a Retry button follows.
   public var nativeChatPageNotSent: String { self.table.text("nativeChatPageNotSent") }
 
   /// Opens the standard chat page.
@@ -11686,7 +11686,7 @@ extension ConduitStrings {
 
   /// Queued messages stay only while Conduit is open. When the response finishes they're sent together as one message.
   ///
-  /// Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued.
+  /// Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued, in a chat of which nothing is kept on the device: a temporary one, or one shared by another person. queuedDraftsKeptNote is for all others.
   public var queuedDraftsSessionNote: String { self.table.text("queuedDraftsSessionNote") }
 
   /// Stop & Send

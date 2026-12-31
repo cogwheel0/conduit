@@ -110,6 +110,7 @@ fn add_account_asks_about_a_running_reply_once_the_sheet_is_gone(
     daemon.returns::<methods::AccountsAdd>(conduit_protocol::AccountChangeResult {
         outcome: conduit_protocol::AccountChangeOutcome::BlockedByActiveReply,
         accounts: list(vec![account("a", "Avery", true, true)]),
+        leaving: None,
     });
     open_seed_lab(&stores, vcx);
     on_sheet::<ServerSheet>(vcx, |s, w, cx| s.add_account(w, cx));

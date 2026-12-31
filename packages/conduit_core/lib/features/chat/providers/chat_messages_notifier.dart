@@ -31,6 +31,8 @@ Duration debugRemoteTaskPollDelayForTesting({
 
 // Chat messages notifier class
 class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
+  ChatMessagesNotifier({this.followsOthers = true});
+  final bool followsOthers;
   static const _passiveRefreshDebounce = Duration(milliseconds: 350);
   static const int _remoteTaskFastPollCount = 10;
 
@@ -41,7 +43,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   VoidCallback? _socketTeardown;
   SocketEventSubscription? _passiveConversationSocketSubscription;
   StreamSubscription<List<MessageRow>>? _dbMessagesSubscription;
-  StreamSubscription<Object?>? _dbSettings;
+  final _dbRow = <StreamSubscription<Object?>>[];
 
   /// Stopped answers whose finished state is not stored yet, with the owner
   /// that stopped them.
@@ -96,6 +98,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   // task lookup previously failed. Requiring a second empty observation keeps
   // a temporarily unregistered server task from being finalized immediately.
   int _unobservedReopenedEmptyPolls = 0;
+  // [_stillCopyReads]
+  int _sameCopyReads = 0;
+  (String, String, String)? _lastReadCopy;
   static const int _unobservedReopenedEmptyPollGrace = 1;
   bool _passiveConversationRefreshInFlight = false;
   int _passiveConversationGeneration = 0;
@@ -110,7 +115,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Object? _activeOpenWebUiApi;
   SocketService? _activeOpenWebUiSocket;
   Object? _activeOpenWebUiAuthSessionEpoch;
-  _OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
+  OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
   bool _activeOpenWebUiContextCoherent = false;
   bool _openWebUiContextChangedSinceConversation = false;
   int _openWebUiContextRebindGeneration = 0;
@@ -129,6 +134,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   // whole response, so server snapshots must keep reconciling it even after a
   // live socket attaches.
   String? _reopenedStreamingMessageId;
+  ({String id, Stopwatch since, int times})? _askedForAnswer;
   int _reopenedSocketCatchUpPollsRemaining = 0;
   bool _awaitingFirstReopenedSocketActivity = false;
   DateTime? _lastReopenedSnapshotAt;
@@ -141,7 +147,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _streamingProfileCharacters = 0;
   int _streamingProfileUtf8Bytes = 0;
   int _coldHermesRecoveryGeneration = 0;
-  CancelToken? _coldHermesRecoveryCancelToken;
+  _HermesAsk? _coldHermesAsk;
   HermesRunKey? _coldHermesRecoveryKey;
   String? _coldHermesRecoveryMessageId;
 
@@ -220,7 +226,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
 
         if (conversationUsesOpenWebUiStorage(next) &&
-            !openWebUiAccountStorageIsCertified(ref)) {
+            !mayShowOpenWebUiChat(ref)) {
           _cancelMessageStream();
           _stopRemoteTaskMonitor();
           _stopNonTailToolTaskMonitor();
@@ -314,7 +320,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
                   previous == null || isSameStoredConversation(previous, next),
             ),
             next,
-            settleOrphanedDirect: true,
+            opened: true,
           );
           final currentMessagesAlreadyVisible =
               state.isNotEmpty &&
@@ -389,7 +395,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final activeConversation = ref.read(activeConversationProvider);
     _captureActiveOpenWebUiContext();
     if (conversationUsesOpenWebUiStorage(activeConversation) &&
-        !openWebUiAccountStorageIsCertified(ref)) {
+        !mayShowOpenWebUiChat(ref)) {
       _clearStaleOpenWebUiActiveConversation(activeConversation);
       return const <ChatMessage>[];
     }
@@ -398,7 +404,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final initialMessages = _restoreLiveTransportRunState(
       _withRunningReplies(activeConversation?.messages ?? const []),
       activeConversation,
-      settleOrphanedDirect: true,
+      opened: true,
     );
     final initialHermesCheckpoint =
         initialMessages.isNotEmpty &&
@@ -457,7 +463,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   void _clearStaleOpenWebUiActiveConversation(Conversation? expected) {
     if (expected == null) return;
     Future.microtask(() {
-      if (_disposed || openWebUiAccountStorageIsCertified(ref)) return;
+      if (_disposed || mayShowOpenWebUiChat(ref)) return;
       final current = ref.read(activeConversationProvider);
       if (identical(current, expected) ||
           isSameStoredConversation(current, expected)) {
@@ -474,7 +480,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _activeOpenWebUiApi,
     );
     _activeOpenWebUiAuthSessionEpoch = _readOpenWebUiAuthSessionEpoch(ref);
-    _activeOpenWebUiOwner = _readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
+    _activeOpenWebUiOwner = readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
     _activeOpenWebUiContextCoherent = _openWebUiContextTupleIsCoherent(
       ref,
       database: _activeOpenWebUiDatabase,
@@ -525,7 +531,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _stopNonTailToolTaskMonitor();
     _teardownPassiveConversationSync();
     _cancelDbMessagesWatch();
-    state = _messagesOutsideTheStore(active);
+    state = _messagesOfSameAccount();
     _finishStreamingProfile(reason: 'openwebui_context_changed');
     final generation = ++_openWebUiContextRebindGeneration;
     Future.microtask(() {
@@ -602,7 +608,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           )
         : null;
     if (openWebUiOwner != null) {
-      _dbSettings = _watchStoredSettings(conversation, db, openWebUiOwner);
+      _dbRow
+        ..add(_watchStoredSettings(conversation, db, openWebUiOwner))
+        ..add(_watchStoredTitle(conversation, db, openWebUiOwner));
     }
     _dbMessagesSubscription = db.messagesDao
         .watchForChat(conversationId)
@@ -661,8 +669,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void _cancelDbMessagesWatch() {
-    _dbSettings?.cancel();
-    _dbSettings = null;
+    for (final watch in _dbRow) {
+      watch.cancel();
+    }
+    _dbRow.clear();
     _dbMessagesSubscription?.cancel();
     _dbMessagesSubscription = null;
     _dbWatchedConversationKey = null;
@@ -875,6 +885,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> messages,
     Conversation? conversation, {
     bool settleOrphaned = false,
+    bool opened = false,
   }) {
     if (conversation == null || messages.isEmpty) return messages;
     DirectRunRegistry registry;
@@ -941,13 +952,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         restored.add(message.copyWith(isStreaming: true));
         changed = true;
       } else if (!shouldStream &&
-          settleOrphaned &&
           message.isStreaming &&
           message.role == 'assistant' &&
-          message.metadata?['transport'] == kDirectTransport) {
-        // Direct transports are client-owned. After process death there is no
-        // server task to resume, so an orphaned pause checkpoint is a retained
-        // partial answer rather than a live stream.
+          message.metadata?['transport'] == kDirectTransport &&
+          (settleOrphaned ||
+              opened && _directRunWasCutOff(ref, registry, message, storage))) {
         restored.add(message.copyWith(isStreaming: false));
         changed = true;
       } else {
@@ -960,7 +969,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   List<ChatMessage> _restoreLiveTransportRunState(
     List<ChatMessage> messages,
     Conversation? conversation, {
-    bool settleOrphanedDirect = false,
+    bool opened = false,
     Set<String> removedIds = const <String>{},
   }) => _restoreLiveLibreChatRunState(
     ref,
@@ -968,7 +977,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _restoreLiveDirectRunState(
         shownAnswers(messages, _readApiServiceOrNull(ref)),
         conversation,
-        settleOrphaned: settleOrphanedDirect,
+        opened: opened,
       ),
       conversation,
       removedIds: removedIds,
@@ -1149,7 +1158,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         owner: owner,
         databaseManager: ref.read(databaseManagerProvider),
       );
+      // Only the connection it was sent with is asked after it.
       return provenance != null &&
+          message.metadata?[kHermesConnectionIdentityMetadataKey] ==
+              _hermesConnectionInUse(ref) &&
           _mixedHermesMessageHasLocalProvenance(message, provenance);
     } catch (_) {
       return false;
@@ -1158,9 +1170,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   void _cancelColdHermesRecovery() {
     _coldHermesRecoveryGeneration += 1;
-    final token = _coldHermesRecoveryCancelToken;
+    final ask = _coldHermesAsk;
+    final token = ask?.cancelToken;
     final key = _coldHermesRecoveryKey;
-    _coldHermesRecoveryCancelToken = null;
+    _coldHermesAsk = null;
     _coldHermesRecoveryKey = null;
     _coldHermesRecoveryMessageId = null;
     if (token == null || token.isCancelled) return;
@@ -1171,10 +1184,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         // run; a replacement service can immediately resume the same checkpoint.
         ref.read(hermesRunRegistryProvider).complete(key, cancelToken: token);
       }
-      token.cancel('Hermes checkpoint owner changed');
     } catch (_) {
-      token.cancel('Hermes checkpoint owner changed');
+      // Its registry is gone, and the attempt with it.
     }
+    if (!ask!.isStored) token.cancel('Hermes checkpoint owner changed');
   }
 
   /// Whether [message] is a Hermes reply cold recovery asks after: one still
@@ -1186,12 +1199,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           message.metadata?[kHermesRunAwaitingAnswerKey] == true) &&
       message.metadata?['transport'] == kHermesTransport;
 
-  /// What a recovered checkpoint with [status] ends with, as the live
-  /// recovery shows it: an error, or a note beside a wrap-up or a
-  /// stopped-short answer, which is still the answer.
-  ChatMessageError? _coldHermesTerminalError(String status) =>
-      hermesRecoveredRunError(status, _hermesSource(ref));
-
   /// Whether Hermes finished the reply is not known.
   ChatMessageError get _hermesUnsureError =>
       answerErrorFor(AnswerErrorCode.hermesUnsure, _hermesSource(ref));
@@ -1199,45 +1206,33 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   void _settleColdHermesCheckpoint(
     _HermesConversationOwner owner,
     ChatMessage checkpoint, {
-    String? authoritativeContent,
+    ChatMessage? whole,
     ChatMessageError? error,
-    String? notice,
+    bool store = true,
   }) {
     if (!owner.isActive(ref)) return;
     final streaming = state.any(
       (message) => message.id == checkpoint.id && message.isStreaming,
     );
     updateMessageById(checkpoint.id, (current) {
+      if (whole != null) {
+        return current.copyWith(
+          content: whole.content,
+          error: whole.error,
+          statusHistory: whole.statusHistory,
+          metadata: {...?current.metadata, ...?whole.metadata}
+            ..remove(kHermesRunAwaitingAnswerKey),
+        );
+      }
       if (current.metadata?['transport'] != kHermesTransport) return current;
       // Settled: no longer waiting for its answer.
-      final metadata = Map<String, dynamic>.from(current.metadata!)
-        ..remove(kHermesRunAwaitingAnswerKey);
-      final history = [
-        for (final status in current.statusHistory)
-          if (status.action != kHermesRunAwaitingAction) status,
-      ];
-      final noted =
-          notice == null ||
-              history.any(
-                (status) =>
-                    status.action == kHermesRunNoticeAction &&
-                    status.description == notice,
-              )
-          ? history
-          : [
-              ...history,
-              ChatStatusUpdate(
-                action: kHermesRunNoticeAction,
-                description: notice,
-                done: true,
-                occurredAt: DateTime.now(),
-              ),
-            ];
       return current.copyWith(
-        content: _hermesAnswerSettledWith(authoritativeContent, current),
         error: error,
-        statusHistory: noted,
-        metadata: metadata,
+        statusHistory: [
+          for (final status in current.statusHistory)
+            if (status.action != kHermesRunAwaitingAction) status,
+        ],
+        metadata: {...current.metadata!}..remove(kHermesRunAwaitingAnswerKey),
       );
     });
     if (streaming) {
@@ -1245,9 +1240,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         checkpoint.id,
         ownerConversationId: owner.scopedConversationId,
         requireConversationOwner: true,
+        persistTurn: store,
       );
       return;
     }
+    if (!store) return;
     // A reply waiting for its saved run had stopped streaming, so finishing
     // it does nothing: its answer is put in the chat and saved here, or a
     // reload would bring back the empty reply and ask again.
@@ -1291,17 +1288,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
       return;
     }
-    if (service is! HermesApiService) {
-      if (settleUnrecoverable) {
-        _settleColdHermesCheckpoint(
-          owner,
-          checkpoint,
-          error: _hermesUnsureError,
-        );
-      }
-      return;
-    }
-    if (!_canRecoverHermesCheckpointFromProvider(conversation, checkpoint)) {
+    if (service is! HermesApiService &&
+            !conversationUsesOpenWebUiStorage(conversation) ||
+        !_canRecoverHermesCheckpointFromProvider(conversation, checkpoint)) {
       if (settleUnrecoverable) {
         _settleColdHermesCheckpoint(
           owner,
@@ -1322,8 +1311,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final transportMode = metadata['hermesTransportMode'] is String
         ? metadata['hermesTransportMode'] as String
         : null;
-    if ((transportMode == kHermesResponsesMode && responseId == null) ||
-        (transportMode != kHermesResponsesMode && runId == null)) {
+    // A gateway is asked by the session.
+    final byRun =
+        service is HermesApiService && transportMode != kHermesResponsesMode;
+    if (service is HermesApiService && (byRun ? runId : responseId) == null) {
       if (settleUnrecoverable) {
         _settleColdHermesCheckpoint(
           owner,
@@ -1336,11 +1327,20 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
     _cancelColdHermesRecovery();
     final generation = _coldHermesRecoveryGeneration;
-    final cancelToken = CancelToken();
+    final ask = ref.read(_hermesAsksProvider).ask(
+      service,
+      database: conversationUsesOpenWebUiStorage(conversation)
+          ? ref.read(appDatabaseProvider)
+          : null,
+      chatId: conversation.id,
+      answerId: checkpoint.id,
+      shown: checkpoint,
+    );
+    final cancelToken = ask.cancelToken;
     final key = owner.runKey(checkpoint.id);
     final registry = ref.read(hermesRunRegistryProvider);
     final recoverySettled = Completer<void>();
-    _coldHermesRecoveryCancelToken = cancelToken;
+    _coldHermesAsk = ask;
     _coldHermesRecoveryKey = key;
     _coldHermesRecoveryMessageId = checkpoint.id;
     registry.registerPending(
@@ -1348,28 +1348,39 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       cancelToken: cancelToken,
       cancellationSettled: recoverySettled.future,
       onCancelled: () {
+        final messages = state;
         _settleColdHermesCheckpoint(owner, checkpoint);
+        unawaited(
+          _stopStoredHermesTurn(
+            ref,
+            service,
+            conversation,
+            messages,
+            checkpoint,
+          ),
+        );
       },
     );
     final cleanupSubscription = const Stream<void>.empty().listen((_) {});
-    final attached = transportMode == kHermesResponsesMode
-        ? registry.attachStream(
-            key,
-            cancelToken: cancelToken,
-            subscription: cleanupSubscription,
-          )
-        : registry.attachRun(
+    final attached = byRun
+        ? registry.attachRun(
             key,
             cancelToken: cancelToken,
             runId: runId!,
             subscription: cleanupSubscription,
             stopRemote: (id) => service.stopRun(id),
+          )
+        : registry.attachStream(
+            key,
+            cancelToken: cancelToken,
+            subscription: cleanupSubscription,
           );
     if (!attached) {
+      if (!ask.isStored) cancelToken.cancel();
       if (!recoverySettled.isCompleted) recoverySettled.complete();
       registry.complete(key, cancelToken: cancelToken);
-      if (identical(_coldHermesRecoveryCancelToken, cancelToken)) {
-        _coldHermesRecoveryCancelToken = null;
+      if (identical(_coldHermesAsk, ask)) {
+        _coldHermesAsk = null;
         _coldHermesRecoveryKey = null;
         _coldHermesRecoveryMessageId = null;
       }
@@ -1377,15 +1388,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
 
     try {
-      final recovered = await recoverHermesCheckpoint(
-        service: service,
-        runId: runId,
-        responseId: responseId,
-        transportMode: transportMode,
-        cancelToken: cancelToken,
-      );
-      if (recovered == null ||
-          cancelToken.isCancelled ||
+      final recovered = await ask.whole;
+      if (cancelToken.isCancelled ||
           _disposed ||
           generation != _coldHermesRecoveryGeneration ||
           !identical(ref.read(hermesApiServiceProvider), service) ||
@@ -1393,12 +1397,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           !registry.owns(key, cancelToken: cancelToken)) {
         return;
       }
+      // Without one, what is stored there is another turn's, and stays.
       _settleColdHermesCheckpoint(
         owner,
         checkpoint,
-        authoritativeContent: recovered.text,
-        error: _coldHermesTerminalError(recovered.status),
-        notice: hermesRecoveredRunNotice(recovered.status),
+        whole: recovered?.answer,
+        error: recovered == null ? _hermesUnsureError : null,
+        store: recovered != null,
       );
     } catch (_) {
       // A reply still waiting for its answer keeps waiting: the next open
@@ -1419,8 +1424,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     } finally {
       if (!recoverySettled.isCompleted) recoverySettled.complete();
       registry.complete(key, cancelToken: cancelToken);
-      if (identical(_coldHermesRecoveryCancelToken, cancelToken)) {
-        _coldHermesRecoveryCancelToken = null;
+      if (identical(_coldHermesAsk, ask)) {
+        _coldHermesAsk = null;
         _coldHermesRecoveryKey = null;
         _coldHermesRecoveryMessageId = null;
       }
@@ -1534,7 +1539,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     };
 
     if (!refreshingTypes.contains(type)) {
-      return false;
+      return _readsChatForAnswer(type, event);
     }
     // A filter can add a message or update a branch outside the local window.
     // Its event is authoritative even when this device started the turn.
@@ -1648,9 +1653,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // conversation (CDT-RFC-001 Phase 1). Falls back to a direct fetch when
       // the engine is inert/unavailable (no database, reviewer mode).
       final refreshed = await pullChatOrFetch(ref, conversationId);
-      if (refreshed == null) {
-        return;
-      }
+      if (refreshed == null) return;
       if (!ref.mounted) {
         return;
       }
@@ -2177,7 +2180,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void _touchStreamingActivity() {
-    _lastStreamingActivity = DateTime.now();
+    _lastStreamingActivity = clock.now();
     if (_isReopenedStreamingTail &&
         _shouldProtectLocalStreamingState &&
         _awaitingFirstReopenedSocketActivity) {
@@ -2242,7 +2245,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (lastMessage.role != 'assistant' || !lastMessage.isStreaming) return;
 
     // Check if streaming has been inactive for too long
-    final now = DateTime.now();
+    final now = clock.now();
     if (_lastStreamingActivity != null) {
       final inactiveTime = now.difference(_lastStreamingActivity!);
       // If inactive for more than 3 minutes, consider recovery
@@ -3005,17 +3008,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
   }
 
-  void addMessage(ChatMessage message) {
-    if (message.role == 'user') _dropAnswersOfEarlierStops();
-    state = [...state, message];
-    if (message.role == 'assistant' && message.isStreaming) {
-      _beginStreamingProfile(message);
-      _touchStreamingActivity();
-    }
-  }
+  final answersAskedHere = AnswersAskedHere();
+
+  void addMessage(ChatMessage message) => addMessages([message]);
 
   void addMessages(List<ChatMessage> messages) {
     if (messages.isEmpty) return;
+    messages.forEach(answersAskedHere.add);
     if (messages.any((message) => message.role == 'user')) {
       _dropAnswersOfEarlierStops();
     }
@@ -3126,6 +3125,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   void setMessages(List<ChatMessage> messages) {
     final kept = {for (final message in messages) message.id};
+    shownIds.reread(state, messages);
     state = _restoreLiveTransportRunState(
       messages,
       ref.read(activeConversationProvider),
@@ -3165,6 +3165,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (identical(updated, lastMessage)) {
       return;
     }
+    answersAskedHere.changed(lastMessage, updated);
     state = [...state.sublist(0, state.length - 1), updated];
     if (updated.isStreaming) {
       _syncStreamingProfileWithState();
@@ -3189,25 +3190,18 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (identical(updated, original)) {
       return;
     }
+    answersAskedHere.changed(original, updated);
     final next = [...state];
     next[index] = updated;
     state = next;
   }
 
-  /// Ids [renameMessage] replaced, old to new.
-  final Map<String, String> _renamedMessageIds = <String, String>{};
+  /// The ids the shown messages had and have ([ShownMessageIds]).
+  final ShownMessageIds shownIds = ShownMessageIds();
 
   /// The id message [id] goes by now: the server's, once it renamed one
   /// minted here, so a page holding the first id can still find it.
-  String currentMessageId(String id) {
-    var current = id;
-    for (var hops = 0; hops < 4; hops++) {
-      final next = _renamedMessageIds[current];
-      if (next == null) break;
-      current = next;
-    }
-    return current;
-  }
+  String currentMessageId(String id) => shownIds.current(id);
 
   /// Gives message [fromId] the id [toId] its server assigned, and points
   /// every parent and child reference at it. Does nothing when [fromId] is
@@ -3218,7 +3212,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         state.any((message) => message.id == toId)) {
       return;
     }
-    _renamedMessageIds[fromId] = toId;
+    shownIds.renamed(fromId, toId);
     String swap(String id) => id == fromId ? toId : id;
     state = [
       for (final message in state)
@@ -4249,14 +4243,18 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
   }
 
-  /// D-07 pause checkpoint: when the app backgrounds mid-stream, flush the
-  /// streaming buffer into state and echo the in-flight turn so a process
-  /// kill cannot lose it. No-op unless a stream is active; silently no-ops
-  /// when the chats row is absent.
-  Future<void> persistPauseCheckpoint() async {
-    if (!_hasStreamingAssistant) {
-      return;
-    }
+  /// D-07 pause checkpoint: what running answers have by now is stored as the app
+  /// backgrounds, so a process kill cannot lose it. A Direct or Hermes one's run does
+  /// it, shown or not. Of the others the one shown is flushed into state and echoed; silently
+  /// not when its chats row is absent.
+  Future<void> persistPauseCheckpoint() => Future.wait([
+    ref.read(directRunRegistryProvider).storeRunning(),
+    ref.read(_hermesRunProjectionStoreProvider).storeRunning(),
+    _echoShownAnswer(),
+  ]);
+
+  Future<void> _echoShownAnswer() async {
+    if (!_hasStreamingAssistant) return;
     final activeId = ref.read(activeConversationProvider)?.id;
     if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
       return;
@@ -4267,11 +4265,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
     syncStreamingBuffer();
     final messages = state;
-    if (messages.isEmpty) {
-      return;
-    }
-    final assistant = messages.last;
-    if (assistant.role != 'assistant') {
+    final assistant = messages.lastOrNull;
+    if (assistant?.role != 'assistant' ||
+        assistant!.metadata?['transport'] == kDirectTransport ||
+        ref.read(_hermesRunProjectionStoreProvider).writes(assistant.id)) {
       return;
     }
     final trailingUser = _trailingUserMessage(messages);

@@ -26,8 +26,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, ElementId, Entity, EventEmitter, FontWeight, Image,
     ImageFormat, PathPromptOptions, Role, SharedString, Subscription, Task, WeakEntity, Window,
-    div, img, px, relative,
+    div, img, px,
 };
+
+mod options;
 
 use super::editor::{self, EditorEvent, Frame, ItemEditor, refused_text};
 use super::{WorkspacePane, prompt::command_from_name};
@@ -38,6 +40,7 @@ use crate::stores::media;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::not_loaded;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 
@@ -261,6 +264,7 @@ pub struct ModelEditor {
     initial_params: String,
     initial_builtin: String,
     options: Option<WorkspaceModelOptions>,
+    options_unread: Option<not_loaded::Unread>,
     name: Entity<InputState>,
     model_id: Entity<InputState>,
     description: Entity<InputState>,
@@ -284,8 +288,8 @@ pub struct ModelEditor {
     id_typed: bool,
     submitted: bool,
     saving: bool,
-    loading: bool,
     failure: Option<String>,
+    listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
     _subscriptions: Vec<Subscription>,
     _load: Option<Task<()>>,
     _options: Option<Task<()>>,
@@ -376,6 +380,7 @@ impl ModelEditor {
             initial_params: String::new(),
             initial_builtin: String::new(),
             options: None,
+            options_unread: None,
             name,
             model_id,
             description,
@@ -394,8 +399,8 @@ impl ModelEditor {
             id_typed: false,
             submitted: false,
             saving: false,
-            loading: false,
             failure: None,
+            listed: Default::default(),
             _subscriptions: subscriptions,
             _load: None,
             _options: None,
@@ -405,32 +410,6 @@ impl ModelEditor {
             this.reload(window, cx);
         }
         this
-    }
-
-    fn load_options(&mut self, cx: &mut Context<Self>) {
-        let call = self
-            .rpc
-            .call::<methods::WorkspaceModelOptions>(&conduit_protocol::NoParams);
-        self._options = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    match result {
-                        Ok(options) => {
-                            // A new model starts on the first base model.
-                            if s.id.is_none() && s.model.base_model_id.is_none() {
-                                s.model.base_model_id =
-                                    options.base_models.first().map(|b| b.id.clone());
-                                s.initial.base_model_id = s.model.base_model_id.clone();
-                            }
-                            s.options = Some(options);
-                        }
-                        Err(e) => log::warn!("workspace.modelOptions: {e}"),
-                    }
-                    cx.notify();
-                });
-            }),
-        );
     }
 
     /// Where the saved model's picture is on its server, when the window
@@ -471,7 +450,7 @@ impl ModelEditor {
                 return None;
             }
             return match media::image_state(&url, window, cx)? {
-                Ok(loaded) => Some(gpui_kit::ImageSource::Render(loaded.render)),
+                Ok(loaded) => Some(gpui_kit::ImageSource::Render(loaded.tile.render)),
                 Err(_) => None,
             };
         }
@@ -649,6 +628,7 @@ impl ModelEditor {
     }
 
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.failure = None;
         match self.detail.clone() {
             Some(detail) => self.adopt(detail, window, cx),
             None => cx.emit(EditorEvent::Closed),
@@ -1132,6 +1112,10 @@ impl ItemEditor for ModelEditor {
         self.id.clone()
     }
 
+    fn unread(&self) -> Option<&String> {
+        self.id.as_ref().filter(|_| self.detail.is_none())
+    }
+
     fn is_dirty(&self, cx: &App) -> bool {
         let (form, params, builtin) = self.form(cx);
         // A new model: any field filled in or changed (its base, abilities,
@@ -1146,24 +1130,19 @@ impl ItemEditor for ModelEditor {
         let Some(id) = self.id.clone() else {
             return;
         };
-        self.loading = self.detail.is_none();
-        let call = self.rpc.call::<methods::WorkspaceGet>(&WorkspaceRef {
-            kind: WorkspaceKind::Models,
-            id,
-        });
+        self.failure.take_if(|_| self.detail.is_none());
+        let kind = WorkspaceKind::Models;
+        let item = WorkspaceRef { kind, id };
+        let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
-                        s.loading = false;
-                        match result {
+                        match editor::item_read(result, item, &s.stores, cx) {
                             Ok(detail) => s.adopt(detail, window, cx),
-                            Err(e) => {
-                                log::warn!("workspace.get model: {e}");
-                                s.failure = Some(editor::failure_text(&e, &cx.l10n().clone()));
-                            }
+                            Err(why) => s.failure = Some(why),
                         }
                         cx.notify();
                     });
@@ -1649,10 +1628,7 @@ impl Render for ModelEditor {
         );
 
         // Relationships.
-        let relations: Vec<AnyElement> = Relation::ALL
-            .into_iter()
-            .map(|rel| self.relation_row(rel, &l, cx))
-            .collect();
+        let relations = self.relation_rows(&l, cx);
         body.push(
             grouped_section(
                 Some(l.desktop_workspace_model_section_relationships().into()),
@@ -1736,7 +1712,6 @@ impl Render for ModelEditor {
             .as_ref()
             .and_then(|d| editor::subtitle(d.owner_name.as_deref(), d.write_access, &l));
         let dirty = self.is_dirty(cx);
-        let _ = relative(1.);
         editor::frame(
             "model-editor",
             Frame {
@@ -1749,7 +1724,8 @@ impl Render for ModelEditor {
                 can_save: !self.submitted || self.valid(cx),
                 read_only: !writable,
                 creating,
-                loading: self.loading,
+                unread: self.unread().cloned(),
+                listed: self.listed.clone(),
                 failure: self.failure.clone(),
                 scroll: Some(self.scroll.clone()),
             },

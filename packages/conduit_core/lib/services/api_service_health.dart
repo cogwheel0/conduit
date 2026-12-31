@@ -125,6 +125,33 @@ mixin _HealthApi on _ApiServiceBase {
     }
   }
 
+  /// Reads `/health` as somebody without a session, whom Open WebUI answers as
+  /// anybody. Throws what answers otherwise, a redirect too.
+  Future<void> readHealthAsAnybody() async {
+    final headers = _publicHealthHeaders(includeServerHeaders: true)
+      ..removeWhere(
+        (name, _) => name.toLowerCase() == HttpHeaders.authorizationHeader,
+      );
+    // Past the interceptors, which add the session and report what they see.
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: serverConfig.url,
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 10),
+        followRedirects: false,
+        responseType: ResponseType.stream,
+        // As the interceptors have it: some proxies go by what is asked for.
+        headers: {HttpHeaders.acceptHeader: 'application/json', ...headers},
+      ),
+    )..httpClientAdapter = _dio.httpClientAdapter;
+    try {
+      unawaited(dropUnread(await dio.get<dynamic>('/health')));
+    } on DioException catch (error) {
+      unawaited(dropUnread(error.response));
+      rethrow;
+    }
+  }
+
   /// Health check with proxy detection.
   ///
   /// This method detects when the server is behind an authentication proxy

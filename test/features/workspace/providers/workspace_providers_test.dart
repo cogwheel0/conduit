@@ -452,10 +452,11 @@ void main() {
       ]);
 
       api.listFails = !listed;
-      final deletion = container
-          .read(workspaceToolsProvider.notifier)
-          .delete('alpha');
-      listed ? await deletion : await check(deletion).throws<StateError>();
+      // The server took it: the list keeps to itself that it wasn't read.
+      await container.read(workspaceToolsProvider.notifier).delete('alpha');
+      final list = container.read(workspaceToolsProvider).requireValue;
+      check(list.isBusy).isFalse();
+      check(list.error == null).equals(listed);
 
       check(container.read(selectedToolIdsProvider)).deepEquals(['beta_tool']);
       check(container.read(toolsListProvider).value)

@@ -1219,5 +1219,104 @@
         "markdown": "Write:\n\n\t<details type=\"reasoning\" done=\"true\">\n\t<summary>Tides</summary>\n\thigh\n\t</details>\n\n```\n\t<details>\n```\n\nSo\n\t<details>\n\tis none."
       }
     ]
+  },
+  {
+    "name": "a tool with its raw output in a value",
+    "streaming": false,
+    "content": "Look:\n<details type=\"tool_calls\" name=\"log\" result=\"wind >5\n[tide]: /low\n```\n<b>3</b>\">\n</details>\nDone.",
+    "blocks": [
+      {
+        "kind": "text",
+        "markdown": "Look:"
+      },
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "",
+            "name": "log",
+            "arguments": "",
+            "result": "wind >5\n[tide]: /low\n```\n<b>3</b>",
+            "done": false,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "markdown": "Done."
+      }
+    ]
+  },
+  {
+    "name": "a tool with a section's end in its output and its body on the same line",
+    "streaming": false,
+    "content": "<details type=\"tool_calls\" name=\"log\" result=\"x</details>y\">body\n</details>\nIt said \"dry > wet\" twice.",
+    "blocks": [
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "",
+            "name": "log",
+            "arguments": "",
+            "result": "x</details>y",
+            "done": false,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "markdown": "It said \"dry > wet\" twice."
+      }
+    ]
+  },
+  {
+    "name": "a tool whose output has no closing quote",
+    "streaming": false,
+    "content": "<details type=\"tool_calls\" name=\"log\" result=\"wind >5\nwind 3>\n</details>\nIt said \"dry > wet\" twice.",
+    "blocks": [
+      {
+        "kind": "text",
+        "markdown": "&lt;details type=\"tool_calls\" name=\"log\" result=\"wind &gt;5\nwind 3&gt;\n&lt;/details&gt;\nIt said \"dry > wet\" twice."
+      }
+    ]
+  },
+  {
+    "name": "a tool whose output has no closing quote, on one line",
+    "streaming": false,
+    "content": "<details type=\"tool_calls\" name=\"log\" result=\"wind 3>\n</details>\nDone.",
+    "blocks": [
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "",
+            "name": "log",
+            "arguments": "",
+            "result": "",
+            "done": false,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "markdown": "Done."
+      }
+    ]
   }
 ]

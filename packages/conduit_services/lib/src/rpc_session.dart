@@ -1047,7 +1047,11 @@ class RpcSession {
       // What the turn's landing may move is captured before any wait, and
       // New Chat's pick checked, whether or not the turn names a model. A
       // temporary first turn takes its own pick, never New Chat's.
-      final sending = await models?.sending(r.chatId, temporary: r.temporary);
+      final sending = await models?.sending(
+        r.chatId,
+        temporary: r.temporary,
+        picked: r.picked,
+      );
       // A turn that names no model runs with its own chat's (its pick, its
       // saved agent, else the account's default), never the account's
       // selection of the moment, which may be another chat's agent. The
@@ -1057,7 +1061,7 @@ class RpcSession {
       // models chosen for it, whatever became of the chat's own.
       final model = r.openChat || r.compareModels.isNotEmpty
           ? r.model
-          : r.model ?? await models?.modelFor(r.chatId, temporary: r.temporary);
+          : await models?.modelOf(sending!, r.model) ?? r.model;
       final accepted = await _requireTurns().send(r.copyWith(model: model));
       if (sending != null) {
         models!.sent(sending, toChat: accepted.chatId, model: model);
@@ -1240,7 +1244,7 @@ class RpcSession {
 
     // queue.*: messages queued behind a running answer.
     _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueRead(r.id));
-    _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAddToShown(r));
+    _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAddStored(r));
     _on(ConduitMethodSpecs.queueEdit, (r) => _requireTurns().queueEdit(r));
     _on(ConduitMethodSpecs.queueRemove, (r) => _requireTurns().queueRemove(r));
     _on(

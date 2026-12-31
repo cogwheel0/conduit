@@ -13,8 +13,13 @@ pub(crate) enum Given {
     Dictated(String),
     /// Files picked.
     Files(Vec<std::path::PathBuf>),
-    /// A refused message, before what the field holds.
-    Refused(String, Box<crate::stores::composer::OneShot>),
+    /// A refused message, before what the field holds, and its way here from
+    /// other drafts.
+    Refused(
+        String,
+        Box<crate::stores::composer::OneShot>,
+        Option<crate::stores::composer::WayHome>,
+    ),
 }
 
 impl ChatComposer {
@@ -68,10 +73,14 @@ impl ChatComposer {
                 self.focus_input(window, cx);
             }
             Given::Files(paths) => self.composer.update(cx, |c, cx| c.add_paths(&paths, cx)),
-            Given::Refused(text, used) => {
+            Given::Refused(text, used, way) => {
                 let mentions = used.mentions.clone();
                 self.composer.update(cx, |c, cx| c.put_refused(*used, cx));
                 self.restore_with(&text, &mentions, window, cx);
+                if let Some(way) = way {
+                    let text = self.text(cx);
+                    self.composer.update(cx, |c, cx| c.box_has(way, &text, cx));
+                }
             }
         }
     }

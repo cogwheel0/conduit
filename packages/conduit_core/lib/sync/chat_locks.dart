@@ -29,6 +29,12 @@ class ChatLocks {
   final Map<String, String> _aliases = <String, String>{};
   final Map<String, String> _bridgedSources = <String, String>{};
 
+  /// Who waits for each lock, in the order they came.
+  final Map<String, List<_Waiter>> _waiting = <String, List<_Waiter>>{};
+
+  /// The locks lent now ([lend]).
+  final Map<String, _Loan> _loans = <String, _Loan>{};
+
   /// Completes when the account-wide barrier now pending or running ends; null
   /// while there is none. See [runBarrier].
   Future<void>? _barrier;
@@ -38,6 +44,9 @@ class ChatLocks {
   /// the locks it takes inside (a create's server-id lock, a crash-heal's local
   /// id lock) are not held back by the barrier that waits for it.
   final Object _holdKey = Object();
+
+  /// Names what the zone of a call waits as ([_WaiterKind]).
+  final Object _kindKey = Object();
 
   /// Counts the account-wide barriers that have ended.
   ///
@@ -139,6 +148,65 @@ class ChatLocks {
     return _runExclusive(chatId, _canonicalKey(chatId), action);
   }
 
+  /// [runExclusive] for what a turn writes: also while the lock is lent
+  /// ([lend]), one after the other. What the user did in the chat before comes
+  /// first.
+  Future<T> runTurnWrite<T>(String chatId, Future<T> Function() action) =>
+      _as(_WaiterKind.turn, () => runExclusive(chatId, action));
+
+  /// [runExclusive] for work of the app's own, such as a read of the server's
+  /// copy: while it waits it lets the writes of turns past.
+  Future<T> runInBackground<T>(String chatId, Future<T> Function() action) =>
+      _as(_WaiterKind.background, () => runExclusive(chatId, action));
+
+  Future<T> _as<T>(_WaiterKind kind, Future<T> Function() run) => Zone.current
+      .fork(zoneValues: <Object?, Object?>{_kindKey: kind})
+      .run(run);
+
+  /// Waits for [request], a request to the server by the action that holds
+  /// [chatId]'s lock, and lets the writes of turns in meanwhile
+  /// ([runTurnWrite]). The lock is the action's alone again when this ends: the
+  /// rows of the chat may say something else by then. One request at a time: the
+  /// action would go on after the shorter of two while a turn still writes.
+  Future<T> lend<T>(String chatId, Future<T> request) async {
+    final lockId = _canonicalKey(chatId);
+    if (_loans.containsKey(lockId)) {
+      request.ignore();
+      throw StateError('a lock can be lent for one request at a time');
+    }
+    final loan = _loans[lockId] = _Loan();
+    _letNextIn(lockId);
+    try {
+      return await request;
+    } finally {
+      _loans.remove(lockId);
+      await loan.guest;
+    }
+  }
+
+  /// Lets the next turn write into lock [lockId], if it is lent and free.
+  void _letNextIn(String lockId) {
+    final loan = _loans[lockId];
+    if (loan == null || loan.guest != null) return;
+    final waiting = _waiting[lockId] ?? const <_Waiter>[];
+    final next = waiting
+        .where((waiter) => waiter.kind != _WaiterKind.background)
+        .firstOrNull;
+    if (next == null || next.kind != _WaiterKind.turn) return;
+    _stopWaiting(lockId, next);
+    next.isGuest = true;
+    loan.guest = next.over.future.then((_) {
+      loan.guest = null;
+      _letNextIn(lockId);
+    });
+    next.letIn.complete();
+  }
+
+  void _stopWaiting(String lockId, _Waiter waiter) {
+    final waiting = _waiting[lockId]?..remove(waiter);
+    if (waiting?.isEmpty ?? false) _waiting.remove(lockId);
+  }
+
   Future<T> _runExclusive<T>(
     String requestedId,
     String lockId,
@@ -165,24 +233,48 @@ class ChatLocks {
       }
     }
 
+    Future<T> hold() async {
+      final hold = _Hold();
+      try {
+        return await Zone.current
+            .fork(
+              zoneValues: <Object?, Object?>{_holdKey: hold, _kindKey: null},
+            )
+            .run(action);
+      } finally {
+        hold.active = false;
+      }
+    }
+
     Future<T> run() async {
       if (previous != null) {
-        await previous;
+        final waiter = _Waiter(
+          Zone.current[_kindKey] as _WaiterKind? ?? _WaiterKind.other,
+        );
+        (_waiting[lockId] ??= []).add(waiter);
+        _letNextIn(lockId);
+        await Future.any<void>([previous, waiter.letIn.future]);
+        if (waiter.isGuest) {
+          try {
+            return await hold();
+          } finally {
+            waiter.over.complete();
+            // Its place in the line, which it no longer needs.
+            unawaited(previous.then((_) => finish()));
+          }
+        }
+        _stopWaiting(lockId, waiter);
       }
       final latestLockId = _canonicalKey(requestedId);
       if (latestLockId != lockId && _bridgedSources[lockId] != latestLockId) {
         finish();
         return _runExclusive(requestedId, latestLockId, action);
       }
-      final hold = _Hold();
       try {
-        return await Zone.current
-            .fork(zoneValues: <Object?, Object?>{_holdKey: hold})
-            .run(action);
+        return await hold();
       } finally {
         // Errors propagate through the returned future only; the tail
         // completes normally so queued waiters never see them.
-        hold.active = false;
         finish();
       }
     }
@@ -209,6 +301,36 @@ class ChatLocks {
 /// after it returns sees [active] false and is held back like any new caller.
 class _Hold {
   bool active = true;
+}
+
+enum _WaiterKind {
+  /// The app's own work, which lets turns past.
+  background,
+
+  /// What a turn writes.
+  turn,
+
+  /// Anything else: turns wait behind it.
+  other,
+}
+
+/// One that waits for a lock.
+class _Waiter {
+  _Waiter(this.kind);
+
+  final _WaiterKind kind;
+
+  /// Completes when it is let in while the lock is lent, and [over] once it is
+  /// done then.
+  final Completer<void> letIn = Completer<void>();
+  final Completer<void> over = Completer<void>();
+  bool isGuest = false;
+}
+
+/// A lock lent while its holder waits for the server, and the turn's write
+/// that is in it now.
+class _Loan {
+  Future<void>? guest;
 }
 
 /// Lock domain for chat/conversation rows.

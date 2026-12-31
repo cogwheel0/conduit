@@ -74,6 +74,8 @@ pub fn wait(cx: &App) -> Option<Task<()>> {
             app: None,
         },
         reports_height: false,
+        under_server_rule: true,
+        asks_to_send: false,
     };
     Some(cx.spawn(async move |cx| {
         while rpc

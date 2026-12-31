@@ -1,12 +1,13 @@
 import 'dart:collection';
 
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/notifications/models/webhook_draft.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
-import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'openwebui_answers.dart';
 import 'server_said_args.dart';
 import 'account_scope.dart';
 import 'server_rules.dart';
@@ -38,17 +39,12 @@ final class WebhooksService {
   NotificationTargets get _targets =>
       _container.read(notificationTargetsProvider.notifier);
 
-  /// Whether the account may manage destinations, once the server's config
-  /// and the account's permissions have loaded ([readServerRule], the one
-  /// rule every server feature reads through).
-  Future<bool> _available() async {
-    if (_container.read(apiServiceProvider) == null) return false;
-    return readServerRule(
-      _container,
-      () => _container.read(notificationTargetsAvailableProvider),
-      stale: (available) => !available,
-    );
-  }
+  /// Whether destinations are there for the account ([offeredOrUnread]).
+  Future<bool> _available() => offeredOrUnread(
+    _container,
+    notificationTargetsAvailableProvider,
+    switchedOn: (config) => config.enableUserWebhooks,
+  );
 
   String _remember(NotificationTargetsOwner owner) {
     for (final entry in _owners.entries) {
@@ -178,7 +174,9 @@ final class WebhooksService {
       rethrow;
     } on Object catch (error) {
       throw RpcError(
-        code: ConduitErrorCodes.serverError,
+        code: error is RightsUnread
+            ? failedOrNotReachedCode(error)
+            : ConduitErrorCodes.serverError,
         debugMessage: 'the server refused the change',
         // Such as "Webhook URL is required".
         args: saidArgs(serverSaid(error)),

@@ -11,7 +11,8 @@ import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/providers/host_ports.dart';
-import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
+import 'package:conduit_core/testing.dart'
+    show FakeAppLifecycle, FakeUserSettingsServer;
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -23,6 +24,7 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -167,6 +169,9 @@ final class _NativeSettings {
   final WidgetTester tester;
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
 
+  /// What happens while the sheet takes the next page handed to it.
+  Future<void> Function()? whilePatched;
+
   /// Where the router went: path and the extra it carried, in order.
   final pushed = <({String path, Object? extra})>[];
 
@@ -210,6 +215,7 @@ Future<_NativeSettings> _pumpApp(
   LocalNotificationService? notifications,
   NotificationPermissionPort permission = const NullNotificationPermissionPort(),
   AppLifecyclePort lifecycle = const StaticAppLifecycle(),
+  FakeUserSettingsServer? settings,
 }) async {
   if (advanced) {
     await PreferencesStore.put(PreferenceKeys.advancedFeaturesEnabled, true);
@@ -218,7 +224,12 @@ Future<_NativeSettings> _pumpApp(
     await PreferencesStore.put(PreferenceKeys.notificationsEnabled, true);
   }
   final native = _NativeSettings(tester);
-  final api = ApiService(serverConfig: _server, workerManager: WorkerManager());
+  final api = ApiService(
+    serverConfig: _server,
+    workerManager: WorkerManager(),
+    authToken: 'token',
+  )
+    ..dio.httpClientAdapter = settings ?? FakeUserSettingsServer({});
   addTearDown(api.dispose);
   final storage = _MockOptimizedStorageService();
   when(storage.getThemeMode).thenReturn(null);
@@ -307,6 +318,9 @@ Future<_NativeSettings> _pumpApp(
           (message! as List<Object?>).single!
               as PlatformNativeSheetApplyDetailPatchRequest,
         );
+        final meanwhile = native.whilePatched;
+        native.whilePatched = null;
+        await meanwhile?.call();
         return <Object?>[true];
       });
 
@@ -413,6 +427,48 @@ void main() {
     expect(native.items(_detail).last.subtitle, '2 destinations');
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  for (final early in [false, true]) {
+    testWidgets("the page shows this phone's switch at once, and the account's as "
+        'soon as its server has told it'
+        "${early ? ', also while the page is handed over' : ''}", (tester) async {
+      await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
+      await PreferencesStore.put(
+        accountScopedPreferenceKey(
+          PreferenceKeys.notificationsEnabled,
+          _server.id,
+        ),
+        true,
+      );
+      final server = FakeUserSettingsServer({
+        'ui': {'notificationEnabled': false},
+      })..gateFirstGet();
+      final native = await _pumpApp(tester, settings: server, permissions: const {});
+      Object? shown() => native
+          .items(_detail)
+          .singleWhere((item) => item.id == 'notifications-enabled')
+          .value;
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ConduitApp)),
+      );
+      if (early) {
+        native.whilePatched = () async {
+          final read = container.read(personalizationSettingsProvider.future);
+          server.releaseFirstGet.complete();
+          await read;
+        };
+      }
+      await native.detailAppeared(_detail);
+      expect(server.firstGetEntered.isCompleted, isTrue);
+      if (!early) {
+        expect(shown(), true);
+        server.releaseFirstGet.complete();
+      }
+      await tester.pumpAndSettle();
+      expect(shown(), false);
+    });
+  }
+
   // Android switches each kind of notification off in its own settings,
   // which the page opens; iOS keeps one switch per app there.
   testWidgets('on Android the master switch is followed by the system '
@@ -503,6 +559,75 @@ void main() {
     expect(master.items.single.value, isFalse);
     expect(master.items.single.subtitle, isNull);
     expect(master.footer, isNotNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  // Hermes, Direct and LibreChat go by the phone's own switch, which the account's can
+  // differ from.
+  for (final (account, others) in [(true, false), (false, true)]) {
+    testWidgets('with a Hermes connection beside an account whose notifications are '
+        '${account ? 'on' : 'off'}, the page shows that the others\' are '
+        '${others ? 'on' : 'off'}, and changes only those', (tester) async {
+      final accountKey = accountScopedPreferenceKey(
+        PreferenceKeys.notificationsEnabled,
+        _server.id,
+      );
+      await PreferencesStore.put(PreferenceKeys.activeServerId, _server.id);
+      await PreferencesStore.put(accountKey, account);
+      await PreferencesStore.put(PreferenceKeys.notificationsEnabled, others);
+      final server = FakeUserSettingsServer({});
+      int writes() =>
+          server.log.where((request) => request.method == 'POST').length;
+      final native = await _pumpApp(
+        tester,
+        notificationsOn: false,
+        hermes: true,
+        settings: server,
+      );
+      await native.detailAppeared(_detail);
+      Object? value(String id) =>
+          native.items(_detail).singleWhere((item) => item.id == id).value;
+      List<String> ids() =>
+          native.items(_detail).map((item) => item.id).toList();
+      expect(value('notifications-enabled'), account);
+      expect(value('notification-other-chats'), others);
+      // What either needs stays; what only one has goes with it.
+      expect(ids(), containsAll(['notification-system', 'notification-chat']));
+      Matcher shownIf(bool on) => on ? contains(anything) : isEmpty;
+      Iterable<String> only(String id) => ids().where((other) => other == id);
+      expect(only('notification-channel'), shownIf(account));
+      expect(only('notification-scheduled'), shownIf(others));
+
+      for (final now in [!others, others]) {
+        await native.control('notification-other-chats', now);
+        expect(value('notification-other-chats'), now);
+        expect(value('notifications-enabled'), account);
+        expect(PreferencesStore.getBool(accountKey), account);
+        expect(only('notification-scheduled'), shownIf(now));
+        expect(
+          only('notification-system'),
+          shownIf(account || now),
+        );
+      }
+      expect(writes(), 0, reason: 'the account is told of a switch not its own');
+      await native.control('notifications-enabled', !account);
+      expect(writes(), 1);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+
+  testWidgets('without another backend, or without an account, there is one '
+      'switch', (tester) async {
+    for (final signedIn in [true, false]) {
+      final native = await _pumpApp(
+        tester,
+        signedIn: signedIn,
+        hermes: !signedIn,
+      );
+      await native.detailAppeared(_detail);
+      expect(
+        native.items(_detail).map((item) => item.id),
+        isNot(contains('notification-other-chats')),
+      );
+    }
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   // A reminder sync asks only once it has read the agenda, which may not have

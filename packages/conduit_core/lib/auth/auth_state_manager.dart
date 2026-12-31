@@ -1493,7 +1493,7 @@ class AuthStateManager extends _$AuthStateManager {
                 await _refusalEndsValidatedSession(token, stillOwnsValidation)) {
               DebugLogger.auth('Stored token rejected during background check');
               clearUnpromotedInheritedOwnership();
-              await onTokenInvalidated();
+              await _answerRefusalOf(token);
               return;
             }
             lastTransientError = error;
@@ -2287,7 +2287,7 @@ class AuthStateManager extends _$AuthStateManager {
   /// Returns whether it was left.
   Future<bool> abandonPendingAccount(
     String accountId, {
-    required String thenActivate,
+    required String? thenActivate,
   }) async {
     final storage = ref.read(optimizedStorageServiceProvider);
     // As for a sign-out, recorded before the account goes; when it cannot
@@ -4720,7 +4720,7 @@ class AuthStateManager extends _$AuthStateManager {
     // An answer for another user keeps the issue, with the session.
     if (refused != null || error == null) return;
     if (isConfirmedAuthFailure(error)) {
-      await onTokenInvalidated();
+      await _answerRefusalOf(token);
       return;
     }
     if (error is DioException &&
@@ -5097,6 +5097,10 @@ class AuthStateManager extends _$AuthStateManager {
     // and tokenless route publication below waits for it to complete.
     final cookieJar = ref.read(cookieJarProvider);
     final webViewDataClear = cookieJar.clearAll();
+    // Kept before anything goes: a sign-in that overtakes this takes the
+    // marker off while the store may still be being cleared.
+    final webStoreMarked = _clearWebStoreBeforeNextSignIn(everything: true);
+    webViewDataClear.ignore();
 
     var durableAuthDataCleared = false;
     var suppressionMarkerPersisted = false;
@@ -5270,6 +5274,7 @@ class AuthStateManager extends _$AuthStateManager {
         if (!suppressionMarkerPersisted) {
           throw StateError('Incomplete logout fence could not be persisted.');
         }
+        await webStoreMarked;
       } catch (error, stackTrace) {
         _logAuthenticationFailure('logout-fence-persist-failed', error);
         Error.throwWithStackTrace(error, stackTrace);
@@ -5344,7 +5349,13 @@ class AuthStateManager extends _$AuthStateManager {
       // trivially clean; only a real surface can fail to purge.
       var webViewDataCleared = !cookieJar.isSupported;
       try {
-        final clearResult = await webViewDataClear;
+        // Marked, it is the next sign-in page's to clear, and may take long.
+        final clearResult =
+            await webStoreMarked ||
+            await webViewDataClear.timeout(
+              OptimizedStorageService.signOutWebViewPurgeLimit,
+              onTimeout: () => false,
+            );
         webViewDataCleared = !cookieJar.isSupported || clearResult;
         if (!webViewDataCleared) {
           terminalFailure ??= StateError(
@@ -5393,6 +5404,11 @@ class AuthStateManager extends _$AuthStateManager {
       } else if (newerCommitted) {
         finalizationYieldedOwnership = true;
         DebugLogger.auth('Logout finalization yielded to a newer auth attempt');
+      } else if (superseded &&
+          durableAuthDataCleared &&
+          (_replacingAttempt == _authAttemptRevision ||
+              _browserSignInsUnderWay > 0)) {
+        _endWipeUnderSignIn();
       } else if (superseded) {
         // A newer attempt failed after the old logout was durably fenced. Do
         // not overwrite its error state, but finish revoking the old live

@@ -483,6 +483,8 @@ void main() {
     await openThenOffline(saved: 'Partial');
     check(shown()).deepEquals(['u1', 'a1']);
     check(running()).isTrue();
+    final notifier = container.read(chatMessagesProvider.notifier);
+    check(notifier.wasAskedHere('a1')).isFalse();
 
     container.read(stopGenerationProvider)();
     final run = container.read(libreChatRunRegistryProvider);

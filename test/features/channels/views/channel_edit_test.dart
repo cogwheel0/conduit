@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/channel_list_tab.dart';
+import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -17,7 +18,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
@@ -55,6 +58,22 @@ const _stored = <String, dynamic>{
 
 /// Answers for the channel, and keeps each edit's body. An edit's answer is
 /// the stored row alone, under the name the server gave it.
+final class _Notices extends NullUiRequestPort {
+  _Notices(this.said);
+
+  final List<String> said;
+
+  @override
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) {
+    if (whileMeant?.call() ?? true) said.add(message);
+  }
+}
+
 final class _Server implements HttpClientAdapter {
   final edits = <Object?>[];
 
@@ -62,7 +81,16 @@ final class _Server implements HttpClientAdapter {
   /// one is out, two seconds before it does.
   String? failing;
   void Function()? onFailure;
+
+  /// Holds the answer to a message's edit until completed, when set.
+  Completer<void>? editGate;
   late void Function() endSession;
+
+  /// What was said over whatever showed.
+  final notices = <String>[];
+
+  /// A post of the user's own in the channel, when it has one.
+  Map<String, dynamic>? post;
 
   @override
   Future<ResponseBody> fetch(
@@ -83,6 +111,16 @@ final class _Server implements HttpClientAdapter {
         ...options.data as Map<String, dynamic>,
         'name': 'rock-pools-2',
       }..removeWhere((key, _) => key == 'is_manager' || key == 'write_access');
+    } else if (options.path.endsWith('/m1/update')) {
+      await editGate?.future;
+      answer = {...?post, ...options.data as Map<String, dynamic>};
+    } else if (options.path.endsWith('/c1/messages')) {
+      answer = [
+        if (post case final post?) ...[
+          post,
+          {...post, 'id': 'm2', 'content': 'High tide at noon'},
+        ],
+      ];
     } else if (options.path.endsWith('/channels/c1')) {
       answer = _stored;
     } else if (options.path.endsWith('/channels/')) {
@@ -144,9 +182,10 @@ final _muteOn = <String, Future<void> Function(WidgetTester)>{
 
 Future<(_Server, ProviderContainer)> _open(
   WidgetTester tester,
-  Widget home,
-) async {
-  final server = _Server();
+  Widget home, {
+  Map<String, dynamic>? post,
+}) async {
+  final server = _Server()..post = post;
   final api = ApiService(
     serverConfig: const ServerConfig(
       id: 'test-server',
@@ -162,6 +201,7 @@ Future<(_Server, ProviderContainer)> _open(
   final container = ProviderContainer(
     overrides: [
       apiServiceProvider.overrideWithValue(api),
+      uiRequestPortProvider.overrideWithValue(_Notices(server.notices)),
       openWebUiAuthSessionEpochProvider.overrideWith(
         (ref) => ref.watch(session),
       ),
@@ -189,6 +229,10 @@ Future<(_Server, ProviderContainer)> _open(
                 path: Routes.channel,
                 name: RouteNames.channel,
                 builder: (_, _) => home,
+              ),
+              GoRoute(
+                path: Routes.chat,
+                builder: (_, _) => const Scaffold(body: Text('A chat')),
               ),
             ],
           ),
@@ -250,7 +294,244 @@ Future<void> _answered(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+const _post = <String, dynamic>{
+  'id': 'm1',
+  'channel_id': 'c1',
+  'user_id': 'ash',
+  'user': {'id': 'ash', 'name': 'Ash'},
+  'content': 'Low tide at six',
+  'created_at': 1780000000000000000,
+  'updated_at': 1780000000000000000,
+  'reactions': [
+    {
+      'name': '+1',
+      'users': [
+        {'id': 'wren', 'name': 'Wren'},
+      ],
+      'count': 1,
+    },
+  ],
+};
+
+Future<void> _onPost(WidgetTester tester, String action) async => unawaited(
+  tester
+      .widgetList<ConduitContextMenu>(find.byType(ConduitContextMenu))
+      .expand((menu) => menu.actions)
+      .firstWhere((entry) => entry.label == action)
+      .onSelected(),
+);
+
+/// [action] of the message that says [words].
+Future<void> _onMessage(
+  WidgetTester tester,
+  String words,
+  String action,
+) async => unawaited(
+  tester
+      .widget<ConduitContextMenu>(
+        find
+            .ancestor(
+              of: find.textContaining(words, findRichText: true),
+              matching: find.byType(ConduitContextMenu),
+            )
+            .first,
+      )
+      .actions
+      .singleWhere((entry) => entry.label == action)
+      .onSelected(),
+);
+
+Future<void> _confirm(WidgetTester tester, String item) async {
+  await tester.tap(find.byIcon(Icons.more_vert).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(item).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Confirm').last);
+}
+
 void main() {
+  testWidgets('a refused edit of a message says so and keeps the words in its '
+      'field', (tester) async {
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    server.failing = '/m1/update';
+    await _onPost(tester, 'Edit');
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextField, 'Low tide at six');
+    await tester.enterText(field, 'Low tide at seven');
+    final edited = find.widgetWithText(TextField, 'Low tide at seven');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    // Shown while the server is asked.
+    expect(edited, findsNothing);
+    expect(find.textContaining('Low tide at seven'), findsOneWidget);
+    await _answered(tester);
+    expect(find.text(_failure), findsOneWidget);
+    expect(edited, findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+
+    server.failing = null;
+    await tester.tap(edited);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _answered(tester);
+    expect(edited, findsNothing);
+    expect(find.textContaining('Low tide at seven'), findsOneWidget);
+  });
+
+  for (final another in [false, true]) {
+    testWidgets('an edit saved while '
+        "${another ? 'another message' : 'it'} is edited again "
+        'leaves the editor and its words', (tester) async {
+      const page = ChannelPage(channelId: 'c1');
+      final (server, _) = await _open(tester, page, post: _post);
+      final gate = server.editGate = Completer<void>();
+      await _onMessage(tester, 'Low tide at six', 'Edit');
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Low tide at six'),
+        'Low tide at seven',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+
+      // The field went with the save: it is opened again.
+      expect(find.widgetWithText(TextField, 'Low tide at seven'), findsNothing);
+      await _onMessage(
+        tester,
+        another ? 'High tide at noon' : 'Low tide at seven',
+        'Edit',
+      );
+      await tester.pumpAndSettle();
+      final words = another ? 'High tide at one' : 'Low tide at seven sharp';
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          another ? 'High tide at noon' : 'Low tide at seven',
+        ),
+        words,
+      );
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TextField, words), findsOneWidget);
+    });
+  }
+
+  testWidgets("a thread beside its channel shows its first message's changes, "
+      'and goes with it', (tester) async {
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    await _onMessage(tester, 'Low tide', 'Thread');
+    await tester.pumpAndSettle();
+    Finder inThread(String words) => find.descendant(
+      of: find.byType(ThreadPanel),
+      matching: find.textContaining(words, findRichText: true),
+    );
+    expect(inThread('Low tide at six'), findsOneWidget);
+
+    Future<void> edit() async {
+      await _onPost(tester, 'Edit');
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Low tide at six'),
+        'Low tide at seven',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(inThread('Low tide at seven'), findsOneWidget);
+      await _answered(tester);
+    }
+
+    server.failing = '/m1/update';
+    await edit();
+    expect(inThread('Low tide at six'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+
+    server.failing = null;
+    await edit();
+    expect(inThread('Low tide at seven'), findsOneWidget);
+
+    server.failing = '/m1/delete';
+    await _onPost(tester, 'Delete');
+    await _answered(tester);
+    expect(inThread('Low tide at seven'), findsOneWidget);
+    server.failing = null;
+    await _onPost(tester, 'Delete');
+    await tester.pumpAndSettle();
+    expect(find.byType(ThreadPanel), findsNothing);
+  });
+
+  for (final leaves in [false, true]) {
+    for (final (what, path, act)
+        in <(String, String, Future<void> Function(WidgetTester))>[
+          (
+            'reaction',
+            '/reactions/add',
+            (tester) => tester.tap(find.textContaining('👍').first),
+          ),
+          ('pin', '/m1/pin', (tester) => _onPost(tester, 'Pin')),
+          ('delete', '/m1/delete', (tester) => _onPost(tester, 'Delete')),
+        ]) {
+      testWidgets('a refused $what '
+          '${leaves ? 'says nothing over another page' : 'says so'}', (
+        tester,
+      ) async {
+        const page = ChannelPage(channelId: 'c1');
+        final (server, _) = await _open(tester, page, post: _post);
+        var asked = 0;
+        server
+          ..failing = path
+          ..onFailure = () {
+            asked++;
+            if (leaves) NavigationService.router.go(Routes.notes);
+          };
+        final changed = switch (what) {
+          'reaction' => () => find.text('👍 2').evaluate().isNotEmpty,
+          'pin' =>
+            () => find.byIcon(Icons.push_pin_outlined).evaluate().isNotEmpty,
+          _ => () => find.textContaining('Low tide').evaluate().isEmpty,
+        };
+        expect(changed(), isFalse);
+        await act(tester);
+        await tester.pump();
+        expect(changed(), isTrue);
+        await _answered(tester);
+        if (!leaves) expect(changed(), isFalse);
+        check(asked).equals(1);
+        expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      });
+    }
+  }
+
+  for (final (item, path) in [
+    ('Leave Channel', '/c1/members/active'),
+    ('Delete Channel', '/c1/delete'),
+  ]) {
+    testWidgets('$item closes the page at once, and a refusal is said though '
+        'the page is gone', (tester) async {
+      const page = ChannelPage(channelId: 'c1');
+      final (server, container) = await _open(tester, page, post: _post);
+      server.failing = path;
+      await _confirm(tester, item);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      List<String> listed() => [
+        for (final channel in container.read(channelsListProvider).requireValue)
+          channel.id,
+      ];
+      check(listed()).not((it) => it.contains('c1'));
+      expect(find.text('A chat'), findsOneWidget);
+      expect(server.notices, isEmpty);
+      await _answered(tester);
+      check(listed()).contains('c1');
+      final what = item.split(' ').first.toLowerCase();
+      check(server.notices.single).contains(what);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+  }
+
   for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {
     testWidgets('a rename on the channel $name keeps the rest of the channel, '
         "and shows the server's answer", (tester) async {

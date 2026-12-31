@@ -1,4 +1,6 @@
+import '../../../models/answer_unreadable.dart';
 import '../../../models/channel_message.dart';
+import '../../../models/user.dart';
 import '../../../services/api_service.dart';
 import '../../../utils/emoji_shortcodes.dart';
 
@@ -71,6 +73,55 @@ EmojiReactions _together(
   );
 }
 
+/// [reactions] with [me]'s [emoji] among them, or without it under any name it
+/// is saved under.
+List<MessageReaction> withReactionOf(
+  User me,
+  List<MessageReaction> reactions,
+  String emoji, {
+  required bool on,
+}) {
+  final shown = reactionEmoji(emoji);
+  bool same(MessageReaction reaction) => reactionEmoji(reaction.name) == shown;
+  bool mine(Map<String, dynamic> user) =>
+      (user['id'] ?? user['user_id']) == me.id;
+  final has = reactions.any((r) => same(r) && r.users.any(mine));
+  if (has == on) return reactions;
+  if (!on) {
+    return [
+      for (final reaction in reactions)
+        if (!same(reaction) || !reaction.users.any(mine))
+          reaction
+        else if (reaction.count > 1)
+          reaction.copyWith(
+            users: [
+              for (final user in reaction.users)
+                if (!mine(user)) user,
+            ],
+            count: reaction.count - 1,
+          ),
+    ];
+  }
+  final user = <String, dynamic>{'id': me.id, 'name': me.name ?? me.username};
+  final there = reactions.indexWhere(same);
+  return [
+    for (final (index, reaction) in reactions.indexed)
+      if (index == there)
+        reaction.copyWith(
+          users: [...reaction.users, user],
+          count: reaction.count + 1,
+        )
+      else
+        reaction,
+    if (there < 0)
+      MessageReaction(
+        name: shortcodeForEmoji(shown) ?? shown,
+        users: [user],
+        count: 1,
+      ),
+  ];
+}
+
 extension ChannelReactionRequests on ApiService {
   /// Adds the user's reaction [emoji] to a message, under the name Open
   /// WebUI's own picker saves, so that its web shows it.
@@ -78,11 +129,18 @@ extension ChannelReactionRequests on ApiService {
     String channelId,
     String messageId,
     String emoji,
-  ) => addMessageReaction(
-    channelId,
-    messageId,
-    shortcodeForEmoji(emoji) ?? emoji,
+  ) async => _taken(
+    await addMessageReaction(
+      channelId,
+      messageId,
+      shortcodeForEmoji(emoji) ?? emoji,
+    ),
   );
+
+  /// The answer is declared as whether it was done.
+  static void _taken(bool done) {
+    if (!done) throw const AnswerUnreadable('channel reaction: not done');
+  }
 
   /// Takes the user's reaction [emoji] back, under every name [reactions]
   /// has it. One that is refused leaves the others to be tried, and is thrown
@@ -103,7 +161,7 @@ extension ChannelReactionRequests on ApiService {
     (Object, StackTrace)? refused;
     for (final name in mine) {
       try {
-        await removeMessageReaction(channelId, messageId, name);
+        _taken(await removeMessageReaction(channelId, messageId, name));
       } catch (error, stackTrace) {
         refused ??= (error, stackTrace);
       }
