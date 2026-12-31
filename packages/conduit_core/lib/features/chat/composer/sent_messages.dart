@@ -266,6 +266,21 @@ final class SentMessage {
   /// The disk knows where it goes ([goesOut], [goesInto]).
   Future<void> told = Future<void>.value();
 
+  /// It has [items] beside its words that no draft had. It doesn't go out before they
+  /// are on the disk, or can't be.
+  void holds(Future<List<String>> items) {
+    _items = _Row._logged(() async {
+      final held = await items;
+      if (held.isEmpty) return;
+      await Future.wait([
+        for (final row in _rows)
+          row.then((store) => store.sendingWith(row.id, held)),
+      ]);
+    });
+  }
+
+  Future<void> _items = Future<void>.value();
+
   /// It goes to Hermes as the edited message [messageId], which keeps that id, and
   /// nobody gives it up any more. An earlier edit of that message, which failed, is
   /// over with that. [place] is null where it goes into a session still to be made
@@ -274,7 +289,7 @@ final class SentMessage {
     final earlier = _messages.of(messageId);
     if (!identical(earlier, this)) earlier?.safe().ignore();
     _edits = messageId;
-    told = _tell((words) => words.at(place));
+    told = Future.wait([_tell((words) => words.at(place)), _items]);
   }
 
   /// An edit goes into a session made for it.

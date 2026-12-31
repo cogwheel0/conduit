@@ -388,7 +388,13 @@ Future<bool> resendEditedUserMessage(
 }) => onItsWay(ref, () async {
   if (_changesNothing(ref, messageId, newText)) return false;
   // If the app ends before the chat has it, its words are in the chat's draft.
-  final kept = keepEditedMessage(ref, newText.trim());
+  final kept = keepEditedMessage(
+    ref,
+    newText.trim(),
+    question: (ref.read(chatMessagesProvider) as List<ChatMessage>)
+        .where((message) => message.id == messageId)
+        .firstOrNull,
+  );
   // Its editor has the words again, unless that was closed with the chat.
   void notSent() => isStillCurrent?.call() ?? true
       ? kept?.refused()
