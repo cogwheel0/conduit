@@ -340,7 +340,7 @@ impl ComposerStore {
 
     /// Whether what is stored of `key` can't be told or isn't known now.
     fn leaves_stored(&self, key: &DraftKey) -> bool {
-        if self.owed.sending.contains_key(key) {
+        if self.owed.sending.contains_key(key) || self.owed.is_gone(key) {
             return true;
         }
         let new_chat = key.chat_id.is_none() && key.folder_id.is_none();

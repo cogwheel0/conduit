@@ -5110,6 +5110,7 @@ impl ComposerStore {
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         self.leave_message(cx);
+        self.leave_if_gone();
         // Left while its read is on its way: the stored draft stays as it was
         // (the field took no typing).
         if let Some(old) = self.draft.take()

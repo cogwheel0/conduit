@@ -2134,11 +2134,8 @@ impl ChatPane {
                         // held go with it, and what was said of them.
                         ChatStoreEvent::Missing => {
                             let gone = store_for_finish.read(cx).chat_id().to_string();
-                            this.composer_store.update(cx, |c, cx| {
-                                if c.chat_id().as_deref() == Some(gone.as_str()) {
-                                    c.discard_message(cx);
-                                }
-                            });
+                            this.composer_store
+                                .update(cx, |c, cx| c.chat_missing(&gone, cx));
                             cx.notify();
                         }
                         ChatStoreEvent::Read => {

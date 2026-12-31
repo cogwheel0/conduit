@@ -901,6 +901,36 @@ fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
     assert!(saves(&daemon) > before);
 }
 
+/// A chat that stays open while it is deleted keeps what its box holds, unstored,
+/// until the server has answered: refused, it is all there, and stored again with
+/// what is added then.
+#[gpui_kit::test]
+fn a_refused_delete_leaves_the_open_chats_files(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "a.txt", cx);
+    let named =
+        |chat: &str| -> Vec<String> { (disk.files(chat).into_iter().map(|file| file.0)).collect() };
+    assert_eq!(named("a"), ["a.txt"]);
+
+    store.update(cx, |s, cx| {
+        s.chat_deleted("a", cx);
+        s.chat_missing("a", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(names(&store, cx), ["a.txt"]);
+    add(&store, "b.txt", cx);
+    assert_eq!(named("a"), ["a.txt"], "stored for a deleted chat");
+    assert!(daemon.calls::<methods::FilesReleaseHeld>().is_empty());
+
+    store.update(cx, |s, cx| s.chat_is_there("a", "Two coats", cx));
+    cx.run_until_parked();
+    assert_eq!(names(&store, cx), ["a.txt", "b.txt"]);
+    assert_eq!(named("a"), ["a.txt", "b.txt"]);
+    add(&store, "c.txt", cx);
+    assert_eq!(named("a"), ["a.txt", "b.txt", "c.txt"]);
+}
+
 /// The daemon refuses to store a chat's draft: the one its file comes from goes
 /// on naming the copy, which is deleted once no draft does.
 #[gpui_kit::test]

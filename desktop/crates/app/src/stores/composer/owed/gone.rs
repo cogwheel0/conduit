@@ -4,7 +4,7 @@
 use super::*;
 
 impl Owed {
-    pub(super) fn is_gone(&self, key: &DraftKey) -> bool {
+    pub(in super::super) fn is_gone(&self, key: &DraftKey) -> bool {
         (key.chat_id.as_ref()).is_some_and(|id| self.gone.contains(id))
     }
 
@@ -17,7 +17,9 @@ impl Owed {
 }
 
 impl ComposerStore {
-    /// The chat `id` is deleted: what is held for it, or shown, goes unsent.
+    /// The chat `id` is deleted: what is held for it goes unsent. What its box
+    /// holds, where it shows, stays there unstored until the box shows another
+    /// chat, as the server may refuse ([`Self::chat_is_there`]).
     pub fn chat_deleted(&mut self, id: &str, cx: &mut Context<Self>) {
         let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
         self.owed.gone.insert(id.to_string());
@@ -25,17 +27,31 @@ impl ComposerStore {
         self.owed.stored.retain(|key, _| !of_it(key));
         self.owed.sending.retain(|key, _| !of_it(key));
         self.owed.below.retain(|key, _| !of_it(key));
-        if self.draft.as_ref().is_some_and(of_it) {
-            self.discard_message(cx);
-        }
         let held: Vec<_> = (self.owed.unsent)
             .extract_if(|home, _| of_it(&home.draft))
             .collect();
         for (_, used) in held {
             self.let_go_left(used, cx);
         }
-        self.lasting.deleted(of_it);
+        if !self.draft.as_ref().is_some_and(of_it) {
+            self.lasting.deleted(of_it);
+        }
         self.leave_the_gone(cx);
+    }
+
+    /// The box leaves the draft shown: of a deleted chat's nothing is known any more.
+    pub(in super::super) fn leave_if_gone(&mut self) {
+        if let Some(key) = self.draft.as_ref().filter(|key| self.owed.is_gone(key)) {
+            self.lasting.deleted(|other| other == key);
+        }
+    }
+
+    /// The chat `id` was read, and isn't there: what its message held goes, but
+    /// for one deleted here, whose server may not have answered.
+    pub fn chat_missing(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.chat_id().as_deref() == Some(id) && !self.owed.gone.contains(id) {
+            self.discard_message(cx);
+        }
     }
 
     /// The chat `id` was read, `text` in its box: a refused delete brought it back.
@@ -43,6 +59,8 @@ impl ComposerStore {
         if self.owed.gone.remove(id) && self.chat_id().as_deref() == Some(id) {
             self.draft_saved = DraftWords::default();
             self.save_typed(text, cx);
+            // Stores what the box holds beside its words.
+            cx.notify();
         }
     }
 }
