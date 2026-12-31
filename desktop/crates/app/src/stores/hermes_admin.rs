@@ -361,6 +361,7 @@ impl HermesAdminStore {
     /// Forgets everything (another account, a reconnect): read again when asked.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         (self.connections, self.named) = (None, None);
+        self.forget_pick();
         self.connections_failed = false;
         (self.status, self.status_answers) = (None, super::answered_now());
         self.catalog = None;

@@ -666,7 +666,7 @@ final class NativeSettingsSheet {
     ref.read(apiServiceProvider),
     ref.read(preferredBackendProvider),
     ref.read(hermesOnlyModeProvider),
-    ref.read(hermesActiveConnectionNameProvider),
+    ref.read(hermesMarkedConnectionNameProvider),
   );
 
   /// Throws [_OwnerChanged] once the sheet is for someone other than [owner].

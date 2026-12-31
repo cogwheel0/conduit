@@ -155,7 +155,16 @@ void main() {
     config.held = Completer<void>();
     await pick(_work);
     expect(find.text('Work agent'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hermes-connection-switcher')),
+    );
+    await tester.pumpAndSettle();
+    check((ticked(_home), ticked(_work))).equals((false, true));
     config.held.completeError(StateError('no'));
+    await tester.pumpAndSettle();
+    // Still open, it has the one in use again.
+    check((ticked(_home), ticked(_work))).equals((true, false));
+    await tester.tap(option(_home));
     await tester.pumpAndSettle();
     check(active()).equals(_home);
     expect(find.text('Home agent'), findsOneWidget);

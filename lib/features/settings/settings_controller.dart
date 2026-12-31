@@ -230,6 +230,18 @@ class SettingsController {
         final memoryVisit = _memoryPages.visit;
         final sequence = ++_controlsQueued;
         _accountChoices.asked(sequence, event.id, event.value);
+        // Marked as it is pressed, not once its turn comes.
+        final hermesPressed = ref.read(
+          hermesConnectionPressedProvider.notifier,
+        );
+        final hermesPress = switch (event) {
+          NativeSheetControlChanged(
+            id: nativeHermesUseActionId,
+            value: final String connectionId,
+          ) =>
+            hermesPressed.press(connectionId),
+          _ => null,
+        };
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
             if (owner != _controlOwner()) return;
@@ -238,22 +250,14 @@ class SettingsController {
               event,
               source,
               memoryVisit: memoryVisit,
+              hermesPress: hermesPress,
             );
           } finally {
+            if (hermesPress != null) hermesPressed.over(hermesPress);
             _controlHandled = null;
             _controlsSettled++;
           }
         });
-        // Marked as it is pressed, not once its turn comes.
-        if (event case NativeSheetControlChanged(
-          id: nativeHermesUseActionId,
-          value: final String connectionId,
-        )) {
-          final pressed = ref.read(hermesConnectionPressedProvider.notifier);
-          pressed
-              .during(connectionId, () => _nativeSheetControlQueue)
-              .ignore();
-        }
       case NativeSheetDetailAppeared(:final detailId):
         // A password typed on an earlier visit is not combined with this one.
         if (detailId == 'password') _startPasswordVisit();
@@ -280,8 +284,9 @@ class SettingsController {
   /// [actionId] was one of them.
   Future<bool> _handleNativeAccountAction(
     String actionId,
-    Object? value,
-  ) async {
+    Object? value, {
+    HermesConnectionPress? hermesPress,
+  }) async {
     final context = NavigationService.context;
     // Sign Out from an account row's menu, on the server's page: the
     // Settings sheet closes first, as the sign-out page's own rows do.
@@ -320,7 +325,7 @@ class SettingsController {
         return true;
       case nativeHermesUseActionId:
         if (context == null || value is! String) return true;
-        await useHermesConnection(context, ref, value);
+        await useHermesConnection(context, ref, value, press: hermesPress);
         return true;
       case nativeLibreChatUseActionId:
         if (context == null || value is! String) return true;
@@ -434,6 +439,7 @@ class SettingsController {
     NativeSheetControlChanged event,
     SettingsEventSource source, {
     int? memoryVisit,
+    HermesConnectionPress? hermesPress,
   }) async {
     final value = event.value;
     try {
@@ -449,7 +455,13 @@ class SettingsController {
         return;
       }
 
-      if (await _handleNativeAccountAction(event.id, value)) return;
+      if (await _handleNativeAccountAction(
+        event.id,
+        value,
+        hermesPress: hermesPress,
+      )) {
+        return;
+      }
 
       if (event.id.startsWith('tts-voice-pick:')) {
         await _handleNativeTtsVoicePick(event);

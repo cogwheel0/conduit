@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
+import 'package:conduit/features/hermes/widgets/hermes_connection_switcher.dart';
 import 'package:conduit/features/settings/pages/hermes_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
@@ -977,6 +978,7 @@ void main() {
       await rig.settleIo();
     }
     check(rig.container.read(hermesConfigProvider).connectionId).equals(_home);
+    check(rig.container.read(hermesConnectionPressedProvider)).equals(_work);
 
     gateway.release.complete();
     for (
@@ -1002,9 +1004,7 @@ void main() {
 
   testWidgets('switching from the Hermes page waits for the token refresh '
       'its editor started', (tester) async {
-    // The binding blocks real HTTP; the refresh must really be in flight.
     final gateway = (await tester.runAsync(_rotatingGateway))!;
-    // Hermes stays off, so no live client refreshes the tokens itself.
     _store(
       enabled: false,
       connections: _connections(
@@ -1026,8 +1026,6 @@ void main() {
     );
     final rig = await _pump(tester, secrets: secrets);
 
-    // Opening the editor lists the connection's profiles, which refreshes
-    // its expired tokens.
     final opening = rig.module.hydrate(hermesConnectionPageId(_work), _l10n);
     for (var i = 0; i < 100 && !gateway.refreshing.isCompleted; i++) {
       await rig.settleIo();
@@ -1043,6 +1041,7 @@ void main() {
       await rig.settleIo();
     }
     check(rig.container.read(hermesConfigProvider).connectionId).equals(_home);
+    check(rig.container.read(hermesConnectionPressedProvider)).equals(_work);
 
     gateway.release.complete();
     for (

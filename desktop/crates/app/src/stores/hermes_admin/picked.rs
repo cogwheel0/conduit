@@ -33,15 +33,21 @@ impl HermesAdminStore {
     fn pick(&mut self, id: &str, cx: &mut Context<Self>) -> u64 {
         self.picked.id = Some(id.to_string());
         self.picked.presses += 1;
-        cx.notify();
+        self.changed(cx);
         self.picked.presses
+    }
+
+    /// The daemon starts anew: the pick with it. An older one that ends later takes
+    /// no newer one's mark.
+    pub(super) fn forget_pick(&mut self) {
+        self.picked.id = None;
     }
 
     /// Another picked since stays marked.
     fn pick_ended(&mut self, press: u64, cx: &mut Context<Self>) {
         if self.picked.presses == press {
             self.picked.id = None;
-            cx.notify();
+            self.changed(cx);
         }
     }
 }
@@ -142,5 +148,20 @@ mod tests {
         switches.release();
         assert_eq!(now(cx), is("a", "a"), "the last failed");
         assert_eq!(stores.toasts.read_with(cx, |t, _| t.toasts.len()), 1);
+
+        // What is drawn from the store is drawn again with the mark.
+        let revision =
+            |cx: &mut TestAppContext| stores.hermes_admin.read_with(cx, |a, _| a.revision);
+        let _never = daemon.hold::<methods::HermesConnectionsActivate>();
+        let before = revision(cx);
+        press("b", cx);
+        assert!(revision(cx) > before);
+        assert_eq!(now(cx), is("b", "a"));
+        // The daemon starts anew meanwhile: nothing is picked any more.
+        stores.hermes_admin.update(cx, |a, cx| {
+            a.reset(cx);
+            a.adopt_connections(list("a"), cx);
+        });
+        assert_eq!(now(cx), is("a", "a"));
     }
 }
