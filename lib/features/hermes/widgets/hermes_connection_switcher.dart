@@ -81,6 +81,28 @@ Future<bool> confirmHermesConnectionSwitch(
   );
 }
 
+/// The Hermes connection pressed on Accounts, until the switch to it has ended:
+/// the page marks it at once.
+final hermesConnectionPressedProvider =
+    NotifierProvider<HermesConnectionPressed, String?>(
+      HermesConnectionPressed.new,
+    );
+
+final class HermesConnectionPressed extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  /// Marks [connectionId] while [use] runs, or until another is pressed.
+  Future<T> during<T>(String connectionId, Future<T> Function() use) async {
+    state = connectionId;
+    try {
+      return await use();
+    } finally {
+      if (ref.mounted && state == connectionId) state = null;
+    }
+  }
+}
+
 /// Makes [connectionId] the active Hermes connection, reporting a failure to
 /// the user. Returns whether the switch happened.
 Future<bool> switchHermesConnection(

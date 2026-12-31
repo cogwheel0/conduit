@@ -39,6 +39,8 @@ import 'package:conduit_core/features/workspace/providers/workspace_capabilities
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 
+import '../../features/hermes/widgets/hermes_connection_switcher.dart'
+    show hermesConnectionPressedProvider;
 import '../../features/push/widgets/push_target_actions.dart'
     show pushTargetNeedsAttention;
 
@@ -200,9 +202,11 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     libreChatInChargeSignedIn: libreChatSession is LibreChatSignedInState,
     accounts: read(openWebUiAccountsProvider).value,
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null,
+    hermesInUseId:
+        read(hermesConnectionPressedProvider) ??
+        (read(hermesEnabledProvider)
+            ? read(hermesActiveConnectionIdProvider)
+            : null),
     directProfiles: read(directConnectionProfilesProvider).value,
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),
