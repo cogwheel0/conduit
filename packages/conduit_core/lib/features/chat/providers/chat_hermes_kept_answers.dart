@@ -74,8 +74,17 @@ final class _HermesKeptAnswers {
     if (_turns.isEmpty) return messages;
     if (isNativeHermesConversation(_chat)) {
       final kept = _turns.entries.single;
-      if (messages.isEmpty || messages.any((m) => m.id == kept.key)) {
-        return messages;
+      if (messages.isEmpty) return messages;
+      if (messages.any((m) => m.id == kept.key)) {
+        // One that nobody could be asked after for a while goes on.
+        return List<ChatMessage>.unmodifiable([
+          for (final message in messages)
+            message.id == kept.key &&
+                    !message.isStreaming &&
+                    _hermesEndOpen(message)
+                ? _running(message.copyWith(error: null), kept.value, last: true)
+                : message,
+        ]);
       }
       return List<ChatMessage>.unmodifiable([
         ...messages,
@@ -205,7 +214,8 @@ final class _HermesKeptAnswers {
       final messages = _notifier?._messages;
       if (messages == null ||
           turn.connection != inUse ||
-          !keeps(answerId) && messages.any((m) => m.id == answerId)) {
+          !keeps(answerId) &&
+              messages.any((m) => m.id == answerId && !_hermesEndOpen(m))) {
         continue;
       }
       final byResponse = turn.mode == kHermesResponsesMode;
@@ -222,7 +232,10 @@ final class _HermesKeptAnswers {
           // Read before it ended, the chat hasn't got it: then it is asked for.
           over =
               hermesTurnIsOver(said['status']) &&
-              hermesRowsEndInWords(messages);
+              hermesRowsEndInWords([
+                for (final message in messages)
+                  if (message.id != answerId) message,
+              ]);
         } catch (error) {
           if (!_hermesForgot(error)) continue;
           over = true;

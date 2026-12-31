@@ -149,6 +149,11 @@ const _done = <String, dynamic>{
   'status': 'completed',
   'output': _whole,
 };
+final _unavailable = DioException(
+  requestOptions: RequestOptions(),
+  type: DioExceptionType.badResponse,
+  response: Response<void>(requestOptions: RequestOptions(), statusCode: 503),
+);
 final _forgotten = DioException(
   requestOptions: RequestOptions(),
   type: DioExceptionType.badResponse,
@@ -409,6 +414,63 @@ void main() {
         .deepEquals([question, ('assistant', '', true, false)]);
   });
 
+  for (final (how, away) in [
+    ('out of reach', const SocketException('unreachable')),
+    ('failing', _unavailable),
+  ]) {
+    fakeTimeTest('an answer goes on in the open chat after Hermes was $how for '
+        'long', () async {
+      await endsMidAnswer();
+      final hermes = _Api([_running]);
+      final app = start(hermes);
+      opens(app);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(shown(app)).deepEquals([question, ('assistant', '', true, false)]);
+
+      hermes.later
+        ..clear()
+        ..add(away);
+      await Future<void>.delayed(const Duration(minutes: 5));
+      check(shown(app)).deepEquals([question, ('assistant', '', false, true)]);
+      check(await kept()).length.equals(1);
+
+      hermes.later
+        ..clear()
+        ..add(_running);
+      app.read(_online.notifier).set(false);
+      await pumpEventQueue();
+      app.read(_online.notifier).set(true);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(shown(app)).deepEquals([question, ('assistant', '', true, false)]);
+
+      // What Hermes asks meanwhile shows.
+      hermes.later
+        ..clear()
+        ..add({
+          ..._running,
+          'pending_controls': [
+            {
+              'kind': 'approval',
+              'prompt_id': 'ask-1',
+              'execution_generation': 1,
+              'command': 'read the tide table',
+            },
+          ],
+        });
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(app.read(chatMessagesProvider).last.metadata.toString())
+          .contains('ask-1');
+
+      hermes.later
+        ..clear()
+        ..add(_done);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(shown(app))
+          .deepEquals([question, ('assistant', _whole, false, false)]);
+      check(await kept()).isEmpty();
+    });
+  }
+
   for (final (what, hermes, principal) in [
     (
       'another server',
@@ -455,6 +517,25 @@ void main() {
     final app = start(_Api([_running]));
     await app.read(hermesSessionsProvider.notifier).delete('session-1');
     check(await kept()).isEmpty();
+  });
+
+  fakeTimeTest('a turn that was kept without a time is kept from its first reading '
+      'on, for as long as any', () async {
+    final turns = device.syncMetaDao;
+    await turns.setValue(
+      'open_hermes_turn:a/b',
+      '{"chat":"a","answer":"b","turn":{"connection":"c"}}',
+    );
+    Future<int> open() async => (await turns.openHermesTurns()).length;
+    Future<void> after(Duration time, int left) => withClock(
+      Clock.fixed(clock.now().add(time)),
+      () async => check(await open()).equals(left),
+    );
+    check(await open()).equals(1);
+    await after(SyncMetaDao.openHermesTurnLife - const Duration(days: 1), 1);
+    await after(SyncMetaDao.openHermesTurnLife + const Duration(days: 1), 0);
+    // Read as past, it is gone.
+    check(await turns.getValue('open_hermes_turn:a/b')).isNull();
   });
 
   fakeTimeTest('only so many turns are kept, and only for so long', () async {

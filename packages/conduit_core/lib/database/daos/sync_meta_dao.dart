@@ -230,7 +230,7 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     final kept = await _openHermesRows()
       ..sort((a, b) => b.at.compareTo(a.at));
     for (final (index, row) in kept.indexed) {
-      if (index < maxOpenHermesTurns && !_isPast(row.at)) continue;
+      if (index < maxOpenHermesTurns) continue;
       await (delete(syncMeta)..where((t) => t.key.equals(row.key))).go();
     }
   });
@@ -287,12 +287,13 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   Future<List<({String chatId, String answerId, Map<String, dynamic> turn})>>
   openHermesTurns() async => [
     for (final row in await _openHermesRows())
-      if (row.turn case final turn? when !_isPast(row.at))
+      if (row.turn case final turn?)
         (chatId: turn.chatId, answerId: turn.answerId, turn: turn.turn),
   ];
 
-  /// The rows as they are, [turn] being null for one that says nothing to this
-  /// version. One of a version that didn't note when counts as the oldest that stands.
+  /// The rows that stand, [turn] being null for one that says nothing to this version.
+  /// One that is past, or no record at all, goes. Desktop 0.3.8 didn't note when: such a
+  /// one is as old as its first reading here.
   Future<
     List<
       ({
@@ -303,8 +304,7 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     >
   >
   _openHermesRows() async {
-    final oldest =
-        clock.now().millisecondsSinceEpoch - openHermesTurnLife.inMilliseconds;
+    final now = clock.now().millisecondsSinceEpoch;
     Object? read(String value) {
       try {
         return jsonDecode(value);
@@ -313,28 +313,48 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
       }
     }
 
-    return [
-      for (final row
-          in await (select(
-            syncMeta,
-          )..where((t) => _keyFrom(t, _openHermesPrefix))).get())
-        switch (read(row.value)) {
+    final rows =
+        <
+          ({
+            String key,
+            int at,
+            ({String chatId, String answerId, Map<String, dynamic> turn})? turn,
+          })
+        >[];
+    for (final row
+        in await (select(
+          syncMeta,
+        )..where((t) => _keyFrom(t, _openHermesPrefix))).get()) {
+      final kept = read(row.value);
+      final noted = kept is Map<String, dynamic> ? kept['at'] : null;
+      if (kept is! Map<String, dynamic> || noted is int && _isPast(noted)) {
+        await (delete(syncMeta)..where((t) => t.key.equals(row.key))).go();
+        continue;
+      }
+      if (noted is! int) {
+        // Not where it is written or dropped meanwhile.
+        await (update(syncMeta)..where(
+              (t) => t.key.equals(row.key) & t.value.equals(row.value),
+            ))
+            .write(
+              SyncMetaCompanion(value: Value(jsonEncode({...kept, 'at': now}))),
+            );
+      }
+      rows.add((
+        key: row.key,
+        at: noted is int ? noted : now,
+        turn: switch (kept) {
           {
             'chat': final String chatId,
             'answer': final String answerId,
             'turn': final Map<String, dynamic> turn,
-          } &&
-          final Map<String, dynamic> kept => (
-            key: row.key,
-            at: switch (kept['at']) {
-              final int at => at,
-              _ => oldest,
-            },
-            turn: (chatId: chatId, answerId: answerId, turn: turn),
-          ),
-          _ => (key: row.key, at: oldest, turn: null),
+          } =>
+            (chatId: chatId, answerId: answerId, turn: turn),
+          _ => null,
         },
-    ];
+      ));
+    }
+    return rows;
   }
 
   Future<String?> getNoteRemapTarget(String localId) {
