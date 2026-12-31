@@ -195,6 +195,7 @@ class _StreamingMarkdownWidgetState
 
   /// Whether some of the text is on screen: a part that comes now is new.
   bool _hasBuiltParts = false;
+  final FadingOrder _fadingOrder = FadingOrder();
   /// The [StreamingMarkdownWidget.stateScopeId] of the version still shown
   /// while the chosen one is prepared.
   String? _shownScopeId;
@@ -996,6 +997,7 @@ class _StreamingMarkdownWidgetState
             FadingWords(
               enabled: widget.isStreaming && widget.enableStreamingTextFade,
               isNew: _hasBuiltParts,
+              order: _fadingOrder,
               child: _buildMarkdownWithCitations(
                 document: stableParts[index].document,
                 stateScopeId: _stateScopeIdForPart(stableParts[index]),

@@ -12,6 +12,9 @@ import 'package:material_ui/material_ui.dart';
 const _frame = Duration(milliseconds: 16);
 
 void main() {
+  late FadingOrder order;
+  setUp(() => order = FadingOrder());
+
   Future<RenderFadingWords> show(
     WidgetTester tester,
     List<String> paragraphs, {
@@ -27,6 +30,7 @@ void main() {
             child: FadingWords(
               enabled: enabled,
               isNew: isNew,
+              order: order,
               child: Column(children: [for (final it in paragraphs) Text(it)]),
             ),
           ),
@@ -54,6 +58,59 @@ void main() {
     check(words.strengthAt(0, 20)).equals(1);
     // Nothing asks for frames any more.
     check(await tester.pumpAndSettle()).equals(1);
+  });
+
+  testWidgets(
+    'the end of a word comes in with its beginning, and nothing before '
+    'what stands in front of it',
+    (tester) async {
+      await show(tester, ['The']);
+      var words = await show(tester, ['The range holds. The harbo']);
+      await tester.pump(_frame);
+      words = await show(tester, ['The range holds. The harbour wall']);
+      for (var frame = 0; frame < 30; frame++) {
+        final strengths = [
+          for (var at = 4; at < 33; at++) words.strengthAt(0, at),
+        ];
+        check(
+          because: 'frame $frame',
+          words.strengthAt(0, 26),
+        ).equals(words.strengthAt(0, 21));
+        for (final (at, strength) in strengths.indexed.skip(1)) {
+          check(
+            because: 'frame $frame, $at',
+            strength,
+          ).isLessOrEqual(strengths[at - 1]);
+        }
+        await tester.pump(_frame);
+      }
+      check(words.strengthAt(0, 32)).equals(1);
+    },
+  );
+
+  testWidgets('a next paragraph does not come in before the last one, nor does '
+      'the wait grow while words come every frame', (tester) async {
+    await show(tester, ['One']);
+    final text = [for (var n = 0; n < 120; n++) 'word$n'];
+    late RenderFadingWords words;
+    for (var count = 2; count <= text.length; count += 2) {
+      final (first, next) = count < 60
+          ? (text.take(count), const <String>[])
+          : (text.take(58), text.sublist(58, count));
+      words = await show(tester, [
+        'One ${first.join(' ')}',
+        if (next.isNotEmpty) next.join(' '),
+      ]);
+      if (next.isNotEmpty) {
+        check(because: 'word $count', words.strengthAt(1, 0)).isLessOrEqual(
+          words.strengthAt(0, 'One ${first.join(' ')}'.length - 1),
+        );
+      }
+      await tester.pump(_frame);
+    }
+    // The last word began at most a few frames after it came.
+    await tester.pump(const Duration(milliseconds: 300));
+    check(words.strengthAt(1, words.debugLengthOf(1) - 1)).equals(1);
   });
 
   testWidgets('a paragraph that comes fades, one built with the row does not', (

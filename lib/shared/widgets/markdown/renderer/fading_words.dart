@@ -5,6 +5,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+/// When the last word of a text comes in, for the parts it is drawn in: none
+/// comes in before the one in front of it.
+class FadingOrder {
+  Duration _last = Duration.zero;
+}
+
 /// Lets the words its [child] gets while [enabled] come in one after the other,
 /// as the Mac app does. That is painted over the finished text: nothing is laid
 /// out or built for it.
@@ -12,6 +18,7 @@ class FadingWords extends SingleChildRenderObjectWidget {
   const FadingWords({
     required this.enabled,
     required this.isNew,
+    required this.order,
     required super.child,
     super.key,
   });
@@ -20,10 +27,11 @@ class FadingWords extends SingleChildRenderObjectWidget {
 
   /// Whether the text it is built with is new as well.
   final bool isNew;
+  final FadingOrder order;
 
   @override
   RenderFadingWords createRenderObject(BuildContext context) =>
-      RenderFadingWords(enabled: enabled, isNew: isNew);
+      RenderFadingWords(enabled: enabled, isNew: isNew, order: order);
 
   @override
   void updateRenderObject(
@@ -52,9 +60,15 @@ class _Fading {
 }
 
 class RenderFadingWords extends RenderProxyBox {
-  RenderFadingWords({required bool enabled, required bool isNew})
-    : _enabled = enabled,
-      _texts = isNew ? [] : null;
+  RenderFadingWords({
+    required bool enabled,
+    required bool isNew,
+    required FadingOrder order,
+  }) : _enabled = enabled,
+       _order = order,
+       _texts = isNew ? [] : null;
+
+  final FadingOrder _order;
 
   static const _fade = Duration(milliseconds: 220);
   static const _stagger = Duration(milliseconds: 24);
@@ -82,6 +96,9 @@ class RenderFadingWords extends RenderProxyBox {
 
   @visibleForTesting
   bool get isFading => _fading.isNotEmpty;
+
+  @visibleForTesting
+  int debugLengthOf(int paragraph) => _texts![paragraph].length;
 
   /// Whether words were painted as they come in, not only known to.
   @visibleForTesting
@@ -146,14 +163,31 @@ class RenderFadingWords extends RenderProxyBox {
       if (!fades || same == text.length) continue;
       final words = _wordsOf(text, same);
       final staggers = _stagger * (words.length - 1) <= _fade;
+      // The end of a word comes in with its beginning.
+      final begun = same > 0 && !_isFree(text, same - 1) && !_isFree(text, same)
+          ? fading.where((it) => it.end == same).firstOrNull?.starts
+          : null;
       for (final (place, (start, end)) in words.indexed) {
-        fading.add(
-          _Fading(start, end, _time + _stagger * (staggers ? place : 0)),
-        );
+        var starts = _time + _stagger * (staggers ? place : 0);
+        if (starts < _order._last) starts = _order._last;
+        if (place == 0 && begun != null) starts = begun;
+        if (starts > _order._last) _order._last = starts;
+        fading.add(_Fading(start, end, starts));
       }
     }
     _fading.removeWhere((index, it) => it.isEmpty || index >= texts.length);
   }
+
+  /// Whether what stands at [at] is a space, or a sign that is a word by itself.
+  static bool _isFree(String text, int at) {
+    final unit = text.codeUnitAt(at);
+    return _isSpace(unit) || _isAlone(unit);
+  }
+
+  static bool _isSpace(int unit) =>
+      unit == 0x20 || unit == 0x0A || unit == 0x09;
+
+  static bool _isAlone(int unit) => unit >= 0x2E80 && unit < 0xD800;
 
   /// The words of [text] from [start] on, each with the space behind it. Where
   /// there are none between words, each character is one.
@@ -164,11 +198,11 @@ class RenderFadingWords extends RenderProxyBox {
     var free = false;
     for (var at = start; at < text.length; at++) {
       final unit = text.codeUnitAt(at);
-      if (unit == 0x20 || unit == 0x0A || unit == 0x09) {
+      if (_isSpace(unit)) {
         free = true;
         continue;
       }
-      final alone = unit >= 0x2E80 && unit < 0xD800;
+      final alone = _isAlone(unit);
       if (hasLetter && (free || alone)) {
         words.add((from, at));
         from = at;
