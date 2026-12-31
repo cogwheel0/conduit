@@ -156,6 +156,8 @@ pub struct Transcript {
     has_room: bool,
     /// A message of the queue is on its way out.
     queue_sends: bool,
+    /// Those of its messages that are on their way.
+    queue_frozen: HashSet<String>,
     newest_question: Option<String>,
     /// Whether a message of the queue is pinned as it goes. Not in Quick Ask.
     pins_queued: bool,
@@ -441,6 +443,7 @@ impl Transcript {
             turn_pin: None,
             has_room: false,
             queue_sends: false,
+            queue_frozen: Default::default(),
             newest_question: None,
             pins_queued: true,
             parked: false,
@@ -545,8 +548,10 @@ impl Transcript {
             return false;
         }
         let there = self.is_on_page(ix);
-        if !there || self.chase.is_some() {
+        // Followed on, the end would take it away.
+        if !there || self.follows_end() {
             self.let_go();
+            self.list.pause_following_tail();
         }
         if !there {
             self.list.scroll_to(gpui_kit::ListOffset {
@@ -591,10 +596,14 @@ impl Transcript {
         BOTTOM_INSET + self.composer_room.get()
     }
 
-    /// Leaves the edge fades to the window (see `painted_fades`), and pins nothing:
-    /// Quick Ask's area is too low for that.
+    /// Leaves the edge fades to the window (see `painted_fades`).
     pub fn without_painted_fades(mut self) -> Self {
         self.painted_fades = false;
+        self
+    }
+
+    /// Pins nothing: Quick Ask's area is too low for that.
+    pub fn without_queued_pins(mut self) -> Self {
         self.pins_queued = false;
         self
     }

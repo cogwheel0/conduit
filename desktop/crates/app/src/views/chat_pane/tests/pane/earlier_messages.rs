@@ -163,6 +163,11 @@ fn a_follow_up_goes_only_after_a_yes(cx: &mut TestAppContext) {
     let sent = daemon.calls::<methods::TurnsSend>();
     assert_eq!(sent[2]["text"], "And at night?");
     assert_eq!(text_of(&pane, vcx), "My own words");
+    let transcript = pane.read_with(vcx, |p, cx| p.shown_transcript(cx).expect("the chat"));
+    assert!(
+        transcript.read_with(vcx, |t, _| t.holds_turn()),
+        "sent again, it is pinned"
+    );
 }
 
 /// More was said while the question was up: the daemon refuses the yes, and

@@ -172,7 +172,7 @@ impl QuickAskView {
         let models = self.composer_store.downgrade();
         let (generation, its_chat) = (self.generation, chat.store.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let sent = send_asking(&asker, store, turn, pending, task, cx).await;
+            let sent = send_asking(&asker, store, turn, pending, task, |_| {}, cx).await;
             let moved_on = this.read_with(cx, |v, _| v.generation != generation);
             if let (Err(e), Some(used), Ok(true)) = (&sent, &used, &moved_on) {
                 let _ = this.update_in(cx, |v, window, cx| {
