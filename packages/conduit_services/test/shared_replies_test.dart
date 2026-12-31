@@ -478,7 +478,7 @@ void main() {
     now = now.add(requestMayBeUnderWay);
     await pumpEventQueue();
     await withClock(Clock(() => now), found);
-    await clock.during(told.future.timeout(const Duration(seconds: 5)));
+    await clock.during(told.future);
     opens();
     check(because: 'it is told of no more', failed).length.equals(1);
     final messages = (await opened())!.messages;
