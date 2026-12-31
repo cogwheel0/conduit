@@ -719,8 +719,9 @@ AppDatabase? _hermesTurnDatabase(Ref ref, Conversation conversation) =>
 /// Stops the turn of [checkpoint], which is asked after ([_HermesAsks]), on its
 /// gateway, and asks after it no more. An API server's is stopped by its run.
 ///
-/// A gateway stops whatever runs in a session. So only while the last question
-/// there is this one, without its answer.
+/// Completes once the stored answer is over here too, with the words that it has, and
+/// waits to be uploaded: the server has it as unfinished, and its next copy would show
+/// it as being written again.
 Future<void> _stopStoredHermesTurn(
   Ref ref,
   HermesBackendService service,
@@ -729,6 +730,11 @@ Future<void> _stopStoredHermesTurn(
   ChatMessage checkpoint,
 ) async {
   final database = _hermesTurnDatabase(ref, conversation);
+  void failed(Object error) => DebugLogger.warning(
+    'stored-turn-not-stopped',
+    scope: 'hermes/transport',
+    data: {'errorType': error.runtimeType.toString()},
+  );
   try {
     final (turn, question) = await _storedHermesTurn(
       database,
@@ -736,31 +742,52 @@ Future<void> _stopStoredHermesTurn(
       messages,
       checkpoint,
     );
-    await database?.syncMetaDao.dropOpenHermesTurn(
-      conversation.id,
-      checkpoint.id,
+    unawaited(
+      _interruptHermesTurn(service, turn, question).catchError(failed),
     );
-    final after = turn.after;
-    if (service is! HermesDesktopTurnService ||
-        service is! HermesSessionTurns ||
-        question == null ||
-        after == null) {
-      return;
-    }
-    final rows = await _hermesRowsNow(service, turn);
-    final asked = hermesQuestionAt(rows, question: question, after: after);
-    // Another client may have asked since, the same words too.
-    if (asked >= 0 &&
-        asked == rows.lastIndexWhere((message) => message.role == 'user') &&
-        hermesAnswerHeard(rows, question: question, after: after) == null) {
-      await (service as HermesSessionTurns).interrupt(turn.session);
+    if (database == null) return;
+    try {
+      await _storeHermesEnd(
+        ref,
+        database: database,
+        chatId: conversation.id,
+        answerId: checkpoint.id,
+        turn: turn,
+        end: (whole: null, tools: const [], text: null, status: 'completed'),
+        stands: () => ref.mounted,
+      );
+    } finally {
+      await database.syncMetaDao.dropOpenHermesTurn(
+        conversation.id,
+        checkpoint.id,
+      );
     }
   } catch (error) {
-    DebugLogger.warning(
-      'stored-turn-not-stopped',
-      scope: 'hermes/transport',
-      data: {'errorType': error.runtimeType.toString()},
-    );
+    failed(error);
+  }
+}
+
+/// A gateway stops whatever runs in a session. So only while the last question
+/// there is this one, without its answer.
+Future<void> _interruptHermesTurn(
+  HermesBackendService service,
+  _OpenHermesTurn turn,
+  ChatMessage? question,
+) async {
+  final after = turn.after;
+  if (service is! HermesDesktopTurnService ||
+      service is! HermesSessionTurns ||
+      question == null ||
+      after == null) {
+    return;
+  }
+  final rows = await _hermesRowsNow(service, turn);
+  final asked = hermesQuestionAt(rows, question: question, after: after);
+  // Another client may have asked since, the same words too.
+  if (asked >= 0 &&
+      asked == rows.lastIndexWhere((message) => message.role == 'user') &&
+      hermesAnswerHeard(rows, question: question, after: after) == null) {
+    await (service as HermesSessionTurns).interrupt(turn.session);
   }
 }
 

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesNewestRowBefore;
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
@@ -632,6 +634,29 @@ void main() {
       check(joined.messages).length.equals(2);
       check(joined.messages.last.statusHistory.single.items)
           .deepEquals(stored.items);
+    }
+  });
+
+  test('the question itself is not what was there before it, with a picture or a '
+      'file too', () {
+    const picture = {
+      'type': 'input_image',
+      'image_url': 'https://harbour.example/pier.png',
+    };
+    const words = {'type': 'input_text', 'text': 'Is the harbour open?'};
+    for (final (stored, question, before) in <(Object, Object, int)>[
+      ('Is the harbour open?', 'Is the harbour open? ', 6),
+      ('Until ten.', 'Is the harbour open?', 7),
+      ([words, picture], [words, picture], 6),
+      ([words, words], [words, words], 6),
+      ([words], [words, picture], 7),
+    ]) {
+      check(
+        hermesNewestRowBefore([
+          {'id': 3, 'role': 'assistant', 'content': 'It is.'},
+          {'id': 7, 'role': 'user', 'content': stored},
+        ], question),
+      ).equals(before);
     }
   });
 

@@ -38,6 +38,9 @@ final class FakeHermesServer {
   /// The runs that a client stopped.
   final List<String> stopped = [];
 
+  /// Once the first was.
+  final Completer<void> firstStop = Completer<void>();
+
   /// Every request to the Conduit push plugin
   /// (`POST /api/platforms/conduit/events`), oldest first. While
   /// [pluginMissing], each is answered as a Hermes without the plugin is.
@@ -430,6 +433,7 @@ final class FakeHermesServer {
       }
       if (segments.length == 4 && segments[3] == 'stop') {
         stopped.add(runId);
+        if (!firstStop.isCompleted) firstStop.complete();
         return json(<String, dynamic>{'run_id': runId, 'status': 'stopping'});
       }
       if (segments.length == 4 && segments[3] == 'events') {
