@@ -143,6 +143,7 @@ impl HermesRoomPane {
                         Box::new(MessageMenu {
                             message_id: key.clone(),
                             command,
+                            in_thread: false,
                             position,
                         })
                     };

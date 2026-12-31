@@ -274,6 +274,7 @@ fn a_message_that_was_not_sent_goes_again_or_goes(cx: &mut TestAppContext) {
         let menu = MessageMenu {
             message_id: "message:one".into(),
             command,
+            in_thread: false,
             position: Default::default(),
         };
         pane.update(vcx, |p, cx| p.run_message(&menu, cx));
