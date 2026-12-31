@@ -167,7 +167,7 @@ fn a_file_refused_without_a_session_is_stored_once_there_is_one(cx: &mut TestApp
 
     disk.full.store(false, std::sync::atomic::Ordering::SeqCst);
     there(&daemon);
-    store.update(cx, |s, cx| s.sessions_are(&[], cx));
+    store.update(cx, |s, cx| s.sessions_are(&[], "", cx));
     cx.run_until_parked();
     // With its copy; it was still on its way to the server.
     assert_eq!(disk.files("new"), [("Slow.md".into(), true, None, true)]);

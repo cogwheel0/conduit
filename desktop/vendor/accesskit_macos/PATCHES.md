@@ -2,7 +2,9 @@
 
 A copy of `accesskit_macos` 0.26.3 from crates.io (MIT OR Apache-2.0, see
 LICENSE-APACHE), used through `[patch.crates-io]` in `desktop/Cargo.toml`.
-Only `src/`, the README, the licence and the manifest are kept.
+Only `src/`, the README, the licence and the manifest are kept. The manifest
+says `publish = false`, so the licence notices list the crate once
+(`packaging/notices`).
 
 ## Changes
 

@@ -116,3 +116,38 @@ fn whoever_signs_in_there_has_a_box_of_their_own(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// The first one to sign in there takes nobody's place: what is on screen stays. The next
+/// one does.
+#[gpui_kit::test]
+fn the_first_one_to_sign_in_there_is_no_other_person(cx: &mut TestAppContext) {
+    use crate::stores::composer::DraftsRead;
+    let (daemon, stores, pane, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::stores::chat_list::follow_person(&stores, cx));
+    let drafts = answers(&daemon, Drafts::default());
+    let says = |word: &'static str, signed_in: bool, vcx: &mut VisualTestContext| {
+        let mut lab = account("lab", "Avery", true, signed_in);
+        if !signed_in {
+            lab.user = None;
+        }
+        let mut all = list(vec![lab]);
+        all.in_charge = word.into();
+        daemon.returns::<methods::AccountsList>(all.clone());
+        stores.accounts.update(vcx, |a, cx| a.adopt(all, cx));
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(15));
+        wait_past_saves(vcx);
+        vcx.update(|_, cx| DraftsRead::person_of(Some("lab"), cx))
+    };
+    says("nobody", false, vcx);
+    types("High tide?", &pane, vcx);
+    wait_past_saves(vcx);
+    drafts.lock().unwrap().signed_in = true;
+    assert_eq!(says("first", true, vcx), 0);
+    assert_eq!(text_of(&pane, vcx), "");
+    // Another one has other drafts.
+    daemon.on::<methods::DraftsGet>(|_| {
+        Ok(serde_json::json!({"text": "", "stored": true, "keptIn": "of the next"}))
+    });
+    assert_eq!(says("second", true, vcx), 1);
+}

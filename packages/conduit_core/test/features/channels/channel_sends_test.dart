@@ -374,6 +374,12 @@ void main() {
       container.invalidate(channelMessagesProvider);
       async.elapse(const Duration(seconds: 1));
       expect(shown(), ['Hello', 'ok', 'One!', 'Two!']);
+
+      // What is written from then on comes after them.
+      server.store('Later', by: 'bea');
+      container.invalidate(channelMessagesProvider);
+      async.elapse(const Duration(seconds: 1));
+      expect(shown(), ['Hello', 'ok', 'One!', 'Two!', 'Later']);
     });
   });
 

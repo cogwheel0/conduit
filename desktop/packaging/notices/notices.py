@@ -205,6 +205,28 @@ def bundled(repo: Path, args) -> list[str]:
         ("dart_dagre", "mermaid_core includes a modified copy of dart_dagre (Apache-2.0).", dagre),
     ):
         out.append(section(title, [about, "", fence(read(text))]))
+    logos = read(repo / "THIRD_PARTY_NOTICES.md").split("\n## models.dev logos\n", 1)[1]
+    out.append(
+        section(
+            "models.dev logos",
+            [
+                "The logos of providers and models, bundled with the app and conduitd (MIT).",
+                "",
+                fence(logos.split("\n## ", 1)[0].strip()),
+            ],
+        )
+    )
+    # Among Conduit's own packages, which the Dart packages below leave out.
+    out.append(
+        section(
+            "ddgs",
+            [
+                "conduitd's web search, conduit_ddgs, is a modified copy of ddgs (MIT).",
+                "",
+                fence(read(repo / "packages/conduit_ddgs/LICENSE")),
+            ],
+        )
+    )
     novnc = read(repo / "assets/computer/novnc-LICENSE.txt")
     novnc_version = re.search(r"noVNC (\d+\.\d+\.\d+)", novnc).group(1)
     out.append(
@@ -248,6 +270,16 @@ def bundled(repo: Path, args) -> list[str]:
         body = ["The KaTeX math fonts, through ratex-katex-fonts (SIL Open Font License 1.1).", ""]
         if (fonts / "FONT_NOTICE.txt").exists():
             body += [fence(read(fonts / "FONT_NOTICE.txt")), ""]
+        # The fonts' own lines, which OFL.txt goes without: the copyright and the
+        # reserved name in each file's name table.
+        body += [
+            "Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>)",
+            "Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>),",
+            "with Reserved Font Names KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur,",
+            "KaTeX_Main, KaTeX_Math, KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1,",
+            "KaTeX_Size2, KaTeX_Size3, KaTeX_Size4, KaTeX_Typewriter.",
+            "",
+        ]
         body.append(fence(read(fonts / "OFL.txt")))
         out.append(section("KaTeX fonts", body))
     return out

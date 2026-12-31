@@ -87,6 +87,14 @@ void modelForSendTests() {
     final defaultModel = Completer<Model?>();
     final container = await open(tester, defaultModel.future);
     await send(tester, 'Any herons?');
+    // Out of the box, the words stand where they were.
+    expect(find.text('Any herons?'), findsNothing);
+    expect(
+      tester
+          .state<ChatSendFlightScopeState>(find.byType(ChatSendFlightScope))
+          .showsCopy,
+      isTrue,
+    );
     await tester.tap(
       find.byKey(const ValueKey<String>('folder-page-model-selector')),
     );

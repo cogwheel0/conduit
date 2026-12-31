@@ -41,8 +41,9 @@ final class _Store extends ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) async {
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) async {
     final held = this.held;
     this.held = null;
     await held?.future;
@@ -71,6 +72,7 @@ final class _Store extends ComposerDraftStore {
 
 void main() {
   const words = 'Fold a paper lantern.';
+  late AppDatabase database;
   late _Store store;
   late DraftInput input;
   late MessageBoxes boxes;
@@ -101,7 +103,7 @@ void main() {
   }
 
   setUp(() {
-    final database = AppDatabase(NativeDatabase.memory());
+    database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     store = _Store(database);
     input = DraftInput();
@@ -370,6 +372,54 @@ void main() {
       ..contains('Theirs');
   });
 
+  for (final (what, covered) in [
+    ('over what a text put in covers', 'Underneath'),
+    ('over plain words', null),
+  ]) {
+    test('words that come back once their box is gone are $what', () async {
+      await box.bind(chat('a'));
+      await type(draft('Which shelf?'));
+      box.emptyFor(1);
+      await box.dispose();
+      store.rows['a'] = covered == null
+          ? draft('Newer')
+          : coverDraft(draft('Newer'), (
+              draft: draft(covered),
+              since: DateTime.utc(2026),
+            ));
+
+      await box.giveBack(chat('a'), draft('Which shelf?'));
+
+      final stored = uncoverDraft(store.rows['a']!);
+      check(stored.shown).equals(draft('Which shelf?\n\nNewer'));
+      check(
+        stored.covered?.draft,
+      ).equals(covered == null ? null : draft(covered));
+    });
+  }
+
+  test('words that come back reach the box that shows their draft now, and its '
+      'next letter keeps them', () async {
+    await box.bind(chat('a'));
+    await type(draft('Which shelf?'));
+    box.emptyFor(1);
+    await box.dispose();
+    final later = DraftInput();
+    final second = ComposerDraftBinding(
+      later,
+      boxes: boxes,
+      onFailure: (_, _) {},
+    );
+    addTearDown(second.dispose);
+    await second.bind(chat('a'));
+
+    await box.giveBack(chat('a'), draft('Which shelf?'));
+    check(later.text).equals(draft('Which shelf?'));
+    later.replacePlainText(draft('Which shelf? And'));
+    await second.flush();
+    check(store.rows['a']).equals(draft('Which shelf? And'));
+  });
+
   test('a saved temporary chat keeps its words, and stores them under its new '
       'id', () async {
     await box.bind(chat('local:tide', temporary: true));
@@ -381,6 +431,65 @@ void main() {
     check(store.rows['stored']).equals('Half a thought more');
     check(failures).isEmpty();
   });
+
+  final refused = draftWithMessages('', [words]);
+  final mine = draftWithMessages('', ['Mine']);
+  for (final (what, from, now) in [
+    ('a temporary new chat, while an ordinary one is open,', true, false),
+    ('an ordinary new chat, while a temporary one is open,', false, true),
+  ]) {
+    test('a refused message of $what is in its own draft again', () async {
+      ComposerDraftContext newChat({required bool temporary}) =>
+          chat('', scope: 'new:', temporary: temporary);
+      await box.bind(newChat(temporary: from));
+      await type(refused);
+      box.emptyFor(1);
+      await box.bind(newChat(temporary: now));
+      await type(mine);
+
+      await box.giveBack(newChat(temporary: from), refused);
+      await box.flush();
+      check(input.text).equals(mine);
+      check(store.rows['']).equals(from ? mine : refused);
+      // What a box shows goes along from one kind of new chat to the other.
+      await box.bind(chat('other'));
+      await box.bind(newChat(temporary: from));
+      check(input.text).equals(refused);
+    });
+  }
+
+  test(
+    'a refused message goes back to the draft of its own storage, and to the '
+    'box that shows it',
+    () async {
+      final origin = chat('', scope: 'new:');
+      await box.bind(origin);
+      await type(refused);
+      box.emptyFor(1);
+      final elsewhere = _Store(database);
+      await box.bind((
+        owner: origin.owner,
+        scope: origin.scope,
+        chatId: origin.chatId,
+        store: elsewhere,
+        temporary: false,
+      ));
+      final input2 = DraftInput();
+      final box2 = ComposerDraftBinding(
+        input2,
+        boxes: boxes,
+        onFailure: (_, _) {},
+      );
+      addTearDown(box2.dispose);
+      await box2.bind(origin);
+
+      await box.giveBack(origin, refused);
+      check(input.text).isEmpty();
+      check(input2.text).equals(refused);
+      check(store.rows['']).equals(refused);
+      check(elsewhere.rows['']).isNull();
+    },
+  );
 
   for (final (what, next) in <(String, Future<void> Function())>[
     ('another chat is opened', () => box.bind(chat('third'))),
