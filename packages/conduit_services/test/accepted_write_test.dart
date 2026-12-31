@@ -114,6 +114,7 @@ final class _Server implements HttpClientAdapter {
                 for (final MapEntry(:key, :value) in _item.entries)
                   if (key != 'write_access' && !(short && key == 'content'))
                     key: value,
+                if (path.endsWith('/toggle')) 'is_active': false,
               },
       ),
       200,
@@ -191,7 +192,9 @@ void main() {
             WorkspaceService(c)
                 .duplicate(WorkspaceDuplicate(kind: kind, id: 'tides')),
         'workspace ${kind.name}: toggle': (c) =>
-            WorkspaceService(c).toggle(WorkspaceRef(kind: kind, id: 'tides')),
+            WorkspaceService(c).toggle(
+              WorkspaceToggle(kind: kind, id: 'tides', active: false),
+            ),
       },
     },
     'workspace prompts: another version': (c) => WorkspaceService(c)

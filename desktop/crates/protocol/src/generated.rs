@@ -21825,6 +21825,15 @@ pub struct WorkspaceRef {
     pub id: String,
 }
 
+/// `workspace.toggle` params: the side item `id` is to have.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceToggle {
+    pub kind: WorkspaceKind,
+    pub id: String,
+    pub active: bool,
+}
+
 /// Something a model can be tied to, by id with a name to show.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27620,13 +27629,13 @@ pub mod methods {
 
     /// Switches a model, prompt or skill on or off; answers with it.
     ///
-    /// `workspace.toggle`: WorkspaceRef -> WorkspaceItem.
+    /// `workspace.toggle`: WorkspaceToggle -> WorkspaceItem.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct WorkspaceToggle;
 
     impl RpcMethod for WorkspaceToggle {
         const NAME: &'static str = "workspace.toggle";
-        type Params = super::WorkspaceRef;
+        type Params = super::WorkspaceToggle;
         type Result = super::WorkspaceItem;
     }
 
@@ -31516,7 +31525,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "workspace.toggle",
-        params: Some("WorkspaceRef"),
+        params: Some("WorkspaceToggle"),
         result: Some("WorkspaceItem"),
     },
     MethodSpec {
@@ -34260,6 +34269,7 @@ pub mod conformance {
         "WorkspaceSectionAccess",
         "WorkspaceSkillDto",
         "WorkspaceTextFile",
+        "WorkspaceToggle",
         "WorkspaceToolDto",
         "WorkspaceUrl",
         "WorkspaceValves",
@@ -35188,6 +35198,7 @@ pub mod conformance {
             "WorkspaceSectionAccess" => roundtrip::<super::WorkspaceSectionAccess>(json),
             "WorkspaceSkillDto" => roundtrip::<super::WorkspaceSkillDto>(json),
             "WorkspaceTextFile" => roundtrip::<super::WorkspaceTextFile>(json),
+            "WorkspaceToggle" => roundtrip::<super::WorkspaceToggle>(json),
             "WorkspaceToolDto" => roundtrip::<super::WorkspaceToolDto>(json),
             "WorkspaceUrl" => roundtrip::<super::WorkspaceUrl>(json),
             "WorkspaceValves" => roundtrip::<super::WorkspaceValves>(json),
@@ -36105,6 +36116,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2f821da3a591, // dto WorkspaceSectionAccess
     0x891c19aea565, // dto WorkspaceSkillDto
     0xf25fe8cccfcc, // dto WorkspaceTextFile
+    0xabfede5df81f, // dto WorkspaceToggle
     0xa5ae5a0b53d9, // dto WorkspaceToolDto
     0xfdbcc1444853, // dto WorkspaceUrl
     0x81708b4d6b72, // dto WorkspaceValves
@@ -36865,7 +36877,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x830009964cb7, // method workspace.saveValves
     0x36893f8663cc, // method workspace.setAccess
     0xa86cb25fb851, // method workspace.skillFromMarkdown
-    0x611eb1c2f824, // method workspace.toggle
+    0x59a2d9339ec5, // method workspace.toggle
     0x3efd3b45f875, // method workspace.toolFromUrl
     0x2eb9b737db00, // method workspace.valves
     0x49d44b40f9d4, // name ConduitErrorCodes.accountArchived

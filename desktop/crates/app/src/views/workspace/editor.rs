@@ -29,6 +29,8 @@ use crate::views::{forms, not_loaded};
 /// What an editor tells the pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorEvent {
+    /// The editor shows its item as it was read.
+    Adopted,
     /// A new item was made, with this id.
     Created(String),
     /// The item was saved.

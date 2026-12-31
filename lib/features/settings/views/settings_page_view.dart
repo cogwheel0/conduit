@@ -740,9 +740,14 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     final detail = widget.detail;
     if (detail.busy) {
       // Done is working: it turns until the page is described again.
-      return const SizedBox.square(
-        dimension: 22,
-        child: AdaptiveProgressIndicator(strokeWidth: 2),
+      return SizedBox.square(
+        dimension: conduitScaledControlExtent(context),
+        child: const Center(
+          child: SizedBox.square(
+            dimension: 22,
+            child: AdaptiveProgressIndicator(strokeWidth: 2),
+          ),
+        ),
       );
     }
     final confirm = detail.confirmActionId;

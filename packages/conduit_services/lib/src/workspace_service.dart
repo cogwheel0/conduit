@@ -16,6 +16,7 @@ import 'package:conduit_core/features/workspace/providers/workspace_capabilities
 import 'package:conduit_core/features/workspace/providers/workspace_knowledge_files.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_model_relationships.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_switches.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -526,19 +527,22 @@ final class WorkspaceService {
     _announce(ref.kind, ref.id);
   });
 
-  Future<WorkspaceItem> toggle(WorkspaceRef ref) => _guard(() async {
+  Future<WorkspaceItem> toggle(WorkspaceToggle ref) => _guard(() async {
+    Future<T> turned<T>(WorkspaceSwitching<T> items) async =>
+        (await items.setActive(ref.id, ref.active)).item ??
+        (throw StateError('Pressed once more, and refused.'));
     final item = switch (ref.kind) {
       WorkspaceKind.models => _modelItem(
-        await _container.read(workspaceModelsProvider.notifier).toggle(ref.id),
+        await turned(_container.read(workspaceModelsProvider.notifier)),
       ),
       WorkspaceKind.prompts => _promptItem(
-        await _container.read(workspacePromptsProvider.notifier).toggle(ref.id),
+        await turned(_container.read(workspacePromptsProvider.notifier)),
       ),
       WorkspaceKind.skills => _skillItem(
-        await _container.read(workspaceSkillsProvider.notifier).toggle(ref.id),
+        await turned(_container.read(workspaceSkillsProvider.notifier)),
       ),
       WorkspaceKind.tools => _toolItem(
-        await _container.read(workspaceToolsProvider.notifier).toggle(ref.id),
+        await turned(_container.read(workspaceToolsProvider.notifier)),
       ),
       WorkspaceKind.knowledge => throw _invalid(
         'knowledge cannot be switched off',
@@ -550,19 +554,18 @@ final class WorkspaceService {
 
   /// Saves who has access, and reads back what the server kept. Not known to
   /// be saved, it says so by the reason a sharing sheet knows.
-  Future<WorkspaceDetail> setAccess(WorkspaceAccessEdit edit) =>
-      _guard(
-        () => saveWorkspaceAccess(
-          _container,
-          edit,
-          modelName: () async =>
-              (await _api().getWorkspaceModel(edit.id) ??
-                      (throw _notFound(edit.kind, edit.id)))
-                  .name,
-          written: () => _announce(edit.kind, edit.id),
-          detail: () => _detail(edit.kind, edit.id),
-        ),
-      );
+  Future<WorkspaceDetail> setAccess(WorkspaceAccessEdit edit) => _guard(
+    () => saveWorkspaceAccess(
+      _container,
+      edit,
+      modelName: () async =>
+          (await _api().getWorkspaceModel(edit.id) ??
+                  (throw _notFound(edit.kind, edit.id)))
+              .name,
+      written: () => _announce(edit.kind, edit.id),
+      detail: () => _detail(edit.kind, edit.id),
+    ),
+  );
 
   Future<WorkspacePrincipals> principals(WorkspacePrincipalQuery query) =>
       _guard(() async {
@@ -897,14 +900,13 @@ final class WorkspaceService {
   // Tools
   // ---------------------------------------------------------------------------
 
-  Future<WorkspaceValves> valves(WorkspaceValvesQuery query) => _guard(
-    () async {
-      final tools = _container.read(workspaceToolsProvider.notifier);
-      final id = query.toolId;
-      final (spec, values) = await tools.valvesOf(id, user: query.user);
-      return _valvesOf(query, spec, values);
-    },
-  );
+  Future<WorkspaceValves> valves(WorkspaceValvesQuery query) =>
+      _guard(() async {
+        final tools = _container.read(workspaceToolsProvider.notifier);
+        final id = query.toolId;
+        final (spec, values) = await tools.valvesOf(id, user: query.user);
+        return _valvesOf(query, spec, values);
+      });
 
   WorkspaceValves _valvesOf(
     WorkspaceValvesQuery query,
@@ -933,10 +935,7 @@ final class WorkspaceService {
         if (valves.edits.isNotEmpty) {
           // The form's rows as text: typed by the schema over what the
           // server holds now, as the phone's valve form saves them.
-          final (spec, current) = await tools.valvesOf(
-            id,
-            user: valves.user,
-          );
+          final (spec, current) = await tools.valvesOf(id, user: valves.user);
           if (spec == null) throw _invalid('this tool has no valves');
           known = spec;
           values = Map<String, dynamic>.of(current);
@@ -1080,12 +1079,7 @@ final class WorkspaceService {
       // while that account is still the one signed in.
       sameAccount();
       _announce(request.kind, copyId);
-      final detail = await _afterWrite(
-        session,
-        request.kind,
-        copyId,
-        written,
-      );
+      final detail = await _afterWrite(session, request.kind, copyId, written);
       sameAccount();
       return detail;
     },
@@ -1581,7 +1575,8 @@ final class WorkspaceService {
   }
 
   static String _reason(Object error) => switch (error) {
-    DioException() => serverSaid(error)?.words ?? 'HTTP ${error.response?.statusCode}',
+    DioException() =>
+      serverSaid(error)?.words ?? 'HTTP ${error.response?.statusCode}',
     WorkspaceModelBaseRequiredException() => 'needs a base model',
     _ => error.toString(),
   };
@@ -1604,7 +1599,6 @@ final class WorkspaceService {
     final safe = name.trim().replaceAll(RegExp(r'[^A-Za-z0-9._ -]+'), '_');
     return safe.isEmpty ? 'export' : safe;
   }
-
 }
 
 /// A section notifier's filters and paging, by name.

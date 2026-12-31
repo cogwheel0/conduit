@@ -13,6 +13,8 @@ import 'package:conduit_core/features/workspace/models/workspace_resources.dart'
 import 'package:conduit_core/features/workspace/models/workspace_transfer.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_switches.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -224,6 +226,20 @@ final class WorkspaceListItem {
 
   /// The functions a tool offers, which its row names while it is on.
   final int? functionCount;
+
+  /// The item with the side its switch shows.
+  WorkspaceListItem switched(bool Function(String id, bool said) shown) =>
+      WorkspaceListItem(
+        id: id,
+        title: title,
+        subtitle: subtitle,
+        isActive: shown(id, isActive),
+        writeAccess: writeAccess,
+        toggleable: toggleable,
+        external: external,
+        functionCount: functionCount,
+        avatarBytes: avatarBytes,
+      );
 
   factory WorkspaceListItem.model(WorkspaceModelSummary model) {
     final row = workspaceCollectionRowText(model);
@@ -753,6 +769,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
     if (gate != WorkspaceGateStatus.ready) {
       return WorkspaceListState(section: section, gate: gate);
     }
+    final switches = _ref.read(workspaceSwitchesProvider);
     final ({
       List<WorkspaceListItem>? items,
       bool loading,
@@ -769,7 +786,9 @@ class WorkspaceSettingsPages extends SettingsPageModule {
         final value = _ref.read(workspaceModelsProvider);
         final data = value.value;
         list = (
-          items: data?.items.map(WorkspaceListItem.model).toList(),
+          items: data?.items
+              .map((it) => WorkspaceListItem.model(it).switched(switches.models.shown))
+              .toList(),
           loading: value.isLoading || (data?.isLoading ?? false),
           failed: value.hasError || data?.error != null,
           query: data?.query ?? '',
@@ -796,7 +815,9 @@ class WorkspaceSettingsPages extends SettingsPageModule {
         final value = _ref.read(workspacePromptsProvider);
         final data = value.value;
         list = (
-          items: data?.items.map(WorkspaceListItem.prompt).toList(),
+          items: data?.items
+              .map((it) => WorkspaceListItem.prompt(it).switched(switches.prompts.shown))
+              .toList(),
           loading: value.isLoading || (data?.isLoading ?? false),
           failed: value.hasError || data?.error != null,
           query: data?.query ?? '',
@@ -809,7 +830,9 @@ class WorkspaceSettingsPages extends SettingsPageModule {
         final value = _ref.read(workspaceToolsProvider);
         final data = value.value;
         list = (
-          items: data?.items.map(WorkspaceListItem.tool).toList(),
+          items: data?.items
+              .map((it) => WorkspaceListItem.tool(it).switched(switches.tools.shown))
+              .toList(),
           loading: value.isLoading || (data?.isLoading ?? false),
           failed: value.hasError || data?.error != null,
           query: data?.query ?? '',
@@ -822,7 +845,9 @@ class WorkspaceSettingsPages extends SettingsPageModule {
         final value = _ref.read(workspaceSkillsProvider);
         final data = value.value;
         list = (
-          items: data?.items.map(WorkspaceListItem.skill).toList(),
+          items: data?.items
+              .map((it) => WorkspaceListItem.skill(it).switched(switches.skills.shown))
+              .toList(),
           loading: value.isLoading || (data?.isLoading ?? false),
           failed: value.hasError || data?.error != null,
           query: data?.query ?? '',
@@ -999,7 +1024,8 @@ class WorkspaceSettingsPages extends SettingsPageModule {
       case 'list-retry':
         await _refresh(section);
       case 'list-active' when row.extra != null:
-        await _toggle(l10n, section, row.extra!);
+        // Not awaited: Settings hands over the next press once this is done.
+        unawaited(_toggle(l10n, section, row.extra!));
       case 'list-delete' when row.extra != null:
         await _delete(l10n, section, row.extra!);
       case 'list-import':
@@ -1048,26 +1074,45 @@ class WorkspaceSettingsPages extends SettingsPageModule {
     if (_listsShown.contains(section)) await _applyList(l10n, section);
   }
 
+  /// The row shows it at once, and waits for nothing.
   Future<void> _toggle(
     AppLocalizations l10n,
     WorkspaceSection section,
     String itemId,
-  ) => _withBusy(l10n, section, itemId, () async {
-    switch (section) {
-      case WorkspaceSection.models:
-        await _ref.read(workspaceModelsProvider.notifier).toggle(itemId);
-        _ref.invalidate(workspaceModelDetailProvider(itemId));
-      case WorkspaceSection.tools:
-        await _ref.read(workspaceToolsProvider.notifier).toggle(itemId);
-        _ref.invalidate(workspaceToolDetailProvider(itemId));
-      case WorkspaceSection.skills:
-        await _ref.read(workspaceSkillsProvider.notifier).toggle(itemId);
-        _ref.invalidate(workspaceSkillDetailProvider(itemId));
-      default:
-        await _ref.read(workspacePromptsProvider.notifier).toggle(itemId);
-        _ref.invalidate(workspacePromptDetailProvider(itemId));
+  ) async {
+    final item = _listState(section).items
+        ?.where((item) => item.id == itemId)
+        .firstOrNull;
+    if (item == null) return;
+    final on = !item.isActive;
+    final session = WorkspaceSessionIdentity.read(_ref);
+    _notices.remove(section);
+    try {
+      await switch (section) {
+        WorkspaceSection.models =>
+          _ref.read(workspaceModelsProvider.notifier).setActive(itemId, on),
+        WorkspaceSection.tools =>
+          _ref.read(workspaceToolsProvider.notifier).setActive(itemId, on),
+        WorkspaceSection.skills =>
+          _ref.read(workspaceSkillsProvider.notifier).setActive(itemId, on),
+        _ => _ref.read(workspacePromptsProvider.notifier).setActive(itemId, on),
+      };
+    } on WorkspaceSessionChanged {
+      // Another account's list now: it says nothing of this.
+      return;
+    } catch (error, stackTrace) {
+      // Refused, but of the account before.
+      if (!session.isCurrent(_ref)) return;
+      DebugLogger.error(
+        'workspace-switch-failed',
+        scope: 'settings/workspace',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _notices[section] = (text: _saveFailed(l10n, section), error: true);
     }
-  }, failure: _saveFailed(l10n, section));
+    if (_listsShown.contains(section)) await _applyList(l10n, section);
+  }
 
   String _saveFailed(AppLocalizations l10n, WorkspaceSection section) =>
       switch (section) {
