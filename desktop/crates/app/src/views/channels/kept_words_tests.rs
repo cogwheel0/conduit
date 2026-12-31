@@ -592,3 +592,28 @@ fn a_message_that_was_not_sent_goes_back_behind_the_words_there(cx: &mut TestApp
         });
     }
 }
+
+#[gpui_kit::test]
+fn who_types_in_a_thread_doesnt_type_in_the_channel(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
+    vcx.run_until_parked();
+    for (in_thread, told) in [(true, 0), (false, 1)] {
+        pane.update_in(vcx, |p, window, cx| {
+            let composer = match in_thread {
+                true => &p.thread_composer,
+                false => &p.composer,
+            };
+            composer.update(cx, |c, cx| {
+                c.set_text("Kelp", window, cx);
+                // As a key does it.
+                c.input.update(cx, |_, cx| cx.emit(InputEvent::Change));
+            })
+        });
+        vcx.run_until_parked();
+        let typing = daemon.calls::<methods::ChannelsTyping>().len();
+        assert_eq!(typing, told, "in the thread: {in_thread}");
+    }
+}
