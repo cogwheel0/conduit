@@ -445,6 +445,8 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         epoch: listing.epoch,
         sequence: listing.sequence,
         turns: List.unmodifiable([own, ...listing.turns]),
+        // Its own question is in its chat already.
+        asked: listing.asked.difference({own.id}),
       );
       _queueChanges.add(_storedIdForRuntime(runtime) ?? runtime);
     }
@@ -573,6 +575,22 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     cancelToken: cancelToken,
     follows: started,
   );
+
+  /// Stops [started] at Hermes, followed or not.
+  Future<void> stopTurn(HermesStartedTurn started) async {
+    try {
+      await _canonicalInterrupt(
+        await _resume(started.storedId),
+        admissionId: started.turn.id,
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'started-turn-not-stopped',
+        scope: 'hermes/queue',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
 
   /// Reads [storedId]'s queue from the gateway, attaching the chat on this
   /// socket so later changes come as events. Null when the gateway lists

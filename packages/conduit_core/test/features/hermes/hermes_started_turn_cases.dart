@@ -282,6 +282,147 @@ void _startedTurnCases(
     ]);
   });
 
+  for (final (what, sent, settled) in [
+    ('sent from here, is over', true, true),
+    ('sent from here, is still told', true, false),
+    ('that waited, too, is still told', false, false),
+  ]) {
+    test('that waited has none of the words of the one before it: that, $what',
+        () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      final last = _pendingRow('adm-2', 3, text: 'And back?');
+      if (sent) {
+        durableSend(app, 'When does the ferry go?', null).ignore();
+        await _settle();
+        await pumpEventQueue();
+        check(gateway().calls('prompt.submit')).length.equals(1);
+        turn('message.start', 'adm-1');
+        info([last], running: true, admission: 'adm-1');
+      } else {
+        final first = _pendingRow('adm-1', 2, text: 'When does the ferry go?');
+        await waits(first);
+        info([first, last], running: false);
+        turn('message.start', 'adm-1');
+      }
+      turn('message.delta', 'adm-1', {'text': 'At '});
+      await _settle();
+      turn('message.delta', 'adm-1', {'text': 'nine.'});
+      if (settled) {
+        turn('message.complete', 'adm-1', {'text': 'At nine.'});
+        info([last], running: false, admission: 'adm-1');
+      }
+      turn('message.start', 'adm-2');
+      await _settle();
+      turn('message.delta', 'adm-2', {'text': 'At '});
+      await _settle();
+      Iterable<String> words() {
+        app.read(chatMessagesProvider.notifier).syncStreamingBuffer();
+        return shown().map((message) => message.$2);
+      }
+
+      check(words()).deepEquals([
+        'When does the ferry go?',
+        'At nine.',
+        'And back?',
+        'At ',
+      ]);
+      turn('message.delta', 'adm-2', {'text': 'ten.'});
+      turn('message.complete', 'adm-2', {'text': 'At ten.'});
+      info(const [], running: false, admission: 'adm-2');
+      await _settle();
+      await pumpEventQueue();
+      check(words().last).equals('At ten.');
+      check(shown().last.$3).isFalse();
+    });
+  }
+
+  /// adm-1 begins, and the socket goes in the same moment: what follows it has to read
+  /// the session first, which [resumes] answers.
+  Future<void> beginsAsTheSocketGoes(
+    Object? Function(Map<String, dynamic> params) resumes,
+  ) async {
+    await service().readQueue('local-1');
+    await waits(_pendingRow('adm-1', 2, text: 'When does the ferry go?'));
+    gateway().handler = (method, params) => method == 'session.resume'
+        ? resumes(params)
+        : gateway().defaults(method, params);
+    turn('message.start', 'adm-1');
+    gateway().incoming.addError(StateError('gone'));
+    await _settle();
+  }
+
+  /// Hermes answers what [beginsAsTheSocketGoes] left silent, and all that comes.
+  void answersReads() {
+    gateway().handler = null;
+    final reads = [
+      for (final frame in gateway().sent)
+        if (frame['method'] == 'session.resume') frame['id'],
+    ];
+    for (final id in reads) {
+      gateway().incoming.add(
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'id': id,
+          'result': gateway().snapshot('local-1'),
+        }),
+      );
+    }
+  }
+
+  test('that this device cannot follow is not offered to be sent again',
+      () async {
+    open(_NativeHermesChat.new);
+    await beginsAsTheSocketGoes(
+      (_) => throw const _Refusal(-32000, 'storage_unavailable'),
+    );
+    await pumpEventQueue();
+    final answer = app.read(chatMessagesProvider).last;
+    check(answer.isStreaming).isFalse();
+    check(answer.error).isNotNull().has((error) => error.turnMayHaveRun, 'may have run').isTrue();
+  });
+
+  test('is stopped at Hermes by a Stop before this device follows it',
+      () async {
+    open(_NativeHermesChat.new);
+    await beginsAsTheSocketGoes((_) => _Authority.silent);
+    check(shown().last.$3).isTrue();
+    unawaited(app.read(stopGenerationSettledProvider)());
+    await _settle();
+    answersReads();
+    await _settle();
+    await pumpEventQueue();
+    check(gateway().calls('prompt.cancel').map((call) => call['admission_id']))
+        .deepEquals(['adm-1']);
+  });
+
+  test('and the next are both whole when this device follows the first only after '
+      'they ended', () async {
+    open(_NativeHermesChat.new);
+    await beginsAsTheSocketGoes((_) => _Authority.silent);
+    final last = _pendingRow('adm-2', 3, text: 'And back?');
+    info([last], running: true, admission: 'adm-1');
+    turn('message.complete', 'adm-1', {'text': 'At nine.'});
+    info([last], running: false, admission: 'adm-1');
+    turn('message.start', 'adm-2');
+    turn('message.delta', 'adm-2', {'text': 'At ten.'});
+    turn('message.complete', 'adm-2', {'text': 'At ten.'});
+    info(const [], running: false, admission: 'adm-2');
+    await _settle();
+    check([for (final (_, _, streams) in shown()) streams])
+        .deepEquals([false, true, false, true]);
+
+    answersReads();
+    await _settle();
+    await pumpEventQueue();
+    check(shown()).deepEquals([
+      ('user', 'When does the ferry go?', false),
+      ('assistant', 'At nine.', false),
+      ('user', 'And back?', false),
+      ('assistant', 'At ten.', false),
+    ]);
+  });
+
   for (final (what, chat, more) in <
     (String, ActiveConversationNotifier Function(), Map<String, Object?>)
   >[

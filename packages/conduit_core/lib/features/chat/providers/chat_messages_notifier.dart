@@ -3007,6 +3007,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (messages.any((message) => message.role == 'user')) {
       _dropAnswersOfEarlierStops();
     }
+    // The words not yet in the list are the last answer's, and stay with it.
+    if (state.lastOrNull?.isStreaming ?? false) {
+      _syncStreamingBufferToState();
+      _clearStreamingBuffer();
+      _clearStreamingContent();
+    }
     state = [...state, ...messages];
     for (final message in messages.reversed) {
       if (message.role == 'assistant' && message.isStreaming) {

@@ -2189,7 +2189,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       source: _hermesSource(ref),
       // The Desktop gateway's connects and opens the session; its prompt is
       // sent under its stream.
-      startThrows: service is HermesDesktopTurnService
+      startThrows: _followed[owner] != null
+          ? HermesTurnStart.accepted
+          : service is HermesDesktopTurnService
           ? HermesTurnStart.notSent
           : HermesTurnStart.sent,
       startTurn: (turnCancelToken) => projection.started(switch (service) {

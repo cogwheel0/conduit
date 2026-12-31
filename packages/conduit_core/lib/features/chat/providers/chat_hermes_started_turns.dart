@@ -162,6 +162,14 @@ void _followHermesTurn(
   _noteHermesRunStart(ref, service, storedId, usesOpenWebUiBackend: false);
   final owner = _HermesConversationOwner.capture(ref, chat);
   _followed[owner] = started;
+  final cancelToken = CancelToken();
+  // Already running at Hermes, so also before this device follows it. It can be another
+  // device's: nothing but a Stop ends it there.
+  unawaited(
+    cancelToken.whenCancel.then((ended) async {
+      if (ended.error == kHermesTurnStopped) await service.stopTurn(started);
+    }),
+  );
   unawaited(
     _dispatchHermesRunFromChat(
       ref,
@@ -174,6 +182,7 @@ void _followHermesTurn(
       model: model,
       question: HermesHistoryQuestion(),
       capturedOwner: owner,
+      preRegisteredCancelToken: cancelToken,
     ).catchError((Object error) {
       DebugLogger.warning(
         'started-turn-not-followed',

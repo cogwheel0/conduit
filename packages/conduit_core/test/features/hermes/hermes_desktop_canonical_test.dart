@@ -28,6 +28,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         AnswerAskedHere,
         ChatMessagesNotifier,
         chatMessagesProvider,
+        durableSend,
         hermesTrustedMixedSessionProvider,
         stopGenerationSettledProvider;
 import 'package:conduit_core/models/chat_message.dart';

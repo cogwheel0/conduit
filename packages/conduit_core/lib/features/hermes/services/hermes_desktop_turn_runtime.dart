@@ -661,10 +661,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       reconcileAfterDisconnect();
     });
     Future<void> interruptTurn() async {
-      if (hermesTurnIsLeft(cancelToken)) return;
-      // It can be another device's: nothing but a Stop ends it there.
-      final why = cancelToken?.cancelError?.error;
-      if (follows != null && why != kHermesTurnStopped) return;
+      // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
+      if (follows != null || hermesTurnIsLeft(cancelToken)) return;
       try {
         if (canonical) {
           await _canonicalInterrupt(binding, admissionId: admissionId);
@@ -760,7 +758,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     controller.add(HermesResponseCreated(binding.runtimeId));
     if (follows != null) {
       for (final event in before) {
-        if (!terminal && event.admissionId == admissionId) handleEvent(event);
+        // Once it is over, they are of the turn after it.
+        if (terminal) {
+          _eventBuffer.add(event);
+        } else if (event.admissionId == admissionId) {
+          handleEvent(event);
+        }
       }
       if (follows.socket != _rpc.socketGeneration) reconcileAfterDisconnect();
       return response();

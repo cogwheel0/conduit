@@ -27,6 +27,7 @@ void main() {
   late TurnsService turns;
   late ChatsService chats;
   late List<(String, Map<String, dynamic>)> told;
+  late StreamController<(String, Map<String, dynamic>)> arrivals;
   late Future<void> Function() quit;
   var seq = 0;
 
@@ -58,17 +59,19 @@ void main() {
     String name, [
     bool Function(Map<String, dynamic> payload)? where,
   ]) async {
-    while (true) {
-      for (final (event, payload) in told) {
-        if (event == name && (where?.call(payload) ?? true)) return payload;
-      }
-      await pumpEventQueue(times: 1);
+    bool wanted((String, Map<String, dynamic>) it) =>
+        it.$1 == name && (where?.call(it.$2) ?? true);
+    for (final it in told) {
+      if (wanted(it)) return it.$2;
     }
+    return (await arrivals.stream.firstWhere(wanted)).$2;
   }
 
   setUp(() async {
     seq = 0;
     told = [];
+    arrivals = StreamController.broadcast();
+    addTearDown(arrivals.close);
     final temporary = Directory.systemTemp.createTempSync('hermes-began');
     addTearDown(() => temporary.deleteSync(recursive: true));
     final runtime = await startTestCore(
@@ -120,7 +123,9 @@ void main() {
       ),
     );
     events.attach('window', (envelope) {
-      told.add((envelope.event, envelope.payload));
+      final it = (envelope.event, envelope.payload);
+      told.add(it);
+      if (!arrivals.isClosed) arrivals.add(it);
     });
     subscribeWindow(events, turns, 'window', [_chat]);
     await cards.watch('window', const HermesWorkWatch(chatId: _chat));

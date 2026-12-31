@@ -78,16 +78,35 @@ void _hermesBegins() {
           ..event('message.delta', {'text': _answer(9)});
         await _settle(tester);
 
-        check(app.read(chatMessagesProvider)).length.equals(4);
-        final after = _lines(tester);
-        if (here && !scrolled) {
-          check(after['markLaterx']).isNotNull().isLessThan(200);
-          check(after).not((it) => it.containsKey('markEndx'));
-        } else {
-          check({for (final line in before.keys) line: after[line]})
-              .deepEquals(before);
-          check(toLatest().evaluate()).isNotEmpty();
+        void inPlace(String when) {
+          final now = _lines(tester);
+          if (here && !scrolled) {
+            check(because: when, now['markLaterx']).isNotNull().isLessThan(200);
+            check(because: when, now).not((it) => it.containsKey('markEndx'));
+          } else {
+            check(because: when, {
+              for (final line in before.keys) line: now[line],
+            }).deepEquals(before);
+            check(because: when, toLatest().evaluate()).isNotEmpty();
+          }
         }
+
+        check(app.read(chatMessagesProvider)).length.equals(4);
+        inPlace('while it is written');
+        final asked = _lines(tester)['markLaterx'];
+
+        gateway
+          ..event('message.complete', {'text': _answer(9)})
+          ..event('session.info', const {
+            'running': false,
+            'pending': <Object?>[],
+          });
+        await _settle(tester);
+        check(app.read(chatMessagesProvider).last)
+          ..has((it) => it.isStreaming, 'is streaming').isFalse()
+          ..has((it) => it.content, 'words').equals(_answer(9));
+        inPlace('at its end');
+        check(_lines(tester)['markLaterx']).equals(asked);
       } finally {
         await close();
         gateway.close();
