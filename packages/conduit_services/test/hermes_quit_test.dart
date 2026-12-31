@@ -13,7 +13,9 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
     show kHermesCanonicalGatewayProtocol;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
+import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/native.dart';
@@ -24,6 +26,27 @@ import 'support/fake_hermes_gateway.dart';
 import 'support/fake_hermes_server.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/window.dart';
+
+/// What went wrong with a turn, as the log has it.
+final class _Errors implements LogSink {
+  final said = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    if (level == LogLevel.error && message.contains('[daemon/turns]')) {
+      said.add(message);
+    }
+  }
+}
 
 /// Conduit quits while Hermes writes an answer. That is no Stop: Hermes is told
 /// nothing and goes on, and what is kept here says that the answer does.
@@ -144,9 +167,15 @@ void main() {
           await told.future;
 
           if (stops) await turns.stop(chat);
+          final log = _Errors();
+          DebugLogger.sink = log;
+          addTearDown(() => DebugLogger.sink = const NullLogSink());
           await turns.dispose();
           await runtime.dispose();
           await pumpEventQueue();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          DebugLogger.sink = const NullLogSink();
+          check(because: 'stopped: $stops', log.said).isEmpty();
 
           final cancels = [
             for (final (method, _) in gateway.calls)
