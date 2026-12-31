@@ -38,7 +38,9 @@
 mod find;
 mod focus_moves;
 pub use find::find_fills;
+mod dock;
 mod reading;
+pub use dock::Dock;
 mod rest;
 mod turn_pin;
 pub use find::{FindMatch, FindPart, find_ranges};
@@ -137,10 +139,11 @@ pub struct Transcript {
     /// The view is well above the chat's end, not following it: the
     /// scroll-to-bottom button shows.
     away_from_end: bool,
-    /// How much of the view's bottom the composer floating over it takes
-    /// (its height and the margin under it; 0 where nothing floats, as in
-    /// Quick Ask). The chat pane writes it as the composer is laid out.
-    composer_room: std::rc::Rc<std::cell::Cell<f32>>,
+    /// How much of the view's bottom what floats over it takes (its height
+    /// and the margin under it; 0 where nothing floats, as in Quick Ask).
+    /// The chat pane writes it as the composer is laid out.
+    dock: dock::Dock,
+    room: dock::Room,
     /// Easing toward the end (see the module doc), with its last frame.
     chase: Option<(Chase, std::time::Instant)>,
     /// The end moved since the list last laid out: its new place is known
@@ -433,7 +436,8 @@ impl Transcript {
             bounds: Default::default(),
             at_top: false,
             away_from_end: false,
-            composer_room: Default::default(),
+            dock: Default::default(),
+            room: Default::default(),
             chase: None,
             chase_fresh: false,
             chase_quiet: 0,
@@ -582,13 +586,17 @@ impl Transcript {
     /// Where the chat pane writes the room the composer floating over the
     /// transcript's bottom takes ([`Self::composer_room`]).
     pub fn composer_room(&self) -> std::rc::Rc<std::cell::Cell<f32>> {
-        self.composer_room.clone()
+        self.dock.all.clone()
+    }
+
+    pub fn dock(&self) -> &dock::Dock {
+        &self.dock
     }
 
     /// Below the last row: the room under a chat's end, so it clears the
     /// fade, plus the composer floating there.
     fn bottom_inset(&self) -> f32 {
-        BOTTOM_INSET + self.composer_room.get()
+        BOTTOM_INSET + self.room.height
     }
 
     /// Leaves the edge fades to the window (see `painted_fades`), and pins nothing:
@@ -635,6 +643,7 @@ impl Transcript {
     /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.let_go();
+        self.room.over = 0.;
         self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
@@ -783,6 +792,7 @@ impl Transcript {
             self.let_go();
             self.list.pause_following_tail();
         } else if grows {
+            self.end_above_dock();
             self.ease_to_end(cx);
         }
         self.find_rows_changed();
@@ -861,7 +871,7 @@ impl Transcript {
         let end = if self.keys.is_empty() {
             Some(0.)
         } else {
-            self.reachable_end()
+            self.followed_end()
         };
         let Some(mut end) = end else {
             // The last row awaits measuring (a streamed line just changed
@@ -886,7 +896,7 @@ impl Transcript {
             match self.rest {
                 Some(rest::Rest::Awaited { laid_out: true }) => self.settle_at_answers_end(cx),
                 // Following again, exactly at the end.
-                _ => self.list.scroll_to_end(),
+                _ => self.follow_from_end(),
             }
             return;
         }
@@ -932,7 +942,7 @@ impl Transcript {
         if self.follows_end() {
             return false;
         }
-        self.reachable_end().is_some_and(|end| {
+        self.followed_end().is_some_and(|end| {
             let below = end - self.scroll_offset();
             turn_pin::shows_jump(self.away_from_end, self.turn_moves(), below)
         })
@@ -990,7 +1000,7 @@ impl Transcript {
         Some(
             div()
                 .absolute()
-                .bottom(px(SCROLL_BUTTON_INSET + self.composer_room.get()))
+                .bottom(px(SCROLL_BUTTON_INSET + self.dock.all.get()))
                 .left_0()
                 .right_0()
                 .flex()
@@ -1691,6 +1701,7 @@ impl Render for Transcript {
         self.prune(cx);
         self.refresh_find(cx);
         self.refresh_reading(cx);
+        self.step_dock();
         self.step_chase(window, cx);
         self.step_turn_pin(window, cx);
         self.reveal_focused(window, cx);
@@ -1776,7 +1787,7 @@ impl Render for Transcript {
                 } else {
                     0.
                 },
-                self.composer_room.clone(),
+                self.dock.all.clone(),
                 list(
                     self.list.clone(),
                     cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
@@ -1812,7 +1823,7 @@ impl Render for Transcript {
                 // 36 above it, solid for its lower 40 % (the composer's
                 // glass then reads over the page, not over text).
                 .child({
-                    let (height, solid) = match self.composer_room.get() {
+                    let (height, solid) = match self.dock.all.get() - self.dock.notices.get() {
                         room if room > 0. => (room + COMPOSER_FADE, 0.4),
                         _ => (TOP_FADE, 0.),
                     };
@@ -1859,6 +1870,7 @@ impl Render for Transcript {
 mod tests {
     mod ask_again;
     mod auto_scroll;
+    mod dock;
     mod end;
     mod follow;
     mod opening;
