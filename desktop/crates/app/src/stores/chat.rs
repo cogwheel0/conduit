@@ -184,6 +184,8 @@ pub struct LiveTurn {
     pub heard: bool,
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
+    /// The read that is to bring its question ([`ChatStore::lacks_question`]).
+    question_by: Option<u64>,
     began_ms: i64,
     /// To a message that waited in Hermes's queue, put there from here.
     pub queued_here: bool,
@@ -215,6 +217,7 @@ impl LiveTurn {
             continued: None,
             heard: false,
             asked_here: false,
+            question_by: None,
             began_ms: chrono::Local::now().timestamp_millis(),
             queued_here: false,
             since: 0,
@@ -1651,6 +1654,7 @@ impl ChatStore {
                     self.forget_stale();
                 }
                 self.load_failed = Some(e.clone());
+                self.question_unread();
                 let again = self.still_comes_back(cx);
                 if again {
                     self.fetch_again(false, cx);
@@ -2351,6 +2355,11 @@ impl ChatStore {
             }
             live.since = self.generation;
             self.keep_finished();
+            // An answer that runs as the chat is opened isn't news. After one that no copy
+            // has yet, the next read may not bring the question either.
+            if self.detail.is_none() || self.finished.is_some() {
+                live.question_by = Some(0);
+            }
             self.live = Some(live);
         }
         self.live.as_mut().expect("just set")
@@ -2531,7 +2540,7 @@ impl ChatStore {
         if pending_shown.is_some() {
             rows.push(Row::Pending);
         }
-        if self.live.is_some() && !live_placed && !self.is_unread() {
+        if self.live.is_some() && !live_placed && !self.is_unread() && !self.awaits_question(cx) {
             // A reply the stored copy does not have yet: which message it
             // answers is not known (a turn's events name no parent), so a
             // message the server wrote keeps its own place until it is.
