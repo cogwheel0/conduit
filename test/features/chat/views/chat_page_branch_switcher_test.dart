@@ -452,6 +452,11 @@ void main() {
           _assistant('a$turn', parent: 'u$turn'),
         ],
       ];
+      // Still being written.
+      messages.last = messages.last.copyWith(
+        isStreaming: true,
+        metadata: const {'parentId': 'u7'},
+      );
       await mountPage(tester, messages: messages);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ChatPage)),

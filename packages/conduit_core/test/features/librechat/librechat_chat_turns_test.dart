@@ -1007,7 +1007,8 @@ void main() {
       ..has((it) => it['parentMessageId'], 'parent').equals(_root)
       ..has((it) => it['conversationId'], 'conversationId').equals('conv-new');
     final placeholder = visible().last;
-    check(placeholder.isStreaming).isTrue();
+    final now = container.read(chatMessagesProvider.notifier);
+    check(placeholder.isStreaming && now.wasAskedHere(placeholder.id)).isTrue();
     check(placeholder.versions.map((version) => version.content))
         .contains('Hello world');
     chat.text('a3-srv', 'Hi again');
