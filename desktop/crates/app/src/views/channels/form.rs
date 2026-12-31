@@ -17,7 +17,7 @@ use gpui_kit::{
     WeakEntity, Window, div, px, relative,
 };
 
-use super::{active_account, display_title};
+use super::display_title;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::navigation::{Area, AreaItem};
@@ -188,7 +188,7 @@ impl ChannelForm {
 /// again when the server refuses.
 fn save_edit(stores: Stores, channel: ChannelSummary, edit: ChannelEdit, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
-    let asked = active_account(&stores, cx);
+    let asked = stores.accounts.read(cx).scope_key();
     // Its pane goes by the list, which may have no row of it.
     let pane = super::current_pane(cx).filter(|p| p.read(cx).channel_id == channel.id);
     let open = pane.map(|p| p.read(cx).store.clone());
@@ -207,7 +207,7 @@ fn save_edit(stores: Stores, channel: ChannelSummary, edit: ChannelEdit, cx: &mu
                 .update(cx, |a, cx| a.refresh(Area::Channels, cx));
             let Err(e) = result else { return };
             log::warn!("channels.save: {e}");
-            if active_account(&stores, cx) != asked {
+            if stores.accounts.read(cx).is_another(&asked) {
                 return;
             }
             let l = cx.l10n();
@@ -220,7 +220,7 @@ fn save_edit(stores: Stores, channel: ChannelSummary, edit: ChannelEdit, cx: &mu
                 let (stores, channel, edit) = (stores.clone(), channel.clone(), edit.clone());
                 let asked = asked.clone();
                 cx.defer(move |cx| {
-                    let same = active_account(&stores, cx) == asked;
+                    let same = !stores.accounts.read(cx).is_another(&asked);
                     let Some(window) = cx.active_window().filter(|_| same) else {
                         return;
                     };
