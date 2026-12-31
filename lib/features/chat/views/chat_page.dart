@@ -4671,14 +4671,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget _buildEmptyState(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
     // Whoever owns the Chats tab: an Open WebUI or a LibreChat user.
-    final account = ref.watch(personInChargeProvider);
+    final (:account, :user) = ref.watch(greetedPersonProvider);
     if (account != _greetingAccount) {
       _greetingAccount = account;
       _cachedGreetingName = null;
     }
-    // The demo is nobody's.
-    final demo = ref.watch(reviewerModeProvider);
-    final user = demo ? null : ref.watch(primaryUserProvider);
     String? greetingName;
     if (user != null) {
       // "Hello, Robin", not a form letter's full name; the whole name when
@@ -4689,7 +4686,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _cachedGreetingName = derived;
       }
     }
-    if (!demo) greetingName ??= _cachedGreetingName;
+    greetingName ??= _cachedGreetingName;
     final hasGreetingName = greetingName != null && greetingName.isNotEmpty;
     if (!_greetingReady) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
