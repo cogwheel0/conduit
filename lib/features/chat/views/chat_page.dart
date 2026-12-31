@@ -865,11 +865,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     resetDirectRunsForNewChat(ref);
     clearSelectedFiltersForConversationBoundary(ref);
 
-    _saveCurrentScrollAnchor();
-
     // Clear current conversation
     ref.read(chatMessagesProvider.notifier).clearMessages();
     ref.read(activeConversationProvider.notifier).clear();
+    // Before the list is moved below: it remembers where the chat was left.
+    _handleConversationChanged(null);
 
     // Clear any pending folder selection
     ref.read(pendingFolderIdProvider.notifier).clear();
@@ -3244,10 +3244,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _showScrollToBottom = false;
     markConversationRead(ref, outgoingId);
     markConversationRead(ref, conversationId);
-    // The messages can be those of the chat that comes, or none.
-    if (conversationId != null || ref.read(chatMessagesProvider).isNotEmpty) {
-      _saveCurrentScrollAnchor(conversationId: outgoingId);
-    }
+    // The rows are still those of the chat that is left.
+    _saveCurrentScrollAnchor(conversationId: outgoingId);
+    // New Chat shows none: the same chat, opened next, is not one made of it.
+    if (conversationId == null) _timelineModelSource = null;
 
     _lastConversationId = conversationId;
     _cancelPendingViewportNavigation();
