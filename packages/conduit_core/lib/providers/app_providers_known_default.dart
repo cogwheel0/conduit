@@ -99,9 +99,12 @@ void _give(ChatModelRead read, Model model) {
 }
 
 /// Has the new chat on show name the default at once ([knownDefaultModel]), or
-/// none: never the model of the chat before. A model of its own stays.
+/// none: never the model of the chat before. A model of its own stays, and so
+/// does one that something is written for ([newChatKeepsItsModel]).
 void startOnKnownDefault(ChatModelRead read) {
-  if (read(activeConversationProvider) != null) return;
+  if (read(activeConversationProvider) != null || newChatKeepsItsModel(read)) {
+    return;
+  }
   if (knownDefaultModel(read) case final known?) {
     _give(read, known);
   } else {

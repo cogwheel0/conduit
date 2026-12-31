@@ -132,7 +132,8 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
     return true;
   }
 
-  /// What each folder named last when it was asked, and to whom.
+  /// What each folder named last when it was asked, and to whom: for one whose
+  /// row says nothing of it.
   final _named = <(Object, String), List<String>>{};
 
   void _names(String id, List<String> models) =>
@@ -150,9 +151,10 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
     final cached = read(foldersProvider).value
         ?.where((folder) => folder.id == id)
         .firstOrNull;
-    final names =
-        _named[(read(activePersonProvider), id)] ??
-        (cached?.data == null ? null : cached!.projectModelIds);
+    // Changed here since, the folder's own row says it first.
+    final names = cached?.data == null
+        ? _named[(read(activePersonProvider), id)]
+        : cached!.projectModelIds;
     final listed = read(modelsProvider).value;
     if (names == null || names.isNotEmpty && listed == null) {
       return forgetLastChatsModel(read);

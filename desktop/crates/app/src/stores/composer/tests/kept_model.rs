@@ -1032,10 +1032,8 @@ fn new_chat_never_names_the_last_chats_model(cx: &mut TestAppContext) {
     for known in [true, false] {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft::default());
-        models_by_chat(
-            &daemon,
-            &[("", &["harbour", "storm"]), ("c1", &["storm", "harbour"])],
-        );
+        // The chat's list has its own service's models alone.
+        models_by_chat(&daemon, &[("", &["harbour", "storm"]), ("c1", &["storm"])]);
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, None));
         let open = |chat: Option<&str>, cx: &mut TestAppContext| {

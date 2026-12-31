@@ -21,6 +21,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -592,7 +593,7 @@ void main() {
           unawaited(restoreFolderDraftModel(c, 'log'));
           check(shown(c)).equals('Night desk');
           await pumpEventQueue();
-        if (written) box.replacePlainText('When does it blow over?');
+          if (written) box.replacePlainText('When does it blow over?');
           await answered();
           check(shown(c)).equals(written ? 'Night desk' : 'Harbour desk');
         },
@@ -623,6 +624,66 @@ void main() {
       slow.complete();
       await pumpEventQueue();
       check(shown(c)).equals('Night desk');
+    });
+
+    test('whose model was changed here since names that one', () async {
+      await folder({
+        'model_ids': ['night-desk'],
+      });
+      server.folder = {
+        'model_ids': ['night-desk'],
+      };
+      final c = await inAChat();
+      c.listen(foldersProvider, (_, _) {});
+      await c.read(foldersProvider.future);
+      Future<void> opens() async {
+        c.read(pendingFolderIdProvider.notifier).set('log');
+        c.read(activeConversationProvider.notifier).clear();
+        unawaited(restoreFolderDraftModel(c, 'log'));
+      }
+
+      await opens();
+      await answered();
+      check(shown(c)).equals('Night desk');
+
+      openChatOn(c, 'harbour-desk');
+      server.held = Completer<void>();
+      await folder({
+        'model_ids': ['storm-desk'],
+      });
+      await pumpEventQueue();
+      check(c.read(foldersProvider).value!.single.projectModelIds)
+          .deepEquals(['storm-desk']);
+      await opens();
+      check(shown(c)).equals('Storm desk');
+      check(await sentNow(c)).equals('Storm desk');
+      server.held!.complete();
+      server.held = null;
+      await pumpEventQueue();
+    });
+
+    test('without a model of its own, a default answered meanwhile does not '
+        'come under words written since', () async {
+      await folder({'model_ids': []});
+      server.folder = {'model_ids': <String>[]};
+      final c = await inAChat();
+      await c.read(foldersProvider.future);
+      final slow = server.heldFolder = Completer<void>();
+      server.standard = 'night-desk';
+      c.read(pendingFolderIdProvider.notifier).set('log');
+      c.read(activeConversationProvider.notifier).clear();
+      unawaited(restoreFolderDraftModel(c, 'log'));
+      check(shown(c)).equals('Harbour desk');
+      await pumpEventQueue();
+      box.replacePlainText('When does it blow over?');
+      c.invalidate(defaultModelProvider);
+      final asked = c.read(defaultModelProvider.future);
+      await answered();
+      await asked;
+      check(shown(c)).equals('Harbour desk');
+      slow.complete();
+      await pumpEventQueue();
+      check(shown(c)).equals('Harbour desk');
     });
   });
 }

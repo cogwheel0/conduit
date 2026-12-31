@@ -1072,7 +1072,7 @@ pub struct ComposerStore {
     /// The query the list shown answered ([`Self::models`]): the chat it
     /// is for. A turn goes only once the open chat's own list answered.
     models_for: Option<conduit_protocol::ModelListQuery>,
-    usual_model: Option<String>,
+    usual_model: Option<ModelSummary>,
     /// What the model picker shows ([`Self::picker_list`]).
     picker_list: Option<PickerList>,
     /// The query whose list read failed last, with none shown for it: Send
@@ -1525,7 +1525,7 @@ impl ComposerStore {
             return None;
         }
         // The daemon's selection for this chat (its own pick, kept there).
-        self.selected_id(list).and_then(|id| find_model(list, id))
+        self.daemons_selection(list)
     }
 
     /// What the options answer for: the chat (none for a new one), the model
