@@ -8,7 +8,6 @@ import 'package:conduit_core/features/notifications/models/app_notification.dart
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
-import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
 
 export 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show NotificationSurface;
@@ -748,7 +747,7 @@ final class _CountedMessages {
   void record(AppNotification notification) {
     _dropExpired();
     final counted = _byChannel.putIfAbsent(_key(notification), Queue.new)
-      ..addLast((at: _now(), preview: _previewToMatch(notification.body)));
+      ..addLast((at: _now(), preview: _previewToMatch(notification)));
     if (counted.length > NotificationRouter.countedForPushCap) {
       counted.removeFirst();
     }
@@ -760,7 +759,7 @@ final class _CountedMessages {
     final key = _key(notification);
     final counted = _byChannel[key];
     if (counted == null) return false;
-    final preview = _previewToMatch(notification.body);
+    final preview = _previewToMatch(notification);
     for (final entry in counted) {
       if (entry.preview != preview) continue;
       counted.remove(entry);
@@ -784,20 +783,8 @@ final class _CountedMessages {
   static String _key(AppNotification notification) =>
       '${notification.scope}|${notification.sourceId}';
 
-  /// Open WebUI stores a channel mention as `<@U:id|Label>`.
-  static final RegExp _mention = RegExp(
-    r'<([@#])[A-Z]:([^|<>]+)(?:\|([^<>]+))?>',
-  );
-
-  /// A channel message's [body] as its push previews it, so a frame's and
-  /// its push's compare equal. Both are cleaned and clipped the same way
-  /// ([notificationPreviewText]), but the push's from text whose mentions
-  /// already read `@Label` (`_MENTION` in the Conduit Push function), so
-  /// mentions are rewritten the same way and both are cleaned once more. A push's
-  /// table still has its pipes and rules, the frame's reads as words.
-  static String _previewToMatch(String body) => notificationPreviewText(
-    body.replaceAllMapped(_mention, (m) => '${m[1]}${m[3] ?? m[2]}'),
-  ).replaceAll(_betweenWords, ' ').trim();
-
-  static final RegExp _betweenWords = RegExp(r'[|,;:\s-]+');
+  /// A channel message's text as its push has it, so that a frame's and its push's
+  /// compare equal.
+  static String _previewToMatch(AppNotification notification) =>
+      notification.pushBody ?? notification.body;
 }

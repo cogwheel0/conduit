@@ -7,6 +7,7 @@ import 'package:conduit_core/features/notifications/services/active_view_tracker
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
+import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -973,6 +974,50 @@ void main() {
           alreadyClaimed: true,
         );
         check(unreads).deepEquals([unnamed, other]);
+      });
+
+      test('matches its push, and no other, by the text that has', () async {
+        final long = '| Day | Tide |\n| --- | --- |\n${[
+          for (var day = 1; day < 20; day++) '| $day | $day:10 |',
+        ].join('\n')}';
+        for (final (content, own, other) in [
+          ('Deploy alpha-beta', 'Deploy alpha-beta', 'Deploy alpha beta'),
+          ('Tasks:\n- [x] done', 'Tasks: [x] done', 'Tasks: done'),
+          (
+            long,
+            clipNotificationText(long, notificationPreviewLimit),
+            clipNotificationText('$long.', 120),
+          ),
+        ]) {
+          foreground = false;
+          unreads.clear();
+          router = build(
+            isForeground: () => foreground,
+            pushOn: {'owui:acct-1'},
+          );
+          final unnamed = const NotificationEventClassifier()
+              .classifyChannelEvent(
+                {
+                  'channel_id': 'chan-1',
+                  'channel': {'type': 'group', 'name': 'general'},
+                  'data': {
+                    'type': 'message',
+                    'data': {
+                      'user': {'id': 'user-2', 'name': 'Ada'},
+                      'content': content,
+                    },
+                  },
+                },
+                currentUserId: 'user-1',
+                scope: 'owui:acct-1',
+              )!;
+          await router.route(unnamed);
+          foreground = true;
+          final another = pushed('m-2', text: other);
+          await router.route(another, alreadyClaimed: true);
+          await router.route(pushed('m-1', text: own), alreadyClaimed: true);
+          check(because: content, unreads).deepEquals([unnamed, another]);
+        }
       });
 
       test('with no push after still counts once', () async {

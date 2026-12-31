@@ -46,6 +46,9 @@ void main() {
         check(
           notificationPreviewText(vector['input'] as String),
         ).equals(vector['expected'] as String);
+        check(
+          pushedChannelPreview(vector['input'] as String),
+        ).equals(vector['expected'] as String);
       });
     }
   });

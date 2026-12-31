@@ -60,6 +60,11 @@ final RegExp notificationLinkPattern = RegExp(
   r'\[([^\[\]]+)\]\([^()]*(?:\([^()]*\)[^()]*)*\)',
 );
 final RegExp _tag = RegExp(r'</?[A-Za-z][A-Za-z0-9-]*(\s[^<>]*)?/?>');
+// The one of the push senders, which the app's own goes beyond.
+final RegExp _pushedLineMarker = RegExp(
+  r'^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)',
+  multiLine: true,
+);
 final RegExp _lineBreak = RegExp(r'<br[ \t]*/?>', caseSensitive: false);
 // A line across the text, or the one under a heading.
 final RegExp _rule = RegExp(
@@ -84,7 +89,9 @@ final RegExp _space = RegExp(r'\s+');
 /// beside its reasoning blocks: an answer can follow a thought of any length.
 /// One left open there is dropped to the end, like an open code fence. The
 /// result ends in `…` where something of the text was left out.
-String cleanNotificationText(String? text) {
+///
+/// [asPushed]: as the push senders clean it, with a table's pipes and rules.
+String cleanNotificationText(String? text, {bool asPushed = false}) {
   if (text == null || text.isEmpty) return '';
   final (:kept, :cut) = _startWithoutSections(text);
   var result = kept;
@@ -93,11 +100,15 @@ String cleanNotificationText(String? text) {
   }
   result = result.replaceAllMapped(notificationImagePattern, (m) => m.group(1) ?? '');
   result = result.replaceAllMapped(notificationLinkPattern, (m) => m.group(1) ?? '');
-  result = result.replaceAll(_lineBreak, ' ');
+  if (!asPushed) result = result.replaceAll(_lineBreak, ' ');
   result = result.replaceAll(_tag, '');
-  result = result.replaceAll(_rule, '');
-  result = result.replaceAll(_lineMarker, '');
-  result = _withTablesAsWords(result);
+  if (asPushed) {
+    result = result.replaceAll(_pushedLineMarker, '');
+  } else {
+    result = result.replaceAll(_rule, '');
+    result = result.replaceAll(_lineMarker, '');
+    result = _withTablesAsWords(result);
+  }
   result = result.replaceAll(_emphasis, '');
   result = result.replaceAll(_space, ' ').trim();
   return cut && result.isNotEmpty ? '$result$_ellipsis' : result;
@@ -206,3 +217,16 @@ String clipNotificationText(String? text, int limit) {
 /// [notificationPreviewLimit] code points.
 String notificationPreviewText(String? text) =>
     clipNotificationText(cleanNotificationText(text), notificationPreviewLimit);
+
+/// Open WebUI stores a channel mention as `<@U:id|Label>`.
+final RegExp _mention = RegExp(r'<([@#])[A-Z]:([^|<>]+)(?:\|([^<>]+))?>');
+
+/// Channel message [content] as the Conduit Push function previews it: a mention reads
+/// `@Label` (`_MENTION` there), and the rest is cleaned as the push senders do.
+String pushedChannelPreview(String content) => clipNotificationText(
+  cleanNotificationText(
+    content.replaceAllMapped(_mention, (m) => '${m[1]}${m[3] ?? m[2]}'),
+    asPushed: true,
+  ),
+  notificationPreviewLimit,
+);
