@@ -34,6 +34,7 @@ Future<_RecordingController> _pumpPage(
   WidgetTester tester,
   NativeSheetDetailConfig detail, {
   List<NativeSheetDetailConfig> known = const [],
+  ValueNotifier<NativeSheetDetailConfig>? follows,
 }) async {
   final controller = _RecordingController();
   final container = ProviderContainer(
@@ -45,7 +46,12 @@ Future<_RecordingController> _pumpPage(
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => SettingsPageView(detail: detail),
+        builder: (_, _) => follows == null
+            ? SettingsPageView(detail: detail)
+            : ValueListenableBuilder(
+                valueListenable: follows,
+                builder: (_, page, _) => SettingsPageView(detail: page),
+              ),
       ),
       GoRoute(
         path: Routes.settingsPage,
@@ -100,6 +106,119 @@ void main() {
     await tester.tap(_row('send-on-enter'));
     await tester.pumpAndSettle();
     check(controller.changes.last).equals(('send-on-enter', false));
+  });
+
+  for (final offset in [0.0, 300.0]) {
+    testWidgets('why a change was refused comes and goes over the page: the row '
+        'under the finger stays there and takes the press, scrolled by $offset',
+        (tester) async {
+      NativeSheetDetailConfig page(String? notice) => NativeSheetDetailConfig(
+        id: 'chats',
+        title: 'Chats',
+        announcement: notice,
+        sections: [
+          if (notice != null)
+            NativeSheetSectionConfig(
+              items: [
+                NativeSheetItemConfig(
+                  id: 'chats-notice',
+                  title: notice,
+                  kind: NativeSheetItemKind.info,
+                ),
+              ],
+            ),
+          for (var i = 0; i < 20; i++)
+            NativeSheetSectionConfig(
+              items: [
+                NativeSheetItemConfig(
+                  id: 'switch-$i',
+                  title: 'Switch $i',
+                  kind: NativeSheetItemKind.toggle,
+                  value: false,
+                ),
+              ],
+            ),
+        ],
+      );
+      final shown = ValueNotifier(page(null));
+      addTearDown(shown.dispose);
+      final controller = await _pumpPage(tester, shown.value, follows: shown);
+      await tester.drag(find.byType(Scrollable).first, Offset(0, -offset));
+      await tester.pumpAndSettle();
+      final places = {
+        for (var i = 0; i < 20; i++)
+          if (_row('switch-$i').hitTestable().evaluate().isNotEmpty)
+            i: tester.getCenter(_row('switch-$i')),
+      };
+      check(places).isNotEmpty();
+      void stay() {
+        for (final MapEntry(key: i, value: at) in places.entries) {
+          check(because: 'switch $i', tester.getCenter(_row('switch-$i')))
+              .equals(at);
+        }
+      }
+
+      const refused = "Your server didn't accept the change.";
+      shown.value = page(refused);
+      await tester.pump();
+      stay();
+      await tester.pumpAndSettle();
+      stay();
+      final notice = find.text(refused);
+      check(notice.evaluate()).length.equals(1);
+      check(tester.getRect(notice).bottom).isLessThan(600);
+      // It is there until the page says otherwise.
+      await tester.pump(const Duration(minutes: 1));
+      check(notice.evaluate()).length.equals(1);
+
+      for (final MapEntry(key: i, value: at) in places.entries) {
+        controller.events.clear();
+        await tester.tapAt(at);
+        await tester.pump();
+        check(because: 'under $i', controller.changes)
+            .deepEquals([('switch-$i', true)]);
+      }
+
+      shown.value = page(null);
+      await tester.pumpAndSettle();
+      check(notice.evaluate()).isEmpty();
+      stay();
+
+      // The last row can be brought clear of it.
+      shown.value = page(refused);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -9000));
+      await tester.pumpAndSettle();
+      final last = tester.getRect(_row('switch-19'));
+      check(last.bottom).isLessOrEqual(tester.getRect(notice).top);
+      shown.value = page(null);
+      await tester.pumpAndSettle();
+      check(tester.getRect(_row('switch-19'))).equals(last);
+    });
+  }
+
+  testWidgets('a reason there as the page opens is read out once, when the page '
+      'describes itself, and again only after it was gone', (tester) async {
+    const why = "Your server didn't accept the change.";
+    NativeSheetDetailConfig page(String? why) => NativeSheetDetailConfig(
+      id: 'chats',
+      title: 'Chats',
+      announcement: why,
+      items: const [NativeSheetItemConfig(id: 'tides', title: 'Tides')],
+    );
+    final shown = ValueNotifier(page(why));
+    addTearDown(shown.dispose);
+    await _pumpPage(tester, shown.value, follows: shown);
+    Future<List<String>> read(String? why) async {
+      shown.value = page(why);
+      await tester.pumpAndSettle();
+      return [for (final it in tester.takeAnnouncements()) it.message];
+    }
+
+    check(await read(why)).deepEquals([why]);
+    check(await read(why)).isEmpty();
+    check(await read(null)).isEmpty();
+    check(await read(why)).deepEquals([why]);
   });
 
   testWidgets('the account password rows are AutoFill password fields, and '

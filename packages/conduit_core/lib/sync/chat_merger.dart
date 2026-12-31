@@ -17,7 +17,12 @@ import '../models/chat_comparison.dart'
         kStoppedHereMetadataKey,
         kWrittenHereMetadataKey;
 import '../services/answer_copies.dart'
-    show storedAnswerHoldsMoreThan, storedAnswerShows;
+    show
+        answerParts,
+        hasAnswerPart,
+        storedAnswerHoldsMoreThan,
+        storedAnswerShowsAnything,
+        storedOutput;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
 import 'refused_answers.dart';
@@ -142,7 +147,14 @@ ChatMergeResult mergeChat({
   if (serverUpdatedAt == base) {
     return ChatMergeResult(
       merged: local,
-      mustPush: dirty,
+      // An answer the server may still write waits for a change of the server's.
+      mustPush:
+          chatEnvelopeDirty ||
+          local.messages.any(
+            (message) =>
+                dirtyMessageIds.contains(message.id) &&
+                !_isMarked(message, kEndUnknownMetadataKey),
+          ),
       outcome: MergeOutcome.noRemoteChange,
       newServerUpdatedAt: base,
       dirtyMessageIds: dirtyMessageIds,
@@ -452,8 +464,9 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) {
   if (done == true) return _isLeftEmpty(server) && _showsSomething(local);
   if (server.content.isEmpty) {
     return local.content.isNotEmpty ||
-        _showsSomething(local) && !_holdsMore(server, local) ||
-        isRefusedHere(local) && !savedAnswerLanded(server.payload) ||
+        (isRefusedHere(local)
+            ? !savedAnswerLanded(server.payload)
+            : _showsSomething(local) && !_holdsMore(server, local)) ||
         _endedHereAlone(local) && !_holdsMore(server, local);
   }
   return (done == false || _endedHereAlone(local)) &&
@@ -467,25 +480,20 @@ bool _isLeftEmpty(MessageRowData server) =>
     server.content.trim().isEmpty &&
     server.payload['originalContent'] == null &&
     server.payload['error'] == null &&
-    ![
-      for (final key in const ['output', 'files', 'embeds'])
-        server.payload[key],
-    ].any((part) => part is List && part.isNotEmpty);
+    !answerParts.any((part) => hasAnswerPart(server.payload, part));
 
-/// Whether [row]'s answer has anything to show: its text, which can be in its output
-/// alone, or a file.
+/// Whether [row]'s answer has anything to show: something of itself, or why it
+/// failed. Why it ended is a guess where the end isn't known.
 bool _showsSomething(MessageRowData row) =>
-    storedAnswerShows(row.content, _outputOf(row)).trim().isNotEmpty ||
-    [row.payload['files'], row.payload['embeds']].any(
-      (part) => part is List && part.isNotEmpty,
-    );
+    storedAnswerShowsAnything(row.content, row.payload) ||
+    row.payload['error'] != null && !_isMarked(row, kEndUnknownMetadataKey);
 
 bool _holdsMore(MessageRowData server, MessageRowData local) =>
     storedAnswerHoldsMoreThan(
       server.content,
-      _outputOf(server),
+      storedOutput(server.payload),
       local.content,
-      _outputOf(local),
+      storedOutput(local.payload),
     );
 
 /// Whether [server]'s copy goes over [local], an answer this device was cut off in
@@ -515,15 +523,6 @@ bool _isMarked(MessageRowData row, String key) =>
     switch (row.payload['metadata']) {
       final Map metadata => metadata[key] == true,
       _ => false,
-    };
-
-List<Map<String, dynamic>>? _outputOf(MessageRowData row) =>
-    switch (row.payload['output']) {
-      final List items => [
-        for (final item in items)
-          if (item is Map) Map<String, dynamic>.from(item),
-      ],
-      _ => null,
     };
 
 /// The payload keys that place a message in the graph.
@@ -679,7 +678,7 @@ const kMessageTextFields = {'content', 'output'};
 /// from here.
 MessageRowData _withServerText(MessageRowData local, MessageRowData? server) {
   if (server == null ||
-      server.content.isEmpty && (_outputOf(server)?.isEmpty ?? true)) {
+      server.content.isEmpty && (storedOutput(server.payload)?.isEmpty ?? true)) {
     return local;
   }
   return MessageRowData(

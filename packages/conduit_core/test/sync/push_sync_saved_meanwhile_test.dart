@@ -38,6 +38,22 @@ class _Client extends FakeSyncApiClient {
   Future<bool> keepsAnswersLeftOut({bool again = false}) async =>
       !(again && rolledBack) && keepsLeftOut;
 
+  void Function()? _beforeSave;
+  var _reads = 0;
+
+  /// Runs once, after the next push has read the chat and before its save arrives,
+  /// or before the chat is read again where there is nothing to save.
+  set beforeSave(void Function() run) {
+    _beforeSave = run;
+    _reads = 0;
+  }
+
+  void _saves() {
+    final run = _beforeSave;
+    _beforeSave = null;
+    run?.call();
+  }
+
   /// Runs once the chat was read for a push whose stop the server has taken.
   void Function()? onReadAfterStop;
 
@@ -52,6 +68,7 @@ class _Client extends FakeSyncApiClient {
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    if (++_reads == 2) _saves();
     final read = await super.getChatRaw(id);
     if (server.chatStops.isNotEmpty) {
       onReadAfterStop?.call();
@@ -65,6 +82,7 @@ class _Client extends FakeSyncApiClient {
     String id,
     Map<String, dynamic> fullBlob,
   ) async {
+    _saves();
     final response = await super.updateChat(id, fullBlob);
     if (!rolledBack) return response;
     final blob = server.getChatById(id)!['chat'] as Map<String, dynamic>;
@@ -205,10 +223,8 @@ void main() {
 
   /// The server finishes the first answer with [text] as the next save is on
   /// its way.
-  void serverWritesBeforeTheSave(String text) => client.onUpdateChat = (_, _) {
-    client.onUpdateChat = null;
-    serverWrites(text);
-  };
+  void serverWritesBeforeTheSave(String text) =>
+      client.beforeSave = () => serverWrites(text);
 
   /// The comparison as it was, but for the first answer's [text].
   void checkKept(String text) {
@@ -452,7 +468,7 @@ void main() {
       'goes on with', () async {
     await seed(done: false);
     await finishHere('Tenmoku, reduced.', stopped: false);
-    client.onUpdateChat = (_, _) {
+    client.beforeSave = () {
       serverWrites('Tenmoku');
       client.onUpdateChat = (_, _) {
         client.onUpdateChat = null;
@@ -483,7 +499,7 @@ void main() {
       'all gets the whole chat again', () async {
     await seed(done: false);
     await finishHere('Tenmoku, reduced.', stopped: false);
-    client.onUpdateChat = (_, _) {
+    client.beforeSave = () {
       serverWrites('Tenmoku');
       client.onUpdateChat = (_, _) => client.rolledBack = true;
     };
@@ -527,7 +543,7 @@ void main() {
       'since', () async {
     await seed(done: false);
     await finishHere('Tenmoku, reduced.', stopped: false);
-    client.onUpdateChat = (_, _) {
+    client.beforeSave = () {
       serverWrites('Tenmoku');
       client.onUpdateChat = (_, _) {
         client.onUpdateChat = null;

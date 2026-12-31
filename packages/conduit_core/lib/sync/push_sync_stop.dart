@@ -97,7 +97,8 @@ extension _SettledAnswers on PushSync {
   /// push left owed; one the server does not have stays out.
   ///
   /// One that may not have ended at all ([uncertain], [kEndUnknownMetadataKey])
-  /// goes as the server holds it; one the server does not have stays out.
+  /// goes as the server holds it, and is owed nothing but a rating given here
+  /// ([_ratedHere]); one the server does not have stays out.
   ///
   /// Every other answer goes as the server holds it when the server holds it
   /// finished and this device does not ([_caughtUp]).
@@ -150,7 +151,7 @@ extension _SettledAnswers on PushSync {
         messages.add(message);
       } else if (unknown ||
           PushSync._isStoppedHere(message) && copy.payload['done'] != true) {
-        stop.unsent.add(message.id);
+        if (!unknown || _ratedHere(message, copy)) stop.unsent.add(message.id);
         messages.add(
           withDerivedChildren(answerAt(copy, message), rows.messages),
         );
@@ -197,7 +198,7 @@ extension _SettledAnswers on PushSync {
         messages.add(message);
       } else if (PushSync._endUnknown(message) &&
           copy.payload['done'] != true) {
-        stop.unsent.add(message.id);
+        if (_ratedHere(message, copy)) stop.unsent.add(message.id);
         messages.add(
           withDerivedChildren(answerAt(copy, message), rows.messages),
         );
@@ -351,6 +352,12 @@ bool _addsTo(MessageRowData message, MessageRowData copy) {
   return PushSync._showsOther(sent, copy) ||
       _shownBeside.any((field) => !_holds(copy.payload[field], payload[field]));
 }
+
+/// Whether [message] has a rating that the server's [copy] of it lacks.
+bool _ratedHere(MessageRowData message, MessageRowData copy) =>
+    const ['annotation', 'feedbackId'].any(
+      (field) => !_holds(copy.payload[field], message.payload[field]),
+    );
 
 /// Whether the server's [stored] field has all of [ours]: of a list, each of
 /// its entries.

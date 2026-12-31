@@ -37,10 +37,18 @@ pub(super) struct Coming {
     looks: bool,
 }
 
+impl Coming {
+    /// Somebody reads what is there by now.
+    fn is_late(&self, now: std::time::Instant) -> bool {
+        (self.begun).is_some_and(|begun| now.duration_since(begun) > WAITS_FOR)
+    }
+}
+
 impl Transcript {
     /// Where the page is, by messages: a row can go by an older id. None at the chat's end.
     pub fn place(&self, cx: &App) -> Option<Place> {
-        if let Some(coming) = &self.coming {
+        let now = cx.background_executor().now();
+        if let Some(coming) = self.coming.as_ref().filter(|coming| !coming.is_late(now)) {
             return Some(coming.place.clone());
         }
         let store = self.store.read(cx);
@@ -49,7 +57,8 @@ impl Transcript {
             let row = rows.zip(&self.keys).find(|(_, is)| *is == key)?.0;
             store.message_of(*row)
         };
-        let last = message(self.keys.last()?)?;
+        // An answer that is waited for has no id yet.
+        let last = (store.rows().iter().rev()).find_map(|row| store.message_of(*row))?;
         if self.holds_turn() {
             let question = message(self.pinned_question()?)?;
             let what = Read::Question(question);
@@ -97,19 +106,18 @@ impl Transcript {
             return;
         };
         let store = self.store.read(cx);
-        let mut ids = store.rows().iter().map(|row| store.message_of(*row));
         let row_of = |id: &str| {
             let mut rows = store.rows().iter();
             rows.position(|row| store.message_of(*row).as_deref() == Some(id))
         };
-        let is_whole = ids.any(|id| id.as_deref() == Some(coming.place.last.as_str()));
+        // As stored: the answer being written is told before the rest is read.
+        let is_whole = (store.messages().iter()).any(|m| m.id == coming.place.last);
         let now = cx.background_executor().now();
-        let begun = *coming.begun.get_or_insert(now);
+        coming.begun.get_or_insert(now);
         if is_whole {
             coming.whole.get_or_insert(now);
         }
-        // Long after, somebody reads what is there.
-        if now.duration_since(begun) > WAITS_FOR {
+        if coming.is_late(now) {
             return self.has_come();
         }
         match coming.place.what.clone() {
@@ -151,17 +159,15 @@ impl Transcript {
         let Some(coming) = &self.coming else {
             return;
         };
-        // Its message may still come.
-        if !coming.looks {
+        let now = cx.background_executor().now();
+        let long = (coming.whole).is_some_and(|whole| now.duration_since(whole) > LOOKS_FOR);
+        let is_there = coming.looks && (long || !self.held.borrow().looks());
+        if is_there || coming.is_late(now) {
+            self.has_come();
             return;
         }
-        let now = cx.background_executor().now();
-        let after = |since: Option<std::time::Instant>, long| {
-            since.is_some_and(|since| now.duration_since(since) > long)
-        };
-        let long = after(coming.whole, LOOKS_FOR) || after(coming.begun, WAITS_FOR);
-        if long || !self.held.borrow().looks() {
-            self.has_come();
+        // Its message may still come.
+        if !coming.looks {
             return;
         }
         window.request_animation_frame();

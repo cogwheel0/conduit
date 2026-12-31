@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "Alles als gelezen markeren",
   "desktopMenuHermesShowArchived": "Gearchiveerde Hermes-chats tonen",
   "desktopHermesRoomInfoMenu": "Ruimte-info…",
+  "desktopHermesRoomRenameRefused": "Conduit kon de naam van “{room}” niet wijzigen. Probeer het opnieuw.",
   "desktopHermesDisbandRoomMenu": "Ruimte opheffen…",
   "desktopHermesOpenBotChat": "Botchat openen",
   "desktopHermesShowChanges": "Wijzigingen tonen",

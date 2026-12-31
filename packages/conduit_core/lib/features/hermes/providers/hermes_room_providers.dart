@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -95,7 +96,7 @@ final hermesRoomsProvider = FutureProvider<List<HermesRoom>>((ref) async {
   final service = ref.watch(hermesApiServiceProvider);
   if (service is! HermesDesktopApiService) return const [];
   ref.watch(hermesDesktopContractProvider);
-  final rooms = await service.listRooms();
+  final rooms = await readHermesRooms(ref, service);
   return hermesReadFrom(service, [
     for (final room in rooms)
       if (!room.disbanded) room,
@@ -167,6 +168,9 @@ class HermesRoomController extends Notifier<HermesRoomView> {
   final String roomId;
 
   HermesDesktopApiService? _service;
+
+  /// The room as it was read or saved last.
+  HermesRoomState? _said;
   Future<void>? _refreshing;
   int? _epoch;
   int _seq = 0;
@@ -178,6 +182,7 @@ class HermesRoomController extends Notifier<HermesRoomView> {
   HermesRoomView build() {
     final service = ref.watch(hermesApiServiceProvider);
     _service = service is HermesDesktopApiService ? service : null;
+    _said = null;
     _refreshing = null;
     _epoch = null;
     _seq = 0;
@@ -191,9 +196,22 @@ class HermesRoomController extends Notifier<HermesRoomView> {
       hermesRoomSendsProvider.select((sends) => sends[place]),
       (_, unsent) => state = state.copyWith(unsent: unsent ?? const []),
     );
+    ref.listen(hermesRoomNamesProvider, (_, _) {
+      if (_said case final said?) {
+        state = state.copyWith(snapshot: _named(said));
+      }
+    });
     unawaited(_sends.open(place));
     return HermesRoomView(unsent: _sends.of(place));
   }
+
+  HermesRoomState _named(HermesRoomState said) => HermesRoomState(
+    room: hermesRoomNamed(said.room, ref.read(hermesRoomNamesProvider)),
+    context: said.context,
+    driver: said.driver,
+  );
+
+  HermesRoomNames get _names => ref.read(hermesRoomNamesProvider.notifier);
 
   HermesRoomSends get _sends => ref.read(hermesRoomSendsProvider.notifier);
 
@@ -218,7 +236,10 @@ class HermesRoomController extends Notifier<HermesRoomView> {
       // Theirs is a place in the log, and the log tells which of them arrived.
       await _sends.open(_place);
       if (!_current(service)) return;
-      final snapshot = await service.roomState(roomId);
+      final snapshot = await _names.reading(
+        () => service.roomState(roomId),
+        (snapshot) => [snapshot.room],
+      );
       if (!_current(service)) return;
       final room = snapshot.room;
       final latest = room.latestSeq;
@@ -246,8 +267,9 @@ class HermesRoomController extends Notifier<HermesRoomView> {
       _epoch = room.authorityEpoch;
       _seq = merged.isEmpty ? since : merged.last.seq;
       _sends.logged(_place, merged);
+      _said = snapshot;
       state = state.copyWith(
-        snapshot: snapshot,
+        snapshot: _named(snapshot),
         // An unchanged log keeps its identity, so nothing re-projects it.
         events: identical(merged, state.events)
             ? state.events
@@ -290,7 +312,7 @@ class HermesRoomController extends Notifier<HermesRoomView> {
   /// after a disband from another app.
   Future<bool> _roomGone(HermesDesktopApiService service) async {
     try {
-      final rooms = await service.listRooms();
+      final rooms = await readHermesRooms(ref, service);
       return rooms.every((room) => room.id != roomId);
     } catch (_) {
       return false;
@@ -345,7 +367,12 @@ class HermesRoomController extends Notifier<HermesRoomView> {
 
   Future<void> rename(String name) async {
     final service = _api;
-    await service.renameRoom(roomId, name);
+    await _names.rename(
+      roomId,
+      name,
+      before: _said?.room.name,
+      service: service,
+    );
     if (!ref.mounted) return;
     ref.invalidate(hermesRoomsProvider);
     await _settleReads();
@@ -360,15 +387,13 @@ class HermesRoomController extends Notifier<HermesRoomView> {
     if (!ref.mounted) return saved;
     await _settleReads();
     if (!_current(service)) return saved;
-    final snapshot = state.snapshot;
-    if (snapshot != null) {
-      state = state.copyWith(
-        snapshot: HermesRoomState(
-          room: snapshot.room,
-          context: saved,
-          driver: snapshot.driver,
-        ),
+    if (_said case final said?) {
+      final now = _said = HermesRoomState(
+        room: said.room,
+        context: saved,
+        driver: said.driver,
       );
+      state = state.copyWith(snapshot: _named(now));
     }
     await refresh();
     return saved;

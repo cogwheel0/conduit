@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -37,6 +38,95 @@ const _research = {
   'display_name': 'Research',
 };
 const _scout = {'member_id': 'scout', 'profile': 'scout', 'handle': 'scout'};
+
+/// A room on a gateway whose reads can fail or be held, with what they found as
+/// they were asked.
+class _Renamed {
+  late final ProviderContainer container;
+  late final ProviderSubscription<HermesRoomView> sub;
+  var stored = 'Standup';
+  final fails = <String>{};
+  final _held = <String, Completer<void>>{};
+  final _all = <Completer<void>>[];
+  late bool _taken;
+  Completer<void>? _asked;
+
+  HermesRoomController get room =>
+      container.read(hermesRoomProvider('standup').notifier);
+
+  late final gateway = SocketGateway((method, params) async {
+    final room = {..._roomJson(), 'name': stored};
+    if (_held.remove(method) case final held?) await held.future;
+    if (fails.contains(method)) return _refused;
+    switch (method) {
+      case 'groups.state':
+        return {'room': room};
+      case 'groups.list':
+        return {
+          'rooms': [room],
+        };
+      case 'groups.rename':
+        await _asked?.future;
+        if (!_taken) return _refused;
+        stored = params['name'] as String;
+    }
+    return null;
+  });
+
+  static const _refused = {
+    'error': {'code': 5000, 'message': 'busy'},
+  };
+
+  /// The next [method] waits for this.
+  Completer<void> hold(String method) {
+    final held = Completer<void>();
+    _all.add(held);
+    return _held[method] = held;
+  }
+
+  void release() {
+    for (final held in _all) {
+      if (!held.isCompleted) held.complete();
+    }
+  }
+
+  Future<void> readAll() async {
+    container.invalidate(hermesRoomsProvider);
+    await container.read(hermesRoomsProvider.future);
+    await room.refresh();
+    await pumpEventQueue();
+  }
+
+  /// Without [settles], the reads after it can still be on their way.
+  Future<void> rename(
+    String name, {
+    required bool taken,
+    bool settles = true,
+    bool closes = false,
+  }) async {
+    _taken = taken;
+    final asked = _asked = closes ? Completer<void>() : null;
+    final renamed = room.rename(name).then((_) {}, onError: (Object _) {});
+    if (closes) {
+      await pumpEventQueue();
+      sub.close();
+      await pumpEventQueue();
+      asked!.complete();
+    }
+    if (settles) await renamed;
+    await pumpEventQueue();
+  }
+
+  void shows(String? inRoom, {required String inList}) {
+    if (inRoom != null) check(sub.read().room!.name).equals(inRoom);
+    check(
+      hermesRoomNamed(
+        container.read(hermesRoomsProvider).value!.single,
+        container.read(hermesRoomNamesProvider),
+      ).name,
+    ).equals(inList);
+  }
+}
 
 Map<String, Object?> _roomJson({int latest = 0, int epoch = 1}) => {
   'room_id': 'standup',
@@ -1007,6 +1097,142 @@ void main() {
       await room.refresh();
       check(sub.read().events.map((e) => e.seq).toList()).deepEquals([1]);
     });
+
+    test('a new name shows at once in the room and in the list, also over a '
+        'read, and a refusal takes back its own', () async {
+      var stored = 'Standup';
+      final asked = <(String, Completer<bool>)>[];
+      final gateway = SocketGateway((method, params) async {
+        switch (method) {
+          case 'groups.state':
+            return {
+              'room': {..._roomJson(), 'name': stored},
+            };
+          case 'groups.list':
+            return {
+              'rooms': [
+                {..._roomJson(), 'name': stored},
+              ],
+            };
+          case 'groups.rename':
+            final taken = Completer<bool>();
+            asked.add((params['name'] as String, taken));
+            if (!await taken.future) {
+              return {
+                'error': {'code': 5000, 'message': 'busy'},
+              };
+            }
+            stored = params['name'] as String;
+        }
+        return null;
+      });
+      final container = containerFor(socketHermes(gateway));
+      final sub = container.listen(hermesRoomProvider('standup'), (_, _) {});
+      addTearDown(sub.close);
+      final room = container.read(hermesRoomProvider('standup').notifier);
+      await room.refresh();
+      await container.read(hermesRoomsProvider.future);
+      List<String> names() => [
+        sub.read().room!.name,
+        for (final room in container.read(hermesRoomsProvider).requireValue)
+          hermesRoomNamed(room, container.read(hermesRoomNamesProvider)).name,
+      ];
+
+      final first = room.rename('Weekly');
+      check(names()).deepEquals(['Weekly', 'Weekly']);
+      await room.refresh();
+      check(names()).deepEquals(['Weekly', 'Weekly']);
+      final second = check(
+        room.rename('Monthly'),
+      ).throws<HermesDesktopRpcException>();
+      check(names()).deepEquals(['Monthly', 'Monthly']);
+      await pumpEventQueue();
+      check(asked.map((one) => one.$1)).deepEquals(['Weekly']);
+      asked[0].$2.complete(true);
+      await pumpEventQueue();
+      check(names()).deepEquals(['Monthly', 'Monthly']);
+      asked[1].$2.complete(false);
+      await second;
+      check(names()).deepEquals(['Weekly', 'Weekly']);
+      await first;
+      await pumpEventQueue();
+
+      // Named back elsewhere since.
+      stored = 'Standup';
+      container.invalidate(hermesRoomsProvider);
+      await container.read(hermesRoomsProvider.future);
+      await room.refresh();
+      check(names()).deepEquals(['Standup', 'Standup']);
+    });
+
+    for (final (what, steps) in <(String, Future<void> Function(_Renamed))>[
+      (
+        'a refused name gives back the last one Hermes took, though no read '
+            'came since',
+        (it) async {
+          it.fails.addAll(['groups.state', 'groups.list']);
+          await it.rename('Weekly', taken: true);
+          await it.rename('Monthly', taken: false);
+          it.shows('Weekly', inList: 'Weekly');
+        },
+      ),
+      (
+        'a read that began before Hermes took a name says nothing against it',
+        (it) async {
+          final before = it.hold('groups.state');
+          await it.rename('Weekly', taken: true, settles: false);
+          final after = it.hold('groups.state');
+          await it.rename('Monthly', taken: true, settles: false);
+          before.complete();
+          await pumpEventQueue();
+          it.shows('Monthly', inList: 'Monthly');
+          after.complete();
+        },
+      ),
+      (
+        'after a read that failed, the next one counts',
+        (it) async {
+          it.fails.add('groups.list');
+          await it.rename('Weekly', taken: true);
+          it.fails.clear();
+          it.stored = 'Standup';
+          await it.readAll();
+          it.shows('Standup', inList: 'Standup');
+        },
+      ),
+      (
+        'with the room closed before Hermes answers, the list alone counts',
+        (it) async {
+          await it.rename('Weekly', taken: true, closes: true);
+          it.stored = 'Standup';
+          it.container.invalidate(hermesRoomsProvider);
+          await it.container.read(hermesRoomsProvider.future);
+          it.shows(null, inList: 'Standup');
+        },
+      ),
+      (
+        'the room and the list agree on the newest read of either',
+        (it) async {
+          await it.rename('Weekly', taken: true);
+          it
+            ..stored = 'Standup'
+            ..fails.add('groups.list');
+          await it.room.refresh();
+          it.shows('Standup', inList: 'Standup');
+        },
+      ),
+    ]) {
+      test('a room renamed here: $what', () async {
+        final it = _Renamed();
+        final container = it.container = containerFor(socketHermes(it.gateway));
+        it.sub = container.listen(hermesRoomProvider('standup'), (_, _) {});
+        await it.readAll();
+        await steps(it);
+        it.release();
+        await pumpEventQueue();
+        it.sub.close();
+      });
+    }
 
     test('a save shows what Hermes saved, not a read from before', () async {
       var stored = <String, Object?>{'purpose': 'Old', 'notes': ''};

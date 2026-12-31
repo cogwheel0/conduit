@@ -154,6 +154,9 @@ class AdaptiveSnackBar {
         ),
         duration: duration,
         persist: persist,
+        // It covers what is at the bottom until then.
+        showCloseIcon: persist,
+        closeIconColor: status?.onBase,
         backgroundColor: background,
         action: action == null
             ? null
@@ -603,6 +606,12 @@ class _NoticeMessengerState extends ScaffoldMessengerState {
   @override
   void removeCurrentSnackBar({
     SnackBarClosedReason reason = SnackBarClosedReason.remove,
+  }) => (widget as _NoticeMessenger).onDismiss();
+
+  /// Its close button asks for this one.
+  @override
+  void hideCurrentSnackBar({
+    SnackBarClosedReason reason = SnackBarClosedReason.hide,
   }) => (widget as _NoticeMessenger).onDismiss();
 }
 

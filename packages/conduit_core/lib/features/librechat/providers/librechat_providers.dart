@@ -465,7 +465,8 @@ final libreChatSharingOfferedProvider =
     );
 
 class LibreChatSharingOffered extends Notifier<bool> {
-  ({String? accountId, bool offered})? _said;
+  /// What each account's server said last.
+  final _said = <String?, bool>{};
 
   @override
   bool build() {
@@ -479,9 +480,8 @@ class LibreChatSharingOffered extends Notifier<bool> {
             ref.watch(libreChatCapabilitiesProvider),
           )?.sharedLinks
         : null;
-    if (now != null) _said = (accountId: accountId, offered: now);
-    final said = _said;
-    return said == null || said.accountId != accountId || said.offered;
+    if (now != null) _said[accountId] = now;
+    return _said[accountId] ?? true;
   }
 }
 

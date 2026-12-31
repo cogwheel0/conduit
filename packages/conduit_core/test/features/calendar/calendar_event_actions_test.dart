@@ -88,14 +88,12 @@ void main() {
     CalendarEventState state({
       CalendarRsvp? answered,
       Map<String, CalendarRsvp> answers = const {},
-      bool deleting = false,
     }) => CalendarEventState(
       data: data.copyWith(
         access: data.access!.withAnswers(answers, answers.keys.toSet()),
       ),
       event: CalendarEventModel.tryFromJson(event)!,
       answered: answered,
-      deleting: deleting,
     );
     final id = event['id'] as String;
     check(state().answer).equals(CalendarRsvp.pending);
@@ -110,7 +108,6 @@ void main() {
     // Edit and Delete wait for it; another answer doesn't.
     check(sending.busy).isTrue();
     check(sending.canReply).isTrue();
-    check(state(deleting: true).canReply).isFalse();
   });
 
   test('of a page\'s answers the newest taken stands, and only the newest is '

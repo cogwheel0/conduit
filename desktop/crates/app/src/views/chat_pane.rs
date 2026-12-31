@@ -464,7 +464,9 @@ impl ChatPane {
                     if e.new_chat {
                         this.leave_first(cx);
                     }
-                    if e.already_open && e.selection.chat_id().is_some() {
+                    // Another one can be asked for since, which that is for then.
+                    let shows = *navigation.read(cx).selection() == e.selection;
+                    if e.already_open && shows && e.selection.chat_id().is_some() {
                         this.goes_to_end(cx);
                     }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
@@ -711,6 +713,7 @@ impl ChatPane {
                 this.follow_temporary_rule(cx);
                 cx.notify();
             }),
+            crate::views::status::on_coming_back(&stores, cx, Self::sync_offline),
             // The server is back while the network never went.
             cx.subscribe(&stores.session, |this, _, event, cx| match event {
                 SessionEvent::ServerBack => this.read_failed_chat_again(cx),
@@ -2389,12 +2392,11 @@ impl ChatPane {
     }
 
     fn sync_offline(&mut self, cx: &mut Context<Self>) {
-        let connection = self.stores.connection.read(cx);
-        let offline = !connection.is_connected() || connection.online() == Some(false);
+        let waits = crate::views::status::send_waits_for(&self.stores, cx);
+        let offline = waits.is_some();
         // The window's pill says the state once; Send, dimmed, says why in
         // its tooltip (no second word beside it).
-        let reason = offline
-            .then(|| crate::views::status::send_waits(&connection.status(true, None), cx.l10n()));
+        let reason = waits.map(|status| crate::views::status::send_waits(&status, cx.l10n()));
         if self.composer.read(cx).offline != offline {
             // Chat › Start Voice Call follows the window going offline and back.
             cx.defer(crate::menus::refresh_menus);
@@ -2465,8 +2467,10 @@ impl ChatPane {
         // A new chat's first message is still on its way: keep this one in
         // the composer rather than starting a second chat. So too before the
         // chat's own list answers (a follow-up from its transcript): the
-        // turn would name another chat's model.
+        // turn would name another chat's model. Nor while nobody knows whose
+        // new chat it would be.
         if (self.chat.is_none() && self.first_send_pending(cx))
+            || self.stores.session.read(cx).is_coming_back(cx)
             || !self.composer_store.read(cx).can_name_model()
         {
             self.composer_store
@@ -6441,6 +6445,7 @@ mod tests {
         fn turn_started(chat: &str, id: &str, companions: &[&str]) -> conduit_protocol::Event {
             conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
                 display_names: Default::default(),
+                queued_here: false,
                 chat_id: chat.into(),
                 message_id: id.into(),
                 model: "k".into(),
@@ -9988,6 +9993,29 @@ mod tests {
                 pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_key().is_some()),
                 "B's new chat keeps no draft"
             );
+        }
+
+        /// The daemon comes back, and may have another account in charge: a new
+        /// chat's words wait in the box until that is known.
+        #[gpui_kit::test]
+        fn a_new_chats_words_wait_until_it_is_known_whose_they_are(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let comes_back = |is: bool, vcx: &mut VisualTestContext| {
+                (stores.session).update(vcx, |s, cx| s.comes_back_for_test(is, cx));
+                vcx.run_until_parked();
+            };
+            let submit = |vcx: &mut VisualTestContext| {
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text("Plan the trip".into(), vec![], window, cx)
+                });
+                vcx.run_until_parked();
+                daemon.calls::<methods::TurnsSend>().len()
+            };
+            comes_back(true, vcx);
+            assert_eq!(submit(vcx), 0);
+            assert_eq!(composer_text(&pane, vcx), "Plan the trip");
+            comes_back(false, vcx);
+            assert_eq!(submit(vcx), 1);
         }
 
         /// A draft's recordings go with its message only once the message

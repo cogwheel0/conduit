@@ -20756,6 +20756,10 @@ pub struct TurnStarted {
     /// `AnswerPresentationDto.displayName`: once stored, it is the same.
     #[serde(default)]
     pub display_names: BTreeMap<String, String>,
+    /// A message queued here (Hermes's Send Next), whose turn Hermes began by itself:
+    /// a page shows it as one that is sent. False for another device's.
+    #[serde(default)]
+    pub queued_here: bool,
 }
 
 /// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
@@ -36007,7 +36011,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x844025287f40, // dto TurnFailed
     0x5f146770049f, // dto TurnFeedback
     0xb1e2f0b69620, // dto TurnFinished
-    0xc20aba6eb1e3, // dto TurnStarted
+    0xad73742c4077, // dto TurnStarted
     0x9d7cca53db1e, // dto TwoStepChallenge
     0x66e65b3e4c8d, // dto TwoStepCode
     0x95436e0b0e2c, // dto TwoStepResetToken

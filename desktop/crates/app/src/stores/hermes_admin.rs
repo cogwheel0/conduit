@@ -28,8 +28,8 @@ use conduit_protocol::{
     Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
     HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
     HermesGatewayTasksReset, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
-    HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet, HermesSettingValueDto,
-    HermesStatus, HermesToggle, NoParams, NoticeLevel, events, methods,
+    HermesMcpServers, HermesSessionDto, HermesSettingSet, HermesSettingValueDto, HermesStatus,
+    HermesToggle, NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -120,6 +120,7 @@ pub enum HermesAdminEvent {
 pub struct HermesAdminStore {
     rpc: Option<Rpc>,
     pub connections: Option<HermesConnections>,
+    picked: picked::Picked,
     /// A connections-list read failed and nothing newer was taken since:
     /// it is read again when the network comes back
     /// ([`HermesAdminStore::read_failed_again`]).
@@ -360,6 +361,7 @@ impl HermesAdminStore {
     /// Forgets everything (another account, a reconnect): read again when asked.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         (self.connections, self.named) = (None, None);
+        self.forget_pick();
         self.connections_failed = false;
         (self.status, self.status_answers) = (None, super::answered_now());
         self.catalog = None;
@@ -1913,32 +1915,9 @@ pub fn left_behind(item: &AreaItem, enabled: bool) -> bool {
     )
 }
 
-/// Puts connection `id` in use: Hermes's sessions, bots and rooms follow.
-/// A Hermes chat, room or bot of the connection left behind cannot stay
-/// open: a new chat takes its place.
-pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
-    let rpc = stores.connection.read(cx).rpc();
-    let call = rpc.call::<methods::HermesConnectionsActivate>(&HermesRef { id: id.to_string() });
-    let failure = cx.l10n().hermes_switch_connection_failed();
-    let navigation = stores.navigation.downgrade();
-    act_on_list(
-        stores,
-        call,
-        failure,
-        move |a, list, ticket, cx| {
-            // The list follows the order lists were asked in. The clean-up
-            // goes by whose page is shown: a Hermes chat, room or bot that
-            // opened under another connection than the one in use now
-            // closes; one of the connection in use stays, however late this
-            // answer comes.
-            a.answer_list(ticket, list, cx);
-            close_other_connections_page(a, &navigation, cx);
-        },
-        cx,
-    );
-}
-
 mod follow;
+mod picked;
+pub use picked::activate;
 #[cfg(test)]
 mod runs_tests;
 

@@ -647,7 +647,8 @@ void main() {
       hold.complete();
       await rig._settle(deleting);
 
-      expect(rig.closed, isNot(contains(page)));
+      // It closed with the press.
+      expect(rig.closed, [page]);
       // The next visit reads the month afresh: the deleted event is not on
       // it, and its page, asked for again, keeps nothing of the last visit.
       await rig.open(calendarMonthPageId);

@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
     show kSettledHereMetadataKey;
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -13,9 +15,12 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:drift/drift.dart' show Variable, VirtualTableInfo;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, Variable, VirtualTableInfo;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
+
+import '../support/read_tap.dart';
 
 class _Clock implements SyncClock {
   @override
@@ -92,6 +97,7 @@ class _Client extends FakeSyncApiClient {
 void main() {
   late FakeOpenWebUiServer server;
   late _Client client;
+  late ReadTap reads;
   late AppDatabase db;
   late ConversationLocks locks;
   late PushSync push;
@@ -101,7 +107,8 @@ void main() {
     _chatId = 'srv-kiln';
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
     client = _Client(server);
-    db = AppDatabase(NativeDatabase.memory());
+    reads = ReadTap();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     addTearDown(db.close);
     locks = ConversationLocks();
     final remapper = IdRemapper(db);
@@ -594,5 +601,35 @@ void main() {
       await arrives();
       check(server.getChatList()).length.equals(1);
     });
+  });
+
+  // The app ended after the server had made the chat and before that was noted.
+  test('a chat deleted while its create is found to be done stays deleted, '
+      'though the server has a newer copy', () async {
+    await seedNew();
+    final sent = createChatContentHash(
+      chatRowsFromDb(
+        (await db.chatsDao.getChat(_chatId))!,
+        await db.messagesDao.getForChat(_chatId),
+      ),
+    );
+    _chatId = (await push.pushCreateChat(_chatId, contentHash: sent))!;
+
+    late final Future<void> deleted;
+    // What is owed is read twice: whether a change waits, and whether a delete does.
+    reads.onRead = () => reads.onRead = () => deleted = Zone.root.run(
+      () => db.chatsDao.tombstoneKeepingRest(_chatId),
+    );
+    await push.pushCreateChat(_chatId, contentHash: sent);
+    await deleted;
+
+    server.seedChat(
+      id: _chatId,
+      blob: server.getChatById(_chatId)!['chat'] as Map<String, dynamic>,
+      createdAt: 7000,
+      updatedAt: 7001,
+    );
+    await pull.pullChat(_chatId);
+    check((await db.chatsDao.getChat(_chatId))!.deleted).isTrue();
   });
 }

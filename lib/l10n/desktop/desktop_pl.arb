@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "Oznacz wszystkie jako przeczytane",
   "desktopMenuHermesShowArchived": "Pokaż zarchiwizowane czaty Hermes",
   "desktopHermesRoomInfoMenu": "Informacje o pokoju…",
+  "desktopHermesRoomRenameRefused": "Conduit nie mógł zmienić nazwy „{room}”. Spróbuj ponownie.",
   "desktopHermesDisbandRoomMenu": "Rozwiąż pokój…",
   "desktopHermesOpenBotChat": "Otwórz czat z botem",
   "desktopHermesShowChanges": "Pokaż zmiany",

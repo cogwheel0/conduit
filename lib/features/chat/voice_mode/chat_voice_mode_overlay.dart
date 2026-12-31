@@ -51,7 +51,17 @@ class ChatVoiceModeOverlay extends ConsumerWidget {
         final notice = ref.read(chatVoiceModeControllerProvider).notice;
         if (next > (previous ?? 0) && notice != null) {
           final l10n = AppLocalizations.of(context)!;
-          UiUtils.showMessage(context, voiceModeNoticeText(l10n, notice));
+          UiUtils.showMessage(
+            context,
+            voiceModeNoticeText(l10n, notice),
+            isError: switch (notice) {
+              ChatVoiceModeNotice.transcriptionFailed ||
+              ChatVoiceModeNotice.replyIncomplete ||
+              ChatVoiceModeNotice.transcriptNotSaved => true,
+              ChatVoiceModeNotice.nothingHeard ||
+              ChatVoiceModeNotice.holdTooLong => false,
+            },
+          );
         }
       },
     );

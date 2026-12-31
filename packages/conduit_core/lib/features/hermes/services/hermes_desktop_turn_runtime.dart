@@ -69,7 +69,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         ? Future.value(0)
         : follows != null
         ? Future.value(null)
-        : _newestRowId(storedId);
+        : _newestRowId(storedId, input.toJson());
     final sessionState =
         _sessionTurnStates[binding.storedId] ??
         _sessionTurnStates[binding.runtimeId];
@@ -108,11 +108,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var activeRuntimeId = binding.runtimeId;
     var promptAcknowledged = follows != null;
     var promptUnsure = false;
+    var transcriptCut = false;
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
       sessionId: storedId,
       promptAccepted: () => promptAcknowledged,
       promptUnsure: () => promptUnsure && !promptAcknowledged,
+      transcriptCut: () => transcriptCut,
       newestRowBefore: newestRow,
     );
     // Set once the gateway shows this turn running. Until then an idle
@@ -832,6 +834,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           finish();
           return response();
         }
+        transcriptCut = true;
         await _canonicalMutate(
           binding,
           'rewind',
@@ -839,6 +842,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           pinned: fences,
         );
       } catch (error) {
+        transcriptCut =
+            transcriptCut &&
+            error is HermesDesktopRpcException &&
+            error.deliveryAmbiguous;
         DebugLogger.error(
           'rewind-failed',
           scope: 'hermes/desktop/ws',

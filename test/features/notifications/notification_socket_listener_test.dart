@@ -816,6 +816,35 @@ void main() {
     check(routed.single.dedupKey).equals('owui:acct-1|chat:chat-1:msg-1');
   });
 
+  test('a reply that ends without text after an error is told as failed, and '
+      'one that has text as finished', () async {
+    final socket = _MockSocketService();
+    addTearDown(socket.disposeController);
+    final container = makeContainer(socket);
+    container.read(notificationSocketListenerProvider);
+
+    for (final (id, content, kind) in [
+      ('msg-1', '', NotificationKind.replyFailed),
+      ('msg-2', 'hello', NotificationKind.chatCompletion),
+    ]) {
+      routed.clear();
+      for (final data in [
+        {
+          'error': {'detail': 'The desk is closed.'},
+        },
+        {'done': true, 'content': content, 'title': 'Greeting'},
+      ]) {
+        socket.chat.single.handler({
+          'chat_id': 'chat-1',
+          'message_id': id,
+          'data': {'type': 'chat:completion', 'data': data},
+        }, null);
+      }
+      await Future<void>.delayed(Duration.zero);
+      check(routed.single.kind).equals(kind);
+    }
+  });
+
   test('a finished reply in a chat with a local id is told under the id the '
       'chat goes by now, and not at all once a temporary chat is left', () async {
     final db = AppDatabase(NativeDatabase.memory());

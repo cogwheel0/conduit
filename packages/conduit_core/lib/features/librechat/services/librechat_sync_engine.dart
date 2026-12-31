@@ -634,7 +634,7 @@ final class LibreChatSyncEngine {
         }
         await db.chatsDao.purgeReconciledChat(id);
         // As after a push: a copy read before now is fetched again.
-        _pushes.update(id, (count) => count + 1, ifAbsent: () => 1);
+        _notePush(id);
         _onPurged?.call(id);
       });
     }
@@ -730,6 +730,9 @@ final class LibreChatSyncEngine {
       Expando<Map<String, int>>('librechat-pushes');
 
   int _pushesOf(String id) => _pushes[id] ?? 0;
+
+  void _notePush(String id) =>
+      _pushes.update(id, (count) => count + 1, ifAbsent: () => 1);
 
   /// Whether conversation [id] has outbox work not yet confirmed; with
   /// [besidesEnvelopeEdits], other than a rename, pin or archive still
@@ -1048,7 +1051,7 @@ final class LibreChatChatAdapter
     } finally {
       // Whatever reached the server, a copy of the chat read before now is
       // older than it.
-      _engine._pushes.update(id, (count) => count + 1, ifAbsent: () => 1);
+      _engine._notePush(id);
     }
   }
 
@@ -1087,6 +1090,12 @@ final class LibreChatChatAdapter
       return true;
     }
 
+    // Deleted here while an earlier field was on its way, nothing more of it goes.
+    Future<bool> isHere() => _engine.locks.runExclusive(id, () async {
+      final row = await _db.chatsDao.getChat(id);
+      return row != null && !row.deleted;
+    });
+
     var refused = false;
     try {
       if (edits.title && baseline['title'] != title) {
@@ -1107,6 +1116,7 @@ final class LibreChatChatAdapter
         }
       }
       if (edits.pin && baseline['pinned'] != pinned) {
+        if (!await isHere()) return;
         final took = await taken(
           () => _engine.api.setPinned(id, pinned),
           has: (server) => server.pinned == pinned,
@@ -1119,6 +1129,7 @@ final class LibreChatChatAdapter
         }
       }
       if (edits.archive && baseline['archived'] != archived) {
+        if (!await isHere()) return;
         final took = await taken(
           () => _engine.api.setArchived(id, archived),
           has: (server) => server.isArchived == archived,
@@ -1137,8 +1148,11 @@ final class LibreChatChatAdapter
         }
       }
     } finally {
-      // Also where a later field of the same change has to wait.
-      if (refused) _engine._onRefused?.call(ChatRefusal.changed, id, row.title);
+      // Also where a later field of the same change has to wait. Not of a chat that
+      // is gone by now.
+      if (refused && await isHere()) {
+        _engine._onRefused?.call(ChatRefusal.changed, id, row.title);
+      }
     }
     await _engine.locks.runExclusive(id, () async {
       final current = await _db.chatsDao.getChat(id);
@@ -1237,6 +1251,8 @@ final class LibreChatChatAdapter
           pinned: server.pinned,
           archived: server.isArchived,
         );
+        // A copy of it read before is older than this.
+        _engine._notePush(id);
         return row.title;
       }),
     );

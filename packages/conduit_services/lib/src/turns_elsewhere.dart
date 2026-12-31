@@ -106,6 +106,51 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
+  /// The chats among [chatIds], which a window shows, with an answer that Hermes may
+  /// still be writing for this device: the app was ended in the middle of it.
+  void _followHermes(Iterable<String> chatIds) {
+    if (_followsAppChat || _disposed) return;
+    if (_container.read(hermesApiServiceProvider) == null) return;
+    for (final chatId in chatIds) {
+      if (!_events.watches(chatId) || isRunning(chatId)) continue;
+      // What is looked at now may have been asked too early.
+      if (_lookingElsewhere.contains(chatId)) _startedMeanwhile.add(chatId);
+      unawaited(_followIn(chatId, look: _lookInHermes));
+    }
+  }
+
+  /// Looks again once there is a client, or an account's storage: a window can be
+  /// open before.
+  List<ProviderSubscription<Object?>> _followHermesOnceThere() => [
+    _container.listen<HermesBackendService?>(hermesApiServiceProvider, (_, now) {
+      if (now != null) _followHermes(_events.watchedScopes);
+    }),
+    _container.listen<AppDatabase?>(appDatabaseProvider, (_, now) {
+      if (now != null) _followHermes(_events.watchedScopes);
+    }),
+  ];
+
+  Future<void> _lookInHermes(String chatId) async {
+    final account = AccountScope.capture(_container);
+    if (!await hermesTurnIsKeptIn(_container, chatId) ||
+        _disposed ||
+        !account.isCurrent ||
+        isRunning(chatId)) {
+      return;
+    }
+    final session = await _sessionFor(chatId, account: account, follow: false);
+    try {
+      if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+      session.followsElsewhere = true;
+      await hermesAnswersShownIn(session.scope.container);
+      if (session.scope.isDisposed || !account.isCurrent) return;
+      _project(session);
+      if (!TurnsService._busy(session)) session.followsElsewhere = false;
+    } finally {
+      _release(session);
+    }
+  }
+
   /// Whether [session]'s chat shows an answer that Hermes began by itself: to a
   /// message that waited in its queue, or another device's. The windows read the chat
   /// for its question.
@@ -116,7 +161,7 @@ extension _AnswersElsewhere on TurnsService {
         answer == null ||
         !answer.isStreaming ||
         !_events.watches(chatId) ||
-        !_container.read(followedHermesAnswersProvider).contains(answer.id)) {
+        !_container.read(followedHermesAnswersProvider).containsKey(answer.id)) {
       return false;
     }
     session.followsElsewhere = true;

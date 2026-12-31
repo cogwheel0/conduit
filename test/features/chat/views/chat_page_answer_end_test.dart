@@ -13,6 +13,8 @@ import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_comparison_widgets.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/transcript_time_line.dart';
+import 'package:conduit/features/chat/widgets/user_message_bubble.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -25,15 +27,21 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart'
+    show kOpenWebUiTasksMetadataKey;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
     show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -77,6 +85,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../../support/native_database.dart';
 import '../../../support/temporary_folder.dart';
 
+part 'chat_page_edit_cases.dart';
 part 'chat_page_formula_cases.dart';
 part 'chat_page_hermes_begun_cases.dart';
 part 'chat_page_rest_cases.dart';
@@ -282,6 +291,8 @@ void main() {
   }
 
   _formulas();
+  _edits();
+  _editedAtTheTop();
 
   // A branch has the ids of the chat it came from.
   for (final (name, branch) in [
@@ -864,6 +875,7 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
   bool newChat = false,
   bool realCore = false,
   MarkdownCompileService? compiler,
+  HermesBackendService? hermes,
   Model model = const Model(id: 'alpha', name: 'Alpha'),
   List<Override> more = const [],
 }) async {
@@ -903,7 +915,13 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       syncEngineProvider.overrideWith(_Engine.new),
       isAuthenticatedProvider2.overrideWithValue(true),
       reviewerModeProvider.overrideWithValue(false),
-      selectedModelProvider.overrideWith(() => _Selected(model)),
+      selectedModelProvider.overrideWith(
+        hermes == null ? () => _Selected(model) : _HermesModel.new,
+      ),
+      if (hermes != null) ...[
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesApiServiceProvider.overrideWithValue(hermes),
+      ],
       activeConversationProvider.overrideWith(
         () => _Active(newChat ? null : _chat('stored')),
       ),
@@ -912,7 +930,9 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isOnlineProvider.overrideWithValue(true),
       conversationsProvider.overrideWith(_Conversations.new),
-      modelsProvider.overrideWith(_Models.new),
+      modelsProvider.overrideWith(
+        hermes == null ? _Models.new : _HermesModels.new,
+      ),
       foldersProvider.overrideWith(_Folders.new),
       toolsListProvider.overrideWith(_Tools.new),
       personalizationSettingsProvider.overrideWith(_Pers.new),

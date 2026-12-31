@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "Отметить все как прочитанные",
   "desktopMenuHermesShowArchived": "Показать архивные чаты Hermes",
   "desktopHermesRoomInfoMenu": "Сведения о комнате…",
+  "desktopHermesRoomRenameRefused": "Conduit не удалось переименовать «{room}». Попробуйте ещё раз.",
   "desktopHermesDisbandRoomMenu": "Расформировать комнату…",
   "desktopHermesOpenBotChat": "Открыть чат с ботом",
   "desktopHermesShowChanges": "Показать изменения",

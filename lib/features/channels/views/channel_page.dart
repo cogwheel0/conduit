@@ -989,7 +989,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           !_isChannelShown(channelId)) {
         return;
       }
-      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+      AdaptiveSnackBar.show(
+        context,
+        message: l10n.errorMessage,
+        type: AdaptiveSnackBarType.error,
+      );
     }
   }
 

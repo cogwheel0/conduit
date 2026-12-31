@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "모두 읽음으로 표시",
   "desktopMenuHermesShowArchived": "보관된 Hermes 채팅 보기",
   "desktopHermesRoomInfoMenu": "룸 정보…",
+  "desktopHermesRoomRenameRefused": "“{room}”의 이름을 변경하지 못했습니다. 다시 시도해 주세요.",
   "desktopHermesDisbandRoomMenu": "룸 해산…",
   "desktopHermesOpenBotChat": "봇 채팅 열기",
   "desktopHermesShowChanges": "변경 사항 보기",

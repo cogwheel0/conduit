@@ -59,7 +59,6 @@ final class CalendarEventState {
     this.fresh,
     this.detail = CalendarEventDetail.skipped,
     this.answered,
-    this.deleting = false,
     this.fetchingForEdit = false,
   });
 
@@ -71,7 +70,6 @@ final class CalendarEventState {
   /// What the server last took from here as the answer: [event] and [fresh]
   /// were read before it, and a declined event leaves the agenda.
   final CalendarRsvp? answered;
-  final bool deleting;
   final bool fetchingForEdit;
 
   CalendarEventModel get shown => fresh ?? event;
@@ -83,7 +81,7 @@ final class CalendarEventState {
   bool get shouldFetch =>
       event.isStored && calendar != null && !calendar!.isVirtual;
   bool get responding => data?.access?.answering.contains(shown.id) ?? false;
-  bool get busy => responding || deleting || fetchingForEdit;
+  bool get busy => responding || fetchingForEdit;
 
   bool get _current =>
       data?.stale == false &&
@@ -107,5 +105,5 @@ final class CalendarEventState {
 
   /// Whether the invitation can be answered now, also while an earlier answer
   /// is on its way: the newest one counts.
-  bool get canReply => invited && !deleting && !fetchingForEdit;
+  bool get canReply => invited && !fetchingForEdit;
 }

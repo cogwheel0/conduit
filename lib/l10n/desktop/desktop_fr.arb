@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "Tout marquer comme lu",
   "desktopMenuHermesShowArchived": "Afficher les discussions Hermes archivées",
   "desktopHermesRoomInfoMenu": "Infos du salon…",
+  "desktopHermesRoomRenameRefused": "Conduit n'a pas pu renommer « {room} ». Réessayez.",
   "desktopHermesDisbandRoomMenu": "Dissoudre le salon…",
   "desktopHermesOpenBotChat": "Ouvrir le chat du bot",
   "desktopHermesShowChanges": "Afficher les modifications",
