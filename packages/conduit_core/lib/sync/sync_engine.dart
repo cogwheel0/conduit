@@ -677,6 +677,11 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       onAnswered: () => _drainOutbox(freed: true).ignore(),
       fetchMemo: _pullFetchMemo,
       onListedReads: repliesReadElsewhereClearer(ref),
+      onListedTitle: (id, title) {
+        if (ref.mounted && boundSessionEpoch == _sessionEpoch) {
+          ref.read(conversationsProvider.notifier).showTitle(id, title);
+        }
+      },
       readerAccountId: () =>
           ref.mounted &&
               boundSessionEpoch == _sessionEpoch &&
@@ -1483,18 +1488,5 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         if (cycleEpoch == _sessionEpoch) _ftsBuildInFlight = false;
       }),
     );
-  }
-
-  Future<int?> _readWatermark(int cycleEpoch) async {
-    final db = _boundDb;
-    if (db == null) return null;
-    if (!_cycleStillBound(cycleEpoch, 'before-watermark-state-read')) {
-      return null;
-    }
-    final watermark = await db.syncMetaDao.getPullWatermark();
-    if (!_cycleStillBound(cycleEpoch, 'after-watermark-state-read')) {
-      return null;
-    }
-    return watermark;
   }
 }

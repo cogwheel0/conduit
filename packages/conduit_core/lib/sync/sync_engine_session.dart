@@ -1,6 +1,19 @@
 part of 'sync_engine.dart';
 
 extension _SyncSession on SyncEngine {
+  Future<int?> _readWatermark(int cycleEpoch) async {
+    final db = _boundDb;
+    if (db == null) return null;
+    if (!_cycleStillBound(cycleEpoch, 'before-watermark-state-read')) {
+      return null;
+    }
+    final watermark = await db.syncMetaDao.getPullWatermark();
+    if (!_cycleStillBound(cycleEpoch, 'after-watermark-state-read')) {
+      return null;
+    }
+    return watermark;
+  }
+
   void _schedulePreservedJoinable() {
     if (_joinable == null) {
       return;

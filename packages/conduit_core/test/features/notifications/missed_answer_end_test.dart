@@ -79,12 +79,7 @@ final class _Messages extends ChatMessagesNotifier {
 /// An answer in an Open WebUI chat, streamed by the app's own dispatch over the real
 /// [SocketService], and the app's notifications as it wires them.
 final class _Answer {
-  _Answer(
-    this.async,
-    Map<String, dynamic> stored,
-    Object? children, {
-    String title = 'New Chat',
-  }) {
+  _Answer(this.async, Map<String, dynamic> stored, Object? children) {
     service = SocketService(
       lifecycle: lifecycle,
       serverConfig: const ServerConfig(
@@ -107,7 +102,7 @@ final class _Answer {
     );
     final chat = Conversation(
       id: 'conv-1',
-      title: title,
+      title: 'New Chat',
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
       messages: [answer],
@@ -250,17 +245,13 @@ void main() {
     void Function(_Answer it) body, {
     Map<String, dynamic>? chat,
     Object? children,
-    String title = 'New Chat',
   }) => test(name, () {
     fakeAsync((async) {
-      final it = _Answer(async, chat ?? whole, children, title: title);
+      final it = _Answer(async, chat ?? whole, children);
       body(it);
       it.close();
     });
   });
-
-  String? called(_Answer it) =>
-      it.container.read(activeConversationProvider)?.title;
 
   void isOver(_Answer it) {
     it.pass(120);
@@ -312,32 +303,8 @@ void main() {
       check(told.body).equals(_words);
       check(told.dedupKey).equals('owui:test|chat:conv-1:msg-1');
       check(it.banners).isEmpty();
-      // The chat's page has the name, too.
-      check(called(it)).equals('Tides');
     });
   }
-
-  run(
-    'the name a chat was given here stays, though the server still has another as '
-    'its answer is found finished',
-    title: 'My own tides',
-    (it) {
-      it.leaves();
-      isOver(it);
-      check(it.delivery.posted).length.equals(1);
-      check(called(it)).equals('My own tides');
-    },
-  );
-
-  run(
-    'a chat the server has not named yet keeps waiting for its name',
-    chat: {...whole, 'title': 'New Chat'},
-    (it) {
-      it.leaves();
-      isOver(it);
-      check(called(it)).equals('New Chat');
-    },
-  );
 
   run(
     'an answer that failed while the app is away is told of as failed, without its '

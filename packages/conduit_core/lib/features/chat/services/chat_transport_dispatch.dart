@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:conduit_core/models/chat_title.dart';
 
 import 'package:conduit_core/providers/app_providers.dart'
     show
@@ -427,21 +426,6 @@ Future<bool> dispatchChatTransport({
       ? null
       : (socketService?.sessionId ?? session.sessionId);
 
-  /// The server calls the chat [newTitle].
-  void titled(String newTitle) {
-    if (!ownsConversation()) return;
-    final active = ref.read(activeConversationProvider);
-    if (active == null || isTemporaryChat(active.id)) return;
-    final normalizedTitle = newTitle.trim();
-    if (normalizedTitle.isEmpty) return;
-    ref
-        .read(activeConversationProvider.notifier)
-        .set(active.copyWith(title: normalizedTitle));
-    ref
-        .read(conversationsProvider.notifier)
-        .applyServerGeneratedTitle(active.id, normalizedTitle);
-  }
-
   // 5. Attach streaming
   final activeStream = attachUnifiedChunkedStreaming(
     // The host's surface for server-initiated prompts and notices;
@@ -528,7 +512,19 @@ Future<bool> dispatchChatTransport({
     modelUsesReasoning: modelUsesReasoning,
     toolsEnabled: toolsEnabled,
     ownsStreamContext: ownsConversation,
-    onChatTitleUpdated: titled,
+    onChatTitleUpdated: (newTitle) {
+      if (!ownsConversation()) return;
+      final active = ref.read(activeConversationProvider);
+      if (active == null || isTemporaryChat(active.id)) return;
+      final normalizedTitle = newTitle.trim();
+      if (normalizedTitle.isEmpty) return;
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(active.copyWith(title: normalizedTitle));
+      ref
+          .read(conversationsProvider.notifier)
+          .applyServerGeneratedTitle(active.id, normalizedTitle);
+    },
     onChatTagsUpdated: () {
       if (!ownsConversation()) return;
       final active = ref.read(activeConversationProvider);
@@ -642,13 +638,6 @@ Future<bool> dispatchChatTransport({
     onFoundFinished: (messageId, title) {
       final chat = ref.read(activeConversationProvider);
       if (!ownsConversation() || chat == null) return;
-      // The event that names a new chat is lost with the answer's last one. A
-      // name given here stays: the server may not have it yet.
-      if (title != null &&
-          awaitsGeneratedTitle(chat.title) &&
-          !awaitsGeneratedTitle(title)) {
-        titled(title);
-      }
       final messages =
           messageNotifier?.messagesSnapshot ?? ref.read(chatMessagesProvider);
       for (final ChatMessage message in messages) {
