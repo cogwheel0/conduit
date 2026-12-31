@@ -4,10 +4,11 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show archiveConversation, pinConversation;
+    show archiveConversation, deleteConversation, pinConversation;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -84,6 +85,12 @@ class _Client extends FakeSyncApiClient {
   /// Run once the server took an archive.
   void Function()? onArchived;
 
+  @override
+  Future<bool> deleteChat(String id) async {
+    await onToggle?.call();
+    return super.deleteChat(id);
+  }
+
   /// Chats whose move is refused, and nothing else.
   final moveRefused = <String>{};
 
@@ -157,7 +164,7 @@ class _Client extends FakeSyncApiClient {
     message: 'refused',
   );
 
-  /// Run while the server is asked to turn a pin or an archive over.
+  /// Run while the server is asked to pin, archive or delete a chat.
   Future<void> Function()? onToggle;
 
   @override
@@ -370,7 +377,7 @@ void main() {
     payload: {'assistantMessageId': 'heron-a', 'model': 'm', 'toolIds': []},
   );
   Future<void> pulls() => pull.run().then((_) {});
-  Future<void> syncPlaces() async {
+  Future<void> syncPlaces({PullFetchMemo? memo}) async {
     await pull.pullChat('old');
     await syncServerPinsAndArchives(
       client: client,
@@ -378,6 +385,7 @@ void main() {
       locks: locks,
       accountId: FakeOpenWebUiServer.userId,
       generation: locks.generation,
+      memo: memo,
     );
   }
 
@@ -471,6 +479,53 @@ void main() {
       check(client.archivedListPageRequests).equals(before);
       check((await chat())!.archived).isTrue();
     });
+
+    test('nor does an archived chat whose delete waits', () async {
+      server.seedChat(
+        id: 'old',
+        blob: {'title': 'Old'},
+        createdAt: 1,
+        updatedAt: 2,
+        archived: true,
+      );
+      await syncPlaces();
+      final before = client.archivedListPageRequests;
+      await db.chatsDao.tombstoneKeepingRest('old');
+      await syncPlaces();
+      check(client.archivedListPageRequests).equals(before);
+    });
+
+    for (final (elsewhere, id, archived) in [
+      ('archived', 'egret', true),
+      ('brought back', 'old', false),
+    ]) {
+      test('an archive refused with the whole chat, which stays here, hides no '
+          'other $elsewhere elsewhere', () async {
+        server.seedChat(
+          id: 'old',
+          blob: {'title': 'Old'},
+          createdAt: 1,
+          updatedAt: 2,
+          archived: true,
+        );
+        final memo = PullFetchMemo();
+        await syncPlaces(memo: memo);
+        await rename();
+        await change(archived: const Value(true));
+        client.terminalWriteIds.add('heron');
+        await drainer.drain();
+        check(await queued()).deepEquals(['updateChat failed']);
+        await syncPlaces(memo: memo);
+        final before = client.archivedListPageRequests;
+        await syncPlaces(memo: memo);
+        check(client.archivedListPageRequests).equals(before);
+
+        server.toggleArchive(id);
+        await syncPlaces(memo: memo);
+        check((await chat(id))!.archived).equals(archived);
+        check((await chat())!.archived).isTrue();
+      });
+    }
 
     test('a refused title goes back, unless the chat was renamed '
         'again', () async {
@@ -1230,12 +1285,19 @@ void main() {
           (chat) => chat.archived,
           (false, null, null),
         ),
+        (
+          'a delete',
+          (container) => deleteConversation(container, 'heron'),
+          (chat) => false,
+          (false, null, null),
+        ),
       ]) {
     test('in the app $what shows at once in the list and the open chat, and '
         'refused it goes back', () async {
       client
         ..pinRefused.add('heron')
-        ..archiveRefused.add('heron');
+        ..archiveRefused.add('heron')
+        ..terminalWriteIds.add('heron');
       final hold = Completer<void>();
       client.onToggle = () => hold.future;
       final said = <(ChatRefusal, String)>[];
@@ -1281,7 +1343,7 @@ void main() {
             .set(
               await container.read(loadConversationProvider('heron').future),
             );
-        // Archived, it may have left the list.
+        // Archived or deleted, it has left the list.
         (bool, bool?) shown() {
           final open = container.read(activeConversationProvider);
           final listed = container

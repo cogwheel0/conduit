@@ -141,7 +141,7 @@ class PushSync {
           // chat left dirty keeps that change through a pull (one asked for
           // by name refreshes a clean chat) until its update sends it.
           final sent = _snapshotMatches(chat, messages, contentHash);
-          final owed = await _db.outboxDao.hasUnconfirmedUpdate(localId);
+          final owed = await _db.outboxDao.owesServer(localId);
           await _clearDirty(
             chatId: localId,
             messageIds: sent ? [for (final m in messages) m.id] : const [],
@@ -264,7 +264,7 @@ class PushSync {
             ],
             chatRow:
                 here.all &&
-                !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
+                !await _db.outboxDao.owesServer(pushed.serverId),
           );
         });
       });
@@ -698,10 +698,7 @@ class PushSync {
               refused == null &&
               textUnread.isEmpty &&
               (opSeq == null ||
-                  !await _db.outboxDao.hasUnconfirmedUpdate(
-                    chatId,
-                    exceptSeq: opSeq,
-                  )),
+                  !await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)),
           serverUpdatedAt:
               refused == null &&
                   (leftOut.isEmpty && textless.isEmpty ||
@@ -997,14 +994,14 @@ class PushSync {
   // ---- deleteChat (§7.5) ----
 
   /// Confirms the server delete (or 404 already-gone), then purges the local
-  /// rows. On a terminal 401/403 the [SyncTerminalException] propagates so the
-  /// drainer parks the op; the rows stay tombstoned (NOT purged).
+  /// rows. On the server's final no the [SyncTerminalException] propagates, and
+  /// the rows stay tombstoned (NOT purged).
   Future<void> pushDeleteChat(String chatId) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
       // 404 -> false (already gone) -> still proceed to purge. 401/403 throws
       // and aborts the purge.
-      await client.deleteChat(chatId);
+      await _finallyRefused(() => client.deleteChat(chatId));
       await _db.chatsDao.purgeReconciledChat(chatId);
     });
   }

@@ -35,6 +35,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -800,7 +801,7 @@ void main() {
     for (final selection in <String>['chat-s', _openWebUiScoped('chat-s')]) {
       test('an Open WebUI chat ($selection) is deleted on the server by its '
           'raw id, leaves the list, and closes when it is the open '
-          'one', () async {
+          'one, all at once; its files go once the server took it', () async {
         final api = _MutationApi();
         final container = containerWith(
           pulls: <String>[],
@@ -823,19 +824,36 @@ void main() {
           final box = container.read(attachedFilesProvider.notifier)
             ..addRemoteFile(_pdf);
 
-          await deleteConversation(container, selection);
+          final (:gone) = await deleteConversation(container, selection);
 
-          expect(box.everywhere, isEmpty);
-          expect(api.deleteCalls, ['chat-s']);
           expect(listed(container), isEmpty);
-          await waitUntil(
-            () async => await serverDb.chatsDao.getChat('chat-s') == null,
-          );
+          expect((await serverDb.chatsDao.getChat('chat-s'))!.deleted, isTrue);
+          expect(await serverDb.outboxDao.waitsForDelete('chat-s'), isTrue);
+          expect(api.deleteCalls, isEmpty);
           expect(container.read(activeConversationProvider), isNull);
           expect(container.read(chatMessagesProvider), isEmpty);
+
+          expect(box.everywhere, isNotEmpty);
+          await serverDb.chatsDao.purgeReconciledChat('chat-s');
+          expect(await gone, isTrue);
+          expect(box.everywhere, isEmpty);
         });
       });
     }
+
+    test('the server\'s answer may come once the app is gone', () async {
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(_MutationApi()),
+      );
+      await seedServer('chat-s', title: 'Server');
+      await container.read(conversationsProvider.future);
+      final (:gone) = await deleteConversation(container, 'chat-s');
+      container.dispose();
+      await serverDb.chatsDao.purgeReconciledChat('chat-s');
+      expect(await gone, isTrue);
+      await pumpEventQueue();
+    });
 
     test('another chat opened while the delete ran stays open', () async {
       final api = _MutationApi()
@@ -847,7 +865,7 @@ void main() {
       );
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
         container
             .read(activeConversationProvider.notifier)
@@ -933,7 +951,7 @@ void main() {
       });
     }
 
-    test('a refused server delete keeps the chat listed', () async {
+    test('a refused delete of somebody else\'s chat keeps it listed', () async {
       final api = _MutationApi()..failure = Exception('offline');
       final container = containerWith(
         pulls: <String>[],
@@ -941,7 +959,7 @@ void main() {
       );
 
       await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
+        await seedServer('chat-s', title: 'Server', owner: 'mara');
         await container.read(conversationsProvider.future);
 
         await expectLater(

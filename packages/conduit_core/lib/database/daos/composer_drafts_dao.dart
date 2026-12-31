@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../app_database.dart';
 import '../tables/composer_drafts.dart';
+import 'outbox_kept_deletes.dart';
 import 'sent_words.dart';
 
 part 'composer_drafts_dao.g.dart';
@@ -159,7 +160,10 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       return _goneHermesChats.contains((scope, chatId)) || _isGone(scope);
     }
     final chat = await attachedDatabase.chatsDao.getChat(chatId);
-    return chat == null || chat.deleted;
+    // Its server may still refuse to delete it.
+    return chat == null ||
+        chat.deleted &&
+            !await attachedDatabase.outboxDao.waitsForDelete(chatId);
   }
 
   /// The Hermes chats deleted since the app started. They have no row here to

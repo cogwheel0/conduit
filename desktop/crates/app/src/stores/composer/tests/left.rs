@@ -152,9 +152,11 @@ fn files_go_with_their_chat_and_their_account(cx: &mut TestAppContext) {
     show(&store, chat("a"), cx);
     assert!(names(&store, cx).is_empty());
 
-    // Deleted while it is shown.
+    // Deleted while it is shown: once it is left.
     add(&store, "a.txt", cx);
     store.update(cx, |s, cx| s.chat_deleted("a", cx));
+    show(&store, chat("c"), cx);
+    show(&store, chat("a"), cx);
     assert!(names(&store, cx).is_empty());
 
     store.update(cx, |s, cx| s.reset(cx));

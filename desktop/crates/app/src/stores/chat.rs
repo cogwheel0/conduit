@@ -663,6 +663,8 @@ pub enum ChatStoreEvent {
     },
     /// The chat no longer exists (deleted elsewhere).
     Missing,
+    /// The chat was read, and is there.
+    Read,
     /// An MCP App's host has something for its view.
     McpApp(McpAppEvent),
     /// Words the core gives the chat's composer (`composer.insertText`):
@@ -1592,6 +1594,7 @@ impl ChatStore {
                     self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
+                    cx.emit(ChatStoreEvent::Read);
                     if self.waited_got_through() {
                         super::files::retry_failed_images(cx);
                     }

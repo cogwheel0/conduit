@@ -5,6 +5,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:drift/drift.dart';
 
 import 'outbox_dao.dart';
+import 'outbox_kept_deletes.dart';
 
 /// Every answer a request-completion op's [rawPayload] asks for: its own
 /// and, for a multi-model turn, each column's. Empty when unreadable.
@@ -48,6 +49,12 @@ List<String> kindsLetPast(String kind) => [
 /// and does hold up their delete.
 List<String> kindsWaitingLetPast(String kind) => [
   if (kind == OutboxKind.deleteMessages.name) OutboxKind.updateChat.name,
+  // The chat goes, and all of that with it.
+  if (kind == OutboxKind.deleteChat.name) ...[
+    OutboxKind.updateChat.name,
+    OutboxKind.requestCompletion.name,
+    OutboxKind.deleteMessages.name,
+  ],
 ];
 
 /// Whether the server has accepted the request of a stored `requestCompletion`
@@ -153,8 +160,8 @@ extension OutboxCompletionTries on OutboxDao {
   /// have it, even if the app does not outlive the try.
   ///
   /// False, and nothing noted, when it is not to be made: the answer itself is
-  /// gone, as with its whole chat, or a delete of the server's messages goes
-  /// first. It stands behind one that took it back since it was taken up
+  /// gone, as with its whole chat, or a delete of the chat or of the server's
+  /// messages goes first. It stands behind one that took it back since it was taken up
   /// ([requeueCompletionsWithout]); one that was under way then goes behind it
   /// now, if a message it would be answered from is deleted.
   Future<bool> noteCompletionTry(
@@ -163,7 +170,8 @@ extension OutboxCompletionTries on OutboxDao {
     required bool listed,
   }) => transaction(() async {
     final messages = attachedDatabase.messagesDao;
-    if (await messages.getMessage(chatId, assistantMessageId) == null) {
+    if (await messages.getMessage(chatId, assistantMessageId) == null ||
+        await waitsForDelete(chatId)) {
       return false;
     }
     final waiting = await activeForChat(

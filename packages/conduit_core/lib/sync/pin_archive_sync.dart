@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -52,20 +53,22 @@ Future<int> syncServerPinsAndArchives({
   }
 
   // Those the server is still to be told of may count there or not.
+  final (:waiting, :refused) = await db.outboxDao.archivesNotThere();
   final doubt = {
-    for (final id in await db.outboxDao.chatsInArchiveDoubt())
+    for (final id in waiting)
       if (local.containsKey(id) && !othersChat(id)) id,
   };
+  final going = await db.chatsDao.archivedTombstones();
   int archivedHere() => local.entries
       .where(
         (entry) =>
-            entry.value.archived &&
+            entry.value.archived != refused.contains(entry.key) &&
             !doubt.contains(entry.key) &&
             !othersChat(entry.key),
       )
       .length;
   bool agree(int server, int here) =>
-      server >= here && server <= here + doubt.length;
+      server >= here && server <= here + doubt.length + going;
 
   int? archivedOnServer;
   try {

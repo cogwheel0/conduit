@@ -5,6 +5,8 @@ import 'package:drift/drift.dart';
 import '../app_database.dart';
 import 'outbox_dao.dart';
 
+export 'outbox_kept_deletes.dart' show OutboxKeptDeletes;
+
 /// The last error of a refused update that runs again with a newer one
 /// ([OutboxUpdateEdits.takeRefusedAlong]), until that try has ended: an answer
 /// behind it still waits, which the op in flight alone does not say.
