@@ -3642,7 +3642,6 @@
   "hermesRoomRefreshFailed": "Impossibile aggiornare la stanza.",
   "hermesRoomGone": "Questa stanza non è più disponibile.",
   "hermesRoomNotRunning": "Hermes non sta eseguendo questa stanza al momento, quindi non può ricevere messaggi.",
-  "hermesRoomSendUnclear": "Hermes non ha confermato il messaggio. Invialo di nuovo; non verrà pubblicato due volte.",
   "hermesRoomStoppedCount": "{count, plural, =0{Non c'era nulla in esecuzione} =1{1 attività fermata} other{{count} attività fermate}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes ha rifiutato: {reason}",

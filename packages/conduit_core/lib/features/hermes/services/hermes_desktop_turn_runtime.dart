@@ -57,6 +57,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     String? voiceContext,
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
+    HermesStartedTurn? follows,
   }) async {
     final storedId =
         sessionId ??
@@ -66,6 +67,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // Not waited for: read too late, it only leaves the turn's end unsaid.
     final Future<int?> newestRow = freshSession
         ? Future.value(0)
+        : follows != null
+        ? Future.value(null)
         : _newestRowId(storedId);
     final sessionState =
         _sessionTurnStates[binding.storedId] ??
@@ -75,10 +78,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             sessionState == HermesDesktopTurnState.unsupportedGateway)) {
       throw HermesGatewayTooOld();
     }
-    if (!_sessionProfiles.containsKey(binding.storedId)) {
-      await _applySessionOptions(binding, options, cancelToken: cancelToken);
+    if (follows == null) {
+      if (!_sessionProfiles.containsKey(binding.storedId)) {
+        await _applySessionOptions(binding, options, cancelToken: cancelToken);
+      }
+      _tellThinkingSetting(binding);
     }
-    _tellThinkingSetting(binding);
     final attached = await _attachInput(binding.runtimeId, input);
     var text = attached.text;
     final stagedPaths = attached.paths;
@@ -89,17 +94,19 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // A session authority admits a prompt once per submission id: a submit
     // sent again after a lost answer is the same prompt, not a second one.
     final canonical = _canonical;
-    final submissionId = canonical ? const Uuid().v4() : null;
+    final submissionId = follows != null
+        ? follows.turn.submissionId
+        : (canonical ? const Uuid().v4() : null);
     if (submissionId != null) _queues.own.add(submissionId);
     // The admission Hermes gave the prompt (canonical wire): its own events
     // carry it, so another prompt's turn on the session is told apart.
-    String? admissionId;
+    var admissionId = follows?.turn.id;
     final controller = StreamController<HermesRunEvent>();
     var terminal = false;
     final seenEventIds = <String>{};
     final seenEventOrder = Queue<String>();
     var activeRuntimeId = binding.runtimeId;
-    var promptAcknowledged = false;
+    var promptAcknowledged = follows != null;
     var promptUnsure = false;
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
@@ -111,7 +118,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a
     // late MCP refresh) and must not end the turn before it starts.
-    var turnStarted = false;
+    var turnStarted = follows != null;
     // Set when Hermes admitted the prompt into the session owner's queue
     // instead of running it here: only the owner's message.start and
     // message.complete are relayed, so message.complete ends the turn.
@@ -127,8 +134,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // the new one for what came after [lastSeq], when the epoch is the same;
     // on a session authority its admission says whether it is over.
     var replayEpoch = _replayEpochOf(_rpc.readyPayload);
-    (String, String?)? seqDomain;
-    int? lastSeq;
+    var (seqDomain, lastSeq) = _knownPlace(activeRuntimeId);
     final seenSeqs = <int>{};
     final seenSeqOrder = Queue<int>();
     // Whether [event] is shown for the first time in its domain; notes it.
@@ -159,7 +165,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // refused or truncated one, or a dropped held event): however the turn
     // ends, its transcript is read again. A later replay cannot clear it,
     // since live events moved [lastSeq] past the gap.
-    var unrecoveredGap = false;
+    // Nor are another device's files told here.
+    var unrecoveredGap = follows != null && !follows.queuedHere;
     // The socket dropped again while a reconciliation ran: another follows.
     var droppedAgain = false;
     final eventsBeforePromptAcknowledgement = Queue<HermesDesktopEvent>();
@@ -486,7 +493,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
     }
 
-    _eventBuffer.activate(activeRuntimeId);
+    final before = _eventBuffer.activate(activeRuntimeId);
     subscription = _rpc.events.listen(handleEvent);
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
@@ -654,7 +661,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       reconcileAfterDisconnect();
     });
     Future<void> interruptTurn() async {
-      if (hermesTurnIsLeft(cancelToken)) return;
+      // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
+      if (follows != null || hermesTurnIsLeft(cancelToken)) return;
       try {
         if (canonical) {
           await _canonicalInterrupt(binding, admissionId: admissionId);
@@ -748,6 +756,18 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     });
 
     controller.add(HermesResponseCreated(binding.runtimeId));
+    if (follows != null) {
+      for (final event in before) {
+        // Once it is over, they are of the turn after it.
+        if (terminal) {
+          _eventBuffer.add(event);
+        } else if (event.admissionId == admissionId) {
+          handleEvent(event);
+        }
+      }
+      if (follows.socket != _rpc.socketGeneration) reconcileAfterDisconnect();
+      return response();
+    }
     if (truncateBeforeRowId != null) {
       // The transcript is about to get shorter, and its rows new ids: the
       // last one read must not stand in for it.
@@ -1006,73 +1026,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       );
     }
     return response();
-  }
-
-  /// The process a gateway's event numbers belong to, from its
-  /// `gateway.ready`; null on a gateway that keeps no replay.
-  String? _replayEpochOf(Map<String, dynamic> ready) =>
-      validateHermesOpaqueIdentifier(ready['replay_epoch']);
-
-  /// The events of session [runtimeId] after number [after], as the gateway
-  /// kept them (`session.events.since`), oldest first. Null when they cannot
-  /// be trusted to be all of them: the gateway lost some (`truncated`),
-  /// restarted since ([epoch] differs), or refused the request.
-  Future<List<HermesDesktopEvent>?> _replayMissedEvents({
-    required String runtimeId,
-    required String storedId,
-    required int after,
-    required String epoch,
-  }) async {
-    final Map<String, dynamic> result;
-    try {
-      result = _object(
-        await _rpc.request<Object?>(
-          'session.events.since',
-          params: {
-            'session_id': runtimeId,
-            'last_seen': after,
-            if (_canonical) ...{'last_sequence': after, 'replay_epoch': epoch},
-            ..._sessionScope(storedId),
-          },
-        ),
-      );
-    } catch (error) {
-      DebugLogger.warning(
-        'event-replay-refused',
-        scope: 'hermes/desktop',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return null;
-    }
-    if (result['truncated'] != false ||
-        validateHermesOpaqueIdentifier(result['epoch']) != epoch ||
-        result['events'] is! List) {
-      return null;
-    }
-    final events = <HermesDesktopEvent>[];
-    for (final frame in (result['events'] as List).take(4096)) {
-      if (frame is! Map) return null;
-      final type = frame['type'];
-      final seq = frame['seq'];
-      if (type is! String || type.isEmpty || seq is! int) return null;
-      final payload = frame['payload'];
-      final generation = frame['execution_generation'];
-      events.add(
-        HermesDesktopEvent(
-          type: type,
-          payload: payload is Map
-              ? Map<String, dynamic>.from(payload)
-              : <String, dynamic>{},
-          sessionId: frame['session_id']?.toString() ?? runtimeId,
-          seq: seq,
-          replayEpoch: _canonical ? epoch : null,
-          executionGeneration: generation is int ? generation : null,
-          admissionId: validateHermesOpaqueIdentifier(frame['admission_id']),
-        ),
-      );
-    }
-    events.sort((a, b) => a.seq!.compareTo(b.seq!));
-    return events;
   }
 
   String? _eventIdentity(HermesDesktopEvent event) {

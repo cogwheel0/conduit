@@ -3642,7 +3642,6 @@
   "hermesRoomRefreshFailed": "Der Raum konnte nicht aktualisiert werden.",
   "hermesRoomGone": "Dieser Raum ist nicht mehr verfügbar.",
   "hermesRoomNotRunning": "Hermes führt diesen Raum gerade nicht aus, daher kann er keine Nachrichten annehmen.",
-  "hermesRoomSendUnclear": "Hermes hat die Nachricht nicht bestätigt. Sende sie erneut; sie wird nicht doppelt gepostet.",
   "hermesRoomStoppedCount": "{count, plural, =0{Es lief nichts} =1{1 Aufgabe gestoppt} other{{count} Aufgaben gestoppt}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes hat abgelehnt: {reason}",

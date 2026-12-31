@@ -203,7 +203,7 @@ fn a_thread_a_file_and_an_edit_are_there_again_too(cx: &mut TestAppContext) {
         p.thread_composer
             .update(cx, |c, cx| c.set_text("In the thread", window, cx));
         p.store.update(cx, |s, cx| {
-            s.start_editing(Some("m2".into()), cx);
+            s.start_editing(Some("m2".into()), false, cx);
             s.edit_draft = Some("Kelp, all of it".into());
             s.reply_to(Some("m3".into()), cx);
         });
@@ -436,7 +436,7 @@ fn an_edit_begun_in_two_places_keeps_the_words_typed_last(cx: &mut TestAppContex
     vcx.run_until_parked();
     pane.update(vcx, |p, cx| {
         p.store
-            .update(cx, |s, cx| s.start_editing(Some("m1".into()), cx))
+            .update(cx, |s, cx| s.start_editing(Some("m1".into()), false, cx))
     });
     let sides = pane.read_with(vcx, |p, _| [p.timeline.clone(), p.thread.clone().unwrap()]);
     let fields =

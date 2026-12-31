@@ -870,7 +870,10 @@ LIMIT ?
           withGoneFieldsNamed(
             withStoredContextSummary(
               withStoredRecord(
-                withStoredMessageMeta(row.payload, existing?.payload),
+                withStoredOriginalText(
+                  withStoredMessageMeta(row.payload, existing?.payload),
+                  existing?.payload,
+                ),
                 existing?.payload,
               ),
               existing?.payload,

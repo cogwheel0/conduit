@@ -65,6 +65,7 @@ import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
 import '../widgets/channel_message_reactions.dart';
 import '../widgets/channel_read_state.dart';
+import '../../../shared/widgets/unsent_message.dart';
 import '../widgets/channel_send_state.dart';
 import '../widgets/thread_panel.dart';
 import 'shown_channel_report.dart';
@@ -1591,9 +1592,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
               onRetry: () => _sendAgain(send!),
               contextMenuActions: send == null
                   ? _buildMessageActions(message)
-                  : channelSendActions(
+                  : unsentMessageActions(
                       l10n!,
-                      send,
+                      failed: send.failed,
+                      text: send.message.content,
                       onRetry: () => _sendAgain(send),
                       onDrop: () =>
                           ref.read(channelSendsProvider.notifier).drop(send.id),

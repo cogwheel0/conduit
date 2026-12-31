@@ -467,6 +467,10 @@ void main() {
     test('is refused while a response is running on the chat', () async {
       await seed();
       final c = container(active: await _loaded(db, 'c1'));
+      // The stored copy, read as the chat opened, knows of no response: it is there
+      // once a read asked for after it is.
+      await db.messagesDao.getForChat('c1');
+      await pumpEventQueue();
       final notifier = c.read(chatMessagesProvider.notifier);
       final streaming = c
           .read(chatMessagesProvider)

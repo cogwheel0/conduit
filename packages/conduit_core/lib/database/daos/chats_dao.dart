@@ -6,6 +6,10 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/services/answer_copies.dart' show storedAnswerShows;
+import 'package:conduit_core/services/openwebui_outlet.dart'
+    show hasStillTextGiven;
+
 import 'package:conduit_core/database/daos/app_cache_dao.dart'
     show kChatConnectionKeyPrefix;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
@@ -338,6 +342,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// mark's request or a Mark All as Read settled: Mark All as Read leaves
   /// only the chats changed by something pressed after its boundary.
   final _readStatePressedAt = <String, int>{};
+
+  /// [_readStateClock] when chat [chatId] was last held unread.
+  final _heldAt = <String, int>{};
+
+  /// Whether chat [chatId] was read, marked unread or held here after [since]
+  /// ([localReadStateClock]).
+  bool readStateAskedSince(String chatId, int since) =>
+      (_readStatePressedAt[chatId] ?? 0) > since ||
+      (_heldAt[chatId] ?? 0) > since;
 
   int _readStatesStored = 0;
 
@@ -2257,18 +2270,36 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// ([withEditedAnswerText]), the old text kept as `originalContent`, as
   /// Open WebUI's editor saves it. The row and chat are marked dirty and the
   /// chat's `updateChat` op queued in the same transaction. Caller holds the
-  /// chat lock.
+  /// chat lock. With [leftOf], [text] is what a server's filter left of that text
+  /// (`TextLeftByOutlet`): taken only where the finished answer still has that.
   Future<AnswerTextSave> saveAnswerTextWithOutbox(
     String chatId,
     String messageId, {
     required String text,
     required int updatedAt,
+    String? leftOf,
   }) {
     return transaction(() async {
       final found = await _storedAnswer(chatId, messageId);
       if (found == null) return AnswerTextSave.unavailable;
       final payload = _decodeJsonObject(found.message.payload);
-      final edited = withoutRecoveryMarks(withEditedAnswerText(payload, text));
+      if (leftOf != null &&
+          (payload['done'] != true ||
+              !hasStillTextGiven(
+                leftOf,
+                storedAnswerShows(found.message.content, [
+                  if (payload['output'] case final List<Object?> items)
+                    for (final item in items)
+                      if (item is Map) Map<String, dynamic>.from(item),
+                ]),
+              ))) {
+        return AnswerTextSave.unchanged;
+      }
+      final edited = withoutRecoveryMarks(
+        leftOf != null
+            ? ({...payload, 'content': text}..remove('output'))
+            : withEditedAnswerText(payload, text),
+      );
       if (edited == null) return AnswerTextSave.structured;
       if (edited['content'] == payload['content'] &&
           jsonEncode(edited['output']) == jsonEncode(payload['output'])) {
@@ -2927,7 +2958,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
               withGoneFieldsNamed(
                 withStoredContextSummary(
                   withStoredRecord(
-                    withStoredMessageMeta(message.payload, existing?.payload),
+                    withStoredOriginalText(
+                      withStoredMessageMeta(message.payload, existing?.payload),
+                      existing?.payload,
+                    ),
                     existing?.payload,
                   ),
                   existing?.payload,
@@ -3750,6 +3784,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// held unread ([Chats.heldUnread]) until it is read here, whatever a
   /// later push of this device's own sends.
   Future<void> holdUnread(String chatId) {
+    _heldAt[chatId] = ++_readStateClock;
     return customUpdate(
       'UPDATE chats SET held_unread = 1 WHERE id = ?',
       variables: [Variable.withString(chatId)],
@@ -3763,6 +3798,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// bring: held unread ([holdUnread]), and a read here leaves the hold
   /// until a pull stores a copy that new ([Chats.heldTextAt]).
   Future<void> holdUnreadUntilPulled(String chatId, int serverUpdatedAt) {
+    _heldAt[chatId] = ++_readStateClock;
     return customUpdate(
       'UPDATE chats SET held_unread = 1, '
       'held_text_at = max(coalesce(held_text_at, 0), ?) WHERE id = ?',

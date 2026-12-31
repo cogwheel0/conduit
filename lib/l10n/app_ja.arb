@@ -5485,7 +5485,6 @@
   "hermesRoomRefreshFailed": "ルームを更新できませんでした。",
   "hermesRoomGone": "このルームは利用できなくなりました。",
   "hermesRoomNotRunning": "Hermes は現在このルームを実行していないため、メッセージを受け付けられません。",
-  "hermesRoomSendUnclear": "Hermes がメッセージを確認しませんでした。もう一度送信してください。二重に投稿されることはありません。",
   "hermesRoomStoppedCount": "{count, plural, =0{実行中のものはありませんでした} other{{count}件のタスクを停止しました}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes が拒否しました: {reason}",

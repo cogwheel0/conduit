@@ -92,7 +92,11 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
     show OpenWebUiAccountChangedException;
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show AnswerTextSave;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show AllReadBoundary, ChatsDao;
 import 'package:conduit_core/database/daos/sent_words.dart'
     show EditPlace;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
@@ -289,10 +293,13 @@ import 'package:conduit_core/features/push/models/push_target.dart'
     show PushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart'
+    show HermesStartedTurn;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -309,7 +316,6 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
-import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -447,6 +453,7 @@ part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
 part 'chat_hermes_asks.dart';
 part 'chat_hermes_decisions.dart';
+part 'chat_hermes_kept_answers.dart';
 part 'chat_hermes_open_turns.dart';
 part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_prompts.dart';
@@ -455,6 +462,7 @@ part 'chat_hermes_replay.dart';
 part 'chat_hermes_session_cleanup.dart';
 part 'chat_hermes_session_reuse.dart';
 part 'chat_hermes_edits.dart';
+part 'chat_hermes_started_turns.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';
 part 'chat_librechat_pauses.dart';

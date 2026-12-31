@@ -56,13 +56,6 @@
     {"purpose":"❤️","repeat":251,"expected":{"canSave":false,"lead":null}},
     {"purpose":"p","repeat":501,"expected":{"canSave":false,"lead":null}}
   ],
-  "settled":[
-    {"previous":"mint","draft":" mint ","expected":true},
-    {"previous":"mint","draft":"mint","sentSince":true,"expected":false},
-    {"previous":"mint","draft":"mint","wasSending":true,"expected":false},
-    {"previous":"mint","draft":"fern","expected":false},
-    {"previous":"mint","draft":"mint","unsent":"mint","expected":false}
-  ],
   "approvals":[
     {"request":"a","approval":{"request_id":"a","choices":["deny","session","once"],"command":"show palette"},"expected":["once","deny"]},
     {"request":"a","approval":{"request_id":"b","choices":["deny","once"],"command":"show palette"},"expected":["deny"]},

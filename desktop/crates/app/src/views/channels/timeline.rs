@@ -82,7 +82,7 @@ pub struct ChannelTimeline {
     drawn: HashSet<String>,
     hovered: Option<String>,
     /// The field an own message is edited in, by message id.
-    edit: Option<(String, Entity<TextareaState>, Subscription)>,
+    pub(super) edit: Option<(String, Entity<TextareaState>, Subscription)>,
     /// Scrolled away from the end: Jump to Latest shows.
     pub away: bool,
     _subscriptions: Vec<Subscription>,
@@ -273,7 +273,7 @@ impl ChannelTimeline {
         };
         let keys: Vec<String> = rows.iter().map(TimelineRow::key).collect();
         let versions: Vec<u64> = rows.iter().map(version).collect();
-        let editing = store.editing.clone();
+        let editing = store.editing_in(self.in_thread()).cloned();
         let _ = store;
         let (prefix, suffix) = splice_range(&self.keys, &keys);
         let old_mid = prefix..self.keys.len() - suffix;
@@ -323,6 +323,10 @@ impl ChannelTimeline {
         cx.notify();
     }
 
+    fn in_thread(&self) -> bool {
+        matches!(self.source, Source::Thread(_))
+    }
+
     fn remeasure_message(&self, id: &str) {
         let key = format!("m-{id}");
         let parent = format!("p-{id}");
@@ -347,6 +351,8 @@ impl ChannelTimeline {
         let field = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(1, 12);
             s.set_value(text, window, cx);
+            let end = s.value().len();
+            s.set_selected_range(end..end, cx);
             s.submit_on_enter(true)
         });
         let message_id = id.to_string();
@@ -388,7 +394,8 @@ impl ChannelTimeline {
         if let Some((id, ..)) = self.edit.take() {
             self.remeasure_message(&id);
         }
-        self.store.update(cx, |s, cx| s.start_editing(None, cx));
+        self.store
+            .update(cx, |s, cx| s.start_editing(None, false, cx));
     }
 
     /// The TextView state for `key`'s markdown, kept while it is drawn.
@@ -544,10 +551,10 @@ impl ChannelTimeline {
             return div().into_any_element();
         };
         let details = store.details.clone();
-        let editing = store.editing.as_deref() == Some(id);
+        let editing = store.editing_in(self.in_thread()).is_some_and(|e| e == id);
         let edit_draft = store.edit_draft.clone().filter(|_| editing);
         let pending_app = store.pending_actions.iter().any(|m| m == id);
-        let in_thread = matches!(self.source, Source::Thread(_));
+        let in_thread = self.in_thread();
         // The server doesn't have it: whether it wasn't sent.
         let sending = store.sending(id).map(|s| s.failed);
         let _ = store;
@@ -676,6 +683,7 @@ impl ChannelTimeline {
                             .child(
                                 div()
                                     .flex_1()
+                                    .min_w_0()
                                     .text_size(px(m.caption))
                                     .text_color(r.text_subtle)
                                     .child(SharedString::from(l.desktop_channel_edit_hint())),
@@ -790,8 +798,17 @@ impl ChannelTimeline {
 
         let column = match sending {
             Some(failed) => {
-                let (content, pane) = (column.into_any_element(), self.pane.clone());
-                let content = super::unsent::content(content, id, failed, pane, &l, &t);
+                let (pane, message) = (self.pane.clone(), id.to_string());
+                let state = super::unsent::Unsent {
+                    id,
+                    failed,
+                    reason: None,
+                    own: false,
+                    retry: Rc::new(move |_, window, cx| {
+                        let _ = pane.update(cx, |p, cx| p.send_again(&message, window, cx));
+                    }),
+                };
+                let content = super::unsent::content(column.into_any_element(), state, &l, &t);
                 div().flex_1().min_w_0().child(content)
             }
             None => column,
@@ -1084,7 +1101,7 @@ impl ChannelTimeline {
                 button("edit", IconName::Pencil, l.channel_message_edit()).on_click(Rc::new(
                     move |_, _, cx| {
                         let i = i.clone();
-                        let _ = s.update(cx, |s, cx| s.start_editing(Some(i), cx));
+                        let _ = s.update(cx, |s, cx| s.start_editing(Some(i), in_thread, cx));
                     },
                 )),
             );

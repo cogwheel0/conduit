@@ -34,6 +34,16 @@ _OpenHermesTurn? _openHermesTurnOf(ChatMessage answer, int? after) {
   );
 }
 
+/// What an answer says of [turn].
+Map<String, dynamic> _openHermesTurnMetadata(_OpenHermesTurn turn) => {
+  'transport': kHermesTransport,
+  kHermesConnectionIdentityMetadataKey: turn.connection,
+  'hermesSessionId': turn.session,
+  'hermesRunId': ?turn.run,
+  'hermesResponseId': ?turn.response,
+  'hermesTransportMode': ?turn.mode,
+};
+
 Map<String, Object?> _openHermesTurnToJson(_OpenHermesTurn turn) => {
   'connection': turn.connection,
   'session': turn.session,
@@ -94,9 +104,12 @@ final class _HermesOpenTurnKeeper {
 
   /// A new turn in the answer's place: whoever asks after the one before is too late.
   void begin() {
-    (_ref.read(_hermesAsksProvider) as _HermesAsks).overtaken(
-      projection.message.id,
-    );
+    if (owner._conversationId case final chat?) {
+      (_ref.read(_hermesAsksProvider) as _HermesAsks).overtaken(
+        chat,
+        projection.message.id,
+      );
+    }
     _next(() async {
       if (owner._conversationId case final chat?) {
         await database.syncMetaDao.dropOpenHermesTurn(
@@ -212,6 +225,7 @@ Future<_HermesEnd?> _askHermesForEnd(
   required ChatMessage? question,
   required CancelToken cancelToken,
   required HermesReachWait reach,
+  required void Function(List<HermesRunEvent> waiting) onPrompts,
 }) async {
   try {
     if (service is HermesApiService) {
@@ -223,6 +237,7 @@ Future<_HermesEnd?> _askHermesForEnd(
         cancelToken: cancelToken,
         maxExtendedPolls: 720,
         reach: reach,
+        onPendingControls: onPrompts,
       );
       return ended == null
           ? null
@@ -301,7 +316,7 @@ ChatMessage _withHermesEnd(
     content: end.whole ?? _hermesAnswerSettledWith(end.text, answer),
     isStreaming: false,
     error: hermesRecoveredRunError(end.status, source),
-    metadata: {...?answer.metadata}..remove(kHermesRunAwaitingAnswerKey),
+    metadata: _hermesMetadataAtEnd(answer.metadata),
     statusHistory: [
       ...end.tools,
       for (final status in answer.statusHistory)
@@ -408,7 +423,9 @@ Future<_StoredHermesAnswer?> _storeHermesEnd(
       final kept = _openHermesTurnFrom(
         await database.syncMetaDao.openHermesTurn(currentId, answerId),
       );
-      if (half == null || kept != null && kept != turn || !stands()) return;
+      // A turn that was kept and isn't any more was overtaken, or stopped.
+      final others = kept == null ? turn.connection.isNotEmpty : kept != turn;
+      if (half == null || others || !stands()) return;
       if (!_hermesEndOpen(half.answer)) {
         stored = (chatId: currentId, answer: half.answer);
         return;
@@ -419,12 +436,7 @@ Future<_StoredHermesAnswer?> _storeHermesEnd(
           ? settled
           : settled.copyWith(
               metadata: {
-                'transport': kHermesTransport,
-                kHermesConnectionIdentityMetadataKey: turn.connection,
-                'hermesSessionId': turn.session,
-                'hermesRunId': ?turn.run,
-                'hermesResponseId': ?turn.response,
-                'hermesTransportMode': ?turn.mode,
+                ..._openHermesTurnMetadata(turn),
                 ...?settled.metadata,
               },
             );
@@ -510,14 +522,9 @@ Future<void> _trustStoredHermesAnswer(
 /// Which connection is in use, as answers name it. Null without one that can be asked.
 String? _hermesConnectionInUse(dynamic ref) {
   final config = ref.read(hermesConfigProvider) as HermesConfig;
-  final endpoint = HermesConfigController.connectionEndpoint(config.baseUrl);
-  if (!config.isUsable || config.awaitsSignIn || endpoint == null) return null;
-  final controller =
-      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
-  return HermesLocalDocumentTrustStore.connectionIdentity(
-    endpointIdentity: endpoint,
-    principalId: controller.documentTrustPrincipalId(),
-  );
+  return config.isUsable && !config.awaitsSignIn
+      ? hermesConnectionIdentityInUse(ref)
+      : null;
 }
 
 /// Asks after the turns whose end this device didn't hear, of the account in use and
@@ -552,6 +559,11 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
           // Nobody is left to ask: the words so far stay, with their note.
           await database.syncMetaDao.dropOpenHermesTurn(
             kept.chatId,
+            kept.answerId,
+          );
+          if (!ref.mounted) return;
+          asks.drop(
+            await _resolveDurableChatOwner(database, kept.chatId) ?? kept.chatId,
             kept.answerId,
           );
           continue;
@@ -599,7 +611,11 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
     }
   }
 
-  void again() => unawaited(look());
+  void again() {
+    unawaited(look());
+    unawaited(_lookAtUnheardRun(ref));
+  }
+
   // Weak: neither is started for this.
   ref
     ..listen(appDatabaseProvider, (_, _) => again(), fireImmediately: true)
@@ -694,4 +710,20 @@ Future<void> _stopStoredHermesTurn(
       data: {'errorType': error.runtimeType.toString()},
     );
   }
+}
+
+/// The run id of the newest Hermes `/v1/runs` answer when that answer ended
+/// in an error, which is when its outcome may still be unknown to Hermes.
+String? _lastFailedHermesRunId(List<ChatMessage> messages) {
+  for (final message in messages.reversed) {
+    if (message.role != 'assistant') continue;
+    final metadata = message.metadata;
+    if (metadata?['transport'] != kHermesTransport) return null;
+    final runId = metadata?['hermesRunId'];
+    if (runId is! String || runId.isEmpty || message.error == null) {
+      return null;
+    }
+    return runId;
+  }
+  return null;
 }

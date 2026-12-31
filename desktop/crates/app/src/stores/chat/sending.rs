@@ -15,6 +15,10 @@ use crate::stores::held_pictures;
 use crate::stores::rpc::Rpc;
 use conduit_daemon::RpcError;
 
+/// A message that isn't stored yet: when it began, the messages before it, and whether
+/// the server has earlier ones.
+pub type Unstored<'a> = (i64, &'a [ChatMessageDto], bool);
+
 /// The sends of a chat.
 #[derive(Default)]
 pub(super) struct Sent {
@@ -148,11 +152,27 @@ impl ChatStore {
         &messages[..cut]
     }
 
-    /// When the question on its way was sent, the messages before it, and
-    /// whether the server has earlier ones.
-    pub fn on_its_way(&self) -> Option<(i64, &[ChatMessageDto], bool)> {
+    /// The question on its way.
+    pub fn on_its_way(&self) -> Option<Unstored<'_>> {
         let sent = self.pending_shown()?.sent_ms;
         Some((sent, self.before_pending(), self.remote_has_older))
+    }
+
+    /// The stored copy of the answer being written, where there is one: of this very answer,
+    /// not of the one it takes the place of.
+    pub fn stored_live(&self) -> Option<&ChatMessageDto> {
+        let live = self.live.as_ref()?;
+        let stored = self.messages().iter().find(|m| m.id == live.message_id)?;
+        let is_old = live.stale.as_ref().is_some_and(|old| old.is(stored));
+        (live.continued.is_some() || !is_old).then_some(stored)
+    }
+
+    /// The answer being written in another one's place, after that one.
+    pub fn written_anew(&self) -> Option<(&ChatMessageDto, Unstored<'_>)> {
+        let live = self.live.as_ref()?;
+        let at = self.replaced_at(live)?;
+        let (before, old) = (&self.messages()[..at], &self.messages()[at]);
+        Some((old, (live.began_ms, before, self.remote_has_older)))
     }
 
     /// `page` is about to join the stored messages from above: what in it is
@@ -229,6 +249,20 @@ impl ChatStore {
         let row = self.rows().iter().rev().copied().find(writes);
         row.or(self.rows().last().copied())
             .map(|row| self.row_key(row))
+    }
+
+    /// The message a row shows, once it has an id.
+    pub fn message_of(&self, row: Row) -> Option<String> {
+        let has_id = !matches!(row, Row::Pending | Row::Waiting);
+        has_id.then(|| self.message_key(row))
+    }
+
+    /// How much the last answer says, as it is shown.
+    pub fn last_says(&self) -> usize {
+        let stored = || self.messages().last().map_or(0, |last| last.content.len());
+        self.live
+            .as_ref()
+            .map_or_else(stored, |live| live.text.len())
     }
 
     /// An answer is being written, or the daemon says so of the chat: a turn runs in it, or
