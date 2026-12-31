@@ -258,8 +258,13 @@ pub struct NotePane {
     retrying: bool,
     /// Recordings sent to conduitd (`notes.addRecording`) not answered yet.
     recordings_out: u32,
-    /// Recordings (file and page) held until [`Self::opened_under`] is active.
-    recordings_held: Vec<(std::path::PathBuf, String)>,
+    /// Recordings held until their own account is active.
+    recordings_held: Vec<recordings::Recording>,
+    /// The account a recording was stored for while another was active: the
+    /// waiting recordings shown are from before it.
+    recordings_unread: Option<String>,
+    /// The note was deleted here: nothing of it is kept any more.
+    discarded: bool,
     /// Counts this pane's saves that landed: a refresh asked before one is
     /// older than what the server holds (a title saved meanwhile).
     saves_landed: u64,
@@ -350,9 +355,16 @@ impl NotePane {
                 // Another account in charge: a recording started under the
                 // last one stops (the one held-recording check).
                 this.playable_changed(cx);
-                let held = this.held_for_account || !this.recordings_held.is_empty();
-                if held && active.is_some() && active == this.opened_under {
-                    this.held_for_account = false;
+                if active.is_none() {
+                    return;
+                }
+                if this.recordings_unread == active {
+                    this.recordings_unread = None;
+                    this.refresh_recordings(cx);
+                }
+                let draft = this.held_for_account && active == this.opened_under;
+                if draft || this.recordings_held.iter().any(|r| r.account == active) {
+                    this.held_for_account &= !draft;
                     this.save_now(cx);
                 }
             }),
@@ -421,6 +433,8 @@ impl NotePane {
             retrying: false,
             recordings_out: 0,
             recordings_held: vec![],
+            recordings_unread: None,
+            discarded: false,
             saves_landed: 0,
             refresh_asked: 0,
             run_waiters: vec![],

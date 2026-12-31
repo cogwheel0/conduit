@@ -508,7 +508,7 @@ fn after_a_switch_only_a_lost_recording_is_told(cx: &mut gpui_kit::TestAppContex
         });
         let keeping = daemon.hold::<methods::NotesAddRecording>();
         pane.update(vcx, |p, cx| {
-            p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
+            p.keep_recording(bench::take(p, "main", cx), cx)
         });
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 1);
@@ -582,9 +582,7 @@ fn a_recording_is_kept_once_its_account_is_back(cx: &mut gpui_kit::TestAppContex
         });
         let asked = || daemon.calls::<methods::NotesAddRecording>();
         let keep = |vcx: &mut gpui_kit::VisualTestContext| {
-            pane.update(vcx, |p, cx| {
-                p.keep_recording("/tmp/take.wav".into(), "p2".into(), cx)
-            });
+            pane.update(vcx, |p, cx| p.keep_recording(bench::take(p, "p2", cx), cx));
             vcx.run_until_parked();
         };
         let mut sent = 0;
@@ -631,6 +629,112 @@ fn a_recording_is_kept_once_its_account_is_back(cx: &mut gpui_kit::TestAppContex
         assert_eq!(said(&stores, vcx), [(saved, None)], "{case}");
         assert!(!left.upgrade().unwrap().read_with(vcx, |p, _| p.is_busy()));
     }
+}
+
+/// The note was deleted while its recording was on its way, or before that ended:
+/// nothing is kept for an account that is back later, and the pane can go.
+#[gpui_kit::test]
+fn a_deleted_notes_recording_waits_for_nothing(cx: &mut gpui_kit::TestAppContext) {
+    use crate::views::sheet::bench::switch_account;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let mut refused = conduit_daemon::protocol::error("auth.sessionExpired", "another");
+    refused.args.insert("reason".into(), "account".into());
+    daemon.once::<methods::NotesAddRecording>(Err(refused));
+    let answer = daemon.hold::<methods::NotesAddRecording>();
+    let ended = pane.read_with(vcx, |p, cx| bench::take(p, "main", cx));
+    pane.update(vcx, |p, cx| {
+        p.keep_recording(bench::take(p, "main", cx), cx)
+    });
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| p.forget_edits(cx));
+    switch_account(&stores, vcx);
+    drop(answer);
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| p.keep_recording(ended, cx));
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 1);
+    assert!(!pane.read_with(vcx, |p, _| p.is_busy()));
+    assert_eq!(said(&stores, vcx), []);
+}
+
+/// What `notes.addRecording` answers is no list to show: it is empty where the
+/// account changed as the recording was stored, though it be back by now.
+#[gpui_kit::test]
+fn the_waiting_recordings_are_read_again_once_one_is_kept(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::views::sheet::bench::switch_account;
+    for back_before_answer in [true, false] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        let back = |vcx: &mut gpui_kit::VisualTestContext| {
+            let avery = list(vec![
+                account("a", "Avery", true, true),
+                account("b", "Blake", false, true),
+            ]);
+            (stores.accounts).update(vcx, |a, cx| a.adopt(avery, cx));
+            vcx.run_until_parked();
+        };
+        back(vcx);
+        let pane = bench::pane(&area, vcx);
+        let of_note = |recordings| conduit_protocol::NoteRecordings {
+            note_id: "n1".into(),
+            recordings,
+        };
+        daemon.returns::<methods::NotesAddRecording>(of_note(vec![]));
+        let answer = daemon.hold::<methods::NotesAddRecording>();
+        pane.update(vcx, |p, cx| {
+            p.keep_recording(bench::take(p, "main", cx), cx)
+        });
+        vcx.run_until_parked();
+        switch_account(&stores, vcx);
+        daemon.returns::<methods::NotesRecordings>(of_note(vec![NoteRecordingDto {
+            id: "r1".into(),
+            name: "take.wav".into(),
+            state: NoteRecordingState::Waiting,
+            size: 1,
+            created_at_ms: 1,
+            page_id: None,
+            needs_https: false,
+        }]));
+        if back_before_answer {
+            back(vcx);
+        }
+        drop(answer);
+        vcx.run_until_parked();
+        if !back_before_answer {
+            back(vcx);
+        }
+        let shown = pane.read_with(vcx, |p, _| p.recordings.len());
+        assert_eq!(shown, 1, "back before the answer: {back_before_answer}");
+    }
+}
+
+/// A note opened before the accounts were known: its recording is for the account
+/// it was made under all the same.
+#[gpui_kit::test]
+fn a_recording_in_a_pane_opened_with_none_is_kept_too(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::views::sheet::bench::switch_account;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let back = |vcx: &mut gpui_kit::VisualTestContext| {
+        let avery = list(vec![
+            account("a", "Avery", true, true),
+            account("b", "Blake", false, true),
+        ]);
+        (stores.accounts).update(vcx, |a, cx| a.adopt(avery, cx));
+        vcx.run_until_parked();
+    };
+    back(vcx);
+    let pane = bench::pane(&area, vcx);
+    pane.update(vcx, |p, _| p.opened_under = None);
+    let ended = pane.read_with(vcx, |p, cx| bench::take(p, "main", cx));
+    switch_account(&stores, vcx);
+    pane.update(vcx, |p, cx| p.keep_recording(ended, cx));
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 0);
+    assert_eq!(said(&stores, vcx), []);
+    back(vcx);
+    assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 1);
 }
 
 /// What the note says about its microphone: the message and its button.
@@ -686,7 +790,7 @@ fn dictation_that_stops_says_why(cx: &mut gpui_kit::TestAppContext) {
     )));
     let lose_recording = |vcx: &mut gpui_kit::VisualTestContext| {
         pane.update(vcx, |p, cx| {
-            p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
+            p.keep_recording(bench::take(p, "main", cx), cx)
         });
     };
     lose_recording(vcx);

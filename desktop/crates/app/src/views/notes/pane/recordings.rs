@@ -7,6 +7,14 @@ use crate::stores::toasts::Retry;
 use crate::views::chat::dictation::notice_text;
 use crate::views::settings::Tab;
 
+/// A recording that has ended, on its way to conduitd.
+pub(super) struct Recording {
+    pub path: std::path::PathBuf,
+    pub page: String,
+    /// The one it was made under; none where none was known.
+    pub account: Option<String>,
+}
+
 impl NotePane {
     pub fn toggle_dictation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editable() {
@@ -107,11 +115,19 @@ impl NotePane {
         let input = self.record_input.clone();
         let recorder = cx.new(|cx| Recorder::start(input, cx));
         let page = self.page_id.clone();
+        let account = self.account_of_note(cx);
         let sub = cx.subscribe(&recorder, move |this, _, e: &RecorderEvent, cx| {
             this.recorder = None;
             let l = this.l(cx);
             match e {
-                RecorderEvent::Saved(path) => this.keep_recording(path.clone(), page.clone(), cx),
+                RecorderEvent::Saved(path) => {
+                    let recording = Recording {
+                        path: path.clone(),
+                        page: page.clone(),
+                        account: account.clone(),
+                    };
+                    this.keep_recording(recording, cx)
+                }
                 RecorderEvent::Denied => this.say_notice(&Notice::MicrophoneDenied, cx),
                 RecorderEvent::Failed(e) => {
                     log::warn!("recording: {e}");
@@ -188,14 +204,18 @@ impl NotePane {
             .update(cx, |t, cx| t.dismiss_about(&self.microphone, cx));
     }
 
-    pub(super) fn keep_recording(
-        &mut self,
-        path: std::path::PathBuf,
-        page: String,
-        cx: &mut Context<Self>,
-    ) {
-        if self.is_anothers_turn(cx) {
-            self.recordings_held.push((path, page));
+    /// Whether another account than the one `recording` was made under is in charge.
+    fn waits(&self, recording: &Recording, cx: &App) -> bool {
+        let account = &recording.account;
+        account.is_some() && self.stores.accounts.read(cx).is_another(account)
+    }
+
+    pub(super) fn keep_recording(&mut self, recording: Recording, cx: &mut Context<Self>) {
+        if self.discarded {
+            return;
+        }
+        if self.waits(&recording, cx) {
+            self.recordings_held.push(recording);
             return;
         }
         self.recordings_out += 1;
@@ -203,26 +223,34 @@ impl NotePane {
             .rpc
             .call::<methods::NotesAddRecording>(&NoteRecordingAdd {
                 note_id: self.id.clone(),
-                path: path.to_string_lossy().to_string(),
-                page_id: Some(page.clone()),
+                path: recording.path.to_string_lossy().to_string(),
+                page_id: Some(recording.page.clone()),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
                 let l = this.l(cx);
                 match result {
-                    // Kept for its account, which isn't in charge: no list to show.
-                    Ok(_) if this.is_anothers_turn(cx) => {}
-                    Ok(list) => {
-                        this.adopt_recordings(list.recordings, cx);
+                    _ if this.discarded => {}
+                    Ok(_) if this.waits(&recording, cx) => {
+                        this.recordings_unread = recording.account.clone();
+                    }
+                    // Its list can be from before the recording was stored, or
+                    // empty, where the account changed and back meanwhile.
+                    Ok(_) => {
+                        this.refresh_recordings(cx);
                         this.toast(NoticeLevel::Info, l.audio_recording_saved(), cx);
                     }
                     // Not lost: handed over again once its account is back, or
                     // after a while where it is back already, as a draft is.
-                    Err(e) if is_reason(&e, "account") && this.opened_under.is_some() => {
+                    Err(e)
+                        if is_reason(&e, "account")
+                            && (this.opened_under.is_some() || this.waits(&recording, cx)) =>
+                    {
                         log::warn!("notes.addRecording: {e}");
-                        this.recordings_held.push((path, page));
-                        if this.opened_under_active(cx) {
+                        let back = !this.waits(&recording, cx);
+                        this.recordings_held.push(recording);
+                        if back {
                             this.retry_later(cx);
                         }
                     }
