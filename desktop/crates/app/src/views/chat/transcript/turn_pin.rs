@@ -120,6 +120,8 @@ impl Transcript {
         let before = self.questions(cx).into_iter().filter(|is| *is != key);
         let before = before.collect();
         self.list.set_follow_mode(FollowMode::Normal);
+        // With less than a page below it, the list would stop at the chat's end.
+        self.set_room(true);
         // Laid out from there, it is known where it stands.
         self.list.scroll_to(gpui_kit::ListOffset {
             item_ix: ix,

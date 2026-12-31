@@ -84,6 +84,7 @@ impl ChatStore {
         if sent == self.sent.newest {
             self.pending = Some(PendingMessage {
                 message_id: Some(accepted.user_message_id.clone()),
+                answer_id: Some(accepted.assistant_message_id.clone()),
                 ..pending
             });
             self.pictures_stored();
@@ -95,6 +96,9 @@ impl ChatStore {
     /// copy, if that is here.
     pub(super) fn pictures_stored(&mut self) {
         let Some(pending) = &self.pending else { return };
+        if !self.is_stored(pending) {
+            return;
+        }
         let mut stored = self.messages().iter();
         let Some(stored) = stored.find(|m| Some(&m.id) == pending.message_id.as_ref()) else {
             return;
@@ -131,12 +135,31 @@ impl ChatStore {
 
     /// The question on its way, until the stored copy has it.
     pub(super) fn pending_shown(&self) -> Option<&PendingMessage> {
+        self.pending.as_ref().filter(|asked| !self.is_stored(asked))
+    }
+
+    /// Whether the stored copy has the question `asked`. Hermes keeps the id of one that is
+    /// edited: a copy from before has that too, with the old words. Where it was sent again as
+    /// it was, its answer tells the two apart, or the turn after that. An answer that ended
+    /// with nothing is in no copy: then nothing follows the question.
+    pub(super) fn is_stored(&self, asked: &PendingMessage) -> bool {
         let messages = self.messages();
-        self.pending.as_ref().filter(|p| {
-            p.message_id
-                .as_ref()
-                .is_none_or(|id| !messages.iter().any(|m| &m.id == id))
-        })
+        let mut from = messages.iter();
+        let Some(stored) = from.find(|m| Some(&m.id) == asked.message_id.as_ref()) else {
+            return false;
+        };
+        if asked.message_id != asked.replaces || stored.content != asked.replaces_text {
+            return true;
+        }
+        let Some(live) = &self.live else {
+            return true;
+        };
+        let is_own = asked.answer_id.as_ref() == Some(&live.message_id);
+        let after = from.as_slice();
+        after
+            .iter()
+            .any(|m| m.id == live.message_id || Some(&m.id) == asked.answer_id.as_ref())
+            || after.is_empty() && stored.content == asked.text && !(is_own && live.streaming())
     }
 
     /// The stored messages that stay while a question is on its way: an edit
