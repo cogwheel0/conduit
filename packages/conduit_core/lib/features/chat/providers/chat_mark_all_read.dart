@@ -1,5 +1,58 @@
 part of 'chat_providers.dart';
 
+/// A Mark All as Read that its server has not answered: whose it is, and what it
+/// reads in [chats].
+typedef AllReadAsked = ({
+  String? accountId,
+  ChatsDao chats,
+  AllReadBoundary boundary,
+});
+
+final unansweredAllReadsProvider =
+    NotifierProvider<UnansweredAllReads, List<AllReadAsked>>(
+      UnansweredAllReads.new,
+    );
+
+/// Shows chats as read from the press on. Nothing of it is stored before the
+/// server took it, and a chat keeps the read that is stored: only its dot asks
+/// here ([reads]).
+class UnansweredAllReads extends Notifier<List<AllReadAsked>> {
+  @override
+  List<AllReadAsked> build() => const [];
+
+  /// Shows [asked] until the function it returns is called.
+  void Function() show(AllReadAsked asked) {
+    state = [...state, asked];
+    return () {
+      if (!ref.mounted) return;
+      state = [
+        for (final other in state)
+          if (!identical(other.boundary, asked.boundary)) other,
+      ];
+    };
+  }
+
+  /// Whether [conversation] shows as read though it is stored unread. News since
+  /// the press count, and so does what this device asked for since.
+  bool reads(Conversation conversation) {
+    if (state.isEmpty ||
+        isDirectLocalConversation(conversation) ||
+        isLibreChatConversation(conversation)) {
+      return false;
+    }
+    final accountId = ref.read(settledActiveAccountIdProvider);
+    final id = conversation.id;
+    final updatedAt = conversation.updatedAt.millisecondsSinceEpoch ~/ 1000;
+    return state.any((asked) {
+      final seen = asked.boundary.chats[id];
+      return seen != null &&
+          asked.accountId == accountId &&
+          updatedAt <= seen.through &&
+          !asked.chats.readStateAskedSince(id, asked.boundary.began);
+    });
+  }
+}
+
 /// Mark All as Read for the account in charge, as Open WebUI's chat list
 /// menu does: its active chats read, each through its own date. The
 /// boundary is taken before the server is asked, so the device's own write
@@ -7,7 +60,7 @@ part of 'chat_providers.dart';
 /// the server), and a mark of unread made meanwhile stays
 /// ([ChatsDao.markAllRead]).
 /// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); until it
-/// answers they only show as read ([ChatsDao.showAllRead]), and a refused one
+/// answers they only show as read ([UnansweredAllReads]), and a refused one
 /// marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
 ///
@@ -87,12 +140,24 @@ Future<void> _markAccountRead(
     throw StateError('No signed-in user for this account yet.');
   }
   final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-  final answered = db.chatsDao.showAllRead(boundary);
+  final UnansweredAllReads all = _readProvider(
+    ref,
+    unansweredAllReadsProvider.notifier,
+  );
+  final answered = all.show((
+    accountId: accountId,
+    chats: db.chatsDao,
+    boundary: boundary,
+  ));
   try {
     await turn;
     await account.send((api) => api.markAllConversationsRead());
     if (!account.mayStore) return;
     final read = await db.chatsDao.markAllRead(boundary);
+    _readProvider(
+      ref,
+      conversationsProvider.notifier,
+    ).showStoredReads(all.reads);
     _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
   } finally {
     answered();

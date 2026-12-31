@@ -14,6 +14,7 @@ import 'package:conduit_core/database/database_provider.dart'
         appDatabaseProvider,
         directLocalDatabaseProvider;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
@@ -899,31 +900,38 @@ void main() {
       addTearDown(owui.dispose);
     });
 
-    test('the windows are told at once that the chats show as read, before the '
-        'server has answered', () async {
-      owui.markAllGate = Completer<void>();
-      var told = 0;
-      final events = EventBus();
-      addTearDown(events.close);
-      events.attach('window', (event) {
-        if (event.event == ConduitEvents.chatsChanged) told++;
-      });
-      final chats = service(PrimaryAccountKind.openWebUi, events: events);
-      await signedIn.read(conversationsProvider.future);
-      void shows(List<Conversation> list) =>
-          signedIn.read(conversationsProvider.notifier).state = AsyncData(list);
+    test(
+      'the windows are told at the press, and the list has no dot until it is '
+      'refused',
+      () async {
+        owui
+          ..markAllGate = Completer<void>()
+          ..markAllRefused = StateError('refused');
+        var told = 0;
+        final events = EventBus();
+        addTearDown(events.close);
+        events.attach('window', (event) {
+          if (event.event == ConduitEvents.chatsChanged) told++;
+        });
+        final chats = service(PrimaryAccountKind.openWebUi, events: events);
+        signedIn.read(conversationsProvider.notifier).state = AsyncData([
+          conversationFromListEntry(
+            (await openWebUi.chatsDao.getChatMeta('chat'))!,
+          ),
+        ]);
+        Future<bool> dot() async => (await chats.list()).chats.single.unread;
+        check(await dot()).isTrue();
 
-      final marking = chats.markAllRead();
-      shows([]);
-      await pumpEventQueue();
-      check(told).equals(1);
-      // Any other waits for those that come with it.
-      shows([]);
-      await pumpEventQueue();
-      check(told).equals(1);
-      owui.markAllGate!.complete();
-      await marking;
-    });
+        final refused = check(chats.markAllRead()).throws<RpcError>();
+        await owui.markAllArrived.future;
+        check(told).equals(1);
+        check(await dot()).isFalse();
+        owui.markAllGate!.complete();
+        await refused;
+        check(told).equals(2);
+        check(await dot()).isTrue();
+      },
+    );
 
     test('a refused one is answered as a failure, with nothing marked '
         'here', () async {

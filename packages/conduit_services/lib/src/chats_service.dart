@@ -32,6 +32,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markAllConversationsRead,
         markAllConversationsReadOffered,
         markAllConversationsReadRetryable,
+        unansweredAllReadsProvider,
         markConversationUnread,
         moveOpenWebUiConversation,
         isChatStreamingProvider,
@@ -197,6 +198,7 @@ import 'stored_chat.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
+part 'chats_service_all_reads.dart';
 part 'chats_service_compact.dart';
 part 'chats_service_message.dart';
 part 'chats_service_on_server.dart';
@@ -212,12 +214,14 @@ part 'chats_service_share.dart';
 /// [menu] is what its menus offer (the core's `chatMenuAvailability`); a
 /// caller without a container leaves them all off. [generating] says an
 /// answer is being written in it, and [awaitingApproval] that it waits for
-/// a tool call's approval.
+/// a tool call's approval. [readMeanwhile] says that a Mark All as Read on its
+/// way reads it.
 ChatSummary chatSummaryOf(
   Conversation conversation, {
   required String? currentUserId,
   bool generating = false,
   bool awaitingApproval = false,
+  bool readMeanwhile = false,
   ChatMenuAbilities menu = const ChatMenuAbilities(),
 }) => ChatSummary(
   id: conversation.id,
@@ -233,7 +237,9 @@ ChatSummary chatSummaryOf(
   // needs to show a badge.
   shared: (conversation.shareId ?? '').isNotEmpty,
   readOnly: isReadOnlySharedConversation(conversation, currentUserId),
-  unread: isConversationUnread(conversation, generating: generating),
+  unread:
+      !readMeanwhile &&
+      isConversationUnread(conversation, generating: generating),
   onDevice: isDirectLocalConversation(conversation),
   answering: generating,
   awaitingApproval: awaitingApproval,
@@ -350,6 +356,7 @@ final class ChatsService {
        _temporary = temporary ?? TemporaryChats() {
     if (events != null) {
       _announceListChanges();
+      _announceAllReads();
       _announceSync();
       _announceConnectivity();
       _announceRemaps();
@@ -490,9 +497,6 @@ final class ChatsService {
       );
   }
 
-  /// The next change of the list is the answer to a press.
-  bool _nextListAtOnce = false;
-
   /// Publishes `chats.changed` whenever the list itself changes.
   ///
   /// Keyed on the projection rather than on whatever caused the change.
@@ -521,9 +525,7 @@ final class ChatsService {
     ) {
       if (!next.hasValue || identical(previous?.value, next.value)) return;
       pending?.cancel();
-      final wait = _nextListAtOnce ? 0 : 250;
-      _nextListAtOnce = false;
-      pending = Timer(Duration(milliseconds: wait), () {
+      pending = Timer(const Duration(milliseconds: 250), () {
         _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
       });
     });
@@ -2742,7 +2744,6 @@ final class ChatsService {
   /// (the server not reached, too slow, or failing) says so, for Try Again.
   /// Asked twice, both run: each write only raises a read.
   Future<ChatList> markAllRead() async {
-    _nextListAtOnce = true;
     try {
       await _asSession(
         'the chats were marked read',
@@ -3343,6 +3344,7 @@ final class ChatsService {
       conversation,
       _container.read(awaitingApprovalChatIdsProvider),
     ),
+    readMeanwhile: _readMeanwhile(conversation),
     menu: chatMenuAbilitiesOf(_container, conversation),
   );
 

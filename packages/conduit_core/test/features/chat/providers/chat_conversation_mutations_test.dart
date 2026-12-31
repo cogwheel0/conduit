@@ -1950,7 +1950,19 @@ void main() {
       await seedServer('old', title: 'Old', updatedAt: 90, archived: true);
       await seedDirect('device', title: 'On this device');
 
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
+      final all = container.read(unansweredAllReadsProvider.notifier);
+      final dots = <bool>[];
+      container.listen(unansweredAllReadsProvider, (_, _) {
+        final list = container.read(conversationsProvider).requireValue;
+        final chat = list.singleWhere((chat) => chat.id == 'dated');
+        dots.add(isConversationUnread(chat) && !all.reads(chat));
+      });
+
       await markAllConversationsRead(container);
+
+      // At the press, and as it ends.
+      check(dots).deepEquals([false, false]);
 
       check(api.markAllReadCalls).equals(1);
       check(await storedReadAt(serverDb, 'dated')).equals(100);
@@ -2059,30 +2071,28 @@ void main() {
       check(after.serverWrites).deepEquals(['unread dated']);
     });
 
-    test('the list shows the chats read at the press, and as they were again '
-        'when it is refused, with nothing stored', () async {
-      final api = _MutationApi()..markAllGate = Completer<void>();
+    test('a chat shows as read until the server has refused, with nothing '
+        'stored', () async {
+      final api = _MutationApi()
+        ..markAllGate = Completer<void>()
+        ..failure = StateError('refused');
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
         extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
-      bool unread(List<Conversation> list) =>
-          isConversationUnread(list.singleWhere((c) => c.id == 'dated'));
-      await listShows(container, unread);
+      bool shownRead() => container
+          .read(unansweredAllReadsProvider.notifier)
+          .reads(_conversation('dated').copyWith(updatedAt: DateTime(1970)));
 
-      final refused = check(
-        markAllConversationsRead(container),
-      ).throws<StateError>();
+      final all = check(markAllConversationsRead(container)).throws<StateError>();
       await api.markAllArrived.future;
-      await listShows(container, (list) => !unread(list));
+      check(shownRead()).isTrue();
       check(await storedReadAt(serverDb, 'dated')).isNull();
-
-      api.failure = StateError('refused');
       api.markAllGate!.complete();
-      await refused;
-      await listShows(container, unread);
+      await all;
+      check(shownRead()).isFalse();
       check(await storedReadAt(serverDb, 'dated')).isNull();
     });
 

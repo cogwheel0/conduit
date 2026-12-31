@@ -313,7 +313,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   int _readStateClock = 0;
   final _readStateTouchedAt = <String, int>{};
   final _unreadMarks = UnreadMarks();
-  final _allReads = UnansweredAllReads();
 
   /// Advances on every read or unread made on this device. Capture it before
   /// requesting a chat list and pass it as `readStateSince`: the list's
@@ -339,6 +338,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// mark's request or a Mark All as Read settled: Mark All as Read leaves
   /// only the chats changed by something pressed after its boundary.
   final _readStatePressedAt = <String, int>{};
+
+  /// [_readStateClock] when chat [chatId] was last held unread.
+  final _heldAt = <String, int>{};
+
+  /// Whether chat [chatId] was read, marked unread or held here after [since]
+  /// ([localReadStateClock]), or is being marked unread.
+  bool readStateAskedSince(String chatId, int since) =>
+      _unreadMarks.isUnderWay(chatId) ||
+      (_readStatePressedAt[chatId] ?? 0) > since ||
+      (_heldAt[chatId] ?? 0) > since;
 
   int _readStatesStored = 0;
 
@@ -3706,35 +3715,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     return read;
   }
 
-  /// The chats of [boundary] show as read until the function it returns is called,
-  /// as the server's answer to Mark All as Read is dealt with.
-  void Function() showAllRead(AllReadBoundary boundary) {
-    void changed() =>
-        notifyUpdates({TableUpdate.onTable(chats, kind: UpdateKind.update)});
-    _allReads.add(boundary);
-    changed();
-    return () {
-      _allReads.remove(boundary);
-      changed();
-    };
-  }
-
-  /// The read chat [chatId], stored as given, shows in a list.
-  int? shownReadOf(
-    String chatId, {
-    required int? lastReadAt,
-    required int updatedAt,
-    required bool heldUnread,
-    required int? heldTextAt,
-  }) => _allReads.shownRead(
-    chatId,
-    lastReadAt: lastReadAt,
-    updatedAt: updatedAt,
-    heldUnread: heldUnread,
-    heldTextAt: heldTextAt,
-    pressedAt: _readStatePressedAt[chatId] ?? 0,
-  );
-
   Future<void> _readThrough(String chatId, ChatReadThrough seen) {
     // `IS` compares NULL as a value: the hold as it was seen.
     const same = 'held_unread = ?3 AND held_text_at IS ?4';
@@ -3779,6 +3759,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// held unread ([Chats.heldUnread]) until it is read here, whatever a
   /// later push of this device's own sends.
   Future<void> holdUnread(String chatId) {
+    _heldAt[chatId] = ++_readStateClock;
     return customUpdate(
       'UPDATE chats SET held_unread = 1 WHERE id = ?',
       variables: [Variable.withString(chatId)],
@@ -3792,6 +3773,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// bring: held unread ([holdUnread]), and a read here leaves the hold
   /// until a pull stores a copy that new ([Chats.heldTextAt]).
   Future<void> holdUnreadUntilPulled(String chatId, int serverUpdatedAt) {
+    _heldAt[chatId] = ++_readStateClock;
     return customUpdate(
       'UPDATE chats SET held_unread = 1, '
       'held_text_at = max(coalesce(held_text_at, 0), ?) WHERE id = ?',
@@ -4104,12 +4086,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       pinned: row.read(chats.pinned)!,
       archived: row.read(chats.archived)!,
       folderId: row.read(chats.folderId),
-      lastReadAt: shownReadOf(
-        row.read(chats.id)!,
-        lastReadAt: row.read(chats.lastReadAt),
-        updatedAt: row.read(chats.updatedAt)!,
+      lastReadAt: shownLastReadAt(
+        row.read(chats.lastReadAt),
+        row.read(chats.updatedAt)!,
         heldUnread: row.read(chats.heldUnread)!,
-        heldTextAt: row.read(chats.heldTextAt),
       ),
       heldTextUnstored:
           row.read(chats.heldUnread)! && row.read(chats.heldTextAt) != null,
@@ -4127,12 +4107,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       pinned: row.read<bool>('pinned'),
       archived: row.read<bool>('archived'),
       folderId: row.readNullable<String>('folder_id'),
-      lastReadAt: shownReadOf(
-        row.read<String>('id'),
-        lastReadAt: row.readNullable<int>('last_read_at'),
-        updatedAt: row.read<int>('updated_at'),
+      lastReadAt: shownLastReadAt(
+        row.readNullable<int>('last_read_at'),
+        row.read<int>('updated_at'),
         heldUnread: row.read<bool>('held_unread'),
-        heldTextAt: row.readNullable<int>('held_text_at'),
       ),
       heldTextUnstored:
           row.read<bool>('held_unread') &&
