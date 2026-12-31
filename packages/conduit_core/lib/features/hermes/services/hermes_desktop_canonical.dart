@@ -752,6 +752,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       )['display'];
       if (display == 'show' || display == 'hide') {
         final shown = display == 'show';
+        _thinking.shown = shown;
         // Told once: what `/reasoning` says in the session later stays. That
         // once is due for "off", too: the gateway keeps for the session what
         // this app told it before it was last closed.
@@ -770,10 +771,67 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       );
     }
   }
+
+  /// The connection is open: tells and reads what goes with each new one.
+  void _connected() {
+    _announceQueuesOnConnect();
+    _readUnheardEnds();
+    unawaited(_readWhetherThinkingShows());
+  }
+
+  /// Reads the setting for what shows here ([_HermesThinkingRequests.shown]): as a
+  /// connection opens, and once it was changed from here. Hermes tells of no other
+  /// change, and nothing waits for the answer.
+  Future<void> _readWhetherThinkingShows() async {
+    try {
+      final display = _object(
+        await _rpc.request<Object?>(
+          'config.get',
+          params: {'key': 'reasoning'},
+          timeout: const Duration(seconds: 5),
+        ),
+      )['display'];
+      if (display == 'show' || display == 'hide') {
+        _thinking.shown = display == 'show';
+      }
+    } catch (_) {
+      // What was known before counts on.
+    }
+  }
+
+  /// What [read] of the stored rows gives, its thoughts left out ([without])
+  /// where the user's Hermes shows none: it hands them out all the same. Where
+  /// that isn't known, they stay.
+  Future<T> _asThinkingShows<T>(Future<T> read, T Function(T) without) async {
+    final rows = await read;
+    return _thinking.shown == false ? without(rows) : rows;
+  }
 }
+
+List<Map<String, dynamic>> _withoutThoughts(List<Map<String, dynamic>> rows) => [
+  for (final row in rows)
+    {...row}
+      ..remove('reasoning')
+      ..remove('reasoning_content'),
+];
+
+HermesTranscriptPage _pageWithoutThoughts(HermesTranscriptPage page) =>
+    HermesTranscriptPage(
+      messages: _withoutThoughts(page.messages),
+      hasOlder: page.hasOlder,
+      nextOffset: page.nextOffset,
+      nextCursor: page.nextCursor,
+      honoredLatest: page.honoredLatest,
+      reset: page.reset,
+      byCursor: page.byCursor,
+      leading: _withoutThoughts(page.leading),
+    );
 
 /// What this app asked of its sessions' thinking.
 final class _HermesThinkingRequests {
+  /// Whether the user's Hermes shows it, as it said last; null until it did.
+  bool? shown;
+
   /// Whether each session was told to stream it and confirmed that, by gateway
   /// process and runtime session.
   final Map<String, bool> told = {};

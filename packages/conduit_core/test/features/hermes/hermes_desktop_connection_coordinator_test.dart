@@ -112,7 +112,11 @@ void main() {
       ).isTrue();
       check(gateway.ticketAuthorizations).deepEquals(['Bearer access']);
       check(gateway.socketTickets).deepEquals(['native-ticket']);
-      check(gateway.rpcMethods).deepEquals(['client.capabilities', 'model.options']);
+      check(gateway.rpcMethods).deepEquals([
+        'client.capabilities',
+        'config.get',
+        'model.options',
+      ]);
     },
   );
 
@@ -181,7 +185,11 @@ void main() {
     check(bridges.expand((bridge) => bridge.requests).toList())
         .deepEquals(['GET /api/profiles', 'POST /api/auth/ws-ticket']);
     check(gateway.socketTickets).deepEquals(['dashboard-ticket']);
-    check(gateway.rpcMethods).deepEquals(['client.capabilities', 'model.options']);
+    check(gateway.rpcMethods).deepEquals([
+        'client.capabilities',
+        'config.get',
+        'model.options',
+      ]);
   });
 
   // Hermes redirects only to a loopback address: its listener sends the

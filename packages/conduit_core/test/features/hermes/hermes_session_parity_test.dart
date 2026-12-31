@@ -325,7 +325,9 @@ void main() {
         if (method == 'prompt.submit') {
           scheduleMicrotask(() => scheduleMicrotask(acknowledged.complete));
         }
-        return null;
+        return method == 'config.get'
+            ? const {'value': 'medium', 'display': 'show'}
+            : null;
       };
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('When do the boats leave?'),
@@ -595,6 +597,91 @@ void main() {
       check(events.whereType<HermesFinalOutput>().single.text)
           .equals('Low at six.');
     });
+  });
+
+  test('a thought that comes with the end, or is stored, shows as the user has '
+      'Hermes show thinking', () async {
+    const said = {'role': 'assistant', 'content': 'Low at six.'};
+    for (final authority in [false, true]) {
+      for (final (display, live, stored) in [
+        ('show', true, true),
+        ('hide', false, false),
+        // It says nothing of it.
+        (null, false, true),
+      ]) {
+        final gateway = _Gateway(authority: authority)
+          ..handler = (method, _) => method == 'config.get'
+              ? {'value': 'medium', 'display': ?display}
+              : null;
+        final rest = _Rest()
+          ..messages = [
+            {'id': 1, 'role': 'user', 'content': 'Tide tables for Saturday?'},
+            {'id': 2, ...said, 'reasoning': 'The moon.'},
+            {'id': 3, ...said, 'reasoning_content': 'The moon.'},
+          ];
+        final service = _service(gateway, rest);
+        final case_ = '$display, authority: $authority';
+        for (final rows in [
+          await service.getSessionMessages('stored-1'),
+          (await service.getSessionMessagesPage('stored-1')).messages,
+        ]) {
+          check(because: case_, rows).length.equals(3);
+          check(because: case_, [
+            for (final row in rows)
+              ?row['reasoning'] ?? row['reasoning_content'],
+          ]).length.equals(stored ? 2 : 0);
+        }
+
+        final sent = await _send(service, gateway);
+        await sent.acknowledged;
+        gateway
+          ..send(gateway.numbered('message.start', {}))
+          ..send(gateway.numbered('message.delta', {'text': 'Low at six.'}))
+          ..send(
+            gateway.numbered('message.complete', {
+              'text': 'Low at six.',
+              'reasoning': 'The moon.',
+            }),
+          )
+          ..send(gateway.numbered('session.info', {'running': false}));
+        final events = await sent.events;
+        check(_text(events)).equals('Low at six.');
+        check(
+          because: case_,
+          events.whereType<HermesReasoningDelta>(),
+        ).length.equals(live ? 1 : 0);
+      }
+    }
+  });
+
+  test('the setting for that is read once for each connection, and nothing '
+      'waits for it', () async {
+    final gateway = _Gateway()
+      ..handler = (method, _) =>
+          method == 'config.get' ? _Gateway.silent : null;
+    final rest = _Rest()
+      ..messages = [
+        {'id': 1, 'role': 'user', 'content': 'Tide tables for Saturday?'},
+        {
+          'id': 2,
+          'role': 'assistant',
+          'content': 'Low at six.',
+          'reasoning': 'The moon.',
+        },
+      ];
+    final service = _service(gateway, rest);
+    fakeAsync((async) {
+      List<Map<String, dynamic>>? rows;
+      service.getSessionMessages('stored-1').then((it) => rows = it).ignore();
+      async.elapse(Duration.zero);
+      check(rows).isNotNull().last['reasoning'].equals('The moon.');
+    });
+    for (final asked in [1, 2]) {
+      await service.getSessionMessages('stored-1');
+      await service.getSessionMessagesPage('stored-1');
+      check(gateway.calls('config.get')).length.equals(asked);
+      await gateway.drop();
+    }
   });
 
   group('mixture of agents', () {

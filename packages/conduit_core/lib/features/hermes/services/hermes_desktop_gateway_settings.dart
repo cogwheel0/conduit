@@ -121,6 +121,9 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
         dashboardBeforeSend: stillCurrent,
         beforeNativeSend: stillCurrent,
       );
+      if (key == HermesGatewaySettingKeys.showReasoning) {
+        unawaited(_readWhetherThinkingShows());
+      }
       return HermesGatewaySettingSend.answered;
     } on HermesGatewaySignInRequired {
       // Refused before it was looked at.
