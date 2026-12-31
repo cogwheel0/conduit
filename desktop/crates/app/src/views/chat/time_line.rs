@@ -1,7 +1,8 @@
 //! The quiet line with the time above a message: "Today · 2:02 PM", else the
 //! date. The core decides which messages have one (`ChatMessageDto.timeLineMs`);
 //! it is drawn as part of their row. A question on its way has no stored copy
-//! yet: whether it will have one is decided here, by the core's rule.
+//! yet, nor has an answer written anew in another's place: whether they will have one is
+//! decided here, by the core's rule.
 
 use std::collections::HashSet;
 
@@ -15,37 +16,45 @@ use gpui_kit::{
 
 use super::transcript::Transcript;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::chat::{ChatStore, Row};
+use crate::stores::chat::{ChatStore, Row, Unstored};
 use crate::views::dates::{self, Form};
 use crate::views::timeline_days::{day_title, timeline_days, watch_day};
 
 /// The time above `row`, if a line stands there: none for one that is no date
-/// here ([`words`]). A row being written again keeps that of the message it
-/// takes the place of.
+/// here ([`words`]).
 pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
     let message = match row {
         Row::Stored(i) => store.messages().get(i),
-        Row::Live => {
-            let key = store.row_key(row);
-            store.messages().iter().find(|m| m.id == key)
-        }
+        Row::Live => match store.stored_live() {
+            None => {
+                // Where the server gives no times, the new one gets none.
+                let anew = store.written_anew();
+                let anew = anew.filter(|(old, _)| old.timestamp_ms >= YEAR_2000_MS);
+                return anew.and_then(|(_, next)| line_of_next(next));
+            }
+            stored => stored,
+        },
         Row::Pending => {
-            let (sent_ms, before, older) = store.on_its_way()?;
-            let sent = Local.timestamp_millis_opt(sent_ms).earliest()?;
-            return next_has_line(before, older, &sent).then_some(sent_ms);
+            return store.on_its_way().and_then(line_of_next);
         }
         Row::Waiting => None,
     };
     (message?.time_line_ms).filter(|ms| Local.timestamp_millis_opt(*ms).earliest().is_some())
 }
 
+/// The time above a message of that time, after those `before` it.
+fn line_of_next((ms, before, older): Unstored) -> Option<i64> {
+    let at = Local.timestamp_millis_opt(ms).earliest()?;
+    next_has_line(before, older, &at).then_some(ms)
+}
+
 /// The pause after which the next message has a line.
 const PAUSE_MS: i64 = 3_600_000;
 
-/// Whether a question sent now has a line, after the messages `before` it:
-/// the core's `transcriptTimeLines` for a chat's last one, whose cases
-/// (`time_lines.json`) hold both to it. `older` says there are earlier
-/// messages not read yet.
+/// Whether a question sent now, or an answer written now, has a line, after the
+/// messages `before` it: the core's `transcriptTimeLines` for a chat's last one,
+/// whose cases (`time_lines.json`) hold both to it. `older` says there are
+/// earlier messages not read yet.
 fn next_has_line<Tz: TimeZone>(before: &[ChatMessageDto], older: bool, now: &DateTime<Tz>) -> bool {
     // A message without a known time is stamped with that of the read. The
     // first with a known one has a line, so what is above that has none.

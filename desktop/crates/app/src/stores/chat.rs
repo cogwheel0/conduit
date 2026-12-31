@@ -87,6 +87,7 @@ pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
+pub use sending::Unstored;
 pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -180,6 +181,7 @@ pub struct LiveTurn {
     pub heard: bool,
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
+    began_ms: i64,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
@@ -208,6 +210,7 @@ impl LiveTurn {
             continued: None,
             heard: false,
             asked_here: false,
+            began_ms: chrono::Local::now().timestamp_millis(),
             since: 0,
             missed: false,
             before: None,

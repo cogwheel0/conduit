@@ -207,3 +207,94 @@ fn a_question_on_its_way_has_its_line(cx: &mut TestAppContext) {
         assert_eq!(shown(&row, cx), on_its_way, "{name}");
     }
 }
+
+/// An answer written anew more than an hour after its question has its line from the press
+/// on, as its stored copy will: nothing moves as it ends. One that goes on where it stopped
+/// keeps the line it has.
+#[gpui_kit::test]
+fn an_answer_written_anew_has_its_line_from_the_press_on(cx: &mut TestAppContext) {
+    const HOUR: i64 = 3_600_000;
+    let now_ms = || chrono::Local::now().timestamp_millis();
+    for (name, ago, new_id, goes_on, expected) in [
+        ("after a pause", 2 * HOUR, "a2", false, true),
+        ("after a pause, under its id", 2 * HOUR, "a1", false, true),
+        ("the next day", 30 * HOUR, "a2", false, true),
+        ("soon after", HOUR / 60, "a2", false, false),
+        ("no times from the server", now_ms(), "a2", false, false),
+        ("it goes on", 2 * HOUR, "a1", true, false),
+    ] {
+        let now = now_ms();
+        let turn = |id: &str, at: i64, line: bool, text: &str| {
+            let mut question = message("u1", "user", "Which glaze?");
+            question.timestamp_ms = now - ago;
+            question.time_line_ms = Some(now - ago).filter(|at| *at > HOUR);
+            let mut answer = answer(id, 1, &[]);
+            answer.content = text.into();
+            answer.blocks = vec![MessageBlockDto {
+                markdown: Some(text.into()),
+                ..empty_block(MessageBlockKind::Text)
+            }];
+            answer.timestamp_ms = at;
+            answer.time_line_ms = line.then_some(at);
+            vec![question, answer]
+        };
+        let old = turn("a1", now - ago, false, "Celadon.");
+        let (store, transcript, cx, daemon) = open_with(old, cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        let accepted = conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: new_id.into(),
+        };
+        daemon.returns::<methods::TurnsRegenerate>(accepted.clone());
+        daemon.returns::<methods::TurnsContinue>(accepted);
+        // Whether the answer has a line, and where it ends.
+        let shown = |cx: &mut VisualTestContext| {
+            (0..40).for_each(|_| frame(&transcript, 16, cx));
+            let time = store.read_with(cx, |s, _| time_above(s, s.rows()[1]));
+            assert!(time.is_none_or(|ms| ms >= now), "{name}: {time:?}");
+            (time.is_some(), painted(&list, 1).expect("the answer"))
+        };
+        store.update(cx, |s, cx| match goes_on {
+            true => s.continue_response("a1", cx),
+            false => s.regenerate("a1", None, cx),
+        });
+        assert_eq!(shown(cx).0, expected, "{name}, pressed");
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started(new_id), cx));
+        assert_eq!(shown(cx).0, expected, "{name}, begun");
+        let text = "Tenmoku, two coats.";
+        let block = MessageBlockDto {
+            markdown: Some(text.into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let blocks = blocks_event(new_id, vec![block]);
+        store.update(cx, |s, cx| s.on_event(&blocks, cx));
+        let written = shown(cx);
+        assert_eq!(written.0, expected, "{name}, written");
+
+        let no_times = now - ago <= HOUR;
+        let at = if goes_on || no_times {
+            now - ago
+        } else {
+            now + 1000
+        };
+        let mut stored = turn(new_id, at, expected, text);
+        if new_id == "a1" && !goes_on {
+            let version = serde_json::json!({"id": "a1-old", "content": "Celadon.", "timestampMs": now - ago});
+            stored[1].versions = serde_json::from_value(serde_json::json!([version])).unwrap();
+        }
+        daemon.returns::<methods::ChatsGet>(chat_result(stored));
+        let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+            chat_id: "c1".into(),
+            message_id: new_id.into(),
+            text: text.into(),
+            reasoning: None,
+            usage: None,
+        });
+        store.update(cx, |s, cx| s.on_event(&ended, cx));
+        let stored = shown(cx);
+        assert_eq!(stored.0, expected, "{name}, stored");
+        assert_eq!(stored.1.0, written.1.0, "{name}: it begins where it did");
+    }
+}
