@@ -10,8 +10,8 @@
 use std::collections::HashMap;
 
 use conduit_protocol::{
-    CalendarAgenda, CalendarAgendaQuery, CalendarRef, CalendarVisibility, CalendarWallTime, Event,
-    RpcError, events, methods,
+    CalendarAgenda, CalendarAgendaQuery, CalendarVisibility, CalendarWallTime, Event, RpcError,
+    events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
@@ -229,19 +229,6 @@ impl CalendarStore {
             visible,
         });
         self.after(call, "calendar.setVisible", cx);
-    }
-
-    /// Makes `calendar_id` the account's default.
-    pub fn make_default(&mut self, calendar_id: &str, cx: &mut Context<Self>) {
-        let Some(rpc) = self.rpc.clone() else {
-            return;
-        };
-        self.busy = true;
-        cx.notify();
-        let call = rpc.call::<methods::CalendarMakeDefault>(&CalendarRef {
-            calendar_id: calendar_id.to_string(),
-        });
-        self.after(call, "calendar.makeDefault", cx);
     }
 
     fn after(

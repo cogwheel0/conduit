@@ -376,7 +376,7 @@ impl MainWindow {
 
     /// The route, as the window shows it.
     pub fn route(&self, cx: &App) -> Route {
-        self.stores.session.read(cx).route(cx)
+        self.stores.session.read(cx).shown_route(cx)
     }
 
     /// Esc closes the open chat's Live Updates popover, wherever the

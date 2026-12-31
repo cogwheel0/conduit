@@ -79,7 +79,8 @@ String _libreChatScoped(String id) =>
     ChatStorageIdentity(rawId: id, storage: ChatStorageKind.libreChat).scopedId;
 
 /// Every chat a chat list shows as answering, matched with
-/// [conversationIsAmong]: Open WebUI's ([activeChatIdsProvider]), a
+/// [conversationIsAmong]: Open WebUI's ([activeChatIdsProvider], but for
+/// [onlyTasksChatIdsProvider]), a
 /// LibreChat reply this session runs or its server lists, and the turns this
 /// process runs for Direct, Apple and Hermes.
 ///
@@ -92,7 +93,9 @@ final answeringChatIdsProvider = Provider<Set<String>>((ref) {
     ...ref.watch(libreChatServerAnsweringProvider),
   };
   return <String>{
-    ...ref.watch(activeChatIdsProvider),
+    ...ref
+        .watch(activeChatIdsProvider)
+        .difference(ref.watch(onlyTasksChatIdsProvider)),
     ...ref.watch(answeringHereChatsProvider),
     for (final id in libreChat) _libreChatScoped(id),
   };

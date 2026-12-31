@@ -258,7 +258,12 @@ impl AreaPane {
                 let editing = (self.workspace.as_ref()).is_some_and(|w| w.read(cx).is_editing());
                 (!editing).then_some(0.)
             }
-            AreaItem::Note(_) => Some(crate::views::notes::pane::FOOTER),
+            AreaItem::Note(_) => {
+                let note = self.notes.read(cx).note_pane();
+                Some(note.map_or(crate::views::notes::pane::FOOTER, |note| {
+                    note.read(cx).free_end()
+                }))
+            }
             _ => Some(0.),
         }
     }

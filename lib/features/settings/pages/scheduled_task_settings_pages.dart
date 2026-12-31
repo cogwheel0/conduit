@@ -381,7 +381,7 @@ String _runStatus(AppLocalizations l10n, AutomationRun run) => run.succeeded
     : l10n.scheduledTaskRunFailedStatus;
 
 /// One task: its definition as the server holds it, controls that call the
-/// server, and its run history, which Run Now reads until its run shows.
+/// server, and last, as it comes late, the runs Run Now reads until its shows.
 NativeSheetDetailConfig _buildTaskPage(
   AppLocalizations l10n,
   TaskClock clock,
@@ -582,6 +582,20 @@ NativeSheetDetailConfig _buildTaskPage(
         ],
       ),
       NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: scheduledTaskRowId('delete', key),
+            title: l10n.scheduledTaskDelete,
+            sfSymbol: 'trash',
+            destructive: true,
+            showsDisclosure: false,
+            pending: busy ? true : null,
+            disabled: busy,
+            confirmMessage: l10n.scheduledTaskDeleteConfirm(task.name),
+          ),
+        ],
+      ),
+      NativeSheetSectionConfig(
         title: l10n.scheduledTaskHistoryTitle,
         items: [
           if (view.runs.isEmpty && view.runsLoading)
@@ -608,20 +622,6 @@ NativeSheetDetailConfig _buildTaskPage(
               pending: view.runsLoading ? true : null,
               disabled: view.runsLoading,
             ),
-        ],
-      ),
-      NativeSheetSectionConfig(
-        items: [
-          NativeSheetItemConfig(
-            id: scheduledTaskRowId('delete', key),
-            title: l10n.scheduledTaskDelete,
-            sfSymbol: 'trash',
-            destructive: true,
-            showsDisclosure: false,
-            pending: busy ? true : null,
-            disabled: busy,
-            confirmMessage: l10n.scheduledTaskDeleteConfirm(task.name),
-          ),
         ],
       ),
     ],

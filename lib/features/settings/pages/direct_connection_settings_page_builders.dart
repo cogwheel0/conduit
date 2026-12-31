@@ -413,53 +413,6 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
             ),
           ],
         ),
-      if (view.showOpenWebUi)
-        NativeSheetSectionConfig(
-          title: l10n.openWebUiDirectConnectionsSectionTitle,
-          footer: records.isEmpty && snapshot != null
-              ? l10n.openWebUiDirectProfilesEmptySubtitle
-              : null,
-          items: [
-            if (openWebUi.isLoading && snapshot == null)
-              buildNativeLoadingItem(l10n, id: '$pageId-openwebui-loading'),
-            for (final record in records)
-              _providerRow(
-                l10n,
-                record.profile,
-                DirectConnectionEditorSource.openWebUi,
-                compatible: record.isCompatible,
-              ),
-            if (openWebUi.hasError &&
-                (snapshot != null || !openWebUi.isLoading)) ...[
-              NativeSheetItemConfig(
-                id: '$pageId-openwebui-error',
-                title: l10n.openWebUiDirectConnectionsLoadFailed,
-                sfSymbol: 'exclamationmark.triangle',
-                kind: NativeSheetItemKind.info,
-              ),
-              _retryRow(directRowId('retry-openwebui'), l10n),
-            ],
-            _addRow(
-              directConnectionPageId(
-                DirectConnectionEditorSource.openWebUi,
-                null,
-              ),
-              l10n.addDirectConnection,
-            ),
-          ],
-        ),
-      if (!view.showOpenWebUi && view.movedToTether)
-        NativeSheetSectionConfig(
-          title: l10n.openWebUiDirectConnectionsSectionTitle,
-          items: [
-            NativeSheetItemConfig(
-              id: '$pageId-openwebui-moved',
-              title: l10n.openWebUiDirectConnectionsMovedToTether,
-              sfSymbol: 'info.circle',
-              kind: NativeSheetItemKind.info,
-            ),
-          ],
-        ),
       NativeSheetSectionConfig(
         title: view.showOpenWebUi
             ? l10n.deviceDirectConnectionsSectionTitle
@@ -610,6 +563,54 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
           ),
         ],
       ),
+      // Read from the server, so it comes late: last, where it moves nothing.
+      if (view.showOpenWebUi)
+        NativeSheetSectionConfig(
+          title: l10n.openWebUiDirectConnectionsSectionTitle,
+          footer: records.isEmpty && snapshot != null
+              ? l10n.openWebUiDirectProfilesEmptySubtitle
+              : null,
+          items: [
+            if (openWebUi.isLoading && snapshot == null)
+              buildNativeLoadingItem(l10n, id: '$pageId-openwebui-loading'),
+            for (final record in records)
+              _providerRow(
+                l10n,
+                record.profile,
+                DirectConnectionEditorSource.openWebUi,
+                compatible: record.isCompatible,
+              ),
+            if (openWebUi.hasError &&
+                (snapshot != null || !openWebUi.isLoading)) ...[
+              NativeSheetItemConfig(
+                id: '$pageId-openwebui-error',
+                title: l10n.openWebUiDirectConnectionsLoadFailed,
+                sfSymbol: 'exclamationmark.triangle',
+                kind: NativeSheetItemKind.info,
+              ),
+              _retryRow(directRowId('retry-openwebui'), l10n),
+            ],
+            _addRow(
+              directConnectionPageId(
+                DirectConnectionEditorSource.openWebUi,
+                null,
+              ),
+              l10n.addDirectConnection,
+            ),
+          ],
+        ),
+      if (!view.showOpenWebUi && view.movedToTether)
+        NativeSheetSectionConfig(
+          title: l10n.openWebUiDirectConnectionsSectionTitle,
+          items: [
+            NativeSheetItemConfig(
+              id: '$pageId-openwebui-moved',
+              title: l10n.openWebUiDirectConnectionsMovedToTether,
+              sfSymbol: 'info.circle',
+              kind: NativeSheetItemKind.info,
+            ),
+          ],
+        ),
     ],
   );
 }

@@ -1,9 +1,9 @@
-//! Settings › Hermes Agent's gateway settings: **Model** (the default
-//! model, its context length, reasoning effort and speed), **Chat**
-//! (personality, time zone, reasoning, attached pictures), **Safety**
-//! (approval mode and timeout, always-allowed commands, hidden secrets,
-//! checkpoints) and **Archiving**, as the connection in use's Desktop
-//! Gateway holds them.
+//! Settings › Hermes Agent's gateway settings: **Chat** (personality,
+//! time zone, reasoning, attached pictures), **Safety** (approval mode and
+//! timeout, always-allowed commands, hidden secrets, checkpoints),
+//! **Archiving** and **Model** (the default model, its context length,
+//! reasoning effort and speed), as the connection in use's Desktop Gateway
+//! holds them.
 //!
 //! Each setting is saved when it is changed (a number on Return or when
 //! its field loses focus); its control waits while its change is out.
@@ -559,25 +559,24 @@ fn ready(
     }
 
     let fallbacks = super::hermes_fallbacks::fallback_section(stores, &drawn, l, cx);
-    vec![
+    // The models are read on their own, after the rest: last, where they move
+    // nothing.
+    [
+        settings_section(l.desktop_hermes_settings_chat(), applies.clone(), chat, cx)
+            .into_any_element(),
         settings_section(
-            l.desktop_hermes_settings_model(),
+            l.desktop_hermes_settings_safety(),
             applies.clone(),
-            model,
+            safety,
             cx,
         )
         .into_any_element(),
+        settings_section(l.desktop_hermes_settings_archiving(), None, archiving, cx)
+            .into_any_element(),
+        settings_section(l.desktop_hermes_settings_model(), applies, model, cx).into_any_element(),
     ]
     .into_iter()
     .chain(fallbacks)
-    .chain([
-        settings_section(l.desktop_hermes_settings_chat(), applies.clone(), chat, cx)
-            .into_any_element(),
-        settings_section(l.desktop_hermes_settings_safety(), applies, safety, cx)
-            .into_any_element(),
-        settings_section(l.desktop_hermes_settings_archiving(), None, archiving, cx)
-            .into_any_element(),
-    ])
     .collect()
 }
 

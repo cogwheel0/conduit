@@ -42,6 +42,7 @@ impl Page<'_> {
     fn begins(&mut self, id: &str) {
         self.tells(Event::TurnStarted(TurnStarted {
             display_names: Default::default(),
+            queued_here: false,
             over: vec![],
             companion_ids: vec![],
             chat_id: id.into(),

@@ -58,6 +58,7 @@ fn an_answer_carries_whose_its_links_are(cx: &mut TestAppContext) {
     // say any more changes nothing.
     let started = Event::TurnStarted(TurnStarted {
         display_names: Default::default(),
+        queued_here: false,
         chat_id: "c1".into(),
         message_id: "n1".into(),
         model: "m".into(),

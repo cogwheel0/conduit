@@ -134,6 +134,7 @@ import '../providers/composer_draft_provider.dart';
 import '../voice_mode/hold_to_talk_area.dart';
 import 'composer_recordings.dart';
 import 'chat_backend_not_ready_notice.dart' show showChatContextNotTaken;
+import 'docked_by_itself.dart';
 import 'chat_draft_queue_sheet.dart';
 import 'chat_send_flight.dart';
 import 'chat_input_intents.dart';
@@ -4613,12 +4614,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.attachedOverlay != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: Spacing.xs),
-              child: widget.attachedOverlay!,
+            DockedByItself(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: Spacing.xs),
+                child: widget.attachedOverlay!,
+              ),
             ),
           ?compactPromptOverlay,
-          const ChatDraftQueueRow(),
+          const DockedByItself(child: ChatDraftQueueRow()),
           shell,
         ],
       ),
@@ -4637,7 +4640,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [const SpeechPlaybackBar(), composer],
+              children: [
+                const DockedByItself(child: SpeechPlaybackBar()),
+                composer,
+              ],
             ),
           ),
           localAttachmentsOnly: isHermesComposer,

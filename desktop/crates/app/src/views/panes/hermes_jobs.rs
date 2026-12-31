@@ -797,17 +797,21 @@ fn busy_call(
     let id = id.to_string();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
-        let _ = admin.update(cx, |a, cx| {
-            // Asked under another connection (or before a reset): its mark
-            // and its list are not the connection in use's.
+        let current = admin.update(cx, |a, cx| {
+            // Asked under another connection (or before a reset): its mark,
+            // its list and what it has to say are not the connection in use's.
             if !a.is_current(generation) {
-                return;
+                return false;
             }
             a.set_busy(&id, false, cx);
             if let Ok(jobs) = &result {
                 a.answer_jobs(ticket, jobs.clone(), cx);
             }
+            true
         });
+        if !current.unwrap_or(false) {
+            return;
+        }
         let (level, text) = match result {
             Ok(_) => match success {
                 Some(text) => (NoticeLevel::Success, text),
@@ -1158,5 +1162,11 @@ mod tests {
                 "the run now on the connection in use lost its mark"
             )
         });
+        let said =
+            |vcx: &mut VisualTestContext| stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+        assert_eq!(said(vcx), 0, "the last connection's job was told");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(said(vcx), 1);
     }
 }

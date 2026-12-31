@@ -137,13 +137,18 @@ final class CalendarAgendaData {
   List<CalendarModel> get writableCalendars =>
       access?.writable(calendars) ?? const <CalendarModel>[];
 
-  CalendarAgendaData copyWith({bool? stale, CalendarAccess? access}) =>
+  CalendarAgendaData copyWith({
+    bool? stale,
+    CalendarAccess? access,
+    List<CalendarModel>? calendars,
+    List<CalendarAgendaItem>? items,
+  }) =>
       CalendarAgendaData(
         range: range,
-        calendars: calendars,
+        calendars: calendars ?? this.calendars,
         access: access ?? this.access,
         filter: filter,
-        items: items,
+        items: items ?? this.items,
         scheduledTasksVisible: scheduledTasksVisible,
         stale: stale ?? this.stale,
       );
@@ -241,7 +246,14 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// was read after the server took it.
   final _answers = <String, _Answer>{};
 
-  /// An answer was shown, or taken back, while the agenda was built anew.
+  /// The other changes shown at once, in the order asked for, each until an
+  /// agenda that was read after the server took it.
+  final _changes = <_Change>[];
+
+  /// The last new default asked for: an account's are sent one at a time.
+  ({CalendarOwner owner, Future<void> over})? _defaultAsked;
+
+  /// A change was shown, or taken back, while the agenda was built anew.
   /// Riverpod drops what a build still brings once the state is set, so the
   /// agenda has to be read again.
   bool _buildDropped = false;
@@ -251,6 +263,9 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// for another account loads, and a build superseded by a newer one never
   /// publishes what it read: only the value shown says whose it is.
   final _readFor = Expando<CalendarOwner>('calendar agenda account');
+
+  /// The agenda as it was read, by the one shown with changes over it.
+  final _asRead = Expando<CalendarAgendaData>('calendar agenda as read');
 
   @override
   Future<CalendarAgendaData> build() async {
@@ -263,15 +278,21 @@ class CalendarAgenda extends _$CalendarAgenda {
     _range = _defaultRange();
     _filter = const <String>{};
     _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
+    _changes.removeWhere((change) => !_isCurrent(change.owner));
+    if (_defaultAsked case final last? when !_isCurrent(last.owner)) {
+      _defaultAsked = null;
+    }
     _buildDropped = false;
+    // A read under way is older than this one.
+    ++_loadGeneration;
     final owner = apiAlive ? captureOwner() : null;
     if (owner == null) return CalendarAgendaData(range: _range);
 
-    final taken = _takenAnswers();
+    final taken = _taken();
     final data = await _load(owner);
     if (!_isCurrent(owner)) return CalendarAgendaData(range: _range);
-    _answers.removeWhere((_, answer) => taken.contains(answer));
-    return _withAnswers(data);
+    _letGo(taken);
+    return _withChanges(data);
   }
 
   /// The account that is signed in now, for a surface to hold until it acts.
@@ -413,21 +434,71 @@ class CalendarAgenda extends _$CalendarAgenda {
 
   /// Deletes [event], a recurring event's whole series included: the server has
   /// no way to delete one occurrence.
+  ///
+  /// It is gone from the agenda at once, and back when the server refuses.
   Future<void> deleteEvent(
     CalendarEventModel event, {
     required CalendarOwner owner,
-  }) async {
-    final operation = await _admit(owner);
-    final access = _requireAccess();
-    _requireStored(event);
-    if (!_canWriteEvent(access, event)) {
-      throw const CalendarPermissionException(CalendarDenial.notWritable);
-    }
-    await operation.api.deleteCalendarEvent(
-      event.id,
-      authSnapshot: operation.owner._auth,
+  }) {
+    bool may(CalendarAgendaData? data) =>
+        data?.access?.canEdit(event, data.calendars) ?? false;
+    return _atOnce(
+      owner,
+      shows: event.isStored && may(agendaOf(owner)),
+      over: (data) => data.copyWith(
+        items: [
+          for (final item in data.items)
+            if (item is! CalendarEventModel || item.id != event.id) item,
+        ],
+      ),
+      send: () async {
+        final operation = await _admit(owner);
+        final data = _requireAgenda(owner);
+        _requireStored(event);
+        if (!may(data)) {
+          throw const CalendarPermissionException(CalendarDenial.notWritable);
+        }
+        await operation.api.deleteCalendarEvent(
+          event.id,
+          authSnapshot: operation.owner._auth,
+        );
+      },
     );
+  }
+
+  /// Has [over] shown over the agenda until one read after [send], if it
+  /// [shows]. Refused, it is gone again, and this throws.
+  Future<T> _atOnce<T>(
+    CalendarOwner owner, {
+    required bool shows,
+    required CalendarAgendaData Function(CalendarAgendaData data) over,
+    required Future<T> Function() send,
+  }) async {
+    final change = _Change(owner, over);
+    if (shows) {
+      _changes.add(change);
+      _showChanges();
+    }
+    final T answer;
+    try {
+      answer = await send();
+    } catch (_) {
+      if (_changes.remove(change)) _showChanges();
+      // Told first: a page that reads meanwhile could be closed before.
+      if (_buildDropped) unawaited(_reload(owner));
+      rethrow;
+    }
+    change.taken = true;
     await _reload(owner);
+    return answer;
+  }
+
+  CalendarAgendaData _requireAgenda(CalendarOwner owner) {
+    final data = agendaOf(owner);
+    if (data?.access == null) {
+      throw const CalendarPermissionException(CalendarDenial.notLoaded);
+    }
+    return data!;
   }
 
   /// Records the account's own answer to [event]'s invitation. This is open to
@@ -455,7 +526,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     final mine = _Answer(status, owner);
     before?.next = mine;
     _answers[event.id] = mine;
-    _showAnswers();
+    _showChanges();
     return mine.result = _answer(event, mine, before)..ignore();
   }
 
@@ -506,7 +577,7 @@ class CalendarAgenda extends _$CalendarAgenda {
         _answers[event.id] = taken..next = null;
       }
     }
-    _showAnswers();
+    _showChanges();
     if (refused case (final error, final stackTrace)?) {
       // Told first: a page that reads meanwhile could be closed before.
       if (mine.taken != null || _buildDropped) unawaited(_reload(mine.owner));
@@ -516,19 +587,26 @@ class CalendarAgenda extends _$CalendarAgenda {
     return stored!;
   }
 
-  /// The answers that an agenda read from now on has, or what replaced them.
-  Set<_Answer> _takenAnswers() => {
+  /// The changes that an agenda read from now on has, or what replaced them.
+  Set<Object> _taken() => {
     for (final answer in _answers.values)
       if (answer.stored != null) answer,
+    for (final change in _changes)
+      if (change.taken) change,
   };
 
-  /// [data] with the answers it was read without.
-  CalendarAgendaData _withAnswers(CalendarAgendaData data) {
+  /// An agenda was read that has the [taken] changes itself.
+  void _letGo(Set<Object> taken) {
+    _answers.removeWhere((_, answer) => taken.contains(answer));
+    _changes.removeWhere(taken.contains);
+  }
+
+  /// [data], as it was read, with the changes it was read without.
+  CalendarAgendaData _withChanges(CalendarAgendaData data) {
     final access = data.access;
-    if (access == null || _answers.isEmpty && access.answers.isEmpty) {
-      return data;
-    }
-    final shown = data.copyWith(
+    if (access == null || _answers.isEmpty && _changes.isEmpty) return data;
+    final changed = _changes.fold(data, (data, change) => change.over(data));
+    final shown = changed.copyWith(
       access: access.withAnswers(
         {
           for (final MapEntry(:key, :value) in _answers.entries)
@@ -541,14 +619,15 @@ class CalendarAgenda extends _$CalendarAgenda {
       ),
     );
     _readFor[shown] = _readFor[data];
+    _asRead[shown] = data;
     return shown;
   }
 
-  void _showAnswers() {
+  void _showChanges() {
     if (!ref.mounted) return;
     if (state.value case final data? when _readFor[data] != null) {
       _buildDropped |= state.isLoading;
-      state = AsyncData(_withAnswers(data));
+      state = AsyncData(_withChanges(_asRead[data] ?? data));
     }
   }
 
@@ -594,21 +673,62 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// Makes [calendar] the account's default. Only the account's own stored
   /// calendars qualify: the server clears every default the account has before
   /// it looks the calendar up, so a shared or virtual one must never be sent.
-  Future<CalendarModel> makeDefault(
+  ///
+  /// It shows at once, and the one before it again when the server refuses. Of
+  /// several the last counts: only its refusal is thrown.
+  Future<void> makeDefault(
     CalendarModel calendar, {
     required CalendarOwner owner,
   }) async {
-    final operation = await _admit(owner);
-    final access = _requireAccess();
-    if (!access.canMakeDefault(calendar)) {
-      throw const CalendarPermissionException(CalendarDenial.notOwnCalendar);
+    // One of an account before is nothing to this one's.
+    if (!_isCurrent(owner)) throw CalendarOwnerChangedException();
+    final last = _defaultAsked;
+    final before = last != null && _isCurrent(last.owner) ? last.over : null;
+    final asked = Completer<void>();
+    final mine = _defaultAsked = (owner: owner, over: asked.future);
+    try {
+      await _makeDefault(calendar, owner, before: before, asked: asked);
+    } catch (_) {
+      if (_defaultAsked == mine || !_isCurrent(owner)) rethrow;
     }
-    final updated = await operation.api.setDefaultCalendar(
-      calendar.id,
-      authSnapshot: operation.owner._auth,
+  }
+
+  Future<void> _makeDefault(
+    CalendarModel calendar,
+    CalendarOwner owner, {
+    required Future<void>? before,
+    required Completer<void> asked,
+  }) {
+    return _atOnce(
+      owner,
+      shows: agendaOf(owner)?.access?.canMakeDefault(calendar) ?? false,
+      over: (data) => data.copyWith(
+        calendars: [
+          for (final one in data.calendars)
+            // Another owner's default is theirs.
+            data.access!.owns(one)
+                ? one.withDefault(one.id == calendar.id)
+                : one,
+        ],
+      ),
+      send: () async {
+        try {
+          await before;
+          final operation = await _admit(owner);
+          if (!_requireAgenda(owner).access!.canMakeDefault(calendar)) {
+            throw const CalendarPermissionException(
+              CalendarDenial.notOwnCalendar,
+            );
+          }
+          await operation.api.setDefaultCalendar(
+            calendar.id,
+            authSnapshot: operation.owner._auth,
+          );
+        } finally {
+          asked.complete();
+        }
+      },
     );
-    await _reload(owner);
-    return updated;
   }
 
   /// A page of events matching [query] in the calendars the account can read.
@@ -824,28 +944,39 @@ class CalendarAgenda extends _$CalendarAgenda {
   Future<void> _reload(CalendarOwner owner, {bool restart = false}) async {
     final generation = ++_loadGeneration;
     final shown = state.asData?.value;
-    final taken = _takenAnswers();
+    final taken = _taken();
     try {
       final data = await _load(owner);
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
-      _answers.removeWhere((_, answer) => taken.contains(answer));
+      _letGo(taken);
       _buildDropped = false;
-      state = AsyncData(_withAnswers(data));
+      state = AsyncData(_withChanges(data));
     } catch (error, stackTrace) {
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
       if (shown == null || restart) {
         state = AsyncError<CalendarAgendaData>(error, stackTrace);
       } else {
-        final stale = shown.copyWith(stale: true);
+        final stale = (_asRead[shown] ?? shown).copyWith(stale: true);
         // Still the account the shown agenda was read for.
         _readFor[stale] = _readFor[shown];
-        state = AsyncData(_withAnswers(stale));
+        state = AsyncData(_withChanges(stale));
       }
     }
   }
 
   bool _sameSet(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
+}
+
+/// A change shown from the press on.
+final class _Change {
+  _Change(this.owner, this.over);
+
+  final CalendarOwner owner;
+  final CalendarAgendaData Function(CalendarAgendaData data) over;
+
+  /// Whether the server has it.
+  bool taken = false;
 }
 
 /// An answer to an invitation, from the press on.

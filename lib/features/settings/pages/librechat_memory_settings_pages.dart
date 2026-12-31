@@ -53,6 +53,7 @@ NativeSheetDetailConfig buildLibreChatMemoriesPage(
   return NativeSheetDetailConfig(
     id: libreChatMemoriesPageId,
     title: l10n.personalization,
+    announcement: notice,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(
@@ -176,6 +177,7 @@ NativeSheetDetailConfig buildLibreChatMemoryPage(
     confirmActionId: row('save'),
     confirmActionLabel: l10n.save,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(
