@@ -86,6 +86,8 @@ pub struct TagsSheet {
     /// The number of the last change, and of the newest whose answer is in `tags`.
     last: u64,
     taken: u64,
+    /// How many typed names were handed in.
+    handed_in: u64,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -141,6 +143,7 @@ impl TagsSheet {
             changes: vec![],
             last: 0,
             taken: 0,
+            handed_in: 0,
             focus,
             _subscriptions: subscriptions,
         };
@@ -207,7 +210,8 @@ impl TagsSheet {
         let Some(mut shown) = self.tags.clone() else {
             return vec![];
         };
-        for change in &self.changes {
+        // One older than the answer in `tags` is in that already.
+        for change in self.changes.iter().filter(|c| c.number > self.taken) {
             let id = id_of(&change.name);
             if !change.add {
                 shown.retain(|t| t.id != id);
@@ -253,13 +257,16 @@ impl TagsSheet {
             return;
         }
         self.name.update(cx, |i, cx| i.set_value("", window, cx));
+        self.handed_in += 1;
+        let mine = self.handed_in;
         let added = self.change(&name, true, cx);
         cx.spawn_in(window, async move |this, cx| {
             if added.await {
                 return;
             }
             let _ = this.update_in(cx, |s: &mut Self, window, cx| {
-                if s.name.read(cx).value().is_empty() {
+                // Emptied by the next name's own way in, it is that one's.
+                if s.handed_in == mine && s.name.read(cx).value().is_empty() {
                     s.name.update(cx, |i, cx| i.set_value(name, window, cx));
                 }
             });
@@ -696,6 +703,54 @@ mod tests {
         assert!(shown(vcx).0.is_empty());
         vcx.run_until_parked();
         assert_eq!(shown(vcx), after);
+    }
+
+    /// A tag added and taken off stays off where the second answer comes first.
+    #[gpui_kit::test]
+    fn an_older_change_is_not_laid_over_a_newer_answer(cx: &mut TestAppContext) {
+        let garden = || TagList {
+            tags: vec![tag("garden", "Garden")],
+        };
+        let (daemon, _, sheet, vcx) = bench(cx, |d| {
+            d.returns::<methods::ChatsTagsAdd>(TagList {
+                tags: vec![tag("garden", "Garden"), tag("work_notes", "Work notes")],
+            });
+            d.returns::<methods::ChatsTagsRemove>(garden());
+        });
+        let adding = daemon.hold::<methods::ChatsTagsAdd>();
+        for add in [true, false] {
+            sheet.update(vcx, |s, cx| s.change("Work notes", add, cx).detach());
+        }
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| assert_eq!(names(s.shown()), ["Garden"]));
+        adding.release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| assert_eq!(names(s.shown()), ["Garden"]));
+    }
+
+    /// Two names handed in one after the other, both refused: the field has the last.
+    #[gpui_kit::test]
+    fn a_refused_name_leaves_the_field_to_the_next(cx: &mut TestAppContext) {
+        let (daemon, _, sheet, vcx) = bench(cx, |d| {
+            d.on::<methods::ChatsTagsAdd>(|_| {
+                Err(conduit_daemon::protocol::error("server.error", "refused"))
+            });
+        });
+        let held = daemon.hold::<methods::ChatsTagsAdd>();
+        for name in ["Seed swap", "Tide tables"] {
+            vcx.simulate_input(name);
+            vcx.simulate_keystrokes("enter");
+        }
+        assert_eq!(daemon.calls::<methods::ChatsTagsAdd>().len(), 2);
+        held.release_one();
+        vcx.run_until_parked();
+        let typed = |vcx: &mut VisualTestContext| {
+            sheet.read_with(vcx, |s, cx| s.name.read(cx).value().to_string())
+        };
+        assert_eq!(typed(vcx), "");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(typed(vcx), "Tide tables");
     }
 
     /// A tag added before the account's tags are read is still offered
