@@ -283,13 +283,7 @@ Future<bool> _settleOrphanedDirectAnswers(
           AnswerErrorCode.cutOff,
           const AnswerSource(AnswerSource.genericKind),
         );
-        final empty = [row.content, payload['output'], payload['files']].every(
-          (part) => switch (part) {
-            final String text => text.trim().isEmpty,
-            final List items => items.isEmpty,
-            _ => true,
-          },
-        );
+        final empty = !storedAnswerShowsAnything(row.content, payload);
         final metadata = payload['metadata'];
         if (location.storage == ChatStorageKind.openWebUi &&
             (metadata is! Map || metadata[kWrittenHereMetadataKey] != true)) {

@@ -31,6 +31,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/direct_replay_output.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -463,6 +464,7 @@ void main() {
       String content = 'The top',
       bool? done = false,
       int writtenAt = 101,
+      Map<String, dynamic> parts = const {},
     }) async {
       server.seedChat(
         id: id,
@@ -489,6 +491,7 @@ void main() {
                 'done': ?done,
                 'isStreaming': done != true,
                 'metadata': {'transport': 'direct'},
+                ...parts,
               },
             },
             'currentId': '$id-a',
@@ -808,14 +811,48 @@ void main() {
       );
       check((await shown('theirs')).isStreaming).isFalse();
 
-      // One without a word says why there is none.
-      await storeWriting(
-        'wordless',
-        content: '',
-        writtenAt: now() - kDirectAnswerLongest.inSeconds,
-        updatedAt: now(),
-      );
-      check((await shown('wordless')).error).isNotNull();
+      // One that shows nothing says why there is none.
+      for (final (id, parts, saysWhy) in [
+        ('wordless', const <String, dynamic>{}, true),
+        (
+          'replayed',
+          {
+            'output': buildConduitDirectReplayOutput(
+              assistantMessageId: 'replayed-a',
+              rawContent: 'The top',
+            ),
+          },
+          true,
+        ),
+        (
+          'sourced',
+          const {
+            'sources': [
+              {
+                'source': {'name': 'Shelf list'},
+              },
+            ],
+          },
+          false,
+        ),
+        (
+          'embedded',
+          const {
+            'embeds': ['<p>The shelf</p>'],
+          },
+          false,
+        ),
+      ]) {
+        await storeWriting(
+          id,
+          content: '',
+          writtenAt: now() - kDirectAnswerLongest.inSeconds,
+          updatedAt: now(),
+          parts: parts,
+        );
+        final error = (await shown(id)).error;
+        check(because: id, error != null).equals(saysWhy);
+      }
     });
 
     test('a large chat with unsent local edits is pulled directly', () async {

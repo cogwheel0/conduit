@@ -87,6 +87,16 @@ void main() {
         'Tides are == x == y -- so far',
       ),
       (
+        'marks in a quote below a line that is not in it, and the other way',
+        'Tides\n> ==\n\n> Winds\n--',
+        'Tides == Winds --',
+      ),
+      (
+        'a heading that ends as a quote begins, and one in a quote',
+        'High >\n==\nat nine\n\n> Low >\n>--\n> at three',
+        'High > at nine Low > at three',
+      ),
+      (
         'a table that is not finished',
         '| Day | Morning |\n| --- | --- |',
         'Day, Morning',

@@ -496,6 +496,7 @@ void main() {
                 'content': '',
                 'done': true,
                 'more': {
+                  'error': {'content': 'This model is not yours to ask.'},
                   'metadata': {'completionRefused': true},
                 },
               },
