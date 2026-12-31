@@ -1598,7 +1598,7 @@ impl ChatStore {
         }
         self.read_answered();
         self.loading = false;
-        self.load_failed = None;
+        let failed_before = self.load_failed.take().is_some();
         match result {
             Ok(result) => match result.chat {
                 Some(mut detail) => {
@@ -1640,13 +1640,20 @@ impl ChatStore {
                     self.forget_stale();
                 }
                 self.load_failed = Some(e.clone());
-                cx.emit(ChatStoreEvent::Failed {
-                    action: ChatAction::Load,
-                    error: e.to_string(),
-                    code: Some(e.code.clone()),
-                    reason: e.args.get("reason").cloned(),
-                    args: Default::default(),
-                });
+                let again = self.still_comes_back(cx);
+                if again {
+                    self.fetch_again(false, cx);
+                }
+                // The first failure told it.
+                if !(again && failed_before) {
+                    cx.emit(ChatStoreEvent::Failed {
+                        action: ChatAction::Load,
+                        error: e.to_string(),
+                        code: Some(e.code.clone()),
+                        reason: e.args.get("reason").cloned(),
+                        args: Default::default(),
+                    });
+                }
             }
         }
         self.rebuild(cx);
