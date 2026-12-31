@@ -144,7 +144,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _streamingProfileCharacters = 0;
   int _streamingProfileUtf8Bytes = 0;
   int _coldHermesRecoveryGeneration = 0;
-  CancelToken? _coldHermesRecoveryCancelToken;
+  _HermesAsk? _coldHermesAsk;
   HermesRunKey? _coldHermesRecoveryKey;
   String? _coldHermesRecoveryMessageId;
 
@@ -1168,9 +1168,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   void _cancelColdHermesRecovery() {
     _coldHermesRecoveryGeneration += 1;
-    final token = _coldHermesRecoveryCancelToken;
+    final ask = _coldHermesAsk;
+    final token = ask?.cancelToken;
     final key = _coldHermesRecoveryKey;
-    _coldHermesRecoveryCancelToken = null;
+    _coldHermesAsk = null;
     _coldHermesRecoveryKey = null;
     _coldHermesRecoveryMessageId = null;
     if (token == null || token.isCancelled) return;
@@ -1181,10 +1182,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         // run; a replacement service can immediately resume the same checkpoint.
         ref.read(hermesRunRegistryProvider).complete(key, cancelToken: token);
       }
-      token.cancel('Hermes checkpoint owner changed');
     } catch (_) {
-      token.cancel('Hermes checkpoint owner changed');
+      // Its registry is gone, and the attempt with it.
     }
+    if (!ask!.isStored) token.cancel('Hermes checkpoint owner changed');
   }
 
   /// Whether [message] is a Hermes reply cold recovery asks after: one still
@@ -1203,19 +1204,25 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   void _settleColdHermesCheckpoint(
     _HermesConversationOwner owner,
     ChatMessage checkpoint, {
-    _HermesEnd? end,
+    ChatMessage? whole,
     ChatMessageError? error,
+    bool store = true,
   }) {
     if (!owner.isActive(ref)) return;
     final streaming = state.any(
       (message) => message.id == checkpoint.id && message.isStreaming,
     );
     updateMessageById(checkpoint.id, (current) {
-      if (current.metadata?['transport'] != kHermesTransport) return current;
-      if (end != null) {
-        return _withHermesEnd(current, end, _hermesSource(ref))
-            .copyWith(isStreaming: current.isStreaming);
+      if (whole != null) {
+        return current.copyWith(
+          content: whole.content,
+          error: whole.error,
+          statusHistory: whole.statusHistory,
+          metadata: {...?current.metadata, ...?whole.metadata}
+            ..remove(kHermesRunAwaitingAnswerKey),
+        );
       }
+      if (current.metadata?['transport'] != kHermesTransport) return current;
       // Settled: no longer waiting for its answer.
       return current.copyWith(
         error: error,
@@ -1231,9 +1238,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         checkpoint.id,
         ownerConversationId: owner.scopedConversationId,
         requireConversationOwner: true,
+        persistTurn: store,
       );
       return;
     }
+    if (!store) return;
     // A reply waiting for its saved run had stopped streaming, so finishing
     // it does nothing: its answer is put in the chat and saved here, or a
     // reload would bring back the empty reply and ask again.
@@ -1316,11 +1325,20 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
     _cancelColdHermesRecovery();
     final generation = _coldHermesRecoveryGeneration;
-    final cancelToken = CancelToken();
+    final ask = ref.read(_hermesAsksProvider).ask(
+      service,
+      database: conversationUsesOpenWebUiStorage(conversation)
+          ? ref.read(appDatabaseProvider)
+          : null,
+      chatId: conversation.id,
+      answerId: checkpoint.id,
+      shown: checkpoint,
+    );
+    final cancelToken = ask.cancelToken;
     final key = owner.runKey(checkpoint.id);
     final registry = ref.read(hermesRunRegistryProvider);
     final recoverySettled = Completer<void>();
-    _coldHermesRecoveryCancelToken = cancelToken;
+    _coldHermesAsk = ask;
     _coldHermesRecoveryKey = key;
     _coldHermesRecoveryMessageId = checkpoint.id;
     registry.registerPending(
@@ -1356,10 +1374,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             subscription: cleanupSubscription,
           );
     if (!attached) {
+      if (!ask.isStored) cancelToken.cancel();
       if (!recoverySettled.isCompleted) recoverySettled.complete();
       registry.complete(key, cancelToken: cancelToken);
-      if (identical(_coldHermesRecoveryCancelToken, cancelToken)) {
-        _coldHermesRecoveryCancelToken = null;
+      if (identical(_coldHermesAsk, ask)) {
+        _coldHermesAsk = null;
         _coldHermesRecoveryKey = null;
         _coldHermesRecoveryMessageId = null;
       }
@@ -1367,16 +1386,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
 
     try {
-      final recovered = await _askForStoredHermesEnd(
-        ref,
-        service,
-        conversation,
-        state,
-        checkpoint,
-        cancelToken,
-      );
-      if (recovered == null ||
-          cancelToken.isCancelled ||
+      final recovered = await ask.whole;
+      if (cancelToken.isCancelled ||
           _disposed ||
           generation != _coldHermesRecoveryGeneration ||
           !identical(ref.read(hermesApiServiceProvider), service) ||
@@ -1384,7 +1395,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           !registry.owns(key, cancelToken: cancelToken)) {
         return;
       }
-      _settleColdHermesCheckpoint(owner, checkpoint, end: recovered);
+      // Without one, what is stored there is another turn's, and stays.
+      _settleColdHermesCheckpoint(
+        owner,
+        checkpoint,
+        whole: recovered?.answer,
+        error: recovered == null ? _hermesUnsureError : null,
+        store: recovered != null,
+      );
     } catch (_) {
       // A reply still waiting for its answer keeps waiting: the next open
       // asks again.
@@ -1404,8 +1422,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     } finally {
       if (!recoverySettled.isCompleted) recoverySettled.complete();
       registry.complete(key, cancelToken: cancelToken);
-      if (identical(_coldHermesRecoveryCancelToken, cancelToken)) {
-        _coldHermesRecoveryCancelToken = null;
+      if (identical(_coldHermesAsk, ask)) {
+        _coldHermesAsk = null;
         _coldHermesRecoveryKey = null;
         _coldHermesRecoveryMessageId = null;
       }

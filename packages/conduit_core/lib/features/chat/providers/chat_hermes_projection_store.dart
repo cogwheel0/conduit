@@ -98,7 +98,7 @@ final class _HermesRunProjection {
       projection: this,
       context: context,
       database: database,
-    );
+    )..begin();
   }
 
   /// What is kept of the turn, for a transcript that has its answer [at] some

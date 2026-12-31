@@ -294,6 +294,8 @@ import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show isHermesDesktopSessionNotFound;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -437,6 +439,7 @@ part 'chat_headless_completion.dart';
 part 'chat_local_save.dart';
 part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
+part 'chat_hermes_asks.dart';
 part 'chat_hermes_decisions.dart';
 part 'chat_hermes_open_turns.dart';
 part 'chat_hermes_projection_store.dart';

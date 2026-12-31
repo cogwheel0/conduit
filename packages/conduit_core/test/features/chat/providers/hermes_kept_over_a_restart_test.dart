@@ -15,6 +15,10 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopHttpException;
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -25,6 +29,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:riverpod/riverpod.dart';
@@ -128,7 +133,10 @@ final class _Api extends HermesApiService implements _Hermes {
     String? previousResponseId,
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
-  }) async => 'run-1';
+  }) async => creates;
+
+  /// The run that a message sent now becomes. It goes on for good.
+  String creates = 'run-1';
 
   @override
   Stream<HermesRunEvent> runEvents(
@@ -139,14 +147,18 @@ final class _Api extends HermesApiService implements _Hermes {
     void Function(int seq)? onSequence,
   }) => events.stream;
 
+  final stopped = <String>[];
+
   @override
-  Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
+  Future<void> stopRun(String runId, {CancelToken? cancelToken}) async =>
+      stopped.add(runId);
 
   @override
   Future<Map<String, dynamic>> getRun(
     String runId, {
     CancelToken? cancelToken,
   }) async {
+    if (runId == 'run-2') return {'id': runId, 'status': 'running'};
     check(runId).equals('run-1');
     asked++;
     return _next(later) as Map<String, dynamic>;
@@ -297,7 +309,7 @@ void main() {
     content: '',
     timestamp: DateTime.utc(2026, 12, 31),
     isStreaming: true,
-    model: 'hermes:pier',
+    model: 'hermes:agent:pier',
     metadata: const {
       'transport': kHermesTransport,
       'parentId': 'question',
@@ -352,9 +364,8 @@ void main() {
   Future<int> open() async =>
       (await database.syncMetaDao.openHermesTurns()).length;
 
-  /// Asks [hermes] in the chat, and has the app end in the middle of the answer:
-  /// from the [background], or at once.
-  Future<void> endsMidAnswer(_Hermes hermes, {bool background = true}) async {
+  /// The chat as it is stored with the question asked: the answer's row.
+  Future<MessageRow> seeded() async {
     await database.chatsDao.upsertLocalOnlyChat(
       rows: ChatBlobMapper.blobToRows(
         blob: {
@@ -387,6 +398,11 @@ void main() {
         updatedAt: 1,
       ),
     );
+    return (await database.messagesDao.getMessage('chat-1', 'answer'))!;
+  }
+
+  /// The app with [hermes] in the middle of the answer.
+  Future<ProviderContainer> answering(_Hermes hermes) async {
     final app = start(hermes);
     app
         .read(activeConversationProvider.notifier)
@@ -404,6 +420,14 @@ void main() {
     await pumpEventQueue();
     hermes.events.add(const HermesTokenDelta('Low tide '));
     await pumpEventQueue();
+    return app;
+  }
+
+  /// Asks [hermes] in the chat, and has the app end in the middle of the answer:
+  /// from the [background], or at once.
+  Future<void> endsMidAnswer(_Hermes hermes, {bool background = true}) async {
+    await seeded();
+    final app = await answering(hermes);
     if (background) {
       await app.read(chatMessagesProvider.notifier).persistPauseCheckpoint();
     }
@@ -474,7 +498,7 @@ void main() {
           check(whole.done).isTrue();
           check(whole.note).isFalse();
           check(whole.payload)
-            ..has((it) => it['model'], 'model').equals('hermes:pier')
+            ..has((it) => it['model'], 'model').equals('hermes:agent:pier')
             ..has((it) => (it['metadata'] as Map)['modelName'], 'name')
                 .equals('Pier');
           check(sync.uploads).isGreaterThan(0);
@@ -560,6 +584,197 @@ void main() {
       check(await open()).equals(0);
     });
   }
+
+  for (final (what, first, later) in <(String, _Hermes Function(), _Hermes Function())>[
+    (
+      'a run',
+      () => _Api([_running]),
+      () => _Api([for (var i = 0; i < 20; i++) _running, _done]),
+    ),
+    (
+      'a gateway',
+      () => _Gateway([_rows(ended: false)]),
+      () => _Gateway([
+        for (var i = 0; i < 8; i++) _rows(ended: false),
+        _rows(ended: true),
+      ]),
+    ),
+  ]) {
+    fakeTimeTest('$what that is asked after when its chat opens is asked by one, '
+        'and the chat has the whole answer', () async {
+      Future<int> asks({required bool opens}) async {
+        final hermes = later();
+        final app = start(hermes);
+        app.listen(hermesOpenTurnsProvider, (_, _) {});
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (opens) {
+          app.read(chatMessagesProvider);
+          app.read(activeConversationProvider.notifier).set(await reopened());
+        }
+        await Future<void>.delayed(const Duration(seconds: 5));
+        final asked = hermes.asked;
+        if (opens) {
+          check(app.read(chatMessagesProvider).last.isStreaming).isTrue();
+          await untilQuiet();
+          check(app.read(chatMessagesProvider).last)
+            ..has((it) => it.content, 'content').endsWith(_whole)
+            ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+            ..has((it) => it.error, 'error').isNull();
+          check((await stored()).content).endsWith(_whole);
+          check(await open()).equals(0);
+        }
+        app.dispose();
+        return asked;
+      }
+
+      await endsMidAnswer(first());
+      final alone = await asks(opens: false);
+      check(await asks(opens: true)).equals(alone);
+    });
+  }
+
+  fakeTimeTest('Stop in a chat that opened while its run was asked after ends '
+      'that ask, and the run', () async {
+    await endsMidAnswer(_Api([_running]));
+    final hermes = _Api([_running]);
+    final app = start(hermes);
+    app.listen(hermesOpenTurnsProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(seconds: 3));
+    app.read(chatMessagesProvider);
+    app.read(activeConversationProvider.notifier).set(await reopened());
+    await Future<void>.delayed(const Duration(seconds: 3));
+    app.read(stopGenerationProvider)();
+    await pumpEventQueue();
+    final asked = hermes.asked;
+    await untilQuiet();
+    check(hermes.asked).equals(asked);
+    check(hermes.stopped).deepEquals(['run-1']);
+    check((await stored()).content.trim()).equals('Low tide');
+    check(await open()).equals(0);
+  });
+
+  fakeTimeTest('an answer written again is not the one asked after before', () async {
+    await endsMidAnswer(_Api([_running]));
+    final hermes = _Api([for (var i = 0; i < 6; i++) _running, _done])
+      ..creates = 'run-2';
+    final app = start(hermes);
+    app.listen(hermesOpenTurnsProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(seconds: 2));
+    // Regenerate gives the new answer the id of the one before.
+    app.read(activeConversationProvider.notifier).set(chat([question, placeholder]));
+    app.read(chatMessagesProvider.notifier).setMessages([question, placeholder]);
+    unawaited(
+      dispatchHermesRunFromChatForTest(
+        app,
+        assistantMessageId: placeholder.id,
+        assistantSeed: placeholder,
+        input: _asked,
+        existingMessages: const [],
+      ),
+    );
+    await pumpEventQueue();
+    hermes.events.add(const HermesTokenDelta('High tide '));
+    await pumpEventQueue();
+    await app.read(chatMessagesProvider.notifier).persistPauseCheckpoint();
+    await Future<void>.delayed(const Duration(minutes: 1));
+
+    check((await stored()).content.trim()).equals('High tide');
+    check(app.read(chatMessagesProvider).last)
+      ..has((it) => it.content.trim(), 'content').equals('High tide')
+      ..has((it) => it.isStreaming, 'isStreaming').isTrue();
+    check((await database.syncMetaDao.openHermesTurns()).single.turn['run'])
+        .equals('run-2');
+  });
+
+  fakeTimeTest('a session that a gateway no longer has is not asked after again',
+      () async {
+    await endsMidAnswer(_Gateway([_rows(ended: false)]));
+    final hermes = _Gateway([const HermesDesktopHttpException(404)]);
+    start(hermes).listen(hermesOpenTurnsProvider, (_, _) {});
+    await untilQuiet();
+    check(hermes.asked).equals(1);
+    check((await stored()).content.trim()).equals('Low tide');
+    check(await open()).equals(0);
+  });
+
+  fakeTimeTest('an answer that never had a word stored knows its session after, '
+      'and the next message may go on in it', () async {
+    final row = await seeded();
+    await endsMidAnswer(_Api([_running]));
+    await (database.update(database.messages)
+          ..where((t) => t.id.equals('answer')))
+        .write(MessagesCompanion(content: Value(row.content), payload: Value(row.payload)));
+    HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+    start(_Api([_done])).listen(hermesOpenTurnsProvider, (_, _) {});
+    await untilQuiet();
+    final whole = await stored();
+    check(whole.content).equals(_whole);
+    final metadata = whole.payload['metadata'] as Map<String, dynamic>;
+    check(metadata)
+      ..has((it) => it['hermesSessionId'], 'session').equals('session-1')
+      ..has((it) => it['hermesRunId'], 'run').equals('run-1');
+    check(
+      HermesMixedSessionBindingTrustStore.trusts(
+        storageAccountIdentity:
+            HermesMixedSessionBindingTrustStore.runtimeStorageAccountIdentity(
+              database: database,
+              authSessionEpoch: session,
+            ),
+        conversationId: 'chat-1',
+        assistantMessageId: 'answer',
+        sessionId: 'session-1',
+        connectionIdentity:
+            metadata[kHermesConnectionIdentityMetadataKey] as String,
+        runId: 'run-1',
+      ),
+    ).isTrue();
+  });
+
+  for (final what in ['whose chat is gone', "that is another turn's by now"]) {
+    fakeTimeTest('an answer $what does not show as being written, and nothing is '
+        'written for it', () async {
+      await endsMidAnswer(_Api([_running]));
+      final shown = await reopened();
+      if (what == 'whose chat is gone') {
+        await (database.delete(database.chats)
+              ..where((t) => t.id.equals('chat-1')))
+            .go();
+      } else {
+        final payload = (await stored()).payload;
+        (payload['metadata'] as Map)['hermesRunId'] = 'run-2';
+        await (database.update(database.messages)
+              ..where((t) => t.id.equals('answer')))
+            .write(MessagesCompanion(content: const Value('High tide'), payload: Value(jsonEncode(payload))));
+      }
+      final app = start(_Api([_running]));
+      app.read(chatMessagesProvider);
+      app.read(activeConversationProvider.notifier).set(shown);
+      await untilQuiet();
+      check(app.read(chatMessagesProvider).last)
+        ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+        ..has((it) => it.content.trim(), 'content').equals('Low tide')
+        ..has((it) => it.error?.turnMayHaveRun, 'note').equals(true);
+      if (what == 'whose chat is gone') {
+        check(await database.chatsDao.getChat('chat-1')).isNull();
+      } else {
+        check((await stored()).content).equals('High tide');
+      }
+    });
+  }
+
+  fakeTimeTest('a turn that could not be kept at first is kept as the app leaves '
+      'the front', () async {
+    await seeded();
+    await database.customStatement(
+      "CREATE TRIGGER full BEFORE INSERT ON sync_meta WHEN NEW.key LIKE "
+      "'open_hermes_turn:%' BEGIN SELECT RAISE(FAIL, 'disk full'); END",
+    );
+    final app = await answering(_Api([_running]));
+    check(await open()).equals(0);
+    await database.customStatement('DROP TRIGGER full');
+    await app.read(chatMessagesProvider.notifier).persistPauseCheckpoint();
+    check(await open()).equals(1);
+  });
 
   fakeTimeTest('a chat deleted meanwhile stays deleted', () async {
     await endsMidAnswer(_Api([_running]));

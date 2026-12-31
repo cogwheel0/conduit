@@ -89,7 +89,23 @@ final class _HermesOpenTurnKeeper {
   );
 
   (_OpenHermesTurn, String)? _kept;
+  (_OpenHermesTurn, String)? _writing;
   Future<void> _last = Future<void>.value();
+
+  /// A new turn in the answer's place: whoever asks after the one before is too late.
+  void begin() {
+    (_ref.read(_hermesAsksProvider) as _HermesAsks).overtaken(
+      projection.message.id,
+    );
+    _next(() async {
+      if (owner._conversationId case final chat?) {
+        await database.syncMetaDao.dropOpenHermesTurn(
+          chat,
+          projection.message.id,
+        );
+      }
+    });
+  }
 
   void look() {
     if (projection.finalized) return;
@@ -104,23 +120,29 @@ final class _HermesOpenTurnKeeper {
           _ => '',
         },
     ].join('/');
-    if (_kept == (turn, asks)) return;
-    final known = _kept?.$1 == turn;
-    _kept = (turn, asks);
+    final now = (turn, asks);
+    if (_kept == now || _writing == now) return;
+    _writing = now;
     _next(() async {
-      final chat = owner._conversationId;
-      if (!known && chat != null) {
-        await database.syncMetaDao.keepOpenHermesTurn(
-          chat,
-          message.id,
-          _openHermesTurnToJson(turn),
-        );
+      try {
+        final chat = owner._conversationId;
+        if (_kept?.$1 != turn && chat != null) {
+          await database.syncMetaDao.keepOpenHermesTurn(
+            chat,
+            message.id,
+            _openHermesTurnToJson(turn),
+          );
+        }
+        _kept = now;
+        await storeSoFar();
+      } finally {
+        if (_writing == now) _writing = null;
       }
-      await storeSoFar();
     });
   }
 
   Future<void> storeWords() {
+    look();
     _next(storeSoFar);
     return _last;
   }
@@ -143,7 +165,10 @@ final class _HermesOpenTurnKeeper {
   void _next(Future<void> Function() write) {
     _last = _last.then((_) async {
       final lease = context.databaseManager.tryAcquireLease(database);
-      if (context.databaseRequiresLifetimeLease && lease == null) return;
+      if (context.databaseRequiresLifetimeLease && lease == null) {
+        _writing = null;
+        return;
+      }
       try {
         await write();
       } catch (error) {
@@ -322,20 +347,52 @@ ChatMessage _storedHermesAnswer(MessageRow row, Map<String, dynamic> payload) {
   );
 }
 
-/// Puts [end] in the place of the half answer [answerId] that chat [chatId] has
-/// stored, and has it uploaded. An answer that is over by now stays as it is, and
-/// nothing is written to a chat that is gone. The answer stored, or null.
-Future<ChatMessage?> _storeHermesEnd(
+/// Whether [answer], stored under [model], can be [turn]'s: Regenerate gives its new
+/// answer the id of the one before.
+bool _isAnswerOf(_OpenHermesTurn turn, ChatMessage answer, String? model) {
+  final metadata = answer.metadata ?? const <String, dynamic>{};
+  bool agrees(String key, String? known) =>
+      metadata[key] == null || known == null || metadata[key] == known;
+  return (model == null || model.startsWith(kHermesModelIdPrefix)) &&
+      agrees('transport', kHermesTransport) &&
+      agrees('hermesSessionId', turn.session) &&
+      agrees('hermesRunId', turn.run) &&
+      agrees('hermesResponseId', turn.response);
+}
+
+/// Answer [row] of chat [chatId], where that is [turn]'s.
+({String chatId, MessageRow row, ChatMessage answer})? _storedAnswerOf(
+  String chatId,
+  MessageRow row,
+  _OpenHermesTurn turn,
+) {
+  final answer = _storedHermesAnswer(
+    row,
+    jsonDecode(row.payload) as Map<String, dynamic>,
+  );
+  return _isAnswerOf(turn, answer, row.model)
+      ? (chatId: chatId, row: row, answer: answer)
+      : null;
+}
+
+/// Puts [end] in the place of the half answer that chat [chatId] has stored of
+/// [turn], and has it uploaded. One that is over by now stays as it is, and nothing
+/// is written to a chat that is gone, to another turn's answer, or once [stands] says
+/// no. The answer as it is stored then, or null.
+Future<_StoredHermesAnswer?> _storeHermesEnd(
   dynamic ref, {
   required AppDatabase database,
   required String chatId,
   required String answerId,
+  required _OpenHermesTurn turn,
   required _HermesEnd end,
+  required bool Function() stands,
 }) async {
   final locks = ref.read(chatLocksProvider) as ChatLocks;
   final now = (ref.read(syncClockProvider) as SyncClock).nowEpochSeconds();
   final source = _hermesSource(ref);
-  ChatMessage? stored;
+  _StoredHermesAnswer? stored;
+  var wrote = false;
   await persistWithResolvedDirectConversationOwner(
     locks: locks,
     recordedChatId: chatId,
@@ -347,12 +404,31 @@ Future<ChatMessage?> _storeHermesEnd(
     ),
     persist: (currentId) async {
       final row = await database.messagesDao.getMessage(currentId, answerId);
-      if (row == null) return;
-      final payload = jsonDecode(row.payload) as Map<String, dynamic>;
-      final half = _storedHermesAnswer(row, payload);
-      if (!_hermesEndOpen(half)) return;
-      final whole = _withHermesEnd(half, end, source);
-      payload
+      final half = row == null ? null : _storedAnswerOf(currentId, row, turn);
+      final kept = _openHermesTurnFrom(
+        await database.syncMetaDao.openHermesTurn(currentId, answerId),
+      );
+      if (half == null || kept != null && kept != turn || !stands()) return;
+      if (!_hermesEndOpen(half.answer)) {
+        stored = (chatId: currentId, answer: half.answer);
+        return;
+      }
+      final settled = _withHermesEnd(half.answer, end, source);
+      // What is known of the turn, where its words never got stored.
+      final whole = kept == null
+          ? settled
+          : settled.copyWith(
+              metadata: {
+                'transport': kHermesTransport,
+                kHermesConnectionIdentityMetadataKey: turn.connection,
+                'hermesSessionId': turn.session,
+                'hermesRunId': ?turn.run,
+                'hermesResponseId': ?turn.response,
+                'hermesTransportMode': ?turn.mode,
+                ...?settled.metadata,
+              },
+            );
+      final payload = jsonDecode(row!.payload) as Map<String, dynamic>
         ..remove('error')
         ..remove('output')
         ..addAll({
@@ -384,10 +460,12 @@ Future<ChatMessage?> _storeHermesEnd(
         enqueueUpdate: true,
         enqueueCompletion: false,
       );
-      stored = whole;
+      wrote = true;
+      stored = (chatId: currentId, answer: whole);
+      if (kept != null) await _trustStoredHermesAnswer(ref, stored!);
     },
   );
-  if (stored != null) {
+  if (wrote) {
     unawaited(
       (ref.read(syncEngineProvider.notifier) as SyncEngine)
           .drainNowForDatabase(database)
@@ -395,6 +473,38 @@ Future<ChatMessage?> _storeHermesEnd(
     );
   }
   return stored;
+}
+
+/// Notes on this device that [stored]'s session is this account's, as a live turn's
+/// end does: the next message goes on in it.
+Future<void> _trustStoredHermesAnswer(
+  dynamic ref,
+  _StoredHermesAnswer stored,
+) async {
+  final chat = withChatStorageProvenance(
+    Conversation(
+      id: stored.chatId,
+      title: '',
+      createdAt: stored.answer.timestamp,
+      updatedAt: stored.answer.timestamp,
+    ),
+    ChatStorageKind.openWebUi,
+  );
+  try {
+    await _rememberMixedHermesMessageProvenance(
+      stored.answer,
+      _captureHermesMixedSessionProvenance(
+        ref,
+        owner: _HermesConversationOwner.capture(ref, chat),
+        databaseManager: ref.read(databaseManagerProvider) as DatabaseManager,
+      ),
+    );
+  } catch (_) {
+    DebugLogger.warning(
+      'stored-turn-not-trusted',
+      scope: 'hermes/transport',
+    );
+  }
 }
 
 /// Which connection is in use, as answers name it. Null without one that can be asked.
@@ -412,75 +522,11 @@ String? _hermesConnectionInUse(dynamic ref) {
 
 /// Asks after the turns whose end this device didn't hear, of the account in use and
 /// the connection in use: as the app starts, as either changes, and as the network or
-/// the app comes back. The answer open on screen that still shows as being written is
-/// asked after there ([ChatMessagesNotifier]).
+/// the app comes back. An open chat waits for the same ask ([_HermesAsks]).
 ///
 /// The host's start holds it.
 final hermesOpenTurnsProvider = Provider<void>((ref) {
-  final asked = <String, CancelToken>{};
-  Object? askedOf;
-
-  Future<void> ask(
-    AppDatabase database,
-    HermesBackendService service,
-    ({String chatId, String answerId, Map<String, dynamic> turn}) kept,
-    _OpenHermesTurn turn,
-    CancelToken cancelToken,
-  ) async {
-    Future<void> drop() =>
-        database.syncMetaDao.dropOpenHermesTurn(kept.chatId, kept.answerId);
-    final chatId = await _resolveDurableChatOwner(database, kept.chatId);
-    final row = chatId == null
-        ? null
-        : await database.messagesDao.getMessage(chatId, kept.answerId);
-    if (chatId == null || row == null) return drop();
-    final half = _storedHermesAnswer(
-      row,
-      jsonDecode(row.payload) as Map<String, dynamic>,
-    );
-    if (!_hermesEndOpen(half)) return drop();
-    final asking = row.parentId == null
-        ? null
-        : await database.messagesDao.getMessage(chatId, row.parentId!);
-    final end = await _askHermesForEnd(
-      service,
-      turn,
-      question: asking == null
-          ? null
-          : ChatMessage(
-              id: asking.id,
-              role: asking.role,
-              content: asking.content,
-              timestamp: half.timestamp,
-              files: switch (jsonDecode(asking.payload)) {
-                {'files': final List files} =>
-                  files.whereType<Map<String, dynamic>>().toList(),
-                _ => null,
-              },
-            ),
-      cancelToken: cancelToken,
-      reach: HermesReachWait(lifecycle: ref.read(appLifecycleProvider)),
-    );
-    if (!ref.mounted ||
-        cancelToken.isCancelled ||
-        !identical(ref.read(appDatabaseProvider), database) ||
-        !identical(ref.read(hermesApiServiceProvider), service)) {
-      return;
-    }
-    if (end != null) {
-      final whole = await _storeHermesEnd(
-        ref,
-        database: database,
-        chatId: chatId,
-        answerId: kept.answerId,
-        end: end,
-      );
-      if (whole != null && ref.mounted && ref.read(chatMessagesProvider.exists)) {
-        _showHermesEnd(ref, chatId, whole);
-      }
-    }
-    await drop();
-  }
+  final asks = ref.read(_hermesAsksProvider);
 
   Future<void> look() async {
     final database = ref.read(appDatabaseProvider);
@@ -496,13 +542,7 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
         return;
       }
       final service = ref.read(hermesApiServiceProvider);
-      if (!identical(service, askedOf)) {
-        for (final token in asked.values) {
-          token.cancel();
-        }
-        asked.clear();
-        askedOf = service;
-      }
+      asks.keepOnly(service, database);
       final inUse = _hermesConnectionInUse(ref);
       for (final kept in open) {
         final turn = _openHermesTurnFrom(kept.turn);
@@ -518,38 +558,35 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
         }
         if (service == null ||
             turn.connection != inUse ||
-            asked.containsKey(kept.answerId) ||
-            ref.read(_hermesRunProjectionStoreProvider).writes(kept.answerId) ||
-            ref.read(chatMessagesProvider.exists) &&
-                ref.read(chatMessagesProvider).any(
-                  (message) =>
-                      message.id == kept.answerId && message.isStreaming,
-                )) {
+            ref.read(_hermesRunProjectionStoreProvider).writes(kept.answerId)) {
           continue;
         }
-        final cancelToken = asked[kept.answerId] = CancelToken();
+        final chatId = await _resolveDurableChatOwner(database, kept.chatId);
+        if (!ref.mounted) return;
         unawaited(
-          ask(database, service, kept, turn, cancelToken)
-              .catchError((Object error) async {
-                // A run that Hermes doesn't know any more has no end to hear.
-                if (error is DioException &&
-                    error.response?.statusCode == 404 &&
-                    !cancelToken.isCancelled) {
-                  await database.syncMetaDao.dropOpenHermesTurn(
-                    kept.chatId,
-                    kept.answerId,
-                  );
+          asks
+              .ask(
+                service,
+                database: database,
+                // The id that the chat has by now, as the open one has it.
+                chatId: chatId ?? kept.chatId,
+                answerId: kept.answerId,
+                turn: turn,
+              )
+              .whole
+              .then((stored) {
+                if (stored != null &&
+                    ref.mounted &&
+                    ref.read(chatMessagesProvider.exists)) {
+                  _showStoredHermesAnswer(ref, stored);
                 }
+              })
+              .catchError((Object error) {
                 DebugLogger.warning(
                   'open-turn-not-asked',
                   scope: 'hermes/transport',
                   data: {'errorType': error.runtimeType.toString()},
                 );
-              })
-              .whenComplete(() {
-                if (identical(asked[kept.answerId], cancelToken)) {
-                  asked.remove(kept.answerId);
-                }
               }),
         );
       }
@@ -573,29 +610,8 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
   final phases = ref.watch(appLifecycleProvider).changes.listen((phase) {
     if (phase == AppLifecyclePhase.resumed) again();
   });
-  ref.onDispose(() {
-    unawaited(phases.cancel());
-    for (final token in asked.values) {
-      token.cancel();
-    }
-  });
+  ref.onDispose(() => unawaited(phases.cancel()));
 });
-
-/// Shows [whole], which chat [chatId] has stored in place of its half answer.
-void _showHermesEnd(Ref ref, String chatId, ChatMessage whole) {
-  if (ref.read(activeConversationProvider)?.id != chatId) return;
-  ref.read(chatMessagesProvider.notifier)
-    ..updateMessageById(
-      whole.id,
-      (current) => current.copyWith(
-        content: whole.content,
-        error: whole.error,
-        statusHistory: whole.statusHistory,
-        metadata: whole.metadata,
-      ),
-    )
-    .._syncConversationStateAfterStreamingUpdate();
-}
 
 /// What is known of the turn of [checkpoint], an answer of [conversation], and the
 /// question it answers.
@@ -632,50 +648,7 @@ AppDatabase? _hermesTurnDatabase(Ref ref, Conversation conversation) =>
     ? ref.read(appDatabaseProvider)
     : null;
 
-/// Asks how [checkpoint], the last answer of the reopened chat [conversation] that
-/// broke off as the app ended, went on. An Open WebUI chat stores that.
-Future<_HermesEnd?> _askForStoredHermesEnd(
-  Ref ref,
-  HermesBackendService service,
-  Conversation conversation,
-  List<ChatMessage> messages,
-  ChatMessage checkpoint,
-  CancelToken cancelToken,
-) async {
-  final database = _hermesTurnDatabase(ref, conversation);
-  final (turn, question) = await _storedHermesTurn(
-    database,
-    conversation,
-    messages,
-    checkpoint,
-  );
-  final end = await _askHermesForEnd(
-    service,
-    turn,
-    question: question,
-    cancelToken: cancelToken,
-    reach: HermesReachWait(lifecycle: ref.read(appLifecycleProvider)),
-  );
-  if (cancelToken.isCancelled) return null;
-  if (end == null) throw StateError('Hermes has no answer to this message.');
-  if (database != null &&
-      identical(ref.read(appDatabaseProvider), database)) {
-    await _storeHermesEnd(
-      ref,
-      database: database,
-      chatId: conversation.id,
-      answerId: checkpoint.id,
-      end: end,
-    );
-    await database.syncMetaDao.dropOpenHermesTurn(
-      conversation.id,
-      checkpoint.id,
-    );
-  }
-  return end;
-}
-
-/// Stops the turn of [checkpoint], which [_askForStoredHermesEnd] asks after, on its
+/// Stops the turn of [checkpoint], which is asked after ([_HermesAsks]), on its
 /// gateway, and asks after it no more. An API server's is stopped by its run.
 ///
 /// A gateway stops whatever runs in a session. So only while the last question
