@@ -189,9 +189,19 @@ impl ChannelForm {
 fn save_edit(stores: Stores, channel: ChannelSummary, edit: ChannelEdit, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
     let asked = active_account(&stores, cx);
+    // Its pane goes by the list, which may have no row of it.
+    let pane = super::current_pane(cx).filter(|p| p.read(cx).channel_id == channel.id);
+    let open = pane.map(|p| p.read(cx).store.clone());
+    let named = (edit.name.clone(), edit.description.clone());
+    let before = open
+        .as_ref()
+        .and_then(|open| open.update(cx, |s, cx| s.name(named.clone(), cx)));
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = rpc.call::<methods::ChannelsSave>(&edit).await;
         cx.update(|cx| {
+            if let (Err(_), Some(open), Some(before)) = (&result, open, before) {
+                open.update(cx, |s, cx| s.unname(&named, before, cx));
+            }
             stores
                 .areas
                 .update(cx, |a, cx| a.refresh(Area::Channels, cx));

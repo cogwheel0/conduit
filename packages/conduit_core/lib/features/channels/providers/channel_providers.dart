@@ -376,6 +376,21 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     );
   }
 
+  /// The server said [read] of the open channel. It is shown, and returned,
+  /// with what is being changed of it, which a refusal then takes back to [read].
+  Channel opened(Channel read) {
+    _openEdits[read.id]?.read(read);
+    _openMutes[read.id]?.read(read.isChannelMuted);
+    final edited = _openEdits[read.id]?.shown;
+    final shown = (edited == null ? read : read.withEditResponse(edited))
+        .copyWith(
+          isChannelMuted:
+              _openMutes[read.id]?.shown ?? read.isChannelMuted,
+        );
+    ref.read(activeChannelProvider.notifier).set(shown);
+    return shown;
+  }
+
   /// Shows the open channel [channelId] with what is being changed of it.
   void _showEditOf(String channelId) {
     final active = ref.read(activeChannelProvider);

@@ -142,6 +142,73 @@ void main() {
     });
   }
 
+  test('a channel opened while an edit or a mute of it is out shows that, and a '
+      'refusal leaves what was read', () async {
+    final before = shown().first;
+    final refused = [
+      check(
+        list().edit(before, name: 'Shoal', description: ''),
+      ).throws<StateError>(),
+      check(list().updateMuted('reef', true)).throws<StateError>(),
+    ];
+    // Another person's description, which the list doesn't have yet.
+    list().opened(before.copyWith(description: 'Tides', userCount: 9));
+    check(open()!).equals(
+      before.copyWith(
+        name: 'Shoal',
+        description: 'Tides',
+        userCount: 9,
+        isChannelMuted: true,
+      ),
+    );
+    for (final one in refused) {
+      (await server.asked()).completeError(StateError('refused'));
+      await one;
+    }
+    check(open()!).equals(
+      before.copyWith(description: 'Tides', userCount: 9),
+    );
+    // With nothing out, it is as it was read.
+    check(list().opened(before)).equals(before);
+    check(open()).equals(before);
+  });
+
+  test('a refused mute of a channel without a row leaves it as it was read '
+      'meanwhile', () async {
+    final cove = Channel.fromJson({'id': 'cove', 'name': 'Cove'});
+    container.read(activeChannelProvider.notifier).set(cove);
+    final refused = check(list().updateMuted('cove', true)).throws<StateError>();
+    // Muted on another device since.
+    list().opened(cove.copyWith(isChannelMuted: true));
+    (await server.asked()).completeError(StateError('refused'));
+    await refused;
+    check(open()!.isChannelMuted).isTrue();
+  });
+
+  test('a channel made private shows so at once, and a refusal takes it back',
+      () async {
+    final edited = check(
+      list().edit(shown().first, name: 'Reef', description: '', isPrivate: true),
+    ).throws<StateError>();
+    check(shown().first.isPrivate).isTrue();
+    check(open()!.isPrivate).isTrue();
+    (await server.asked()).completeError(StateError('refused'));
+    await edited;
+    check(shown().first.isPrivate).isFalse();
+    check(open()!.isPrivate).isFalse();
+
+    final again = list().edit(
+      shown().first,
+      name: 'Reef',
+      description: '',
+      isPrivate: true,
+    );
+    (await server.asked()).complete();
+    await again;
+    check(shown().first.isPrivate).isTrue();
+    check(open()!.isPrivate).isTrue();
+  });
+
   test('a list read before an edit and answered after it does not undo it', () async {
     final held = server.held = Completer<void>();
     final reading = list().refresh();
@@ -269,7 +336,8 @@ final class _Server implements ApiService {
     return {
       ..._row(channelId)
         ..['name'] = name
-        ..['description'] = description,
+        ..['description'] = description
+        ..['is_private'] = isPrivate ?? false,
     };
   }
 

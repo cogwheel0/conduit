@@ -316,7 +316,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final channel = Channel.fromJson(json);
       _details = const AsyncData(null);
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
-      ref.read(activeChannelProvider.notifier).set(channel);
+      ref.read(channelsListProvider.notifier).opened(channel);
       ref.read(channelSocketHandlerProvider.notifier).emitLastReadAt(channelId);
       // Reset-on-visit: clear the local unread badge to match the server-side
       // read we just emitted.
@@ -1737,7 +1737,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         authSnapshot: owner.authSnapshot,
       );
       if (!stillOwned()) return;
-      ref.read(activeChannelProvider.notifier).set(Channel.fromJson(json));
+      ref.read(channelsListProvider.notifier).opened(Channel.fromJson(json));
     } catch (e, s) {
       developer.log(
         'Failed to refresh channel after a member change',
