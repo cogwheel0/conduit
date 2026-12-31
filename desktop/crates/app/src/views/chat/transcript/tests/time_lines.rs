@@ -298,3 +298,48 @@ fn an_answer_written_anew_has_its_line_from_the_press_on(cx: &mut TestAppContext
         assert_eq!(stored.1.0, written.1.0, "{name}: it begins where it did");
     }
 }
+
+/// A stored message without a time comes with that of the read, and without a line. An answer
+/// written anew after it goes by the messages that have one, as the core does.
+#[gpui_kit::test]
+fn a_message_without_a_time_is_passed_over(cx: &mut TestAppContext) {
+    let now = chrono::Local::now().timestamp_millis();
+    let day = 24 * 3_600_000;
+    let at = |mut m: ChatMessageDto, ms: i64, line: bool| {
+        (m.timestamp_ms, m.time_line_ms) = (ms, line.then_some(ms));
+        m
+    };
+    let question = || at(message("u1", "user", "Which glaze?"), now, false);
+    let before = |ago: i64| {
+        vec![
+            at(message("u0", "user", "Which clay?"), now - ago, true),
+            at(answer("a0", 1, &[]), now - ago, false),
+        ]
+    };
+    for (name, earlier, expected) in [
+        ("none has one", vec![], true),
+        ("those before it do", before(2 * day), true),
+        ("they are of just now", before(60_000), false),
+    ] {
+        let copy = |last: ChatMessageDto| [earlier.clone(), vec![question(), last]].concat();
+        let old = at(answer("a1", 1, &[]), now, false);
+        let (store, transcript, cx, daemon) = open_with(copy(old), cx);
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a2".into(),
+        });
+        let has_line = |cx: &mut VisualTestContext| {
+            (0..5).for_each(|_| frame(&transcript, 16, cx));
+            store.read_with(cx, |s, _| {
+                let last = *s.rows().last().expect("a row");
+                time_above(s, last).is_some()
+            })
+        };
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        assert_eq!(has_line(cx), expected, "{name}, pressed");
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started("a2"), cx));
+        assert_eq!(has_line(cx), expected, "{name}, begun");
+    }
+}

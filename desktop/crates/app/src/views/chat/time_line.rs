@@ -76,6 +76,12 @@ fn next_has_line<Tz: TimeZone>(before: &[ChatMessageDto], older: bool, now: &Dat
         if m.timestamp_ms < YEAR_2000_MS {
             continue;
         }
+        // A message after the pause has a line, if its time is known. One without has that of
+        // the read, and is passed over.
+        let paused = last.is_some_and(|last| m.timestamp_ms - last > PAUSE_MS);
+        if paused && !continues && m.time_line_ms.is_none() {
+            continue;
+        }
         if !continues {
             starts.push(Some(m.timestamp_ms));
         }
@@ -255,16 +261,10 @@ mod tests {
         verdict(
             FILE,
             results,
-            &[
-                (
-                    "the pause counts from when the answer ended",
-                    not_on_the_wire,
-                ),
-                (
-                    "a time that is not known has none, and is passed over",
-                    not_on_the_wire,
-                ),
-            ],
+            &[(
+                "the pause counts from when the answer ended",
+                not_on_the_wire,
+            )],
         );
     }
 }
