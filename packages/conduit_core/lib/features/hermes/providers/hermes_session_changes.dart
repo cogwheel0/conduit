@@ -83,6 +83,39 @@ List<HermesSessionSummary> hermesRowsAsAsked(
   return shown;
 }
 
+/// Counts the answers of gateways that hid a session or showed one again.
+int _hidingsConfirmed = 0;
+
+/// By the gateway's client, whether it has a session hidden since the change it
+/// confirmed last, and which of [_hidingsConfirmed] that was.
+final Expando<Map<String, ({bool hidden, int at})>> _hermesHidings = Expando(
+  'hermes-confirmed-hidings',
+);
+
+/// [_hidingsConfirmed] as the read of a list of hidden sessions began.
+final Expando<int> _hiddenReadAt = Expando('hermes-hidden-sessions-read-at');
+
+/// [rows], read from [hermesHiddenSessionsProvider] for [service], that are still
+/// hidden: by what was asked for them, and what the gateway confirmed since the
+/// read. One whose showing was refused is back in its place.
+List<HermesSessionSummary> hermesHiddenRowsAsAsked(
+  HermesBackendService service,
+  List<HermesSessionSummary> rows,
+) {
+  final confirmed = _hermesHidings[service] ?? const {};
+  final readAt = _hiddenReadAt[rows] ?? 0;
+  bool isHidden(String id) => switch (confirmed[id]) {
+    (:final hidden, :final at) when at > readAt => hidden,
+    _ => true,
+  };
+  return [
+    for (final row in rows)
+      if (_rowAsAsked(service, row.copyWith(hidden: isHidden(row.id)))
+          case final now? when now.hidden)
+        now,
+  ];
+}
+
 /// [row] with what was asked for it; null once that is to delete it.
 HermesSessionSummary? _rowAsAsked(
   HermesBackendService? service,
@@ -192,6 +225,13 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
         }
       }
       final result = await ask(mine);
+      final now = session == null ? null : change(session);
+      if (now != null) {
+        (_hermesHidings[service] ??= {})[id] = (
+          hidden: now.hidden,
+          at: ++_hidingsConfirmed,
+        );
+      }
       over();
       return result;
     } on Object {
@@ -203,6 +243,44 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
       rethrow;
     } finally {
       mine.answered.complete();
+    }
+  }
+
+  /// Has the gateway make [change] to a session whose record was [previous] and is
+  /// [record] now.
+  ///
+  /// A failed change keeps the record: Hermes may have applied it before its
+  /// answer was lost. Its lookup reads the chat's flags and keeps, moves or drops
+  /// the record to match, once no change is under way. Only a hidden chat that
+  /// would have become an archived one gets its old record back: the hidden ones
+  /// are looked up by it, and the lookup moves it if Hermes did.
+  Future<void> _changeSetAside({
+    required HermesSetAsideSession? previous,
+    required HermesSetAsideSession? record,
+    required String scope,
+    required String sessionId,
+    required Future<void> Function() change,
+  }) async {
+    try {
+      await HermesSetAsideSessionStore.whileChanging(
+        scope: scope,
+        sessionId: sessionId,
+        change: change,
+      );
+    } catch (_) {
+      if (previous?.kind == HermesSetAsideKind.hidden &&
+          record?.kind == HermesSetAsideKind.archived) {
+        try {
+          await HermesSetAsideSessionStore.replaceRecord(record!, previous!);
+        } catch (error) {
+          DebugLogger.warning(
+            'set-aside-record-failed',
+            scope: 'hermes/sessions',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+        }
+      }
+      rethrow;
     }
   }
 

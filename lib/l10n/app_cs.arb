@@ -5791,7 +5791,6 @@
   "hermesRoomRefreshFailed": "Místnost se nepodařilo obnovit.",
   "hermesRoomGone": "Tato místnost už není dostupná.",
   "hermesRoomNotRunning": "Hermes tuto místnost teď nespouští, takže nemůže přijímat zprávy.",
-  "hermesRoomSendUnclear": "Hermes zprávu nepotvrdil. Pošlete ji znovu; nebude zveřejněna dvakrát.",
   "hermesRoomStoppedCount": "{count, plural, =0{Nic neběželo} =1{Zastavena 1 úloha} few{Zastaveny {count} úlohy} many{Zastaveno {count} úlohy} other{Zastaveno {count} úloh}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes odmítl: {reason}",
@@ -7349,6 +7348,7 @@
     }
   },
   "hermesMcpActionFailed": "Akce MCP v Hermes selhala.",
+  "hermesMcpNotReloaded": "Uloženo. Otevřené chaty Hermes změnu možná ještě nemají.",
   "hermesMcpKeepsValues": "Hermes si každou hodnotu uloží pro {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

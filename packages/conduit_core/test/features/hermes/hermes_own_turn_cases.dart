@@ -89,6 +89,7 @@ void _ownTurnCases(
       var submits = 0;
       void waits(Object? submissionId) => gateway().pending = [
         _pendingRow('adm-1', 5, inputId: '$submissionId'),
+        _pendingRow('adm-2', 6),
       ];
       gateway().handler = (method, params) {
         switch (method) {
@@ -124,7 +125,19 @@ void _ownTurnCases(
       check((await events).whereType<HermesRunError>().single.code)
           .equals(AnswerErrorCode.hermesUnsure);
       await again.timeout(const Duration(seconds: 5));
-      check(queued()).deepEquals(['adm-1']);
+      check(queued()).deepEquals(['adm-1', 'adm-2']);
+
+      // Its question is in the chat already, the other's is not.
+      final began = <String>[];
+      final told = service().startedTurns.listen(
+        (started) => began.add(started.turn.id),
+      );
+      addTearDown(told.cancel);
+      for (final id in ['adm-1', 'adm-2']) {
+        gateway().event('message.start', {}, admission: id);
+      }
+      await _settle();
+      check(began).deepEquals(['adm-2']);
     });
   }
 }

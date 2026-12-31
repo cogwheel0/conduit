@@ -4667,6 +4667,15 @@
   "@desktopChannelSaveFailed": {
     "description": "Error in the channel sheet when the server did not make or change the channel."
   },
+  "desktopChannelEditRefused": "Conduit couldn't change “{channel}”. Try again.",
+  "@desktopChannelEditRefused": {
+    "description": "Notice when the server did not take a change of a channel's name or description that already showed; the channel is as it was again. Its button opens the form with what was typed.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "desktopChannelMarkRead": "Mark as Read",
   "@desktopChannelMarkRead": {
     "description": "Context menu item on a channel in the sidebar that clears its unread count."

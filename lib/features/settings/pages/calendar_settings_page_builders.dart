@@ -425,8 +425,7 @@ buildCalendarEventPage(
               sfSymbol: 'envelope.open',
               kind: NativeSheetItemKind.segment,
               value: answered ? answer.name : '',
-              pending: state.responding ? true : null,
-              disabled: busy,
+              disabled: !state.canReply,
               options: [
                 for (final status in calendarRsvpChoices)
                   NativeSheetOptionConfig(

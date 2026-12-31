@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "Solo le persone che aggiungi possono vedere un canale privato.",
   "desktopChannelNameRequired": "Inserisci un nome per il canale.",
   "desktopChannelSaveFailed": "Il canale non è stato salvato.",
+  "desktopChannelEditRefused": "Conduit non è riuscito a modificare “{channel}”. Riprova.",
   "desktopChannelMarkRead": "Segna come letto",
   "desktopChannelEditMenu": "Modifica canale…",
   "desktopChannelLeaveMenu": "Lascia il canale…",

@@ -17,8 +17,6 @@
   "readFailed": true,
   "running": true,
   "working": true,
-  "sending": true,
-  "unsentText": "Are the trays in?",
   "routingModes": [
     "everyone",
     "lead"

@@ -20,8 +20,8 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, Switch, raised_fill};
 use conduit_protocol::{
-    HermesCadenceDto, HermesCadenceKind, HermesJobDto, HermesJobRef, HermesJobStop,
-    HermesJobToggle, NoticeLevel, methods,
+    HermesCadenceDto, HermesCadenceKind, HermesJobDto, HermesJobRef, HermesJobStop, NoticeLevel,
+    methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -383,7 +383,9 @@ fn card(
         )
         .disabled(!state.writable || state.busy)
         .on_click(Rc::new(move |_, _, cx| {
-            set_enabled(&stores, &id, !enabled, cx)
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.set_job_enabled(&stores, &id, !enabled, cx))
         }))
     };
     let mut facts: Vec<String> = vec![];
@@ -735,22 +737,6 @@ fn job_ref(stores: &Stores, id: &str, cx: &App) -> HermesJobRef {
     }
 }
 
-fn set_enabled(stores: &Stores, id: &str, enabled: bool, cx: &mut App) {
-    let rpc = stores.connection.read(cx).rpc();
-    let call = rpc.call::<methods::HermesSetJobEnabled>(&HermesJobToggle {
-        id: id.to_string(),
-        enabled,
-        connection: stores.hermes_admin.read(cx).connection(),
-    });
-    let l = cx.l10n().clone();
-    let (failure, success) = if enabled {
-        (l.hermes_job_resume_failed(), l.hermes_job_resumed())
-    } else {
-        (l.hermes_job_pause_failed(), l.hermes_job_paused_success())
-    };
-    busy_call(stores, id, call, failure, Some(success), cx);
-}
-
 fn run_now(stores: &Stores, id: &str, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
     let call = rpc.call::<methods::HermesRunJob>(&job_ref(stores, id, cx));
@@ -1085,6 +1071,75 @@ mod tests {
                 .map(|j| (j.jobs[0].running, j.jobs[0].stopping));
             assert_eq!(row, Some((true, false)));
         });
+    }
+
+    /// The switch shows the side pressed last, over a poll from before it too, and
+    /// Hermes's where that is refused. Another connection's job is not touched.
+    #[gpui_kit::test]
+    fn a_job_turned_off_shows_so_at_once(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let jobs = |on: bool| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json!({"jobs": [{
+                "id": "j1", "prompt": "Water", "schedule": "0 9 * * *", "enabled": on,
+                "state": if on { "scheduled" } else { "paused" },
+            }]}))
+            .unwrap()
+        };
+        let press = |on: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            stores
+                .hermes_admin
+                .update(vcx, |a, cx| a.set_job_enabled(&stores, "j1", on, cx));
+        };
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            stores.hermes_admin.read_with(vcx, |a, _| {
+                let jobs = (a.jobs.as_ref())
+                    .and_then(crate::stores::hermes_admin::Loaded::ready)
+                    .unwrap();
+                (jobs.jobs[0].enabled, jobs.jobs[0].state.clone().unwrap())
+            })
+        };
+        let (on, off) = ((true, "scheduled".into()), (false, "paused".into()));
+        daemon.returns::<methods::HermesJobs>(jobs(true));
+        use_connection(&stores, vcx, "a");
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), on);
+
+        daemon.returns::<methods::HermesSetJobEnabled>(jobs(false));
+        let held = daemon.hold::<methods::HermesSetJobEnabled>();
+        press(false, vcx);
+        assert_eq!(shown(vcx), off);
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), off, "a poll from before it");
+        press(true, vcx);
+        press(false, vcx);
+        assert_eq!(daemon.calls::<methods::HermesSetJobEnabled>().len(), 3);
+        held.release_one();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), off);
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), off);
+
+        daemon.once::<methods::HermesSetJobEnabled>(Err(conduit_daemon::RpcError::internal(
+            "refused",
+        )));
+        press(true, vcx);
+        assert_eq!(shown(vcx), on);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), off, "refused");
+
+        let held = daemon.hold::<methods::HermesSetJobEnabled>();
+        press(true, vcx);
+        use_connection(&stores, vcx, "b");
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(jobs(false), cx));
+        assert_eq!(shown(vcx), off, "another connection's");
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), off);
     }
 
     /// Run Now answered for the last connection leaves the busy mark of the

@@ -53,6 +53,23 @@ Set<String> chatMessageIdsRemovedByDelete(
   List<String> messageIds,
 ) => _deletePlan(messages, messageIds).removed;
 
+/// How many messages a person sees go as [messageIds] are deleted: the notice
+/// under one that may have been sent is none.
+int messagesSeenToGo(List<ChatMessage> messages, List<String> messageIds) {
+  final removed = _deletePlan(messages, messageIds).removed;
+  return removed.length -
+      messages
+          .where(
+            (message) =>
+                message.role == 'assistant' &&
+                removed.contains(message.id) &&
+                removed.length > 1 &&
+                message.content.isEmpty &&
+                message.error?.failure?.known == AnswerErrorCode.maybeSent,
+          )
+          .length;
+}
+
 /// Deleting [messageIds] from [messages] as [deleteChatMessageGroup] does:
 /// the later first, each from the tree the one before it left, so each
 /// removal only reparents rows already visited. What goes, and what stays.

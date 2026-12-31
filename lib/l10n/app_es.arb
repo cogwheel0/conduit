@@ -3642,7 +3642,6 @@
   "hermesRoomRefreshFailed": "No se pudo actualizar la sala.",
   "hermesRoomGone": "Esta sala ya no está disponible.",
   "hermesRoomNotRunning": "Hermes no está ejecutando esta sala ahora mismo, así que no puede recibir mensajes.",
-  "hermesRoomSendUnclear": "Hermes no confirmó el mensaje. Envíalo de nuevo; no se publicará dos veces.",
   "hermesRoomStoppedCount": "{count, plural, =0{No había nada en marcha} =1{Se detuvo 1 tarea} other{Se detuvieron {count} tareas}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes lo rechazó: {reason}",
@@ -5200,6 +5199,7 @@
     }
   },
   "hermesMcpActionFailed": "La acción MCP de Hermes falló.",
+  "hermesMcpNotReloaded": "Guardado. Es posible que los chats de Hermes abiertos aún no tengan el cambio.",
   "hermesMcpKeepsValues": "Hermes guarda cada valor para {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

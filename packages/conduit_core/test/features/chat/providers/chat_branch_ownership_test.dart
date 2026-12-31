@@ -18,6 +18,9 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show openWebUiDirectConnectionsMovedToTetherProvider;
+
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
@@ -467,6 +470,10 @@ void main() {
     test('is refused while a response is running on the chat', () async {
       await seed();
       final c = container(active: await _loaded(db, 'c1'));
+      // The stored copy, read as the chat opened, knows of no response: it is there
+      // once a read asked for after it is.
+      await db.messagesDao.getForChat('c1');
+      await pumpEventQueue();
       final notifier = c.read(chatMessagesProvider.notifier);
       final streaming = c
           .read(chatMessagesProvider)
@@ -1315,6 +1322,49 @@ void main() {
       check(await db.chatsDao.getChat('clone-1')).isNotNull();
       check(notes.allOf('clone-1').values).deepEquals([connection]);
     });
+
+    for (final broken in [false, true]) {
+      test('a copy is on the model of this device that its chat is on, also '
+          'where the server keeps no connections'
+          '${broken ? ', and is made though the notes can\'t be read' : ''}',
+          () async {
+        await seed();
+        const onDevice = ChatConnectionNote.onDevice(
+          'hermes-agent',
+          connection: 'pier',
+        );
+        if (broken) {
+          await db.customStatement('ALTER TABLE app_cache RENAME TO away');
+        }
+        final c = container(
+          permissions: allowed,
+          extra: [
+            openWebUiDirectConnectionsMovedToTetherProvider.overrideWithValue(
+              true,
+            ),
+          ],
+        );
+        final notes = c.read(chatConnectionNotesProvider.notifier);
+        if (!broken) await notes.put(db, 'c1', const [onDevice]);
+        final source = await _loaded(db, 'c1');
+        api.cloneEnvelope = _envelope(_branchedBlob(), id: 'clone-1');
+        check(
+          await cloneChatOnServer(
+            c,
+            conversation: source,
+            answering: () => false,
+          ),
+        ).equals('clone-1');
+        if (!broken) {
+          check(notes.allOf('clone-1').values).deepEquals([onDevice]);
+        }
+        api.forkEnvelope = _envelope(_branchedBlob(), id: 'fork-1');
+        await forkChatAtMessage(c, conversation: source, messageId: 'a1');
+        if (!broken) {
+          check(notes.allOf('fork-1').values).deepEquals([onDevice]);
+        }
+      });
+    }
 
     test('is refused while the chat is answering, and the server is asked '
         'nothing', () async {

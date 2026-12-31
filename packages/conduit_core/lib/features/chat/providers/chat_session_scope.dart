@@ -200,10 +200,12 @@ List<Override> chatSessionScopeOverrides() => <Override>[
     () => ChatMessagesNotifier(followsOthers: false),
   ),
   isLoadingConversationProvider.overrideWith(IsLoadingConversation.new),
+  hermesTurnBegunHereProvider.overrideWith(HermesTurnBegunHereNotifier.new),
   streamingContentProvider.overrideWith(StreamingContent.new),
   isChatStreamingProvider.overrideWith(_isChatStreaming),
   openChatAnswersProvider.overrideWith(_readAnswerStates),
   _shownChatAnswersProvider.overrideWith(_shownChatAnswers),
+  _hermesKeptAnswersProvider.overrideWith(_hermesKeptAnswers),
   isOwnChatStreamingProvider.overrideWith(_isOwnChatStreaming),
   isChatRespondingProvider.overrideWith(_isChatResponding),
   isChatAnswerOwedProvider.overrideWith(_isChatAnswerOwed),
@@ -267,6 +269,8 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   openWebUiLivePromptProvider.overrideWith(OpenWebUiLivePromptNotifier.new),
   // A scope holds its own chat's prompt alone: nothing steps aside in it.
   openWebUiFormsRejoinProvider.overrideWithValue(false),
+  // Whoever keeps the scope looks for answers begun elsewhere.
+  libreChatListPullsBegunProvider.overrideWith(LibreChatListPulls.new),
   selectedModelControlStatesProvider.overrideWith(_selectedModelControlStates),
   terminalAgentScopeProvider.overrideWith(_terminalAgentScope),
   terminalAgentModelsProvider.overrideWith(_terminalAgentModels),

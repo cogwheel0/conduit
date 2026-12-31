@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/unsent_place.dart';
 
 import 'channel_posts.dart';
 import 'channel_providers.dart';
@@ -19,6 +20,7 @@ final class ChannelSend {
     required this.message,
     required this.channelId,
     required this.after,
+    this.there,
     this.failed = false,
     this.wentOut = false,
     this.foundAs,
@@ -36,9 +38,13 @@ final class ChannelSend {
   /// none was known.
   final int after;
 
+  /// The server's time of the newest message there was as it was written, 0
+  /// where there was none: known at the latest with the first page read.
+  final int? there;
+
   /// Where it stands among the server's times: at the end while it is on its
-  /// way, and where it isn't known what was there as it was sent.
-  int get _place => failed && after > 0 ? after : 1 << 62;
+  /// way, and as long as [there] isn't known.
+  int get _place => failed ? there ?? atTheEnd : atTheEnd;
 
   /// Whether it left this device once: the server can have it since.
   final bool wentOut;
@@ -53,12 +59,14 @@ final class ChannelSend {
   ChannelSend _with({
     bool? failed,
     int? after,
+    int? there,
     bool? wentOut,
     String? foundAs,
   }) => ChannelSend._(
     message: message,
     channelId: channelId,
     after: after ?? this.after,
+    there: there ?? this.there,
     failed: failed ?? this.failed,
     wentOut: wentOut ?? this.wentOut,
     foundAs: foundAs ?? this.foundAs,
@@ -88,26 +96,10 @@ List<ChannelMessage> withChannelSends(
   List<ChannelMessage> held,
   Iterable<ChannelSend> sends,
 ) {
-  final shown = [
+  return withUnsent(held, [
     for (final send in sends)
-      if (send.foundAs == null) send,
-  ];
-  if (shown.isEmpty) return held;
-  final all = [...held];
-  for (final send in shown) {
-    final index = all.indexWhere((m) => _at(m, shown) <= send._place);
-    all.insert(index < 0 ? all.length : index, send.message);
-  }
-  return all;
-}
-
-int _at(ChannelMessage message, List<ChannelSend> sends) {
-  for (final send in sends) {
-    if (identical(send.message, message)) {
-      return send._place;
-    }
-  }
-  return message.createdAt ?? 0;
+      if (send.foundAs == null) (message: send.message, place: send._place),
+  ], (message) => message.createdAt ?? 0);
 }
 
 /// A message on its way: the id it has until the server has it
@@ -159,9 +151,12 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   }) {
     final me = ref.read(currentUserProvider2);
     final now = clock.now().microsecondsSinceEpoch;
+    final loaded = _loaded(channelId, parentId);
+    final there = loaded == null ? null : _newestOf(loaded);
     final send = ChannelSend._(
       channelId: channelId,
-      after: _newest(channelId, parentId),
+      after: there ?? 0,
+      there: there,
       message: ChannelMessage(
         id: 'sending-$now-${_count++}',
         channelId: channelId,
@@ -251,8 +246,11 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
         tempId: send.id,
         onSend: (after) => _change(
           send.id,
-          (send) =>
-              send._with(after: send.wentOut ? null : after, wentOut: true),
+          (send) => send._with(
+            after: send.wentOut ? null : after,
+            there: send.there ?? after,
+            wentOut: true,
+          ),
         ),
       );
       // The event can be the only word of it that comes.
@@ -273,11 +271,6 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
           }
         }
         _change(send.id, (send) => send._with(failed: true));
-        _placeUnsent(
-          send.channelId,
-          send.parentId,
-          _loaded(send.channelId, send.parentId) ?? const [],
-        );
       }
       rethrow;
     } finally {
@@ -396,7 +389,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     _placeUnsent(channelId, parentId, messages);
   }
 
-  /// One that failed before any message of its place was known stands behind the
+  /// One written before any message of its place was known stands behind the
   /// newest of the first [messages] read there, and those written later behind it.
   void _placeUnsent(
     String channelId,
@@ -405,13 +398,10 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   ) {
     final newest = _newestOf(messages);
     for (final send in [...state]) {
-      if (send.failed &&
-          !send.wentOut &&
-          send.after == 0 &&
-          newest > 0 &&
+      if (send.there == null &&
           send.channelId == channelId &&
           send.parentId == parentId) {
-        _change(send.id, (send) => send._with(after: newest));
+        _change(send.id, (send) => send._with(there: newest));
       }
     }
   }
@@ -432,9 +422,6 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     final thread = threadMessagesProvider(channelId, parentId);
     return ref.read(thread.exists) ? ref.read(thread).value : null;
   }
-
-  int _newest(String channelId, String? parentId) =>
-      _newestOf(_loaded(channelId, parentId) ?? const []);
 
   static int _newestOf(Iterable<ChannelMessage> messages) =>
       messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));

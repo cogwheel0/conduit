@@ -252,7 +252,6 @@ impl Render for CapabilitiesPane {
         let gateway = admin.active().is_some_and(|c| c.mode == "desktop");
         let catalog = admin.catalog.clone();
         let mcp = admin.mcp.clone();
-        let toolsets_busy = admin.toolsets_busy.clone();
         let reloading = admin.skills_reloading;
         let mcp_busy = admin.mcp_busy.clone();
         let installing = admin.mcp_installing.clone();
@@ -562,7 +561,6 @@ impl Render for CapabilitiesPane {
                                     .trailing(Trailing::Control(tagged(
                                         "capability-toolset-switch",
                                         Switch::new("capability-toolset-switch", title.clone(), on)
-                                            .disabled(toolsets_busy.contains(&ts.name))
                                             .on_click(Rc::new(move |_, _, cx| {
                                                 let s = stores.clone();
                                                 stores.hermes_admin.update(cx, |a, cx| {
