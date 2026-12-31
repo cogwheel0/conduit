@@ -631,19 +631,21 @@ class CalendarSettingsPages extends SettingsPageModule {
     final state = view.snapshot(_data);
     if (!state.canReply) return;
     view.error = null;
-    final reply = view.replies.follow(
-      _notifier.respond(state.shown, status, owner: owner),
-    );
+    // Noted as it is known, not once the page is drawn: a newer press takes it
+    // away again.
+    final reply = view.replies
+        .follow(_notifier.respond(state.shown, status, owner: owner))
+        .then((refused) {
+          if (refused == null) return;
+          view.error = calendarErrorText(
+            l10n,
+            refused,
+            fallback: l10n.calendarRsvpFailed,
+          );
+        });
     await _drawEvent(l10n, view);
-    final refused = await reply;
+    await reply;
     if (!_current(owner) || !identical(_events[view.event.key], view)) return;
-    if (refused != null) {
-      view.error = calendarErrorText(
-        l10n,
-        refused,
-        fallback: l10n.calendarRsvpFailed,
-      );
-    }
     await _drawEvent(l10n, view);
   }
 

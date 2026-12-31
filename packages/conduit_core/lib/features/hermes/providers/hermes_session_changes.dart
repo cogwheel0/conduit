@@ -246,6 +246,44 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
     }
   }
 
+  /// Has the gateway make [change] to a session whose record was [previous] and is
+  /// [record] now.
+  ///
+  /// A failed change keeps the record: Hermes may have applied it before its
+  /// answer was lost. Its lookup reads the chat's flags and keeps, moves or drops
+  /// the record to match, once no change is under way. Only a hidden chat that
+  /// would have become an archived one gets its old record back: the hidden ones
+  /// are looked up by it, and the lookup moves it if Hermes did.
+  Future<void> _changeSetAside({
+    required HermesSetAsideSession? previous,
+    required HermesSetAsideSession? record,
+    required String scope,
+    required String sessionId,
+    required Future<void> Function() change,
+  }) async {
+    try {
+      await HermesSetAsideSessionStore.whileChanging(
+        scope: scope,
+        sessionId: sessionId,
+        change: change,
+      );
+    } catch (_) {
+      if (previous?.kind == HermesSetAsideKind.hidden &&
+          record?.kind == HermesSetAsideKind.archived) {
+        try {
+          await HermesSetAsideSessionStore.replaceRecord(record!, previous!);
+        } catch (error) {
+          DebugLogger.warning(
+            'set-aside-record-failed',
+            scope: 'hermes/sessions',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+        }
+      }
+      rethrow;
+    }
+  }
+
   /// The gateway deleted session [id]: what else it was asked for counts no more.
   void _forgetAsked(HermesBackendService service, String id) {
     _hermesAskedChanges[service]?.removeWhere(

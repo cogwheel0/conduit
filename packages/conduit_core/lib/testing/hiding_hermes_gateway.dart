@@ -26,15 +26,29 @@ final class HidingHermesGateway extends HermesApiService {
   Future<bool> Function(String id)? takes;
 
   /// Has [session] as one that this device hid.
-  Future<void> hides(HermesSessionSummary session) =>
-      HermesSetAsideSessionStore.remember(
-        HermesSetAsideSession(
-          scope: hermesSetAsideScope(config),
-          sessionId: session.id,
-          title: session.title,
-          kind: HermesSetAsideKind.hidden,
-        ),
-      );
+  Future<void> hides(HermesSessionSummary session) {
+    _sessions[session.id] = {
+      'id': session.id,
+      'title': session.title,
+      'hidden': true,
+      'archived': session.archived,
+    };
+    return HermesSetAsideSessionStore.remember(
+      HermesSetAsideSession(
+        scope: hermesSetAsideScope(config),
+        sessionId: session.id,
+        title: session.title,
+        kind: HermesSetAsideKind.hidden,
+        archived: session.archived,
+      ),
+    );
+  }
+
+  /// The sessions it was given, as it has them.
+  final Map<String, Map<String, dynamic>> _sessions = {};
+
+  @override
+  Future<Map<String, dynamic>?> getSession(String id) async => _sessions[id];
 
   /// Holds the answer to a rename until completed, when set.
   Completer<void>? renaming;
@@ -57,5 +71,6 @@ final class HidingHermesGateway extends HermesApiService {
   }) async {
     if (!(await takes?.call(id) ?? true)) throw StateError('refused');
     changes.add((id: id, hidden: hidden));
+    _sessions[id]?.addAll({'hidden': ?hidden, 'archived': ?archived});
   }
 }

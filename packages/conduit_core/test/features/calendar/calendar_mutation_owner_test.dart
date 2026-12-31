@@ -845,27 +845,55 @@ void main() {
         check(sent()).deepEquals(['accepted']);
       });
 
-      test('and one refused while the agenda is built anew has it read again',
-          () async {
-        session.server.slowAgenda = Completer<void>();
-        session.container
-          ..listen(calendarAgendaProvider, (_, _) {})
-          ..invalidate(backendConfigProvider);
-        await pumpEventQueue();
-        final pressed = press(CalendarRsvp.accepted);
-        session.server
-          ..slowAgenda = null
-          ..events = [
+      for (final before in [true, false]) {
+        test('and one refused while the agenda is built anew, since '
+            '${before ? 'before' : 'after'} the press, is told at once and has '
+            'it read again', () async {
+          Future<void> agendaAsked() async {
+            while (!session.server.requests.any(
+              (request) => request.uri.path == '/api/v1/calendars/events',
+            )) {
+              await pumpEventQueue(times: 1);
+            }
+          }
+
+          Future<void> buildAnew() async {
+            await pumpEventQueue();
+            session.server.slowAgenda = Completer<void>();
+            session.container
+              ..listen(calendarAgendaProvider, (_, _) {})
+              ..invalidate(backendConfigProvider);
+            // Until its read is out, which has the agenda from before.
+            await agendaAsked();
+            await pumpEventQueue();
+            check(session.container.read(calendarAgendaProvider).isLoading)
+                .isTrue();
+            session.server.requests.clear();
+          }
+
+          if (before) await buildAnew();
+          final pressed = press(CalendarRsvp.accepted);
+          if (!before) await buildAnew();
+          final slow = session.server.slowAgenda = Completer<void>();
+          session.server.events = [
             _event('ev-invite', 'cal-hidden', title: 'Moved',
                 attendees: ['user-1']),
           ];
-        words[0].complete(500);
-        check(await pressed).isA<DioException>();
-        check(shown()).equals(CalendarRsvp.pending);
-        final items = session.container.read(calendarAgendaProvider).value!.items;
-        check(items.whereType<CalendarEventModel>().single.title)
-            .equals('Moved');
-      });
+          words[0].complete(500);
+          // Before the agenda has been read again.
+          check(await pressed).isA<DioException>();
+          check(shown()).equals(CalendarRsvp.pending);
+          await agendaAsked();
+          slow.complete();
+          await pumpEventQueue();
+          final items = session.container
+              .read(calendarAgendaProvider)
+              .value!
+              .items;
+          check(items.whereType<CalendarEventModel>().single.title)
+              .equals('Moved');
+        });
+      }
 
       test('only for an answer there is to give', () async {
         check(await press(CalendarRsvp.pending)).isA<ArgumentError>();

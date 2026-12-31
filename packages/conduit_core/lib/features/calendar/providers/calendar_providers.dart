@@ -241,6 +241,11 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// was read after the server took it.
   final _answers = <String, _Answer>{};
 
+  /// An answer was shown, or taken back, while the agenda was built anew.
+  /// Riverpod drops what a build still brings once the state is set, so the
+  /// agenda has to be read again.
+  bool _buildDropped = false;
+
   /// The account each agenda this notifier made was read for, kept on the
   /// data itself. Riverpod keeps the last published value while a rebuild
   /// for another account loads, and a build superseded by a newer one never
@@ -258,6 +263,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     _range = _defaultRange();
     _filter = const <String>{};
     _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
+    _buildDropped = false;
     final owner = apiAlive ? captureOwner() : null;
     if (owner == null) return CalendarAgendaData(range: _range);
 
@@ -446,8 +452,7 @@ class CalendarAgenda extends _$CalendarAgenda {
       return _answerUnseen(event, status, owner);
     }
     final before = _answers[event.id];
-    final mine = _Answer(status, owner)
-      ..overBuild = state.isLoading || (before?.overBuild ?? false);
+    final mine = _Answer(status, owner);
     before?.next = mine;
     _answers[event.id] = mine;
     _showAnswers();
@@ -502,12 +507,12 @@ class CalendarAgenda extends _$CalendarAgenda {
       }
     }
     _showAnswers();
-    if (stored != null || mine.taken != null || mine.overBuild) {
-      await _reload(mine.owner);
-    }
     if (refused case (final error, final stackTrace)?) {
+      // Told first: a page that reads meanwhile could be closed before.
+      if (mine.taken != null || _buildDropped) unawaited(_reload(mine.owner));
       Error.throwWithStackTrace(error, stackTrace);
     }
+    await _reload(mine.owner);
     return stored!;
   }
 
@@ -542,6 +547,7 @@ class CalendarAgenda extends _$CalendarAgenda {
   void _showAnswers() {
     if (!ref.mounted) return;
     if (state.value case final data? when _readFor[data] != null) {
+      _buildDropped |= state.isLoading;
       state = AsyncData(_withAnswers(data));
     }
   }
@@ -823,6 +829,7 @@ class CalendarAgenda extends _$CalendarAgenda {
       final data = await _load(owner);
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
       _answers.removeWhere((_, answer) => taken.contains(answer));
+      _buildDropped = false;
       state = AsyncData(_withAnswers(data));
     } catch (error, stackTrace) {
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
@@ -853,10 +860,6 @@ final class _Answer {
 
   /// The one before it that the server took last.
   _Answer? taken;
-
-  /// It was shown while the agenda was built anew. Riverpod drops what a build
-  /// still brings once the state is set, so the agenda has to be read again.
-  bool overBuild = false;
 
   /// What the server has of it.
   CalendarRsvp? stored;

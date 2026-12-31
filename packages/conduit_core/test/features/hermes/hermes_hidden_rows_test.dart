@@ -18,6 +18,7 @@ void main() {
   ];
   late HidingHermesGateway gateway;
   late HermesSessionsController sessions;
+  late ProviderContainer container;
 
   /// The gateway's word on each change, in the order they are asked for.
   late List<Completer<bool>> words;
@@ -32,7 +33,7 @@ void main() {
     words = [for (var i = 0; i < 2; i++) Completer<bool>()];
     var asked = 0;
     gateway.takes = (_) => words[asked++].future;
-    final container = ProviderContainer(
+    container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [hermesApiServiceProvider.overrideWithValue(gateway)],
     );
@@ -40,35 +41,29 @@ void main() {
     sessions = container.read(hermesSessionsProvider.notifier);
   });
 
-  List<String> hidden() => [
-    for (final row in hermesHiddenRowsAsAsked(gateway, rows)) row.id,
+  List<String> hidden([List<HermesSessionSummary> read = rows]) => [
+    for (final row in hermesHiddenRowsAsAsked(gateway, read)) row.id,
   ];
 
-  test(
-    'one leaves with the press, and is back in its place if refused',
-    () async {
-      check(hidden()).deepEquals(['one', 'two', 'three']);
-      final shown = sessions.setHidden(rows[1], false);
-      check(hidden()).deepEquals(['one', 'three']);
+  for (final archived in [false, true]) {
+    test('one ${archived ? 'that is archived as well ' : ''}leaves with the '
+        'press, and is back in its place if refused', () async {
+      final read = [
+        for (final row in rows)
+          row.copyWith(archived: archived && row.id == 'two'),
+      ];
+      if (archived) await gateway.hides(read[1]);
+      check(hidden(read)).deepEquals(['one', 'two', 'three']);
+      final shown = sessions.setHidden(read[1], false);
+      check(hidden(read)).deepEquals(['one', 'three']);
       words[0].complete(false);
       await check(shown).throws<StateError>();
-      check(hidden()).deepEquals(['one', 'two', 'three']);
-    },
-  );
-
-  test('one that is archived as well is back too', () async {
-    final archived = [
-      for (final row in rows) row.copyWith(archived: row.id == 'two'),
-    ];
-    List<String> hidden() => [
-      for (final row in hermesHiddenRowsAsAsked(gateway, archived)) row.id,
-    ];
-    final shown = sessions.setHidden(archived[1], false);
-    check(hidden()).deepEquals(['one', 'three']);
-    words[0].complete(false);
-    await check(shown).throws<StateError>();
-    check(hidden()).deepEquals(['one', 'two', 'three']);
-  });
+      check(hidden(read)).deepEquals(['one', 'two', 'three']);
+      // Also for the page opened again, which reads them anew.
+      final anew = await container.read(hermesHiddenSessionsProvider.future);
+      check(anew.map((row) => row.id)).unorderedEquals(['one', 'two', 'three']);
+    });
+  }
 
   test('one that is taken stays gone before the list is read again', () async {
     final shown = sessions.setHidden(rows[1], false);
