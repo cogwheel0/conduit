@@ -2103,7 +2103,7 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                                 // The page says so itself.
-                                if store_for_finish.read(cx).load_failed.is_some() {
+                                if store_for_finish.read(cx).not_loaded().is_some() {
                                     return;
                                 }
                             }
@@ -2496,6 +2496,9 @@ impl ChatPane {
                             s.compare_hint = compare;
                             s.started(pending, &accepted, temporary, cx)
                         });
+                        if let Some(chat) = &this.chat {
+                            (chat.transcript).update(cx, |t, cx| t.pin_sent(true, cx));
+                        }
                         let id = accepted.chat_id.clone();
                         // What was typed while it waited, and what is typed
                         // next, is the new chat's draft (open first, so the

@@ -24,7 +24,7 @@ pub(super) fn page(
     cx: &App,
 ) -> Option<AnyElement> {
     let l10n = cx.l10n();
-    let error = store.read(cx).load_failed.clone()?;
+    let error = store.read(cx).not_loaded()?.clone();
     let signed_out = hermes_session_of(store.read(cx).chat_id()).is_some()
         && crate::stores::hermes_signed_out(&error);
     let failed = l10n.desktop_chat_load_failed();
@@ -90,14 +90,10 @@ pub(super) fn listed_title(stores: &Stores, s: &ChatStore, cx: &App) -> Option<S
 }
 
 impl ChatPane {
-    /// The connection or the server is back: an open chat that couldn't be read is read.
+    /// The connection or the server is back.
     pub(super) fn read_failed_chat_again(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
-            chat.store.update(cx, |s, cx| {
-                if s.load_failed.is_some() {
-                    s.fetch(cx);
-                }
-            });
+            chat.store.update(cx, |s, cx| s.read_failed_again(cx));
         }
     }
 }
