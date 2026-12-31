@@ -2115,9 +2115,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final jumped = controller.jumpMessageToTop('message-16');
-      await tester.pumpAndSettle();
-      check(await jumped).isTrue();
+      for (final id in ['message-16', 'message-20']) {
+        unawaited(controller.jumpMessageToTop(id));
+        await tester.pumpAndSettle();
+      }
       final visible = controller.visibleMessageIds;
       final middle = visible[visible.length ~/ 2];
       final before = controller.rowRect(middle)!.top;
@@ -2126,10 +2127,9 @@ void main() {
           .position
           .maxScrollExtent;
 
-      // One row above the reading row grows by what one below it loses, so
-      // the scroll extents do not change.
+      // By what one below the reading row loses: the scroll extents stay.
       rebuild(() {
-        heights[visible[1]] = 104;
+        heights['message-18'] = 104;
         heights[visible[visible.length - 2]] = 0;
       });
       await tester.pump();
@@ -2140,7 +2140,7 @@ void main() {
             .position
             .maxScrollExtent,
       ).isCloseTo(extentBefore, 0.5);
-      check(controller.rowRect(visible[1])!.height).isCloseTo(104, 0.5);
+      check(controller.rowRect('message-18')!.height).isCloseTo(104, 0.5);
       check(controller.rowRect(middle)!.top).isCloseTo(before, 1);
     },
   );

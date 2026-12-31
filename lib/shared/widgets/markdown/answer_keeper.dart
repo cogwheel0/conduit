@@ -83,8 +83,8 @@ class AnswerKeeper extends ChangeNotifier {
       ..scheduleFrame();
   }
 
-  /// Draws what waits, all of it in one frame and with the reader's place kept
-  /// ([FormulasComeNotification]), but not under a finger or as the page moves.
+  /// Draws what waits, all of it in one frame, but not under a finger or as the
+  /// page moves.
   void _draw() {
     if (_disposed || (_making.isNotEmpty && !drawsAtOnce)) return;
     if (_waiting.isEmpty) return _allDrawn();
@@ -108,10 +108,6 @@ class AnswerKeeper extends ChangeNotifier {
       return;
     }
     _waiting.clear();
-    FormulasComeNotification([
-      for (final formula in formulas)
-        if (formula.context.findRenderObject() case final RenderBox box) box,
-    ]).dispatch(formulas.first.context);
     for (final formula in formulas) {
       formula.draw();
     }
@@ -249,14 +245,6 @@ class _FormulaInTheMakingState extends State<FormulaInTheMaking> {
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-/// Told just before formulas take the place of their source at [places]: what
-/// scrolls around them keeps the reader's.
-class FormulasComeNotification extends Notification {
-  const FormulasComeNotification(this.places);
-
-  final List<RenderBox> places;
 }
 
 /// A formula as [drawn], or its [source] until the others of its answer are
