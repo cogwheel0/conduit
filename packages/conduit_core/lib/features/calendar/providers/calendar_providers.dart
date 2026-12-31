@@ -279,6 +279,9 @@ class CalendarAgenda extends _$CalendarAgenda {
     _filter = const <String>{};
     _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
     _changes.removeWhere((change) => !_isCurrent(change.owner));
+    if (_defaultAsked case final last? when !_isCurrent(last.owner)) {
+      _defaultAsked = null;
+    }
     _buildDropped = false;
     // A read under way is older than this one.
     ++_loadGeneration;
@@ -677,6 +680,8 @@ class CalendarAgenda extends _$CalendarAgenda {
     CalendarModel calendar, {
     required CalendarOwner owner,
   }) async {
+    // One of an account before is nothing to this one's.
+    if (!_isCurrent(owner)) throw CalendarOwnerChangedException();
     final last = _defaultAsked;
     final before = last != null && _isCurrent(last.owner) ? last.over : null;
     final asked = Completer<void>();

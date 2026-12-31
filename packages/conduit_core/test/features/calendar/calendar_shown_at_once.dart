@@ -117,6 +117,25 @@ void _shownAtOnce() {
       check(await first).isNotNull();
     });
 
+    test('a late choice of the last account leaves this one\'s refusal to be '
+        'told', () async {
+      final last = owner;
+      session.switchAccount();
+      await session.container.read(calendarAgendaProvider.future);
+      owner = calendar.captureOwner()!;
+      final mine = choose('cal-home');
+      await pumpEventQueue();
+      owner = last;
+      final late = choose('cal-club');
+      await pumpEventQueue();
+      check(words).length.equals(1);
+      check(chosen()).equals('cal-home');
+      words.single.complete(500);
+      check(await mine).isA<DioException>();
+      check(await late).isA<CalendarOwnerChangedException>();
+      check(chosen()).equals('cal-mine');
+    });
+
     test('nothing of it is in the next account\'s agenda', () async {
       final deleted = check(
         calendar.deleteEvent(_own(), owner: owner),
