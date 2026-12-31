@@ -32,6 +32,13 @@ void main() {
       check(view.isViewing(_waiting('hermes:conn-2', 's-1'))).isFalse();
     });
 
+    test('in its LibreChat chat, in the same account only', () {
+      const view = ActiveView(chatId: 'chat-1', libreChatAccountId: 'loom');
+      check(view.isViewing(_waiting('librechat:loom', 'chat-1'))).isTrue();
+      check(view.isViewing(_waiting('librechat:kiln', 'chat-1'))).isFalse();
+      check(view.isViewing(_waiting('librechat:loom', 'chat-2'))).isFalse();
+    });
+
     test('in its Direct chat', () {
       const view = ActiveView(chatId: 'direct-local:1');
       check(view.isViewing(_waiting('direct', 'direct-local:1'))).isTrue();
