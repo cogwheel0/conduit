@@ -13,6 +13,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit/features/hermes/widgets/hermes_decision_card.dart';
 import 'package:conduit/features/hermes/widgets/hermes_message_interactions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -31,13 +33,13 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _DecisionConversation extends ActiveConversationNotifier {
   @override
-  Conversation? build() => Conversation(
+  Conversation? build() => markNativeHermesConversation(Conversation(
     id: 'conversation',
     title: 'Conversation',
     createdAt: DateTime(2026),
     updatedAt: DateTime(2026),
     metadata: const {'hermesSessionId': 'session'},
-  );
+  ));
 }
 
 class _DecisionMessages extends ChatMessagesNotifier {

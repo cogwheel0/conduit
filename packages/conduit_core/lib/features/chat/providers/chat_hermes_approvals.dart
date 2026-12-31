@@ -462,15 +462,16 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
   final configController =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
   final admission = configController.captureSessionActionAdmission();
-  bool ownsDecision() {
-    if (isCurrent?.call() == false) return false;
-    if (!identical(ref.read(hermesApiServiceProvider), service)) return false;
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    final activeStoredId = active?.metadata['hermesSessionId']?.toString();
-    return active?.id == conversation.id &&
-        activeStoredId != null &&
-        service.sessionIdsReferToSameBinding(activeStoredId, storedSessionId);
-  }
+  bool ownsDecision() =>
+      isCurrent?.call() != false &&
+      identical(ref.read(hermesApiServiceProvider), service) &&
+      hermesCardIsOpenChats(
+        ref,
+        service,
+        ownerConversationId: conversation.id,
+        messageId: approval.messageId,
+        storedSessionId: storedSessionId,
+      );
 
   if (admission == null || !ownsDecision()) return false;
   final messagesNotifier =

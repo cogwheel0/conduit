@@ -176,6 +176,36 @@ HermesPendingDecision? pendingHermesDecisionOf(
   );
 }
 
+/// Whether the card on message [messageId] of chat [ownerConversationId],
+/// asked in gateway session [storedSessionId], may be answered from the chat
+/// open in [ref]: that chat is still the open one, and is asked in that
+/// session. A Hermes chat is its session's own. Any other chat names none:
+/// its answers can run in different sessions, and the one with the card says
+/// which. Only this app writes that; a copy read from a server has none.
+bool hermesCardIsOpenChats(
+  dynamic ref,
+  HermesDesktopApiService desktop, {
+  required String? ownerConversationId,
+  required String messageId,
+  required String? storedSessionId,
+}) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (active == null ||
+      active.id != ownerConversationId ||
+      storedSessionId == null) {
+    return false;
+  }
+  final asking = isNativeHermesConversation(active)
+      ? active.metadata['hermesSessionId']
+      : (ref.read(chatMessagesProvider) as List<ChatMessage>)
+            .where((message) => message.id == messageId)
+            .firstOrNull
+            ?.metadata?['hermesSessionId'];
+  final session = _nonEmptyDecisionString(asking);
+  return session != null &&
+      desktop.sessionIdsReferToSameBinding(session, storedSessionId);
+}
+
 /// What answering a Hermes question came to.
 enum HermesDecisionAnswerOutcome {
   /// Hermes took the answer; the question is closed.
@@ -217,17 +247,16 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
   final admission = configController.captureSessionActionAdmission();
   final storedSessionId = decision.storedSessionId;
 
-  bool ownsDesktop(HermesDesktopApiService desktop) {
-    if (!current() || !identical(ref.read(hermesApiServiceProvider), desktop)) {
-      return false;
-    }
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    final activeStoredId = active?.metadata['hermesSessionId']?.toString();
-    return storedSessionId != null &&
-        active?.id == ownerConversationId &&
-        activeStoredId != null &&
-        desktop.sessionIdsReferToSameBinding(activeStoredId, storedSessionId);
-  }
+  bool ownsDesktop(HermesDesktopApiService desktop) =>
+      current() &&
+      identical(ref.read(hermesApiServiceProvider), desktop) &&
+      hermesCardIsOpenChats(
+        ref,
+        desktop,
+        ownerConversationId: ownerConversationId,
+        messageId: decision.messageId,
+        storedSessionId: storedSessionId,
+      );
 
   bool owns() => switch (service) {
     final HermesDesktopApiService desktop => ownsDesktop(desktop),

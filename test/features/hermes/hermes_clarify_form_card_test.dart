@@ -59,6 +59,33 @@ class _Messages extends ChatMessagesNotifier {
 }
 
 void main() {
+  testWidgets('a screen reader gets a heading, the question, its choices, and '
+      'a button of its own to send', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _app(
+        HermesClarifyFormCard(
+          questions: _questions.take(1).toList(),
+          onSubmit: (_) async => true,
+        ),
+      ),
+    );
+    final read = tester.semantics
+        .simulatedAccessibilityTraversal()
+        .map(
+          (node) => (
+            node.label.split('\n').first,
+            node.flagsCollection.isHeader,
+            node.flagsCollection.isButton,
+          ),
+        )
+        .toList();
+    expect(read.first, ('Hermes Needs Clarification', true, false));
+    expect(read[1].$1, 'Which colour?');
+    expect(read.last, ('Send Response', false, true));
+    semantics.dispose();
+  });
+
   testWidgets('answers every question with one submit', (tester) async {
     Map<String, String?>? sent;
     await tester.pumpWidget(

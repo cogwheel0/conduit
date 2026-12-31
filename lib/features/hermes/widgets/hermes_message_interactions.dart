@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         HermesDecisionAnswerOutcome,
         answerHermesDecision,
         chatMessagesProvider,
+        hermesCardIsOpenChats,
         pendingHermesApprovalOf,
         pendingHermesDecisionOf,
         resolveHermesApproval;
@@ -135,10 +136,12 @@ class _HermesComposerPromptOverlayState
     final owner = ref.read(activeConversationProvider);
     if (approval.restoredDesktopDecision) {
       if (service is! HermesDesktopApiService ||
-          owner == null ||
-          !service.sessionIdsReferToSameBinding(
-            owner.metadata['hermesSessionId']?.toString() ?? '',
-            approval.storedSessionId!,
+          !hermesCardIsOpenChats(
+            ref,
+            service,
+            ownerConversationId: owner?.id,
+            messageId: message.id,
+            storedSessionId: approval.storedSessionId,
           )) {
         return null;
       }
