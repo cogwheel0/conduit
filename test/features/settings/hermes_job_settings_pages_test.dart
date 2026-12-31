@@ -123,9 +123,13 @@ final class _Jobs extends HermesJobsController {
     return run.future;
   }
 
+  /// Holds the answers to a switch, when set.
+  Completer<void>? switching;
+
   @override
-  Future<void> setEnabled(String id, bool enabled) async {
+  Future<bool> setEnabled(String id, bool enabled) async {
     toggled.add((id, enabled));
+    await switching?.future;
     jobs = [
       for (final job in jobs)
         HermesJob(
@@ -137,6 +141,7 @@ final class _Jobs extends HermesJobsController {
         ),
     ];
     state = AsyncData(jobs);
+    return true;
   }
 
   /// Whether a created job comes back with its id, as a server names it.
@@ -990,6 +995,16 @@ void main() {
     await rig.change(action(_l10n.hermesJobResume)!.id);
     check(jobs.toggled).deepEquals([('job-1', false), ('job-1', true)]);
     check(rig.notice).equals(_l10n.hermesJobResumed);
+
+    // One on its way holds nothing back.
+    jobs.toggled.clear();
+    final held = jobs.switching = Completer<void>();
+    await rig.change(hermesJobRowId('enabled', 'job-1', 'off'));
+    await rig.change(hermesJobRowId('enabled', 'job-1', 'on'));
+    check(rig.listRow.pending).isNull();
+    held.complete();
+    await rig.frames();
+    check(jobs.toggled).deepEquals([('job-1', false), ('job-1', true)]);
     rig.leave();
   });
 
