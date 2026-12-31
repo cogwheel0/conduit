@@ -456,7 +456,11 @@ void main() {
         return box();
       }
 
-      Future<void> edit(String text, {bool Function()? isCancelled}) {
+      Future<void> edit(
+        String text, {
+        bool Function()? isCancelled,
+        void Function(String question, String answer)? onShown,
+      }) {
         hermes
           ..asked = Completer<void>()
           ..answer = Completer<void>();
@@ -465,8 +469,24 @@ void main() {
           messageId: app.read(chatMessagesProvider).first.id,
           newText: text,
           isCancelled: isCancelled,
+          onShown: onShown,
         ).then<void>((_) {}, onError: (Object _) {});
       }
+
+      test('an edit says so once it and its answer are shown', () async {
+        await asked();
+        final shown = <String>[];
+        edit(
+          'And when is it high?',
+          onShown: (question, answer) {
+            shown.addAll([question, answer]);
+            check([for (final it in app.read(chatMessagesProvider)) it.id])
+                .deepEquals(shown);
+          },
+        ).ignore();
+        await hermes.asked.future;
+        check(shown).length.equals(2);
+      });
 
       test('an edit that Hermes has not got is behind what is in the message box',
           () async {

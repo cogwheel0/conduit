@@ -105,6 +105,10 @@ class UserMessageBubble extends ConsumerStatefulWidget {
   final bool allowsEdit;
   final VoidCallback? onEdit;
   final VoidCallback? onRegenerate;
+
+  /// The message was edited and is asked again: the ids of the question and
+  /// its answer, both in the transcript.
+  final void Function(String question, String answer)? onAskedAgain;
   final VoidCallback? onLike;
   final VoidCallback? onDislike;
 
@@ -118,6 +122,7 @@ class UserMessageBubble extends ConsumerStatefulWidget {
     this.onDelete,
     this.onEdit,
     this.onRegenerate,
+    this.onAskedAgain,
     this.onLike,
     this.onDislike,
     this.readOnly = false,
@@ -1394,6 +1399,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     if (begun == null) return;
     var edit = begun;
     _shown = edit;
+    final onAskedAgain = widget.onAskedAgain;
 
     try {
       // Core re-sends the edit: Hermes replays it, anything else truncates
@@ -1409,6 +1415,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             newText: newText,
             isCancelled: () => edit.cancelled,
             onTaken: () => edits.done(edit),
+            onShown: onAskedAgain,
           );
           if (!taken) {
             throw ChatSendNotSent('Not sent: its message is not here.');

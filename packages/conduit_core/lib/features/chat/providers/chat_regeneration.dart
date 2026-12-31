@@ -186,6 +186,7 @@ Future<void> _regenerateHermesMessage(
 
   /// The edit this sends, as it is kept. What is asked again may be one, too.
   SentMessage? kept,
+  void Function(String answer)? onShown,
 }) async {
   final reasoningEffort = _reasoningEffortOf(ref, selectedModel);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
@@ -324,6 +325,7 @@ Future<void> _regenerateHermesMessage(
   // placeholder; its previous content remains available through [versions].
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
+  onShown?.call(assistantMessageId);
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
   await _dispatchHermesRunFromChat(
     ref,
@@ -968,6 +970,7 @@ Future<void> regenerateMessage(
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
   SentMessage? hermesKept,
+  void Function(String answer)? onHermesShown,
 
   /// What was asked about its Hermes chat before; null when nothing was.
   HermesHistoryQuestion? hermesQuestion,
@@ -1129,6 +1132,7 @@ Future<void> regenerateMessage(
       question: hermesQuestion ?? HermesHistoryQuestion(),
       requireWanted: requireWanted,
       kept: hermesKept,
+      onShown: onHermesShown,
     );
     return;
   }

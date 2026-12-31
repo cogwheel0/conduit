@@ -340,6 +340,9 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// failed and leaves the chat as it was; a failure after it is the answer's.
 /// A native Hermes chat's edit is reported once its send ends.
 ///
+/// [onShown] is told the ids of the edited question and its answer, once both
+/// are in the transcript.
+///
 /// [isStillCurrent] is checked once the backend is ready, before the
 /// transcript is cut: a view no longer current is neither read nor written,
 /// and nothing is sent ([ChatViewClosedException]).
@@ -355,6 +358,7 @@ Future<bool> resendEditedUserMessage(
   bool Function()? isStillCurrent,
   bool Function()? isCancelled,
   void Function()? onTaken,
+  void Function(String question, String answer)? onShown,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
 
@@ -381,6 +385,7 @@ Future<bool> resendEditedUserMessage(
       isStillCurrent: isStillCurrent,
       isCancelled: isCancelled,
       onTaken: onTaken,
+      onShown: onShown,
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
       agreed: agreed,
       model: model,
@@ -413,6 +418,7 @@ Future<bool> _resendEdited(
   required bool Function()? isStillCurrent,
   required bool Function()? isCancelled,
   required void Function()? onTaken,
+  required void Function(String question, String answer)? onShown,
   required void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   required EarlierMessagesYes? agreed,
@@ -496,6 +502,7 @@ Future<bool> _resendEdited(
         // Once more before its answer shows: finding the cut can wait.
         requireWanted: requireWanted,
         question: asked.question,
+        onShown: (answer) => onShown?.call(messageId, answer),
       );
       taken();
       return true;
@@ -568,6 +575,7 @@ Future<bool> _resendEdited(
         (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
             .storeOnlyOnceAccepted(handle);
         onAssistantPlaceholderCreated?.call(handle);
+        onShown?.call(handle.userMessageId!, handle.assistantMessageId);
       },
       // A Direct or Hermes answer is stored by then, and runs on.
       onTurnStarted: taken,
