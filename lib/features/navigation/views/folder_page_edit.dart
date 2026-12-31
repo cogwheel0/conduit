@@ -100,8 +100,7 @@ final class _FolderEditing {
     );
   }
 
-  /// [problem]: why [typed] was not taken.
-  Future<_FolderEdit?> _iosForm(_FolderEdit? typed, {String? problem}) async {
+  Future<_FolderEdit?> _iosForm(_FolderEdit? typed) async {
     final l10n = AppLocalizations.of(_context!)!;
     final api = _container.read(apiServiceProvider);
     var latest = _listed;
@@ -112,25 +111,53 @@ final class _FolderEditing {
       } catch (_) {}
     }
     final icon = typed?.icon ?? _iconOf(latest);
+    const sheet = 'folder-edit-sheet';
+    NativeSheetItemConfig nameRow(String name) => NativeSheetItemConfig(
+      id: 'folder-name',
+      title: l10n.folderName,
+      sfSymbol: 'folder',
+      kind: NativeSheetItemKind.textField,
+      value: name,
+      placeholder: l10n.folderName,
+    );
+    String nameIn(NativeSheetActionResult? result) =>
+        (result?.values['folder-name'] as String? ?? '').trim();
+    _FolderEdit chosenIn(NativeSheetActionResult? result) =>
+        _changedIn(latest, nameIn(result), folderIconFromSheet(result?.values));
+
+    // A name another folder has keeps the sheet, which says so under it.
+    Future<bool> mayClose(NativeSheetActionResult result) async {
+      if (!_isTaken(_container, latest, chosenIn(result))) return true;
+      final name = nameIn(result);
+      return !await NativeSheetBridge.instance.applyDetailPatch(
+        detailId: sheet,
+        items: [
+          nameRow(name),
+          NativeSheetItemConfig(
+            id: 'folder-name-taken',
+            title: l10n.folderNameTaken(name),
+            sfSymbol: 'exclamationmark.triangle',
+            kind: NativeSheetItemKind.info,
+            destructive: true,
+          ),
+          ...folderIconSheetItemsAgain(l10n, result.values),
+        ],
+      );
+    }
+
     final result = await NativeSheetBridge.instance.presentSheet(
       root: NativeSheetDetailConfig(
-        id: 'folder-edit-sheet',
+        id: sheet,
         title: l10n.editFolder,
-        subtitle: problem ?? l10n.editFolderDescription,
+        subtitle: l10n.editFolderDescription,
         confirmActionId: 'save-folder',
         items: [
-          NativeSheetItemConfig(
-            id: 'folder-name',
-            title: l10n.folderName,
-            sfSymbol: 'folder',
-            kind: NativeSheetItemKind.textField,
-            value: typed?.name ?? latest.name,
-            placeholder: l10n.folderName,
-          ),
+          nameRow(typed?.name ?? latest.name),
           ...folderIconSheetItems(l10n, icon.isEmpty ? null : icon),
         ],
       ),
       rethrowErrors: true,
+      mayConfirm: mayClose,
     );
     final context = _context;
     if (result?.actionId != 'save-folder' ||
@@ -142,15 +169,10 @@ final class _FolderEditing {
       UiUtils.showMessage(context, l10n.unableToConnectServer, isError: true);
       return null;
     }
-    final name = (result?.values['folder-name'] as String? ?? '').trim();
-    if (name.isEmpty) {
+    if (nameIn(result).isEmpty) {
       UiUtils.showMessage(context, l10n.validationMissingRequired);
       return null;
     }
-    final edit = _changedIn(latest, name, folderIconFromSheet(result?.values));
-    // The sheet closes with its Save: it opens again as it was.
-    return _isTaken(_container, latest, edit)
-        ? _iosForm(edit, problem: l10n.folderNameTaken(name))
-        : edit;
+    return chosenIn(result);
   }
 }

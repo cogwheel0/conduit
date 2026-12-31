@@ -2798,8 +2798,7 @@ class PlatformNativeSheetSearch {
 
   String? placeholder;
 
-  /// The query the page's rows answer; the field keeps text being typed
-  /// unless this changes.
+  /// The query the page's rows answer; typing stays unless this changes.
   String value;
 
   List<Object?> _toList() {
@@ -5147,8 +5146,7 @@ class PlatformNativeChatPageState {
 
   bool temporaryActionEnabled;
 
-  /// The top bar offers Computer: the chosen terminal has a desktop or a
-  /// browser.
+  /// The top bar offers Computer: the terminal has a desktop or a browser.
   bool computer;
 
   /// The top bar offers New Chat: there is a chat or a message to leave.
@@ -7443,8 +7441,7 @@ class NativeScreenHostApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// Completes once the screen has gone, saying how, so Flutter acts after
-  /// it is off screen.
+  /// Completes once the screen is off, saying how: Flutter acts after that.
   Future<PlatformNativeScreenResult> present(PlatformNativeScreenRequest request) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.conduit.NativeScreenHostApi.present$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -8472,11 +8469,13 @@ abstract class NativeSheetFlutterApi {
 
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
 
+  /// Whether the open result sheet closes with [result]; else its rows say why.
+  Future<bool> mayConfirmSheet(PlatformNativeSheetActionResult result);
+
   /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
   Future<bool?> webSignInAllowsNavigation(String sessionId, String url);
 
-  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
-  /// run its check.
+  /// Whether sign-in [sessionId] should run its check on the loaded [url].
   Future<bool> webSignInChecksPage(String sessionId, String url);
 
   static void setUp(NativeSheetFlutterApi? api, {BinaryMessenger? binaryMessenger, String messageChannelSuffix = '',}) {
@@ -8658,6 +8657,27 @@ abstract class NativeSheetFlutterApi {
           try {
             api.commitEditProfile(arg_event);
             return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.conduit.NativeSheetFlutterApi.mayConfirmSheet$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlatformNativeSheetActionResult arg_result = args[0]! as PlatformNativeSheetActionResult;
+          try {
+            final bool output = await api.mayConfirmSheet(arg_result);
+            return wrapResponse(result: output);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
           }          catch (e) {

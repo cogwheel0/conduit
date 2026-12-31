@@ -83,6 +83,38 @@ void main() {
     expect(bridge.settingsLeaving, isFalse);
   });
 
+  test('a sheet asks who opened it whether it may close, and no sheet after it '
+      'does', () async {
+    final sheet = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentResultSheet',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<Object?>(sheet, null),
+    );
+    PlatformNativeSheetActionResult saves(String name) =>
+        PlatformNativeSheetActionResult(actionId: 'save', values: {'name': name});
+    final allowed = <bool>[];
+    messenger.setMockDecodedMessageHandler<Object?>(sheet, (_) async {
+      allowed
+        ..add(await bridge.mayConfirmSheet(saves('Boats')))
+        ..add(await bridge.mayConfirmSheet(saves('Tides')));
+      return <Object?>[saves('Tides')];
+    });
+    final root = NativeSheetDetailConfig(id: 'names', title: 'Names');
+
+    final result = await bridge.presentSheet(
+      root: root,
+      mayConfirm: (result) async => result.values['name'] != 'Boats',
+    );
+    expect(allowed, [false, true]);
+    expect(result?.values, {'name': 'Tides'});
+
+    allowed.clear();
+    await bridge.presentSheet(root: root);
+    expect(allowed, [true, true]);
+  });
+
   fakeTimeTest('a sheet covers the window until it has gone, one over Settings '
       'too', () async {
     final picker = BasicMessageChannel<Object?>(

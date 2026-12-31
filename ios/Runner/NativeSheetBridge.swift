@@ -2315,9 +2315,20 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         case .profileMenu:
             sendControlChanged(id: actionId, value: true)
         case .resultSheet:
-            resolvePendingResultSheetAfterDismiss(
-                actionResult(actionId: actionId, values: resultSheetValues)
-            )
+            let answer = actionResult(actionId: actionId, values: resultSheetValues)
+            guard let flutterApi else {
+                resolvePendingResultSheetAfterDismiss(answer)
+                return
+            }
+            let asked = activeController
+            flutterApi.mayConfirmSheet(result: answer) { [weak self] said in
+                // Closed meanwhile, there is nothing to close. No answer is a yes.
+                guard let self, self.activeController === asked,
+                      self.pendingResultSheetResult != nil,
+                      (try? said.get()) ?? true
+                else { return }
+                self.resolvePendingResultSheetAfterDismiss(answer)
+            }
         }
     }
 

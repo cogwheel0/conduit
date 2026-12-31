@@ -645,13 +645,19 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
   }
 
+  Future<bool> Function(NativeSheetActionResult result)? _mayConfirm;
+
+  /// [mayConfirm] is asked before the sheet closes with its confirm button. Where it
+  /// answers false the sheet stays, and [applyDetailPatch] has had it say why.
   Future<NativeSheetActionResult?> presentSheet({
     required NativeSheetDetailConfig root,
     List<NativeSheetDetailConfig> detailSheets = const [],
     bool rethrowErrors = false,
+    Future<bool> Function(NativeSheetActionResult result)? mayConfirm,
   }) async {
     if (!_isIOS) return null;
     try {
+      _mayConfirm = mayConfirm;
       final raw = await _cover.over(
         () => _api.presentResultSheet(
           PlatformNativeSheetResultRequest(
@@ -681,6 +687,8 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       );
       if (rethrowErrors) rethrow;
       return null;
+    } finally {
+      if (identical(_mayConfirm, mayConfirm)) _mayConfirm = null;
     }
   }
 
@@ -936,6 +944,11 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   void onLogoutRequested() {
     _events.add(const NativeSheetLogoutRequested());
   }
+
+  @override
+  Future<bool> mayConfirmSheet(PlatformNativeSheetActionResult result) async =>
+      await _mayConfirm?.call(NativeSheetActionResult.fromPlatform(result)) ??
+      true;
 
   @override
   void onControlChanged(PlatformNativeSheetControlChangedEvent event) {
