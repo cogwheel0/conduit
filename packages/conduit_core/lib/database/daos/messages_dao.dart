@@ -69,6 +69,18 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return row != null && savedAnswerFinished(_decodePayloadMap(row.payload));
   }
 
+  /// Whether an answer stored in [chatId] isn't marked as finished.
+  Future<bool> hasUnfinishedAnswer(String chatId) async {
+    final row = await customSelect(
+      'SELECT EXISTS(SELECT 1 FROM messages WHERE chat_id = ? '
+      "AND role = 'assistant' "
+      r"AND json_extract(payload, '$.done') IS NOT 1) AS found",
+      variables: [Variable.withString(chatId)],
+      readsFrom: {messages},
+    ).getSingle();
+    return row.read<bool>('found');
+  }
+
   Future<MessageRow?> getMessage(String chatId, String messageId) {
     return _messageById(chatId, messageId);
   }
