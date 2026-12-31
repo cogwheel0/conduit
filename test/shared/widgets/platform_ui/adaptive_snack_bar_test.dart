@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_cover.dart';
+import 'package:conduit/platform/notice_time.dart';
 import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsAction;
@@ -124,6 +125,51 @@ void main() {
     await tester.pumpAndSettle();
     check(find.text('The answer is ready.').evaluate()).isEmpty();
   });
+
+  for (final (whose, time, stays, action) in [
+    (
+      'for switches, one with an action stays until it is closed',
+      (untilClosed: true, atLeast: Duration.zero),
+      const Duration(minutes: 1),
+      'View',
+    ),
+    (
+      'with ten seconds to take action, one with an action has them',
+      (untilClosed: false, atLeast: const Duration(seconds: 10)),
+      const Duration(seconds: 9),
+      'View',
+    ),
+    (
+      'one without an action keeps its own time',
+      (untilClosed: true, atLeast: const Duration(seconds: 10)),
+      const Duration(seconds: 3),
+      null,
+    ),
+  ]) {
+    testWidgets('Android notices: $whose', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      touchExploration.value = false;
+      addTearDown(() => touchExploration.value = null);
+      debugSetNoticeTime(time);
+      addTearDown(debugSetNoticeTime);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final page = tester.element(find.byType(SizedBox).first);
+      AdaptiveSnackBar.show(page, message: 'It is ready.', action: action);
+      await tester.pumpAndSettle();
+      final closes = time.untilClosed && action != null;
+      check(find.byTooltip('Close').evaluate()).length.equals(closes ? 1 : 0);
+      await tester.pump(stays);
+      await tester.pumpAndSettle();
+      check(find.text('It is ready.').evaluate()).isNotEmpty();
+
+      if (closes) await tester.tap(find.byTooltip('Close'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      check(find.text('It is ready.').evaluate()).isEmpty();
+    });
+  }
 
   for (final (platform, sheet) in [
     (TargetPlatform.android, false),
