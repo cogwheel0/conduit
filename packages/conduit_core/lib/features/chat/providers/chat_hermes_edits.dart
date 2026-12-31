@@ -387,6 +387,13 @@ Future<void> _askHermesAgain(
   void Function()? onTaken,
 }) async {
   final service = ref.read(hermesApiServiceProvider);
+  final config =
+      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
+  final admission = config.captureSessionActionAdmission();
+  // The connection was changed, or another chosen: that ends it, not Hermes.
+  bool isSwitched() =>
+      !identical(ref.read(hermesApiServiceProvider), service) ||
+      admission != null && !config.sessionActionAdmissionIsCurrent(admission);
   final activeConversationId = conversationScopedId(active);
   var goesOut = false;
   var hasIt = false;
@@ -454,6 +461,11 @@ Future<void> _askHermesAgain(
         onTaken?.call();
       },
     );
+    // An edit's words have to go back to its editor.
+    if (!goesOut && replaces != null && isSwitched()) {
+      if (shown() != null) takeBack();
+      return;
+    }
     if (!goesOut && waits()) {
       throw StateError('The question was not sent. Try again.');
     }
@@ -465,6 +477,7 @@ Future<void> _askHermesAgain(
     // Asking again is a branch operation, but the original branch must remain
     // intact when the replacement cannot even be started.
     if (!hasIt && (waits() || shown()?.error != null)) takeBack();
+    if (!hasIt && replaces != null && isSwitched()) return;
     rethrow;
   }
 }

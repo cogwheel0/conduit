@@ -16,6 +16,7 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -272,6 +273,17 @@ class _Open extends OpenWebUiDatabaseAccessNotifier {
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
 
+class _Connection extends Notifier<HermesBackendService?> {
+  _Connection(this._first);
+
+  final HermesBackendService _first;
+
+  @override
+  HermesBackendService? build() => _first;
+
+  void use(HermesBackendService other) => state = other;
+}
+
 /// A Hermes chat of two questions with their answers.
 class _Chat {
   _Chat({required bool authority, this.api})
@@ -281,6 +293,13 @@ class _Chat {
 
   /// In place of the gateway.
   final _ApiServer? api;
+
+  /// The Hermes it is connected to.
+  late final connection = NotifierProvider<_Connection, HermesBackendService?>(
+    () => _Connection(
+      api ?? desktopGatewayService(hermes.gateway, hermes.stored),
+    ),
+  );
   late final app = ProviderContainer(
     overrides: [
       openWebUiDatabaseAccessProvider.overrideWith(_Open.new),
@@ -301,9 +320,7 @@ class _Chat {
       hermesConfigProvider.overrideWith(
         api == null ? _Config.new : _ApiConfig.new,
       ),
-      hermesApiServiceProvider.overrideWithValue(
-        api ?? desktopGatewayService(hermes.gateway, hermes.stored),
-      ),
+      hermesApiServiceProvider.overrideWith((ref) => ref.watch(connection)),
       if (api != null)
         hermesCapabilitiesProvider.overrideWith(
           (_) async => const HermesCapabilities(),
@@ -742,6 +759,29 @@ void main() {
           ...before.skip(1),
         ]);
       });
+
+      for (final fails in [false, true]) {
+        test('comes back without a word where another connection is chosen '
+            'before that${fails ? ', and the one before says no more' : ''}',
+            () async {
+          final chat = await _Chat.opened(authority: authority);
+          final before = chat.messages;
+          final held = chat.hermes.stored.hold = Completer<void>();
+          chat.hermes.stored.fails = fails;
+          final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+          await pumpEventQueue();
+          final other = _ApiServer();
+          chat.app.read(chat.connection.notifier).use(other);
+          held.complete();
+          await asked;
+          check(chat.messages).deepEquals(before);
+          check(
+            chat.app.read(activeConversationProvider)!.messages,
+          ).deepEquals(before);
+          check(chat.hermes.gateway.calls('prompt.submit')).isEmpty();
+          check(other.log).isEmpty();
+        });
+      }
 
       test('comes back as it was where Stop is pressed before that', () async {
         final chat = await _Chat.opened(authority: authority);
