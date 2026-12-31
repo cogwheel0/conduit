@@ -50,6 +50,11 @@ typedef MarkdownLinkTapCallback = void Function(String url, String title);
 const _chartPreviewMinHeight = 320.0;
 const _mermaidPreviewMinHeight = 360.0;
 
+/// Has code highlighted beside the frames in tests, too, each time once this is
+/// over.
+@visibleForTesting
+Future<void> Function()? debugHighlightWait;
+
 bool _isRunningInWidgetTest() {
   return WidgetsBinding.instance.runtimeType.toString().contains(
     'TestWidgetsFlutterBinding',
@@ -895,11 +900,12 @@ class _HighlightParseQueue {
     final key = '${language.length}:$language$code';
     final existing = _pending[key];
     if (existing != null) return existing;
+    final question = <String, String>{'language': language, 'code': code};
+    final wait = debugHighlightWait;
     final request = _tail.then(
-      (_) => compute(_highlightParseWorker, <String, String>{
-        'language': language,
-        'code': code,
-      }),
+      (_) => wait == null
+          ? compute(_highlightParseWorker, question)
+          : wait().then((_) => _highlightParseWorker(question)),
     );
     _tail = request.then<void>((_) {}, onError: (_) {});
     _pending[key] = request;
@@ -1019,7 +1025,7 @@ class _HighlightedCodeText extends StatefulWidget {
 class _HighlightedCodeTextState extends State<_HighlightedCodeText> {
   List<TextSpan>? _spans;
   _HighlightCacheKey? _spansKey;
-  _HighlightCacheKey? _requestedKey;
+  bool _isParsing = false;
 
   _HighlightCacheKey get _cacheKey => _HighlightCacheKey(
     language: widget.language,
@@ -1035,6 +1041,9 @@ class _HighlightedCodeTextState extends State<_HighlightedCodeText> {
   /// monospaced face (bold and italic keep its advance), so scrolling or
   /// wrapped, they occupy the same extent and the swap is paint-only — no
   /// timeline shift mid-scroll.
+  ///
+  /// Code that is being written is parsed as it was when the last parse began:
+  /// that part keeps its colours, and what came since follows it plain.
   List<TextSpan>? _resolveSpans() {
     final key = _cacheKey;
     if (_spans != null && key == _spansKey) {
@@ -1051,7 +1060,7 @@ class _HighlightedCodeTextState extends State<_HighlightedCodeText> {
     if (widget.source.length <=
             _HighlightedCodeText._synchronousHighlightCharThreshold ||
         kIsWeb ||
-        _isRunningInWidgetTest()) {
+        _isRunningInWidgetTest() && debugHighlightWait == null) {
       final spans = _buildHighlightedSpans(
         source: widget.source,
         language: widget.language,
@@ -1062,25 +1071,39 @@ class _HighlightedCodeTextState extends State<_HighlightedCodeText> {
       _spansKey = key;
       return spans;
     }
-    if (key != _requestedKey) {
-      _requestedKey = key;
-      unawaited(
-        _highlightParseQueue.parse(widget.language, widget.source).then((
-          encoded,
-        ) {
-          if (!mounted || _cacheKey != key) return;
-          final spans = encoded == null
-              ? <TextSpan>[TextSpan(text: widget.source)]
-              : _convertEncodedHighlightNodes(encoded, widget.theme);
-          _highlightSpanCache.store(key, spans);
-          setState(() {
-            _spans = spans;
-            _spansKey = key;
-          });
-        }),
-      );
+    if (!_isParsing) unawaited(_parse(key));
+    final spans = _spans;
+    if (spans == null || !_begins(_spansKey!, key)) return null;
+    return [
+      ...spans,
+      TextSpan(text: widget.source.substring(_spansKey!.code.length)),
+    ];
+  }
+
+  static bool _begins(_HighlightCacheKey part, _HighlightCacheKey whole) =>
+      part.language == whole.language &&
+      identical(part.theme, whole.theme) &&
+      whole.code.startsWith(part.code);
+
+  Future<void> _parse(_HighlightCacheKey key) async {
+    _isParsing = true;
+    List<Object?>? encoded;
+    try {
+      encoded = await _highlightParseQueue.parse(key.language, key.code);
+    } finally {
+      _isParsing = false;
     }
-    return null;
+    if (!mounted) return;
+    // Built again either way: there can be newer code to parse.
+    setState(() {
+      if (!_begins(key, _cacheKey)) return;
+      final spans = encoded == null
+          ? <TextSpan>[TextSpan(text: key.code)]
+          : _convertEncodedHighlightNodes(encoded, key.theme);
+      if (key == _cacheKey) _highlightSpanCache.store(key, spans);
+      _spans = spans;
+      _spansKey = key;
+    });
   }
 
   @override

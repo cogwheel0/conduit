@@ -482,9 +482,26 @@ class _StreamingMarkdownWidgetState
     _settledPreparationPending = false;
     if (scopeChanged) {
       _documentController.clearDocument();
+    } else if (!_grew(oldWidget.content, widget.content)) {
+      _retirePreparationSession();
+      _invalidatePendingAsyncSnapshot();
     }
     _markPendingStreamingContent(widget.content);
     _scheduleStreamingRefresh();
+  }
+
+  /// Whether [text] is [before] with more in it: at its end, or inside, as a
+  /// thought grows whose block is closed behind it. What is being made of
+  /// [before] is worth drawing then: where text comes faster than it is made,
+  /// there would be nothing to draw otherwise.
+  static bool _grew(String before, String text) {
+    if (text.startsWith(before)) return true;
+    if (text.length < before.length) return false;
+    var same = 0;
+    while (before.codeUnitAt(same) == text.codeUnitAt(same)) {
+      same++;
+    }
+    return text.endsWith(before.substring(same));
   }
 
   bool get _isWidgetTest =>
@@ -586,8 +603,8 @@ class _StreamingMarkdownWidgetState
     if (_pendingStreamingContent == content) {
       return;
     }
+    // What is being prepared stays good: this one is that with more in it.
     _pendingStreamingContent = content;
-    _snapshotGeneration += 1;
   }
 
   void _scheduleStreamingRefreshFrame() {
