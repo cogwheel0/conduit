@@ -33,7 +33,7 @@ use conduit_components::views::shell::{MainHeader, header, toolbar_capsule};
 use conduit_components::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, Entity, FontWeight, Role, SharedString, Subscription,
+    AnyElement, App, Context, ElementId, Entity, FontWeight, Role, SharedString, Subscription,
     Window, div, px,
 };
 
@@ -83,8 +83,6 @@ pub struct AreaPane {
     /// Hermes's Capabilities page, kept while it shows (its tab, search
     /// and chosen entries).
     pub capabilities: Option<Entity<capabilities::CapabilitiesPane>>,
-    /// The window's banner, for this frame, where it is a row under the header.
-    pub(super) banner: Option<Div>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -165,7 +163,6 @@ impl AreaPane {
             terminals_session,
             room: None,
             capabilities: None,
-            banner: None,
             _subscriptions: subscriptions,
         }
     }
@@ -250,10 +247,10 @@ impl AreaPane {
     }
 
     /// How far above the lower edge of the page shown a banner may lie, over none of its
-    /// controls. None where a message box or an editor's Save is there.
+    /// controls. None where an editor's Save is there: the banner stands on that
+    /// ([`crate::views::status::with_notice`]).
     pub fn free_end(&self, cx: &App) -> Option<f32> {
         match self.item(cx)? {
-            AreaItem::Channel(_) | AreaItem::HermesRoom(_) => None,
             AreaItem::Workspace(_) => {
                 let editing = (self.workspace.as_ref()).is_some_and(|w| w.read(cx).is_editing());
                 (!editing).then_some(0.)
@@ -854,7 +851,6 @@ impl Render for AreaPane {
             .flex_col()
             .bg(r.content)
             .child(toolbar)
-            .children(self.banner.take())
             .child(body)
             .into_any_element()
     }

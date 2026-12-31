@@ -469,6 +469,27 @@ pub fn at_the_end(banner: Div, above: f32) -> Div {
     banner.top(gpui_kit::auto()).bottom(px(above + 12.))
 }
 
+/// This frame's banner for an editor, which has its Save at the page's lower edge: left by
+/// the main window before the editor is drawn.
+#[derive(Default)]
+pub struct Docked(pub Option<Div>);
+
+impl gpui_kit::Global for Docked {}
+
+/// `bar`, with that banner above it, whatever it grows to.
+pub fn with_notice(bar: Div, cx: &mut App) -> Div {
+    let banner = cx.default_global::<Docked>().0.take();
+    let banner = banner.map(|b| b.top(gpui_kit::auto()).bottom(relative(1.)).pb(px(12.)));
+    bar.relative().flex_none().w_full().children(banner)
+}
+
+/// A banner ([`over_content`]) over messages that have controls at the top: a thread's X,
+/// Try Again for earlier ones, and the day being read. It stands below those.
+pub fn over_messages(banner: Div, cx: &App) -> Div {
+    let header = conduit_components::views::shell::header::height_for(&cx.conduit().metrics);
+    banner.top(px(header + 50.))
+}
+
 /// The room a page leaves under its last row for a banner over its lower edge, set by the
 /// main window before it draws. The page keeps it until it is left, so that nothing moves
 /// as the banner goes either.

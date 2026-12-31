@@ -3922,6 +3922,9 @@ mod area_toasts_tests;
 mod banner_tests;
 
 #[cfg(test)]
+mod docked_notice_tests;
+
+#[cfg(test)]
 mod end_room_tests;
 
 #[cfg(test)]

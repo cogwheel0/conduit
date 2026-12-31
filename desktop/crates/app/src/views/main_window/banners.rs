@@ -1,14 +1,15 @@
 //! The window's banner, and where it lies. One that stays (the server out of reach, a
 //! server newer than the app, a proxy's sign-in, What's New) floats over the lower edge of
-//! an area's page: over none of its controls, and nothing moves for it. Where a message box
-//! or an editor's Save is there, it is a row under the header. Over a terminal's console and
-//! the chat, and while the connection is made again, it floats under the toolbar.
+//! an area's page: over none of its controls, and nothing moves for it. In an editor that has
+//! its Save there, it stands on that. Over a terminal's console, over a chat, a channel and
+//! a group chat, and while the connection is made again, it floats under the toolbar.
 
 use gpui_kit::Div;
 
 use super::*;
 use crate::views::status::{
-    EndRoom, at_the_end, in_layout, offline_banner, reconnect_banner, server_version_banner,
+    Docked, EndRoom, at_the_end, in_layout, offline_banner, over_messages, reconnect_banner,
+    server_version_banner,
 };
 
 /// It is in one of them at most.
@@ -21,7 +22,7 @@ pub(super) struct Banners {
 }
 
 impl MainWindow {
-    /// Before the page is drawn: it leaves room at its end, or has the banner as a row.
+    /// Before the page is drawn: it leaves room at its end.
     pub(super) fn banners(
         &mut self,
         status: &Status,
@@ -51,27 +52,31 @@ impl MainWindow {
             _ => None,
         };
         let area = self.area_pane.read(cx);
+        let (item, end) = (area.item(cx), area.free_end(cx));
+        let messages = matches!(item, Some(AreaItem::Channel(_) | AreaItem::HermesRoom(_)));
         let stays_on_page = shows_main
             && matches!(status, Status::Connected)
             && !self.shows_chat(cx)
+            && !messages
             && area.console_bottom(cx).is_none();
-        let (item, end) = (area.item(cx), area.free_end(cx));
         let mut banners = Banners::default();
-        let mut row = None;
-        match end.filter(|_| stays_on_page) {
-            Some(above) if banner.is_some() => {
-                self.end_room = item.clone();
-                if self.approvals.read(cx).has_request(cx) {
-                    banners.over_card = banner.take().map(in_layout);
-                } else {
-                    banners.over_page = banner.take().map(|b| at_the_end(b, above));
-                }
+        let mut docked = None;
+        if stays_on_page && banner.is_some() {
+            self.end_room = item.clone();
+            let banner = banner.take();
+            if self.approvals.read(cx).has_request(cx) {
+                banners.over_card = banner.map(in_layout);
+            } else if let Some(above) = end {
+                banners.over_page = banner.map(|b| at_the_end(b, above));
+            } else {
+                docked = banner;
             }
-            None if stays_on_page => row = banner.take().map(in_layout),
-            _ => {}
         }
-        banners.over_window = banner;
-        self.area_pane.update(cx, |pane, _| pane.banner = row);
+        cx.set_global(Docked(docked));
+        banners.over_window = match shows_main && messages {
+            true => banner.map(|b| over_messages(b, cx)),
+            false => banner,
+        };
         if self.end_room != item {
             self.end_room = None;
         }

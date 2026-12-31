@@ -541,6 +541,7 @@ impl Render for SkillEditor {
             forms::form_group(
                 vec![
                     div()
+                        .debug_selector(|| "skill-content".into())
                         .p(px(12.))
                         .flex()
                         .flex_col()
