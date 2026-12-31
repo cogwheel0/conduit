@@ -15,6 +15,7 @@
 //! editor does not show), and tells every window with `workspace.changed`,
 //! which refreshes the section and an editor without edits.
 
+mod columns;
 pub mod editor;
 pub mod knowledge;
 pub mod model;
@@ -1783,42 +1784,6 @@ impl WorkspacePane {
             })
             .into_any_element()
     }
-
-    fn editor_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.conduit().clone();
-        let r = t.roles;
-        let l = cx.l10n().clone();
-        match self.editors.get(&self.section).cloned() {
-            Some(editor) => {
-                let _ = window;
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(editor.any())
-                    .into_any_element()
-            }
-            None => div()
-                .id("workspace-no-selection")
-                .role(Role::Status)
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .pb(px(conduit_components::window::TOOLBAR_HEIGHT))
-                .child(icon(section_icon(self.section), 28., r.text_faint))
-                .text_size(px(t.metrics.control))
-                .text_color(r.text_subtle)
-                .says(l.desktop_workspace_select_item())
-                .into_any_element(),
-        }
-    }
 }
 
 impl Focusable for WorkspacePane {
@@ -1836,7 +1801,8 @@ impl Render for WorkspacePane {
         let header = self.header(window, cx);
         let body = self.list_body(cx);
         let footer = self.footer(cx);
-        let editor = self.editor_column(window, cx);
+        let alone = self.item_alone(window, cx);
+        let editor = self.editor_column(alone, cx);
         let focus = self.focus.clone();
         div()
             .id("workspace-pane")
@@ -1867,24 +1833,27 @@ impl Render for WorkspacePane {
             .on_action(cx.listener(|this, a: &WorkspaceListMenu, window, cx| {
                 this.on_list_menu(a, window, cx)
             }))
-            .child(
-                div()
-                    .id("workspace-list")
-                    .role(Role::List)
-                    .aria_label(SharedString::from(crate::views::sidebar::workspace_label(
-                        section, &l,
-                    )))
-                    .w(px(LIST_WIDTH))
-                    .flex_none()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .border_r_1()
-                    .border_color(r.divider)
-                    .child(header)
-                    .child(body)
-                    .child(footer),
-            )
+            .when(!alone, |d| {
+                d.child(
+                    div()
+                        .id("workspace-list")
+                        .debug_selector(|| "workspace-list".into())
+                        .role(Role::List)
+                        .aria_label(SharedString::from(crate::views::sidebar::workspace_label(
+                            section, &l,
+                        )))
+                        .w(px(LIST_WIDTH))
+                        .flex_none()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .border_r_1()
+                        .border_color(r.divider)
+                        .child(header)
+                        .child(body)
+                        .child(footer),
+                )
+            })
             .child(editor)
     }
 }
