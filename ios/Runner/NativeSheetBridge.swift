@@ -875,6 +875,8 @@ private struct NativeSheetDetail {
     let busy: Bool
     /// Read out by VoiceOver as the page is described with it.
     let announcement: String?
+    /// The row that says the announcement, shown over the page's lower edge.
+    let notice: NativeSheetItem?
     /// Holds changes not yet saved, as Dart counts them, here or on the
     /// pages it leads to: leaving asks the discard question.
     let edited: Bool
@@ -898,6 +900,7 @@ private struct NativeSheetDetail {
         discardPrompt: NativeSheetDiscardPrompt? = nil,
         busy: Bool = false,
         announcement: String? = nil,
+        notice: NativeSheetItem? = nil,
         edited: Bool = false,
         search: NativeSheetSearch? = nil,
         calendar: NativeSheetMonthCalendar? = nil
@@ -916,6 +919,7 @@ private struct NativeSheetDetail {
         self.discardPrompt = discardPrompt
         self.busy = busy
         self.announcement = announcement
+        self.notice = notice
         self.edited = edited
         self.search = search
         self.calendar = calendar
@@ -947,6 +951,7 @@ private struct NativeSheetDetail {
         discardPrompt = NativeSheetDiscardPrompt(payload)
         busy = payload["busy"] as? Bool ?? false
         announcement = payload["announcement"] as? String
+        notice = (payload["notice"] as? [String: Any]).flatMap(NativeSheetItem.init)
         edited = payload["edited"] as? Bool ?? false
         search = NativeSheetSearch(payload["search"])
         calendar = NativeSheetMonthCalendar(payload["calendar"])
@@ -1146,6 +1151,7 @@ private extension PlatformNativeSheetDetail {
         payload["discardCancelLabel"] = discardCancelLabel
         payload["busy"] = busy
         payload["announcement"] = announcement
+        payload["notice"] = notice?.asPayload()
         payload["edited"] = edited
         if let search {
             var entry: [String: Any] = ["id": search.id, "value": search.value]
@@ -6633,7 +6639,52 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     /// The width the header was last sized for.
     private var calendarHeaderWidth: CGFloat = 0
 
+    /// Why a change was refused, say: over the rows, which stay where they are.
+    private let noticeCard = NativeSheetNoticeCard()
+    /// The room below the rows for the card, for its height so far: it stays once
+    /// the card has gone, or a list at its end would move. VoiceOver finds the
+    /// words here, below the last row.
+    private let noticeRoom = UIView()
+    /// What the page last said aloud. As it opens that is nothing: a reason it
+    /// still has from its last visit is read out once it describes itself.
+    private var announced: String?
+
     var detailId: String { detail.id }
+
+    private func showNotice() {
+        let notice = detail.notice
+        noticeCard.show(
+            notice?.title, isProblem: notice?.sfSymbol == "exclamationmark.triangle"
+        )
+        noticeCard.isAccessibilityElement = false
+        noticeCard.accessibilityElementsHidden = true
+        noticeRoom.isAccessibilityElement = notice != nil
+        noticeRoom.accessibilityLabel = notice?.title
+        guard isViewLoaded else { return }
+        if noticeCard.superview == nil { tableView.addSubview(noticeCard) }
+        placeNotice()
+    }
+
+    /// Keeps the card at the page's lower edge, above the keyboard, as the rows
+    /// scroll under it.
+    private func placeNotice() {
+        guard !noticeCard.isHidden, tableView.bounds.width > 0 else { return }
+        let safe = tableView.safeAreaInsets
+        let width = max(0, tableView.bounds.width - safe.left - safe.right - 40)
+        let height = noticeCard.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        ).height
+        let bottom = tableView.bounds.maxY - tableView.adjustedContentInset.bottom - 8
+        noticeCard.frame = CGRect(
+            x: safe.left + 20, y: bottom - height, width: width, height: height
+        )
+        tableView.bringSubviewToFront(noticeCard)
+        guard noticeRoom.frame.height < height + 16 else { return }
+        noticeRoom.frame.size.height = height + 16
+        tableView.tableFooterView = noticeRoom
+    }
 
     private var tableSections: [NativeSheetSection] {
         if !detail.sections.isEmpty {
@@ -6973,6 +7024,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         super.viewDidLayoutSubviews()
         layoutCalendarHeader()
         refreshCodeRowHeight()
+        placeNotice()
     }
 
     // -- A page of code ---------------------------------------------------------
@@ -7125,7 +7177,6 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
 
     func applyUpdatedDetail(_ newDetail: NativeSheetDetail) {
         let previousSectionCount = tableSections.count
-        let previousAnnouncement = detail.announcement
         let previousCalendar = detail.calendar
         // Its owner had it edited and says it no longer is: what was
         // changed on it has been saved.
@@ -7149,8 +7200,10 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         configureSearch()
         configureCalendar(previous: previousCalendar)
         configureCodePage()
-        if let announcement = newDetail.announcement, !announcement.isEmpty,
-           announcement != previousAnnouncement {
+        showNotice()
+        let isNew = newDetail.announcement != announced
+        announced = newDetail.announcement
+        if isNew, let announcement = newDetail.announcement, !announcement.isEmpty {
             UIAccessibility.post(notification: .announcement, argument: announcement)
         }
         pendingTextValues = keptText
@@ -7201,6 +7254,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         refreshNavigationAction()
         configureSearch()
         configureCalendar(previous: nil)
+        showNotice()
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.register(
             NativeSheetChoiceMenuTableViewCell.self,

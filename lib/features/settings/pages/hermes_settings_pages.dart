@@ -906,6 +906,7 @@ NativeSheetDetailConfig buildHermesConnectionHeaderPage(
     confirmActionId: hermesConnectionRowId('header-add', key),
     confirmActionLabel: l10n.addHeader,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice,
     items: [
       if (notice != null)
         NativeSheetItemConfig(
@@ -2354,6 +2355,7 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       if (!identical(_editors[key], editor)) return;
       if (signedIn) {
+        await endDemoForHermes(_ref.container, joins: true);
         await _loadProfiles(key, editor);
         await _test(l10n, key, editor);
       }

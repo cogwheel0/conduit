@@ -329,15 +329,23 @@ class NotificationSocketListener extends _$NotificationSocketListener {
     return NotificationScope.openWebUi(accountId).value;
   }
 
+  /// The replies that ran into an error and haven't ended yet.
+  final _withError = <String>{};
+
   void _onChatEvent(Map<String, dynamic> event) {
     final scope = _scope;
     if (scope == null) return;
-    final notification = _classifier.classifyChatEvent(
+    if (_classifier.replyWithError(event) case final id?) _withError.add(id);
+    var notification = _classifier.classifyChatEvent(
       event,
       currentUserId: _currentUserId,
       scope: scope,
     );
     if (notification != null) {
+      // One that has text all the same went on after its error.
+      if (_withError.remove(event['message_id']) && notification.body.isEmpty) {
+        notification = notification.copyWith(kind: NotificationKind.replyFailed);
+      }
       if (isTemporaryChat(notification.sourceId)) {
         unawaited(_routeUnmadeChat(notification));
       } else {

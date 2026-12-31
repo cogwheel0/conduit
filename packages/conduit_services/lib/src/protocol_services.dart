@@ -1,4 +1,6 @@
 import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show accountOfThisStart;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show composerDraftContextProvider;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
@@ -197,6 +199,12 @@ final class ProtocolServices {
       throw StateError('the protocol services are closing');
     }
     if (_servers != null) throw StateError('the services are already built');
+    // An app's own interface waits for its account itself.
+    if (!_ports.sharesAppContainer) {
+      _accountStands = accountOfThisStart(
+        container,
+      ).whenComplete(() => _accountStands = null);
+    }
     final ports = _ports;
     final shared = ports.sharesAppContainer;
     _servers = ServersService(container, events: events);
@@ -614,7 +622,11 @@ final class ProtocolServices {
   CoreServices get core => _core;
   CoreServices _core = const CoreServices();
 
+  /// Null again once this process has its account ([accountOfThisStart]).
+  Future<void>? _accountStands;
+
   CoreServices _buildCore({required bool transports}) => CoreServices(
+    accountStands: () => _accountStands,
     accounts: _accounts,
     servers: _servers,
     auth: _auth,
