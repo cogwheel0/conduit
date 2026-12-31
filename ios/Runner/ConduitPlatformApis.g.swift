@@ -281,8 +281,7 @@ enum PlatformNativeScreen: Int, CaseIterable {
 
 /// How a native screen ended.
 enum PlatformNativeScreenExit: Int, CaseIterable {
-  /// Not shown: this build or platform has no such screen, or another native
-  /// screen is up.
+  /// Not shown: no such screen here, or another native screen is up.
   case unavailable = 0
   /// The person went back.
   case closed = 1
@@ -1686,8 +1685,7 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
   var checked: Bool? = nil
   /// Draws the row in the accent color, as an action.
   var accent: Bool? = nil
-  /// Draws the row as the sheet's profile summary: its large avatar beside
-  /// the row's own title and subtitle.
+  /// The sheet's profile summary: a large avatar beside title and subtitle.
   var usesProfileAvatar: Bool? = nil
   var filterAllLabel: String? = nil
   /// Asked before the row acts; the row's title confirms.
@@ -2298,8 +2296,7 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
   /// A bar button that closes the sheet and then sends this action.
   var trailingActionId: String? = nil
   var trailingActionSfSymbol: String? = nil
-  /// With it, the bar button pushes this page, as a row leading to it
-  /// would, rather than sending [trailingActionId].
+  /// With it, the bar button pushes this page and sends no action.
   var trailingActionDetailId: String? = nil
   /// What the page asks before its unsaved changes are dropped, by Back,
   /// a swipe back, or the sheet swiped away. Null drops them without asking.
@@ -2311,6 +2308,8 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
   var busy: Bool? = nil
   /// Read out by assistive technology as the page is described with it.
   var announcement: String? = nil
+  /// The row that says [announcement], shown over the page, not in its list.
+  var notice: PlatformNativeSheetItem? = nil
   /// Holds changes not yet saved, made on this page or on the pages it
   /// leads to: leaving asks the discard question.
   var edited: Bool? = nil
@@ -2339,9 +2338,10 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
     let discardCancelLabel: String? = nilOrValue(pigeonVar_list[14])
     let busy: Bool? = nilOrValue(pigeonVar_list[15])
     let announcement: String? = nilOrValue(pigeonVar_list[16])
-    let edited: Bool? = nilOrValue(pigeonVar_list[17])
-    let search: PlatformNativeSheetSearch? = nilOrValue(pigeonVar_list[18])
-    let calendar: PlatformNativeSheetMonthCalendar? = nilOrValue(pigeonVar_list[19])
+    let notice: PlatformNativeSheetItem? = nilOrValue(pigeonVar_list[17])
+    let edited: Bool? = nilOrValue(pigeonVar_list[18])
+    let search: PlatformNativeSheetSearch? = nilOrValue(pigeonVar_list[19])
+    let calendar: PlatformNativeSheetMonthCalendar? = nilOrValue(pigeonVar_list[20])
 
     return PlatformNativeSheetDetail(
       id: id,
@@ -2361,6 +2361,7 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
       discardCancelLabel: discardCancelLabel,
       busy: busy,
       announcement: announcement,
+      notice: notice,
       edited: edited,
       search: search,
       calendar: calendar
@@ -2385,6 +2386,7 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
       discardCancelLabel,
       busy,
       announcement,
+      notice,
       edited,
       search,
       calendar,
@@ -2394,7 +2396,7 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sections, rhs.sections) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionId, rhs.confirmActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionLabel, rhs.confirmActionLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.maxHeightFraction, rhs.maxHeightFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionId, rhs.trailingActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionSfSymbol, rhs.trailingActionSfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionDetailId, rhs.trailingActionDetailId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardTitle, rhs.discardTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardMessage, rhs.discardMessage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardConfirmLabel, rhs.discardConfirmLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardCancelLabel, rhs.discardCancelLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.busy, rhs.busy) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.announcement, rhs.announcement) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.edited, rhs.edited) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.search, rhs.search) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.calendar, rhs.calendar)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.id, rhs.id) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.subtitle, rhs.subtitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.items, rhs.items) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sections, rhs.sections) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionId, rhs.confirmActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.confirmActionLabel, rhs.confirmActionLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.maxHeightFraction, rhs.maxHeightFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionId, rhs.trailingActionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionSfSymbol, rhs.trailingActionSfSymbol) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.trailingActionDetailId, rhs.trailingActionDetailId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardTitle, rhs.discardTitle) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardMessage, rhs.discardMessage) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardConfirmLabel, rhs.discardConfirmLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.discardCancelLabel, rhs.discardCancelLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.busy, rhs.busy) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.announcement, rhs.announcement) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.notice, rhs.notice) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.edited, rhs.edited) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.search, rhs.search) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.calendar, rhs.calendar)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -2416,13 +2418,14 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: discardCancelLabel, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: busy, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: announcement, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: notice, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: edited, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: search, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: calendar, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetDetail(id: \(String(describing: id)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), items: \(String(describing: items)), sections: \(String(describing: sections)), confirmActionId: \(String(describing: confirmActionId)), confirmActionLabel: \(String(describing: confirmActionLabel)), maxHeightFraction: \(String(describing: maxHeightFraction)), trailingActionId: \(String(describing: trailingActionId)), trailingActionSfSymbol: \(String(describing: trailingActionSfSymbol)), trailingActionDetailId: \(String(describing: trailingActionDetailId)), discardTitle: \(String(describing: discardTitle)), discardMessage: \(String(describing: discardMessage)), discardConfirmLabel: \(String(describing: discardConfirmLabel)), discardCancelLabel: \(String(describing: discardCancelLabel)), busy: \(String(describing: busy)), announcement: \(String(describing: announcement)), edited: \(String(describing: edited)), search: \(String(describing: search)), calendar: \(String(describing: calendar)))"
+    return "PlatformNativeSheetDetail(id: \(String(describing: id)), title: \(String(describing: title)), subtitle: \(String(describing: subtitle)), items: \(String(describing: items)), sections: \(String(describing: sections)), confirmActionId: \(String(describing: confirmActionId)), confirmActionLabel: \(String(describing: confirmActionLabel)), maxHeightFraction: \(String(describing: maxHeightFraction)), trailingActionId: \(String(describing: trailingActionId)), trailingActionSfSymbol: \(String(describing: trailingActionSfSymbol)), trailingActionDetailId: \(String(describing: trailingActionDetailId)), discardTitle: \(String(describing: discardTitle)), discardMessage: \(String(describing: discardMessage)), discardConfirmLabel: \(String(describing: discardConfirmLabel)), discardCancelLabel: \(String(describing: discardCancelLabel)), busy: \(String(describing: busy)), announcement: \(String(describing: announcement)), notice: \(String(describing: notice)), edited: \(String(describing: edited)), search: \(String(describing: search)), calendar: \(String(describing: calendar)))"
   }
 }
 
@@ -2756,8 +2759,7 @@ struct PlatformNativeSheetModelSelectorRequest: Hashable, CustomStringConvertibl
   var allowsCustomReasoningEffort: Bool
   var customReasoningEffortTitle: String
   var customReasoningEffortHint: String
-  /// The selected model's own settings (a coding agent's effort or service
-  /// tier), one row each.
+  /// The selected model's own settings (effort, service tier), a row each.
   var modelControls: [PlatformNativeSheetModelControl]
   /// What a control's row says while nothing is picked and it has no default.
   var modelControlDefaultTitle: String

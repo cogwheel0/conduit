@@ -902,6 +902,7 @@ NativeSheetDetailConfig buildHermesConnectionHeaderPage(
     confirmActionId: hermesConnectionRowId('header-add', key),
     confirmActionLabel: l10n.addHeader,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice,
     items: [
       if (notice != null)
         NativeSheetItemConfig(

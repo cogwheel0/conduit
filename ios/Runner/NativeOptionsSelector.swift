@@ -119,7 +119,7 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
     private let filterButton = UIButton(type: .system)
     private var selectedFilter: String?
     private var query = ""
-    private let noticeCard = NativeOptionsNoticeCard()
+    private let noticeCard = NativeSheetNoticeCard()
     private var samples = NativeOptionSamples()
 
     /// The row that opened the list, where its options play samples.
@@ -428,7 +428,7 @@ private final class NativeOptionTextStack: UIStackView {
 }
 
 /// A line of text over the list, for as long as it has something to say.
-private final class NativeOptionsNoticeCard: UIView {
+final class NativeSheetNoticeCard: UIView {
     private let label = UILabel()
 
     override init(frame: CGRect) {
@@ -463,8 +463,10 @@ private final class NativeOptionsNoticeCard: UIView {
         nil
     }
 
-    func show(_ text: String?) {
+    func show(_ text: String?, isProblem: Bool = true) {
         label.text = text
+        label.textColor = isProblem
+            ? NativeSheetTheme.shared.destructive : NativeSheetTheme.shared.foreground
         isHidden = text == nil
         superview?.setNeedsUpdateConstraints()
         superview?.setNeedsLayout()

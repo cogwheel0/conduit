@@ -515,9 +515,9 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   /// rows with the subtitle as their footer and destructive rows apart.
   List<NativeSheetSectionConfig> get _sections {
     final detail = widget.detail;
-    if (detail.sections.isNotEmpty) return detail.sections;
-    final plain = detail.items.where((item) => !item.destructive).toList();
-    final destructive = detail.items.where((item) => item.destructive).toList();
+    if (detail.sections.isNotEmpty) return detail.shownSections;
+    final plain = detail.shownItems.where((item) => !item.destructive).toList();
+    final destructive = detail.shownItems.where((item) => item.destructive).toList();
     return [
       if (plain.isNotEmpty)
         NativeSheetSectionConfig(footer: detail.subtitle, items: plain),
@@ -886,6 +886,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     final page = UtilityPageScaffold.settings(
       title: widget.detail.title,
       trailing: _barAction(context),
+      notice: switch (widget.detail.notice) {
+        final notice? => InsetGroupedList(children: [_row(notice)]),
+        null => null,
+      },
       children: [
         if (search != null) ...[
           SettingsSearchField(

@@ -53,6 +53,7 @@ NativeSheetDetailConfig buildLibreChatMemoriesPage(
   return NativeSheetDetailConfig(
     id: libreChatMemoriesPageId,
     title: l10n.personalization,
+    announcement: notice,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(

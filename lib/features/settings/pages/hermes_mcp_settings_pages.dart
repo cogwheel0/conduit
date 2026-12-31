@@ -574,6 +574,7 @@ NativeSheetDetailConfig buildHermesMcpKeyPage(
     confirmActionLabel: l10n.save,
     discardPrompt: nativeDiscardPrompt(l10n),
     busy: busy,
+    announcement: notice,
     items: [
       if (notice != null)
         NativeSheetItemConfig(

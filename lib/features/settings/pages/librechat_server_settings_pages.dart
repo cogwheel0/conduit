@@ -44,7 +44,7 @@ NativeSheetDetailConfig buildLibreChatServerPage(
   return NativeSheetDetailConfig(
     id: id,
     title: serverName ?? account.serverTitle ?? account.host,
-    announcement: notice,
+    announcement: busy ? l10n.connecting : notice,
     sections: [
       if (busy || notice != null)
         NativeSheetSectionConfig(

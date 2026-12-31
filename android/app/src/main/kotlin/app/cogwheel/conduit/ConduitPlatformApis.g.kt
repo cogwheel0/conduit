@@ -360,10 +360,7 @@ enum class PlatformNativeScreen(val raw: Int) {
 
 /** How a native screen ended. */
 enum class PlatformNativeScreenExit(val raw: Int) {
-  /**
-   * Not shown: this build or platform has no such screen, or another native
-   * screen is up.
-   */
+  /** Not shown: no such screen here, or another native screen is up. */
   UNAVAILABLE(0),
   /** The person went back. */
   CLOSED(1),
@@ -1861,10 +1858,7 @@ data class PlatformNativeSheetItem (
   val checked: Boolean? = null,
   /** Draws the row in the accent color, as an action. */
   val accent: Boolean? = null,
-  /**
-   * Draws the row as the sheet's profile summary: its large avatar beside
-   * the row's own title and subtitle.
-   */
+  /** The sheet's profile summary: a large avatar beside title and subtitle. */
   val usesProfileAvatar: Boolean? = null,
   val filterAllLabel: String? = null,
   /** Asked before the row acts; the row's title confirms. */
@@ -2416,10 +2410,7 @@ data class PlatformNativeSheetDetail (
   /** A bar button that closes the sheet and then sends this action. */
   val trailingActionId: String? = null,
   val trailingActionSfSymbol: String? = null,
-  /**
-   * With it, the bar button pushes this page, as a row leading to it
-   * would, rather than sending [trailingActionId].
-   */
+  /** With it, the bar button pushes this page and sends no action. */
   val trailingActionDetailId: String? = null,
   /**
    * What the page asks before its unsaved changes are dropped, by Back,
@@ -2433,6 +2424,8 @@ data class PlatformNativeSheetDetail (
   val busy: Boolean? = null,
   /** Read out by assistive technology as the page is described with it. */
   val announcement: String? = null,
+  /** The row that says [announcement], shown over the page, not in its list. */
+  val notice: PlatformNativeSheetItem? = null,
   /**
    * Holds changes not yet saved, made on this page or on the pages it
    * leads to: leaving asks the discard question.
@@ -2463,10 +2456,11 @@ data class PlatformNativeSheetDetail (
       val discardCancelLabel = pigeonVar_list[14] as String?
       val busy = pigeonVar_list[15] as Boolean?
       val announcement = pigeonVar_list[16] as String?
-      val edited = pigeonVar_list[17] as Boolean?
-      val search = pigeonVar_list[18] as PlatformNativeSheetSearch?
-      val calendar = pigeonVar_list[19] as PlatformNativeSheetMonthCalendar?
-      return PlatformNativeSheetDetail(id, title, subtitle, items, sections, confirmActionId, confirmActionLabel, maxHeightFraction, trailingActionId, trailingActionSfSymbol, trailingActionDetailId, discardTitle, discardMessage, discardConfirmLabel, discardCancelLabel, busy, announcement, edited, search, calendar)
+      val notice = pigeonVar_list[17] as PlatformNativeSheetItem?
+      val edited = pigeonVar_list[18] as Boolean?
+      val search = pigeonVar_list[19] as PlatformNativeSheetSearch?
+      val calendar = pigeonVar_list[20] as PlatformNativeSheetMonthCalendar?
+      return PlatformNativeSheetDetail(id, title, subtitle, items, sections, confirmActionId, confirmActionLabel, maxHeightFraction, trailingActionId, trailingActionSfSymbol, trailingActionDetailId, discardTitle, discardMessage, discardConfirmLabel, discardCancelLabel, busy, announcement, notice, edited, search, calendar)
     }
   }
   fun toList(): List<Any?> {
@@ -2488,6 +2482,7 @@ data class PlatformNativeSheetDetail (
       discardCancelLabel,
       busy,
       announcement,
+      notice,
       edited,
       search,
       calendar,
@@ -2501,7 +2496,7 @@ data class PlatformNativeSheetDetail (
       return true
     }
     val other = other as PlatformNativeSheetDetail
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.sections, other.sections) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionId, other.confirmActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionLabel, other.confirmActionLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.maxHeightFraction, other.maxHeightFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionId, other.trailingActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionSfSymbol, other.trailingActionSfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionDetailId, other.trailingActionDetailId) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardTitle, other.discardTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardMessage, other.discardMessage) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardConfirmLabel, other.discardConfirmLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardCancelLabel, other.discardCancelLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.busy, other.busy) && ConduitPlatformApisPigeonUtils.deepEquals(this.announcement, other.announcement) && ConduitPlatformApisPigeonUtils.deepEquals(this.edited, other.edited) && ConduitPlatformApisPigeonUtils.deepEquals(this.search, other.search) && ConduitPlatformApisPigeonUtils.deepEquals(this.calendar, other.calendar)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.items, other.items) && ConduitPlatformApisPigeonUtils.deepEquals(this.sections, other.sections) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionId, other.confirmActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.confirmActionLabel, other.confirmActionLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.maxHeightFraction, other.maxHeightFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionId, other.trailingActionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionSfSymbol, other.trailingActionSfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.trailingActionDetailId, other.trailingActionDetailId) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardTitle, other.discardTitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardMessage, other.discardMessage) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardConfirmLabel, other.discardConfirmLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.discardCancelLabel, other.discardCancelLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.busy, other.busy) && ConduitPlatformApisPigeonUtils.deepEquals(this.announcement, other.announcement) && ConduitPlatformApisPigeonUtils.deepEquals(this.notice, other.notice) && ConduitPlatformApisPigeonUtils.deepEquals(this.edited, other.edited) && ConduitPlatformApisPigeonUtils.deepEquals(this.search, other.search) && ConduitPlatformApisPigeonUtils.deepEquals(this.calendar, other.calendar)
   }
 
   override fun hashCode(): Int {
@@ -2523,13 +2518,14 @@ data class PlatformNativeSheetDetail (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.discardCancelLabel)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.busy)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.announcement)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.notice)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.edited)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.search)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.calendar)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetDetail(id=$id, title=$title, subtitle=$subtitle, items=$items, sections=$sections, confirmActionId=$confirmActionId, confirmActionLabel=$confirmActionLabel, maxHeightFraction=$maxHeightFraction, trailingActionId=$trailingActionId, trailingActionSfSymbol=$trailingActionSfSymbol, trailingActionDetailId=$trailingActionDetailId, discardTitle=$discardTitle, discardMessage=$discardMessage, discardConfirmLabel=$discardConfirmLabel, discardCancelLabel=$discardCancelLabel, busy=$busy, announcement=$announcement, edited=$edited, search=$search, calendar=$calendar)"
+    return "PlatformNativeSheetDetail(id=$id, title=$title, subtitle=$subtitle, items=$items, sections=$sections, confirmActionId=$confirmActionId, confirmActionLabel=$confirmActionLabel, maxHeightFraction=$maxHeightFraction, trailingActionId=$trailingActionId, trailingActionSfSymbol=$trailingActionSfSymbol, trailingActionDetailId=$trailingActionDetailId, discardTitle=$discardTitle, discardMessage=$discardMessage, discardConfirmLabel=$discardConfirmLabel, discardCancelLabel=$discardCancelLabel, busy=$busy, announcement=$announcement, notice=$notice, edited=$edited, search=$search, calendar=$calendar)"
   }
 }
 
@@ -2862,10 +2858,7 @@ data class PlatformNativeSheetModelSelectorRequest (
   val allowsCustomReasoningEffort: Boolean,
   val customReasoningEffortTitle: String,
   val customReasoningEffortHint: String,
-  /**
-   * The selected model's own settings (a coding agent's effort or service
-   * tier), one row each.
-   */
+  /** The selected model's own settings (effort, service tier), a row each. */
   val modelControls: List<PlatformNativeSheetModelControl>,
   /** What a control's row says while nothing is picked and it has no default. */
   val modelControlDefaultTitle: String
