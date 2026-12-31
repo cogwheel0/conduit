@@ -182,7 +182,7 @@ void standsFailed(SentMessage sent, ProviderContainer shownIn) {
     if (!sent.standsIn(shownIn)) return;
     final stays =
         chatId != null && shownIn.read(activeConversationProvider)?.id == chatId;
-    stays ? sent.safe().ignore() : sent.notSent();
+    stays && !sent.isOpen ? sent.safe().ignore() : sent.notSent();
   }
 
   try {
