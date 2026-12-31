@@ -1,0 +1,162 @@
+part of 'chat_page_answer_end_test.dart';
+
+/// Whether the page rests at the chat's end or goes along with what grows there.
+void _restsOrGoesAlong() {
+  // The server's newer copy comes after the chat was opened from what is stored.
+  group('a stored chat open at its end', () {
+    ChatMessage said(String id, String role, String content) => ChatMessage(
+      id: id,
+      role: role,
+      content: content,
+      timestamp: DateTime.utc(2026, 7, 13),
+    );
+    final asked = said('q', 'user', 'markAskedx tides?');
+    final answered = said('a', 'assistant', '${_answer(20)}\n\nmarkEndx');
+    final later = said('q2', 'user', 'markLaterx and tomorrow?');
+
+    Future<Map<String, double>> opened(
+      WidgetTester tester,
+      ProviderContainer app,
+      List<ChatMessage> messages,
+    ) async {
+      app
+          .read(activeConversationProvider.notifier)
+          .set(_chat('read').copyWith(messages: messages));
+      await _settle(tester);
+      return _lines(tester);
+    }
+
+    Finder toLatest() => find.bySemanticsLabel(_toLatest).hitTestable();
+    for (final (what, copy) in <(String, List<ChatMessage>)>[
+      (
+        'suggestions',
+        [
+          asked,
+          answered.copyWith(
+            followUps: const ['When is low tide?', 'And in winter?', 'Why?'],
+          ),
+        ],
+      ),
+      (
+        'a longer answer',
+        [
+          asked,
+          answered.copyWith(content: '${answered.content}\n\n${_answer(9)}'),
+        ],
+      ),
+      (
+        'one more turn',
+        [asked, answered, later, said('a2', 'assistant', _answer(9))],
+      ),
+      (
+        'a question from another device, whose answer is being written',
+        [
+          asked,
+          answered,
+          later,
+          said('a2', 'assistant', _answer(1)).copyWith(isStreaming: true),
+        ],
+      ),
+    ]) {
+      testWidgets('stays with $what, and has the way down', (tester) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        final chat = app.read(chatMessagesProvider.notifier);
+        try {
+          final before = await opened(tester, app, [asked, answered]);
+          check(before).containsKey('markEndx');
+          check(toLatest().evaluate()).isEmpty();
+
+          app
+              .read(activeConversationProvider.notifier)
+              .set(
+                _chat('read').copyWith(
+                  messages: copy,
+                  updatedAt: DateTime.utc(2026, 7, 14),
+                ),
+              );
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final now = _lines(tester);
+            check(
+              because: 'frame $frame',
+              {for (final line in before.keys) line: now[line]},
+            ).deepEquals(before);
+          }
+          check(chat.state).length.equals(copy.length);
+          if (copy.last.isStreaming) {
+            chat.appendToLastMessage('\n\n${_answer(9)}');
+            await _settle(tester);
+            check(_lines(tester)['markEndx']).equals(before['markEndx']);
+          }
+          await _settle(tester);
+          check(toLatest().evaluate()).isNotEmpty();
+
+          await tester.tap(toLatest());
+          await _settle(tester);
+          check(toLatest().evaluate()).isEmpty();
+          if (copy.last.isStreaming) {
+            // At the end again, it goes along.
+            chat.appendToLastMessage('\n\nmarkNowx');
+            await _settle(tester);
+            check(_lines(tester)).containsKey('markNowx');
+          }
+        } finally {
+          await close();
+        }
+      });
+    }
+
+    // In a test a stored text is prepared at once: the row's word for it is
+    // given here.
+    testWidgets('goes to the end of an answer whose text comes after it opened, '
+        'and stays there', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      void copy(ChatMessage answer) => app
+          .read(activeConversationProvider.notifier)
+          .set(
+            _chat('read').copyWith(
+              messages: [asked, answer],
+              updatedAt: DateTime.utc(2026, 7, 14),
+            ),
+          );
+      BuildContext answer() =>
+          tester.element(find.byType(AssistantMessageWidget).last);
+      try {
+        await opened(tester, app, [asked, answered.copyWith(content: 'So.')]);
+        AnswerComesNotification(answer()).dispatch(answer());
+        await tester.pump();
+        copy(answered);
+        await _settle(tester);
+        final before = _lines(tester);
+        check(before).containsKey('markEndx');
+
+        AnswerWholeNotification(answer()).dispatch(answer());
+        await tester.pump();
+        copy(answered.copyWith(followUps: const ['Why?', 'And in winter?']));
+        await _settle(tester);
+        check(find.text('Why?', skipOffstage: false).evaluate()).isNotEmpty();
+        check(_lines(tester)['markEndx']).equals(before['markEndx']);
+      } finally {
+        await close();
+      }
+    });
+
+    testWidgets('goes along with an answer that is being written as it opens', (
+      tester,
+    ) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        await opened(tester, app, [
+          asked,
+          answered.copyWith(isStreaming: true),
+        ]);
+        chat.appendToLastMessage('\n\n${_answer(9)}\n\nmarkNowx');
+        await _settle(tester);
+        check(_lines(tester)).containsKey('markNowx');
+      } finally {
+        await close();
+      }
+    });
+  });
+}

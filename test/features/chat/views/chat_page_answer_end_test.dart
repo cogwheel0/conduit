@@ -7,8 +7,8 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
-import 'package:conduit/features/chat/widgets/answer_words.dart'
-    show AnswerWholeNotification;
+import 'package:conduit/features/chat/widgets/answer_words.dart';
+import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -60,6 +60,7 @@ import '../../../support/native_database.dart';
 import '../../../support/temporary_folder.dart';
 
 part 'chat_page_formula_cases.dart';
+part 'chat_page_rest_cases.dart';
 
 class _Active extends ActiveConversationNotifier {
   _Active(this.initial);
@@ -347,9 +348,8 @@ void main() {
       check(offered('markAskedx tides?')).contains(l10n.delete);
       // It isn't in the chat yet.
       check(offered('And in winter?')).deepEquals([l10n.copy]);
-      const AnswerWholeNotification().dispatch(
-        tester.element(find.text('And in winter?')),
-      );
+      final asked = tester.element(find.text('And in winter?'));
+      AnswerWholeNotification(asked).dispatch(asked);
       await tester.pump();
       check(ended()).isFalse();
       turn.over();
@@ -358,6 +358,8 @@ void main() {
       await close();
     }
   });
+
+  _restsOrGoesAlong();
 
   // The way down ends at the buttons, whenever the suggestions come.
   for (final when in [

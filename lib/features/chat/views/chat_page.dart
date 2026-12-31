@@ -227,7 +227,8 @@ import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_row_layout_metadata.dart';
-import '../widgets/answer_words.dart' show AnswerWholeNotification;
+import 'shown_turns.dart';
+import '../widgets/answer_words.dart' show AnswerNotification;
 import '../widgets/chat_timeline_row.dart';
 import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/transcript_time_line.dart';
@@ -662,11 +663,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String? _lastConversationId;
   int _conversationOwnerGeneration = 0;
 
-  /// The turn on screen ended here: what still comes under it (suggestions)
-  /// no longer takes the page along. A row built anew does: it has another
-  /// height at first.
-  bool _followedTurnEnded = false;
-  List<String> _shownRowIds = const [];
+  final _turns = ShownTurns();
   // The conversation a transcript drag started in.
   int _dragOwnerGeneration = 0;
   int? _timelineHistoryIndexDesyncLogGeneration;
@@ -2919,8 +2916,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return debugShouldExposeScrollToLatestForTesting(
       hasScrollableContent: hasScrollableContent,
       pinAutoFollowing: _shouldAutoFollowPinnedTurn,
-      freeScrolling:
-          _timelineScrollMode == _ChatTimelineScrollMode.freeScrolling,
+      freeScrolling: switch (_timelineScrollMode) {
+        _ChatTimelineScrollMode.freeScrolling => true,
+        _ChatTimelineScrollMode.followingLatest => _turns.rest,
+        _ChatTimelineScrollMode.anchoringNewTurn => false,
+      },
       bottomAnchorDetached: _bottomAnchorController.isUserDetachedFromBottom,
       currentlyShowing: _showScrollToBottom,
       distanceFromLatest: distanceFromLatest,
@@ -3155,10 +3155,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _releasePinToRealLatest(smooth: false, explicitNavigation: false);
       return;
     }
-    if (_timelineScrollMode != _ChatTimelineScrollMode.followingLatest) {
-      setState(
-        () => _timelineScrollMode = _ChatTimelineScrollMode.followingLatest,
-      );
+    if (_timelineScrollMode != _ChatTimelineScrollMode.followingLatest ||
+        _turns.passesAnswer) {
+      setState(() {
+        _timelineScrollMode = _ChatTimelineScrollMode.followingLatest;
+        _turns.goAlong();
+      });
     }
     _bottomAnchorController.requestBottomAnchor();
     _syncLayoutBottomAnchor();
@@ -3244,7 +3246,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     _conversationOwnerGeneration += 1;
-    _followedTurnEnded = false;
+    _turns.reset();
     // Another chat: its own scroll decides whether the bar names it.
     _headerShowsTitle.value = false;
     markConversationRead(ref, outgoingId);
@@ -3285,7 +3287,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _hasPrewarmedAttachedViewport = false;
     _lastVisibleMessageIds = const <String>{};
     _conversationOwnerGeneration += 1;
-    _followedTurnEnded = false;
+    _turns.reset();
     _headerShowsTitle.value = false;
     _cancelExplicitLatestNavigation();
     _cancelPendingViewportNavigation();
@@ -3665,7 +3667,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
     final messages = watchRef.read(shownChatMessagesProvider);
-    if (_hasActiveStreamingAssistant(messages)) _followedTurnEnded = false;
     _releasePinWhosePromptLeft(messages);
     final pinnedAssistantId = _pinnedStreamingMessageId;
     final pinnedAssistantPhase = pinnedAssistantId == null
@@ -3903,10 +3904,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     final rowIds = [for (final id in messageIds) _rowId(id)];
-    if (!listEquals(rowIds, _shownRowIds)) _followedTurnEnded = false;
-    _shownRowIds = rowIds;
     final follows =
         _timelineScrollMode == _ChatTimelineScrollMode.followingLatest;
+    final running = _activeStreamingAssistantId(messages);
+    _turns.show(
+      rowIds,
+      running: running == null ? null : _rowId(running),
+      mayComeUnder:
+          follows && !ref.read(chatVoiceModeControllerProvider).isActive,
+    );
     final viewport = ChatTimelineViewport(
       controller: _timelineViewportController,
       ownerGeneration: _conversationOwnerGeneration,
@@ -3943,11 +3949,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       physics: platformAlwaysScrollablePhysics(context),
       maintainVisibleAnchor:
           _timelineScrollMode == _ChatTimelineScrollMode.freeScrolling ||
-          (follows && _followedTurnEnded),
-      followLatest: follows && !_followedTurnEnded,
+          (follows && _turns.rest),
+      followLatest: follows && !_turns.rest,
       pinAutomatic: _shouldAutoFollowPinnedTurn,
       hideUntilSettled: hideForInitialPin,
-      turnEnded: _followedTurnEnded,
+      turnEnded: _turns.rest,
+      restsAtEnd: follows && _turns.rest,
       onPointerDown: () {
         // Ramp the ProMotion panel before the drag even clears touch slop;
         // waiting for drag-start leaves the fling's first stretch at 40 Hz.
@@ -4008,13 +4015,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onNativeScrollToTop: _handleNativeScrollToTop,
       rowBuilder: rowBuilder,
     );
-    return NotificationListener<AnswerWholeNotification>(
-      onNotification: (_) {
-        // By the answer's own end, as its row: the stream can close later.
-        if (!_followedTurnEnded &&
-            !_hasActiveStreamingAssistant(ref.read(chatMessagesProvider))) {
-          setState(() => _followedTurnEnded = true);
-        }
+    return NotificationListener<AnswerNotification>(
+      onNotification: (answer) {
+        final running = _hasActiveStreamingAssistant(
+          ref.read(chatMessagesProvider),
+        );
+        if (_turns.note(answer, running: running)) setState(() {});
         return true;
       },
       child: NotificationListener<PageOpenedNotification>(
