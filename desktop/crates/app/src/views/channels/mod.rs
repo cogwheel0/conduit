@@ -217,6 +217,7 @@ impl ChannelPane {
                 s.start_editing(Some(id), in_thread, cx);
                 s.edit_draft = text;
             }
+            s.put_back_edits(words.read(cx).waiting_edits.clone(), cx);
         });
         let mut subscriptions = vec![
             cx.subscribe(&store, |this, _, e: &ChannelStoreEvent, cx| {
@@ -299,11 +300,11 @@ impl ChannelPane {
     /// listening, and the channel is no longer in front.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let edit = store.edit();
+        let (edit, waiting) = (store.edit(), store.waiting_edits());
         let (replying_to, choices) = (store.replying_to.clone(), store.reply_choices);
         self.words.update(cx, |w, _| {
             (w.edit, w.replying_to, w.shown) = (edit, replying_to, None);
-            w.reply_choices = choices;
+            (w.waiting_edits, w.reply_choices) = (waiting, choices);
         });
         for unsent in self.store.update(cx, |s, cx| s.close(cx)) {
             self.words.update(cx, |w, _| w.not_sent(unsent));

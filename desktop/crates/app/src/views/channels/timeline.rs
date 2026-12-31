@@ -351,6 +351,8 @@ impl ChannelTimeline {
         let field = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(1, 12);
             s.set_value(text, window, cx);
+            let end = s.value().len();
+            s.set_selected_range(end..end, cx);
             s.submit_on_enter(true)
         });
         let message_id = id.to_string();
@@ -681,6 +683,7 @@ impl ChannelTimeline {
                             .child(
                                 div()
                                     .flex_1()
+                                    .min_w_0()
                                     .text_size(px(m.caption))
                                     .text_color(r.text_subtle)
                                     .child(SharedString::from(l.desktop_channel_edit_hint())),
