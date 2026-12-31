@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/notes/providers/notes_providers.dart'
+    show durableUpdateNote;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -30,6 +32,9 @@ class _OneByOne implements HttpClientAdapter {
   final HttpClientAdapter web;
   final log = <String>[];
   Future<void> _last = Future.value();
+
+  /// Told what is answered next.
+  void Function(String name)? onAnswer;
 
   /// Whether a chat can be made.
   bool createsChats = true;
@@ -67,6 +72,7 @@ class _OneByOne implements HttpClientAdapter {
     final name = _nameOf(options);
     await Future<void>.delayed(isOfSync(name) ? _aRead : _short);
     log.add(name);
+    onAnswer?.call(name);
     mine.complete();
     final page = int.parse('${options.queryParameters['page'] ?? 1}');
     if (name == 'create') {
@@ -262,6 +268,43 @@ void main() {
       check(reads() - before).equals(1);
     });
 
+    // The sync asks for the note with the note locked, and the edit wants the lock.
+    inSync('an edit of a note that is looked for on the server is stored at once',
+        (clock) {
+      app.db.notesDao
+          .mergeServerNote(
+            serverRaw: {
+              'id': 'gone',
+              'user_id': app.user!.id,
+              'title': 'Birds',
+              'data': <String, dynamic>{},
+              'created_at': 1000,
+              'updated_at': 1000,
+            },
+            readerId: app.user!.id,
+          )
+          .ignore();
+      clock.elapse(_short);
+      // A message goes out right as the list without the note is there.
+      final sends = app.container.read(apiServiceProvider)!.sendsAhead;
+      server.onAnswer = (name) {
+        if (name == 'list /api/v1/notes/') sends.begin();
+      };
+      app.engine.letGoneNotesGo().ignore();
+      for (var waits = 0; waits < 500 && sends.isEmpty; waits++) {
+        clock.elapse(_short);
+      }
+      check(sends.isEmpty).isFalse();
+      clock.elapse(const Duration(seconds: 3));
+
+      String? stored;
+      durableUpdateNote(app.container, app.db, id: 'gone', title: 'Herons')
+          .then((note) => stored = note?.title)
+          .ignore();
+      clock.elapse(_short);
+      check(stored).equals('Herons');
+    });
+
     inSync('a server that never answers holds it up for ten seconds', (clock) {
       app.container.read(apiServiceProvider)!.sendsAhead.begin();
       final before = reads();
@@ -281,12 +324,11 @@ void main() {
   });
 
   test('what an earlier message started is a message of its own', () async {
-    final app = ChatApp(
-      AppDatabase(NativeDatabase.memory()),
-      AppDatabase(NativeDatabase.memory()),
-      null,
-      online: true,
-    );
+    final db = AppDatabase(NativeDatabase.memory());
+    final device = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    addTearDown(device.close);
+    final app = ChatApp(db, device, null, online: true);
     addTearDown(app.container.dispose);
     late final Future<GoingMessage?> Function() later;
     final first = await goingAhead(app.container, (message) async {

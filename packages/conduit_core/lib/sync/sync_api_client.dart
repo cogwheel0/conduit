@@ -398,6 +398,12 @@ class ApiSyncApiClient
     afterSends: true,
   );
 
+  @override
+  Future<SyncApiClient> sendsPassed() async {
+    await _sendsPassed();
+    return ApiSyncApiClient._owned(api, _ownsDatabase, _session);
+  }
+
   Future<void> _sendsPassed() =>
       _afterSends ? sendsAhead.letThemPass() : Future.value();
 
@@ -454,8 +460,7 @@ class ApiSyncApiClient
 
   @override
   Future<bool> probeChatExists(String id) async {
-    // Never after the sends: it is asked with the chat locked, which a message for
-    // that chat waits for.
+    await _sendsPassed();
     // §7.5 reconcile-only: 404 AND the vendored normal-user 401 NOT_FOUND both
     // mean "gone". Any other failure rethrows so the reconcile loop skips
     // (does NOT purge) this candidate this run.

@@ -99,12 +99,23 @@ abstract interface class KnowsSends {
   /// out then. Not for what a message or an opened chat needs: it would wait for
   /// itself.
   SyncApiClient afterSends();
+
+  /// Once the messages that go out now have passed, where this one's reads let them:
+  /// a client whose reads don't.
+  Future<SyncApiClient> sendsPassed();
 }
 
 /// [client] for the sync's own reads ([KnowsSends.afterSends]).
 SyncApiClient? forSync(SyncApiClient? client) => switch (client) {
   final KnowsSends known => known.afterSends(),
   _ => client,
+};
+
+/// [client] for a read under a lock, to be had before the lock is taken: whoever
+/// wants the lock, a person's edit among them, must not wait for somebody's message.
+Future<SyncApiClient> forLocked(SyncApiClient client) => switch (client) {
+  final KnowsSends known => known.sendsPassed(),
+  _ => Future.value(client),
 };
 
 /// The messages that go to the server of [client], if it knows of any.
