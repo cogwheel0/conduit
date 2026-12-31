@@ -115,6 +115,62 @@ fn a_question_edited_stands_there_once(cx: &mut TestAppContext) {
     assert_eq!(keys(&store, cx), ["u1", "a1", "u3", "a3"]);
 }
 
+/// Hermes keeps the question's id: the copy from before the edit, which has it too, is not
+/// the edited one. What was there doesn't come back, whatever is read on the way.
+#[gpui_kit::test]
+fn a_question_edited_under_its_id_stands_there_once(cx: &mut TestAppContext) {
+    // Sent again as it is where it got no answer.
+    for (words, answered) in [("Low water?", true), ("High water?", false)] {
+        let daemon = FakeDaemon::new();
+        let mut before = vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message("u2", "user", "High water?"),
+        ];
+        if answered {
+            before.push(message("a2", "assistant", "At six"));
+        }
+        daemon.returns::<methods::ChatsGet>(chat("c1", before));
+        daemon.returns::<methods::TurnsEdit>(SendTurnAccepted {
+            user_message_id: "u2".into(),
+            ..accepted(3)
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let texts = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                let items = s.rows().iter().filter_map(|row| s.item(*row));
+                items.map(|item| item.text).collect::<Vec<_>>()
+            })
+        };
+        // Asked for before the edit.
+        let read = daemon.hold::<methods::ChatsGet>();
+        store.update(cx, |s, cx| s.fetch(cx));
+        store.update(cx, |s, cx| s.edit("u2", words.into(), cx));
+        cx.run_until_parked();
+        let shown = ["High water?", "At six", words, ""];
+        assert_eq!(texts(cx), shown, "accepted");
+        store.update(cx, |s, cx| s.on_event(&turn_started("a3", &[]), cx));
+        assert_eq!(texts(cx), shown, "its answer begins");
+        read.release();
+        cx.run_until_parked();
+        assert_eq!(texts(cx), shown, "a copy from before");
+
+        let mut writes = message("a3", "assistant", "");
+        writes.streaming = true;
+        let now = vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message("u2", "user", words),
+            writes,
+        ];
+        daemon.returns::<methods::ChatsGet>(chat("c1", now));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(texts(cx), shown, "stored");
+        assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a3"]);
+    }
+}
+
 /// The only question of a chat, edited: nothing that was there stays, so
 /// nothing stored tells what is new.
 #[gpui_kit::test]

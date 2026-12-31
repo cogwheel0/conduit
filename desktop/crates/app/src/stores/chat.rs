@@ -390,6 +390,8 @@ pub struct PendingMessage {
     pub held: Vec<Arc<Vec<u8>>>,
     /// The question an edit replaces.
     pub replaces: Option<String>,
+    /// What that said.
+    pub replaces_text: String,
     /// When it was sent, as its stored copy will say.
     pub sent_ms: i64,
 }
@@ -402,6 +404,7 @@ impl PendingMessage {
             files: vec![],
             held: vec![],
             replaces: None,
+            replaces_text: String::new(),
             sent_ms: chrono::Local::now().timestamp_millis(),
         }
     }
@@ -1665,16 +1668,13 @@ impl ChatStore {
     fn settle(&mut self) -> bool {
         self.pictures_stored();
         self.lay_finished();
+        if (self.pending.as_ref()).is_some_and(|asked| self.is_stored(asked)) {
+            self.pending = None;
+        }
         let Some(detail) = self.detail.as_ref() else {
             return false;
         };
         let messages = &detail.messages;
-        if let Some(pending) = &self.pending
-            && let Some(id) = &pending.message_id
-            && messages.iter().any(|m| &m.id == id)
-        {
-            self.pending = None;
-        }
         let mut behind = false;
         // An answer the daemon queued instead of starting gets no turn
         // events, so its overlay never stops streaming: the stored row that
@@ -3868,6 +3868,9 @@ impl ChatStore {
         let edited = message_id.to_string();
         let pending = PendingMessage {
             replaces: Some(message_id.to_string()),
+            replaces_text: (self.messages().iter())
+                .find(|m| m.id == message_id)
+                .map_or_else(String::new, |m| m.content.clone()),
             ..PendingMessage::new(text)
         };
         let sent = self.send_begins(pending.clone(), cx);

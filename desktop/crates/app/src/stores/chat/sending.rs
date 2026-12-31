@@ -95,6 +95,9 @@ impl ChatStore {
     /// copy, if that is here.
     pub(super) fn pictures_stored(&mut self) {
         let Some(pending) = &self.pending else { return };
+        if !self.is_stored(pending) {
+            return;
+        }
         let mut stored = self.messages().iter();
         let Some(stored) = stored.find(|m| Some(&m.id) == pending.message_id.as_ref()) else {
             return;
@@ -131,12 +134,26 @@ impl ChatStore {
 
     /// The question on its way, until the stored copy has it.
     pub(super) fn pending_shown(&self) -> Option<&PendingMessage> {
+        self.pending.as_ref().filter(|asked| !self.is_stored(asked))
+    }
+
+    /// Whether the stored copy has the question `asked`. Hermes keeps the id of one that is
+    /// edited: a copy from before has that too, with the old words, or without the answer
+    /// where it was sent again as it was.
+    pub(super) fn is_stored(&self, asked: &PendingMessage) -> bool {
         let messages = self.messages();
-        self.pending.as_ref().filter(|p| {
-            p.message_id
-                .as_ref()
-                .is_none_or(|id| !messages.iter().any(|m| &m.id == id))
-        })
+        let mut from = messages.iter();
+        let Some(stored) = from.find(|m| Some(&m.id) == asked.message_id.as_ref()) else {
+            return false;
+        };
+        if asked.message_id != asked.replaces || stored.content != asked.replaces_text {
+            return true;
+        }
+        let Some(live) = &self.live else {
+            return true;
+        };
+        let ended = self.ended_at.get(&live.message_id);
+        from.any(|m| m.id == live.message_id) || ended.is_some_and(|at| self.shown_read >= *at)
     }
 
     /// The stored messages that stay while a question is on its way: an edit

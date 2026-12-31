@@ -207,6 +207,30 @@ impl ChatStore {
         }
     }
 
+    /// Whether an answer written anew has its question asked again, which has the time of that
+    /// then, in the core as at Hermes: no time is above the answer.
+    pub fn asks_again(&self) -> bool {
+        (self.detail.as_ref()).is_some_and(|detail| detail.hermes.is_some())
+    }
+
+    /// Message `at`, if it is the question asked again for an answer that isn't stored yet.
+    pub fn asked_again(&self, at: usize) -> Option<Unstored<'_>> {
+        let messages = self.messages();
+        let live = self.live.as_ref().filter(|live| live.continued.is_none());
+        let live = live.filter(|_| self.stored_live().is_none());
+        let live = live.and_then(|live| Some((live, self.replaced_at(live)?)));
+        let ended = self.finished.as_ref().filter(|ended| ended.anew);
+        let ended = ended.map(|ended| &ended.answer).and_then(|answer| {
+            let mut stands = messages.iter();
+            Some((answer, stands.position(|m| m.id == answer.message_id)?))
+        });
+        let asks = |m: &ChatMessageDto| m.role == "user" && m.server_written.is_none() && !m.hidden;
+        let mut answers = live.into_iter().chain(ended).filter(|_| self.asks_again());
+        let (answer, _) =
+            answers.find(|(_, place)| messages[..*place].iter().rposition(asks) == Some(at))?;
+        Some((answer.began_ms, &messages[..at], self.remote_has_older))
+    }
+
     /// Message `at`, if it stands in for one that isn't stored yet, and whether that is an
     /// answer written anew: whether it has a time above it is not known then.
     pub fn stood_in(&self, at: usize) -> Option<(Unstored<'_>, bool)> {
@@ -215,7 +239,7 @@ impl ChatStore {
         let message = messages.get(at)?;
         let (ms, anew) = if Some(message) == ended.question.as_ref() {
             (message.timestamp_ms, false)
-        } else if ended.anew && message.id == ended.answer.message_id {
+        } else if ended.anew && !self.asks_again() && message.id == ended.answer.message_id {
             (ended.answer.began_ms, true)
         } else {
             return None;
