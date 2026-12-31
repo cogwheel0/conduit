@@ -4379,6 +4379,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               ? null
               : localEchoRowForMessage(chatId, trailingUser),
           assistant: localEchoRowForMessage(chatId, assistant),
+          followsNothing:
+              trailingUser?.metadata?.containsKey('parentId') == true &&
+              message_tree.chatMessageParentId(trailingUser!) == null,
         );
       });
     } catch (error, stackTrace) {
@@ -4508,9 +4511,9 @@ List<Map<String, dynamic>>? _outputContinuedWith(
 /// Top-level (rather than a notifier method) so tests can pin payload
 /// completeness against the ChatMessage model.
 ///
-/// The `parentId` written here is only a placeholder for the payload map:
-/// `MessagesDao.upsertLocalEchoTurn` re-parents these rows via `_withParent`,
-/// rewriting both the row and `payload['parentId']` to the branch tip.
+/// The `parentId` is the one the message names. `MessagesDao.upsertLocalEchoTurn`
+/// goes by it only for a question not stored yet, and writes the parent it finds
+/// to both the row and `payload['parentId']`.
 ///
 /// The payload must carry every durable server-shape field the message has:
 /// the sync outbox rebuilds the full chat blob from these rows and the
