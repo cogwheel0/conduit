@@ -35,6 +35,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart' show appLifecycleProvider;
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
+import 'package:conduit_core/testing/still_time.dart';
 import 'package:dio/dio.dart'
     show CancelToken, DioException, RequestOptions, Response;
 import 'package:drift/native.dart';
@@ -301,7 +302,27 @@ class _Connection extends Notifier<HermesBackendService?> {
   @override
   HermesBackendService? build() => _first;
 
-  void use(HermesBackendService other) => state = other;
+  /// As the app does, which closes the one before.
+  void use(HermesBackendService other) {
+    final before = state;
+    state = other;
+    before?.close();
+  }
+}
+
+/// The app's phase, and how many listen to it.
+class _Front extends FakeAppLifecycle {
+  int listeners = 0;
+
+  @override
+  Stream<AppLifecyclePhase> get changes => Stream.multi((listener) {
+    listeners++;
+    final phases = super.changes.listen(listener.addSync);
+    listener.onCancel = () {
+      listeners--;
+      return phases.cancel();
+    };
+  }, isBroadcast: true);
 }
 
 /// A Hermes chat of two questions with their answers.
@@ -320,7 +341,7 @@ class _Chat {
       api ?? desktopGatewayService(hermes.gateway, hermes.stored),
     ),
   );
-  final front = FakeAppLifecycle();
+  final front = _Front();
   late final app = ProviderContainer(
     overrides: [
       appLifecycleProvider.overrideWithValue(front),
@@ -894,7 +915,9 @@ void main() {
         ('though its page has read the chat before', true, false),
         ('though the first read fails then, too', false, true),
       ]) {
-        test('an edited question comes back once Hermes is, $what', () async {
+        // The wait for the next try stands still: only the app in front ends it.
+        test('an edited question comes back once Hermes is, $what',
+            () => StillTime().run(() async {
           final chat = await _Chat.opened(authority: authority);
           final before = chat.messages;
           chat.hermes
@@ -949,20 +972,66 @@ void main() {
           check(
             await store.read(scope, 'local:hermes_stored-1'),
           ).isNotNull().contains('Ice?');
+        }));
+      }
+
+      for (final at in ['as the socket is cut', 'as the history is read', 'later']) {
+        test('comes back without a word where another connection is chosen $at',
+            () async {
+          final chat = await _Chat.opened(authority: authority);
+          await chat.asks('Plates?', receipt: true);
+          final before = chat.messages;
+          void switches() =>
+              chat.app.read(chat.connection.notifier).use(_ApiServer());
+          chat.hermes
+            ..leavesAt = authority ? 'rewind' : 'prompt.submit'
+            ..historyStays = false
+            ..asItLeaves = () {
+              if (at == 'as the socket is cut') switches();
+              if (at != 'as the history is read') return;
+              chat.hermes.stored.onRequest = (_) {
+                chat.hermes.stored.onRequest = null;
+                switches();
+              };
+            };
+          await regenerateHistoricalMessageById(chat.app, 'a2');
+          if (at == 'later') {
+            check(chat.messages.last.error).isNotNull();
+            switches();
+            await pumpEventQueue();
+          }
+          check(chat.messages).deepEquals(before);
+          check(
+            chat.app.read(activeConversationProvider)!.messages,
+          ).deepEquals(before);
         });
       }
 
-      test('comes back without a word where another connection is chosen as the '
-          'socket is cut', () async {
+      test('an edited question waits for its history no longer than its '
+          'connection is there, and keeps its words', () async {
         final chat = await _Chat.opened(authority: authority);
-        final before = chat.messages;
         chat.hermes
           ..leavesAt = authority ? 'rewind' : 'prompt.submit'
-          ..historyStays = false
-          ..asItLeaves = () =>
-              chat.app.read(chat.connection.notifier).use(_ApiServer());
-        await regenerateHistoricalMessageById(chat.app, 'a2');
-        check(chat.messages).deepEquals(before);
+          ..historyStays = false;
+        check(await chat.edit('Ice?')).isTrue();
+        final page = chat.messages;
+        final kept = chat.app.read(sentMessagesProvider).of('u2')!;
+        final listeners = chat.front.listeners;
+        chat.hermes
+          ..leavesAt = null
+          ..stored.fails = true
+          ..gateway.comeBack();
+        final service =
+            chat.app.read(hermesApiServiceProvider)! as HermesDesktopApiService;
+        await service.hearEndsAgain();
+        await pumpEventQueue();
+        check(chat.front.listeners).isGreaterThan(listeners);
+        service.close();
+        await pumpEventQueue();
+        check(chat.front.listeners).isLessOrEqual(listeners);
+        check(chat.messages).deepEquals(page);
+        check(kept.isOpen).isTrue();
+        check(chat.app.read(sentMessagesProvider).of('u2')).identicalTo(kept);
       });
 
       test('another answer that is not finished is asked after, though this app '

@@ -329,6 +329,7 @@ Future<void> _regenerateShownHermesAnswer(
   required Model? model,
   required Future<void> Function(HermesShownAnswer shown) ask,
   void Function()? onTaken,
+  void Function()? onBackLate,
 }) async {
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -382,6 +383,7 @@ Future<void> _regenerateShownHermesAnswer(
     index: index,
     ask: ask,
     onTaken: onTaken,
+    onBackLate: onBackLate,
   );
 }
 
@@ -410,6 +412,9 @@ Future<bool?> _hermesHistoryHas(
 /// [_hermesHistoryHas] once Hermes is back, for answer [answerId] of [chat], which
 /// stands there failed until then. If Hermes never got its question, the chat is read
 /// again without it, and the words of an edit, [kept], are in the message box.
+///
+/// Once [service] is closed nobody can say it here any more: [closed] is called then,
+/// unless that turn was asked again since.
 void _settleOnceRead(
   ProviderContainer container,
   HermesDesktopApiService service,
@@ -417,11 +422,13 @@ void _settleOnceRead(
   EditPlace place, {
   required String answerId,
   required SentMessage? kept,
+  required void Function() closed,
 }) {
   final session = chat.metadata['hermesSessionId'] as String;
   final run = _hermesRunOf(container, chat, answerId);
   final reach = HermesReachWait(lifecycle: container.read(appLifecycleProvider));
   late final StreamSubscription<String> changes;
+  final over = Completer<void>();
   var looks = false;
   Future<void> look() async {
     if (looks) return;
@@ -430,10 +437,13 @@ void _settleOnceRead(
     do {
       has = await _hermesHistoryHas(service, chat, place);
       // Back, and gone again: a later change looks once more.
-    } while (has == null && await reach.again());
+    } while (has == null &&
+        !over.isCompleted &&
+        await reach.again(until: over.future) &&
+        !over.isCompleted);
     looks = false;
     reach.close();
-    if (has == null) return;
+    if (has == null || over.isCompleted) return;
     unawaited(changes.cancel());
     try {
       final now = _hermesRunOf(container, chat, answerId);
@@ -454,7 +464,18 @@ void _settleOnceRead(
   kept?.isOpen = true;
   changes = service.transcriptChanges
       .where((changed) => changed == session)
-      .listen((_) => unawaited(look()));
+      .listen(
+        (_) => unawaited(look()),
+        onDone: () {
+          over.complete();
+          try {
+            final now = _hermesRunOf(container, chat, answerId);
+            if (now == null || identical(now, run)) closed();
+          } on StateError {
+            // The app or its window closes.
+          }
+        },
+      );
   service.readAgainOnceBack(session);
 }
 
@@ -472,6 +493,7 @@ Future<void> _askHermesAgain(
   Future<void>? ended,
   SentMessage? kept,
   void Function()? onTaken,
+  void Function()? onBackLate,
 }) async {
   final service = ref.read(hermesApiServiceProvider);
   final config =
@@ -519,6 +541,16 @@ Future<void> _askHermesAgain(
     _putHermesRowsBack(ref, restored);
     // A regenerate shows its old answer again itself first.
     if (replaces == null) keepHermesChatAsShown(ref);
+  }
+
+  // Nobody can be asked any more. The chat is that connection's: it is read there
+  // as it is opened, and an edit's words are settled with it.
+  bool isLeftBehind() {
+    if (replaces == null || !isSwitched()) return false;
+    shown() == null
+        ? _forgetHermesAnswers(ref, active, [answer.id])
+        : takeBack();
+    return true;
   }
 
   // Hermes can take long to end an answer, or to tell its history. A Stop doesn't wait
@@ -573,14 +605,7 @@ Future<void> _askHermesAgain(
       isWanted = false;
       asking?.ignore();
     }
-    // Nobody can be asked any more. The chat is that connection's: it is read there
-    // as it is opened, and an edit's words are settled with it.
-    if (isOpen && replaces != null && isSwitched()) {
-      shown() == null
-          ? _forgetHermesAnswers(ref, active, [answer.id])
-          : takeBack();
-      return;
-    }
+    if (isOpen && isLeftBehind()) return;
     final run = goesOut && !hasIt
         ? _hermesRunOf(ref, active, answer.id)
         : null;
@@ -596,6 +621,7 @@ Future<void> _askHermesAgain(
           answerErrorFor(AnswerErrorCode.unreachable, _hermesSource(ref)),
         );
       }
+      if (said == null && isLeftBehind()) return;
       if (said == null &&
           service is HermesDesktopApiService &&
           !isSwitched()) {
@@ -606,6 +632,9 @@ Future<void> _askHermesAgain(
           cut!,
           answerId: answer.id,
           kept: kept,
+          closed: () {
+            if (isLeftBehind()) onBackLate?.call();
+          },
         );
       }
     }

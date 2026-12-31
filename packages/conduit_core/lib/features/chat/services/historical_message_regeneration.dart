@@ -372,16 +372,11 @@ Future<void> regenerateHistoricalMessageById(
     return;
   }
   var mutatedState = false;
-  // What the page had, where that can come back.
-  List<ChatMessage>? rowsToShowAgain() {
-    if (mutation.ownsCurrentState(ref, mutationRegistry)) {
-      return originalMessages;
-    }
+  // A Hermes chat has the old answer back by itself, still set aside. What
+  // changed above the question meanwhile stays.
+  List<ChatMessage>? hermesRowsAgain() {
     final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
-    // A Hermes chat has the old answer back by itself, still set aside. What
-    // changed above the question meanwhile stays.
-    if (!mutation.ownsContext(ref, mutationRegistry) ||
-        page.lastOrNull?.id != assistantMessageId ||
+    if (page.lastOrNull?.id != assistantMessageId ||
         page.last.metadata?['archivedVariant'] != true ||
         !isNativeHermesConversation(activeAtStart)) {
       return null;
@@ -390,6 +385,16 @@ Future<void> regenerateHistoricalMessageById(
       ...page.take(page.length - 1),
       ...originalMessages.skipWhile((it) => it.id != assistantMessageId),
     ];
+  }
+
+  // What the page had, where that can come back.
+  List<ChatMessage>? rowsToShowAgain() {
+    if (mutation.ownsCurrentState(ref, mutationRegistry)) {
+      return originalMessages;
+    }
+    return mutation.ownsContext(ref, mutationRegistry)
+        ? hermesRowsAgain()
+        : null;
   }
 
   // The archive marker holds stored copies of the chat off only while the
@@ -426,6 +431,9 @@ Future<void> regenerateHistoricalMessageById(
         model: turn,
         hermesQuestion: hermesQuestion,
         onHermesTaken: onHermesTaken,
+        onHermesBackLate: () {
+          if (hermesRowsAgain() case final rows?) showRowsAgain(ref, rows);
+        },
       );
       // It gave up without an error: nothing took the answer's place.
       if (rowsToShowAgain() case final rows?) showRowsAgain(ref, rows);

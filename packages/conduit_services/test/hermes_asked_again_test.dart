@@ -268,7 +268,7 @@ void main() {
       check(gateway.paramsOf('prompt.submit')).length.equals(stopFirst ? 1 : 0);
       if (!stopFirst) check(gateway.paramsOf('session.mutate')).isEmpty();
       fresh.releaseScope(chat);
-    }, timeout: const Timeout(Duration(seconds: 20)));
+    });
   }
 
   // The Mac's Stop. Hermes keeps the question and its answer, as it hears of nothing.
@@ -324,7 +324,7 @@ void main() {
       ]).isEmpty();
       check(told).isEmpty();
       check(turns.isRunning(chat)).isFalse();
-    }, timeout: const Timeout(Duration(seconds: 20)));
+    });
   }
 
   test('a regenerate ends where Hermes\'s settings change before it is sent', () async {
@@ -357,7 +357,7 @@ void main() {
     await ended;
     check(turns.isRunning(chat)).isFalse();
     check(gateway.paramsOf('prompt.submit')).isEmpty();
-  }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 
   test('a regenerate whose model switch is declined ends with the note on it, and '
       'the chat goes on', () async {
@@ -375,5 +375,5 @@ void main() {
     check(told).contains('turn.completed');
     check(turns.isRunning(chat)).isFalse();
     check(gateway.paramsOf('prompt.submit')).isEmpty();
-  }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 }
