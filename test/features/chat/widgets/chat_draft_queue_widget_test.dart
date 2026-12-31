@@ -18,6 +18,8 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -279,6 +281,7 @@ Future<_Rig> _pump(
   List<Override> overrides = const [],
   VoidCallback? onVoiceCall,
   Model model = const Model(id: 'model-1', name: 'Model 1'),
+  bool hermesChat = false,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   _openDatabases.add(db);
@@ -308,18 +311,20 @@ Future<_Rig> _pump(
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
         activeConversationProvider.overrideWith(
-          () => _ActiveChat(
-            withChatStorageProvenance(
-              Conversation(
-                id: _chatId,
-                title: 'chat',
-                createdAt: DateTime.utc(2026, 10, 6),
-                updatedAt: DateTime.utc(2026, 10, 6),
-                messages: messages,
-              ),
-              ChatStorageKind.openWebUi,
-            ),
-          ),
+          () {
+            final chat = Conversation(
+              id: _chatId,
+              title: 'chat',
+              createdAt: DateTime.utc(2026, 10, 6),
+              updatedAt: DateTime.utc(2026, 10, 6),
+              messages: messages,
+            );
+            return _ActiveChat(
+              hermesChat
+                  ? markNativeHermesConversation(chat)
+                  : withChatStorageProvenance(chat, ChatStorageKind.openWebUi),
+            );
+          },
         ),
         chatMessagesProvider.overrideWith(_Messages.new),
         selectedModelProvider.overrideWith(() => _Selected(model)),
@@ -600,6 +605,7 @@ void main() {
     final rig = await _pump(
       tester,
       streaming: false,
+      hermesChat: true,
       model: hermesSyntheticModel(name: 'Hermes'),
       overrides: [
         chatDraftQueueOfferProvider.overrideWithValue(false),
