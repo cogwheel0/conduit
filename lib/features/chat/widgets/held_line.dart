@@ -28,25 +28,42 @@ double _offsetInParent(RenderObject box) => switch (box.parentData) {
 class HeldLine {
   HeldLine._(this._found);
 
-  /// The first text of [row] that begins between [from] and [to], from the
-  /// row's top, and the texts around it; else the one that reaches past [from].
+  /// The words of [row] first read between [from] and [to], from the row's top,
+  /// and the texts after them. In a text that the screen's top cuts, that is its
+  /// first line on screen.
   static HeldLine? of(RenderObject row, {required double from, double? to}) {
     final found = <_Text>[];
-    _Text? cut;
     _visitTexts(row, 0, (text, top) {
       if (to != null && top >= to) return false;
-      if (top >= from) {
-        found.add((box: text, words: text.text.toPlainText(), top: top));
-      } else if (top + text.textSize.height > from) {
-        cut = (box: text, words: text.text.toPlainText(), top: top);
+      final end = top + text.textSize.height;
+      if (top >= from || end > from) {
+        final line = top >= from ? null : _firstLine(text, from - top);
+        found.add((
+          box: text,
+          words: text.text.toPlainText(),
+          line: line,
+          top: top + _lineTop(text, line),
+        ));
       }
       return found.length < _kept;
     });
-    // One that the screen's top cuts comes second: what stands under it may
-    // take the place of the first and be taller, as a formula of its source.
-    if (cut case final cut?) found.insert(found.isEmpty ? 0 : 1, cut);
     return found.isEmpty ? null : HeldLine._(found);
   }
+
+  /// Where the first line of [text] begins that is whole below [from], or the
+  /// one that [from] cuts where that is the last.
+  static TextPosition _firstLine(RenderParagraph text, double from) {
+    final cut = text.getPositionForOffset(Offset(0, from));
+    final cutTop = _lineTop(text, cut);
+    if (cutTop >= from) return cut;
+    final next = cutTop + text.getFullHeightForCaret(cut) + 1;
+    return next < text.textSize.height
+        ? text.getPositionForOffset(Offset(0, next))
+        : cut;
+  }
+
+  static double _lineTop(RenderParagraph text, TextPosition? line) =>
+      line == null ? 0 : text.getOffsetForCaret(line, Rect.zero).dy;
 
   /// One of them may be the very text that changes.
   static const int _kept = 3;
@@ -60,26 +77,24 @@ class HeldLine {
     final first = _found.first;
     // All of them: a box can hold the same words from another place by now.
     if (_found.every((text) => _isStill(text, row))) {
-      return _topWithin(row, first.box);
+      return _topWithin(row, first.box) + _lineTop(first.box, first.line);
     }
-    final now = <(String, double)>[];
+    final now = <(String, RenderParagraph, double)>[];
     _visitTexts(row, 0, (box, top) {
-      now.add((box.text.toPlainText(), top));
+      now.add((box.text.toPlainText(), box, top));
       return true;
     });
+    List<double> movesOf(_Text text) => [
+      for (final (words, box, top) in now)
+        if (words == text.words) top + _lineTop(box, text.line) - text.top,
+    ];
     for (final text in _found) {
-      final moves = [
-        for (final (words, top) in now)
-          if (words == text.words) top - text.top,
-      ];
+      final moves = movesOf(text);
       if (moves.isEmpty) continue;
       // The same words can be there twice: those around them tell which.
       int agreeing(double move) => _found
           .where(
-            (other) => now.any(
-              (it) =>
-                  it.$1 == other.words && (it.$2 - other.top - move).abs() < 1,
-            ),
+            (other) => movesOf(other).any((its) => (its - move).abs() < 1),
           )
           .length;
       moves.sort((a, b) {
@@ -103,7 +118,13 @@ class HeldLine {
   }
 }
 
-typedef _Text = ({RenderParagraph box, String words, double top});
+/// [top] is of [line] in it, or of the text itself where that is null.
+typedef _Text = ({
+  RenderParagraph box,
+  String words,
+  TextPosition? line,
+  double top,
+});
 
 /// Every text under [box] with its top, until [visit] says it is enough.
 bool _visitTexts(

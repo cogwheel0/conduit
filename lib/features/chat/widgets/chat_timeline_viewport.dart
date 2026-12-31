@@ -898,7 +898,20 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
 
   /// Whether what is on screen stays where rows above it change.
   bool _holdsPlace() =>
-      _holdsVisibleAnchorDuringLayout || _scrollOwnsOffset();
+      _holdsVisibleAnchorDuringLayout ||
+      _heldRow() != null ||
+      _scrollOwnsOffset();
+
+  /// The row that stays at rest: a question that is pinned, or the one read.
+  String? _heldRow() {
+    if (!_initialPositionResolved ||
+        _userDragging ||
+        _programmaticNavigationActive) {
+      return null;
+    }
+    if (widget.pinAutomatic) return widget.pinnedUserMessageId;
+    return _holdsVisibleAnchorDuringLayout ? _freeAnchor?.messageId : null;
+  }
 
   /// Whether a finger or a fling moves the timeline: no other rule holds what
   /// is on screen then.
@@ -1037,8 +1050,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     _invalidateInitialPositionCallback();
     _setCenterMessageId(_resolveInitialCenter());
-    _awaitedPlace = null;
-    _freeAnchor = null;
+    _goesElsewhere();
     if (_scrollController.hasClients) {
       final position =
           _scrollController.position as _ChatTimelineScrollPosition;
@@ -1905,7 +1917,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       );
       return;
     }
-    _freeAnchor = null;
+    _goesElsewhere();
     position.jumpTo(_contentLatestOffset(position));
     _scheduleInitialPositionCallback(() {
       if (!_ownsInitialPosition(ownerGeneration) ||
@@ -1946,10 +1958,17 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _scheduleMetricsCallback();
   }
 
+  /// The page is taken to another place: neither what is held nor a remembered
+  /// place still waited for counts any more.
+  void _goesElsewhere() {
+    _awaitedPlace = null;
+    _freeAnchor = null;
+  }
+
   void _jumpToLatest() {
     final position = _dimensionedPosition;
     if (position == null) return;
-    _freeAnchor = null;
+    _goesElsewhere();
     if (_messageIds.isNotEmpty && _rowRect(_messageIds.last) == null) {
       _recenterForSeek(_messageIds.last, 0, alignToLatest: true);
     } else {
@@ -1961,7 +1980,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (_dimensionedPosition == null) return;
     _cancelProgrammaticNavigation();
     final generation = _navigationGeneration;
-    _freeAnchor = null;
+    _goesElsewhere();
     void applyBoundedPosition() {
       final position = _dimensionedPosition;
       if (position == null) return;
@@ -2018,7 +2037,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final generation = ++_navigationGeneration;
     _programmaticNavigationActive = true;
-    _awaitedPlace = null;
+    _goesElsewhere();
     try {
       final distance = (_contentLatestOffset(position) - position.pixels).abs();
       if (distance > position.viewportDimension && _messageIds.isNotEmpty) {
@@ -2056,7 +2075,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         position.pixels + globalTop - viewport.top - widget.topContentInset;
     final generation = ++_navigationGeneration;
     _programmaticNavigationActive = true;
-    _awaitedPlace = null;
+    _goesElsewhere();
     try {
       await _springTo(
         () => switch (_dimensionedPosition) {
@@ -2085,8 +2104,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final generation = ++_navigationGeneration;
     _programmaticNavigationActive = true;
-    _awaitedPlace = null;
-    _freeAnchor = null;
+    _goesElsewhere();
     try {
       if (position.pixels - position.minScrollExtent >
           position.viewportDimension) {
@@ -2113,8 +2131,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _cancelProgrammaticNavigation();
     final generation = _navigationGeneration;
     _programmaticNavigationActive = true;
-    _awaitedPlace = null;
-    _freeAnchor = null;
+    _goesElsewhere();
     try {
       _recenterForSeek(_messageIds.first, 0);
       await WidgetsBinding.instance.endOfFrame;
@@ -2164,8 +2181,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final generation = ++_navigationGeneration;
     _programmaticNavigationActive = true;
-    _awaitedPlace = null;
-    _freeAnchor = null;
+    _goesElsewhere();
     try {
       var target = _targetOffsetForMessageTop(messageId);
       if (target == null) {
@@ -2273,7 +2289,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final target = _targetOffsetForMessageTop(messageId);
     _cancelProgrammaticNavigation();
-    _freeAnchor = null;
+    _goesElsewhere();
     if (target != null) {
       _scrollController.position.jumpTo(target);
       _scheduleLayoutMaintenance();
@@ -2281,7 +2297,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final generation = ++_navigationGeneration;
     _programmaticNavigationActive = true;
-    _awaitedPlace = null;
     try {
       final viewportDimension = initialPosition.viewportDimension;
       final nearTail =
@@ -2384,8 +2399,8 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   }
 
   void _handleUserDragStart() {
-    _awaitedPlace = null;
     if (_userDragging) return;
+    _goesElsewhere();
     _userDragging = true;
     _anchorCorrectionAttempts = 0;
     _centerRecoveryPending = false;
@@ -2633,7 +2648,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final index = coordinate.floor();
     final id = _messageIds[index];
     _cancelProgrammaticNavigation();
-    _freeAnchor = null;
+    _goesElsewhere();
     _centerRecoveryPending = false;
     final fraction = coordinate - index;
     final below =
@@ -2852,6 +2867,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                 sliver: ChatTimelineSliverList(
                   holdsPlace: _holdsPlace,
                   isScrolled: _scrollOwnsOffset,
+                  heldRow: _heldRow,
                   topInset: widget.topContentInset,
                   delegate: _TimelineRowDelegate(
                     (context, index) =>
@@ -2882,6 +2898,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                     sliver: ChatTimelineSliverList(
                       holdsPlace: _holdsPlace,
                       isScrolled: _scrollOwnsOffset,
+                      heldRow: _heldRow,
                       topInset: widget.topContentInset,
                       delegate: _TimelineRowDelegate(
                         (context, index) =>

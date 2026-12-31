@@ -691,8 +691,19 @@ void main() {
             await tester.pump(const Duration(milliseconds: 16));
             check(because: 'frame $frame', _lines(tester)).deepEquals(before);
           }
+          for (final letter in ['u', 'v']) {
+            check(
+              find.text('\\frac{$letter}{$n}', skipOffstage: false).evaluate(),
+            ).isEmpty();
+          }
           check(
-            find.byType(FormulaPicture, skipOffstage: false).evaluate(),
+            find
+                .descendant(
+                  of: find.byType(FormulaPicture, skipOffstage: false),
+                  matching: find.byType(CustomPaint, skipOffstage: false),
+                  skipOffstage: false,
+                )
+                .evaluate(),
           ).length.equals(2);
           check(pictures).equals(0);
         } finally {

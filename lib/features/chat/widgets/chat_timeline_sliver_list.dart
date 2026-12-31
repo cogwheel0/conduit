@@ -17,6 +17,7 @@ class ChatTimelineSliverList extends SliverList {
     required super.delegate,
     required this.holdsPlace,
     required this.isScrolled,
+    required this.heldRow,
     this.topInset = 0,
     super.key,
   });
@@ -28,6 +29,9 @@ class ChatTimelineSliverList extends SliverList {
   /// row that is on screen, once those above it are.
   final ValueGetter<bool> isScrolled;
 
+  /// That row: none before it moves it, on screen or not.
+  final ValueGetter<String?> heldRow;
+
   /// How much of the screen's top is covered.
   final double topInset;
 
@@ -37,6 +41,7 @@ class ChatTimelineSliverList extends SliverList {
         childManager: context as SliverMultiBoxAdaptorElement,
         holdsPlace: holdsPlace,
         isScrolled: isScrolled,
+        heldRow: heldRow,
         topInset: topInset,
       );
 
@@ -47,6 +52,7 @@ class ChatTimelineSliverList extends SliverList {
   ) => (renderObject as _RenderChatTimelineSliverList)
     ..holdsPlace = holdsPlace
     ..isScrolled = isScrolled
+    ..heldRow = heldRow
     ..topInset = topInset;
 }
 
@@ -55,12 +61,15 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     required super.childManager,
     required this.holdsPlace,
     required this.isScrolled,
+    required this.heldRow,
     required this.topInset,
   });
 
   ValueGetter<bool> holdsPlace;
 
   ValueGetter<bool> isScrolled;
+
+  ValueGetter<String?> heldRow;
 
   double topInset;
 
@@ -123,6 +132,14 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     super.detach();
   }
 
+  RenderBox? _childOf(String? id) {
+    if (id == null) return null;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if (_timelineRowOf(child)?.messageId == id) return child;
+    }
+    return null;
+  }
+
   /// Lays out the rows that ended before the screen and those on it that others
   /// are held by, and returns how far what is held moved.
   ///
@@ -136,14 +153,16 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     final scrolled = isScrolled();
     final goesUp =
         scrolled && constraints.userScrollDirection == ScrollDirection.forward;
+    final held = scrolled ? null : _childOf(heldRow());
     var growth = 0.0;
     var first = true;
     for (var row = firstChild; row != null; row = childAfter(row)) {
       final offset = childScrollOffset(row);
       if (offset == null || !row.hasSize) break;
+      if (identical(row, held)) break;
       final extent = paintExtentOf(row);
       final end = offset + extent;
-      if (end <= constraints.scrollOffset) {
+      if (held != null || end <= constraints.scrollOffset) {
         row.layout(rowConstraints, parentUsesSize: true);
         growth += paintExtentOf(row) - extent;
         continue;
