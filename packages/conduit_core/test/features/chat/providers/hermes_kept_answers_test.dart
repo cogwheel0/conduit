@@ -1,0 +1,241 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageServerUnfinishedMetadataKey;
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
+
+final class _Config extends HermesConfigController {
+  @override
+  HermesConfig build() => _config;
+
+  @override
+  Future<void> waitForSecretsHydration() async {}
+
+  @override
+  String documentTrustPrincipalId() => 'principal-1';
+}
+
+const _config = HermesConfig(
+  enabled: true,
+  baseUrl: 'https://hermes.example',
+  apiKey: 'key',
+);
+
+final class _Open extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+final class _Sync extends SyncEngine {
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Stream<RemapEvent> get remapEvents => const Stream.empty();
+}
+
+/// An API server whose runs go on; one [asks] for an approval.
+final class _Api extends HermesApiService {
+  _Api() : super(config: _config, dio: Dio());
+
+  final asks = <String>{};
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async => {
+    'id': runId,
+    'status': 'running',
+    if (asks.contains(runId))
+      'pending_controls': [
+        {
+          'kind': 'approval',
+          'prompt_id': 'ask-$runId',
+          'execution_generation': 1,
+          'command': 'read the tide table',
+        },
+      ],
+  };
+}
+
+final class _Client extends Notifier<_Api> {
+  @override
+  _Api build() => _Api();
+
+  void use(_Api client) => state = client;
+}
+
+final _client = NotifierProvider<_Client, _Api>(_Client.new);
+
+/// The answers of an Open WebUI chat that this device keeps as going on.
+void main() {
+  late AppDatabase database;
+  late ProviderContainer app;
+
+  setUp(() {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    database = AppDatabase(NativeDatabase.memory());
+  });
+  tearDown(PreferencesStore.debugReset);
+
+  void start() {
+    final container = app = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        openWebUiDatabaseAccessProvider.overrideWith(_Open.new),
+        appDatabaseProvider.overrideWithValue(database),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        syncEngineProvider.overrideWith(_Sync.new),
+        hermesConfigProvider.overrideWith(_Config.new),
+        hermesApiServiceProvider.overrideWith((ref) => ref.watch(_client)),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(chatMessagesProvider, (_, _) {});
+  }
+
+  /// Chat [id] as stored, its answer kept as [run].
+  Future<void> keep(String id, String run) async {
+    await database.chatsDao.upsertLocalOnlyChat(
+      rows: ChatBlobMapper.blobToRows(
+        blob: {
+          'title': 'Tides',
+          'history': {
+            'currentId': 'answer',
+            'messages': {
+              'question': {
+                'id': 'question',
+                'parentId': null,
+                'childrenIds': ['answer'],
+                'role': 'user',
+                'content': 'When is low tide?',
+                'timestamp': 1,
+              },
+              'answer': {
+                'id': 'answer',
+                'parentId': 'question',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': '',
+                'timestamp': 1,
+              },
+            },
+          },
+        },
+        chatId: id,
+        title: 'Tides',
+        createdAt: 1,
+        updatedAt: 1,
+      ),
+    );
+    await database.syncMetaDao.keepOpenHermesTurn(id, 'answer', {
+      'connection': hermesConnectionIdentityInUse(app),
+      'session': 'session-$run',
+      'run': run,
+    });
+  }
+
+  /// The chat as the server has it: unfinished, and no word of Hermes.
+  List<ChatMessage> copy() => [
+    ChatMessage(
+      id: 'question',
+      role: 'user',
+      content: 'When is low tide?',
+      timestamp: DateTime.utc(2026, 12, 31),
+    ),
+    ChatMessage(
+      id: 'answer',
+      role: 'assistant',
+      content: 'Low tide ',
+      timestamp: DateTime.utc(2026, 12, 31),
+      metadata: const {
+        'parentId': 'question',
+        kMessageServerUnfinishedMetadataKey: true,
+      },
+    ),
+  ];
+  void opens(String id, {String title = 'Tides'}) =>
+      app.read(activeConversationProvider.notifier).set(
+        withChatStorageProvenance(
+          Conversation(
+            id: id,
+            title: title,
+            createdAt: DateTime.utc(2026, 12, 31),
+            updatedAt: DateTime.utc(2026, 12, 31),
+            messages: copy(),
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+  ChatMessage shown() => app.read(chatMessagesProvider).last;
+  String? asked() => pendingHermesApprovalOf(app, shown())?.approvalId;
+  Future<void> aWhile() => Future<void>.delayed(const Duration(minutes: 1));
+
+  fakeTimeTest('what an answer waits on does not show in another chat with the '
+      'same answer', () async {
+    start();
+    await keep('chat-1', 'run-1');
+    await keep('chat-2', 'run-2');
+    final hermes = app.read(_client);
+    opens('chat-1');
+    await aWhile();
+    check(shown().isStreaming).isTrue();
+    opens('chat-2');
+    await aWhile();
+    check(shown().metadata?['hermesRunId']).equals('run-2');
+
+    var everShown = false;
+    app.listen(chatMessagesProvider, (_, messages) {
+      everShown |= messages.last.metadata.toString().contains('ask-run-1');
+    });
+    hermes.asks.add('run-1');
+    await aWhile();
+    check(everShown).isFalse();
+
+    hermes.asks.add('run-2');
+    await aWhile();
+    check(asked()).equals('ask-run-2');
+  });
+
+  fakeTimeTest('an answer goes on in its chat after the connection got another '
+      'client', () async {
+    start();
+    await keep('chat-1', 'run-1');
+    opens('chat-1');
+    await aWhile();
+    final next = _Api()..asks.add('run-1');
+    app.read(_client.notifier).use(next);
+    await aWhile();
+    check(asked()).equals('ask-run-1');
+
+    // The server's copy comes in again.
+    opens('chat-1', title: 'Tides at noon');
+    await aWhile();
+    check(shown().isStreaming).isTrue();
+    check(asked()).equals('ask-run-1');
+  });
+}

@@ -177,26 +177,28 @@ final class _HermesKeptAnswers {
 
         ask.whole.then(over, onError: (Object _) => over(null)).ignore();
       }
-      if (last) _followPrompts(service, turn, message.id, ask);
+      if (last) _followPrompts(service, turn, chat.id, message.id, ask);
     }
   }
 
   void _followPrompts(
     HermesBackendService service,
     _OpenHermesTurn turn,
+    String chatId,
     String answerId,
     _HermesAsk ask,
   ) {
     unawaited(_prompts?.cancel());
     if (service case final HermesSessionPrompts prompts) {
       _prompts = prompts.transcriptChanges.listen(
-        (_) => unawaited(_readPrompts(prompts, turn, answerId, ask)),
+        (_) => unawaited(_readPrompts(prompts, turn, chatId, answerId, ask)),
       );
-      unawaited(_readPrompts(prompts, turn, answerId, ask));
+      unawaited(_readPrompts(prompts, turn, chatId, answerId, ask));
     } else {
       final sent = hermesSentSecrets(service);
       ask.tellPrompts(
         (waiting) => _waitsOn(
+          chatId,
           answerId,
           ask,
           hermesPromptCards(
@@ -212,6 +214,7 @@ final class _HermesKeptAnswers {
   Future<void> _readPrompts(
     HermesSessionPrompts prompts,
     _OpenHermesTurn turn,
+    String chatId,
     String answerId,
     _HermesAsk ask,
   ) async {
@@ -220,7 +223,7 @@ final class _HermesKeptAnswers {
         await prompts.pendingDecisionsForSession(turn.session),
         modelId: kHermesDefaultModelId,
       );
-      _waitsOn(answerId, ask, {
+      _waitsOn(chatId, answerId, ask, {
         for (final key in _hermesCardKeys)
           key: ?waiting
               .map((message) => message.metadata?[key])
@@ -236,15 +239,24 @@ final class _HermesKeptAnswers {
     }
   }
 
-  /// The last answer, [answerId], waits on [cards] now, and on nothing else.
-  void _waitsOn(String answerId, _HermesAsk ask, Map<String, dynamic> cards) {
-    if (!_ref.mounted || ask.cancelToken.isCancelled || !keeps(answerId)) {
+  /// The last answer of chat [chatId], [answerId], waits on [cards] now, and on nothing
+  /// else. A copy of the chat has an answer of the same id.
+  void _waitsOn(
+    String chatId,
+    String answerId,
+    _HermesAsk ask,
+    Map<String, dynamic> cards,
+  ) {
+    if (!_ref.mounted ||
+        ask.cancelToken.isCancelled ||
+        chatId != _chat?.id ||
+        !keeps(answerId)) {
       return;
     }
     final notifier = _notifier;
     final chat = _ref.read(activeConversationProvider);
     if (notifier == null ||
-        chat == null ||
+        chat?.id != chatId ||
         notifier._messages.lastOrNull?.id != answerId) {
       return;
     }

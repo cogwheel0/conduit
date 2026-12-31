@@ -11,7 +11,8 @@ final class _HermesAsk {
   _OpenHermesTurn? _turn;
   final cancelToken = CancelToken();
 
-  /// Whether another client or account is in use by now: a new ask follows.
+  /// Whether a new ask follows, or did: another client or account is in use, or
+  /// another turn is asked after in its place.
   bool isReplaced = false;
 
   List<HermesRunEvent>? _waiting;
@@ -65,7 +66,9 @@ final class _HermesAsks {
         (turn == null || out._turn == null || out._turn == turn)) {
       return out;
     }
-    out?.cancelToken.cancel();
+    out
+      ?..isReplaced = true
+      ..cancelToken.cancel();
     final ask = _out[key] = _HermesAsk._(service, database, turn);
     // Not before the caller has it, who may have to give it up at once.
     ask.whole = Future.microtask(

@@ -209,6 +209,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
     _earlierAnswersCheckFor = chatId;
     _earlierAnswersRecheckQueued = false;
+    final kept = _ref.read(_hermesKeptAnswersProvider);
     try {
       final List<String> taskIds;
       try {
@@ -218,6 +219,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         // next copy checks again.
         return;
       }
+      await kept.reading;
       if (taskIds.isNotEmpty ||
           _disposed ||
           activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
@@ -415,10 +417,6 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   Future<void> _lookForActiveOnOpen(Conversation conversation) async {
     final chatId = conversation.id;
     if (_disposed || isTemporaryChat(chatId)) return;
-    if (_ref.read(_hermesKeptAnswersProvider).reading case final reading?) {
-      await reading;
-      if (_disposed) return;
-    }
     if (!_hasOpenWebUiTaskRecoverableTail(
       conversation,
       requireStreaming: false,
@@ -451,6 +449,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     );
     if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
     String? resumeTaskId;
+    final kept = _ref.read(_hermesKeptAnswersProvider);
     // The answers the lookup below is for: one that shows up meanwhile may
     // run under a task that started since.
     final eligible = _answersThisAccountRuns();
@@ -481,7 +480,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       }
     }
 
+    // Read by now, and not waited for before: an answer that starts meanwhile is no
+    // checkpoint. How one ends that Hermes writes, only Hermes says.
+    await kept.reading;
     if (_disposed ||
+        kept.keeps(openedMessageId) ||
         !_stillOwnsReopenedTail(owner, openedMessageId) ||
         this._shouldProtectLocalStreamingState) {
       return;
