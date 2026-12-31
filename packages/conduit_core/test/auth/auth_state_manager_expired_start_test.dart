@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -130,6 +131,46 @@ void main() {
           ..has((it) => it.user, 'user').isNull();
         check(await device.storage.getAuthToken()).isNull();
         check(await device.storage.getLocalUser()).isNull();
+      });
+    });
+  }
+
+  for (final (what, remembered, tokenStays) in [
+    ('a saved password that is no longer right', true, false),
+    ('no saved password', false, false),
+    ('a token that the key store does not delete', false, true),
+  ]) {
+    test('refused in use, $what leaves no user behind', () {
+      onFakeTime(() async {
+        await device.storage.saveServerConfigs([account]);
+        await device.storage.setActiveServerId(account.id);
+        final process = await device.start(openWebUi: server);
+        check(
+          await process.auth.login(
+            email,
+            password,
+            rememberCredentials: remembered,
+          ),
+        ).isTrue();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(await device.storage.getLocalUser()).isNotNull();
+        await device.storage.saveLocalModels(const [
+          Model(id: 'lantern', name: 'Lantern'),
+        ]);
+        if (tokenStays) device.secure.alwaysRefusedDeleteKey = 'auth_token_v2';
+
+        server
+          ..users[email] = (id: 'user-a', password: 'another')
+          ..expireAccessTokens();
+        process.auth.onAuthIssue(AuthFailureKind.sessionRejected);
+        await Future<void>.delayed(const Duration(seconds: 20));
+
+        check(process.current)
+          ..has((it) => it.status, 'status').equals(AuthStatus.credentialError)
+          ..has((it) => it.token, 'token').isNull()
+          ..has((it) => it.user, 'user').isNull();
+        check(await device.storage.getLocalUser()).isNull();
+        check(await device.storage.getLocalModels()).isEmpty();
       });
     });
   }

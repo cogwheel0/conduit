@@ -1472,17 +1472,4 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       }),
     );
   }
-
-  Future<int?> _readWatermark(int cycleEpoch) async {
-    final db = _boundDb;
-    if (db == null) return null;
-    if (!_cycleStillBound(cycleEpoch, 'before-watermark-state-read')) {
-      return null;
-    }
-    final watermark = await db.syncMetaDao.getPullWatermark();
-    if (!_cycleStillBound(cycleEpoch, 'after-watermark-state-read')) {
-      return null;
-    }
-    return watermark;
-  }
 }

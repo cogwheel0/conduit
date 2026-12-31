@@ -143,7 +143,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         kind: chat.kind,
         id: chat.id,
         title: openingTitle(
-          listed: listedChatName(_ref, chat.id, account: account),
+          listed: listedChatName(_ref.read, chat.id, account: account),
           told: chat.title,
         ),
       ),

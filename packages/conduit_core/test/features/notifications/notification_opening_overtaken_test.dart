@@ -73,6 +73,9 @@ final class _Accounts extends Fake implements OpenWebUiAccountsController {
 
 final class _Saved extends Fake implements OptimizedStorageService {
   @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
   Future<List<ServerConfig>> getServerConfigsStrict() async => [
     for (final id in ['home', 'work', 'club'])
       ServerConfig(id: id, name: id, url: 'https://$id.example'),

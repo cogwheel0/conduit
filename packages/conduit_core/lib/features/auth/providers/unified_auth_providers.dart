@@ -12,6 +12,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show endingDemo;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 
@@ -105,14 +106,18 @@ class AuthActions {
     bool Function()? canCommit,
     bool Function()? mayBegin,
   }) {
-    return _completeOpenWebUiAuth(
-      () => _auth.commitPrevalidatedProxySession(
-        serverConfig: serverConfig,
-        token: token,
-        user: user,
-        canCommit: canCommit,
-        mayBegin: mayBegin,
+    return endingDemo(
+      _ref.container,
+      () => _completeOpenWebUiAuth(
+        () => _auth.commitPrevalidatedProxySession(
+          serverConfig: serverConfig,
+          token: token,
+          user: user,
+          canCommit: canCommit,
+          mayBegin: mayBegin,
+        ),
       ),
+      took: (signedIn) => signedIn,
     );
   }
 

@@ -7,6 +7,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show tailscaleAlwaysRefusalMessage;
@@ -62,6 +63,8 @@ AnswerErrorCode? libreChatFailureCode(LibreChatApiException error) =>
 /// [gotNoAnswer] says it of a request to Open WebUI: a request held back for
 /// Tailscale is not that either.
 bool libreChatNotReached(Object error) =>
+    error is RightsUnread &&
+        (error.cause == null || libreChatNotReached(error.cause!)) ||
     error is LibreChatApiException &&
     tailscaleRefusalIn(error) == null &&
     (error.reason == AnswerErrorCode.unreachable ||

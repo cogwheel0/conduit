@@ -50,7 +50,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'changed_elsewhere.dart';
-import 'demo_mode.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'event_bus.dart';
 import 'hermes_catalog.dart';
 import 'hermes_connection.dart';

@@ -7,12 +7,15 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/answer_words.dart'
+    show AnswerWholeNotification;
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -781,6 +784,63 @@ void main() {
       }
     });
   }
+
+  testWidgets('the page follows a turn on its way, also when the last answer\'s '
+      'end is only told then', (tester) async {
+    final (:app, :close) = await _open(tester);
+    final chat = app.read(chatMessagesProvider.notifier);
+    bool ended() => tester
+        .widget<ChatTimelineViewport>(find.byType(ChatTimelineViewport))
+        .turnEnded;
+    try {
+      await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await _settle(tester);
+      chat
+        ..appendToLastMessage('The end.')
+        ..finishStreaming();
+      await _settle(tester);
+      check(ended()).isTrue();
+
+      final turn = showTurnOnItsWay(
+        app,
+        message: 'And in winter?',
+        owner: captureChatSendOwner(app),
+        files: const [],
+      )!;
+      await tester.pump();
+      check(ended()).isFalse();
+      List<String> offered(String text) => [
+        for (final action
+            in tester
+                .widget<ConduitContextMenu>(
+                  find
+                      .ancestor(
+                        of: find.text(text),
+                        matching: find.byType(ConduitContextMenu),
+                      )
+                      .first,
+                )
+                .actions)
+          action.label,
+      ];
+      final l10n = AppLocalizationsEn();
+      check(offered('markAskedx tides?')).contains(l10n.edit);
+      check(offered('markAskedx tides?')).contains(l10n.delete);
+      // It isn't in the chat yet.
+      check(offered('And in winter?')).deepEquals([l10n.copy]);
+      const AnswerWholeNotification().dispatch(
+        tester.element(find.text('And in winter?')),
+      );
+      await tester.pump();
+      check(ended()).isFalse();
+      turn.over();
+      await _settle(tester);
+    } finally {
+      await close();
+    }
+  });
 
   // The way down ends at the buttons, whenever the suggestions come.
   for (final when in [

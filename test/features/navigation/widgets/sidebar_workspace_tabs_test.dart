@@ -384,6 +384,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider2.overrideWithValue(null),
+          reviewerModeProvider.overrideWithValue(false),
           currentUserProvider.overrideWith((ref) async => null),
           apiServiceProvider.overrideWithValue(null),
           // The Settings root names the app's language.
@@ -413,6 +414,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider2.overrideWithValue(null),
+          reviewerModeProvider.overrideWithValue(false),
           currentUserProvider.overrideWith((ref) async => null),
           apiServiceProvider.overrideWithValue(null),
           // The Settings root names the app's language.
@@ -439,6 +441,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider2.overrideWithValue(null),
+          reviewerModeProvider.overrideWithValue(false),
           currentUserProvider.overrideWith((ref) async => null),
           apiServiceProvider.overrideWithValue(null),
           hermesOnlyModeProvider.overrideWithValue(true),
@@ -499,6 +502,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider2.overrideWithValue(null),
+          reviewerModeProvider.overrideWithValue(false),
           currentUserProvider.overrideWith((ref) async => null),
           apiServiceProvider.overrideWithValue(null),
           // The Settings root names the app's language.
@@ -557,6 +561,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         currentUserProvider2.overrideWithValue(user),
+        reviewerModeProvider.overrideWithValue(false),
         currentUserProvider.overrideWith((ref) async => user),
         apiServiceProvider.overrideWithValue(null),
         // The Settings root names the app's language.
@@ -616,6 +621,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             currentUserProvider2.overrideWithValue(user),
+            reviewerModeProvider.overrideWithValue(false),
             currentUserProvider.overrideWith((ref) async => user),
             apiServiceProvider.overrideWithValue(null),
             // The Settings root names the app's language.
@@ -690,6 +696,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             currentUserProvider2.overrideWithValue(user),
+            reviewerModeProvider.overrideWithValue(false),
             currentUserProvider.overrideWith((ref) async => user),
             apiServiceProvider.overrideWithValue(null),
             // The Settings root names the app's language.
@@ -764,6 +771,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             currentUserProvider2.overrideWithValue(user),
+            reviewerModeProvider.overrideWithValue(false),
             currentUserProvider.overrideWith((ref) async => user),
             apiServiceProvider.overrideWithValue(null),
             // The Settings root names the app's language.
@@ -838,6 +846,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             currentUserProvider2.overrideWithValue(user),
+            reviewerModeProvider.overrideWithValue(false),
             currentUserProvider.overrideWith((ref) async => user),
             apiServiceProvider.overrideWithValue(null),
             // The Settings root names the app's language.
@@ -905,6 +914,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         currentUserProvider2.overrideWithValue(user),
+        reviewerModeProvider.overrideWithValue(false),
         currentUserProvider.overrideWith((ref) async => user),
         apiServiceProvider.overrideWithValue(null),
         // The Settings root names the app's language.

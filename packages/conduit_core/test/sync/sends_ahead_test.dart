@@ -226,6 +226,37 @@ void main() {
       check(readsBefore(log(), asks: 2)).isLessOrEqual(4);
     });
 
+    inSync('a message shown before it can go out holds up nothing until it '
+        'does', (clock) {
+      final c = app.container;
+      TurnOnItsWay show() => showTurnOnItsWay(
+        c,
+        message: 'Any egrets?',
+        owner: captureChatSendOwner(c),
+        files: const [],
+      )!;
+      final sends = c.read(apiServiceProvider)!.sendsAhead;
+      final refused = show();
+      check(sends.isEmpty).isTrue();
+      readsOn(clock);
+      refused.over();
+      check(sends.isEmpty).isTrue();
+
+      final shown = show();
+      final from = server.log.length;
+      durableSend(c, 'Any egrets?', null, shownAhead: shown).ignore();
+      check(sends.isEmpty).isFalse();
+      clock.elapse(const Duration(seconds: 20));
+      final log = server.log.sublist(from);
+      check(log).contains('ask');
+      check(readsBefore(log)).isLessOrEqual(4);
+      check(reads(log)).isGreaterThan(20);
+      check(sends.isEmpty).isTrue();
+      check([
+        for (final message in c.read(chatMessagesProvider)) message.id,
+      ]).deepEquals([shown.userMessageId, shown.assistantMessageId]);
+    });
+
     inSync('a model that is slow to write holds up nothing', (clock) {
       server.silent = StreamController();
       final log = send('Any egrets?');
