@@ -635,6 +635,153 @@ void main() {
       });
     }
 
+    for (final (where, pinned) in [
+      ('a pinned question', true),
+      ('the place a finger left', false),
+    ]) {
+      testWidgets('in each of two answers above the page moves nothing under '
+          '$where', (tester) async {
+        final start = Completer<void>();
+        LatexRenderingServer.debugStartOverride = () => start.future;
+        final (:app, :close) = await _open(tester);
+        final chat = app.read(chatMessagesProvider.notifier);
+        try {
+          final n = pinned ? 1 : 2;
+          final answers = [held('\\frac{u}{$n}'), held('\\frac{v}{$n}')];
+          chat.addMessages([
+            for (final (i, letter) in ['u', 'v'].indexed) ...[
+              ChatMessage(
+                id: 'q$i',
+                role: 'user',
+                content: 'And then?',
+                timestamp: DateTime.utc(2026, 7, 13),
+              ),
+              ChatMessage(
+                id: 'a$i',
+                role: 'assistant',
+                content: 'So.\n\n\$\$\\frac{$letter}{$n}\$\$\n\nThere.',
+                timestamp: DateTime.utc(2026, 7, 13),
+              ),
+            ],
+          ]);
+          await _settle(tester);
+          await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+          await _settle(tester);
+          chat
+            ..appendToLastMessage(_answer(20))
+            ..finishStreaming();
+          await _settle(tester);
+          if (!pinned) {
+            await tester.timedDragFrom(
+              const Offset(200, 400),
+              const Offset(0, -90),
+              const Duration(milliseconds: 160),
+            );
+            await _settle(tester);
+          }
+          final before = _lines(tester);
+          check(before).isNotEmpty();
+          final pictures = drawn.evaluate().length;
+
+          start.complete();
+          for (final answer in answers) {
+            answer.complete(svg);
+          }
+          await decoded(tester);
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            check(because: 'frame $frame', _lines(tester)).deepEquals(before);
+          }
+          for (final letter in ['u', 'v']) {
+            check(
+              find.text('\\frac{$letter}{$n}', skipOffstage: false).evaluate(),
+            ).isEmpty();
+          }
+          check(
+            find
+                .descendant(
+                  of: find.byType(FormulaPicture, skipOffstage: false),
+                  matching: find.byType(CustomPaint, skipOffstage: false),
+                  skipOffstage: false,
+                )
+                .evaluate(),
+          ).length.equals(2);
+          check(pictures).equals(0);
+        } finally {
+          await close();
+        }
+      });
+    }
+
+    testWidgets('within a line that stood on the next one as its source moves '
+        'nothing above it', (tester) async {
+      final start = Completer<void>();
+      LatexRenderingServer.debugStartOverride = () => start.future;
+      final (:app, :close) = await _open(tester);
+      try {
+        const tex = r'\frac{wwwwwwwwww}{wwwwwwwwww}';
+        final answer = held(tex);
+        app.read(chatMessagesProvider.notifier).addMessages([
+          for (final (id, role, content) in [
+            ('q1', 'user', 'markAskedx tides?'),
+            (
+              'a1',
+              'assistant',
+              '${_answer(9)}\n\nmarkBeforex\n\nmarkIx tide '
+                  '\$$tex\$ turns.\n\nmarkAfterx\n\n${_answer(9)}',
+            ),
+          ])
+            ChatMessage(
+              id: id,
+              role: role,
+              content: content,
+              timestamp: DateTime.utc(2026, 7, 13),
+            ),
+        ]);
+        await _settle(tester);
+        for (var i = 0; i < 40; i++) {
+          final at = _lines(tester)['markIx'];
+          if (at != null && at > 250) break;
+          await tester.timedDragFrom(
+            const Offset(200, 300),
+            const Offset(0, 200),
+            const Duration(milliseconds: 160),
+          );
+          await _settle(tester);
+        }
+        final before = _lines(tester);
+        check(before)
+          ..containsKey('markBeforex')
+          ..containsKey('markIx')
+          ..containsKey('markAfterx');
+        double left(Finder of) => tester.getTopLeft(of).dx;
+        // The source is too wide to stand beside the words.
+        check(left(find.text(tex))).isLessThan(40);
+
+        start.complete();
+        answer.complete(svg);
+        await decoded(tester);
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final now = _lines(tester);
+          check(
+            because: 'frame $frame',
+            {for (final line in ['markBeforex', 'markIx']) line: now[line]},
+          ).deepEquals({
+            for (final line in ['markBeforex', 'markIx'])
+              line: before[line],
+          });
+        }
+        await _settle(tester);
+        check(find.text(tex).evaluate()).isEmpty();
+        check(left(drawn.last)).isGreaterThan(60);
+      } finally {
+        await close();
+      }
+    });
+
     testWidgets('once drawn stays drawn, whatever builds it anew', (
       tester,
     ) async {
@@ -683,6 +830,12 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await tester.pump(const Duration(milliseconds: 16));
         stays('the text has another size');
+
+        app.read(_client.notifier).set(_Api(url: 'https://other.test'));
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          stays('the server is reached another way, frame $i');
+        }
 
         final list = find.byType(ChatTimelineViewport);
         for (final way in [-3000.0, 6000.0]) {
