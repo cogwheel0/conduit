@@ -889,7 +889,14 @@ impl SidebarView {
         let placeholder = cx.l10n().desktop_search();
         // Esc is handled here (`escape_search`): it clears the field, then
         // leaves it, as NSSearchField's.
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        // A search outlives its window, and the sign-in page over it: the field that says
+        // so comes back with its words.
+        let query = stores.chat_list.read(cx).query().to_string();
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .default_value(query)
+        });
         let list_focus = cx.focus_handle().tab_stop(true);
         let searched_list = stores.chat_list.read(cx).account();
         let subscriptions = vec![
@@ -4436,6 +4443,11 @@ impl SidebarView {
         self.list_focus.focus(window, cx);
         self.ensure_cursor(cx);
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn searched_words(&self, cx: &App) -> String {
+        self.search.read(cx).value().to_string()
     }
 
     /// Whether the search field shows: opened (the search button, Edit ›

@@ -71,6 +71,7 @@ use crate::actions::{FindInChat, FindNext, FindPrevious, StopGenerating};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::composer::DraftsRead;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::dictation::{DictationEvent, DictationStore, Phase as DictationPhase};
 use crate::stores::files::{FileRef, OpenWith, stage_file};
@@ -232,6 +233,8 @@ pub struct NotePane {
     /// The account signed in when the note opened: the only one its text
     /// is saved under.
     opened_under: Option<String>,
+    /// Who had it then ([`DraftsRead::person_of`]).
+    person: u64,
     /// conduitd refused the text because another account is active now: it
     /// stays here, unsaved, and is saved once [`Self::opened_under`] is
     /// active again (never under the other account).
@@ -369,6 +372,7 @@ impl NotePane {
             c.subscribe("note-pane", &[events::NOTES_CHANGED], vec![])
         });
         let opened_under = stores.accounts.read(cx).active().map(|a| a.id.clone());
+        let person = DraftsRead::person_of(opened_under.as_deref(), cx);
         let mut this = Self {
             stores,
             rpc,
@@ -399,6 +403,7 @@ impl NotePane {
             focus_body,
             leaving: false,
             opened_under,
+            person,
             held_for_account: false,
             page_asked: 0,
             page_loading: false,
@@ -513,6 +518,11 @@ impl NotePane {
             return true;
         };
         self.stores.accounts.read(cx).active().map(|a| &a.id) == Some(opened)
+    }
+
+    /// Who had the account as the note was opened has it still.
+    pub fn is_the_same_persons(&self, cx: &App) -> bool {
+        DraftsRead::person_of(self.opened_under.as_deref(), cx) == self.person
     }
 
     /// A refused text that only this pane holds.
