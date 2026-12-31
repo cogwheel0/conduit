@@ -800,9 +800,13 @@ void main() {
     await response.events.toList();
 
     check(
-      harness.sent
-          .map((frame) => frame['method'])
-          .where((method) => method == 'config.get' || method == 'config.set'),
+      harness.sent.where(
+        (frame) =>
+            frame['method'] == 'config.set' ||
+            // Whether Hermes shows its thinking is asked without a session.
+            frame['method'] == 'config.get' &&
+                (frame['params'] as Map).containsKey('session_id'),
+      ),
     ).isEmpty();
     final submit = harness.sent.singleWhere(
       (frame) => frame['method'] == 'prompt.submit',

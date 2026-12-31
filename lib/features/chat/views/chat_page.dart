@@ -210,6 +210,7 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
@@ -4386,6 +4387,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           displayedMessage,
           showModelHeader: rowMetadata.showModelHeader,
           showActionBar: rowMetadata.showActionBar,
+          thoughtsShown: rowRef.watch(activeHermesThoughtsShownProvider),
         )) {
       return const SizedBox.shrink();
     }
@@ -4497,8 +4499,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         as(message).content,
   ]);
 
-  ChatMessage _shown(ChatMessage message) =>
-      withThoughts(message, ref.read(activeConversationProvider)?.id);
+  ChatMessage _shown(ChatMessage message) => withThoughts(
+    message,
+    ref.read(activeConversationProvider)?.id,
+    shown: ref.read(activeHermesThoughtsShownProvider),
+  );
 
   ChatMessage _words(ChatMessage message) =>
       withWordsAlone(message, ref.read(activeConversationProvider)?.id);

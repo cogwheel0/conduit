@@ -286,7 +286,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // A classified failure's text is its error copy, not an answer,
           // unless Hermes marks it as the partial reply so far.
           final errorCopy = surface != null && !surface.partial;
-          if (answer.unheardThought(payload['reasoning']) case final thought?) {
+          // Not sent while it was written, as where the user's Hermes shows none.
+          // Then it isn't taken up at all: another server can store this answer.
+          final thought = answer.unheardThought(payload['reasoning']);
+          if (thought != null && (showsThinkingIn(binding.storedId) ?? false)) {
             controller.add(thought);
           }
           final whole = errorCopy ? null : answer.complete(content);

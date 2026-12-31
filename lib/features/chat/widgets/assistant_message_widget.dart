@@ -121,6 +121,7 @@ import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
@@ -590,6 +591,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
     return answerWithThoughts(
       stripAssistantContentPlaceholders(raw0),
+      shown: ref.read(activeHermesThoughtsShownProvider),
       chatId: ref.read(activeConversationProvider)?.id,
       model: version?.model ?? widget.message.model,
       metadata: version == null ? widget.message.metadata : null,
@@ -1438,6 +1440,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      activeHermesThoughtsShownProvider,
+      (_, _) => _queueDisplayedContentRefresh(),
+    );
     final logoRevision = ref.watch(modelLogoCatalogRevisionProvider);
     if (_cachedAvatarLogoRevision != logoRevision) {
       _buildCachedAvatar();

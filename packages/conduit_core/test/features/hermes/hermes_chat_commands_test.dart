@@ -550,7 +550,9 @@ void main() {
         };
       final service = _service(gateway);
       check(await service.approvalMode()).equals(HermesApprovalMode.smart);
-      check(gateway.calls('config.get').single)
+      // Whether Hermes shows its thinking is read as a connection opens.
+      final asked = gateway.calls('config.get');
+      check(asked.where((params) => params['key'] != 'reasoning').single)
           .deepEquals({'profile': 'default', 'key': 'approvals.mode'});
       check(await service.setApprovalMode(HermesApprovalMode.off))
           .equals(HermesApprovalMode.off);
@@ -574,7 +576,8 @@ void main() {
       final service = _service(gateway);
       await service.slashCommands();
       check(await service.approvalMode()).isNull();
-      check(gateway.calls('config.get')).isEmpty();
+      check(gateway.calls('config.get').map((params) => params['key']))
+          .not((keys) => keys.contains('approvals.mode'));
     });
   });
 
