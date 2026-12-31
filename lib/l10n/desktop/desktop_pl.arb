@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "Kanał prywatny widzą tylko osoby, które dodasz.",
   "desktopChannelNameRequired": "Wpisz nazwę kanału.",
   "desktopChannelSaveFailed": "Kanał nie został zapisany.",
+  "desktopChannelEditRefused": "Conduit nie mógł zmienić „{channel}”. Spróbuj ponownie.",
   "desktopChannelMarkRead": "Oznacz jako przeczytane",
   "desktopChannelEditMenu": "Edytuj kanał…",
   "desktopChannelLeaveMenu": "Opuść kanał…",

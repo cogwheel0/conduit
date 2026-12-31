@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "Alleen de mensen die je toevoegt, kunnen een privékanaal zien.",
   "desktopChannelNameRequired": "Voer een naam in voor het kanaal.",
   "desktopChannelSaveFailed": "Het kanaal is niet bewaard.",
+  "desktopChannelEditRefused": "Conduit kon “{channel}” niet wijzigen. Probeer het opnieuw.",
   "desktopChannelMarkRead": "Markeer als gelezen",
   "desktopChannelEditMenu": "Kanaal bewerken…",
   "desktopChannelLeaveMenu": "Kanaal verlaten…",

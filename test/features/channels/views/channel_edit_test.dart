@@ -275,8 +275,9 @@ class _Session extends Notifier<Object> {
 
 Future<void> _rename(
   WidgetTester tester,
-  Future<void> Function(WidgetTester) openForm,
-) async {
+  Future<void> Function(WidgetTester) openForm, {
+  void Function()? whileAsked,
+}) async {
   await openForm(tester);
   await tester.pumpAndSettle();
   await tester.enterText(
@@ -284,6 +285,10 @@ Future<void> _rename(
     'rock-pools',
   );
   await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+  if (whileAsked != null) {
+    await tester.pumpAndSettle();
+    whileAsked();
+  }
   await _answered(tester);
 }
 
@@ -555,12 +560,17 @@ void main() {
     });
 
     for (final (what, path) in [('read', '/c1'), ('saved', '/c1/update')]) {
-      testWidgets('a rename on the channel $name says when the channel could '
-          'not be $what', (tester) async {
+      testWidgets('a rename on the channel $name shows at once, and says when '
+          'the channel could not be $what', (tester) async {
         final (server, _) = await _open(tester, home);
         server.failing = path;
 
-        await _rename(tester, openForm);
+        await _rename(
+          tester,
+          openForm,
+          whileAsked: () =>
+              expect(find.textContaining('rock-pools'), findsOneWidget),
+        );
 
         expect(find.text(_failure), findsOneWidget);
         expect(find.textContaining('tide-pools'), findsOneWidget);

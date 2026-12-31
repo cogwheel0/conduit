@@ -941,30 +941,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         )) {
       return;
     }
-    if (result.name == channel.name &&
-        result.description == channel.description) {
-      return;
-    }
 
     try {
-      final json = await editChannel(
-        api,
-        channel.id,
-        shown: channel,
-        name: result.name,
-        description: result.description,
-      );
-      if (!_ownsChannelOperation(
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      )) {
-        return;
-      }
-      ref
+      await ref
           .read(channelsListProvider.notifier)
-          .applyEditResponse(Channel.fromJson(json));
+          .edit(channel, name: result.name, description: result.description);
     } catch (e, s) {
       _sayRefused('edit-channel-failed', e, s, (
         api,

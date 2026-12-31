@@ -346,19 +346,19 @@ final class ChannelsService {
       _sameAccount(session);
     } else {
       final api = _api();
-      // Mobile's Edit Channel changes the name and the description only.
-      final json = await editChannel(
-        api,
-        edit.id!,
-        shown: _listed(edit.id!),
-        name: name,
-        // The Mac leaves out a description it cleared.
-        description: description ?? '',
-      );
+      final shown =
+          _listed(edit.id!) ?? Channel.fromJson(await api.getChannel(edit.id!));
       _sameAccount(session);
-      _container
+      // Mobile's Edit Channel changes the name and the description only.
+      await _container
           .read(channelsListProvider.notifier)
-          .applyEditResponse(Channel.fromJson(json));
+          .edit(
+            shown,
+            name: name,
+            // The Mac leaves out a description it cleared.
+            description: description ?? '',
+          );
+      _sameAccount(session);
     }
     return list();
   }
