@@ -31,7 +31,8 @@ class _NoSync extends SyncEngine {
   Future<void> drainNow() async {}
 }
 
-/// Three turns, and with [again] a new answer to that question.
+/// Three turns, and with [again] a new answer to that question, 0 being the first
+/// one edited.
 Map<String, dynamic> _blob({int? again}) {
   final messages = <String, Map<String, dynamic>>{};
   void add(String id, String? parent) {
@@ -51,6 +52,7 @@ Map<String, dynamic> _blob({int? again}) {
     add('q$turn', turn == 1 ? null : 'a${turn - 1}');
     add('a$turn', 'q$turn');
   }
+  if (again == 0) add('q0', null);
   if (again != null) add('new', 'q$again');
   return {
     'title': 'Tides',
@@ -61,16 +63,20 @@ Map<String, dynamic> _blob({int? again}) {
   };
 }
 
-/// What the chat's page shows from the press on Regenerate to the server's copy.
+/// What the chat's page shows from the press on Regenerate, or on Send of an edited
+/// question, to the server's copy.
 void main() {
   for (final (question, shown) in [
+    (0, ['q0', 'new']),
     (1, ['q1', 'new']),
     (2, ['q1', 'a1', 'q2', 'new']),
     (3, ['q1', 'a1', 'q2', 'a2', 'q3', 'new']),
   ]) {
     test(
-      'question $question of three answered again shows under the turns '
-      'before it all the time',
+      question == 0
+          ? 'the first question of three edited shows alone all the time'
+          : 'question $question of three answered again shows under the turns '
+                'before it all the time',
       () => onFakeTime(() async {
         final db = AppDatabase(NativeDatabase.memory());
         final server = FakeOpenWebUiServer(nowEpochSeconds: () => 300);
@@ -102,11 +108,22 @@ void main() {
           await pumpEventQueue();
           check(rows.last).deepEquals(['q1', 'a1', 'q2', 'a2', 'q3', 'a3']);
 
-          final answer = parseFullConversationModel({
+          final asked = parseFullConversationModel({
             ...server.getChatById('c1')!,
             'chat': _blob(again: question),
-          }).messages.last;
-          final kept = chat.messages.take(question * 2 - 1).toList();
+          }).messages;
+          final answer = asked.last;
+          final kept = question == 0
+              ? [
+                  // As a send makes it.
+                  asked.first.copyWith(
+                    metadata: {
+                      'parentId': null,
+                      'childrenIds': ['new'],
+                    },
+                  ),
+                ]
+              : chat.messages.take(question * 2 - 1).toList();
           final notifier = container.read(chatMessagesProvider.notifier)
             ..setMessages([
               ...kept,
