@@ -184,6 +184,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   bool get _isIOS => debugIsIOSOverride ?? Platform.isIOS;
 
+  /// Whether there are native sheets here.
+  bool get isAvailable => _isIOS;
+
   Future<void> syncTheme(NativeSheetThemeConfig theme) async {
     if (!_isIOS || theme == _lastTheme) return;
     _lastTheme = theme;
@@ -645,12 +648,22 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
   }
 
+  /// Who is asked for each sheet presented, by presentation. The first is the
+  /// one on screen: native refuses another while it is open.
+  final _mayConfirm =
+      <Object, Future<bool> Function(NativeSheetActionResult result)?>{};
+
+  /// [mayConfirm] is asked before the sheet closes with its confirm button. Where it
+  /// answers false the sheet stays, and [applyDetailPatch] has had it say why.
   Future<NativeSheetActionResult?> presentSheet({
     required NativeSheetDetailConfig root,
     List<NativeSheetDetailConfig> detailSheets = const [],
     bool rethrowErrors = false,
+    Future<bool> Function(NativeSheetActionResult result)? mayConfirm,
   }) async {
     if (!_isIOS) return null;
+    final presentation = Object();
+    _mayConfirm[presentation] = mayConfirm;
     try {
       final raw = await _cover.over(
         () => _api.presentResultSheet(
@@ -681,6 +694,8 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       );
       if (rethrowErrors) rethrow;
       return null;
+    } finally {
+      _mayConfirm.remove(presentation);
     }
   }
 
@@ -936,6 +951,13 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   void onLogoutRequested() {
     _events.add(const NativeSheetLogoutRequested());
   }
+
+  @override
+  Future<bool> mayConfirmSheet(PlatformNativeSheetActionResult result) async =>
+      await _mayConfirm.values.firstOrNull?.call(
+        NativeSheetActionResult.fromPlatform(result),
+      ) ??
+      true;
 
   @override
   void onControlChanged(PlatformNativeSheetControlChangedEvent event) {
