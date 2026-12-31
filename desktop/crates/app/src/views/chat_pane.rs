@@ -464,7 +464,9 @@ impl ChatPane {
                     if e.new_chat {
                         this.leave_first(cx);
                     }
-                    if e.already_open && e.selection.chat_id().is_some() {
+                    // Another one can be asked for since, which that is for then.
+                    let shows = *navigation.read(cx).selection() == e.selection;
+                    if e.already_open && shows && e.selection.chat_id().is_some() {
                         this.goes_to_end(cx);
                     }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {

@@ -2510,7 +2510,7 @@ impl ChatStore {
         if pending_shown.is_some() {
             rows.push(Row::Pending);
         }
-        if self.live.is_some() && !live_placed {
+        if self.live.is_some() && !live_placed && !self.is_unread() {
             // A reply the stored copy does not have yet: which message it
             // answers is not known (a turn's events name no parent), so a
             // message the server wrote keeps its own place until it is.
