@@ -194,22 +194,37 @@ impl NotePane {
         page: String,
         cx: &mut Context<Self>,
     ) {
+        if self.is_anothers_turn(cx) {
+            self.recordings_held.push((path, page));
+            return;
+        }
         self.recordings_out += 1;
         let call = self
             .rpc
             .call::<methods::NotesAddRecording>(&NoteRecordingAdd {
                 note_id: self.id.clone(),
                 path: path.to_string_lossy().to_string(),
-                page_id: Some(page),
+                page_id: Some(page.clone()),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
                 let l = this.l(cx);
                 match result {
+                    // Kept for its account, which isn't in charge: no list to show.
+                    Ok(_) if this.is_anothers_turn(cx) => {}
                     Ok(list) => {
                         this.adopt_recordings(list.recordings, cx);
                         this.toast(NoticeLevel::Info, l.audio_recording_saved(), cx);
+                    }
+                    // Not lost: handed over again once its account is back, or
+                    // after a while where it is back already, as a draft is.
+                    Err(e) if is_reason(&e, "account") && this.opened_under.is_some() => {
+                        log::warn!("notes.addRecording: {e}");
+                        this.recordings_held.push((path, page));
+                        if this.opened_under_active(cx) {
+                            this.retry_later(cx);
+                        }
                     }
                     Err(e) => {
                         log::warn!("notes.addRecording: {e}");

@@ -256,6 +256,8 @@ pub struct NotePane {
     retrying: bool,
     /// Recordings sent to conduitd (`notes.addRecording`) not answered yet.
     recordings_out: u32,
+    /// Recordings (file and page) held until [`Self::opened_under`] is active.
+    recordings_held: Vec<(std::path::PathBuf, String)>,
     /// Counts this pane's saves that landed: a refresh asked before one is
     /// older than what the server holds (a title saved meanwhile).
     saves_landed: u64,
@@ -339,14 +341,15 @@ impl NotePane {
                     this.save_now(cx);
                 }
             }),
-            // A draft held for its account is saved once that account is
-            // active again.
+            // A draft or a recording held for its account is saved once that
+            // account is active again.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
                 let active = accounts.read(cx).active().map(|a| a.id.clone());
                 // Another account in charge: a recording started under the
                 // last one stops (the one held-recording check).
                 this.playable_changed(cx);
-                if this.held_for_account && active.is_some() && active == this.opened_under {
+                let held = this.held_for_account || !this.recordings_held.is_empty();
+                if held && active.is_some() && active == this.opened_under {
                     this.held_for_account = false;
                     this.save_now(cx);
                 }
@@ -413,6 +416,7 @@ impl NotePane {
             quit_waiters: vec![],
             retrying: false,
             recordings_out: 0,
+            recordings_held: vec![],
             saves_landed: 0,
             refresh_asked: 0,
             run_waiters: vec![],
@@ -485,13 +489,14 @@ impl NotePane {
 
     /// Still saving, something to save (a failed save's retry too), a
     /// recording or dictation still to come in or on its way to conduitd, or
-    /// a draft held for its account.
+    /// a draft or recording held for its account.
     pub fn is_busy(&self) -> bool {
         self.saving_rev.is_some()
             || self._debounce.is_some()
             || self.recorder.is_some()
             || self.run.is_some()
             || self.recordings_out > 0
+            || !self.recordings_held.is_empty()
             || self.held_for_account
     }
 

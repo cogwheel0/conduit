@@ -39,6 +39,9 @@ impl NotePane {
         if self.hold {
             return;
         }
+        for (path, page) in std::mem::take(&mut self.recordings_held) {
+            self.keep_recording(path, page, cx);
+        }
         // Opened under another account than the one active now: its text is
         // held, not sent, so it never reaches the other account (which may
         // hold the same note, shared with it). A list being read again names
@@ -333,6 +336,7 @@ impl NotePane {
         self._debounce = None;
         self.retrying = false;
         self.hold = true;
+        self.recordings_held.clear();
         self.refused = None;
         self.saved_ops = self.editor.read(cx).ops();
         self.saved_title = self.resolved_title(cx);

@@ -527,6 +527,92 @@ fn after_a_switch_only_a_lost_recording_is_told(cx: &mut gpui_kit::TestAppContex
     }
 }
 
+/// A recording that ends, or reaches conduitd, only as another account is in
+/// charge is not lost: its note, left meanwhile, hands it over once its own
+/// account is back, and nothing says before that it couldn't be saved.
+#[gpui_kit::test]
+fn a_recording_is_kept_once_its_account_is_back(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::navigation::AreaItem;
+    use crate::views::sheet::bench::switch_account;
+    // When its account is back: before conduitd's refusal is in, or after.
+    for (ends_after_switch, back_before_answer) in [(true, false), (false, false), (false, true)] {
+        let case = format!("ends after {ends_after_switch}, back before {back_before_answer}");
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        let back = |vcx: &mut gpui_kit::VisualTestContext| {
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(
+                    list(vec![
+                        account("a", "Avery", true, true),
+                        account("b", "Blake", false, true),
+                    ]),
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+        };
+        back(vcx);
+        let pane = bench::pane(&area, vcx);
+        daemon.on::<methods::NotesAddRecording>(|_| {
+            Ok(serde_json::to_value(conduit_protocol::NoteRecordings {
+                note_id: "n1".into(),
+                recordings: vec![],
+            })
+            .unwrap())
+        });
+        let asked = || daemon.calls::<methods::NotesAddRecording>();
+        let keep = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.update(vcx, |p, cx| {
+                p.keep_recording("/tmp/take.wav".into(), "p2".into(), cx)
+            });
+            vcx.run_until_parked();
+        };
+        let mut sent = 0;
+        if ends_after_switch {
+            switch_account(&stores, vcx);
+            keep(vcx);
+            assert_eq!(asked().len(), 0, "{case}: handed to another account");
+        } else {
+            let mut refused = conduit_daemon::protocol::error("auth.sessionExpired", "another");
+            refused.args.insert("reason".into(), "account".into());
+            daemon.once::<methods::NotesAddRecording>(Err(refused));
+            let answer = daemon.hold::<methods::NotesAddRecording>();
+            keep(vcx);
+            switch_account(&stores, vcx);
+            if back_before_answer {
+                back(vcx);
+            }
+            drop(answer);
+            vcx.run_until_parked();
+            sent = 1;
+            assert_eq!(asked().len(), sent, "{case}");
+        }
+        assert_eq!(said(&stores, vcx), [], "{case}");
+        let left = pane.downgrade();
+        if !back_before_answer {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+            vcx.run_until_parked();
+            assert_eq!(asked().len(), sent, "{case}: handed to another account");
+            back(vcx);
+        } else {
+            vcx.executor().advance_clock(RETRY_DELAY);
+            vcx.run_until_parked();
+        }
+        let calls = asked();
+        assert_eq!(calls.len(), sent + 1, "{case}: not handed over again");
+        let last = calls.last().unwrap();
+        assert_eq!(
+            (last["path"].as_str(), last["pageId"].as_str()),
+            (Some("/tmp/take.wav"), Some("p2"))
+        );
+        let saved = vcx.update(|_, cx| cx.l10n().audio_recording_saved());
+        assert_eq!(said(&stores, vcx), [(saved, None)], "{case}");
+        assert!(!left.upgrade().unwrap().read_with(vcx, |p, _| p.is_busy()));
+    }
+}
+
 /// What the note says about its microphone: the message and its button.
 fn said(stores: &Stores, vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, Option<String>)> {
     vcx.run_until_parked();
