@@ -164,6 +164,8 @@ pub struct ChatPane {
     /// A new chat's first send handing over to its transcript: when it
     /// began, and the greeting that fades out (see [`Handoff`]).
     handoff: Option<Handoff>,
+    /// The height of the empty chat's page, which its greeting stands in.
+    greeting_page: Rc<std::cell::Cell<f32>>,
     /// The handoff question showing now (its request) and what takes it
     /// away once another window answers it or it runs out of time.
     handoff_ask: Option<(String, crate::shell::sheet::SheetCloser)>,
@@ -312,6 +314,9 @@ struct OfferKey {
 pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
+    /// The height it stood in, above the message box: the chat's page goes on under
+    /// that, and the box gets lower as it is emptied.
+    pub page: f32,
     pub temporary: bool,
     /// Its model's server keeps every chat ([`ChatPane::kept_elsewhere`]).
     pub kept_elsewhere: bool,
@@ -775,6 +780,7 @@ impl ChatPane {
             cloning_shared: false,
             thread_chat: None,
             handoff: None,
+            greeting_page: Rc::default(),
             handoff_ask: None,
             handoff_settled: Default::default(),
             find_input,
@@ -2431,6 +2437,7 @@ impl ChatPane {
         self.handoff = Some(Handoff {
             start: cx.background_executor().now(),
             greeting: self.greeting(cx),
+            page: self.greeting_page.get(),
             temporary,
             kept_elsewhere,
         });
@@ -4603,7 +4610,10 @@ impl ChatPane {
         let leaving = (greeting > 0.001).then(|| {
             div()
                 .absolute()
-                .inset_0()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(h.page))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -5353,6 +5363,18 @@ impl Render for ChatPane {
                         .px(px(32.))
                         // At the optical centre: a little above the middle.
                         .pb(px(EMPTY_LIFT))
+                        .relative()
+                        .child({
+                            let page = self.greeting_page.clone();
+                            gpui_kit::canvas(
+                                move |bounds, _, _| page.set(f32::from(bounds.size.height)),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                        })
                         .child(empty_chat_words(self.greeting(cx), &t))
                         .when(temporary && !self.kept_elsewhere(cx), |d| {
                             d.child(
