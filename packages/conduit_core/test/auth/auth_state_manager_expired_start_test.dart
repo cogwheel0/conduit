@@ -133,4 +133,38 @@ void main() {
       });
     });
   }
+
+  for (final (what, remembered) in [
+    ('a saved password that is no longer right', true),
+    ('no saved password', false),
+  ]) {
+    test('refused in use, $what leaves no user behind', () {
+      onFakeTime(() async {
+        await device.storage.saveServerConfigs([account]);
+        await device.storage.setActiveServerId(account.id);
+        final process = await device.start(openWebUi: server);
+        check(
+          await process.auth.login(
+            email,
+            password,
+            rememberCredentials: remembered,
+          ),
+        ).isTrue();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(await device.storage.getLocalUser()).isNotNull();
+
+        server
+          ..users[email] = (id: 'user-a', password: 'another')
+          ..expireAccessTokens();
+        process.auth.onAuthIssue(AuthFailureKind.sessionRejected);
+        await Future<void>.delayed(const Duration(seconds: 20));
+
+        check(process.current)
+          ..has((it) => it.status, 'status').equals(AuthStatus.credentialError)
+          ..has((it) => it.token, 'token').isNull()
+          ..has((it) => it.user, 'user').isNull();
+        check(await device.storage.getLocalUser()).isNull();
+      });
+    });
+  }
 }
