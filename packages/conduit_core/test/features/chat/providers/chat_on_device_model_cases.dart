@@ -49,16 +49,23 @@ final class _TwoAgents extends HermesConfigController {
     name: connectionId,
   );
 
+  final _names = {'pier': 'pier', 'gate': 'gate'};
+
   @override
   List<HermesConnectionProfile> get connections => [
-    for (final id in ['pier', 'gate'])
+    for (final MapEntry(key: id, value: name) in _names.entries)
       HermesConnectionProfile(
         id: id,
-        name: id,
+        name: name,
         baseUrl: 'https://$id.example',
         documentTrustPrincipalId: id,
       ),
   ];
+
+  void rename(String id, String name) {
+    _names[id] = name;
+    ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+  }
 
   void turn({required bool on}) => state = state.copyWith(enabled: on);
 }
@@ -416,6 +423,41 @@ void _onThisDevice() {
       check(selected(app)).isNotNull().has(isHermesModel, 'Hermes').isTrue();
       check(app.container.read(hermesConfigProvider).connectionId)
           .equals('gate');
+    });
+
+    test('Hermes: one that only its session says is on another connection is '
+        'called by the name that one has now', () async {
+      final app = await begin(agent: 'gate');
+      app.discovery.list(const []);
+      final gate = hermesSyntheticModel(name: 'gate');
+      app.container.read(selectedModelProvider.notifier).set(gate);
+      final hermes =
+          app.container.read(hermesConfigProvider.notifier) as _TwoAgents;
+      open(
+        app,
+        markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_tides',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: gate.id,
+            metadata: {
+              'hermesSessionId': 'tides',
+              kHermesConnectionIdentityMetadataKey:
+                  HermesConfigController.connectionIdentityFor(
+                    hermes.connections.first,
+                  ),
+            },
+          ),
+        ),
+      );
+      app.container.listen(openChatModelShownProvider, (_, _) {});
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).own).equals('pier');
+      hermes.rename('pier', 'Skerry');
+      check(app.container.read(openChatModelShownProvider).own)
+          .equals('Skerry');
     });
 
     for (final (agreed, early) in [

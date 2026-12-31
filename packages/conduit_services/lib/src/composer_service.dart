@@ -340,6 +340,7 @@ final class ComposerService {
           ? null
           : composerPlaceholderName(
               chatHermesBotPresentation(conversation)?.title ??
+                  hermesNameElsewhere(read, conversation, model) ??
                   displayNameForModel(model),
             ),
       folderTerminal: folderTerminal,

@@ -21,6 +21,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart'
+    show kHermesBotTitleMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart'
     show HermesConnectionProfile;
@@ -28,6 +30,8 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesSyntheticModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -185,16 +189,25 @@ final class _TwoAgents extends HermesConfigController {
     name: 'Harbour',
   );
 
+  Map<String, String> _names = {'harbour': 'Harbour', 'skerry': 'Skerry'};
+
   @override
   List<HermesConnectionProfile> get connections => [
-    for (final name in ['Harbour', 'Skerry'])
+    for (final MapEntry(key: id, value: name) in _names.entries)
       HermesConnectionProfile(
-        id: name.toLowerCase(),
+        id: id,
         name: name,
-        baseUrl: 'https://${name.toLowerCase()}.example',
-        documentTrustPrincipalId: name,
+        baseUrl: 'https://$id.example',
+        documentTrustPrincipalId: id,
       ),
   ];
+
+  void save(Map<String, String> names) {
+    _names = names;
+    ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+  }
+
+  void use(String id) => state = state.copyWith(connectionId: id);
 }
 
 final class _OpenChat extends ActiveConversationNotifier {
@@ -539,6 +552,53 @@ void main() {
     await put('skerry');
     check(await shown('chat')).equals((agent.id, 'Skerry'));
     check(await shown('other')).equals(('shared', null));
+
+    // Its message box says the same, a bot's own title before it.
+    final composer = ComposerService(
+      container,
+      readChat: (id) async => id == 'bot'
+          ? markNativeHermesConversation(
+              _harbour(id).copyWith(
+                metadata: {
+                  kHermesBotTitleMetadataKey: 'Field Guide',
+                  kHermesConnectionIdentityMetadataKey:
+                      HermesConfigController.connectionIdentityFor(
+                        container.read(hermesConnectionsProvider).last,
+                      ),
+                },
+              ),
+            )
+          : _harbour(id),
+    );
+    Future<String?> boxOf(String chat) async => (await composer.options(
+      ComposerOptionsQuery(chatId: chat, modelId: agent.id),
+    )).placeholderName;
+    check(await boxOf('chat')).equals('Skerry');
+    check(await boxOf('unnoted')).equals('Harbour');
+    check(await boxOf('bot')).equals('Field Guide');
+
+    // It gets another name, is in use, and is removed.
+    final hermes =
+        container.read(hermesConfigProvider.notifier) as _TwoAgents;
+    Future<bool> tells(void Function() change) async {
+      await pumpEventQueue();
+      final before = told;
+      change();
+      await pumpEventQueue();
+      return told > before;
+    }
+
+    const renamed = {'harbour': 'Harbour', 'skerry': 'Lighthouse'};
+    check(await tells(() => hermes.save(renamed))).isTrue();
+    check(await shown('chat')).equals((agent.id, 'Lighthouse'));
+    check(await boxOf('chat')).equals('Lighthouse');
+    check(await tells(() => hermes.save(renamed))).isFalse();
+    check(await tells(() => hermes.use('skerry'))).isTrue();
+    check(await shown('chat')).equals((agent.id, null));
+    check(await tells(() => hermes.use('harbour'))).isTrue();
+    check(await tells(() => hermes.save({'harbour': 'Harbour'}))).isTrue();
+    check((await shown('chat')).$2).isNull();
+    hermes.save({'harbour': 'Harbour', 'skerry': 'Skerry'});
 
     // A message was sent on the one in use: the windows are told.
     await pumpEventQueue();

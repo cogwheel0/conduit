@@ -52,7 +52,11 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesFastTierSelectionProvider;
+    show
+        HermesConfigController,
+        hermesConfigProvider,
+        hermesConnectionsProvider,
+        hermesFastTierSelectionProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -461,6 +465,20 @@ final class ModelsService {
       watchLibreChatRead(_container, _announce),
       // Which Hermes connection a chat is on.
       _container.listen(chatConnectionNotesProvider, (_, _) => _announce()),
+      // What that one is called, and which is in use.
+      _container.listen(
+        hermesConnectionsProvider.select(
+          (all) => [
+            for (final it in all)
+              (it.id, it.name, HermesConfigController.connectionIdentityFor(it)),
+          ].join(),
+        ),
+        (_, _) => _announce(),
+      ),
+      _container.listen(
+        hermesConfigProvider.select((it) => (it.enabled, it.connectionId)),
+        (_, _) => _announce(),
+      ),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),

@@ -224,6 +224,8 @@ String? hermesNameElsewhere(
   if (_notedOnDevice(read, chat)?.note?.profileId != null) {
     own = _notedHermesElsewhere(read, chat);
   } else {
+    // That asks for them past their provider, and a new name is told there.
+    read(hermesConnectionsProvider);
     try {
       own = _hermesConnectionOwningMixedChatSession((read: read), chat);
     } catch (_) {
