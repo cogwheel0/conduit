@@ -142,7 +142,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatMutationTokenStillActive,
         chatOwnsSelection,
         folderModelLookupProvider,
-        folderModelToCome,
+        folderBeforeDefault,
         chatSessionRegistryProvider,
         keepOpenWebUiUserSettings,
         openChatIsOn,

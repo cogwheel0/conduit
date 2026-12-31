@@ -98,8 +98,8 @@ final class _Server implements HttpClientAdapter {
       };
     } else {
       final said = standard;
-      await held?.future;
-      if (options.path.contains('/folders/')) await heldFolder?.future;
+      final ofFolder = options.path.contains('/folders/') ? heldFolder : null;
+      await (ofFolder ?? held)?.future;
       body = options.path.contains('/user/settings')
           ? {
               'ui': {
@@ -626,40 +626,70 @@ void main() {
       check(shown(c)).equals('Night desk');
     });
 
-    for (final own in ['storm-desk', null]) {
-      test('that has not said its model yet, ${own ?? 'none'}, a default that '
-          'comes late is not shown before it has', () {
-        onFakeTime(() async {
-          _Storage.kept = const Model(id: 'harbour-desk', name: 'Harbour desk');
-          server.folder = {
-            'model_ids': [?own],
-          };
-          await folder(null);
-          final c = await inAChat();
-          await c.read(foldersProvider.future);
-          server.standard = 'night-desk';
-          final late = server.held!;
-          // Asked before, and answered after the three seconds it is waited for.
-          c.invalidate(defaultModelProvider);
-          unawaited(c.read(defaultModelProvider.future));
-          await Future<void>.delayed(const Duration(milliseconds: 3500));
-          final slow = server.heldFolder = Completer<void>();
-          c.read(pendingFolderIdProvider.notifier).set('log');
-          c.read(activeConversationProvider.notifier).clear();
-          unawaited(restoreFolderDraftModel(c, 'log'));
-          check(shown(c)).isNull();
-          late.complete();
-          server.held = null;
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-          check(c.read(folderModelLookupProvider)).isNotNull();
-          check(shown(c)).isNull();
-          box.replacePlainText('When does it blow over?');
-          slow.complete();
-          await Future<void>.delayed(const Duration(seconds: 1));
-          check(shown(c)).equals(own == null ? 'Night desk' : 'Storm desk');
-          check(await sentNow(c)).equals(shown(c));
-        });
-      });
+    // Asked for in the chat before, or once the new one is there, as with each
+    // new list. The server names it in time, or after the three seconds it is
+    // waited for; or it doesn't, and the one the device kept is taken then.
+    for (final before in [true, false]) {
+      for (final (how, after) in [
+        ('in time', 2000),
+        ('late', 3500),
+        ('never', 0),
+      ]) {
+        for (final own in ['storm-desk', null]) {
+          test('that has not said its model yet, ${own ?? 'none'}, a default '
+              'asked for ${before ? 'before' : 'since'} and answered $how is '
+              'not shown before it has', () {
+            onFakeTime(() async {
+              if (how != 'in time') {
+                _Storage.kept = const Model(
+                  id: 'harbour-desk',
+                  name: 'Harbour desk',
+                );
+              }
+              server.folder = {
+                'model_ids': [?own],
+              };
+              await folder(null);
+              final c = await app();
+              openChatOn(c, 'storm-desk');
+              await c.read(foldersProvider.future);
+              await Future<void>.delayed(const Duration(milliseconds: 1));
+              server.standard = 'night-desk';
+              final late = server.held = Completer<void>();
+              final slow = server.heldFolder = Completer<void>();
+              void ask() {
+                c.invalidate(defaultModelProvider);
+                unawaited(c.read(defaultModelProvider.future));
+              }
+
+              if (before) ask();
+              await Future<void>.delayed(const Duration(milliseconds: 1));
+              c.read(pendingFolderIdProvider.notifier).set('log');
+              c.read(activeConversationProvider.notifier).clear();
+              unawaited(restoreFolderDraftModel(c, 'log'));
+              check(shown(c)).isNull();
+              if (!before) ask();
+              if (after > 0) {
+                unawaited(
+                  Future.delayed(Duration(milliseconds: after), late.complete),
+                );
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 3800));
+              check(c.read(folderModelLookupProvider)).isNotNull();
+              check(shown(c)).isNull();
+              box.replacePlainText('When does it blow over?');
+              slow.complete();
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+              final usual = after == 0 ? 'Harbour desk' : 'Night desk';
+              check(shown(c)).equals(own == null ? usual : 'Storm desk');
+              // A message waits for the server's word as long as ever.
+              await Future<void>.delayed(kFolderModelWait);
+              check(await sentNow(c)).equals(shown(c));
+              if (after == 0) late.complete();
+            });
+          });
+        }
+      }
     }
 
     test('whose model was changed here since names that one', () async {
