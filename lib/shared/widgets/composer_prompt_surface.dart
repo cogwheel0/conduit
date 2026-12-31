@@ -2,17 +2,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
 
+/// The card of something asked above the message box. A screen reader is given
+/// its parts one by one: a [ComposerPromptHeading] and a
+/// [ComposerPromptQuestion], which are said as it appears, then what answers it.
 class ComposerPromptSurface extends StatelessWidget {
   const ComposerPromptSurface({
     super.key,
-    this.semanticsLabel,
     required this.child,
     this.surfaceKey,
   });
 
-  /// What a screen reader calls the whole card. Null for one whose title is a
-  /// [ComposerPromptHeading]: each of its parts is then read by itself.
-  final String? semanticsLabel;
   final Widget child;
   final Key? surfaceKey;
 
@@ -21,9 +20,7 @@ class ComposerPromptSurface extends StatelessWidget {
     final theme = context.conduitTheme;
     return Semantics(
       container: true,
-      explicitChildNodes: semanticsLabel == null,
-      liveRegion: semanticsLabel != null,
-      label: semanticsLabel,
+      explicitChildNodes: true,
       child: Material(
         color: Colors.transparent,
         child: Container(

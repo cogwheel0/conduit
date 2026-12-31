@@ -531,6 +531,8 @@ class ConduitButton extends StatelessWidget {
       enabled: isEnabled,
       onTap: isEnabled ? onPressed : null,
       child: GestureDetector(
+        // The button above is what a screen reader presses.
+        excludeFromSemantics: true,
         // Trigger haptic feedback on tap down for immediate tactile response
         onTapDown: (onPressed != null && !isLoading)
             ? (_) {

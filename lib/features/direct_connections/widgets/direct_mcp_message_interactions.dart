@@ -122,7 +122,6 @@ final class _DirectMcpComposerPromptOverlayState
     final theme = context.conduitTheme;
 
     return ComposerPromptSurface(
-      semanticsLabel: l10n.directMcpApprovalTitle,
       surfaceKey: const ValueKey('direct-mcp-approval-overlay'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -136,20 +135,16 @@ final class _DirectMcpComposerPromptOverlayState
                 color: theme.accentGraphic,
               ),
               const SizedBox(width: Spacing.sm),
-              Text(
-                l10n.directMcpApprovalTitle,
-                style: AppTypography.standard.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: theme.textPrimary,
-                ),
-              ),
+              ComposerPromptHeading(l10n.directMcpApprovalTitle),
             ],
           ),
           const SizedBox(height: Spacing.xs),
-          Text(
-            '$serverName · $toolName',
-            style: AppTypography.bodySmallStyle.copyWith(
-              color: theme.textSecondary,
+          ComposerPromptQuestion(
+            child: Text(
+              '$serverName · $toolName',
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
             ),
           ),
           const SizedBox(height: Spacing.sm),
