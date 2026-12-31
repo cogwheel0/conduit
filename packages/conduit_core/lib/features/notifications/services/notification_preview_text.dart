@@ -1,7 +1,8 @@
 /// Plain-text notification previews, cleaned the way Conduit's push senders
 /// clean them (docs/push/PROTOCOL.md §2, and `clean_text` / `clip` in
 /// server-plugins/common/conduit_webpush/payload.py), so a reply previews the
-/// same whether a push or the app itself posts it.
+/// same whether a push or the app itself posts it. Tables, rules, task boxes and
+/// what is quoted within a quote are cleaned here only: a push still has them.
 library;
 
 import 'package:meta/meta.dart';
@@ -59,16 +60,25 @@ final RegExp notificationLinkPattern = RegExp(
   r'\[([^\[\]]+)\]\([^()]*(?:\([^()]*\)[^()]*)*\)',
 );
 final RegExp _tag = RegExp(r'</?[A-Za-z][A-Za-z0-9-]*(\s[^<>]*)?/?>');
-final RegExp _lineMarker = RegExp(
-  r'^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)',
+final RegExp _lineBreak = RegExp(r'<br[ \t]*/?>', caseSensitive: false);
+// A line across the text, or the one under a heading.
+final RegExp _rule = RegExp(
+  r'^[ \t]*(?:([-*_])(?:[ \t]*\1){2,}|={3,})[ \t\r]*$',
   multiLine: true,
 );
+final RegExp _lineMarker = RegExp(
+  r'^[ \t]*(?:>[ \t]*)*'
+  r'(?:#{1,6}[ \t]+|(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?',
+  multiLine: true,
+);
+final RegExp _cellEnd = RegExp(r'(?<!\\)\|');
+final RegExp _tableRule = RegExp(r'^:?-+:?$');
 final RegExp _emphasis = RegExp(r'(\*\*|__|~~|`)');
 final RegExp _space = RegExp(r'\s+');
 
 /// Turns a Markdown reply into one line of plain text: reasoning blocks
 /// (`<details>`, `<think>`), fenced code, image and link markup, HTML tags and
-/// Markdown markers go, and whitespace collapses.
+/// Markdown markers go, a table's rows read as lists, and whitespace collapses.
 ///
 /// Of a longer text only [notificationCleanInputLimit] code points are read,
 /// beside its reasoning blocks: an answer can follow a thought of any length.
@@ -83,11 +93,54 @@ String cleanNotificationText(String? text) {
   }
   result = result.replaceAllMapped(notificationImagePattern, (m) => m.group(1) ?? '');
   result = result.replaceAllMapped(notificationLinkPattern, (m) => m.group(1) ?? '');
+  result = result.replaceAll(_lineBreak, ' ');
   result = result.replaceAll(_tag, '');
+  result = result.replaceAll(_rule, '');
   result = result.replaceAll(_lineMarker, '');
+  result = _withTablesAsWords(result);
   result = result.replaceAll(_emphasis, '');
   result = result.replaceAll(_space, ' ').trim();
   return cut && result.isNotEmpty ? '$result$_ellipsis' : result;
+}
+
+/// The cells of a table's row, or null where [line] is none.
+List<String>? _cells(String line) {
+  if (!line.contains('|')) return null;
+  final cells = line.trim().split(_cellEnd);
+  if (cells.length > 1 && cells.first.isEmpty) cells.removeAt(0);
+  if (cells.length > 1 && cells.last.isEmpty) cells.removeLast();
+  return [for (final cell in cells) cell.replaceAll(r'\|', '|').trim()];
+}
+
+/// [text] with each table's cells between commas and its rows between semicolons.
+/// Pipes that are no table's stay.
+String _withTablesAsWords(String text) {
+  if (!text.contains('|')) return text;
+  final lines = text.split('\n');
+  final read = <String>[];
+  for (var at = 0; at < lines.length; at++) {
+    final head = _cells(lines[at]);
+    final rule = at + 1 < lines.length ? _cells(lines[at + 1]) : null;
+    if (head == null ||
+        rule == null ||
+        rule.length != head.length ||
+        !rule.every(_tableRule.hasMatch)) {
+      read.add(lines[at]);
+      continue;
+    }
+    final rows = [head];
+    for (at++; at + 1 < lines.length; at++) {
+      final row = _cells(lines[at + 1]);
+      if (row == null) break;
+      rows.add(row);
+    }
+    read.add(
+      [for (final row in rows) row.where((cell) => cell.isNotEmpty).join(', ')]
+          .where((row) => row.isNotEmpty)
+          .join('; '),
+    );
+  }
+  return read.join('\n');
 }
 
 /// [text], or of a longer one its first [notificationCleanInputLimit] code

@@ -926,7 +926,7 @@ void main() {
         check(unreads).deepEquals([first, second, third]);
       });
 
-      test('matches its push through mentions and markup', () async {
+      test('matches its push through mentions, markup and a table', () async {
         // The frame as the socket classifies it, with no message id...
         final unnamed = const NotificationEventClassifier()
             .classifyChannelEvent(
@@ -939,7 +939,8 @@ void main() {
                     'user': {'id': 'user-2', 'name': 'Ada'},
                     'content':
                         '<@U:user-3|Bob> see you at **3**\n\n'
-                        '- bring [the doc](https://x.test/doc)',
+                        '- bring [the doc](https://x.test/doc)\n\n'
+                        '| Day | Tide |\n| --- | --- |\n| Mon | High |',
                   },
                 },
               },
@@ -964,7 +965,11 @@ void main() {
         final other = push('m-2', 'Lunch?');
         await router.route(other, alreadyClaimed: true);
         await router.route(
-          push('m-1', '@Bob see you at 3 bring the doc'),
+          push(
+            'm-1',
+            '@Bob see you at 3 bring the doc '
+                '| Day | Tide | | --- | --- | | Mon | High |',
+          ),
           alreadyClaimed: true,
         );
         check(unreads).deepEquals([unnamed, other]);

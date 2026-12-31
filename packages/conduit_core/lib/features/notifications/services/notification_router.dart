@@ -793,8 +793,11 @@ final class _CountedMessages {
   /// its push's compare equal. Both are cleaned and clipped the same way
   /// ([notificationPreviewText]), but the push's from text whose mentions
   /// already read `@Label` (`_MENTION` in the Conduit Push function), so
-  /// mentions are rewritten the same way and both are cleaned once more.
+  /// mentions are rewritten the same way and both are cleaned once more. A push's
+  /// table still has its pipes and rules, the frame's reads as words.
   static String _previewToMatch(String body) => notificationPreviewText(
     body.replaceAllMapped(_mention, (m) => '${m[1]}${m[3] ?? m[2]}'),
-  );
+  ).replaceAll(_betweenWords, ' ').trim();
+
+  static final RegExp _betweenWords = RegExp(r'[|,;:\s-]+');
 }
