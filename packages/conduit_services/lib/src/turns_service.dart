@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart' show onItsWay;
+import 'package:conduit_core/sync/sends_ahead.dart' show goingAhead;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -1412,7 +1413,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ) => onItsWay(_container, turn);
 
   Future<SendTurnAccepted> send(SendTurn request) =>
-      _onItsWay(() => _send(request));
+      goingAhead(_container, (_) => _onItsWay(() => _send(request)));
 
   /// Keeps the message of a send until it is safe (`DraftsService.keepSent`).
   Future<SentMessage?> Function(SendTurn request)? keepsSent;
