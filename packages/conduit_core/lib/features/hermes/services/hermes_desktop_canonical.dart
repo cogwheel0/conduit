@@ -624,7 +624,8 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Answers the canonical approval or question [promptId] (a `choice` for
   /// an approval, an `answer` for a question). False when Hermes no longer
   /// lists it, or says it was `already_resolved`: it was settled elsewhere
-  /// or timed out, and its saved card goes then too.
+  /// or timed out, and its saved card goes then too. Not by the same answer from
+  /// here, whose reply was lost ([_answerRequest]).
   Future<bool> _answerCanonicalPrompt(
     String runtimeId,
     String promptId, {
@@ -639,10 +640,12 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         refresh: true,
       );
       prompt = _rpc.canonicalPrompt(promptId);
-      if (prompt == null) return false;
+      if (prompt == null) return _wasAnswered(promptId, value);
     }
     _sendOnlyIf(stillValid);
-    final reply = await _rpc.request<Object?>(
+    final reply = await _answerRequest(
+      promptId,
+      value,
       '${prompt.kind}.respond',
       params: {
         'session_id': prompt.sessionId,
@@ -659,8 +662,32 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       runtimeId: runtimeId,
       requestId: promptId,
     );
-    return false;
+    return _wasAnswered(promptId, value);
   }
+
+  /// Sends [answer] to request [id] by [method], and notes it where nobody says what
+  /// became of it.
+  Future<Object?> _answerRequest(
+    String id,
+    String? answer,
+    String method, {
+    required Map<String, Object?> params,
+  }) async {
+    try {
+      return await _rpc.request<Object?>(method, params: params);
+    } on HermesDesktopRpcException catch (error) {
+      if (error.deliveryAmbiguous && answer != null) {
+        if (_unheardAnswers.length >= 32) {
+          _unheardAnswers.remove(_unheardAnswers.keys.first);
+        }
+        _unheardAnswers[id] = answer;
+      }
+      rethrow;
+    }
+  }
+
+  bool _wasAnswered(String id, String? answer) =>
+      answer != null && _unheardAnswers.remove(id) == answer;
 
   /// A form (a `clarify` server request) is answered at once: by
   /// `request.answer` on the legacy wire, or by its response frame from a

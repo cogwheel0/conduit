@@ -1176,8 +1176,12 @@ final class HermesCardsService {
       offer.answering = false;
     }
     if (!current()) {
+      // Hermes tells every window that a question is settled before it replies to
+      // the answer that settled it: the card can go by our own.
       return HermesDecisionResult(
-        status: offer.done
+        status: outcome == HermesDecisionAnswerOutcome.answered
+            ? HermesDecisionStatus.answered
+            : offer.done
             ? HermesDecisionStatus.settled
             : HermesDecisionStatus.failed,
       );

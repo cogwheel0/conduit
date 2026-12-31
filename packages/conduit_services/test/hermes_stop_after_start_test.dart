@@ -400,6 +400,88 @@ void main() {
       }
     }
   }
+
+  // Hermes tells every window that a question is settled before it replies to the
+  // one that settled it.
+  for (final (who, status, told) in [
+    ('here', 'resolved', HermesDecisionStatus.answered),
+    ('elsewhere', 'already_resolved', HermesDecisionStatus.settled),
+  ]) {
+    test('a question whose card goes before Hermes replies to its answer was '
+        'answered $who', () async {
+      final folder = Directory.systemTemp.createTempSync('hermes-question');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final gateway = await FakeHermesGateway.start();
+      addTearDown(gateway.close);
+      var running = false;
+      _answers(gateway, [], [], () => running, () => running = true);
+      final mac = await _Mac.start(
+        folder,
+        InMemoryKeyValueStore(),
+        InMemorySecureKeyValueStore(),
+      );
+      addTearDown(mac.quit);
+      await mac.hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: gateway.baseUrl,
+          mode: 'desktop',
+          legacyToken: 'token',
+        ),
+      );
+      final agent = (await readSettled(
+        mac.runtime.container,
+        modelsProvider.future,
+      )).firstWhere((model) => model.id.startsWith('hermes:agent:')).id;
+      final asks = mac.told.stream.firstWhere(
+        (it) => it.event == ConduitEvents.uiRequest,
+      );
+      final words = mac.told.stream.firstWhere(
+        (it) =>
+            it.event == ConduitEvents.turnDelta &&
+            '${it.payload['text']}'.contains('Low'),
+      );
+      final chat = (await mac.turns.send(
+        SendTurn(text: 'When is low tide?', model: agent),
+      )).chatId;
+      subscribeWindow(mac.events, mac.turns, 'window', [chat]);
+      await words;
+      void tells(String type, Map<String, Object?> payload) => gateway.frame({
+        'type': type,
+        'session_id': 'stored-1',
+        'payload': {
+          'prompt_id': 'prompt-q',
+          'execution_generation': 2,
+          ...payload,
+        },
+        'replay_epoch': 'epoch-1',
+        'admission_id': 'adm-1',
+      });
+      tells('clarify.request', {'question': 'Which pier?', 'choices': []});
+      await asks;
+      final card = mac.asked.single;
+      gateway.answers['clarify.respond'] = (_) {
+        final gone = mac.told.stream.firstWhere(
+          (it) => it.event == ConduitEvents.uiSettled,
+        );
+        tells('clarify.settled', const {});
+        return gone.then((_) => {'status': status, 'prompt_id': 'prompt-q'});
+      };
+      final result = await mac.turns.hermesCards!.answer(
+        HermesDecisionAnswer(
+          requestId: card.requestId,
+          answers: [
+            HermesClarifyAnswer(
+              questionId:
+                  '${((card.detail['questions'] as List).single as Map)['id']}',
+              answer: 'North',
+            ),
+          ],
+        ),
+      );
+      check(gateway.paramsOf('clarify.respond')).length.equals(1);
+      check(result.status).equals(told);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+  }
 }
 
 void _answers(

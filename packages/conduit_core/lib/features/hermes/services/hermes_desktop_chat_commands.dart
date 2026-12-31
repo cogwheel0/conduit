@@ -12,6 +12,21 @@ const int _kMaxHermesEarlySideAnswers = 32;
 /// The most completions a menu is given.
 const int _kMaxHermesCompletions = 200;
 
+@visibleForTesting
+bool hermesSlashNeedsCommandDispatch(HermesDesktopRpcException error) =>
+    error.code == -32601 || error.code == 4018;
+
+@visibleForTesting
+String hermesExpandedAliasCommand(String target, String original) {
+  final argument = original
+      .replaceFirst(RegExp(r'^/+'), '')
+      .split(' ')
+      .skip(1)
+      .join(' ')
+      .trim();
+  return argument.isEmpty ? target : '$target $argument';
+}
+
 extension _HermesDesktopSideTaskEvents on HermesDesktopApiService {
   /// Keeps the answer [event] carries for a side task this client asked.
   void _observeSideTaskEvent(HermesDesktopEvent event) {

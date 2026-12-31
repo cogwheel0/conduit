@@ -624,21 +624,6 @@ List<Map<String, dynamic>> preferLastUsableHermesTranscript(
 ) => candidate.length < previous.length ? previous : candidate;
 
 @visibleForTesting
-bool hermesSlashNeedsCommandDispatch(HermesDesktopRpcException error) =>
-    error.code == -32601 || error.code == 4018;
-
-@visibleForTesting
-String hermesExpandedAliasCommand(String target, String original) {
-  final argument = original
-      .replaceFirst(RegExp(r'^/+'), '')
-      .split(' ')
-      .skip(1)
-      .join(' ')
-      .trim();
-  return argument.isEmpty ? target : '$target $argument';
-}
-
-@visibleForTesting
 bool hermesTranscriptHasNewPrompt(Set<String> baseline, Set<String> current) =>
     current.difference(baseline).isNotEmpty;
 
@@ -822,6 +807,10 @@ final class HermesDesktopApiService
   final _runs = _SessionRuns();
   final _transcriptChanges = StreamController<String>.broadcast();
   final _unheardEnds = <String>{};
+
+  /// What was answered to a request whose reply was lost, by its id: if that is
+  /// settled as the same is answered once more, it was by this.
+  final _unheardAnswers = <String, String>{};
 
   /// The agent's task list per chat (stored id), and which chat's changed.
   final Map<String, HermesTodoState> _todoStates = {};
