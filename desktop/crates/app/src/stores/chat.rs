@@ -66,6 +66,7 @@ use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
 };
 
+use super::areas::is_hermes_chat;
 use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
@@ -3584,7 +3585,9 @@ impl ChatStore {
     }
 
     /// `turns.stop`. Before the daemon has taken the turn there is nothing
-    /// to stop yet: it goes out once it has ([`Self::answered`]).
+    /// to stop yet: it goes out once it has ([`Self::answered`]). For a question asked
+    /// again in a Hermes chat it goes out at once, too: the daemon has it until Hermes
+    /// told its history, which can take seconds, and Hermes gets nothing of it then.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         // A regenerate's placeholder streams at once, before the daemon has
         // taken the turn: its Stop waits for that too.
@@ -3594,9 +3597,12 @@ impl ChatStore {
             .live
             .as_ref()
             .is_some_and(|l| l.awaiting_id && l.continued.is_none());
+        let edit_pending = self.pending.as_ref().is_some_and(|p| p.replaces.is_some());
         if self.waits() || regenerate_pending {
             self.stop_requested = true;
-            return;
+            if !(regenerate_pending || edit_pending) || !is_hermes_chat(&self.chat_id) {
+                return;
+            }
         }
         let call = self.rpc.call::<methods::TurnsStop>(&StopTurn {
             chat_id: self.chat_id.clone(),
@@ -6893,6 +6899,7 @@ mod tests {
     mod ran_out;
     mod sent_once;
     mod shown_questions;
+    mod stopped_early;
     mod temporary_again;
     mod told_failures;
 
