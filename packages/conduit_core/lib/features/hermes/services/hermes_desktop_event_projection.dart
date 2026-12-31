@@ -46,6 +46,8 @@ final class _HermesTurnAnswer {
   var _thought = false;
   var _completed = false;
 
+  List<String> get parts => _segments.parts;
+
   /// Takes [event], a reply's text or a tool that ends the text before it.
   /// Returns whether it was text; [add] gets what of it is new.
   bool take(

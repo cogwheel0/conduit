@@ -160,6 +160,52 @@ void _startedTurnCases(
     check(shown().last).equals(('assistant', 'At ', false));
   });
 
+  // Something else began it before the chat was opened: there is no run of it here.
+  for (final (what, stored) in [
+    ('before its first words', const <ChatMessage>[]),
+    (
+      'with words so far',
+      [
+        ChatMessage(
+          id: 'step',
+          role: 'assistant',
+          content: 'I will look.',
+          timestamp: DateTime.utc(2030),
+        ),
+      ],
+    ),
+  ]) {
+    test('that ran as the chat was opened is stopped by Stop, $what', () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      app
+          .read(chatMessagesProvider.notifier)
+          .setMessages(
+            restoreHermesDesktopRunningMessage(
+              stored,
+              sessionId: 'local-1',
+              modelId: 'hermes',
+              isRunning: true,
+            ),
+          );
+      // Hermes refuses the first: the turn goes on there.
+      gateway().handler = (method, params) => method == 'session.interrupt'
+          ? throw const _Refusal(4001, 'refused')
+          : gateway().defaults(method, params);
+      check(await app.read(stopGenerationSettledProvider)()).isFalse();
+      await _settle();
+      check(shown().last.$3).isTrue();
+      check(app.read(hermesStopsRefusedProvider)).equals(1);
+
+      gateway().handler = null;
+      check(await app.read(stopGenerationSettledProvider)()).isTrue();
+      await _settle();
+      check(gateway().calls('session.interrupt')).length.equals(2);
+      check(shown().last.$3).isFalse();
+      check(app.read(hermesStopsRefusedProvider)).equals(1);
+    });
+  }
+
   // It can be another device's, and goes on at Hermes without us.
   for (final (what, ends) in <(String, void Function(HermesRunRegistry))>[
     ('signing out or another server', (runs) => runs.cancelAll()),
@@ -353,13 +399,14 @@ void _startedTurnCases(
   }
 
   /// Hermes answers what [beginsAsTheSocketGoes] left silent, and all that comes.
-  void answersReads() {
+  /// Each is answered by itself, the [last] first or as they were asked.
+  Future<void> answersReads({bool last = false}) async {
     gateway().handler = null;
     final reads = [
       for (final frame in gateway().sent)
         if (frame['method'] == 'session.resume') frame['id'],
     ];
-    for (final id in reads) {
+    for (final id in last ? reads.reversed : reads) {
       gateway().incoming.add(
         jsonEncode({
           'jsonrpc': '2.0',
@@ -367,6 +414,7 @@ void _startedTurnCases(
           'result': gateway().snapshot('local-1'),
         }),
       );
+      await _settle();
     }
   }
 
@@ -389,15 +437,17 @@ void _startedTurnCases(
     check(shown().last.$3).isTrue();
     unawaited(app.read(stopGenerationSettledProvider)());
     await _settle();
-    answersReads();
+    await answersReads();
     await _settle();
     await pumpEventQueue();
     check(gateway().calls('prompt.cancel').map((call) => call['admission_id']))
         .deepEquals(['adm-1']);
   });
 
-  test('and the next are both whole when this device follows the first only after '
-      'they ended', () async {
+  for (final first in [true, false]) {
+    test('and the next are both whole when this device follows '
+      '${first ? 'the first' : 'both'} only after they ended'
+      '${first ? '' : ', the next before the first'}', () async {
     open(_NativeHermesChat.new);
     await beginsAsTheSocketGoes((_) => _Authority.silent);
     final last = _pendingRow('adm-2', 3, text: 'And back?');
@@ -412,8 +462,7 @@ void _startedTurnCases(
     check([for (final (_, _, streams) in shown()) streams])
         .deepEquals([false, true, false, true]);
 
-    answersReads();
-    await _settle();
+    await answersReads(last: !first);
     await pumpEventQueue();
     check(shown()).deepEquals([
       ('user', 'When does the ferry go?', false),
@@ -421,7 +470,8 @@ void _startedTurnCases(
       ('user', 'And back?', false),
       ('assistant', 'At ten.', false),
     ]);
-  });
+    });
+  }
 
   for (final (what, chat, more) in <
     (String, ActiveConversationNotifier Function(), Map<String, Object?>)
@@ -435,9 +485,21 @@ void _startedTurnCases(
       open(chat);
       await service().readQueue('local-1');
       await waits({..._pendingRow('adm-1', 2, text: 'Wake up.'), ...more});
+      // Its words are a question only where a chat shows one.
+      void saysWords() => check(service().runningTurnFor('local-1')?.text ?? '')
+          .equals(more.isEmpty ? 'Wake up.' : '');
       turn('message.start', 'adm-1');
       turn('message.delta', 'adm-1', {'text': 'Done.'});
       await _settle();
+      saysWords();
+      info([
+        {
+          ..._pendingRow('adm-1', 2, status: 'started', text: 'Wake up.'),
+          ...more,
+        },
+      ], running: true, admission: 'adm-1');
+      await _settle();
+      saysWords();
       check(shown()).isEmpty();
       ends('adm-1', 'sub-adm-1');
       await _settle();

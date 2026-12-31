@@ -420,9 +420,9 @@ void main() {
       }
     });
 
-    test('beside a scope\'s approvals, which still take their default when '
-        'the last window goes; a site and a folder carry their kind and '
-        'access to either card', () async {
+    test('beside a scope\'s approvals: Hermes\'s waits for a window too, an MCP '
+        'tool\'s takes its default when the last one goes; a site and a folder '
+        'carry their kind and access to either card', () async {
       openWindow();
       final app = broker.askAppHermesApproval(
         chatId: 'chat-kiln',
@@ -452,9 +452,12 @@ void main() {
       events.detach('w1');
       broker.onWindowsChanged();
 
-      expect(await scopeHermes, 'deny');
       expect(await scopeMcp, 'deny');
-      expect(broker.pending.single.detail['chatId'], 'chat-kiln');
+      expect(broker.pending, [asked[0], asked[1]]);
+      broker.respond(
+        UiResponse(requestId: asked[1].requestId, choice: 'once'),
+      );
+      expect(await scopeHermes, 'once');
       unawaited(app);
     });
   });

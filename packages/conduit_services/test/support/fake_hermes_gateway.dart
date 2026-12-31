@@ -25,7 +25,8 @@ final class FakeHermesGateway {
   /// REST routes by `METHOD /path`: the status and body each answers with,
   /// from the request's query and decoded body. Anything else answers 200
   /// with an empty object.
-  final Map<String, (int, Object?) Function(Uri uri, Object? body)> rest = {};
+  final Map<String, FutureOr<(int, Object?)> Function(Uri uri, Object? body)>
+  rest = {};
 
   /// Each REST request (`/api/status` aside) as its method, URI and body.
   final List<(String, Uri, Object?)> restCalls = [];
@@ -152,7 +153,7 @@ final class FakeHermesGateway {
     }
     final route = rest[key];
     final (status, body) =
-        route?.call(request.uri, sent) ??
+        await route?.call(request.uri, sent) ??
         (
           200,
           request.uri.path == '/api/status'
