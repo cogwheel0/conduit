@@ -19,11 +19,13 @@ void main() {
     conversationFromListEntry((await dao().getChatMeta('tide'))!),
   );
   Future<void Function()> press({String accountId = 'home'}) async =>
-      all().show((
-        accountId: accountId,
-        chats: dao(),
-        boundary: await dao().allReadBoundary(),
-      ));
+      all().show(
+        AllReadAsked(
+          accountId: accountId,
+          chats: dao(),
+          boundary: await dao().allReadBoundary(),
+        ),
+      );
 
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
@@ -59,6 +61,14 @@ void main() {
       check(await shownRead()).isFalse();
     });
   }
+
+  test('a mark of unread that is still on its way as all are read gives way '
+      'to them', () async {
+    await dao().markUnread('tide');
+    final end = await press();
+    check(await shownRead()).isTrue();
+    end();
+  });
 
   test('of two presses, one that is refused leaves the other, and what is '
       "another account's counts for none here", () async {

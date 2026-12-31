@@ -228,7 +228,7 @@ void _markAllReadCases({
       await seedServer('dated', title: 'Dated', updatedAt: 100);
       bool shownRead() => container
           .read(unansweredAllReadsProvider.notifier)
-          .reads(_conversation('dated').copyWith(updatedAt: DateTime(1970)));
+          .reads(_conversation('dated').copyWith(updatedAt: DateTime.utc(1970)));
 
       final all = check(markAllConversationsRead(container)).throws<StateError>();
       await api.markAllArrived.future;
@@ -238,6 +238,41 @@ void _markAllReadCases({
       await all;
       check(shownRead()).isFalse();
       check(await storedReadAt(server(), 'dated')).isNull();
+    });
+
+    test('the yes to one press shows only what that stored, not what a later '
+        'one is still to read', () async {
+      final api = _MutationApi()..markAllGate = Completer<void>();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
+
+      final first = markAllConversationsRead(container);
+      await api.markAllArrived.future;
+      await server().chatsDao.touchActivity('dated', 120);
+      await listShows(
+        container,
+        (l) => l.single.updatedAt.millisecondsSinceEpoch == 120000,
+      );
+      final reads = <int?>[];
+      container.listen(unansweredAllReadsProvider, (before, now) {
+        if (now.length > before!.length) return;
+        final list = container.read(conversationsProvider).requireValue;
+        final read = list.single.lastReadAt?.millisecondsSinceEpoch;
+        reads.add(read == null ? null : read ~/ 1000);
+      });
+      final second = markAllConversationsRead(container);
+      await pumpEventQueue();
+      api.markAllGate!.complete();
+      await first;
+      await second;
+      check(reads).length.equals(2);
+      check(reads.first).not((read) => read.equals(120));
+      check(reads.last).equals(120);
     });
 
     test('on-device chats, with no server, are read here', () async {

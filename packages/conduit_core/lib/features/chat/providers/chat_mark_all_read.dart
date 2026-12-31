@@ -1,12 +1,31 @@
 part of 'chat_providers.dart';
 
 /// A Mark All as Read that its server has not answered: whose it is, and what it
-/// reads in [chats].
-typedef AllReadAsked = ({
-  String? accountId,
-  ChatsDao chats,
-  AllReadBoundary boundary,
-});
+/// reads in [chats]. Each press is one of its own.
+final class AllReadAsked {
+  AllReadAsked({
+    required this.accountId,
+    required this.chats,
+    required this.boundary,
+  });
+
+  final String? accountId;
+  final ChatsDao chats;
+  final AllReadBoundary boundary;
+
+  /// Whether this reads [conversation] as it is. News since the press count, and
+  /// so does what this device asked for since.
+  bool reads(Conversation conversation) {
+    if (isDirectLocalConversation(conversation) ||
+        isLibreChatConversation(conversation)) {
+      return false;
+    }
+    final seen = boundary.chats[conversation.id];
+    return seen != null &&
+        conversation.updatedAt.millisecondsSinceEpoch ~/ 1000 <= seen.through &&
+        !chats.readStateAskedSince(conversation.id, boundary.began);
+  }
+}
 
 final unansweredAllReadsProvider =
     NotifierProvider<UnansweredAllReads, List<AllReadAsked>>(
@@ -27,29 +46,18 @@ class UnansweredAllReads extends Notifier<List<AllReadAsked>> {
       if (!ref.mounted) return;
       state = [
         for (final other in state)
-          if (!identical(other.boundary, asked.boundary)) other,
+          if (!identical(other, asked)) other,
       ];
     };
   }
 
-  /// Whether [conversation] shows as read though it is stored unread. News since
-  /// the press count, and so does what this device asked for since.
+  /// Whether [conversation] shows as read though it is stored unread.
   bool reads(Conversation conversation) {
-    if (state.isEmpty ||
-        isDirectLocalConversation(conversation) ||
-        isLibreChatConversation(conversation)) {
-      return false;
-    }
+    if (state.isEmpty) return false;
     final accountId = ref.read(settledActiveAccountIdProvider);
-    final id = conversation.id;
-    final updatedAt = conversation.updatedAt.millisecondsSinceEpoch ~/ 1000;
-    return state.any((asked) {
-      final seen = asked.boundary.chats[id];
-      return seen != null &&
-          asked.accountId == accountId &&
-          updatedAt <= seen.through &&
-          !asked.chats.readStateAskedSince(id, asked.boundary.began);
-    });
+    return state.any(
+      (asked) => asked.accountId == accountId && asked.reads(conversation),
+    );
   }
 }
 
@@ -140,15 +148,16 @@ Future<void> _markAccountRead(
     throw StateError('No signed-in user for this account yet.');
   }
   final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
+  final asked = AllReadAsked(
+    accountId: accountId,
+    chats: db.chatsDao,
+    boundary: boundary,
+  );
   final UnansweredAllReads all = _readProvider(
     ref,
     unansweredAllReadsProvider.notifier,
   );
-  final answered = all.show((
-    accountId: accountId,
-    chats: db.chatsDao,
-    boundary: boundary,
-  ));
+  final answered = all.show(asked);
   try {
     await turn;
     await account.send((api) => api.markAllConversationsRead());
@@ -157,7 +166,7 @@ Future<void> _markAccountRead(
     _readProvider(
       ref,
       conversationsProvider.notifier,
-    ).showStoredReads(all.reads);
+    ).showStoredReads((chat) => read.contains(chat.id) && asked.reads(chat));
     _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
   } finally {
     answered();

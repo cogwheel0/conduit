@@ -343,9 +343,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   final _heldAt = <String, int>{};
 
   /// Whether chat [chatId] was read, marked unread or held here after [since]
-  /// ([localReadStateClock]), or is being marked unread.
+  /// ([localReadStateClock]).
   bool readStateAskedSince(String chatId, int since) =>
-      _unreadMarks.isUnderWay(chatId) ||
       (_readStatePressedAt[chatId] ?? 0) > since ||
       (_heldAt[chatId] ?? 0) > since;
 
