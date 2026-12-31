@@ -2,10 +2,13 @@ part of 'chat_page_answer_end_test.dart';
 
 /// Where a question stands from the press on Save.
 void _edits() {
-  for (final (what, hermes, refused) in [
-    ('Open WebUI', false, false),
-    ('Hermes', true, false),
-    ('Hermes, which refuses it', true, true),
+  // A question asked now has the time above it after a pause of an hour.
+  for (final (what, hermes, refused, ago) in [
+    ('Open WebUI', false, false, Duration.zero),
+    ('Open WebUI, after a pause', false, false, const Duration(minutes: 90)),
+    ('Open WebUI, on another day', false, false, const Duration(days: 3)),
+    ('Hermes', true, false, Duration.zero),
+    ('Hermes, which refuses it', true, true, const Duration(days: 3)),
   ]) {
     testWidgets('a question that is edited near the end only goes up: $what', (
       tester,
@@ -23,13 +26,12 @@ void _edits() {
       app.read(_client).dio
         ..httpClientAdapter = server
         ..interceptors.clear();
-      // No date comes between what is there and what is asked now.
-      final now = DateTime.now();
+      final then = DateTime.now().subtract(ago);
       ChatMessage said(String id, String role, String content) => ChatMessage(
         id: id,
         role: role,
         content: content,
-        timestamp: now,
+        timestamp: then,
         metadata: {if (hermes && role == 'assistant') 'transport': 'hermes'},
       );
       final before = [
@@ -41,13 +43,17 @@ void _edits() {
         said('a2', 'assistant', 'markLaterx At one.'),
       ];
       final list = find.byType(ChatTimelineViewport);
+      // Of its bubble, under the time line where it has one.
       double top() => tester
           .getTopLeft(
-            find.byWidgetPredicate(
-              (it) =>
-                  it is UserMessageBubble &&
-                  (it.message.id == 'q' ||
-                      it.message.content == 'markEditedx and in winter?'),
+            find.descendant(
+              of: find.byWidgetPredicate(
+                (it) =>
+                    it is UserMessageBubble &&
+                    (it.message.id == 'q' ||
+                        it.message.content == 'markEditedx and in winter?'),
+              ),
+              matching: find.byKey(const Key('user-message-bubble-surface')),
             ),
           )
           .dy;
@@ -104,6 +110,12 @@ void _edits() {
         check(top()).isLessThan(pressed - 100);
         check(chat.state.last.isStreaming).isTrue();
         check(find.text('markEditedx and in winter?').evaluate()).isNotEmpty();
+        // The one above the question; the first message's isn't built.
+        if (!hermes) {
+          check(
+            find.byType(TranscriptTimeLine).evaluate().length,
+          ).equals(ago == Duration.zero ? 0 : 1);
+        }
 
         if (refused) {
           gateway!.read.completeError(StateError('No.'));

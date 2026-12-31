@@ -705,6 +705,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   int _refreshGeneration = 0;
   double? _lastUsableBottom;
 
+  /// A pinned question that comes in another row's place in this frame. It goes
+  /// up from where that row's words were: it can have a time line above it.
+  _VisibleAnchor? _cameInPlace;
+
   double get _pinReserve =>
       widget.pinnedUserMessageId == null ? 0 : (_reserve?.reserved ?? 0);
 
@@ -777,9 +781,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
 
     var next = pixels;
-    final anchor = _freeAnchor;
+    final came = _userDragging ? null : _cameInPlace;
+    final anchor = came ?? _freeAnchor;
     final anchorTop =
-        anchor != null && _holdsVisibleAnchorDuringLayout && !scrolling
+        anchor != null &&
+            (came != null || _holdsVisibleAnchorDuringLayout) &&
+            !scrolling
         ? _laidOutContentTop(anchor.messageId)
         : null;
     if (anchorTop != null) next = _heldOffset(anchor!, anchorTop);
@@ -815,6 +822,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         .clamp(newMetrics.minScrollExtent, newMetrics.maxScrollExtent)
         .toDouble();
     if (anchorTop != null) {
+      if (came != null) return next;
       final moved = _heldOffset(anchor!, anchorTop) - next;
       _freeAnchor = _VisibleAnchor(
         anchor.messageId,
@@ -1030,6 +1038,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       // complete render tree is measurable again.
       if (capturedAnchor != null) _freeAnchor = capturedAnchor;
     }
+    if (oldWidget.pinnedUserMessageId != widget.pinnedUserMessageId) {
+      _cameInPlace = _placeTakenBy(widget.pinnedUserMessageId);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _cameInPlace = null);
+    }
     if (entryConfigurationChanged) {
       _syncTimelineEntries();
     }
@@ -1080,7 +1092,18 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _scheduleLayoutMaintenance();
   }
 
+  /// Where the row is that [id] replaces in this update, before it goes.
+  _VisibleAnchor? _placeTakenBy(String? id) {
+    if (id == null || _messageIdSet.contains(id)) return null;
+    final index = widget.messageIds.indexOf(id);
+    final gone = index < 0 ? null : _messageIds.elementAtOrNull(index);
+    if (gone == null || widget.messageIds.contains(gone)) return null;
+    final place = _captureVisibleMaintenanceAnchorForMessage(gone);
+    return place == null ? null : _VisibleAnchor(id, place.offsetFromTopInset);
+  }
+
   void _handleOwnerGenerationChange() {
+    _cameInPlace = null;
     _cancelProgrammaticNavigation();
     _scrollbarDragging = false;
     if (_userDragging) {
