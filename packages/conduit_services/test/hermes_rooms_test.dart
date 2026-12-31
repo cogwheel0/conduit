@@ -266,7 +266,7 @@ final _reached = <String>[];
 
 /// Names asked for that no gateway has answered.
 final class _Names extends core.HermesRoomNames {
-  void ask(Map<String, core.HermesRoomNaming> names) => state = names;
+  void ask(Map<String, String> names) => state = names;
 }
 
 HermesDesktopApiService _gateway(String address) {
@@ -435,11 +435,8 @@ void main() {
     final names =
         container.read(core.hermesRoomNamesProvider.notifier) as _Names;
     for (final (asked, listed) in [
-      (
-        {'room-1': (before: 'Greenhouse crew', name: 'Weekly', waiting: true)},
-        'Weekly',
-      ),
-      (const <String, core.HermesRoomNaming>{}, 'Greenhouse crew'),
+      ({'room-1': 'Weekly'}, 'Weekly'),
+      (const <String, String>{}, 'Greenhouse crew'),
     ]) {
       names.ask(asked);
       await pumpEventQueue();

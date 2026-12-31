@@ -274,7 +274,7 @@ void main() {
       List<HermesRoom> rooms = const [],
       List<HermesBot> bots = _bots,
       HermesDesktopApiService? service,
-      Map<String, HermesRoomNaming> names = const {},
+      Map<String, String> names = const {},
     }) async {
       roomReads = 0;
       await tester.pumpWidget(
@@ -330,9 +330,7 @@ void main() {
         tester,
         capabilities: const HermesRoomCapabilities(driver: true),
         rooms: [_room],
-        names: {
-          _room.id: (before: _room.name, name: 'Weekly', waiting: true),
-        },
+        names: {_room.id: 'Weekly'},
       );
       expect(find.text('Weekly'), findsOneWidget);
       expect(find.text(_room.name), findsNothing);

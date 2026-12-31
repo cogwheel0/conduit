@@ -96,7 +96,7 @@ final hermesRoomsProvider = FutureProvider<List<HermesRoom>>((ref) async {
   final service = ref.watch(hermesApiServiceProvider);
   if (service is! HermesDesktopApiService) return const [];
   ref.watch(hermesDesktopContractProvider);
-  final rooms = await service.listRooms();
+  final rooms = await readHermesRooms(ref, service);
   return hermesReadFrom(service, [
     for (final room in rooms)
       if (!room.disbanded) room,
@@ -211,6 +211,8 @@ class HermesRoomController extends Notifier<HermesRoomView> {
     driver: said.driver,
   );
 
+  HermesRoomNames get _names => ref.read(hermesRoomNamesProvider.notifier);
+
   HermesRoomSends get _sends => ref.read(hermesRoomSendsProvider.notifier);
 
   HermesDesktopApiService get _api =>
@@ -234,7 +236,10 @@ class HermesRoomController extends Notifier<HermesRoomView> {
       // Theirs is a place in the log, and the log tells which of them arrived.
       await _sends.open(_place);
       if (!_current(service)) return;
-      final snapshot = await service.roomState(roomId);
+      final snapshot = await _names.reading(
+        () => service.roomState(roomId),
+        (snapshot) => [snapshot.room],
+      );
       if (!_current(service)) return;
       final room = snapshot.room;
       final latest = room.latestSeq;
@@ -307,7 +312,7 @@ class HermesRoomController extends Notifier<HermesRoomView> {
   /// after a disband from another app.
   Future<bool> _roomGone(HermesDesktopApiService service) async {
     try {
-      final rooms = await service.listRooms();
+      final rooms = await readHermesRooms(ref, service);
       return rooms.every((room) => room.id != roomId);
     } catch (_) {
       return false;
@@ -362,28 +367,16 @@ class HermesRoomController extends Notifier<HermesRoomView> {
 
   Future<void> rename(String name) async {
     final service = _api;
-    final names = ref.read(hermesRoomNamesProvider.notifier);
-    await names.rename(
+    await _names.rename(
       roomId,
       name,
-      before: _said?.room.name ?? '',
+      before: _said?.room.name,
       service: service,
     );
     if (!ref.mounted) return;
     ref.invalidate(hermesRoomsProvider);
     await _settleReads();
-    if (!_current(service)) return;
-    await refresh();
-    final read = _current(service) && state.readError == null
-        ? _said?.room.name
-        : null;
-    if (read == null) return;
-    if (ref.read(hermesRoomsProvider.exists)) {
-      final list = ref.read(hermesRoomsProvider.future);
-      list.then((_) => names.read(roomId, read)).ignore();
-    } else {
-      names.read(roomId, read);
-    }
+    if (_current(service)) await refresh();
   }
 
   /// Saves [context]; returns what Hermes saved, or [context] when it did
