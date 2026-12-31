@@ -37,6 +37,7 @@
 
 mod find;
 mod focus_moves;
+mod held_words;
 pub use find::find_fills;
 mod dock;
 mod reading;
@@ -119,6 +120,9 @@ enum NewestAnswer {
     Done { key: String, suggestions: bool },
 }
 
+/// The room beside the chat's column where the page is no wider than that.
+pub(super) const ROW_MARGIN: f32 = 32.;
+
 pub struct Transcript {
     pub(super) store: Entity<ChatStore>,
     host: RowHost,
@@ -153,6 +157,7 @@ pub struct Transcript {
     chase_quiet: u8,
     /// Where the view stays once an answer has ended ([`rest`]).
     rest: Option<rest::Rest>,
+    held: held_words::Shared,
     /// The question at the top of the page, or on its way there.
     turn_pin: Option<turn_pin::TurnPin>,
     /// The list has a row of room under the last ([`turn_pin`]).
@@ -444,6 +449,7 @@ impl Transcript {
             chase_fresh: false,
             chase_quiet: 0,
             rest: None,
+            held: Default::default(),
             turn_pin: None,
             has_room: false,
             queue_sends: false,
@@ -634,6 +640,7 @@ impl Transcript {
         // its end keeps the end where it is anyway, and a pinned question goes
         // with the header.
         if !self.follows_end() && !self.holds_turn() {
+            self.taken_by_hand();
             self.list.scroll_by(px(delta));
             self.rests_here();
         }
@@ -669,6 +676,7 @@ impl Transcript {
     /// the list does not snap back.
     pub fn scroll_by(&mut self, delta: Pixels, cx: &mut Context<Self>) {
         self.let_go();
+        self.taken_by_hand();
         self.list.pause_following_tail();
         self.list.scroll_by(delta);
         cx.notify();
@@ -705,6 +713,10 @@ impl Transcript {
 
     /// Applies the store's change to the list.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        self.changing_rows(|this| this.take_rows(cx));
+    }
+
+    fn take_rows(&mut self, cx: &mut Context<Self>) {
         self.follow_opening(cx);
         let store = self.store.read(cx);
         let keys: Vec<String> = store.rows().iter().map(|r| store.row_key(*r)).collect();
@@ -941,6 +953,7 @@ impl Transcript {
         cx.defer(move |cx| {
             let _ = weak.update(cx, |t, cx| {
                 // The user took the wheel.
+                t.taken_by_hand();
                 t.let_go();
                 t.scrolled_with_turn_pin();
                 let away = t.is_away_from_end();
@@ -1214,7 +1227,7 @@ impl Transcript {
             .w_full()
             .flex()
             .justify_center()
-            .px(px(32.))
+            .px(px(ROW_MARGIN))
             .pt(px(top))
             .pb(px(bottom))
             .child(
@@ -1726,6 +1739,7 @@ impl Render for Transcript {
         self.step_turn_pin(window, cx);
         self.reveal_focused(window, cx);
         self.step_rest(window, cx);
+        self.step_held_words(cx);
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;
@@ -1771,6 +1785,7 @@ impl Render for Transcript {
         let scroll_button = self.scroll_button(window, cx);
         let bounds = self.bounds.clone();
         let rests = self.rest.is_some();
+        let (held, rows, inset) = (self.held.clone(), self.list.clone(), self.top_inset);
         div()
             .id("transcript")
             .role(Role::Log)
@@ -1810,7 +1825,7 @@ impl Render for Transcript {
                 self.dock.all.clone(),
                 list(
                     self.list.clone(),
-                    cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
+                    cx.processor(|this, ix, _, cx| this.held_row(ix, cx)),
                 )
                 .size_full()
                 .pt(px(self.top_inset))
@@ -1872,6 +1887,7 @@ impl Render for Transcript {
                             window.request_animation_frame();
                         }
                         bounds.set(b);
+                        Self::laid_out(&held, &rows, inset);
                     },
                     |_, _, _, _| {},
                 )
@@ -1893,6 +1909,7 @@ mod tests {
     mod dock;
     mod end;
     mod follow;
+    mod held;
     mod opening;
     mod pictures;
     mod ran_out;

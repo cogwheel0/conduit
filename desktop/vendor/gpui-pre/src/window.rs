@@ -4499,8 +4499,11 @@ impl Window {
         // Conduit patch 8: the accessibility nodes a discarded prepaint
         // pushed go with it, or the retry pushes duplicates.
         let a11y_at = self.a11y.nodes.checkpoint();
+        // Conduit patch 16: so do the texts it placed.
+        let texts_at = crate::elements::watched_texts();
         let result = f(self);
         if result.is_err() {
+            crate::elements::forget_watched_texts(texts_at);
             self.a11y.nodes.rewind(a11y_at);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
