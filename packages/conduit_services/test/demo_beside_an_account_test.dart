@@ -342,6 +342,51 @@ void main() {
     });
   }
 
+  test('a model a window picked in one demo is not the next one\'s, nor the '
+      "account's, whose own pick stays", () async {
+    await openWebUi();
+    owui.models = const ['tide-model', 'reef-model'];
+    container.invalidate(modelsProvider);
+    await readSettled(container, modelsProvider.future);
+    final models = ModelsService(container, scopeOf: turns.scopeOf);
+    Future<String?> picked({String? chatId}) async =>
+        (await models.list(ModelListQuery(chatId: chatId))).selectedId;
+    Future<void> enter() async {
+      await switchDemo(container, on: true);
+      await readSettled(container, modelsProvider.future);
+      await readSettled(container, defaultModelProvider.future);
+      await pumpEventQueue(times: 200);
+    }
+
+    await models.select('reef-model');
+    check(await picked()).equals('reef-model');
+
+    await enter();
+    final usual = await picked();
+    check(demoModels.map((model) => model.id)).contains(usual!);
+    final other = demoModels.map((it) => it.id).lastWhere((id) => id != usual);
+    final welcome =
+        (await readSettled(container, conversationsProvider.future)).first.id;
+    final usualThere = await picked(chatId: welcome);
+    final otherThere = demoModels
+        .map((it) => it.id)
+        .lastWhere((id) => id != usualThere);
+    await models.select(other);
+    await models.select(otherThere, chatId: welcome);
+    check(await picked()).equals(other);
+    check(await picked(chatId: welcome)).equals(otherThere);
+
+    await switchDemo(container, on: false);
+    await readSettled(container, modelsProvider.future);
+    await readSettled(container, defaultModelProvider.future);
+    await pumpEventQueue(times: 200);
+    check(await picked()).equals('reef-model');
+
+    await enter();
+    check(await picked()).equals(usual);
+    check(await picked(chatId: welcome)).equals(usualThere);
+  });
+
   test('a chat begun in the demo is still there when the list is read again, and '
       'the next demo starts without it', () async {
     await switchDemo(container, on: true);
