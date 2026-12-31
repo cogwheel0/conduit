@@ -144,16 +144,20 @@ class ChatAdapter
   @override
   Future<void> pushOp(OutboxOp op) async {
     final refused = _refused;
+    final deletes = op.kind == OutboxKind.deleteChat.name;
     if (refused == null ||
         op.chatId == null ||
-        op.kind != OutboxKind.updateChat.name) {
+        !deletes && op.kind != OutboxKind.updateChat.name) {
       return _send(op);
     }
     try {
       await _send(op);
     } on SyncTerminalException catch (error) {
-      await refused.settle(op, error);
+      await (deletes
+          ? refused.settleDelete(op, error)
+          : refused.settle(op, error));
     }
+    if (!deletes) await refused.requireNoDelete(op.chatId!);
   }
 
   Future<void> _send(OutboxOp op) async {

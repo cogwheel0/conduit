@@ -405,9 +405,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         if (candidates.isEmpty) return null;
 
         for (final candidate in candidates) {
-          final busyKey = busyKeyFor(candidate);
-          if (busyChatIds.contains(busyKey) ||
-              leaves?.call(candidate) == true) {
+          if (busyChatIds.contains(busyKeyFor(candidate)) ||
+              leaves?.call(candidate) == true ||
+              await heldByDelete(candidate)) {
             continue;
           }
 

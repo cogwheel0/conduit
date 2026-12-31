@@ -389,8 +389,8 @@ final class ComposerService {
       // Users and channels are Open WebUI's, and a turn that never reaches
       // the server would carry their tokens as plain text.
       mentions: openWebUi && !directModel,
-      steer: isHermesDesktopComposer(read, model),
-      redirect: composerRedirectAvailable(read, model),
+      steer: hermesTakesBusyMessages(read, model, conversation),
+      redirect: composerRedirectAvailable(read, model, conversation),
       hermesPaths: isHermesDesktopComposer(read, model),
       hermesFiles: hermesFiles,
       attachmentRoute: route == null

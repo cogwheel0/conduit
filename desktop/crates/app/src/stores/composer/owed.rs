@@ -10,6 +10,7 @@ use super::aside::NEW_CHAT;
 use super::lasting::Held;
 use super::*;
 
+mod gone;
 mod waited;
 
 /// Whose message something is. In New Chat what came from outside has the box
@@ -155,17 +156,6 @@ impl Owed {
         let stored = self.stored.extract_if(|key, _| old(key));
         for (key, words) in stored.collect::<Vec<_>>() {
             self.stored.insert(self.now(&key), words);
-        }
-    }
-
-    fn is_gone(&self, key: &DraftKey) -> bool {
-        (key.chat_id.as_ref()).is_some_and(|id| self.gone.contains(id))
-    }
-
-    /// `key`'s chat is opened: a delete the server refused brings one back.
-    pub(super) fn is_back(&mut self, key: &DraftKey) {
-        if let Some(id) = &key.chat_id {
-            self.gone.remove(id);
         }
     }
 
@@ -788,27 +778,6 @@ impl ComposerStore {
                 self.let_go_left(used, cx);
             }
         }
-    }
-
-    /// The chat `id` is deleted: what is held for it, or shown, goes unsent.
-    pub fn chat_deleted(&mut self, id: &str, cx: &mut Context<Self>) {
-        let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
-        self.owed.gone.insert(id.to_string());
-        self.owed.drafts.retain(|key, _| !of_it(key));
-        self.owed.stored.retain(|key, _| !of_it(key));
-        self.owed.sending.retain(|key, _| !of_it(key));
-        self.owed.below.retain(|key, _| !of_it(key));
-        if self.draft.as_ref().is_some_and(of_it) {
-            self.discard_message(cx);
-        }
-        let held: Vec<_> = (self.owed.unsent)
-            .extract_if(|home, _| of_it(&home.draft))
-            .collect();
-        for (_, used) in held {
-            self.let_go_left(used, cx);
-        }
-        self.lasting.deleted(of_it);
-        self.leave_the_gone(cx);
     }
 
     /// [`Self::let_go`] for a message whose files may be on their way: those are

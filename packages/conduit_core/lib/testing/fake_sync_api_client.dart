@@ -222,6 +222,9 @@ class FakeSyncApiClient implements SyncApiClient {
   /// simulating a not-owner / no-permission server response.
   final Set<String> terminalWriteIds = <String>{};
 
+  /// Called as a [deleteChat] is refused.
+  void Function()? onDeleteRefused;
+
   int createChatCalls = 0;
   int updateChatCalls = 0;
   int deleteChatCalls = 0;
@@ -352,7 +355,12 @@ class FakeSyncApiClient implements SyncApiClient {
   Future<bool> deleteChat(String id) async {
     deleteChatCalls++;
     await Future<void>.delayed(Duration.zero);
-    _maybeThrow(id);
+    try {
+      _maybeThrow(id);
+    } on SyncTerminalException {
+      onDeleteRefused?.call();
+      rethrow;
+    }
     return server.deleteChat(id);
   }
 

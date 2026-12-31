@@ -413,8 +413,15 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         ),
   );
   LocatedConversation? located;
+  var deletedHere = false;
   try {
     located = await readStored();
+    deletedHere =
+        located == null &&
+        ((await openWebUiOwnership?.database?.chatsDao.getChat(
+              rawConversationId,
+            ))?.deleted ??
+            false);
     // Read again once an orphaned Direct answer is settled: every message
     // is then as stored, the settled one finished and one that a run
     // finished, or took over, meanwhile as that run left it.
@@ -565,6 +572,10 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     throw OpenWebUiConversationOwnershipException(
       OpenWebUiConversationOwnershipFailureReason.unavailable,
     );
+  }
+  // Its server still has it until it has taken the delete, or refuses it.
+  if (deletedHere) {
+    throw ChatNotKeptException('The chat was deleted on this device');
   }
   final api = openWebUiOwnership.api;
   if (api == null) {

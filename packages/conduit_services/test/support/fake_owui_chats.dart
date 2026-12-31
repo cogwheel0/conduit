@@ -162,6 +162,10 @@ final class FakeOwuiChats {
   Completer<void>? holdChatDeletes;
   Completer<void> chatDeleteAsked = Completer<void>();
 
+  /// Chats whose delete is refused, as Open WebUI refuses it to an account that
+  /// has no right to delete chats.
+  final refusedChatDeletes = <String>{};
+
   /// While set, a message delete (`DELETE /api/v1/chats/{id}/messages/{id}`)
   /// is done, and its answer waits for it. [messageDeleteAsked] completes as
   /// one is done, held or not.
@@ -976,6 +980,13 @@ final class FakeOwuiChats {
       await request.drain<void>();
       if (!chatDeleteAsked.isCompleted) chatDeleteAsked.complete();
       await holdChatDeletes?.future;
+      if (refusedChatDeletes.contains(chatDeleted[1])) {
+        return json(<String, dynamic>{
+          'detail':
+              'You do not have permission to access this resource. Please '
+              'contact your administrator for assistance.',
+        }, 401);
+      }
       stored.remove(chatDeleted[1]);
       return json(true);
     }

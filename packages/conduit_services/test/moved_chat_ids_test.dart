@@ -670,6 +670,7 @@ void main() {
     await left.close();
     owui.chats.holdNewChats!.complete();
     await storing;
+    await owui.chats.storedAs(() => owui.chats.stored.isNotEmpty);
     expect(owui.chats.stored, hasLength(1));
 
     await accounts.switchTo(AccountRef(accountId: ada));
