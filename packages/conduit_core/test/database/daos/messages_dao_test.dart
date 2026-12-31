@@ -624,6 +624,34 @@ void main() {
       });
     }
 
+    // As its follow-ups come late, or it ends while the next is queued.
+    test('an earlier turn stored again leaves the later ones in the chat, and '
+        'a new answer in it does not', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'chat-late',
+        title: 'Late',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      Future<List<String>> store(String question, String answer) async {
+        await db.messagesDao.upsertLocalEchoTurn(
+          chatId: 'chat-late',
+          user: echo(chatId: 'chat-late', id: question, role: 'user'),
+          assistant: echo(chatId: 'chat-late', id: answer),
+        );
+        final page = await db.messagesDao.getActiveBranchPage('chat-late');
+        return [for (final row in page.primaryRows) row.id];
+      }
+
+      await store('u-1', 'a-1');
+      final both = ['u-1', 'a-1', 'u-2', 'a-2'];
+      check(await store('u-2', 'a-2')).deepEquals(both);
+      check(await store('u-1', 'a-1')).deepEquals(both);
+      check(await store('u-1', 'b-1')).deepEquals(['u-1', 'b-1']);
+      // The one it had before, chosen by being answered to its end.
+      check(await store('u-2', 'a-2')).deepEquals(both);
+    });
+
     test(
       'replaying a completed turn preserves the original parent chain',
       () async {

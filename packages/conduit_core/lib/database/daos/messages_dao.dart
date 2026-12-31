@@ -511,8 +511,9 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// D-07 completed-turn echo. Caller holds the chat lock. Links the echoed
   /// user to the message it follows ([_parentOfEchoedTurn]) and the assistant
-  /// to the echoed user, and advances chats.currentMessageId to the assistant
-  /// in the same transaction as the message writes. What was marked as
+  /// to the echoed user, and advances chats.currentMessageId to the assistant,
+  /// but for one the chat has gone on from ([_leadsTo]), in the same
+  /// transaction as the message writes. What was marked as
   /// changed here and is still to be saved stays marked ([_wasWhole]).
   ///
   /// With [followsNothing] the user's is a first question, as one edited can be
@@ -544,12 +545,35 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
           keepDirty: _wasWhole(existing, row.payload),
         );
       }
-      await (update(chats)..where((t) => t.id.equals(chatId))).write(
-        ChatsCompanion(currentMessageId: Value(assistant.id)),
-      );
+      final tip = chat.currentMessageId;
+      if (tip == null || !await _leadsTo(chatId, assistant.id, tip)) {
+        await (update(chats)..where((t) => t.id.equals(chatId))).write(
+          ChatsCompanion(currentMessageId: Value(assistant.id)),
+        );
+      }
       attachedDatabase.chatsDao.noteLocalTurn(chatId);
       return true;
     });
+  }
+
+  /// Whether [messageId] is [tip] or stands before it in its branch. An answer is
+  /// also stored again later, with its follow-ups or what a filter changed, and
+  /// can end with the next question queued.
+  Future<bool> _leadsTo(String chatId, String messageId, String tip) async {
+    final row = await customSelect(
+      'WITH RECURSIVE branch(id) AS (SELECT ? UNION '
+      'SELECT message.parent_id FROM branch JOIN messages AS message '
+      'ON message.chat_id = ? AND message.id = branch.id '
+      'WHERE message.parent_id IS NOT NULL) '
+      'SELECT EXISTS(SELECT 1 FROM branch WHERE id = ?) AS found',
+      variables: [
+        Variable.withString(tip),
+        Variable.withString(chatId),
+        Variable.withString(messageId),
+      ],
+      readsFrom: {messages},
+    ).getSingle();
+    return row.read<bool>('found');
   }
 
   /// What [first], the first message of a turn, follows: a stored one what it
