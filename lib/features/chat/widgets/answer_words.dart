@@ -96,10 +96,11 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
       ..drawsAtOnce = answerRuns(widget)
       ..onText = _tellText
       ..addListener(_nothingLeft);
-    if (answerRuns(widget)) return;
+    final ran = answerRuns(widget);
     // Its text says what it lacks as it is built.
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || answerKeeper.isWhole || answerRuns(widget)) return;
+      answerKeeper.isOnScreen = true;
+      if (!mounted || ran || answerKeeper.isWhole || answerRuns(widget)) return;
       _ended = true;
       _tellText();
     });

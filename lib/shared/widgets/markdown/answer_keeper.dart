@@ -27,6 +27,10 @@ class AnswerKeeper extends ChangeNotifier {
   /// the buttons if those still wait.
   bool drawsAtOnce = false;
 
+  /// Whether the answer's row has been drawn once: a text that comes now is new,
+  /// one that came with the row was there before.
+  bool isOnScreen = false;
+
   bool get isWhole => _preparing.isEmpty;
 
   /// Whether none of its texts is still to be read: a place in it can be found.

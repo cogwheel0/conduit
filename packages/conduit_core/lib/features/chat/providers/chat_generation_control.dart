@@ -311,6 +311,17 @@ Future<void> _stopRequestTasksQuietly(
   }
 }
 
+/// The answers Stop was pressed for last: what arrived of them is shown at once.
+final stoppedAnswersProvider =
+    NotifierProvider<StoppedAnswers, Set<String>>(StoppedAnswers.new);
+
+class StoppedAnswers extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void add(Set<String> ids) => state = ids;
+}
+
 // Stop generation provider
 final stopGenerationProvider = Provider<void Function()>(_stopGenerationAction);
 
@@ -623,6 +634,7 @@ Future<bool> _stopAnswers(
       ...notifier._answersThisAccountRuns(inMessage: answer.id),
     ],
   };
+  ref.read(stoppedAnswersProvider.notifier).add(stoppedIds);
   // Another person's goes on, and can still be read.
   ref.read(finishedAnswerReadersProvider).answersStopped({
     for (final answer in stopping)
