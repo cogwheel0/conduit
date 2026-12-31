@@ -447,47 +447,62 @@ void main() {
     check(page()).deepEquals(_shown);
   });
 
-  test('an edit in a chat Hermes keeps, stopped before its answer shows, is '
-      'not taken', () async {
-    final held = _capabilities = (
-      asked: Completer<void>(),
-      answer: Completer<void>(),
-    );
-    addTearDown(() => _capabilities = null);
-    container.read(_model.notifier).pick(hermesSyntheticModel());
-    final chat = await _chat(db);
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          markNativeHermesConversation(
-            chat.copyWith(
-              id: 'local:hermes_s1',
-              metadata: const {'backend': 'hermes', 'hermesSessionId': 's1'},
+  for (final cancelled in [true, false]) {
+    test('an edit in a chat Hermes keeps shows at once, and '
+        '${cancelled ? 'cancelled' : 'stopped'} before its run is not sent', () async {
+      final held = _capabilities = (
+        asked: Completer<void>(),
+        answer: Completer<void>(),
+      );
+      addTearDown(() => _capabilities = null);
+      container.read(_model.notifier).pick(hermesSyntheticModel());
+      final chat = await _chat(db);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            markNativeHermesConversation(
+              chat.copyWith(
+                id: 'local:hermes_s1',
+                metadata: const {'backend': 'hermes', 'hermesSessionId': 's1'},
+              ),
             ),
-          ),
-        );
-    await pumpEventQueue();
-    check(page()).deepEquals(_shown);
-    var stopped = false;
-    var taken = false;
-
-    final edit = check(
-      resendEditedUserMessage(
+          );
+      await pumpEventQueue();
+      check(page()).deepEquals(_shown);
+      var given = false;
+      final started = DateTime.now();
+      final edit = resendEditedUserMessage(
         container,
         messageId: 'm2',
         newText: 'Heron?',
-        isCancelled: () => stopped,
-        onTaken: () => taken = true,
-      ),
-    ).throws<ChatEditCancelledException>();
-    await held.asked.future;
-    stopped = true;
-    held.answer.complete();
-    await edit;
+        isCancelled: () => given,
+      );
+      final over = cancelled
+          ? check(edit).throws<ChatEditCancelledException>()
+          : edit;
+      await held.asked.future;
+      const edited = ['Robin?', 'robin', 'Heron?', ''];
+      check(page()).deepEquals(edited);
+      final answer = container.read(chatMessagesProvider).last;
+      check(answer.isStreaming).isTrue();
+      check(answer.timestamp.isBefore(started)).isFalse();
 
-    check(taken).isFalse();
-    check(page()).deepEquals(_shown);
-  });
+      if (cancelled) {
+        given = true;
+      } else {
+        await container.read(stopGenerationSettledProvider)();
+      }
+      held.answer.complete();
+      await over;
+      await pumpEventQueue();
+
+      check(page()).deepEquals(cancelled ? _shown : edited);
+      check(container.read(chatMessagesProvider).last)
+        ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+        ..has((it) => it.error, 'error').isNull();
+      check(container.read(hermesRunRegistryProvider).hasActiveRuns).isFalse();
+    });
+  }
 
   for (final linked in [true, false]) {
     test('a failed edit leaves what changed meanwhile, and no link to it'

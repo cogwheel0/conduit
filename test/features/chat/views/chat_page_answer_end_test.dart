@@ -11,6 +11,7 @@ import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_comparison_widgets.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/user_message_bubble.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -29,6 +30,13 @@ import 'package:conduit_core/features/chat/services/historical_message_regenerat
     show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -38,6 +46,8 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/answer_copies.dart'
     show storedAnswerShows;
@@ -65,6 +75,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/native_database.dart';
 import '../../../support/temporary_folder.dart';
 
+part 'chat_page_edit_cases.dart';
 part 'chat_page_formula_cases.dart';
 part 'chat_page_rest_cases.dart';
 part 'chat_page_version_cases.dart';
@@ -265,6 +276,7 @@ void main() {
   }
 
   _formulas();
+  _edits();
 
   // A branch has the ids of the chat it came from.
   for (final (name, branch) in [
@@ -846,6 +858,7 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
   bool newChat = false,
   bool realCore = false,
   MarkdownCompileService? compiler,
+  HermesBackendService? hermes,
 }) async {
   tester.view.physicalSize = const Size(400, 800);
   tester.view.devicePixelRatio = 1;
@@ -883,7 +896,13 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       syncEngineProvider.overrideWith(_Engine.new),
       isAuthenticatedProvider2.overrideWithValue(true),
       reviewerModeProvider.overrideWithValue(false),
-      selectedModelProvider.overrideWith(_Selected.new),
+      selectedModelProvider.overrideWith(
+        hermes == null ? _Selected.new : _HermesModel.new,
+      ),
+      if (hermes != null) ...[
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesApiServiceProvider.overrideWithValue(hermes),
+      ],
       activeConversationProvider.overrideWith(
         () => _Active(newChat ? null : _chat('stored')),
       ),

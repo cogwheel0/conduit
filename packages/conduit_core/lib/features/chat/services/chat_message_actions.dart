@@ -348,8 +348,8 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 ///
 /// [isCancelled] says whether the user gave the edit up (Cancel, Stop). It is
 /// asked at that moment too ([ChatEditCancelledException]), in a native Hermes
-/// chat again before its answer shows, and not after: a send that is under way
-/// ends as a stopped one does.
+/// chat again before its run is made ready, and not after: a send that is under
+/// way ends as a stopped one does.
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
@@ -498,7 +498,7 @@ Future<bool> _resendEdited(
         messageId: messageId,
         content: text,
         kept: kept,
-        // Once more before its answer shows: finding the cut can wait.
+        // Once more once the cut is found, which can wait.
         requireWanted: requireWanted,
         question: asked.question,
         onShown: (answer) => onShown?.call(messageId, answer),

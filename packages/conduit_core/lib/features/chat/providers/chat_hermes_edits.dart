@@ -45,6 +45,10 @@ Future<void> _editGoesInto(
 /// longer have a source filesystem attachment, so sending their old opaque id
 /// through the normal composer pipeline would either fail or silently drop the
 /// reference text.
+///
+/// The question and its answer's place are shown at once, before Hermes is
+/// asked where to cut. What was there is back if that fails; a Stop until then
+/// ends the answer, and nothing is sent.
 Future<void> regenerateEditedHermesUserMessage(
   dynamic ref, {
   required String messageId,
@@ -96,9 +100,32 @@ Future<void> regenerateEditedHermesUserMessage(
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   notifier.setMessages([...messages.sublist(0, index), edited]);
-  // As the page keeps them: with the replies of runs it still holds.
-  final optimisticMessages = ref.read(chatMessagesProvider)
-      as List<ChatMessage>;
+  final answer = ChatMessage(
+    id: const Uuid().v4(),
+    role: 'assistant',
+    content: '',
+    timestamp: DateTime.now(),
+    model: (ref.read(selectedModelProvider) as Model?)?.id,
+    isStreaming: true,
+    metadata: const {'transport': kHermesTransport},
+  );
+  notifier.addMessage(answer);
+  onShown?.call(answer.id);
+  var goesOut = false;
+  // Only while the answer waits here for its run: a chat opened since, or a
+  // Stop, is left as it is.
+  bool waitsHere() {
+    if (goesOut) return false;
+    final current = ref.read(activeConversationProvider) as Conversation?;
+    if (current == null ||
+        !conversationMatchesScopedId(current, activeConversationId)) {
+      return false;
+    }
+    final last = (ref.read(chatMessagesProvider) as List<ChatMessage>)
+        .lastOrNull;
+    return last?.id == answer.id && last!.isStreaming;
+  }
+
   try {
     await regenerateMessage(
       ref,
@@ -112,21 +139,25 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesQuestion: question,
       hermesKept: kept,
       requireWanted: requireWanted,
-      onHermesShown: onShown,
+      hermesShown: (
+        answer: answer.id,
+        since: answer.timestamp,
+        goesOut: () => goesOut = true,
+      ),
       onHermesTaken: onTaken,
     );
-    requireEditTaken(ref, optimisticMessages);
+    if (waitsHere()) throw StateError('The edit was not sent. Try again.');
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
   } catch (_) {
     // Editing is a branch operation, but the original branch must remain
-    // intact when the replacement cannot even be started. Restore only while
-    // our exact optimistic list still owns this storage-scoped conversation;
-    // a chat switch or independent same-chat mutation wins the race.
-    final current = ref.read(activeConversationProvider) as Conversation?;
-    if (current != null &&
-        conversationMatchesScopedId(current, activeConversationId) &&
-        identical(ref.read(chatMessagesProvider), optimisticMessages)) {
-      notifier.setMessages(messages);
+    // intact when the replacement cannot even be started.
+    if (waitsHere()) {
+      final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
+      notifier.setMessages([
+        // One changed since is newer than what was cut.
+        ...page.take(page.length - 2),
+        ...messages.sublist(index),
+      ]);
     }
     rethrow;
   }
