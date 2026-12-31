@@ -10,11 +10,16 @@ void _standsStill() {
 
   /// The page [from] points above its end, and where each of its messages stands.
   Future<(ProviderContainer, ScrollPosition, Map<String, double> Function())>
-  opened(WidgetTester tester, double from) async {
+  opened(
+    WidgetTester tester,
+    double from, [
+    Completer<Map<String, dynamic>>? answer,
+  ]) async {
     final container = _appRigContainer(
       _ChannelApi(
+        sendResponse: answer,
         messages: [
-          for (var hour = 17; hour >= 0; hour--)
+          for (var hour = 17; hour > (answer == null ? -1 : -40); hour--)
             said(
               'm-$hour',
               List.filled(1 + hour % 4, 'Hour $hour').join('\n'),
@@ -41,7 +46,7 @@ void _standsStill() {
               when row.overlaps(screen))
             'm-$hour': row.top,
     };
-    check(places()).length.isGreaterThan(3);
+    if (answer == null) check(places()).length.isGreaterThan(3);
     return (container, position, places);
   }
 
@@ -140,6 +145,62 @@ void _standsStill() {
           .isLessThan(tester.getRect(find.byType(ModernChatInput).first).top);
     });
   });
+
+  for (final from in [0.0, 60.0, 300.0, 500.0, 700.0, 900.0, 2500.0]) {
+    testWidgets('a message sent from $from points up stands whole at the end, '
+        'also as the server answers', (tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+        final answer = Completer<Map<String, dynamic>>();
+        final (_, position, _) = await opened(tester, from, answer);
+        final composer = find.byType(ModernChatInput).first;
+        final send = tester.widget<ModernChatInput>(composer).onSendMessage;
+        unawaited(Future.value(send('Mine')));
+        Future<void> atTheEnd(String what) async {
+          for (var frame = 0; frame < 20; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final row = tester.getRect(find.text('Mine'));
+            check(because: '$what, frame $frame', position.pixels).equals(0);
+            check(because: '$what, frame $frame', row.bottom)
+                .isLessOrEqual(tester.getRect(composer).top);
+          }
+        }
+
+        await atTheEnd('sent');
+        answer.complete(said('stored', 'Mine', DateTime(2026, 11, 8, 17, 9)));
+        await atTheEnd('answered');
+      });
+    });
+  }
+
+  testWidgets(
+    'pulled past its end, the page stays with the finger as a message comes',
+    (tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+        final (container, position, _) = await opened(tester, 0);
+        final finger = await tester.startGesture(
+          tester.getCenter(find.byType(TimelineDayHeaders)),
+        );
+        await finger.moveBy(const Offset(0, -40));
+        await finger.moveBy(const Offset(0, -80));
+        await tester.pump();
+        final pulled = position.pixels;
+        check(pulled).isLessThan(-10);
+        container
+            .read(channelMessagesProvider('channel-1').notifier)
+            .prependMessage(
+              ChannelMessage.fromJson(
+                said('new', 'New', DateTime(2026, 11, 8, 17, 1)),
+              ),
+            );
+        await tester.pump();
+        check(position.pixels).equals(pulled);
+        await finger.up();
+        await tester.pumpAndSettle();
+        check(position.pixels).equals(0);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets('channel previews exclude the composer as its height changes', (
     tester,

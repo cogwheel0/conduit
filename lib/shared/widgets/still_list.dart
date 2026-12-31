@@ -81,8 +81,13 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     );
     if (!settles) return false;
     final began = _began ??= pixels;
-    if (began > _epsilon && _read.isNotEmpty) {
-      final target = _stays(began);
+    // Flutter's own corrections can have taken a page off the end that was sent there.
+    final from = began - _corrected;
+    final atEnd = from <= _epsilon;
+    // Pulled past its end, it is left to that.
+    if (from >= -_epsilon &&
+        (atEnd ? _looks++ < _mostLooks : _read.isNotEmpty)) {
+      final target = atEnd ? minScrollExtent : _stays(began);
       if ((target - pixels).abs() > _epsilon) {
         correctPixels(target);
         return false;
