@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -323,7 +324,7 @@ void main() {
   });
 
   test('a question to Hermes in a stored chat its server has not made yet is '
-      'kept in it', () async {
+      'kept in it, and the chat noted as on that connection', () async {
     const chatId = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -346,7 +347,9 @@ void main() {
         appDatabaseProvider.overrideWithValue(database),
         apiServiceProvider.overrideWithValue(null),
         socketServiceProvider.overrideWithValue(null),
-        hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+        hermesConfigProvider.overrideWith(
+          _FixedHermesConnectionConfig.new,
+        ),
         hermesApiServiceProvider.overrideWithValue(
           _WaitingHermesApi(Stream.fromIterable(const [HermesRunDone()])),
         ),
@@ -377,6 +380,14 @@ void main() {
     final rows = await database.messagesDao.getForChat(chatId);
     check(rows.where((row) => row.role == 'user').map((row) => row.content))
         .deepEquals(['Any herons?']);
+    check(
+      container.read(chatConnectionNotesProvider.notifier).allOf(chatId).values,
+    ).deepEquals([
+      const ChatConnectionNote.onDevice(
+        kHermesDefaultModelId,
+        connection: 'connection-one',
+      ),
+    ]);
   });
 
   // The composer gives up a sent message's words when the turn starts. A
