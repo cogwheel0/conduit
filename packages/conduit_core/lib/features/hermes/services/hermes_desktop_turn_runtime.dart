@@ -108,11 +108,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var activeRuntimeId = binding.runtimeId;
     var promptAcknowledged = follows != null;
     var promptUnsure = false;
+    var transcriptCut = false;
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
       sessionId: storedId,
       promptAccepted: () => promptAcknowledged,
       promptUnsure: () => promptUnsure && !promptAcknowledged,
+      transcriptCut: () => transcriptCut,
       newestRowBefore: newestRow,
     );
     // Set once the gateway shows this turn running. Until then an idle
@@ -838,7 +840,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           {'target_message_id': truncateBeforeRowId},
           pinned: fences,
         );
+        transcriptCut = true;
       } catch (error) {
+        transcriptCut =
+            error is HermesDesktopRpcException && error.deliveryAmbiguous;
         DebugLogger.error(
           'rewind-failed',
           scope: 'hermes/desktop/ws',

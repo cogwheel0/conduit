@@ -112,6 +112,40 @@ Future<void>? _endHermesAnswers(dynamic ref, Conversation active, int index) {
   );
 }
 
+/// The open chat is [active] again, in its own session, with [messages]: Hermes took
+/// nothing into the one made for an edit, [from]'s, which goes.
+void _backToHermesSession(
+  dynamic ref,
+  Conversation active, {
+  required Conversation from,
+  required List<ChatMessage> messages,
+}) {
+  final made = validateHermesOpaqueIdentifier(from.metadata['hermesSessionId']);
+  final own = validateHermesOpaqueIdentifier(
+    active.metadata['hermesSessionId'],
+  );
+  ref
+      .read(activeConversationInPlaceRemapProvider.notifier)
+      .mark(
+        fromId: from.id,
+        toId: active.id,
+        namespace: ActiveConversationRemapNamespace.hermes,
+      );
+  ref.read(hermesActiveSessionProvider.notifier).set(own);
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(active.copyWith(messages: messages));
+  final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
+  if (service != null && made != null && made != own) {
+    _deleteLateHermesSessionBestEffort(
+      service,
+      made,
+      deadline: _hermesLateSessionCleanupDeadline,
+    );
+    ref.invalidate(hermesSessionsProvider);
+  }
+}
+
 /// Replays an edited user turn in a Hermes session while retaining Conduit's
 /// persisted local image/document descriptors. Reopened local documents no
 /// longer have a source filesystem attachment, so sending their old opaque id
@@ -120,8 +154,9 @@ Future<void>? _endHermesAnswers(dynamic ref, Conversation active, int index) {
 ///
 /// An answer that is still being written is stopped first. The question and its
 /// new answer's place are shown at once, before Hermes is done with that one and
-/// asked where to cut. What was there is back while Hermes can't have the prompt
-/// ([onTaken]) and says no; a Stop until then ends the new answer.
+/// asked where to cut. What was there is back where Hermes says no before its session
+/// is another one: once that was cut, or can have the prompt ([onTaken]), the edited
+/// question stays. A Stop until then ends the new answer.
 Future<void> regenerateEditedHermesUserMessage(
   dynamic ref, {
   required String messageId,
@@ -193,8 +228,10 @@ Future<void> regenerateEditedHermesUserMessage(
   /// The answer, while its chat is open and nothing came after it.
   ChatMessage? shown() {
     final current = ref.read(activeConversationProvider) as Conversation?;
+    // An edit can go to a session made for it, whose chat this one is then.
     if (current == null ||
-        !conversationMatchesScopedId(current, activeConversationId)) {
+        !conversationMatchesScopedId(current, activeConversationId) &&
+            !isActiveConversationInPlaceRemap(ref, active.id, current.id)) {
       return null;
     }
     final last = (ref.read(chatMessagesProvider) as List<ChatMessage>)
@@ -206,11 +243,21 @@ Future<void> regenerateEditedHermesUserMessage(
 
   try {
     if (ended != null) {
-      await ended;
-      // Stopped, or another chat is open.
+      Object? refusal;
+      try {
+        await ended;
+        if (!identical(ref.read(hermesApiServiceProvider), service)) {
+          refusal = const HermesEditRefused();
+        }
+      } catch (error) {
+        refusal = error;
+      }
+      // Stopped, or another chat is open: nothing is left to refuse.
       if (!waits()) return;
-      if (!identical(ref.read(hermesApiServiceProvider), service)) {
-        throw const HermesEditRefused();
+      if (refusal != null) {
+        // Found by its question where it is saved again, or given up.
+        kept?.goesOut(messageId, null);
+        throw refusal;
       }
     }
     await regenerateMessage(
@@ -246,13 +293,18 @@ Future<void> regenerateEditedHermesUserMessage(
     // Editing is a branch operation, but the original branch must remain
     // intact when the replacement cannot even be started.
     if (!hasIt && (waits() || shown()?.error != null)) {
-      _forgetHermesAnswers(ref, active, [answer.id]);
+      final current = ref.read(activeConversationProvider) as Conversation;
+      _forgetHermesAnswers(ref, current, [answer.id]);
       final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
-      notifier.setMessages([
+      final restored = [
         // One changed since is newer than what was cut.
         ...page.takeWhile((message) => message.id != messageId),
         ...messages.sublist(index),
-      ]);
+      ];
+      if (current.id != active.id) {
+        _backToHermesSession(ref, active, from: current, messages: restored);
+      }
+      notifier.setMessages(restored);
     }
     rethrow;
   }

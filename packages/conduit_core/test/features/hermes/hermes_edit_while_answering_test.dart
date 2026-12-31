@@ -5,11 +5,15 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
+    show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -20,7 +24,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, RequestOptions, Response;
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -46,6 +51,9 @@ class _Hermes {
   final StoredTranscript stored;
   bool running = false;
   bool refusesCuts = false;
+
+  /// Refuses a prompt, after its cut where that is an edit of its own.
+  bool refusesPrompts = false;
   String _said = '';
   int _turns = 0;
   int _row = 14;
@@ -81,6 +89,7 @@ class _Hermes {
         cut((params['payload'] as Map)['target_message_id']);
         return null;
       case 'prompt.submit':
+        if (refusesPrompts) throw const GatewayRefusal(4001, 'refused');
         cut(params['truncate_before_row_id']);
         running = true;
         _said = '';
@@ -148,6 +157,7 @@ class _ApiServer extends HermesApiService {
   final log = <String>[];
   var turn = StreamController<HermesRunEvent>();
   var _sessions = 0;
+  bool refuses = false;
 
   @override
   Future<String> createSession({
@@ -164,6 +174,13 @@ class _ApiServer extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
   }) async {
+    if (refuses) {
+      throw DioException.badResponse(
+        statusCode: 400,
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 400),
+      );
+    }
     log.add('$input in $sessionId');
     turn = StreamController<HermesRunEvent>();
     return 'run-$_sessions';
@@ -177,6 +194,10 @@ class _ApiServer extends HermesApiService {
     int? lastEventId,
     void Function(int seq)? onSequence,
   }) => turn.stream;
+
+  @override
+  Future<void> deleteSession(String id, {CancelToken? cancelToken}) async =>
+      log.add('$id deleted');
 
   @override
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async =>
@@ -240,7 +261,7 @@ class _Open extends OpenWebUiDatabaseAccessNotifier {
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
 
-/// The chat with "Drinks?" edited to "Cake?", whose answer is being written.
+/// A Hermes chat of two questions with their answers.
 class _Chat {
   _Chat({required bool authority, this.api})
     : hermes = _Hermes(authority: authority);
@@ -257,6 +278,12 @@ class _Chat {
         ref.onDispose(() => unawaited(database.close()));
         return database;
       }),
+      directLocalDatabaseProvider.overrideWith((ref) {
+        final database = AppDatabase(NativeDatabase.memory());
+        ref.onDispose(() => unawaited(database.close()));
+        return database;
+      }),
+      hermesDraftOwnerProvider.overrideWithValue('pier'),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
       reviewerModeProvider.overrideWithValue(false),
@@ -280,7 +307,7 @@ class _Chat {
 
   int taken = 0;
 
-  static Future<_Chat> answering({
+  static Future<_Chat> opened({
     bool authority = false,
     _ApiServer? api,
   }) async {
@@ -320,6 +347,15 @@ class _Chat {
           ),
         );
     await pumpEventQueue();
+    return chat;
+  }
+
+  /// "Drinks?" edited to "Cake?", whose answer is being written.
+  static Future<_Chat> answering({
+    bool authority = false,
+    _ApiServer? api,
+  }) async {
+    final chat = await opened(authority: authority, api: api);
     chat.edit('Cake?').ignore();
     await pumpEventQueue();
     api == null
@@ -425,10 +461,43 @@ void main() {
           check(chat.page()).deepEquals(before);
           check(chat.taken).equals(0);
           check(chat.hermes.gateway.calls('prompt.submit')).length.equals(1);
+
+          // Its words are kept until it is saved once more, or given up.
+          SentMessage? kept() => chat.app.read(sentMessagesProvider).of('u2');
+          check(kept()).isNotNull();
+          giveUpRefusedEdit(chat.app, 'u2');
+          check(kept()).isNull();
         });
       });
 
       for (final leaves in [false, true]) {
+        test('is over where ${leaves ? 'the chat is left' : 'Stop is pressed'}, '
+            'though Hermes does not end that answer', () {
+          fakeAsync((time) {
+            late _Chat chat;
+            _Chat.answering(authority: authority).then((it) => chat = it);
+            time.elapse(const Duration(seconds: 1));
+            Object? refused;
+            var over = false;
+            chat
+                .edit('Ice?')
+                .then<void>((_) {}, onError: (Object e) => refused = e)
+                .whenComplete(() => over = true);
+            time.elapse(const Duration(seconds: 1));
+            if (leaves) {
+              chat.app.read(activeConversationProvider.notifier).set(null);
+            } else {
+              chat.app.read(stopGenerationSettledProvider)().ignore();
+            }
+            time.elapse(const Duration(seconds: 12));
+            check(over).isTrue();
+            check(refused).isNull();
+            if (!leaves) {
+              check(chat.page()).deepEquals([...edited.take(3), '']);
+            }
+          });
+        });
+
         test('is not sent where ${leaves ? 'the chat is left' : 'Stop is pressed'} '
             'before that', () async {
           final chat = await _Chat.answering(authority: authority);
@@ -451,6 +520,47 @@ void main() {
       }
     });
   }
+
+  // The session is cut before the prompt goes out: the old rows are gone there.
+  test('an edit that Hermes refuses after its cut stands in the chat, and goes '
+      'out from there', () async {
+    final chat = await _Chat.opened(authority: true);
+    chat.hermes.refusesPrompts = true;
+    check(await chat.edit('Ice?')).isTrue();
+    check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', '!']);
+    check(chat.hermes.rows).deepEquals(['Snacks?', 'Rolls.']);
+    check(chat.taken).equals(1);
+
+    chat.hermes.refusesPrompts = false;
+    final again = regenerateHistoricalMessageById(
+      chat.app,
+      chat.app.read(chatMessagesProvider).last.id,
+    );
+    await pumpEventQueue();
+    chat.hermes
+      ..says('Cold ice')
+      ..ends();
+    await again;
+    check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold ice']);
+    check(chat.hermes.rows)
+        .deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold ice']);
+  });
+
+  test('an edit that the API server refuses comes back, in the session it was in',
+      () async {
+    final api = _ApiServer()..refuses = true;
+    final chat = await _Chat.opened(api: api);
+    final before = chat.app.read(chatMessagesProvider);
+    await check(chat.edit('Ice?')).throws<HermesEditRefused>();
+    check(chat.app.read(chatMessagesProvider)).deepEquals(before);
+    final open = chat.app.read(activeConversationProvider)!;
+    check(open.id).equals('local:hermes_stored-1');
+    check(open.metadata['hermesSessionId']).equals('stored-1');
+    check(open.messages).deepEquals(before);
+    check(chat.app.read(hermesActiveSessionProvider)).equals('stored-1');
+    // The one made for it holds nothing.
+    check(api.log).deepEquals(['made-1 deleted']);
+  });
 
   test('a question edited while it is answered, over the API server, stops that '
       'answer and stands above the new one alone', () async {

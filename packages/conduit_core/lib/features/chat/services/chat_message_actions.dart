@@ -395,12 +395,10 @@ Future<bool> resendEditedUserMessage(
     sent && kept != null ? standsUntaken(ref, kept) : notSent();
     return sent;
   } catch (error) {
-    // One that went out stays kept: its editor has the words only until the app
-    // ends. Saved once more, or cancelled there, it is let go.
+    // One that Hermes didn't take stays kept: its editor has the words only until
+    // the app ends. Saved once more, or cancelled there, it is let go.
     final keeps =
-        error is HermesEditRefused &&
-        error.error != null &&
-        (isStillCurrent?.call() ?? true);
+        error is HermesEditRefused && (isStillCurrent?.call() ?? true);
     if (!keeps) notSent();
     rethrow;
   }

@@ -178,8 +178,9 @@ class _Gateway extends HermesApiService implements HermesDesktopTurnService {
   var made = Completer<String>();
   var answer = Completer<void>();
 
-  /// The newest turn's.
+  /// The newest turn's: each has its own.
   var events = StreamController<HermesRunEvent>();
+  var _turns = 0;
 
   @override
   Future<List<Map<String, dynamic>>> getSessionMessages(
@@ -214,7 +215,7 @@ class _Gateway extends HermesApiService implements HermesDesktopTurnService {
     int? truncateSeenThroughRowId,
   }) async {
     await answer.future;
-    if (events.hasListener) events = StreamController<HermesRunEvent>();
+    if (_turns++ > 0) events = StreamController<HermesRunEvent>();
     return HermesResponseStream(
       sessionId: sessionId!,
       promptAccepted: () => true,
@@ -1041,6 +1042,13 @@ void main() {
         check(e.container.read(chatMessagesProvider).first.content)
             .equals('Edited twice');
         check(e.editor()).isNull();
+        server.events
+          ..add(const HermesTokenDelta('At seven.'))
+          ..add(const HermesRunDone());
+        await frames();
+        final answer = e.container.read(chatMessagesProvider).last;
+        check(answer.content).equals('At seven.');
+        check(answer.isStreaming).isFalse();
         await e.close();
         return;
       }
