@@ -540,7 +540,10 @@ void main() {
           check([
             for (final message in joined.messages.skip(1)) message.content,
           ]).deepEquals(['I look it up.', 'Yes, until ten.']);
-          check(joined.messages.last.error).isNull();
+          check(joined.messages.last)
+            ..has((it) => it.error, 'error').isNull()
+            ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+            ..has(isRestoredHermesDesktopRunningMessage, 'runs there').isFalse();
         }
       }
     });
