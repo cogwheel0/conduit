@@ -2,9 +2,12 @@
 // reply is a `message` with a parent_id and must not land in the channel's
 // own list, as in Open WebUI's Channel.svelte.
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -25,6 +28,14 @@ void main() {
         openWebUiAuthSessionEpochProvider.overrideWithValue(epoch),
         apiServiceProvider.overrideWithValue(null),
         channelsListProvider.overrideWith(_ListedChannels.new),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'me',
+            username: 'ada',
+            email: 'ada@example.com',
+            role: 'user',
+          ),
+        ),
       ],
     );
     container.listen(channelSocketHandlerProvider, (_, _) {});
@@ -75,6 +86,97 @@ void main() {
     await settle();
     check(container.read(channelMessagesProvider('c1')).value!).isEmpty();
     check(container.read(threadMessagesProvider('c1', 'p2').exists)).isFalse();
+  });
+
+  // As Open WebUI's page sends it (Channel.svelte, and Thread.svelte for a thread),
+  // and the server hands it on; Conduit itself sent `typing` beside `type`.
+  Map<String, dynamic> typing(
+    Object? typing, {
+    String? thread,
+    bool flat = false,
+  }) => {
+    'channel_id': 'c1',
+    'message_id': thread,
+    'data': flat
+        ? {'type': 'typing', 'typing': typing}
+        : {
+            'type': 'typing',
+            'data': {'typing': typing},
+          },
+    'user': {'id': 'u9', 'name': 'Robin'},
+  };
+  List<String> writing() =>
+      container.read(channelTypingUsersProvider).values.toList();
+
+  for (final flat in [false, true]) {
+    test('somebody types${flat ? ', at an older Conduit' : ''}: until they '
+        'stop, or say nothing more for five seconds', () {
+      fakeAsync((async) {
+        socket.deliver(typing(true, flat: flat));
+        check(writing()).deepEquals(['Robin']);
+        socket.deliver(typing(false, flat: flat));
+        check(writing()).isEmpty();
+
+        socket.deliver(typing(true, flat: flat));
+        async.elapse(const Duration(seconds: 4));
+        socket.deliver(typing(true, flat: flat));
+        async.elapse(const Duration(seconds: 4));
+        check(writing()).deepEquals(['Robin']);
+        async.elapse(const Duration(seconds: 1));
+        check(writing()).isEmpty();
+      });
+    });
+  }
+
+  test('somebody who types in a thread types not in the channel', () {
+    socket.deliver(typing(true, thread: 'p1'));
+    check(writing()).isEmpty();
+    socket
+      ..deliver(typing(true))
+      ..deliver(typing(false, thread: 'p1'));
+    check(writing()).deepEquals(['Robin']);
+  });
+
+  // The server hands an event back to who sent it, too.
+  test('nobody is told that they type themselves', () {
+    final own = {
+      'user': {'id': 'me', 'name': 'Ada'},
+    };
+    for (final flat in [false, true]) {
+      socket.deliver({...typing(true, flat: flat), ...own});
+      check(writing()).isEmpty();
+    }
+  });
+
+  // The page never says that somebody has stopped.
+  test('whose message has come types no more', () async {
+    Map<String, dynamic> said(String id, {String? parent}) => {
+      ...messageEvent({'id': id, 'content': 'hi', 'parent_id': parent}),
+      'user': {'id': 'u9', 'name': 'Robin'},
+    };
+    socket
+      ..deliver(typing(true))
+      ..deliver(said('r1', parent: 'p1'));
+    await settle();
+    check(writing()).deepEquals(['Robin']);
+    socket.deliver(said('m1'));
+    await settle();
+    check(writing()).isEmpty();
+  });
+
+  test('typing is said as the page says it', () {
+    final handler = container.read(channelSocketHandlerProvider.notifier);
+    for (final typing in [true, false]) {
+      handler.emitTyping('c1', typing: typing);
+      check(socket.said.last).deepEquals({
+        'channel_id': 'c1',
+        'message_id': null,
+        'data': {
+          'type': 'typing',
+          'data': {'typing': typing},
+        },
+      });
+    }
   });
 
   // Open WebUI 0.14.0 sends a model's reply as it is written in
@@ -481,6 +583,11 @@ class _ListedChannels extends ChannelsList {
 
 class _CapturingSocket implements SocketService {
   SocketChannelEventHandler? _handler;
+  final said = <Map<String, dynamic>>[];
+
+  @override
+  void emit(String event, dynamic data) =>
+      said.add(data as Map<String, dynamic>);
 
   void deliver(Map<String, dynamic> event) => _handler?.call(event, null);
 

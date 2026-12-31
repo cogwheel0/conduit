@@ -4,6 +4,8 @@ import 'dart:developer' as developer;
 import 'package:clock/clock.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/models/channel_message.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -205,13 +207,17 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   void emitLastReadAt(String channelId) =>
       sendChannelRead(ref.read(socketServiceProvider), channelId);
 
-  /// Emits a typing indicator to the server.
+  /// Emits a typing indicator to the server, as Open WebUI's page does.
   void emitTyping(String channelId, {bool typing = true}) {
     final socket = ref.read(socketServiceProvider);
     if (socket == null) return;
     socket.emit('events:channel', {
       'channel_id': channelId,
-      'data': {'type': 'typing', 'typing': typing},
+      'message_id': null,
+      'data': {
+        'type': 'typing',
+        'data': {'typing': typing},
+      },
     });
   }
 
@@ -268,6 +274,8 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
             final parentId = data['parent_id'];
             if (id is String && parentId is String && parentId.isNotEmpty) {
               _replyThreads[id] = parentId;
+            } else if (event['user'] case {'id': final String writer}) {
+              _stopsTyping(writer);
             }
             unawaited(_prependHydratedMessage(channelId, data, generation));
           }
@@ -634,12 +642,13 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   ///
   /// Adds the user to [ChannelTypingUsers] and sets a
   /// 5-second auto-clear timer. Ignores events from the
-  /// current user.
+  /// current user, and those of a thread (with a `message_id`).
   void _handleTyping(
     Map<String, dynamic> event,
     String channelId,
     int generation,
   ) {
+    if (event['message_id'] != null) return;
     final userData = event['user'];
     if (userData is! Map<String, dynamic>) return;
 
@@ -648,11 +657,15 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     if (userId == null) return;
 
     // Don't show typing for self.
-    final currentUserId = ref.read(currentUserProvider).value?.id;
+    final currentUserId = ref.read(currentUserProvider2)?.id;
     if (userId == currentUserId) return;
 
-    final envelope = event['data'];
-    final isTyping = envelope is Map && envelope['typing'] == true;
+    final isTyping = switch (event['data']) {
+      {'data': {'typing': final typing}} => typing == true,
+      // As Conduit sent it before.
+      {'typing': final typing} => typing == true,
+      _ => false,
+    };
 
     final typingNotifier = ref.read(channelTypingUsersProvider.notifier);
 
@@ -665,10 +678,15 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
         typingNotifier.clearTyping(userId);
       });
     } else {
-      typingNotifier.clearTyping(userId);
-      _typingTimers[userId]?.cancel();
-      _typingTimers.remove(userId);
+      _stopsTyping(userId);
     }
+  }
+
+  void _stopsTyping(String userId) {
+    final timer = _typingTimers.remove(userId);
+    if (timer == null) return;
+    timer.cancel();
+    ref.read(channelTypingUsersProvider.notifier).clearTyping(userId);
   }
 }
 
