@@ -817,6 +817,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
         stays('the text has another size');
 
+        app.read(_client.notifier).set(_Api(url: 'https://other.test'));
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          stays('the server is reached another way, frame $i');
+        }
+
         final list = find.byType(ChatTimelineViewport);
         for (final way in [-3000.0, 6000.0]) {
           await tester.fling(list, Offset(0, way.sign * 500), way.abs());
