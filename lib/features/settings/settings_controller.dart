@@ -1064,8 +1064,9 @@ class SettingsController {
             .read(authStateManagerProvider)
             .asData
             ?.value
-            .isAuthenticated !=
+            .hasValidToken !=
         true) {
+      // One kept without an answer from its server shows the connection issue.
       openActiveAccountSignIn(router);
     }
   }

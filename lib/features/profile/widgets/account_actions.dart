@@ -235,11 +235,12 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
 /// it only answers that it is already active.
 ///
 /// Asks its server about the session, whatever the token says of its own
-/// time. One the server refuses goes through the app's own expired-session flow
-/// ([AuthStateManager.onTokenInvalidated]: a silent sign-in with saved
-/// credentials, else sign-in). Answers whether the session still works; a
-/// server that cannot be reached says nothing against it, and neither does
-/// a refusal that comes after the account or its session changed.
+/// time. One the server refuses is renewed or signed in to again with what is
+/// saved, and the open chat stays; where neither works it ends
+/// ([AuthStateManager.answerRefusedSession]). Answers whether the account has a
+/// session that works; a server that cannot be reached says nothing against
+/// it, and neither does a refusal that comes after the account or its session
+/// changed.
 Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
   final api = container.read(apiServiceProvider);
   final token = api?.authToken;
@@ -262,8 +263,7 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
       if (error.response?.statusCode != 401 || !isConfirmedAuthFailure(error)) {
         return true;
       }
-      // The expired-session flow clears whatever session is current. A
-      // switch or a sign-in while the server answered made another one
+      // A switch or a sign-in while the server answered made another session
       // current, which this refusal says nothing about.
       final current = container.read(apiServiceProvider);
       if (current?.serverConfig.id != api.serverConfig.id ||
@@ -271,6 +271,9 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
           !identical(session.read(), epoch)) {
         return true;
       }
+      return await container
+          .read(authStateManagerProvider.notifier)
+          .answerRefusedSession(token);
     } finally {
       session.close();
     }
