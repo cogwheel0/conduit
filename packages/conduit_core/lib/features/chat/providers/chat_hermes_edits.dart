@@ -134,7 +134,12 @@ void _backToHermesSession(
   ref.read(hermesActiveSessionProvider.notifier).set(own);
   ref
       .read(activeConversationProvider.notifier)
-      .set(active.copyWith(messages: messages));
+      .set(
+        inheritNativeHermesConversationProvenance(
+          active,
+          active.copyWith(messages: messages),
+        ),
+      );
   final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
   if (service != null && made != null && made != own) {
     _deleteLateHermesSessionBestEffort(

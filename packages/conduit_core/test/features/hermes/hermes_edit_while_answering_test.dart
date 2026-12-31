@@ -560,6 +560,16 @@ void main() {
     check(chat.app.read(hermesActiveSessionProvider)).equals('stored-1');
     // The one made for it holds nothing.
     check(api.log).deepEquals(['made-1 deleted']);
+
+    // It is still one of Hermes's own: saved once more, the edit goes to a session
+    // made for it again.
+    check(isNativeHermesConversation(open)).isTrue();
+    api
+      ..refuses = false
+      ..log.clear();
+    chat.edit('Ice?').ignore();
+    await pumpEventQueue();
+    check(api.log).deepEquals(['Ice? in made-2']);
   });
 
   test('a question edited while it is answered, over the API server, stops that '
