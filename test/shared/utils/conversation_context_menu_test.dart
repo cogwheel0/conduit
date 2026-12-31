@@ -46,6 +46,15 @@ final class _Listed extends Conversations {
   Future<List<Conversation>> build() async => [_chat];
 }
 
+final class _Demo extends ReviewerMode {
+  _Demo(this.on);
+
+  final bool Function() on;
+
+  @override
+  bool build() => on();
+}
+
 /// The account's client, noting each new title.
 final class _Client extends ApiService {
   _Client(this.titled)
@@ -289,7 +298,9 @@ void main() {
     return (container: container, action: action);
   }
 
-  testWidgets('Delete and Share go while the account may not', (tester) async {
+  testWidgets('Delete and Share go while the account may not, and all of it in '
+      'the demo', (tester) async {
+    var demo = false;
     var permissions = kEveryChatPermission;
     var labels = <String>[];
     final container = ProviderContainer(
@@ -298,6 +309,7 @@ void main() {
         currentUserProvider2.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(null),
         openWebUiChatPermissionsProvider.overrideWith((_) => permissions),
+        reviewerModeProvider.overrideWith(() => _Demo(() => demo)),
       ],
     );
     addTearDown(container.dispose);
@@ -339,6 +351,12 @@ void main() {
     await tester.pump();
     expect(labels, contains('Rename'));
     expect(labels, isNot(anyOf(contains('Delete'), contains('Share Chat'))));
+
+    // Nothing stores its chats: none is changed.
+    demo = true;
+    container.invalidate(reviewerModeProvider);
+    await tester.pump();
+    expect(labels, isEmpty);
   });
 
   testWidgets('a rename whose client is rebuilt as the server takes it shows '

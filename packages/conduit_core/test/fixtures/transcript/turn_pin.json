@@ -1,0 +1,23 @@
+{
+  "about": "A sent message goes to the top of the page and stays there while its answer grows below it. It ends as the person scrolls or asks for the latest, as the message leaves the chat, and with another chat; not as the answer ends, outgrows the page or gets another id. Regenerate and an edit pin nothing. Lengths are points down the chat: `question` is where the message starts, once the bar over the page is taken off, and `end` as far as the chat scrolls without a pin. The desktop runs these; the phones' rules are still in the chat page.",
+  "furthest": [
+    { "name": "a short answer: until the question is at the top", "question": 900, "end": 420, "furthest": 900 },
+    { "name": "an answer that just fills the page", "question": 900, "end": 900, "furthest": 900 },
+    { "name": "a longer one: to its end", "question": 900, "end": 1600, "furthest": 1600 },
+    { "name": "a chat's first question", "question": 0, "end": 0, "furthest": 0 }
+  ],
+  "jump": [
+    { "name": "nothing below", "showing": false, "moving": false, "below": 0, "shows": false },
+    { "name": "a line or two below", "showing": false, "moving": false, "below": 48, "shows": false },
+    { "name": "more than that", "showing": false, "moving": false, "below": 49, "shows": true },
+    { "name": "it stays until the end is near", "showing": true, "moving": false, "below": 13, "shows": true },
+    { "name": "the end is near", "showing": true, "moving": false, "below": 12, "shows": false },
+    { "name": "room is left below a short answer", "showing": false, "moving": false, "below": -480, "shows": false },
+    { "name": "the question is on its way to the top", "showing": false, "moving": true, "below": 700, "shows": false }
+  ],
+  "queued": [
+    { "name": "the page is at the chat's end", "atEnd": true, "holdsPin": false, "pins": true },
+    { "name": "it holds the question before", "atEnd": false, "holdsPin": true, "pins": true },
+    { "name": "somebody reads further up", "atEnd": false, "holdsPin": false, "pins": false }
+  ]
+}

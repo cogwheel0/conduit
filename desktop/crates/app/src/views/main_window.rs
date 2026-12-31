@@ -530,14 +530,14 @@ impl MainWindow {
     }
 
     /// The open chat's id, when the Chat menu can act on it (not another
-    /// user's).
+    /// user's, nor the demo's).
     fn menu_chat(&self, cx: &App) -> Option<String> {
         let id = self.stores.navigation.read(cx).selected_chat()?;
         self.stores
             .chat_list
             .read(cx)
             .find(id)
-            .filter(|c| !c.read_only)
+            .filter(|c| !c.read_only && !self.sidebar.read(cx).in_demo(cx))
             .map(|c| c.id.clone())
     }
 

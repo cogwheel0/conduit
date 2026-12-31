@@ -218,6 +218,8 @@ void main() {
         primarySyncProvider.overrideWithValue(sync),
         foldersProvider.overrideWith(() => _Folders(folders)),
         conversationsProvider.overrideWith(() => _Conversations(conversations)),
+        for (final chat in conversations)
+          loadConversationProvider(chat.id).overrideWith((ref) => chat),
         foldersAvailableProvider.overrideWithValue(available),
         currentUserProvider2.overrideWithValue(null),
       ],

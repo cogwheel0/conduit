@@ -730,6 +730,7 @@ fn the_words_of_a_last_accounts_note_are_nobody_elses(cx: &mut TestAppContext) {
 fn words_of_a_temporary_chat_opened_again_are_said_to_be_lost(cx: &mut TestAppContext) {
     for how in ["note", "message", "queue"] {
         let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        daemon.on::<methods::ChatsGet>(|_| Ok(serde_json::json!({"chat": null})));
         held.release();
         vcx.run_until_parked();
         daemon.returns::<methods::DraftsSave>(conduit_protocol::Draft {

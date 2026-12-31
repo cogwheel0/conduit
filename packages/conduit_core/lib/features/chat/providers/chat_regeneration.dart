@@ -1221,19 +1221,7 @@ Future<void> regenerateMessage(
       userMessage: userMessageContent,
     );
 
-    // Simulate streaming response
-    final words = responseText.split(' ');
-    for (final word in words) {
-      await Future.delayed(const Duration(milliseconds: 40));
-      if (!chatMutationTokenStillActive(ref, regenerationMutationOwner)) {
-        return;
-      }
-      ref.read(chatMessagesProvider.notifier).appendToLastMessage('$word ');
-    }
-
-    if (!chatMutationTokenStillActive(ref, regenerationMutationOwner)) return;
-    ref.read(chatMessagesProvider.notifier).finishStreaming();
-    await _saveConversationLocally(ref);
+    await _writeDemoAnswer(ref, responseText, assistantMessage.id);
     return;
   }
 

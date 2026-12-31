@@ -309,6 +309,10 @@ ChatMenuAvailability chatMenuAvailability(
     }
   }
 
+  // Nothing stores the demo's chats.
+  if (demoIsOn((provider) => ref.read(provider))) {
+    return const ChatMenuAvailability();
+  }
   final userId = (ref.read(currentUserProvider2) as User?)?.id;
   return _chatMenuRule(
     conversation,
