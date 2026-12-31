@@ -82,7 +82,7 @@ impl Transcript {
     }
 
     fn pin(&mut self, key: String, before: HashSet<String>, at_once: bool, cx: &mut Context<Self>) {
-        self.has_come();
+        self.goes_elsewhere();
         self.let_go();
         // From far up, only the last page is gone through.
         let far =
@@ -282,6 +282,8 @@ impl Transcript {
             (At::Awaited(tries), None) => {
                 *tries += 1;
                 if *tries > TRIES {
+                    // The end is the chat's, not that of a room kept under it.
+                    self.kept_room = None;
                     self.drop_turn_pin();
                     self.list.set_follow_mode(FollowMode::Tail);
                 } else {

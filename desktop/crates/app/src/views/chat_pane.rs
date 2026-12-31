@@ -464,6 +464,9 @@ impl ChatPane {
                     if e.new_chat {
                         this.leave_first(cx);
                     }
+                    if e.already_open && e.selection.chat_id().is_some() {
+                        this.goes_to_end(cx);
+                    }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
                         if !e.from_outside {
                             this.end_outside(true, cx);
@@ -1551,6 +1554,7 @@ impl ChatPane {
             self.keyboard_asked = None;
         }
         self.follow_selection(cx);
+        self.stores.navigation.update(cx, |n, _| n.take_at_end());
         self.first_over.clear();
         self.report_shown(cx);
     }
@@ -1583,6 +1587,7 @@ impl ChatPane {
                     if current == id {
                         // Back from another area's item: shown again, and
                         // read as an opened chat is.
+                        self.goes_to_end(cx);
                         if self.back_from_area(cx) {
                             self.stores
                                 .chat_list
@@ -1913,6 +1918,18 @@ impl ChatPane {
         self.stores
             .chat_list
             .update(cx, |c, cx| c.mark_left(&left, cx));
+    }
+
+    /// The chat shown was asked for at its end, by a link or a notification. An open Find
+    /// keeps the page at what it found.
+    fn goes_to_end(&mut self, cx: &mut Context<Self>) {
+        let finds = self.find_open && !self.find_input.read(cx).value().is_empty();
+        if !self.stores.navigation.update(cx, |n, _| n.take_at_end()) || finds {
+            return;
+        }
+        if let Some(chat) = &self.chat {
+            chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        }
     }
 
     /// Another chat is about to be shown: this one is where it is once it comes back.

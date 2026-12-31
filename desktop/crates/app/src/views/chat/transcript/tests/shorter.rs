@@ -209,3 +209,46 @@ fn a_scroll_before_the_question_is_there_lets_nothing_fall(cx: &mut TestAppConte
         );
     }
 }
+
+/// The lines read are taken out, Find goes elsewhere in the same answer, and they come back:
+/// the page stays with what was found.
+#[gpui_kit::test]
+fn lines_that_come_back_take_nothing_from_find(cx: &mut TestAppContext) {
+    let mut page = Page::open(stored(words(0, 60)), cx);
+    page.reads(3, 1200.);
+    page.copy(stored(words(0, 12) + &words(30, 60)));
+    page.frames(30);
+    page.transcript
+        .update(page.cx, |t, cx| t.set_find(Some("Line 45".into()), cx));
+    page.frames(30);
+    let found = line(&mut page, 45).expect("the match");
+    assert!((48. ..700.).contains(&found), "the premise: at {found}");
+    page.copy(stored(words(0, 60)));
+    for frame in 0..40 {
+        let is = line(&mut page, 45);
+        assert!(
+            is.is_some_and(|is| (48. ..700.).contains(&is)),
+            "frame {frame}: from {found} to {is:?}"
+        );
+    }
+}
+
+/// A question that never gets there: the page goes to the chat's end, not into the room that
+/// was kept under it.
+#[gpui_kit::test]
+fn a_question_that_never_comes_leaves_no_room(cx: &mut TestAppContext) {
+    let mut page = Page::open(stored(words(0, 40)), cx);
+    page.transcript
+        .update(page.cx, |t, cx| t.scroll_by(px(-40.), cx));
+    page.frames(5);
+    page.copy(stored(words(0, 35)));
+    page.frames(90);
+    page.transcript
+        .update(page.cx, |t, cx| t.pin_question("nobody's", cx));
+    for frame in 0..30 {
+        page.frame();
+        let (is, end) = at(&mut page);
+        assert!(is <= end + 1., "frame {frame}: at {is}, the end is {end}");
+    }
+    assert!(page.transcript.read_with(page.cx, |t, _| t.follows_end()));
+}

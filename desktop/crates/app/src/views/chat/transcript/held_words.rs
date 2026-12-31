@@ -259,6 +259,11 @@ impl HeldWords {
         self.looking.is_some()
     }
 
+    /// The page is somewhere else now, as asked: what was taken out doesn't take it back.
+    pub(super) fn forget_lost(&mut self) {
+        self.lost = None;
+    }
+
     pub(super) fn stop_looking(&mut self) {
         self.looking = None;
     }

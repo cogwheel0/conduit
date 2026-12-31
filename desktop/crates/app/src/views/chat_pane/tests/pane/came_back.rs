@@ -346,3 +346,84 @@ fn find_goes_to_what_it_finds(cx: &mut TestAppContext) {
     let is = is.expect("the line found").1;
     assert!((HEADER..600.).contains(&is), "at {is}");
 }
+
+/// A link or a notification for the chat that is shown already, also from behind another
+/// area, takes it to its end; a click on it in the list doesn't. An open Find goes first.
+#[gpui_kit::test]
+fn a_link_to_the_chat_that_is_shown_goes_to_its_end(cx: &mut TestAppContext) {
+    let page = &mut Page::open(cx);
+    let navigation = page.stores.navigation.clone();
+    page.scrolls(-900.);
+    navigation.update(page.vcx, |n, cx| n.open_at_end("chat-a", cx));
+    page.frames(20);
+    assert!(page.follows(), "a link");
+
+    page.scrolls(-900.);
+    page.shows("chat-a");
+    page.frames(20);
+    assert!(!page.follows(), "a click in the list");
+
+    use crate::stores::navigation::AreaItem;
+    navigation.update(page.vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    page.frames(5);
+    navigation.update(page.vcx, |n, cx| n.open_at_end("chat-a", cx));
+    page.frames(20);
+    assert!(page.follows(), "a link, from the notes");
+    // It counts once: what else changes there takes nobody to the end.
+    page.scrolls(-900.);
+    navigation.update(page.vcx, |n, cx| n.set_usual_folder(Some("f1".into()), cx));
+    page.frames(20);
+    assert!(!page.follows(), "another folder for new chats");
+
+    let pane = page.pane.clone();
+    page.vcx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.find_open = true;
+            p.find_input
+                .update(cx, |s, cx| s.set_value("about row 60 itself", window, cx));
+        });
+    });
+    navigation.update(page.vcx, |n, cx| n.open_at_end("chat-a", cx));
+    page.frames(20);
+    assert!(!page.follows(), "Find is open");
+}
+
+/// The chat's last turn is deleted elsewhere while another chat is shown. Once the lines are
+/// found, the way back is over: a later copy takes nobody back there.
+#[gpui_kit::test]
+fn the_way_back_ends_without_the_last_message(cx: &mut TestAppContext) {
+    let page = &mut Page::open(cx);
+    let two = [turn(0, &lines(0, 30)), turn(1, &lines(40, 90))];
+    let three = [two.as_slice(), &[turn(2, &lines(100, 130))]].concat();
+    page.stores_chat("chat-a", &three);
+    page.reads_again();
+    page.frames(10);
+    page.scrolls(-2500.);
+    let line = page.first();
+    page.shows("chat-b");
+    page.frames(10);
+    page.stores_chat("chat-a", &two);
+    page.shows("chat-a");
+    let mut faults = vec![];
+    page.stays(&line, "back", &mut faults);
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    let transcript = page.transcript();
+    let is_over = transcript.read_with(page.vcx, |t, _| !t.is_coming_back());
+    assert!(is_over);
+}
+
+/// The same for a Hermes session's chat, which is shown as another area's item.
+#[gpui_kit::test]
+fn a_link_to_the_hermes_chat_that_is_shown_goes_to_its_end(cx: &mut TestAppContext) {
+    let page = &mut Page::open(cx);
+    let id = "local:hermes_s1";
+    page.stores_chat(id, &[turn(0, &lines(0, 30)), turn(1, &lines(40, 90))]);
+    page.shows(id);
+    page.frames(30);
+    page.scrolls(-900.);
+    assert!(!page.follows(), "the premise");
+    let navigation = page.stores.navigation.clone();
+    navigation.update(page.vcx, |n, cx| n.open_at_end(id, cx));
+    page.frames(20);
+    assert!(page.follows());
+}

@@ -386,3 +386,49 @@ fn an_answer_written_anew_twice_keeps_its_line(cx: &mut TestAppContext) {
         assert_eq!(shown(cx), (2, true), "{nth}, ended");
     }
 }
+
+/// The same where the copy lists the first answer beside the one that has it among its
+/// versions: the answer stands under its question.
+#[gpui_kit::test]
+fn an_answer_written_anew_twice_stands_under_its_question(cx: &mut TestAppContext) {
+    let mut second = answer("a2", 1, &[]);
+    second.versions = serde_json::from_value(serde_json::json!([
+        {"id": "a1", "content": "Celadon.", "timestampMs": 1}
+    ]))
+    .expect("a version");
+    let first = answer("a1", 1, &[]);
+    let question = message("u1", "user", "Which glaze?");
+    let (store, transcript, cx, daemon) = open_with(vec![question.clone(), first.clone()], cx);
+    let runs = |from: &str, to: &str, cx: &mut VisualTestContext| {
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: to.into(),
+        });
+        store.update(cx, |s, cx| s.regenerate(from, None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started(to), cx));
+        stream_answer(&store, to, 2, cx);
+        let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+            chat_id: "c1".into(),
+            message_id: to.into(),
+            text: "Tenmoku.".into(),
+            reasoning: None,
+            usage: None,
+        });
+        store.update(cx, |s, cx| s.on_event(&ended, cx));
+        frame(&transcript, 16, cx);
+    };
+    daemon.returns::<methods::ChatsGet>(chat_result(vec![first, question, second]));
+    runs("a1", "a2", cx);
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    runs("a2", "a3", cx);
+    runs("a3", "a4", cx);
+    let rows = store.read_with(cx, |s, _| {
+        let rows = s.rows().iter();
+        rows.map(|row| s.message_of(*row).unwrap_or_default())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(rows, ["u1", "a4"]);
+}

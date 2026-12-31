@@ -10,6 +10,8 @@ use super::*;
 
 /// How long the lines are looked for once the chat has all it had.
 const LOOKS_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+/// And while the chat may still get what it had: the copy shown can be an older one.
+const WAITS_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct Place {
@@ -27,8 +29,12 @@ enum Read {
 
 pub(super) struct Coming {
     place: Place,
-    /// Since when the chat has all it had.
+    /// Since when the chat is shown again.
+    begun: Option<std::time::Instant>,
+    /// Since when the chat has all it had, and the lines are looked for.
     whole: Option<std::time::Instant>,
+    /// The page went to their message, to look there.
+    looks: bool,
 }
 
 impl Transcript {
@@ -58,13 +64,29 @@ impl Transcript {
         Some(Place { what, last })
     }
 
-    /// The chat is shown again: the page goes to `place`.
-    pub fn come_back(&mut self, place: Place) {
-        self.coming = Some(Coming { place, whole: None });
+    #[cfg(test)]
+    pub fn is_coming_back(&self) -> bool {
+        self.coming.is_some()
     }
 
-    /// Somebody goes elsewhere, or the lines are there.
-    pub(super) fn has_come(&mut self) {
+    /// The chat is shown again: the page goes to `place`.
+    pub fn come_back(&mut self, place: Place) {
+        self.coming = Some(Coming {
+            place,
+            begun: None,
+            whole: None,
+            looks: false,
+        });
+    }
+
+    /// Somebody goes elsewhere: nothing takes the page back.
+    pub(super) fn goes_elsewhere(&mut self) {
+        self.has_come();
+        self.held.borrow_mut().forget_lost();
+    }
+
+    /// The lines are there, or won't be.
+    fn has_come(&mut self) {
         self.coming = None;
         self.held.borrow_mut().stop_looking();
     }
@@ -81,8 +103,14 @@ impl Transcript {
             rows.position(|row| store.message_of(*row).as_deref() == Some(id))
         };
         let is_whole = ids.any(|id| id.as_deref() == Some(coming.place.last.as_str()));
-        if is_whole && coming.whole.is_none() {
-            coming.whole = Some(cx.background_executor().now());
+        let now = cx.background_executor().now();
+        let begun = *coming.begun.get_or_insert(now);
+        if is_whole {
+            coming.whole.get_or_insert(now);
+        }
+        // Long after, somebody reads what is there.
+        if now.duration_since(begun) > WAITS_FOR {
+            return self.has_come();
         }
         match coming.place.what.clone() {
             Read::Question(id) => {
@@ -97,6 +125,7 @@ impl Transcript {
                 let Some(ix) = row_of(&lines.row) else {
                     return self.gives_up(is_whole);
                 };
+                coming.looks = true;
                 lines.row = self.keys[ix].clone();
                 let offset = (self.top_inset - lines.row_top).max(0.);
                 self.held.borrow_mut().look_for(lines);
@@ -122,12 +151,17 @@ impl Transcript {
         let Some(coming) = &self.coming else {
             return;
         };
+        // Its message may still come.
+        if !coming.looks {
+            return;
+        }
         let now = cx.background_executor().now();
-        let long = |since: std::time::Instant| now.duration_since(since) > LOOKS_FOR;
-        if !self.held.borrow().looks() || coming.whole.is_some_and(long) {
-            if coming.whole.is_some() {
-                self.has_come();
-            }
+        let after = |since: Option<std::time::Instant>, long| {
+            since.is_some_and(|since| now.duration_since(since) > long)
+        };
+        let long = after(coming.whole, LOOKS_FOR) || after(coming.begun, WAITS_FOR);
+        if long || !self.held.borrow().looks() {
+            self.has_come();
             return;
         }
         window.request_animation_frame();

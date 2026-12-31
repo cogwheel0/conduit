@@ -75,10 +75,18 @@ impl ChatStore {
             let key = self.row_keys.get(id);
             key.map_or(id, String::as_str).to_string()
         };
-        let at = |is: &dyn Fn(&str) -> bool| self.messages().iter().position(|m| is(&m.id));
-        at(&|id| id == old).or_else(|| {
+        let messages = self.messages();
+        let by_id = messages.iter().position(|m| m.id == old);
+        by_id.or_else(|| {
             let row = key(old);
-            at(&|id| key(id) == row)
+            // Not one that another has among its versions: that is no row of its own.
+            let is_version = |id: &str| {
+                let mut others = messages.iter().filter(|m| m.id != id);
+                others.any(|m| m.versions.iter().any(|v| v.id == id))
+            };
+            messages
+                .iter()
+                .position(|m| key(&m.id) == row && !is_version(&m.id))
         })
     }
 

@@ -673,7 +673,7 @@ impl Transcript {
 
     /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
-        self.has_come();
+        self.goes_elsewhere();
         self.let_go();
         self.let_go_of_match();
         self.kept_room = None;
@@ -687,7 +687,7 @@ impl Transcript {
     /// Stops following the end (and easing toward it) until the view is
     /// sent back to the end: for a caller that scrolls the list itself.
     pub fn stop_following(&mut self) {
-        self.has_come();
+        self.goes_elsewhere();
         self.let_go();
         self.list.set_follow_mode(FollowMode::Normal);
     }
@@ -695,7 +695,7 @@ impl Transcript {
     /// Scrolls by `delta` (negative is up), pausing tail-following first so
     /// the list does not snap back.
     pub fn scroll_by(&mut self, delta: Pixels, cx: &mut Context<Self>) {
-        self.has_come();
+        self.goes_elsewhere();
         self.let_go();
         self.taken_by_hand();
         self.let_go_of_match();
@@ -1016,7 +1016,7 @@ impl Transcript {
         cx.defer(move |cx| {
             let _ = weak.update(cx, |t, cx| {
                 // The user took the wheel.
-                t.has_come();
+                t.goes_elsewhere();
                 t.taken_by_hand();
                 t.let_go();
                 t.let_go_of_match();
@@ -1741,7 +1741,7 @@ impl Transcript {
         let Some(ix) = self.keys.iter().position(|k| *k == key) else {
             return;
         };
-        self.has_come();
+        self.goes_elsewhere();
         self.let_go();
         self.list.pause_following_tail();
         if self.list.bounds_for_item(ix).is_none() && ix < self.list.logical_scroll_top().item_ix {

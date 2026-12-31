@@ -320,6 +320,7 @@ impl NavigationStore {
             Some(session) => Selection::Area(AreaItem::HermesSession(session.to_string())),
             None => Selection::Chat(id),
         };
+        self.at_end = false;
         self.set(selection, cx);
     }
 
@@ -332,6 +333,11 @@ impl NavigationStore {
 
     pub fn is_at_end(&self) -> bool {
         self.at_end
+    }
+
+    /// [`Self::is_at_end`], once: the chat goes there only for that.
+    pub fn take_at_end(&mut self) -> bool {
+        std::mem::take(&mut self.at_end)
     }
 
     /// Shows `item` in its area's pane.
