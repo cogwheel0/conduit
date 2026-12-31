@@ -206,7 +206,9 @@ Map<String, double> _lines(WidgetTester tester) {
     if (node is RenderParagraph && node.hasSize) {
       final mark = _mark.firstMatch(node.text.toPlainText())?[0];
       final top = node.localToGlobal(Offset.zero).dy;
-      if (mark != null && top > 90 && top < 700) lines[mark] = top;
+      if (mark != null && top > 90 && top < 700) {
+        lines[mark] = (top * 1000).round() / 1000;
+      }
     }
     node.visitChildrenForSemantics(visit);
   }
@@ -274,7 +276,7 @@ void main() {
           chat
             ..appendToLastMessage('\n\nmarkEndx The end.')
             ..finishStreaming();
-          await tester.pump();
+          await _wholeAnswer(tester);
 
           final before = _lines(tester);
           check(before).containsKey(atEnd ? 'markEndx' : 'markAskedx');
@@ -510,7 +512,7 @@ void main() {
 
           compiler.hold = aside;
           chat
-            ..appendToLastMessage('\n\n$rest\n\nmarkLastx words.')
+            ..appendToLastMessage('\n\n$rest\n\nWords markLastx')
             ..finishStreaming();
           await tester.pump();
           // A first mount is prepared at once in tests: see
@@ -522,7 +524,7 @@ void main() {
             check(buttons.evaluate()).isEmpty();
             compiler.open();
           }
-          for (var frame = 0; frame < 20; frame++) {
+          for (var frame = 0; frame < 40; frame++) {
             if (buttons.evaluate().isNotEmpty) break;
             check(_lines(tester)).not((it) => it.containsKey('markLastx'));
             await tester.pump(const Duration(milliseconds: 16));
@@ -863,11 +865,21 @@ class _HeldCompiler extends MarkdownCompileService {
   }
 }
 
-/// Frames for the page's own work, which waits on nothing but the test's clock.
+/// Frames for the page's own work, which waits on nothing but the test's clock,
+/// and for the words of an answer to be out.
 Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
-    await tester.pump(const Duration(milliseconds: 400));
+  for (var i = 0; i < 48; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
   }
+}
+
+/// Frames in which the last word of an answer that has ended is out, and its
+/// buttons with it.
+Future<void> _wholeAnswer(WidgetTester tester) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  check(find.byKey(const ValueKey('actions')).evaluate()).isNotEmpty();
 }
 
 Future<({ProviderContainer app, Future<void> Function() close})> _open(

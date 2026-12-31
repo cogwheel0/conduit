@@ -96,12 +96,23 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
       ..drawsAtOnce = answerRuns(widget)
       ..onText = _tellText
       ..addListener(_nothingLeft);
+    comesOnScreen();
     if (answerRuns(widget)) return;
     // Its text says what it lacks as it is built.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || answerKeeper.isWhole || answerRuns(widget)) return;
       _ended = true;
       _tellText();
+    });
+  }
+
+  /// The row is built for its answer now: what that has already is not new.
+  /// In a row that had [another] it comes with the next frame.
+  void comesOnScreen({bool another = false}) {
+    answerKeeper.isOnScreen = false;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (another) return comesOnScreen();
+      answerKeeper.isOnScreen = true;
     });
   }
 

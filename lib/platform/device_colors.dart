@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'touch_exploration.dart';
+
 const _channel = MethodChannel('app.cogwheel.conduit/platform_environment');
 
 /// The colours Android makes from the wallpaper or the theme, in the order
@@ -24,6 +26,7 @@ final class DeviceColors {
   DeviceColors(this._container, this._shown) {
     _show();
     _channel.setMethodCallHandler((call) async {
+      if (tellsTouchExploration(call)) return;
       if (call.method == 'configurationChanged') await resumed();
     });
   }
