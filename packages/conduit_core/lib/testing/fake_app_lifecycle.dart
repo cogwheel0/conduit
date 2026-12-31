@@ -37,5 +37,8 @@ class FakeAppLifecycle implements AppLifecyclePort {
     _controller.add(phase);
   }
 
+  /// Whether anybody still listens to [changes].
+  bool get isHeard => _controller.hasListener;
+
   Future<void> dispose() => _controller.close();
 }
