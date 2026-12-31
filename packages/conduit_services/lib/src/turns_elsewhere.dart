@@ -89,6 +89,24 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
+  /// Whether [session]'s chat shows an answer that Hermes began by itself: to a
+  /// message that waited in its queue, or another device's. The windows read the chat
+  /// for its question.
+  bool _followsHermesTurn(_ChatSession session, List<ChatMessage> messages) {
+    final chatId = session.chatId;
+    final answer = messages.lastOrNull;
+    if (chatId == null ||
+        answer == null ||
+        !answer.isStreaming ||
+        !_events.watches(chatId) ||
+        !_container.read(followedHermesAnswersProvider).contains(answer.id)) {
+      return false;
+    }
+    session.followsElsewhere = true;
+    _announce(chatId);
+    return true;
+  }
+
   void _endedElsewhere(_ChatSession session, _Turn turn) {
     session.followsElsewhere = false;
     if (_startedMeanwhile.remove(turn.chatId)) {

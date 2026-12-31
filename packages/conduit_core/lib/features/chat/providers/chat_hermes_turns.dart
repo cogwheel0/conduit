@@ -2177,7 +2177,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     if (cancelled()) return;
     // Past its preflight, the turn goes to its run.
     sendHandle?._beginStoring();
-    noteRunStart(sessionId);
+    if (_followed[owner] == null) noteRunStart(sessionId);
     final told = _hermesToldNow(ref);
     onRunStarting?.call();
     // A Desktop gateway keeps the session's history itself.
@@ -2190,6 +2190,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           ? HermesTurnStart.notSent
           : HermesTurnStart.sent,
       startTurn: (turnCancelToken) => projection.started(switch (service) {
+        final HermesDesktopApiService desktop when _followed[owner] != null =>
+          desktop.followTurn(_followed[owner]!, cancelToken: turnCancelToken),
         HermesDesktopTurnService() => service.streamDesktopResponse(
           responseInput ?? HermesChatInput.text(input),
           sessionId: sessionId,

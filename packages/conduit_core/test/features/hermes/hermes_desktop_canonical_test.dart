@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
@@ -14,22 +15,29 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart' show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show pushHermesSessionWatchProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMessagesNotifier,
         chatMessagesProvider,
-        hermesTrustedMixedSessionProvider;
+        hermesTrustedMixedSessionProvider,
+        stopGenerationSettledProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:dio/dio.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -37,6 +45,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 part 'hermes_desktop_authority.dart';
 part 'hermes_own_turn_cases.dart';
 part 'hermes_sent_turn_cases.dart';
+part 'hermes_started_turn_cases.dart';
 
 /// The open chat continues Hermes session `local-1`.
 /// An OpenWebUI chat whose latest reply came from Hermes session
@@ -186,6 +195,7 @@ HermesDesktopApiService _service(
   final service = HermesDesktopApiService(
     config: HermesConfig(
       enabled: true,
+      connectionId: 'harbour',
       baseUrl: 'https://hermes.example',
       mode: HermesBackendMode.desktopGateway,
       desktopAuthKind: authKind,
@@ -358,6 +368,7 @@ void main() {
     });
 
     _ownTurnCases(() => gateway, () => service);
+    _startedTurnCases(() => gateway, () => service);
 
     test('a lost submit is sent again under its submission id', () async {
       var submits = 0;
