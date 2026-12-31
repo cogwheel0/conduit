@@ -386,7 +386,7 @@ SidebarProfileImage? watchSidebarProfileImage(
   final api = ref.watch(apiServiceProvider);
   final l10n = AppLocalizations.of(context)!;
   final directTitle = l10n.directConnectionsTitle;
-  final hermesName = ref.watch(hermesActiveConnectionNameProvider);
+  final hermesName = ref.watch(hermesMarkedConnectionNameProvider);
   final displayName = demo
       ? l10n.demoBadge
       : libreChatUser != null
@@ -666,7 +666,7 @@ final class NativeSettingsSheet {
     ref.read(apiServiceProvider),
     ref.read(preferredBackendProvider),
     ref.read(hermesOnlyModeProvider),
-    ref.read(hermesActiveConnectionNameProvider),
+    ref.read(hermesMarkedConnectionNameProvider),
   );
 
   /// Throws [_OwnerChanged] once the sheet is for someone other than [owner].
@@ -698,7 +698,7 @@ final class NativeSettingsSheet {
         : null;
     final api = ref.read(apiServiceProvider);
     final l10n = AppLocalizations.of(context)!;
-    final hermesName = ref.read(hermesActiveConnectionNameProvider);
+    final hermesName = ref.read(hermesMarkedConnectionNameProvider);
     final displayName = demo
         ? l10n.demoBadge
         : libreChatUser != null

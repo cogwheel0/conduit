@@ -391,7 +391,8 @@ fn connection_row(
     let t = cx.conduit().clone();
     let r = t.roles;
     let summary = connection_summary_shown(c, l, cx);
-    let subtitle = if c.active {
+    let marked = stores.hermes_admin.read(cx).is_marked(&c.id);
+    let subtitle = if marked {
         format!("{} · {summary}", l.hermes_active_connection())
     } else {
         summary
@@ -417,7 +418,7 @@ fn connection_row(
         ))
         .role(Role::Button)
         .aria_label(SharedString::from(spoken))
-        .aria_selected(c.active)
+        .aria_selected(marked)
         .w_full()
         .min_h(px(t.metrics.row_height + 16.))
         .px(px(12.))
@@ -429,7 +430,7 @@ fn connection_row(
             div()
                 .w(px(16.))
                 .flex_none()
-                .when(c.active, |d| d.child(icon(IconName::Check, 14., r.text))),
+                .when(marked, |d| d.child(icon(IconName::Check, 14., r.text))),
         )
         .child(
             div()
@@ -454,7 +455,7 @@ fn connection_row(
                 ),
         )
         .child(edit);
-    if c.active {
+    if marked {
         return row.into_any_element();
     }
     let stores = stores.clone();
