@@ -258,8 +258,19 @@ impl ChatStore {
 
     /// The message a row shows, once it has an id.
     pub fn message_of(&self, row: Row) -> Option<String> {
-        let has_id = !matches!(row, Row::Pending | Row::Waiting);
-        has_id.then(|| self.message_key(row))
+        match row {
+            Row::Pending => self.pending_shown()?.message_id.clone(),
+            Row::Waiting => None,
+            row => Some(self.message_key(row)),
+        }
+    }
+
+    /// Opened, and not read yet: an answer that is already told shows with the chat it is
+    /// in, not alone at the page's top. One asked for here shows at once, and what shows
+    /// stays.
+    pub(super) fn is_unread(&self) -> bool {
+        let asked = self.pending.is_some() || self.awaiting;
+        self.loading && self.detail.is_none() && !asked && self.rows.is_empty()
     }
 
     /// How much the last answer says, as it is shown.

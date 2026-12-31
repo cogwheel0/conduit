@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for which messages of a chat have a line with their time above them (the core's transcriptTimeLines): the ids of those that do. A message gives its role, when it was written (at; null when that is not known), when its answer ended (endedAt) and what the server wrote it as (serverWritten). It is 6 PM on November 8. The Mac runs them for a question on its way and for an answer that isn't stored yet: whether the next message has one, after the messages before it. Every time is invented.",
+  "about": "Shared cases for which messages of a chat have a line with their time above them (the core's transcriptTimeLines): the ids of those that do. A message gives its role, when it was written (at; null when that is not known), when its answer ended (endedAt) and what the server wrote it as (serverWritten). It is 6 PM on November 8, or the case's own time (now). The Mac runs them for a question on its way and for an answer that isn't stored yet: whether the next message has one, after the messages before it. Every time is invented.",
   "now": "2026-11-08T18:00:00",
   "cases": [
     {
@@ -70,6 +70,17 @@
         {"id": "u5", "role": "user", "at": "2026-11-08T11:00:00"}
       ],
       "expected": ["a2", "u5"]
+    },
+    {
+      "name": "one that is not known starts no day, read just after midnight",
+      "now": "2026-11-08T00:10:00",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-07T23:40:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-07T23:40:00"},
+        {"id": "u3", "role": "user", "at": null},
+        {"id": "a4", "role": "assistant", "at": "2026-11-08T00:10:00"}
+      ],
+      "expected": ["u1", "a4"]
     },
     {
       "name": "none inside an answer; the next question of that day has it",

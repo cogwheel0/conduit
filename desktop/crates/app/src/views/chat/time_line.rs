@@ -90,7 +90,13 @@ fn next_has_line<Tz: TimeZone>(
         // A message after the pause has a line, if its time is known. One without has that of
         // the read, and is passed over.
         let paused = last.is_some_and(|last| m.timestamp_ms - last > PAUSE_MS);
-        if paused && !continues && m.time_line_ms.is_none() {
+        // So does the first of a day.
+        let new_day = || {
+            let latest = starts.iter().copied().flatten().max();
+            let days = timeline_days(&[latest, Some(m.timestamp_ms)], now);
+            days[1].is_some_and(|day| day.starts)
+        };
+        if !continues && m.time_line_ms.is_none() && (paused || new_day()) {
             continue;
         }
         if !continues {
@@ -238,9 +244,10 @@ mod tests {
             let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").unwrap();
             Local.from_local_datetime(&naive).earliest().unwrap()
         };
-        let read = at(file(FILE)["now"].as_str().unwrap());
+        let now = at(file(FILE)["now"].as_str().unwrap());
         let run = |case: &Case| {
-            let f = case.take(&["messages", "expected"]);
+            let f = case.take(&["messages", "expected", "now"]);
+            let read = str_at(f, "now").map_or(now, at);
             let expected: Vec<String> = serde_json::from_value(f["expected"].clone()).unwrap();
             let mut before: Vec<ChatMessageDto> = vec![];
             for m in f["messages"].as_array().unwrap() {
