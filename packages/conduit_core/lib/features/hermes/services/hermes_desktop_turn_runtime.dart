@@ -183,12 +183,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
       // Over before it started: what Hermes said meanwhile counts.
-      final idle = _accepted.endsIdle(answer);
+      final idle = _runs.endsIdle(answer);
       if ((authoritativeIdle || idle) &&
           promptAcknowledged &&
           hasAuthoritativeState()) {
         _applyAuthoritativeRunning(
-          _accepted.hears(binding.runtimeId, false),
+          _runs.hears(binding.runtimeId, false),
           storedId: binding.storedId,
           runtimeId: binding.runtimeId,
         );
@@ -255,7 +255,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         // Its end alone tells of no start: another client can have cancelled it.
         if (event.type.startsWith('message.') &&
             event.type != 'message.complete') {
-          _accepted.began(answer);
+          _runs.began(answer);
         }
       }
       if (answer.take(event, value: value, add: controller.add)) return;
@@ -714,7 +714,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
     void accepted() {
       final runs = turnStateFor(storedId) == HermesDesktopTurnState.running;
-      _accepted.add(answer, activeRuntimeId, runs: runs);
+      _runs.accepted(answer, activeRuntimeId, runs: runs);
       if (hasAuthoritativeState()) {
         _applyAuthoritativeRunning(
           true,

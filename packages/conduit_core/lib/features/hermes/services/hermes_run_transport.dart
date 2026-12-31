@@ -710,6 +710,18 @@ Future<void> dispatchHermesRun({
     },
   );
 
+  // A Stop takes back nothing that is on its way: Hermes may have the run by then,
+  // and only the answer names what is to be stopped. For so long it is waited for;
+  // the page is done at once.
+  final createToken = CancelToken();
+  var creating = true;
+  Timer? giveUp;
+  unawaited(
+    runCancelToken.whenCancel.then<void>((stopped) {
+      if (!creating) return;
+      giveUp = Timer(remoteStopTimeout, () => createToken.cancel(stopped));
+    }),
+  );
   String runId;
   try {
     final announcedRunId = await service.createRunWithReasoning(
@@ -718,7 +730,7 @@ Future<void> dispatchHermesRun({
       previousResponseId: previousResponseId,
       conversationHistory: conversationHistory,
       reasoningEffort: reasoningEffort,
-      cancelToken: runCancelToken,
+      cancelToken: createToken,
     );
     runId =
         _validatedHermesOpaqueIdentifier(
@@ -749,6 +761,9 @@ Future<void> dispatchHermesRun({
     finishStreaming();
     completeStreamingUi();
     return;
+  } finally {
+    creating = false;
+    giveUp?.cancel();
   }
   onMayHaveTurn?.call();
   _tellAccepted(onTurnAccepted);

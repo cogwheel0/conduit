@@ -65,7 +65,6 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
-part 'hermes_desktop_accepted_messages.dart';
 part 'hermes_desktop_administration.dart';
 part 'hermes_desktop_audio.dart';
 part 'hermes_desktop_auth_rest.dart';
@@ -83,6 +82,7 @@ part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
+part 'hermes_desktop_session_runs.dart';
 part 'hermes_desktop_session_titles.dart';
 part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
@@ -819,7 +819,7 @@ final class HermesDesktopApiService
   final _turnStates = StreamController<HermesDesktopTurnState>.broadcast();
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
-  final _accepted = _AcceptedMessages();
+  final _runs = _SessionRuns();
   final _transcriptChanges = StreamController<String>.broadcast();
   final _unheardEnds = <String>{};
 

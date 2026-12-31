@@ -86,14 +86,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         }
       }
 
-      // Partial infos carry no `running` and say nothing about the turn.
-      if (event.type == 'session.info' && event.payload['running'] is bool) {
+      if (_runs.tells(event) case final runs?) {
         // Update BOTH keys. `session.create` can omit `running`, which parks
         // the stored id at unsupportedGateway; a runtime-only update never
         // clears that, so the second turn onward fails the safety gate with
         // "Hermes run failed." until a resume repairs the state.
         _applyAuthoritativeRunning(
-          _accepted.hears(event.sessionId, event.payload['running']),
+          runs,
           storedId: _storedIdForRuntime(event.sessionId),
           runtimeId: event.sessionId,
         );
@@ -364,6 +363,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _emitTurnState(HermesDesktopTurnState.synchronizing);
     // A prompt settled from here on is stale in the snapshot asked for now.
     final settleMark = _rpc.canonicalSettleMark;
+    final told = _runs.told;
     final socket = _rpc.socketGeneration;
     final result = _object(
       await _rpc.request<Object?>(
@@ -410,7 +410,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _bindings[stored] = binding;
     _bindingSocketGenerations[storedId] = _rpc.socketGeneration;
     _bindingSocketGenerations[stored] = _rpc.socketGeneration;
-    final runs = _accepted.hears(runtime, running);
+    final runs = _runs.reads(runtime, running, since: told);
     _applyAuthoritativeRunning(runs, storedId: storedId, runtimeId: runtime);
     if (stored != storedId) {
       _sessionTurnStates[stored] = turnStateFor(storedId);

@@ -2431,11 +2431,15 @@ Stream<HermesDesktopTurnState> _hermesDesktopTurnState(Ref ref) {
   if (service is! HermesDesktopApiService) {
     return Stream.value(HermesDesktopTurnState.idle);
   }
-  final conversation = ref.watch(activeConversationProvider);
-  if (!isNativeHermesConversation(conversation)) {
-    return Stream.value(HermesDesktopTurnState.idle);
-  }
-  final storedId = conversation?.metadata['hermesSessionId']?.toString();
+  // By the session alone: made anew with every change to the chat (its title, its
+  // messages), it would not be known for a moment each time.
+  final storedId = ref.watch(
+    activeConversationProvider.select(
+      (chat) => isNativeHermesConversation(chat)
+          ? chat?.metadata['hermesSessionId']?.toString()
+          : null,
+    ),
+  );
   if (storedId == null || storedId.isEmpty) {
     return Stream.value(HermesDesktopTurnState.idle);
   }
