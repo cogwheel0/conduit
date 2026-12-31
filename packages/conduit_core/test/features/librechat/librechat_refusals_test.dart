@@ -30,14 +30,19 @@ void main() {
   late List<String> purged;
   late _Clock clock;
 
-  LibreChatSyncEngine started() => LibreChatSyncEngine(
-    db: db,
-    api: api,
-    clock: clock,
-    backoff: Backoff(jitter: () => 0),
-    onPurged: purged.add,
-    onRefused: (refusal, id, title) => told.add((refusal, title)),
-  );
+  LibreChatSyncEngine started() {
+    final engine = LibreChatSyncEngine(
+      db: db,
+      api: api,
+      clock: clock,
+      backoff: Backoff(jitter: () => 0),
+      onPurged: purged.add,
+      onRefused: (refusal, id, title) => told.add((refusal, title)),
+    );
+    // Before the database: a change that waits has set a timer.
+    addTearDown(engine.close);
+    return engine;
+  }
 
   setUp(() async {
     final now = DateTime.now().toUtc();
@@ -119,6 +124,54 @@ void main() {
       check(asked(path)).length.equals(1);
     });
   }
+
+  for (final (what, path, act, there) in [
+    (
+      'name',
+      '/api/convos/update',
+      () => change(title: 'Beans'),
+      {'title': 'Beans'},
+    ),
+    ('pin', '/api/convos/pin', () => change(pinned: true), {'pinned': true}),
+    (
+      'archive',
+      '/api/convos/archive',
+      () => change(archived: true),
+      {'isArchived': true},
+    ),
+  ]) {
+    test('the $what refused that the server has from elsewhere is no '
+        'refusal', () async {
+      fake.conversations['c1']!.addAll(there);
+      refuses(path, 403);
+      await act();
+      await engine.drain();
+
+      check(told).isEmpty();
+      await isBack(
+        title: what == 'name' ? 'Beans' : 'Beds',
+        pinned: what == 'pin',
+        archived: what == 'archive',
+      );
+      await engine.drain();
+      check(asked(path)).length.equals(1);
+    });
+  }
+
+  test('a delete that finds no address behind a proxy waits', () async {
+    fake.on(
+      'DELETE',
+      '/api/convos',
+      (_, _) => FakeLibreChatResponse.text('page not found', statusCode: 404),
+    );
+    await db.chatsDao.tombstoneWithOutbox('c1');
+    await engine.drain();
+
+    check(told).isEmpty();
+    check(purged).isEmpty();
+    check((await chat())!.deleted).isTrue();
+    check((await queued()).single.status).equals(OutboxStatus.pending);
+  });
 
   test('a chat that is gone from the server goes here, too', () async {
     await change(pinned: true);

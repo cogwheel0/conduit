@@ -1069,25 +1069,37 @@ final class LibreChatChatAdapter
     // What the chat has once this is through, where nobody changes it meanwhile.
     var (title, pinned, archived) = (row.title, row.pinned, row.archived);
     LibreChatConversation? server;
-    // Whether the server took it. Null once the chat turned out to be gone.
-    Future<bool?> taken(Future<void> Function() push) async {
+    // Whether the server has it, taken from here or, by [has], from elsewhere: then
+    // [landed] runs. Null once the chat turned out to be gone.
+    Future<bool?> taken(
+      Future<void> Function() push, {
+      required bool Function(LibreChatConversation server) has,
+      required Future<void> Function() landed,
+    }) async {
       try {
         await push();
-        return true;
       } on LibreChatApiException catch (refused) {
-        server = await _serverCopy(id, refused);
-        return server == null ? null : false;
+        final copy = server = await _serverCopy(id, refused);
+        if (copy == null) return null;
+        if (!has(copy)) return false;
       }
+      await landed();
+      return true;
     }
 
     var refused = false;
     try {
       if (edits.title && baseline['title'] != title) {
-        final took = await taken(() async {
-          final renamed = await _engine.api.renameConversation(id, title);
-          await _recordBaseline(id, 'title', title);
-          await _keepReadThroughRename(id, renamed);
-        });
+        LibreChatConversation? renamed;
+        final took = await taken(
+          () async =>
+              renamed = await _engine.api.renameConversation(id, title),
+          has: (server) => server.title == title,
+          landed: () async {
+            await _recordBaseline(id, 'title', title);
+            await _keepReadThroughRename(id, renamed);
+          },
+        );
         if (took == null) return await _letGo(id);
         if (!took) {
           title = server!.title;
@@ -1095,10 +1107,11 @@ final class LibreChatChatAdapter
         }
       }
       if (edits.pin && baseline['pinned'] != pinned) {
-        final took = await taken(() async {
-          await _engine.api.setPinned(id, pinned);
-          await _recordBaseline(id, 'pinned', pinned);
-        });
+        final took = await taken(
+          () => _engine.api.setPinned(id, pinned),
+          has: (server) => server.pinned == pinned,
+          landed: () => _recordBaseline(id, 'pinned', pinned),
+        );
         if (took == null) return await _letGo(id);
         if (!took) {
           pinned = server!.pinned;
@@ -1106,14 +1119,17 @@ final class LibreChatChatAdapter
         }
       }
       if (edits.archive && baseline['archived'] != archived) {
-        final took = await taken(() async {
-          await _engine.api.setArchived(id, archived);
-          await _recordBaseline(id, 'archived', archived);
-          // Moving between the lists can leave it behind the new list's
-          // watermark, with messages the server gained before the move never
-          // pulled: fetched whole by the next pull.
-          await _engine._defer(id);
-        });
+        final took = await taken(
+          () => _engine.api.setArchived(id, archived),
+          has: (server) => server.isArchived == archived,
+          landed: () async {
+            await _recordBaseline(id, 'archived', archived);
+            // Moving between the lists can leave it behind the new list's
+            // watermark, with messages the server gained before the move never
+            // pulled: fetched whole by the next pull.
+            await _engine._defer(id);
+          },
+        );
         if (took == null) return await _letGo(id);
         if (!took) {
           archived = server!.isArchived;

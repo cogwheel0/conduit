@@ -162,8 +162,10 @@ final class LibreChatApiService {
         },
       );
     } on DioException catch (error) {
-      if (error.response?.statusCode == 404) return;
-      throw libreChatErrorOf(error);
+      final refused = libreChatErrorOf(error);
+      // LibreChat says it in its JSON; anything else can be a proxy's.
+      if (refused.statusCode == 404 && refused.inItsJson) return;
+      throw refused;
     }
   }
 
