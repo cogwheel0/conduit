@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -134,9 +135,10 @@ void main() {
     });
   }
 
-  for (final (what, remembered) in [
-    ('a saved password that is no longer right', true),
-    ('no saved password', false),
+  for (final (what, remembered, tokenStays) in [
+    ('a saved password that is no longer right', true, false),
+    ('no saved password', false, false),
+    ('a token that the key store does not delete', false, true),
   ]) {
     test('refused in use, $what leaves no user behind', () {
       onFakeTime(() async {
@@ -152,6 +154,10 @@ void main() {
         ).isTrue();
         await Future<void>.delayed(const Duration(seconds: 1));
         check(await device.storage.getLocalUser()).isNotNull();
+        await device.storage.saveLocalModels(const [
+          Model(id: 'lantern', name: 'Lantern'),
+        ]);
+        if (tokenStays) device.secure.alwaysRefusedDeleteKey = 'auth_token_v2';
 
         server
           ..users[email] = (id: 'user-a', password: 'another')
@@ -164,6 +170,7 @@ void main() {
           ..has((it) => it.token, 'token').isNull()
           ..has((it) => it.user, 'user').isNull();
         check(await device.storage.getLocalUser()).isNull();
+        check(await device.storage.getLocalModels()).isEmpty();
       });
     });
   }

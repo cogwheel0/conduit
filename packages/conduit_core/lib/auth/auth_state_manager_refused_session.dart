@@ -539,11 +539,15 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     _update((current) => current.copyWith(clearUser: true));
     try {
       await storage.deleteAuthTokenIfMatches(token);
-      // A sign-in begun meanwhile keeps what it stored.
-      if (!_ref.mounted || _authAttemptRevision != revision) return;
-      await storage.clearUserScopedAuthData();
     } catch (error) {
       _logAuthenticationFailure('refused-token-delete-failed', error);
+    }
+    // A sign-in begun meanwhile keeps what it stored.
+    if (!_ref.mounted || _authAttemptRevision != revision) return;
+    try {
+      await storage.clearUserScopedAuthData();
+    } catch (error) {
+      _logAuthenticationFailure('user-auth-cache-clear-failed', error);
     }
   }
 }
