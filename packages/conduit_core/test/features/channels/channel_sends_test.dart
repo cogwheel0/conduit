@@ -338,38 +338,54 @@ void main() {
     });
   }
 
-  test('one that the socket brings while Retry looks for it is not sent a '
-      'second time', () {
-    inChannel((async) {
-      send('ok');
-      async.flushMicrotasks();
-      final post = server.posts.single;
-      final row = server.store('ok');
-      server.readable = false;
-      post.answer.completeError(_lost);
-      async.elapse(const Duration(minutes: 1));
-      expect(shown(), ['Hello', 'ok', 'ok!']);
+  for (final (order, failure, waits) in [
+    ('while Retry looks for it', _lost, false),
+    ('while Retry waits for the message before it', _lost, true),
+    ('once refused, while Retry waits for the one before it', _refused, true),
+  ]) {
+    test('one that the socket brings $order is not sent a second time', () {
+      inChannel((async) {
+        send('ok');
+        async.flushMicrotasks();
+        final post = server.posts.single;
+        // Not there yet as it is looked for.
+        server.readable = failure == _refused;
+        post.answer.completeError(failure);
+        async.elapse(const Duration(minutes: 1));
+        expect(shown(), ['Hello', 'ok', 'ok!']);
+        final row = server.store('ok');
+        server.readable = true;
 
-      server.readable = true;
-      final looks = server.gate = Completer<void>();
-      final found = <ChannelMessage>[];
-      unawaited(sends().again(post.tempId).then(found.add));
-      async.flushMicrotasks();
-      event(post, row);
-      async.flushMicrotasks();
-      looks.complete();
-      async.elapse(const Duration(seconds: 1));
+        final looks = Completer<void>();
+        if (waits) {
+          send('Two');
+          async.flushMicrotasks();
+        } else {
+          server.gate = looks;
+        }
+        final found = <ChannelMessage>[];
+        unawaited(sends().again(post.tempId).then(found.add));
+        async.flushMicrotasks();
+        event(post, row);
+        async.flushMicrotasks();
+        waits
+            ? server.posts.last.answer.complete(server.store('Two'))
+            : looks.complete();
+        async.elapse(const Duration(seconds: 1));
 
-      expect(server.posts, hasLength(1));
-      expect(found.single.id, row['id']);
-      expect(shown(), ['Hello', 'ok', 'ok']);
+        final two = [if (waits) 'Two'];
+        expect(server.posts.map((p) => p.body['content']), ['ok', ...two]);
+        expect(found.single.id, row['id']);
+        expect(shown(), ['Hello', 'ok', 'ok', ...two]);
 
-      // The same words written again are another message.
-      send('ok');
-      async.flushMicrotasks();
-      expect(server.posts, hasLength(2));
+        // The same words written again are another message.
+        send('ok');
+        async.flushMicrotasks();
+        expect(server.posts.last.tempId, isNot(post.tempId));
+        expect(server.posts, hasLength(waits ? 3 : 2));
+      });
     });
-  });
+  }
 
   test('messages go in the order written, one that fails stays where it was '
       'sent, and Retry puts it at the end', () {
