@@ -53,7 +53,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         captureOpenWebUiReasoningPickTarget,
         modelControlChoicesProvider,
         selectReasoningEffortForModel,
-        selectedModelControlStatesProvider;
+        selectedModelControlStatesProvider,
+        terminalAgentModelsProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/utils/read_settled.dart' show forgetFailure;
@@ -65,6 +66,7 @@ class ModelSelectorSheet extends ConsumerStatefulWidget {
     this.onPick,
     this.title,
     this.selectedModelId,
+    this.joinedByAgents = false,
   });
 
   final List<Model> models;
@@ -82,6 +84,10 @@ class ModelSelectorSheet extends ConsumerStatefulWidget {
   /// caller's slot, so the chat's own model is not marked; null marks none.
   /// The ordinary picker ignores this and marks the chat's model.
   final String? selectedModelId;
+
+  /// Whether the coding agents of the selected machine join [models] once they
+  /// are known: a slow machine doesn't hold up the list.
+  final bool joinedByAgents;
 
   @override
   ConsumerState<ModelSelectorSheet> createState() => ModelSelectorSheetState();
@@ -248,6 +254,15 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
   @override
   Widget build(BuildContext context) {
     ref.watch(modelLogoCatalogRevisionProvider);
+    final agents = widget.joinedByAgents
+        ? ref.watch(terminalAgentModelsProvider)
+        : null;
+    final models = [
+      ...widget.models,
+      if (agents != null && !agents.isLoading)
+        for (final agent in agents.value ?? const <Model>[])
+          if (!widget.models.any((model) => model.id == agent.id)) agent,
+    ];
     final pinnedModelIds = ref.watch(effectivePinnedModelIdsProvider);
     final hasOpenWebUiAccount = ref.watch(openWebUiAccountAvailableProvider);
     final localDefaultModelId = ref.watch(appSettingsProvider).defaultModel;
@@ -272,7 +287,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
             ? (label: codingAgents, order: 1 << 20)
             : null);
     final layout = buildModelSelectorLayout(
-      models: widget.models,
+      models: models,
       pinnedModelIds: pinnedModelIds,
       defaultModelId: defaultModelId,
       selectedModelId: markedModelId,
@@ -284,7 +299,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
     final normalizedQuery = _searchQuery.trim();
     final searched = modelSelectorSearchLayout(
       layout: layout,
-      models: widget.models,
+      models: models,
       query: _searchQuery,
       sectionOf: sectionOf,
     );

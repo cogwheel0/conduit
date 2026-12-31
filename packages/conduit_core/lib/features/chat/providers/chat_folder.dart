@@ -116,11 +116,53 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
 
   /// Selects what folder [id] says, which is the app's pick, not the user's: it
   /// changes with the folder.
-  void _take(String id, Model model) {
-    _said = (id, model);
+  ///
+  /// Not taken where something is written already for a model that the new chat
+  /// was given before ([newChatKeepsItsModel]): false then.
+  bool _take(String id, Model model) {
     final read = ref.container.read;
+    if (read(selectedModelProvider)?.id != model.id &&
+        newChatKeepsItsModel(ref.container)) {
+      return false;
+    }
+    _said = (id, model);
+    noteGivenModel(read, model);
     read(selectedModelProvider.notifier).set(model);
     read(isManualModelSelectionProvider.notifier).set(false);
+    return true;
+  }
+
+  /// What each folder named last when it was asked, and to whom.
+  final _named = <(Object, String), List<String>>{};
+
+  void _names(String id, List<String> models) =>
+      _named[(ref.container.read(activePersonProvider), id)] = models;
+
+  /// Has the new chat in folder [id] name at once what is known of its model:
+  /// the folder's own, else the usual one, else none. Nobody waits for the
+  /// folder where that is known.
+  void _startOnKnown(String id) {
+    final read = ref.container.read;
+    if (read(activeConversationProvider) != null ||
+        read(pendingFolderIdProvider) != id) {
+      return;
+    }
+    final cached = read(foldersProvider).value
+        ?.where((folder) => folder.id == id)
+        .firstOrNull;
+    final names =
+        _named[(read(activePersonProvider), id)] ??
+        (cached?.data == null ? null : cached!.projectModelIds);
+    final listed = read(modelsProvider).value;
+    if (names == null || names.isNotEmpty && listed == null) {
+      return forgetLastChatsModel(read);
+    }
+    final own = folderUsableDefaultModels(names, listed ?? const []).firstOrNull;
+    own == null ? startOnKnownDefault(read) : _take(id, own);
+    if (read(selectedModelProvider) != null) {
+      state?._end();
+      state = null;
+    }
   }
 
   /// Runs [take], which takes a default, unless the new chat is on the model that

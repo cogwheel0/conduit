@@ -375,6 +375,7 @@ Future<void> restoreFolderDraftModel(
   ref.read(folderDraftComparisonProvider.notifier).clear();
 
   Future<void> look(bool Function() counts) async {
+    if (counts()) lookups._startOnKnown(folderId);
     final saved = await _folderSavedModelIds(
       ref,
       folderId,
@@ -403,8 +404,7 @@ Future<void> restoreFolderDraftModel(
         !(ref.read(pendingFolderIdProvider.notifier) as PendingFolderId)
             .followsChoice;
     if (chosen != null) {
-      lookups._take(folderId, chosen);
-      if (!onItsPage) return;
+      if (!lookups._take(folderId, chosen) || !onItsPage) return;
       _startFolderDraftComparison(
         ref,
         folderId: folderId,
@@ -449,6 +449,10 @@ Future<List<String>> _folderSavedModelIds(
           .refreshProjectData(projectOwner, folderId)
           .timeout(_folderDetailWait);
       saved = current?.projectModelIds ?? saved;
+      if (current != null && keepGoing()) {
+        (ref.read(folderModelLookupProvider.notifier) as FolderModelLookups)
+            ._names(folderId, saved);
+      }
     }
   } catch (_) {
     // An unreadable folder list leaves the draft on the user's default.
@@ -549,6 +553,8 @@ final class FolderDefaultModels {
 /// prevents a late answer from replacing a newer draft's selection. For
 /// the draft in [folderId], a restore still out for that same draft is waited
 /// for instead.
+///
+/// A new chat is on what is known of it at once ([startOnKnownDefault]).
 Future<void> restoreDefaultModel(
   dynamic ref, {
   bool Function()? isCurrent,
@@ -561,6 +567,7 @@ Future<void> restoreDefaultModel(
   // stays: the default is for the chats started next.
   if (ref.read(activeConversationProvider) == null) {
     ref.read(isManualModelSelectionProvider.notifier).set(false);
+    startOnKnownDefault(ref.read);
   }
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority

@@ -410,7 +410,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         models.where((model) => model.id == chosenId).firstOrNull ??
         automaticModel(ref.read, models);
     if (standalone != null && !_pickedElsewhere(ref)) {
-      ref.read(selectedModelProvider.notifier).offer(standalone);
+      _offerDefault(ref, standalone);
       return standalone;
     }
     if (standalone == null) {
@@ -462,7 +462,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
               .where((model) => model.id == storedDefaultId)
               .firstOrNull;
       if (availableMatch != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(availableMatch);
+        _offerDefault(ref, availableMatch);
         if (!isLocallyMintedDirectModel(availableMatch) &&
             !isHermesModel(availableMatch) &&
             !isLibreChatModel(availableMatch)) {
@@ -498,7 +498,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
       if (cachedMatch != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(cachedMatch);
+        _offerDefault(ref, cachedMatch);
         unawaited(
           storage.saveLocalDefaultModel(cachedMatch).catchError((_) {}),
         );
@@ -529,7 +529,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         preferredBackend,
       );
       if (preferred != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(preferred);
+        _offerDefault(ref, preferred);
         return preferred;
       }
     }
@@ -543,6 +543,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
+    _noteKeptDefault(ref.container.read, cached);
 
     try {
       Future<Model?> resolveServerDefault() async {
@@ -595,7 +596,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
       if (resolved != null && !_pickedElsewhere(ref)) {
-        ref.read(selectedModelProvider.notifier).offer(resolved);
+        _offerDefault(ref, resolved);
         if (!isLocallyMintedDirectModel(resolved) &&
             !isHermesModel(resolved) &&
             !isLibreChatModel(resolved)) {
@@ -647,7 +648,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
             return await Future<Model?>.value(ref.read(selectedModelProvider));
           }
         } else {
-          ref.read(selectedModelProvider.notifier).offer(cachedMatch);
+          _offerDefault(ref, cachedMatch);
           DebugLogger.log(
             'cached-default',
             scope: 'models/default',
@@ -689,7 +690,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return null;
     }
     if (!_pickedElsewhere(ref)) {
-      ref.read(selectedModelProvider.notifier).offer(selectedModel);
+      _offerDefault(ref, selectedModel);
       if (!isLocallyMintedDirectModel(selectedModel) &&
           !isHermesModel(selectedModel) &&
           !isLibreChatModel(selectedModel)) {

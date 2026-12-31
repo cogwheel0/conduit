@@ -5683,7 +5683,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final active = ref.read(activeConversationProvider);
       // The selected terminal's coding agents follow the account's models;
       // none are offered where an agent cannot answer.
-      final agents = await readTerminalAgentModelsForPicker(ref);
+      // The iPhone's list can't take them later, as this app's own does.
+      final agents = await readTerminalAgentModelsForPicker(
+        ref,
+        timeout: Duration(milliseconds: Platform.isIOS ? 3000 : 250),
+      );
       if (!mounted || !context.mounted) return;
       final models = [...chatPickerModels(active, loaded), ...agents];
       if (models.isEmpty) {
@@ -6480,7 +6484,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       context: context,
       routeSettings: const ClosesForChat(),
       isScrollControlled: true,
-      builder: (context) => ModelSelectorSheet(models: models),
+      builder: (context) => ModelSelectorSheet(
+        models: models,
+        joinedByAgents: true,
+      ),
     );
     await restoreFocusIfNeeded();
   }

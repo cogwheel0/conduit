@@ -133,7 +133,10 @@ Future<NewChatStart> _startNewChat(
   if (sliding) {
     ref.read(conversationSelectionProvider.notifier).cancel();
   }
-  if (sliding && ref.read(openWebUiAccountAvailableProvider)) {
+  // Known already, it is there at once; the server is asked behind it.
+  final known = knownDefaultModel(ref.read);
+  final waits = known == null || isHermesModel(known);
+  if (sliding && waits && ref.read(openWebUiAccountAvailableProvider)) {
     final epoch = ref.read(openWebUiAuthSessionEpochProvider);
     final api = ref.read(apiServiceProvider);
     final routeRevision = NavigationService.currentRouteRevision;

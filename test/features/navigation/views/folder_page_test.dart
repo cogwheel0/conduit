@@ -2978,7 +2978,12 @@ ProviderContainer _createContainer({
   final resolvedModels = availableModels ?? <Model>[resolvedSelectedModel];
   return ProviderContainer(
     overrides: [
-      appSettingsProvider.overrideWithValue(settings),
+      // The model in use is the usual one: a new chat keeps none of another's.
+      appSettingsProvider.overrideWithValue(
+        isAuthenticated && modelPicked && settings.defaultModel == null
+            ? settings.copyWith(defaultModel: resolvedSelectedModel.id)
+            : settings,
+      ),
       apiServiceProvider.overrideWithValue(api),
       appDatabaseProvider.overrideWith((ref) => database),
       isAuthenticatedProvider2.overrideWithValue(isAuthenticated),
