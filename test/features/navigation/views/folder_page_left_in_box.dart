@@ -112,7 +112,8 @@ void leftInBoxTests() {
       await _databaseIdle(tester, db);
       await tester.pumpAndSettle();
       expect(container.read(chatMessagesProvider).last.error, isNotNull);
-      expect(await stored(), contains('When is it low?'));
+      // It stands in its chat, with Retry.
+      expect(await stored(), isEmpty);
 
       if (edited) {
         await pumpDatabaseOperation(

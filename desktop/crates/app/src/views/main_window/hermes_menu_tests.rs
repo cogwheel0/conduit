@@ -84,3 +84,57 @@ fn a_menu_acts_on_its_rows_connection(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// The open Hermes chat is deleted: the new chat in its place is one with
+/// Hermes while the sidebar shows Hermes's list, as its own button starts one,
+/// and the usual one while it shows the account's.
+#[gpui_kit::test]
+fn the_new_chat_after_a_deleted_hermes_chat_is_the_lists(cx: &mut TestAppContext) {
+    use crate::stores::composer::HERMES_DEFAULT_AGENT;
+    use crate::stores::navigation::{AreaItem, Selection};
+    for (section, hermes) in [(2, true), (1, false)] {
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        daemon.returns::<methods::HermesDeleteSession>(conduit_protocol::HermesSessions::default());
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({"sessions": [
+                    {"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables"},
+                ]}))
+                .unwrap(),
+                cx,
+            )
+        });
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesSession("s1".into()), cx)
+        });
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| v.go_to_section(section, window, cx));
+        vcx.run_until_parked();
+        let before = daemon.calls::<methods::ModelsSelect>().len();
+        vcx.update(|window, cx| {
+            let session = conduit_protocol::HermesSessionRef {
+                id: "s1".into(),
+                connection: None,
+            };
+            hermes_sessions::run(&stores, &session, HermesCommand::Delete, window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesDeleteSession>().len(), 1);
+        stores.navigation.read_with(vcx, |n, _| {
+            assert_eq!(n.selection(), &Selection::New { temporary: false })
+        });
+        let picks = daemon.calls::<methods::ModelsSelect>().split_off(before);
+        let picked: Vec<_> = picks.iter().map(|p| p["id"].as_str().unwrap()).collect();
+        let wanted: &[&str] = if hermes { &[HERMES_DEFAULT_AGENT] } else { &[] };
+        assert_eq!(picked, wanted, "section {section}");
+    }
+}

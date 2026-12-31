@@ -99,10 +99,11 @@ class _HeldStore extends ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) async {
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) async {
     await gate.future;
-    await super.saveOver(scope, chatId, content);
+    await super.saveOver(scope, chatId, content, instead: instead);
   }
 
   @override

@@ -1708,6 +1708,9 @@ abstract class _ApiServiceBase {
   // answer id, and whether a Stop has reached each ([beginSend]).
   final Map<String, bool> _sendsUnderWay = {};
 
+  /// The messages going out, which the sync lets pass.
+  final sendsAhead = SendsAhead();
+
   // The stops of a chat's tasks under way, by chat id
   // ([holdingChatCompletions]).
   final Map<String, Set<Future<void>>> _chatStopsUnderWay = {};

@@ -71,6 +71,7 @@ final class _Bench {
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw'),
         'bo@example.com': (id: 'user-bo', name: 'Bo', password: 'pw'),
+        'cleo@example.com': (id: 'user-cleo', name: 'Cleo', password: 'pw'),
       },
     );
     addTearDown(owui.close);
@@ -444,6 +445,81 @@ void main() {
     bench._store.unreadable = false;
     check((await bench.settled()).inCharge).equals(before.inCharge);
   });
+
+  // A window can't tell it by whether the account has a session: with a saved
+  // sign-in the list says that it has one all along, also once that is refused.
+  for (final refused in [false, true]) {
+    test('another person who signs in to an account whose session ended'
+        '${refused ? ', and whose saved sign-in was refused,' : ''} is another '
+        'in charge of it', () async {
+      final bench = await _Bench.start();
+      final id = bench.openWebUi.first;
+      await bench.pick(id);
+      await bench.settled();
+      if (refused) bench.owui.changePassword('ada@example.com', 'another');
+      bench.owui.revokeSessions();
+      await bench.container
+          .read(authStateManagerProvider.notifier)
+          .onTokenInvalidated();
+      final ended = await bench.settled();
+      check(
+        bench.container.read(openWebUiSessionKeyProvider),
+      ).which((it) => refused ? it.isNull() : it.isNotNull());
+      check(ended.accounts.singleWhere((a) => a.id == id).hasSession).isTrue();
+
+      await bench.signIn('cleo');
+      final after = await bench.settled();
+      check(after.activeAccountId).equals(id);
+      check(after.inCharge).not((it) => it.equals(ended.inCharge));
+      check(bench.heard.last).equals(after.inCharge);
+    });
+  }
+
+  // An editor keeps a note's unsaved words while another account is in charge.
+  for (final (name, atHome) in [
+    ('somebody else signed in to the other account', false),
+    ('somebody else signed in to its own account', true),
+  ]) {
+    test('a note opened before $name is '
+        '${atHome ? 'refused' : 'saved once its account is back'}', () async {
+      final bench = await _Bench.start();
+      final [mine, other] = bench.openWebUi;
+      final notes = NotesService(bench.container);
+      addTearDown(notes.dispose);
+      await bench.pick(mine);
+      await bench.settled();
+      final made = await notes.save(const NoteSave(title: 'Beds'));
+      Future<NoteDetail> save(String words) => notes.save(
+        NoteSave(id: made.summary.id, title: 'Beds', markdown: words, accountId: mine),
+      );
+      await save('Peas');
+
+      if (!atHome) await bench.pick(other);
+      await bench.settled();
+      await bench.container
+          .read(authStateManagerProvider.notifier)
+          .onTokenInvalidated();
+      await bench.settled();
+      await bench.signIn('cleo');
+      check((await bench.settled()).activeAccountId)
+          .equals(atHome ? mine : other);
+      if (!atHome) {
+        await bench.pick(mine);
+        await bench.settled();
+      }
+
+      if (atHome) {
+        await check(save('Peas and beans')).throws<RpcError>(
+          (it) => it
+              .has((e) => e.args['reason'], 'reason')
+              .equals('account'),
+        );
+      } else {
+        final saved = await save('Peas and beans');
+        check(saved.markdown.trim()).equals('Peas and beans');
+      }
+    });
+  }
 
   // Its server is slow to answer while other accounts are picked.
   for (final (name, from, leaves, next, picks) in [
