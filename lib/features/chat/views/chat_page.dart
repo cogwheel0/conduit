@@ -2908,7 +2908,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required double distanceFromLatest,
   }) {
     if (!_timelineViewportController.hasClients) return false;
-    return debugShouldExposeScrollToLatestForTesting(
+    return offersWayToLatest(
       hasScrollableContent: hasScrollableContent,
       pinAutoFollowing: _shouldAutoFollowPinnedTurn,
       freeScrolling: _turns.staysPut(_timelineScrollMode),
@@ -3238,11 +3238,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     _conversationOwnerGeneration += 1;
     _turns.reset();
-    // Another chat: its own scroll decides whether the bar names it.
+    // Another chat: its own scroll decides whether the bar names it, and once
+    // it is laid out, whether there is a way down.
     _headerShowsTitle.value = false;
+    _showScrollToBottom = false;
     markConversationRead(ref, outgoingId);
     markConversationRead(ref, conversationId);
-    _saveCurrentScrollAnchor(conversationId: outgoingId);
+    // The messages can be those of the chat that comes, or none.
+    if (conversationId != null || ref.read(chatMessagesProvider).isNotEmpty) {
+      _saveCurrentScrollAnchor(conversationId: outgoingId);
+    }
 
     _lastConversationId = conversationId;
     _cancelPendingViewportNavigation();
@@ -3317,7 +3322,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _saveCurrentScrollAnchor({String? conversationId}) {
     final id = conversationId ?? _lastConversationId;
     if (id == null) return;
-    if (ref.read(chatMessagesProvider).isEmpty) return;
     // With an answer at the end the page is there again, and goes along.
     if (_turns.goesAlong(_timelineScrollMode)) {
       _savedScrollAnchors.remove(id);
@@ -5331,7 +5335,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       final hasMessages = scrollButtonRef.watch(
                         hasChatMessagesProvider,
                       );
-                      final visible = debugShouldRenderScrollToLatestForTesting(
+                      final visible = showsWayToLatest(
                         requested: _showScrollToBottom,
                         hasScrollableContent: canScroll,
                         hasMessages: hasMessages,
@@ -6849,45 +6853,6 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
     indexByMessageId: Map<String, int>.unmodifiable(indexByMessageId),
   );
 }
-
-@visibleForTesting
-bool debugShouldExposeScrollToLatestForTesting({
-  required bool hasScrollableContent,
-  required bool pinAutoFollowing,
-  required bool freeScrolling,
-  required bool bottomAnchorDetached,
-  required bool currentlyShowing,
-  required double distanceFromLatest,
-  bool pinnedTurnPlaced = false,
-  double contentBelowPinnedTurn = 0,
-  double showThreshold = 48,
-  double hideThreshold = 12,
-}) {
-  bool beyond(double distance) =>
-      currentlyShowing ? distance > hideThreshold : distance > showThreshold;
-  // A turn pinned to the top is its own "latest" presentation, but a reply
-  // longer than the screen runs on under the composer: whenever text lies
-  // below, offer the way down to it, streaming or finished. The pinned
-  // turn's text only grows, so the distance only grows and the button never
-  // flickers while it streams.
-  if (pinnedTurnPlaced) {
-    return contentBelowPinnedTurn > 0 && beyond(contentBelowPinnedTurn);
-  }
-  // Scroll mode is the ownership source. The bottom-anchor flag is a derived
-  // metric hint and can briefly clear against stale pin-support dimensions.
-  final hasDetachedPresentation = freeScrolling;
-  if (!hasScrollableContent || pinAutoFollowing || !hasDetachedPresentation) {
-    return false;
-  }
-  return beyond(distanceFromLatest);
-}
-
-@visibleForTesting
-bool debugShouldRenderScrollToLatestForTesting({
-  required bool requested,
-  required bool hasScrollableContent,
-  required bool hasMessages,
-}) => requested && hasScrollableContent && hasMessages;
 
 @visibleForTesting
 bool debugShouldSettlePinImmediatelyForTesting({

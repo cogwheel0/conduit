@@ -293,6 +293,41 @@ void _restsOrGoesAlong() {
       }
     });
 
+    testWidgets('is as it was left where a chat without messages came between, '
+        'the way down as well', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final active = app.read(activeConversationProvider.notifier);
+      final chat = app.read(chatMessagesProvider.notifier);
+      final running = answered.copyWith(isStreaming: true);
+      chat.answersAskedHere.add(running);
+      try {
+        await opened(tester, app, [asked, running]);
+        await tester.timedDragFrom(
+          tester.getCenter(find.byType(ChatTimelineViewport)),
+          const Offset(0, 300),
+          const Duration(milliseconds: 160),
+        );
+        await _settle(tester);
+        for (final goesAlong in [false, true]) {
+          if (goesAlong) {
+            await tester.tap(toLatest());
+            await _settle(tester);
+          }
+          final left = _lines(tester);
+          check(left.containsKey('markEndx')).equals(goesAlong);
+          active.set(_chat('empty'));
+          await _settle(tester);
+          check(_lines(tester)).isEmpty();
+          await opened(tester, app, [asked, running]);
+          check(_lines(tester)).deepEquals(left);
+          check(toLatest().evaluate().length).equals(goesAlong ? 0 : 1);
+        }
+      } finally {
+        chat.finishStreaming();
+        await close();
+      }
+    });
+
     testWidgets('goes along again with an answer it was left going along with', (
       tester,
     ) async {
