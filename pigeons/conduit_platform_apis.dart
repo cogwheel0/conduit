@@ -746,8 +746,7 @@ class PlatformNativeSheetSearch {
   String id;
   String? placeholder;
 
-  /// The query the page's rows answer; the field keeps text being typed
-  /// unless this changes.
+  /// The query the page's rows answer; typing stays unless this changes.
   String value;
 }
 
@@ -1361,8 +1360,7 @@ class PlatformNativeScreenResult {
 /// builds and Android answer [PlatformNativeScreenExit.unavailable].
 @HostApi()
 abstract class NativeScreenHostApi {
-  /// Completes once the screen has gone, saying how, so Flutter acts after
-  /// it is off screen.
+  /// Completes once the screen is off, saying how: Flutter acts after that.
   @async
   PlatformNativeScreenResult present(PlatformNativeScreenRequest request);
 
@@ -1738,8 +1736,7 @@ class PlatformNativeChatPageState {
   PlatformNativeChatTemporaryAction temporaryAction;
   bool temporaryActionEnabled;
 
-  /// The top bar offers Computer: the chosen terminal has a desktop or a
-  /// browser.
+  /// The top bar offers Computer: the terminal has a desktop or a browser.
   bool computer;
 
   /// The top bar offers New Chat: there is a chat or a message to leave.
@@ -2147,12 +2144,15 @@ abstract class NativeSheetFlutterApi {
   void onModelControlChanged(PlatformNativeSheetModelControlChangedEvent event);
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
 
+  /// Whether the open result sheet closes with [result]; else its rows say why.
+  @async
+  bool mayConfirmSheet(PlatformNativeSheetActionResult result);
+
   /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
   @async
   bool? webSignInAllowsNavigation(String sessionId, String url);
 
-  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
-  /// run its check.
+  /// Whether sign-in [sessionId] should run its check on the loaded [url].
   @async
   bool webSignInChecksPage(String sessionId, String url);
 }

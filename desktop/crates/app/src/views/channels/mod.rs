@@ -260,18 +260,23 @@ impl ChannelPane {
                 }
             }),
         ];
-        for c in [&composer, &thread_composer] {
+        for (c, in_channel) in [(&composer, true), (&thread_composer, false)] {
             let input = c.read(cx).input.clone();
-            subscriptions.push(cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
-                if let InputEvent::Change = e {
-                    let has_text = !input.read(cx).value().trim().is_empty();
-                    this.store.update(cx, |s, cx| s.typed(has_text, cx));
-                    // The box of a read-only channel goes with its words.
-                    if this.summary(cx).is_some_and(|c| !c.can_post) {
-                        cx.notify();
+            subscriptions.push(
+                cx.subscribe(&input, move |this, input, e: &InputEvent, cx| {
+                    if let InputEvent::Change = e {
+                        let has_text = !input.read(cx).value().trim().is_empty();
+                        // Who types in a thread doesn't type in the channel.
+                        if in_channel {
+                            this.store.update(cx, |s, cx| s.typed(has_text, cx));
+                        }
+                        // The box of a read-only channel goes with its words.
+                        if this.summary(cx).is_some_and(|c| !c.can_post) {
+                            cx.notify();
+                        }
                     }
-                }
-            }));
+                }),
+            );
         }
         let mut this = Self {
             stores,

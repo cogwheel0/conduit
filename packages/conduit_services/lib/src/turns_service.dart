@@ -2134,6 +2134,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
+    _sessionOf(request.chatId)?.stopAsked = false;
     // The model of this moment, before anything is waited for: whatever is
     // picked meanwhile is the next turn's.
     var turn = _openTurn(request.chatId);
@@ -2399,6 +2400,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final account = AccountScope.capture(_container);
     // As in [regenerate].
+    _sessionOf(request.chatId)?.stopAsked = false;
     var turn = _openTurn(request.chatId);
     final shown = request.model != null || turn != null
         ? null
@@ -3040,7 +3042,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         return (null, null);
       }
     }
-    final session = _sessionOf(chatId);
+    final session = _sessionOf(chatId)?..stopAsked = true;
     final turn = session?.turn;
     if (session == null || turn == null || turn.finished) {
       // A send not yet started: dropped now, not once the server answers
@@ -3750,6 +3752,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
     pending.startsOnceTaken = startsOnceTaken;
+    if (startsOnceTaken && session.stopAsked) pending.drop.complete();
     pending.queues =
         _container.read(primaryAccountProvider).kind ==
         PrimaryAccountKind.openWebUi;
@@ -3771,14 +3774,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             for (final message in session.scope.messages)
               if (message.role == 'assistant') message.id: message,
           });
-        if (pending.dropped) {
-          throw const RpcError(
-            code: ConduitErrorCodes.conflict,
-            args: <String, String>{'reason': 'stopped'},
-            debugMessage: 'the words were stopped before they went out',
-          );
-        }
       }
+      if (pending.dropped) throw _stoppedBeforeSent;
       return start(onPlaceholder);
     }
 

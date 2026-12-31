@@ -2329,9 +2329,21 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         case .profileMenu:
             sendControlChanged(id: actionId, value: true)
         case .resultSheet:
-            resolvePendingResultSheetAfterDismiss(
-                actionResult(actionId: actionId, values: resultSheetValues)
-            )
+            let answer = actionResult(actionId: actionId, values: resultSheetValues)
+            guard let flutterApi else {
+                resolvePendingResultSheetAfterDismiss(answer)
+                return
+            }
+            let asked = activeController
+            activeDetailTableController?.saysReasonAgain()
+            flutterApi.mayConfirmSheet(result: answer) { [weak self] said in
+                // Closed meanwhile, there is nothing to close. No answer is a yes.
+                guard let self, self.activeController === asked,
+                      self.pendingResultSheetResult != nil,
+                      (try? said.get()) ?? true
+                else { return }
+                self.resolvePendingResultSheetAfterDismiss(answer)
+            }
         }
     }
 
@@ -7213,6 +7225,11 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         }
     }
 
+    /// A reason is read out also where it is the one of the last attempt.
+    fileprivate func saysReasonAgain() {
+        announced = nil
+    }
+
     fileprivate func startLeavingForTesting() {
         leaving = true
         searchDebounce?.invalidate()
@@ -7235,17 +7252,17 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             controlEdits = false
         }
         // Text typed and not yet done stays in a field the update leaves as
-        // it was (another row filled in meanwhile, say); every other field
-        // starts from the page.
+        // it was (another row filled in meanwhile, say) or as it was handed
+        // over (typed on after Done); every other field starts from the page.
         var previousValues: [String: String] = [:]
         for item in detail.allItems {
             previousValues[item.id] = item.value as? String ?? ""
         }
         let keptText = pendingTextValues.filter { id, _ in
-            guard let item = newDetail.allItems.first(where: { $0.id == id }),
-                  let previous = previousValues[id]
+            guard let item = newDetail.allItems.first(where: { $0.id == id })
             else { return false }
-            return previous == (item.value as? String ?? "")
+            let value = item.value as? String ?? ""
+            return value == previousValues[id] || value == committedTextValues[id]
         }
         detail = newDetail
         // Put there again before the rows are drawn, or the page would jump each

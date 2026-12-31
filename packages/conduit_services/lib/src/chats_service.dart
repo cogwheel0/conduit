@@ -2893,11 +2893,9 @@ final class ChatsService {
       }
     }
     _refuseTakenName(folders, name: name, parentId: parentId);
-    final folder = await _asSession(
-      'the folder was made',
-      () => _container
-          .read(foldersProvider.notifier)
-          .createFolder(name, parentId: parentId),
+    final folder = await _folderAction(
+      (folders) => folders.createFolder(name, parentId: parentId),
+      done: 'the folder was made',
     );
     account.require('listing the new folder');
     _folderChanged();
@@ -2956,10 +2954,13 @@ final class ChatsService {
 
   /// Runs a folder action of the core, with its refusals as the errors the
   /// other `folders.*` methods answer with.
-  Future<T> _folderAction<T>(Future<T> Function(Folders folders) run) async {
+  Future<T> _folderAction<T>(
+    Future<T> Function(Folders folders) run, {
+    String done = 'the folder was changed',
+  }) async {
     try {
       return await _asSession(
-        'the folder was changed',
+        done,
         () => run(_container.read(foldersProvider.notifier)),
       );
     } on FolderActionException catch (error) {

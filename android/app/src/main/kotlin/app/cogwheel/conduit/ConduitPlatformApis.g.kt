@@ -2655,10 +2655,7 @@ data class PlatformNativeSheetCalendarMark (
 data class PlatformNativeSheetSearch (
   val id: String,
   val placeholder: String? = null,
-  /**
-   * The query the page's rows answer; the field keeps text being typed
-   * unless this changes.
-   */
+  /** The query the page's rows answer; typing stays unless this changes. */
   val value: String
 )
  {
@@ -4591,10 +4588,7 @@ data class PlatformNativeChatPageState (
    */
   val temporaryAction: PlatformNativeChatTemporaryAction,
   val temporaryActionEnabled: Boolean,
-  /**
-   * The top bar offers Computer: the chosen terminal has a desktop or a
-   * browser.
-   */
+  /** The top bar offers Computer: the terminal has a desktop or a browser. */
   val computer: Boolean,
   /** The top bar offers New Chat: there is a chat or a message to leave. */
   val showsNewChat: Boolean,
@@ -7121,10 +7115,7 @@ interface NativeImageViewerHostApi {
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */
 interface NativeScreenHostApi {
-  /**
-   * Completes once the screen has gone, saying how, so Flutter acts after
-   * it is off screen.
-   */
+  /** Completes once the screen is off, saying how: Flutter acts after that. */
   fun present(request: PlatformNativeScreenRequest, callback: (Result<PlatformNativeScreenResult>) -> Unit)
   /**
    * Takes the screen shown away at once, if there is one: Flutter has gone
@@ -8360,6 +8351,27 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
+  /** Whether the open result sheet closes with [result]; else its rows say why. */
+  fun mayConfirmSheet(resultArg: PlatformNativeSheetActionResult, callback: (Result<Boolean>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.mayConfirmSheet$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(resultArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else if (it[0] == null) {
+          callback(Result.failure(FlutterError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as Boolean
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
   /** Whether sign-in [sessionId]'s main frame may load [url]; null ends it. */
   fun webSignInAllowsNavigation(sessionIdArg: String, urlArg: String, callback: (Result<Boolean?>) -> Unit)
 {
@@ -8379,10 +8391,7 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
-  /**
-   * Whether sign-in [sessionId]'s web view, having loaded [url], should
-   * run its check.
-   */
+  /** Whether sign-in [sessionId] should run its check on the loaded [url]. */
   fun webSignInChecksPage(sessionIdArg: String, urlArg: String, callback: (Result<Boolean>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
