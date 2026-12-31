@@ -697,6 +697,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   double _pinEndSpace = 0;
   String? _cachedPinnedMessageId;
   double? _cachedPinnedTargetOffset;
+
+  /// The pinned question where it had no time line above it as it was pinned. It
+  /// rests by its words: a line that comes in later stands above them.
+  String? _pinnedWithoutLine;
   double _trailingOverscroll = 0;
   int _anchorCorrectionAttempts = 0;
   int _initialPositionAttempts = 0;
@@ -1039,7 +1043,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       // complete render tree is measurable again.
       if (capturedAnchor != null) _freeAnchor = capturedAnchor;
     }
-    if (oldWidget.pinnedUserMessageId != widget.pinnedUserMessageId) {
+    final pinnedAnew =
+        oldWidget.pinnedUserMessageId != widget.pinnedUserMessageId;
+    if (pinnedAnew ||
+        entryConfigurationChanged &&
+            !widget.maintainVisibleAnchor &&
+            _pinnedWithoutLine != null) {
       _cameInPlace = _placeTakenBy(widget.pinnedUserMessageId);
       WidgetsBinding.instance.addPostFrameCallback((_) => _cameInPlace = null);
     }
@@ -1057,10 +1066,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       oldWidget.controller._detach(this);
       widget.controller._attach(this);
     }
-    if (oldWidget.pinnedUserMessageId != widget.pinnedUserMessageId) {
+    if (pinnedAnew) {
       _pinGeometryReported = false;
       _cachedPinnedMessageId = null;
       _cachedPinnedTargetOffset = null;
+      _pinnedWithoutLine = null;
     }
     if (oldWidget.ownerGeneration != widget.ownerGeneration) {
       _handleOwnerGenerationChange();
@@ -1154,6 +1164,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _pinGeometryReported = false;
     _cachedPinnedMessageId = null;
     _cachedPinnedTargetOffset = null;
+    _pinnedWithoutLine = null;
     _resetRefreshGesture();
     _scheduleInitialPositionCallback(_restoreInitialPosition);
   }
@@ -1832,6 +1843,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     } else {
       final measured = _reserve?.anchorMeasured ?? false;
       if (!measured && _messageIdSet.contains(pinnedId)) return;
+      if (!_pinGeometryReported && _leadOf(pinnedId) == 0) {
+        _pinnedWithoutLine = pinnedId;
+      }
       final scrolling =
           _scrollController.hasClients &&
           _scrollController.position.isScrollingNotifier.value;
@@ -2459,12 +2473,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return targetIndex < _centerIndex ? -1 : 1;
   }
 
+  /// Where row [id] begins for resting under the toolbar ([_pinnedWithoutLine]).
+  double? _restingTop(String id) =>
+      id == _pinnedWithoutLine ? _laidOutContentTop(id) : _laidOutRowTop(id);
+
   /// The offset that puts [messageId]'s top under the toolbar: its laid-out
   /// top, since the viewport's anchor sits at the top content inset. It does
   /// not depend on the current offset, so it holds mid-frame too.
   double? _targetOffsetForMessageTop(String messageId) {
     final position = _dimensionedPosition;
-    final top = _laidOutRowTop(messageId);
+    final top = _restingTop(messageId);
     if (position == null || top == null) return null;
     return top
         .clamp(position.minScrollExtent, position.maxScrollExtent)
@@ -3068,7 +3086,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
               SliverTimelineReserve(
                 key: _centerSliverKey,
                 anchorId: widget.pinnedUserMessageId,
-                anchorTopOf: _laidOutRowTop,
+                anchorTopOf: _restingTop,
                 topInset: widget.topContentInset,
                 bottomInset: widget.bottomPadding,
                 onAttach: _handleReserveAttach,

@@ -1558,8 +1558,10 @@ void main() {
           message.id == 'k1' ? message.copyWith(content: 'And ice?') : message,
       ]);
 
+      final asked = container.read(chatMessagesProvider)[2].timestamp;
       await regenerateHistoricalMessageById(container, 'k2');
       check(container.read(chatMessagesProvider).last.error).isNotNull();
+      check(container.read(chatMessagesProvider)[2].timestamp).equals(asked);
 
       // Sent again, it still cuts the turn that left the chat.
       await regenerateMessage(container, 'And ice?', null);

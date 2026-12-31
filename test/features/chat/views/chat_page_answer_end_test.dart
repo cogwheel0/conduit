@@ -36,6 +36,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -289,6 +290,7 @@ void main() {
 
   _formulas();
   _edits();
+  _editedAtTheTop();
 
   // A branch has the ids of the chat it came from.
   for (final (name, branch) in [
@@ -926,7 +928,9 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       isOnlineProvider.overrideWithValue(true),
       conversationsProvider.overrideWith(_Conversations.new),
-      modelsProvider.overrideWith(_Models.new),
+      modelsProvider.overrideWith(
+        hermes == null ? _Models.new : _HermesModels.new,
+      ),
       foldersProvider.overrideWith(_Folders.new),
       toolsListProvider.overrideWith(_Tools.new),
       personalizationSettingsProvider.overrideWith(_Pers.new),

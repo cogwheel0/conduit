@@ -153,9 +153,127 @@ void _edits() {
   }
 }
 
+/// A question that stands at the top already, and is edited there.
+void _editedAtTheTop() {
+  testWidgets('a question that was sent, and is edited more than an hour later '
+      'where it stands, never goes down', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final answer = StreamController<HermesRunEvent>();
+    final gateway = _HeldGateway()
+      ..read.complete()
+      ..answers = answer.stream
+      ..stored = [
+        {'id': 1, 'role': 'user', 'content': 'And before?'},
+        {'id': 2, 'role': 'assistant', 'content': _answer(9)},
+        {'id': 3, 'role': 'user', 'content': 'markSentx tides?'},
+        {'id': 4, 'role': 'assistant', 'content': 'markAnsweredx At six.'},
+      ];
+    final (:app, :close) = await _open(
+      tester,
+      realCore: true,
+      hermes: gateway,
+    );
+    final chat = app.read(chatMessagesProvider.notifier);
+    double top() => tester
+        .getTopLeft(find.byKey(const Key('user-message-bubble-surface')).last)
+        .dy;
+    try {
+      app
+          .read(activeConversationProvider.notifier)
+          .set(
+            markNativeHermesConversation(
+              _chat('stored').copyWith(
+                id: 'local:hermes_session',
+                metadata: const {
+                  'backend': 'hermes',
+                  'hermesSessionId': 'session',
+                },
+                messages: [
+                  for (final (id, content) in [
+                    ('q0', 'And before?'),
+                    ('a0', _answer(9)),
+                  ])
+                    ChatMessage(
+                      id: id,
+                      role: id.startsWith('q') ? 'user' : 'assistant',
+                      content: content,
+                      timestamp: DateTime.now(),
+                    ),
+                ],
+              ),
+            ),
+          );
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), 'markSentx tides?');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await _settle(tester);
+      answer
+        ..add(const HermesTokenDelta('markAnsweredx At six.'))
+        ..add(const HermesRunDone())
+        ..close().ignore();
+      await _settle(tester);
+      check(chat.state.last.content).equals('markAnsweredx At six.');
+      final sent = top();
+      check(sent).isLessThan(150);
+
+      final then = DateTime.now().subtract(const Duration(minutes: 90));
+      chat.setMessages([
+        for (final message in chat.state) message.copyWith(timestamp: then),
+      ]);
+      await _settle(tester);
+      check(top()).equals(sent);
+
+      await tester
+          .widget<ConduitContextMenu>(
+            find
+                .ancestor(
+                  of: find.text('markSentx tides?'),
+                  matching: find.byType(ConduitContextMenu),
+                )
+                .first,
+          )
+          .actions
+          .singleWhere((it) => it.label == AppLocalizationsEn().edit)
+          .onSelected();
+      await _settle(tester);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(ChatTimelineViewport),
+          matching: find.byType(TextField),
+        ),
+        'markEditedx and in winter?',
+      );
+      await tester.pump();
+      gateway.answers = null;
+      var last = top();
+      await tester.tap(find.text(AppLocalizationsEn().save));
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        check(because: 'frame $i', top()).isLessOrEqual(last + .5);
+        last = top();
+      }
+      check(find.text('markEditedx and in winter?').evaluate()).isNotEmpty();
+      check(chat.state.last.isStreaming).isTrue();
+      check(find.byType(TranscriptTimeLine).evaluate()).isNotEmpty();
+      check(last).isCloseTo(sent, .5);
+    } finally {
+      chat.finishStreaming();
+      await _settle(tester);
+      await close();
+    }
+  });
+}
+
 class _HermesModel extends SelectedModel {
   @override
   Model? build() => hermesSyntheticModel();
+}
+
+class _HermesModels extends Models {
+  @override
+  Future<List<Model>> build() async => [hermesSyntheticModel()];
 }
 
 const _hermesConfig = HermesConfig(
@@ -186,12 +304,19 @@ class _HeldGateway extends HermesApiService
 
   final read = Completer<void>();
 
+  /// What it answers a turn with, if it takes one.
+  Stream<HermesRunEvent>? answers;
+
+  /// What it stores, where that is another chat.
+  List<Map<String, dynamic>>? stored;
+
   @override
   Future<List<Map<String, dynamic>>> getSessionMessages(
     String id, {
     CancelToken? cancelToken,
   }) async {
     await read.future;
+    if (stored case final rows?) return rows;
     return [
       {'id': 1, 'role': 'user', 'content': 'And before?'},
       {'id': 2, 'role': 'assistant', 'content': _answer(9)},
@@ -222,5 +347,10 @@ class _HeldGateway extends HermesApiService
     String? voiceContext,
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
-  }) => Completer<HermesResponseStream>().future;
+  }) => switch (answers) {
+    final answer? => Future.value(
+      HermesResponseStream(events: answer, sessionId: sessionId),
+    ),
+    null => Completer<HermesResponseStream>().future,
+  };
 }

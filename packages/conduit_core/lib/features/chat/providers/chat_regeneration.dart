@@ -355,6 +355,7 @@ Future<void> _regenerateHermesMessage(
   }
   shown?.goesOut();
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
+  var hasIt = false;
   await _dispatchHermesRunFromChat(
     ref,
     model: selectedModel,
@@ -364,7 +365,10 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
-    onSessionTaken: onTaken,
+    onSessionTaken: () {
+      hasIt = true;
+      onTaken?.call();
+    },
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -402,6 +406,17 @@ Future<void> _regenerateHermesMessage(
             inputImagesSupported: inputImagesSupported,
           )
         : null,
+  );
+  // Never stored anew, it has its old time there. An edit takes itself back.
+  if (hasIt || shown != null || replayedUser == null) return;
+  notifier.updateMessageById(
+    replayedUser.id,
+    (ChatMessage question) => question.timestamp == assistant.timestamp
+        ? question.copyWith(
+            timestamp: replayedUser.timestamp,
+            timeUnknown: replayedUser.timeUnknown,
+          )
+        : question,
   );
 }
 
