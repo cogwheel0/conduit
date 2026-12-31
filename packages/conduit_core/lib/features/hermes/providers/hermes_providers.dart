@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
+import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
@@ -3855,14 +3856,7 @@ class HermesSessionsController
     _forgetAsked(service, id);
     if (connectionIdentity != null) {
       try {
-        await draftDatabase!.composerDraftsDao.forgetHermesChat(
-          draftOwner!,
-          'local:hermes_$id',
-        );
-        await draftDatabase.syncMetaDao.dropOpenHermesTurnsOf(
-          'local:hermes_$id',
-          connection: connectionIdentity,
-        );
+        await draftDatabase!.forgetSession(draftOwner!, id, connectionIdentity);
       } catch (error) {
         DebugLogger.warning(
           'hermes-draft-cleanup-failed',

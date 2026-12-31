@@ -470,3 +470,18 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   Future<void> setNotesStillToRead(String? account, List<String> ids) =>
       setValue('notes_still_to_read:${account ?? ''}', jsonEncode(ids));
 }
+
+/// What a device's own database holds for a session of Hermes's own list.
+extension HermesSessionKept on AppDatabase {
+  /// Forgets it, as the session was deleted: what its chat holds unsent for the owner
+  /// [draftOwner], and the turns with [connection] whose ends weren't heard.
+  Future<void> forgetSession(
+    String draftOwner,
+    String sessionId,
+    String connection,
+  ) async {
+    final chatId = 'local:hermes_$sessionId';
+    await composerDraftsDao.forgetHermesChat(draftOwner, chatId);
+    await syncMetaDao.dropOpenHermesTurnsOf(chatId, connection: connection);
+  }
+}

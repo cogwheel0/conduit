@@ -46,6 +46,11 @@ final class _HermesAsks {
   final Ref _ref;
   final _out = <({String chat, String answer}), _HermesAsk>{};
 
+  /// The answers that nobody is left to ask after: what was kept of their turns was
+  /// dropped, their ends unknown.
+  Stream<({String chat, String answer})> get dropped => _dropped.stream;
+  final _dropped = StreamController<({String chat, String answer})>.broadcast();
+
   /// Asks after answer [answerId] of chat [chatId], or joins the ask that is out.
   /// [turn] is what the device kept of it; without, that is looked up, and else what
   /// the [shown] answer says is asked.
@@ -90,6 +95,9 @@ final class _HermesAsks {
   void overtaken(String chatId, String answerId) =>
       _out[(chat: chatId, answer: answerId)]?.cancelToken.cancel();
 
+  void drop(String chatId, String answerId) =>
+      _dropped.add((chat: chatId, answer: answerId));
+
   /// Another connection or account is in use.
   void keepOnly(HermesBackendService? service, AppDatabase? database) {
     for (final ask in _out.values.toList()) {
@@ -106,6 +114,7 @@ final class _HermesAsks {
     for (final ask in _out.values.toList()) {
       ask.cancelToken.cancel();
     }
+    unawaited(_dropped.close());
   }
 
   Future<_StoredHermesAnswer?> _run(

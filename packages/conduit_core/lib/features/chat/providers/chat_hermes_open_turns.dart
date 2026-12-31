@@ -611,6 +611,11 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
             kept.chatId,
             kept.answerId,
           );
+          if (!ref.mounted) return;
+          asks.drop(
+            await _resolveDurableChatOwner(database, kept.chatId) ?? kept.chatId,
+            kept.answerId,
+          );
           continue;
         }
         if (service == null ||

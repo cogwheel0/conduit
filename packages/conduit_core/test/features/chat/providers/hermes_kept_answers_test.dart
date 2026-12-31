@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -11,6 +12,10 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopHttpException;
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
@@ -31,6 +36,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -43,6 +49,8 @@ final class _Config extends HermesConfigController {
 
   @override
   HermesConfig build() => _config;
+
+  void use(HermesConfig config) => state = config;
 
   @override
   Future<void> waitForSecretsHydration() => _secrets();
@@ -101,6 +109,57 @@ final class _Api extends HermesApiService {
   }
 }
 
+/// A gateway whose sessions go on, but for the [forgotten] ones; one [waits].
+final class _Gateway extends Fake
+    implements HermesDesktopTurnService, HermesSessionPrompts, HermesSessionTurns {
+  final forgotten = <String>{};
+  final _waiting = <HermesPendingDesktopDecision>[];
+  final _changes = StreamController<String>.broadcast();
+
+  void waits(String session) {
+    _waiting.add(
+      HermesPendingDesktopDecision(
+        origin: _config.baseUrl,
+        storedSessionId: session,
+        runtimeId: 'live-1',
+        requestId: 'ask-$session',
+        kind: HermesPendingDesktopDecisionKind.clarification,
+        expiresAt: clock.now().toUtc().add(const Duration(hours: 1)),
+        prompt: 'At which pier?',
+      ),
+    );
+    _changes.add(session);
+  }
+
+  @override
+  HermesConfig get config => _config;
+
+  @override
+  void close() {}
+
+  @override
+  Stream<String> get transcriptChanges => _changes.stream;
+
+  @override
+  Future<List<HermesPendingDesktopDecision>> pendingDecisionsForSession(
+    String storedId,
+  ) async => [
+    for (final it in _waiting)
+      if (it.storedSessionId == storedId) it,
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
+    String id,
+  ) async => forgotten.contains(id)
+      ? throw const HermesDesktopHttpException(404)
+      : const [];
+
+  @override
+  HermesDesktopTurnState turnStateFor(String storedId) =>
+      HermesDesktopTurnState.running;
+}
+
 /// The chat's server, which runs no task.
 final class _Server extends ApiService {
   _Server()
@@ -122,14 +181,14 @@ final class _Server extends ApiService {
   }
 }
 
-final class _Client extends Notifier<_Api> {
+final class _Client extends Notifier<HermesBackendService> {
   @override
-  _Api build() => _Api();
+  HermesBackendService build() => _Api();
 
-  void use(_Api client) => state = client;
+  void use(HermesBackendService client) => state = client;
 }
 
-final _client = NotifierProvider<_Client, _Api>(_Client.new);
+final _client = NotifierProvider<_Client, HermesBackendService>(_Client.new);
 
 /// The answers of an Open WebUI chat that this device keeps as going on.
 void main() {
@@ -168,14 +227,23 @@ void main() {
   }
 
   /// Chat [id] as stored, its answer kept as [run]. With [next], another question
-  /// follows it.
-  Future<void> keep(String id, String run, {bool next = false}) async {
+  /// follows it, and with [later] an answer to that one, kept as that run.
+  Future<void> keep(
+    String id,
+    String run, {
+    bool next = false,
+    String? later,
+  }) async {
     await database.chatsDao.upsertLocalOnlyChat(
       rows: ChatBlobMapper.blobToRows(
         blob: {
           'title': 'Tides',
           'history': {
-            'currentId': next ? 'next' : 'answer',
+            'currentId': later != null
+                ? 'later'
+                : next
+                ? 'next'
+                : 'answer',
             'messages': {
               'question': {
                 'id': 'question',
@@ -198,9 +266,19 @@ void main() {
                 'next': {
                   'id': 'next',
                   'parentId': 'answer',
-                  'childrenIds': <String>[],
+                  'childrenIds': [if (later != null) 'later'],
                   'role': 'user',
                   'content': 'And high tide?',
+                  'timestamp': 2,
+                },
+              if (later != null)
+                'later': {
+                  'id': 'later',
+                  'parentId': 'next',
+                  'childrenIds': <String>[],
+                  'role': 'assistant',
+                  'content': 'High tide ',
+                  'done': false,
                   'timestamp': 2,
                 },
             },
@@ -212,11 +290,14 @@ void main() {
         updatedAt: 1,
       ),
     );
-    await database.syncMetaDao.keepOpenHermesTurn(id, 'answer', {
-      'connection': hermesConnectionIdentityInUse(app),
-      'session': 'session-$run',
-      'run': run,
-    });
+    for (final (answer, run) in [('answer', run), if (later != null) ('later', later)]) {
+      await database.syncMetaDao.keepOpenHermesTurn(id, answer, {
+        'connection': hermesConnectionIdentityInUse(app),
+        'session': 'session-$run',
+        'run': run,
+        'after': 0,
+      });
+    }
   }
 
   /// The chat as the server has it: unfinished, and no word of Hermes.
@@ -239,6 +320,24 @@ void main() {
       },
     ),
   ];
+  ChatMessage next() => ChatMessage(
+    id: 'next',
+    role: 'user',
+    content: 'And high tide?',
+    timestamp: DateTime.utc(2026, 12, 31),
+    metadata: const {'parentId': 'answer'},
+  );
+  ChatMessage later() => ChatMessage(
+    id: 'later',
+    role: 'assistant',
+    content: 'High tide ',
+    timestamp: DateTime.utc(2026, 12, 31),
+    metadata: const {
+      'parentId': 'next',
+      kMessageServerUnfinishedMetadataKey: true,
+      kMessageUnfinishedAnswersMetadataKey: ['later'],
+    },
+  );
   void opens(
     String id, {
     String title = 'Tides',
@@ -265,7 +364,7 @@ void main() {
     start();
     await keep('chat-1', 'run-1');
     await keep('chat-2', 'run-2');
-    final hermes = app.read(_client);
+    final hermes = app.read(_client) as _Api;
     opens('chat-1');
     await aWhile();
     check(shown().isStreaming).isTrue();
@@ -313,15 +412,7 @@ void main() {
     await keep('chat-1', 'run-1', next: true);
     final (first, second) = (Completer<void>(), Completer<void>());
     secrets = first.future;
-    final more = [
-      ChatMessage(
-        id: 'next',
-        role: 'user',
-        content: 'And high tide?',
-        timestamp: DateTime.utc(2026, 12, 31),
-        metadata: const {'parentId': 'answer'},
-      ),
-    ];
+    final more = [next()];
     opens('chat-1', more: more);
     await aWhile();
     check(server.asked).isGreaterThan(0);
@@ -339,6 +430,66 @@ void main() {
     second.complete();
     await aWhile();
     check(answer().isStreaming).isTrue();
+  });
+
+  for (final last in [true, false]) {
+    for (final removed in [true, false]) {
+      fakeTimeTest('${last ? 'the last' : 'an earlier'} answer has its note once '
+          '${removed ? 'its connection is removed' : 'it is kept no more'}',
+          () async {
+        start();
+        if (removed) app.listen(hermesOpenTurnsProvider, (_, _) {});
+        await keep('chat-1', 'run-1', next: !last);
+        opens('chat-1', more: [if (!last) next()]);
+        ChatMessage answer() => app.read(chatMessagesProvider)[1];
+        await aWhile();
+        check(answer().isStreaming).isTrue();
+
+        if (removed) {
+          (app.read(hermesConfigProvider.notifier) as _Config).use(
+            const HermesConfig(
+              enabled: true,
+              baseUrl: 'https://other.example',
+              apiKey: 'key',
+            ),
+          );
+        } else {
+          await database.syncMetaDao.dropOpenHermesTurn('chat-1', 'answer');
+        }
+        app.read(_client.notifier).use(_Api());
+        await aWhile();
+        check(answer())
+          ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+          ..has((it) => it.content.trim(), 'content').equals('Low tide')
+          ..has((it) => it.error?.turnMayHaveRun, 'note').equals(true);
+      });
+    }
+  }
+
+  fakeTimeTest('what the last answer waits on shows, though an earlier one ended '
+      'that is not shown any more', () async {
+    start();
+    final hermes = _Gateway();
+    app.read(_client.notifier).use(hermes);
+    await keep('chat-1', 'run-1', next: true, later: 'run-2');
+    opens('chat-1', more: [next(), later()]);
+    await aWhile();
+    check(shown().isStreaming).isTrue();
+
+    // Another version of the earlier answer is shown.
+    app.read(chatMessagesProvider.notifier).setMessages([
+      for (final message in app.read(chatMessagesProvider))
+        message.id == 'answer'
+            ? message.copyWith(id: 'other', content: 'At noon.', isStreaming: false)
+            : message,
+    ]);
+    hermes.forgotten.add('session-run-1');
+    await aWhile();
+    check((await database.syncMetaDao.openHermesTurns()).single.answerId)
+        .equals('later');
+    hermes.waits('session-run-2');
+    await aWhile();
+    check(shown().metadata.toString()).contains('ask-session-run-2');
   });
 
   fakeTimeTest('a run whose end is not known is asked after with a new client, but '

@@ -135,8 +135,8 @@ final class _Api extends HermesApiService {
     String runId, {
     CancelToken? cancelToken,
   }) async {
-    check(runId).equals('run-1');
     looks++;
+    check(runId).equals('run-1');
     final answer = later.length > 1 ? later.removeAt(0) : later.single;
     if (answer is! Map<String, dynamic>) throw answer;
     return answer;
@@ -336,6 +336,22 @@ void main() {
       check(await kept()).isEmpty();
     });
   }
+
+  fakeTimeTest('a run is not asked after by an id with a secret of the connection in '
+      'it', () async {
+    await endsMidAnswer();
+    await device.syncMetaDao.keepOpenHermesTurn(_chatId, 'answer', {
+      ...(await kept()).single,
+      'run': 'run-key',
+    });
+    final hermes = _Api([_running]);
+    final app = start(hermes);
+    opens(app);
+    await Future<void>.delayed(const Duration(seconds: 5));
+    check(hermes.looks).equals(0);
+    check(shown(app)).deepEquals([question]);
+    check(await kept()).isEmpty();
+  });
 
   fakeTimeTest('Stop ends the run', () async {
     await endsMidAnswer();
