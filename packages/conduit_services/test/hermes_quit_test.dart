@@ -172,8 +172,8 @@ void main() {
           addTearDown(() => DebugLogger.sink = const NullLogSink());
           await turns.dispose();
           await runtime.dispose();
-          await pumpEventQueue();
-          await Future<void>.delayed(const Duration(milliseconds: 200));
+          // What a send that is still out would have to say.
+          await pumpEventQueue(times: 500);
           DebugLogger.sink = const NullLogSink();
           check(because: 'stopped: $stops', log.said).isEmpty();
 

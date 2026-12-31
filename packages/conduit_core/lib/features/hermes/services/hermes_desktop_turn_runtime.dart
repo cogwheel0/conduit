@@ -69,7 +69,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         ? Future.value(0)
         : follows != null
         ? Future.value(null)
-        : _newestRowId(storedId);
+        : _newestRowId(storedId, input.toJson());
     final sessionState =
         _sessionTurnStates[binding.storedId] ??
         _sessionTurnStates[binding.runtimeId];

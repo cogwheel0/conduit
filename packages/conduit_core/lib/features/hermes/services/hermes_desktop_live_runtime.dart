@@ -277,8 +277,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         tell: (reached) => add(HermesReach(reached: reached)),
       );
 
-  /// The id of the newest row that [storedId] keeps, 0 for none; null, not known.
-  Future<int?> _newestRowId(String storedId) async {
+  /// The id of the newest row that [storedId] has before [question], 0 for none; null, not known.
+  Future<int?> _newestRowId(String storedId, Object? question) async {
     try {
       final page = _object(
         await _requestJson(
@@ -295,7 +295,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       );
       if (!hermesDesktopPageHonorsLatestOrder(page)) return null;
       final rows = _objects(page, 'messages');
-      return rows.isEmpty ? 0 : rows.last['id'] as int?;
+      return hermesNewestRowBefore(rows, question);
     } catch (_) {
       return null;
     }

@@ -540,6 +540,36 @@ AppDatabase? _deviceDatabaseOrNull(dynamic ref) {
   }
 }
 
+/// Whether this device keeps a turn of chat [chatId] that the Hermes connection in use
+/// may still be at work on, and nothing here writes.
+Future<bool> hermesTurnIsKeptIn(
+  ProviderContainer container,
+  String chatId,
+) async {
+  final database = chatId.startsWith(kHermesSessionConversationIdPrefix)
+      ? _deviceDatabaseOrNull(container)
+      : _readAppDatabaseOrNull(container);
+  if (database == null) return false;
+  final kept = await database.syncMetaDao.openHermesTurnsOf(chatId);
+  if (kept.isEmpty) return false;
+  await container.read(hermesConfigProvider.notifier).waitForSecretsHydration();
+  final inUse = _hermesConnectionInUse(container);
+  final store = container.read(_hermesRunProjectionStoreProvider);
+  return inUse != null &&
+      kept.any(
+        (it) =>
+            _openHermesTurnFrom(it.turn)?.connection == inUse &&
+            !store.writes(it.answerId),
+      );
+}
+
+/// Completes once the chat open in [scope] shows its kept answers as being written,
+/// where they are ([_HermesKeptAnswers]).
+Future<void> hermesAnswersShownIn(ProviderContainer scope) async {
+  scope.read(chatMessagesProvider);
+  await scope.read(_hermesKeptAnswersProvider).whenRead();
+}
+
 const _hermesCardKeys = [kHermesApprovalMeta, kHermesDecisionMeta];
 
 /// [metadata] of an answer that waits on [cards] and on nothing else; null, that is

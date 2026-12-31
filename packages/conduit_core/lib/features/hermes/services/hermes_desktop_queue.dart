@@ -1,5 +1,21 @@
 part of 'hermes_desktop_api_service.dart';
 
+/// The id of the newest of [rows], a session's as it was sent [question], 0 for none.
+/// Read a moment late, the newest is that question itself: it was not there before.
+int? hermesNewestRowBefore(List<Map<String, dynamic>> rows, Object? question) {
+  final newest = rows.lastOrNull;
+  final id = newest?['id'];
+  if (newest == null) return 0;
+  if (id is! int) return null;
+  final content = newest['content'];
+  return newest['role'] == 'user' &&
+          content is String &&
+          question is String &&
+          content.trim() == question.trim()
+      ? id - 1
+      : id;
+}
+
 /// The most sessions whose queue is kept; the least recently listed go.
 const int _kMaxHermesQueueListings = 64;
 
