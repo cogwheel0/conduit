@@ -59,6 +59,10 @@ final class FenceScanner {
   int _fenceDepth = 0;
   String? _fence;
 
+  /// Where in the last line the section ended that was open, behind its tag.
+  int? get sectionEnd => _sectionEnd;
+  int? _sectionEnd;
+
   /// This, to read on without it.
   FenceScanner copy() => FenceScanner._(this);
 
@@ -132,6 +136,7 @@ final class FenceScanner {
 
   FenceRole _read(String line) {
     _indentedCode = false;
+    _sectionEnd = null;
     if (sections && line.contains('<') && _readTags(line)) {
       return FenceRole.none;
     }
@@ -256,8 +261,13 @@ final class FenceScanner {
     var found = false;
     var ends = _fence == null;
     for (final tag in _sectionTag.allMatches(line)) {
+      final wasOpen = inSection;
       _depth += line.startsWith('/', tag.start + 1) ? -1 : 1;
       if (_depth < 0) _depth = 0;
+      if (wasOpen && !inSection) {
+        final end = line.indexOf('>', tag.end);
+        _sectionEnd = end < 0 ? line.length : end + 1;
+      }
       ends |= _depth < _fenceDepth;
       found = true;
     }

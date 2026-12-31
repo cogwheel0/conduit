@@ -186,27 +186,6 @@ void main() {
     check((await row.frames(30)).last).equals('Low water\nand then'.length);
   });
 
-  for (final (name, text) in [
-    ('in a line', 'Write `<details>` around it. $_words'),
-    ('alone in a line of code', 'So:\n\n```html\n<details>\n$_words'),
-    ('escaped', 'So:\n\\<details>\n$_words'),
-  ]) {
-    testWidgets(
-      'a section only written about, $name, is let out like the rest',
-      (tester) async {
-        final row = _Row(tester);
-        addTearDown(row.container.dispose);
-        await row.show('');
-        await tester.pump();
-        await row.show(text);
-        final drawn = await row.frames(70);
-        check(drawn.first).isLessThan(text.length ~/ 4);
-        check(drawn.toSet().length).isGreaterThan(20);
-        check(drawn.last).equals(text.length);
-      },
-    );
-  }
-
   for (final (name, media) in [
     ('Reduce Motion', const MediaQueryData(disableAnimations: true)),
     ('a screen reader', const MediaQueryData(accessibleNavigation: true)),

@@ -1,53 +1,58 @@
 import 'fences.dart';
 
+/// The lines before [at] as they were read: the words begin at [words], unless
+/// a section is open.
+typedef _Read = ({int at, FenceScanner lines, int words});
+
 /// Where the words of an answer begin that come after its last tool call or
-/// thinking, while it is written. It remembers how far it read.
+/// thinking, while it is written. What a section is, is [FenceScanner]'s rule.
+/// It remembers how far it read.
 class WordsBegin {
-  static const _open = '<details', _close = '</details>';
+  static _Read get _nothing => (at: 0, lines: FenceScanner(), words: 0);
 
-  FenceScanner _fences = FenceScanner();
+  _Read _read = _nothing;
 
-  /// What [_fences] has read, and the tags in it that are only code.
-  String _read = '';
-  final _written = <int>{};
+  /// Before the last lines of the section that ended last: a thought grows
+  /// there, with its end behind it.
+  _Read _inSection = _nothing;
+  String _text = '';
 
-  /// Null within a section. One that is written about, in code or behind a
-  /// backslash, is words.
+  /// Null within a section.
   int? of(String text) {
-    final closed = text.lastIndexOf(_close);
-    final from = closed < 0 ? 0 : closed + _close.length;
-    for (
-      var at = text.indexOf(_open, from);
-      at >= 0;
-      at = text.indexOf(_open, at + 1)
-    ) {
-      final line = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
-      if (text.substring(line, at).trim().isEmpty && !_isCode(text, line, at)) {
-        return null;
-      }
+    if (!_holds(text, _read)) {
+      if (!_holds(text, _inSection)) _inSection = _nothing;
+      _read = _copy(_inSection);
     }
-    return from;
+    var before = _copy(_read);
+    for (
+      var end = text.indexOf('\n', _read.at);
+      end >= 0;
+      end = text.indexOf('\n', _read.at)
+    ) {
+      final here = _copy(_read);
+      _read = _next(_read, text, end, end + 1);
+      if (_read.lines.sectionEnd != null) _inSection = before;
+      before = here;
+    }
+    _text = text;
+    final now = _next(_copy(_read), text, text.length, text.length);
+    return now.lines.inSection ? null : now.words;
   }
 
-  bool _isCode(String text, int line, int at) {
-    if (!text.startsWith(_read)) {
-      _fences = FenceScanner();
-      _read = '';
-      _written.clear();
-    }
-    if (_written.contains(at)) return true;
-    for (var from = _read.length; from < line;) {
-      final end = text.indexOf('\n', from);
-      _fences.read(text.substring(from, end));
-      from = end + 1;
-    }
-    if (line > _read.length) _read = text.substring(0, line);
-    if (_fences.fence == null) return false;
-    final end = text.indexOf('\n', line);
-    // Its container may end in this line, and the code with it.
-    final place = _fences.place(text.substring(line, end < 0 ? null : end));
-    if (place.depth < _fences.containers) return false;
-    _written.add(at);
-    return true;
+  /// Whether [text] begins with what [read] has of the last one.
+  bool _holds(String text, _Read read) =>
+      text.startsWith(_text.substring(0, read.at));
+
+  static _Read _copy(_Read read) =>
+      (at: read.at, lines: read.lines.copy(), words: read.words);
+
+  static _Read _next(_Read read, String text, int end, int at) {
+    read.lines.read(text.substring(read.at, end));
+    final ended = read.lines.sectionEnd;
+    return (
+      at: at,
+      lines: read.lines,
+      words: ended == null ? read.words : read.at + ended,
+    );
   }
 }
