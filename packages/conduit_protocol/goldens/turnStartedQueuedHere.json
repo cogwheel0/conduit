@@ -1,0 +1,9 @@
+{
+  "chatId": "local:hermes_tides",
+  "messageId": "msg-a2",
+  "model": "hermes-agent",
+  "companionIds": [],
+  "over": [],
+  "displayNames": {},
+  "queuedHere": true
+}
