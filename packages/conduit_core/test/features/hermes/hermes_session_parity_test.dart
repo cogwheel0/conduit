@@ -1042,6 +1042,29 @@ void main() {
     /// Ordering: the socket drops after "Tide " while the turn runs on; the words
     /// of that time come before the ones the new socket brings. The end, which
     /// holds the whole answer, is not needed for them.
+    test('a session that another message runs in by then goes on running once '
+        'ours, whose start was missed, is over', () async {
+      final gateway = _Gateway(authority: true, epoch: 'ep-1');
+      final service = _service(gateway);
+      final sent = await _send(service, gateway);
+      await sent.acknowledged;
+      // As Hermes took ours, nothing ran.
+      gateway.send(gateway.numbered('session.info', {'running': false}));
+      await pumpEventQueue();
+      gateway
+        ..running = true
+        ..handler = (method, _) => switch (method) {
+          'prompt.receipt' => {'status': 'terminal'},
+          'session.events.since' => throw 'gone',
+          _ => null,
+        };
+      await gateway.drop();
+      await sent.events;
+      check(gateway.calls('prompt.receipt')).isNotEmpty();
+      check(service.turnStateFor('stored-1'))
+          .equals(HermesDesktopTurnState.running);
+    });
+
     test('a session authority is asked for what it missed too', () async {
       for (final lost in [false, true]) {
         final gateway = _Gateway(authority: true, epoch: 'ep-1')

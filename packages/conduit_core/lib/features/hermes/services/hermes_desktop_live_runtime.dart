@@ -410,6 +410,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _bindings[stored] = binding;
     _bindingSocketGenerations[storedId] = _rpc.socketGeneration;
     _bindingSocketGenerations[stored] = _rpc.socketGeneration;
+    _accepted.updateAll((id, was) => id == runtime ? running == true : was);
     _applyAuthoritativeRunning(running, storedId: storedId, runtimeId: runtime);
     if (stored != storedId) {
       _sessionTurnStates[stored] = turnStateFor(storedId);
