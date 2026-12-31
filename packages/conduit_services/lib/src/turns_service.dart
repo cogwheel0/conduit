@@ -4178,6 +4178,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.cameToWait = null;
     turn.announced = true;
     _rememberAnswers(turn);
+    // Nothing stored here tells the windows so of a Hermes session.
+    if (pending.batch) _announce(chatId);
     _events.emit(
       ConduitEventSpecs.turnStarted,
       TurnStarted(
