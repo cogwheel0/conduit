@@ -18,6 +18,8 @@ void resetHermesForNewChat(dynamic ref) {
 /// goes on with each: what it has said is stored, with what finds its turn at the next
 /// start, and nothing that ends here from now on counts as its end.
 Future<void> leaveHermesAnswersRunning(dynamic ref, Set<String> answers) async {
+  // The container can be gone where nothing ran.
+  if (answers.isEmpty) return;
   final store =
       ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
   try {
