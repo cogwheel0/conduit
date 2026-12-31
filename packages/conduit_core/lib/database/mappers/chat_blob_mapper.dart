@@ -193,6 +193,32 @@ Map<String, dynamic> withStoredContextSummary(
   return <String, dynamic>{...incoming, key: summary};
 }
 
+/// [incoming] with the text its answer had before an edit or a server's filter
+/// changed it (`originalContent`), as [stored] has it, for as long as the answer
+/// has the same words. A row rebuilt from the page's message would drop it, here
+/// and with the next push on the server.
+Map<String, dynamic> withStoredOriginalText(
+  Map<String, dynamic> incoming,
+  String? stored,
+) {
+  const key = 'originalContent';
+  if (incoming[key] != null || stored == null || !stored.contains('"$key"')) {
+    return incoming;
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(stored);
+  } on FormatException {
+    return incoming;
+  }
+  return switch (decoded) {
+    {key: final String before, 'content': final Object? words}
+        when words == incoming['content'] =>
+      <String, dynamic>{...incoming, key: before},
+    _ => incoming,
+  };
+}
+
 /// The parts of an answer Open WebUI keeps in columns of their own. Since
 /// 0.13.5 it keeps each one that an update leaves out; any other field goes
 /// when it is left out. `meta` and `contextSummary` are such columns too, but

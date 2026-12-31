@@ -92,6 +92,8 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
     show OpenWebUiAccountChangedException;
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show AnswerTextSave;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart'
     show AllReadBoundary, ChatsDao;

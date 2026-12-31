@@ -248,36 +248,19 @@ void main() {
 
         check(log.messages.single.content).equals(_shown);
       });
-
-      test('given back for the finished answer', () async {
-        final server = _HalfWayServer(echoed: copy);
-        final log = CallbackLog();
-        final socket = FakeSocketInjector();
-        attachTransport(
-          session: ChatCompletionSession.taskSocket(
-            messageId: 'msg-1',
-            sessionId: 'sess-1',
-            conversationId: 'conv-1',
-            taskId: 'task-1',
-          ),
-          log: log,
-          api: server,
-          socketService: MockSocketService(socket),
-        );
-        send(socket, const {'content': _shown, 'done': true});
-        await pumpEventQueue();
-
-        check(server.echoes).equals(1);
-        check(log.messages.single.content).equals(_shown);
-      });
     });
   }
 
-  test(
-    "a filter's own blank lines are taken from the finished answer",
-    () async {
-      const spaced = 'High water is at noon.\n\nLow water comes later.';
-      final server = _HalfWayServer(echoed: spaced);
+  const asked = 'High water is at noon.\nLow water comes later.';
+  for (final (what, left, blocks) in [
+    ('other blank lines', 'High water is at noon.\n\nLow water comes later.', false),
+    ('its first half', 'High water is at noon.', false),
+    ('its first half, of an answer in blocks', 'High water is at noon.', true),
+    ('no words', '', false),
+    ('what it was given', asked, true),
+  ]) {
+    test('an answer is what the filter left of it: $what', () async {
+      final server = _HalfWayServer(echoed: left);
       final log = CallbackLog();
       final socket = FakeSocketInjector();
       attachTransport(
@@ -291,14 +274,19 @@ void main() {
         api: server,
         socketService: MockSocketService(socket),
       );
-      send(socket, const {
-        'content': 'High water is at noon.\nLow water comes later.',
+      send(socket, {
+        'content': asked,
+        if (blocks) 'output': [_text(asked)],
         'done': true,
       });
       await pumpEventQueue();
 
       check(server.echoes).equals(1);
-      check(log.messages.single.content).equals(spaced);
-    },
-  );
+      final answer = log.messages.single;
+      check(answer.content).equals(left);
+      check(answer.metadata?['originalContent'])
+          .equals(left == asked ? null : asked);
+      check(answer.output == null).equals(!blocks || left != asked);
+    });
+  }
 }

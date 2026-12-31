@@ -616,6 +616,28 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return refused.isEmpty ? copy : [...copy, ...refused];
   }
 
+  /// [copy] with the answers as a server's filters left them, until the store has
+  /// them so: one read before that still has the text from before, or less. Once it
+  /// says anything else, what was left counts no more.
+  List<ChatMessage> _withTextsLeftByOutlet(List<ChatMessage> copy) {
+    if (leftByOutlet.isEmpty) return copy;
+    return [
+      for (final message in copy)
+        switch (leftByOutlet[message.id]) {
+          null => message,
+          (:final before, :final left)
+              when message.content == left ||
+                  !hasStillTextGiven(before, message.content) &&
+                      !serverBodyTruncatesLocal(before, message.content) =>
+            () {
+              leftByOutlet.remove(message.id);
+              return message;
+            }(),
+          final changed => changed.shownIn(message),
+        },
+    ];
+  }
+
   /// Shows [copy], the server's. One without a message is taken for a chat not
   /// read yet, unless it was [justRead]: the chat is empty then.
   void _adoptServerMessages(
@@ -623,7 +645,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     required String source,
     bool justRead = false,
   }) {
-    final storedMessages = _withEndsShownHere(copy);
+    final storedMessages = _withEndsShownHere(_withTextsLeftByOutlet(copy));
     final serverMessages = _withRefusedHere(
       _keepRunningComparisonAnswers(
         _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
