@@ -46,11 +46,16 @@ final class HermesListNews {
     [for (final session in now) _row(session)],
   );
 
-  static Object _row(HermesSessionSummary session) => (
-    session.id,
-    session.title,
-    session.preview,
-    session.pinned,
-    session.unread,
-  );
+  static Object _row(HermesSessionSummary session) {
+    // The day, by which a list has its sections: the time moves with each step.
+    final active = session.updatedAt?.toLocal();
+    return (
+      session.id,
+      session.title,
+      session.preview,
+      session.pinned,
+      session.unread,
+      (active?.year, active?.month, active?.day),
+    );
+  }
 }

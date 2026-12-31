@@ -134,6 +134,27 @@ void main() {
     });
   }
 
+  for (final (day, at, isTold) in [
+    ('the same day', DateTime(2026, 3, 9, 23, 30), 0),
+    ('the next day', DateTime(2026, 3, 10, 0, 10), 1),
+  ]) {
+    test('a chat gone on with $day: the windows are '
+        '${isTold == 0 ? 'left alone' : 'told'}', () async {
+      double seconds(DateTime at) => at.millisecondsSinceEpoch / 1000;
+      rows = [
+        {...rows.single, 'last_active': seconds(DateTime(2026, 3, 9, 21))},
+      ];
+      await hermes.sessions();
+      await connected();
+      final before = hermesTold();
+      rows = [
+        {...rows.single, 'last_active': seconds(at)},
+      ];
+      await tell();
+      expect(hermesTold(), before + isTold);
+    });
+  }
+
   test('a step of an answer elsewhere: the list is read, and the windows are '
       'left alone', () async {
     await hermes.sessions();
