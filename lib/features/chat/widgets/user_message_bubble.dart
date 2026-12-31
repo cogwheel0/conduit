@@ -20,6 +20,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSendNotSent,
         ChatSendOwner,
+        HermesEditRefused,
         LibreChatReplyRunningException,
         captureChatSendOwner,
         chatMessagesProvider,
@@ -48,6 +49,7 @@ import 'package:conduit_core/models/chat_message.dart';
 
 import '../providers/unsent_edits_provider.dart';
 import '../../notes/utils/note_from_chat.dart';
+import 'assistant_error_text.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_send_flight.dart';
 import 'earlier_messages_question.dart';
@@ -230,6 +232,20 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         break;
       case ChatBackendNotReadyException():
         showChatBackendNotReady(context, refusal.reason);
+      case HermesEditRefused(:final error?):
+        AdaptiveSnackBar.show(
+          context,
+          message: assistantErrorText(l10n, error),
+          maxLines: AdaptiveSnackBar.foreignWordLines,
+          ownFirst: true,
+          whileMeant: whileChatShown(context),
+        );
+      case HermesEditRefused():
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.chatDataControlsResponseRunning,
+          whileMeant: whileChatShown(context),
+        );
       case HermesFilesRefusedException():
         showHermesFilesRefused(context, refusal.reason);
       case LibreChatReplyRunningException():

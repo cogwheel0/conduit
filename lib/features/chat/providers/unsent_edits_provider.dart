@@ -1,4 +1,6 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
+    show giveUpRefusedEdit;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/providers/account_change_chats.dart'
@@ -114,6 +116,7 @@ class UnsentEdits extends Notifier<List<UnsentEdit>> {
   void cancel(String messageId) {
     final edit = _heldFor(messageId);
     if (edit == null || edit.shown) return;
+    if (edit.refusal != null) giveUpRefusedEdit(ref, messageId);
     edit.cancelled = true;
     done(edit);
   }

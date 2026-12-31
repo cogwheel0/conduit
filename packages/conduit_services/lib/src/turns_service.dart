@@ -2418,9 +2418,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         refuseIfBusy: true,
         modelId: model.id,
         userMessageId: null,
-        // A Hermes session keeps the chat, and an answer it refuses stands in
-        // it as one that failed: that one starts as it shows.
-        startsOnceTaken: hermesSessionOf(request.chatId) == null,
+        startsOnceTaken: true,
         start: (_) async {
           final pending = session.pending;
           final bool sent;

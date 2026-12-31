@@ -353,7 +353,7 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
-    onRunStarting: onTaken,
+    onMayHaveTurn: onTaken,
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,

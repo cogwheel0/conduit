@@ -175,9 +175,11 @@ class _Gateway extends HermesApiService implements HermesDesktopTurnService {
   /// [made] completes.
   final String? session;
 
-  final made = Completer<String>();
-  final answer = Completer<void>();
-  final events = StreamController<HermesRunEvent>();
+  var made = Completer<String>();
+  var answer = Completer<void>();
+
+  /// The newest turn's.
+  var events = StreamController<HermesRunEvent>();
 
   @override
   Future<List<Map<String, dynamic>>> getSessionMessages(
@@ -212,6 +214,7 @@ class _Gateway extends HermesApiService implements HermesDesktopTurnService {
     int? truncateSeenThroughRowId,
   }) async {
     await answer.future;
+    if (events.hasListener) events = StreamController<HermesRunEvent>();
     return HermesResponseStream(
       sessionId: sessionId!,
       promptAccepted: () => true,
@@ -969,12 +972,11 @@ void main() {
     });
   }
 
-  for (final (what, session, takes) in <(String, String?, bool?)>[
+  for (final (what, session, takes) in [
     ('and can be edited again', 'session', true),
-    ('also where Hermes refuses it then', 'session', false),
-    ('and what is typed in it before its session is made stays', null, true),
-    ('and what is typed in it stays where no session is made', null, false),
-    ('and what is typed in it stays where it comes back', null, null),
+    ('and comes back where Hermes refuses it then', 'session', false),
+    ('and what is typed in it before Hermes has it stays', null, true),
+    ('and what is typed in it stays where it comes back', null, false),
   ]) {
     testWidgets('an edit in a Hermes chat is an ordinary question once its answer '
         'is shown, $what', (tester) async {
@@ -1019,16 +1021,18 @@ void main() {
         await tester.tap(find.text('Save'));
         await frames();
         check(e.editor()).equals('Edited twice');
-        switch (takes) {
-          case true:
-            server.made.complete('session');
-          case false:
-            server.made.completeError(StateError('No.'));
-          case null:
-            e.container
-                .read(unsentEditsProvider.notifier)
-                .refuse(first, StateError('No.'));
+        if (takes) {
+          server.made.complete('session');
+        } else {
+          server.made.completeError(StateError('No.'));
         }
+        await frames();
+        check(e.editor()).equals('Edited twice');
+        check(e.container.read(chatMessagesProvider).first.content)
+            .equals(takes ? 'Edited' : 'Original');
+
+        server.answer.complete();
+        if (!takes) server.made = Completer()..complete('session');
         await frames();
         check(e.editor()).equals('Edited twice');
         await tester.tap(find.text('Save'));
@@ -1040,13 +1044,14 @@ void main() {
         await e.close();
         return;
       }
-      if (takes == false) {
+      if (!takes) {
         server.answer.completeError(StateError('No.'));
         await frames();
-        final [question, answer] = e.container.read(chatMessagesProvider);
-        check(question.content).equals('Edited');
-        check(answer.error).isNotNull();
-        check(e.editor()).isNull();
+        check(
+          e.container.read(chatMessagesProvider).map((it) => it.content),
+        ).deepEquals(['Original', 'Answer 0']);
+        check(e.editor()).equals('Edited');
+        check(find.textContaining('Hermes has a problem').evaluate()).isNotEmpty();
         await e.close();
         return;
       }

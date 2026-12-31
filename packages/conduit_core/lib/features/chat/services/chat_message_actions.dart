@@ -334,8 +334,9 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// question that has its answer, or the message is gone). A failed send rethrows, so the host can report it.
 ///
 /// [onTaken] runs once when the edit is the chat's for good: the send says so
-/// itself ([ChatSendPlaceholderHandle.accepted]) or its run has started, or,
-/// in a chat kept nowhere but on its page, it is shown. Until then the words
+/// itself ([ChatSendPlaceholderHandle.accepted]), its run has started, or Hermes
+/// may have it in a chat of its own, or, in a chat kept nowhere but on its page,
+/// it is shown. Until then the words
 /// are only the host's, which keeps them. A send that ends without that has
 /// failed and leaves the chat as it was; a failure after it is the answer's.
 ///
@@ -393,11 +394,21 @@ Future<bool> resendEditedUserMessage(
     // the app quits: the edit stands in its chat then, and nobody has it.
     sent && kept != null ? standsUntaken(ref, kept) : notSent();
     return sent;
-  } catch (_) {
-    notSent();
+  } catch (error) {
+    // One that went out stays kept: its editor has the words only until the app
+    // ends. Saved once more, or cancelled there, it is let go.
+    final keeps =
+        error is HermesEditRefused &&
+        error.error != null &&
+        (isStillCurrent?.call() ?? true);
+    if (!keeps) notSent();
     rethrow;
   }
 });
+
+/// The user gave up the edit of question [messageId] that Hermes refused.
+void giveUpRefusedEdit(dynamic ref, String messageId) =>
+    (ref.read(sentMessagesProvider) as SentMessages).safe(messageId);
 
 bool _changesNothing(dynamic ref, String messageId, String newText) {
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;

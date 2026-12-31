@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -470,12 +471,15 @@ void main() {
       await pumpEventQueue();
       check(page()).deepEquals(_shown);
       var given = false;
-      final started = DateTime.now();
-      final edit = resendEditedUserMessage(
-        container,
-        messageId: 'm2',
-        newText: 'Heron?',
-        isCancelled: () => given,
+      final pressed = DateTime(2026, 11, 7, 9);
+      final edit = withClock(
+        Clock.fixed(pressed),
+        () => resendEditedUserMessage(
+          container,
+          messageId: 'm2',
+          newText: 'Heron?',
+          isCancelled: () => given,
+        ),
       );
       final over = cancelled
           ? check(edit).throws<ChatEditCancelledException>()
@@ -485,7 +489,7 @@ void main() {
       check(page()).deepEquals(edited);
       final answer = container.read(chatMessagesProvider).last;
       check(answer.isStreaming).isTrue();
-      check(answer.timestamp.isBefore(started)).isFalse();
+      check(answer.timestamp).equals(pressed);
 
       if (cancelled) {
         given = true;
