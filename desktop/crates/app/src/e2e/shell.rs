@@ -559,6 +559,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
 async fn close_to_menu_bar(first_chat: &str, cx: &mut AsyncApp) -> bool {
     let mut pass = true;
     let settings = cx.update(|cx| cx.global::<AppState>().settings.clone());
+    focus_main(cx).await;
     settings.update(cx, |s, cx| {
         s.set_desktop(|d| d.close_to_menu_bar = true, cx)
     });
@@ -567,6 +568,12 @@ async fn close_to_menu_bar(first_chat: &str, cx: &mut AsyncApp) -> bool {
         "the menu-bar item shows with Close to the menu bar on",
         cx.update(|cx| desktop::menu_bar_item_visible(cx)),
     );
+    pass &= ok(
+        "the Dock icon goes; the main window stays in front",
+        in_front(false, cx).await,
+    );
+    pass &= shortcuts_without_menus(cx).await;
+    pass &= full_screen_without_a_dock_icon(cx).await;
     // The red close button: AppKit's performClose: (windowShouldClose:).
     focus_main(cx).await;
     let ns = cx.update(|cx| {
@@ -621,7 +628,114 @@ async fn close_to_menu_bar(first_chat: &str, cx: &mut AsyncApp) -> bool {
         "the menu-bar item goes with the setting",
         cx.update(|cx| !desktop::menu_bar_item_visible(cx)),
     );
+    pass &= ok(
+        "the Dock icon is back; the main window stays in front, under the app's menus",
+        in_front(true, cx).await,
+    );
 
+    pass
+}
+
+/// The app has (or has not) a Dock icon, and its main window the keyboard; with
+/// the icon the menus at the top are its own.
+async fn in_front(dock_icon: bool, cx: &mut AsyncApp) -> bool {
+    settle(cx, 600).await;
+    wait_until(cx, Duration::from_secs(5), |cx| {
+        crate::shell::macos::has_dock_icon() == Some(dock_icon)
+            && crate::shell::macos::app_is_active()
+            && desktop::on_screen(cx).main_key
+            && (!dock_icon || crate::shell::macos::owns_menu_bar())
+    })
+    .await
+}
+
+/// Shortcuts as AppKit hands them on, with no menus at the top: ⌘, and ⌘W in
+/// the window it opens, what a text field takes, then ⌘F, ⌘N and ⌘M. Cut, Copy
+/// and Paste are left out: the clipboard is the user's.
+async fn shortcuts_without_menus(cx: &mut AsyncApp) -> bool {
+    use crate::shell::macos::press_key;
+    const SOON: Duration = Duration::from_secs(5);
+    let settings = |cx: &mut App| {
+        let window = cx.global::<AppState>().settings_window.clone();
+        window.is_some_and(|(handle, _)| handle.update(cx, |_, _, _| ()).is_ok())
+    };
+    press_key(",", 43, true, false);
+    let opened = wait_until(cx, SOON, settings).await;
+    settle(cx, 600).await;
+    press_key("w", 13, true, false);
+    let closed = wait_until(cx, SOON, move |cx| !settings(cx)).await;
+    let mut pass = ok("⌘, and ⌘W work without the app's menus", opened && closed);
+
+    focus_main(cx).await;
+    in_pane(cx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.set_text("Is the kettle on?", window, cx));
+        p.focus_composer(window, cx);
+    });
+    settle(cx, 300).await;
+    press_key("a", 0, true, false);
+    press_key("\u{7f}", 51, false, false);
+    let cleared = wait_until(cx, SOON, |cx| composer_text(cx).is_empty()).await;
+    pass &= ok("so does ⌘A in the message box", cleared);
+    press_key("z", 6, true, false);
+    let undone = wait_until(cx, SOON, |cx| composer_text(cx) == "Is the kettle on?").await;
+    press_key("z", 6, true, true);
+    let redone = wait_until(cx, SOON, |cx| composer_text(cx).is_empty()).await;
+    pass &= ok("so do ⌘Z and ⇧⌘Z", undone && redone);
+
+    let finds = |cx: &mut App| pane(cx).is_some_and(|p| p.read(cx).find_open());
+    press_key("f", 3, true, false);
+    let found = wait_until(cx, SOON, finds).await;
+    press_key("\u{1b}", 53, false, false);
+    let shut = wait_until(cx, SOON, move |cx| !finds(cx)).await;
+    pass &= ok("so does ⌘F", found && shut);
+    press_key("n", 45, true, false);
+    let new = |cx: &mut App| matches!(selection(cx), Selection::New { .. });
+    pass &= ok("so does ⌘N", wait_until(cx, SOON, new).await);
+    press_key("m", 46, true, false);
+    let away = wait_until(cx, SOON, |cx| !desktop::main_visible(cx)).await;
+    settle(cx, 600).await;
+    focus_main(cx).await;
+    pass & ok(
+        "so does ⌘M, and the window comes back",
+        away && wait_until(cx, SOON, desktop::main_visible).await,
+    )
+}
+
+/// ⌃⌘F's command, then the green button: the main window goes full screen, and
+/// back by the command.
+async fn full_screen_without_a_dock_icon(cx: &mut AsyncApp) -> bool {
+    let is_full = |cx: &mut App| {
+        let handle = cx.global::<AppState>().main_window;
+        handle.is_some_and(|h| h.update(cx, |_, w, _| w.is_fullscreen()).unwrap_or(false))
+    };
+    let mut pass = true;
+    for by_button in [false, true] {
+        focus_main(cx).await;
+        if by_button {
+            if let Some(window) = crate::shell::macos::key_window() {
+                crate::shell::macos::press_zoom_button(&window);
+            }
+        } else {
+            dispatch(&crate::actions::ToggleFullScreen, cx);
+        }
+        let full = wait_until(cx, Duration::from_secs(4), is_full).await;
+        // The slide to its Space and back.
+        settle(cx, 1500).await;
+        if full {
+            dispatch(&crate::actions::ToggleFullScreen, cx);
+        }
+        let back = wait_until(cx, Duration::from_secs(4), move |cx| !is_full(cx)).await;
+        settle(cx, 1500).await;
+        pass &= ok(
+            if by_button {
+                "so does the green button"
+            } else {
+                "the window goes full screen without a Dock icon, and back"
+            },
+            full && back,
+        );
+    }
     pass
 }
 

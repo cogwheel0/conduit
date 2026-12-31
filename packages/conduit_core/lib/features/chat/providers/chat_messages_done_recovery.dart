@@ -639,7 +639,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       _reopenedSocketCatchUpPollsRemaining =
           ChatMessagesNotifier._reopenedSocketCatchUpPolls;
       _awaitingFirstReopenedSocketActivity = true;
-      _lastStreamingActivity = DateTime.now();
+      _lastStreamingActivity = clock.now();
     }
     _engageReopenedTailMonitor(_messages.last.id);
   }
@@ -889,7 +889,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     bool persist = false,
   }) async {
     try {
-      _lastReopenedSnapshotAt = DateTime.now();
+      _lastReopenedSnapshotAt = clock.now();
       final serverConversation = await api.getConversation(owner.chatId);
       if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
         return false;

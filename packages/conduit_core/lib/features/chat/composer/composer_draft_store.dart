@@ -233,6 +233,20 @@ Map<String, dynamic>? _draftMap(String stored) {
   }
 }
 
+/// All that is unsent in a draft.
+typedef Unsent = ({
+  String text,
+  List<String> items,
+  StoredComposerModel? model,
+});
+
+/// Takes back what was put into a draft only to show it so.
+final class _OnlyShown implements Exception {
+  const _OnlyShown(this.shown);
+
+  final ({Unsent unsent, List<String> returned}) shown;
+}
+
 /// Serializes input writes so a slow older edit cannot replace a newer one.
 /// The DAO is captured from the owning account's database, never resolved
 /// again after an asynchronous boundary.
@@ -441,14 +455,21 @@ class ComposerDraftStore {
     }
   }
 
-  Future<void> _putBack(String scope, String chatId) =>
+  /// What came back, or of that [only] those, is in the draft. Gives its ids.
+  Future<List<String>> _putBack(
+    String scope,
+    String chatId, {
+    Set<String>? only,
+  }) =>
     _database.transaction(() async {
       final back = await _database.takeSentWords(
         scope,
         chatId,
         going: _going,
+        only: only,
       );
-      if (back.isEmpty) return;
+      final ids = [for (final message in back) message.id];
+      if (back.isEmpty) return ids;
       final drafts = _database.composerDraftsDao;
       final there = await _database.composerItemsDao.read(scope, chatId);
       final items = [...there.where(_isOther)];
@@ -461,11 +482,11 @@ class ComposerDraftStore {
           holds: !await _isIdle(scope, chatId, there),
           model: StoredComposerModel.among(there),
         ),
-        for (final (words: _, items: beside) in back)
+        for (final (id: _, words: _, items: beside) in back)
           (holds: true, model: StoredComposerModel.ofMessage(beside)),
       ]);
       var row = (await drafts.readDraft(scope, chatId))?.content ?? '';
-      for (final (:words, items: beside) in back) {
+      for (final (id: _, :words, items: beside) in back) {
         if (words.place != null || !_shows(row, words)) {
           row = draftWithMessages(row, [words.text], plain: words.plain);
         }
@@ -499,23 +520,70 @@ class ComposerDraftStore {
       } on StateError {
         // Its chat was deleted, and what was unsent there with it.
       }
+      return ids;
     });
 
   /// All that is unsent in [scope]/[chatId], as it is at one moment.
-  Future<({String text, List<String> items, StoredComposerModel? model})>
-  readAll(String scope, String chatId) => _withTakenBack(
-    scope,
-    chatId,
-    () => _database.transaction(() async {
-      final row = await _database.composerDraftsDao.readDraft(scope, chatId);
-      final items = await _database.composerItemsDao.read(scope, chatId);
-      return (
-        text: row?.content ?? '',
-        items: [...items.where(_isNoModel)],
-        model: await _modelOf(scope, chatId, items),
+  Future<Unsent> readAll(String scope, String chatId) =>
+      _withTakenBack(scope, chatId, () => _unsent(scope, chatId));
+
+  Future<Unsent> _unsent(String scope, String chatId) =>
+      _database.transaction(() async {
+        final row = await _database.composerDraftsDao.readDraft(scope, chatId);
+        final items = await _database.composerItemsDao.read(scope, chatId);
+        return (
+          text: row?.content ?? '',
+          items: [...items.where(_isNoModel)],
+          model: await _modelOf(scope, chatId, items),
+        );
+      });
+
+  /// [readAll] for who may never get the answer: what came back is shown in it, and
+  /// `returned` names that, but it is kept as it was until [hasReturned].
+  Future<({Unsent unsent, List<String> returned})> show(
+    String scope,
+    String chatId,
+  ) => _queue(() async {
+    try {
+      // What is safe goes for good.
+      await _database.takeSentWords(
+        scope,
+        chatId,
+        going: _going,
+        only: const {},
       );
-    }),
-  );
+      return await _database.transaction(() async {
+        final returned = await _putBack(scope, chatId);
+        final shown = (
+          unsent: await _unsent(scope, chatId),
+          returned: returned,
+        );
+        return returned.isEmpty ? shown : throw _OnlyShown(shown);
+      });
+    } on _OnlyShown catch (it) {
+      return it.shown;
+    } catch (error) {
+      DebugLogger.warning(
+        'sent-words-not-put-back',
+        scope: 'chat/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return (unsent: await _unsent(scope, chatId), returned: const <String>[]);
+    }
+  });
+
+  /// Who was [show]n the messages [ids] has them: they are in the draft from now on,
+  /// and what is stored after this takes their place.
+  /// [atOnce]: in the write that the caller is in, not in its turn.
+  Future<void> hasReturned(
+    String scope,
+    String chatId,
+    Iterable<String> ids, {
+    bool atOnce = false,
+  }) {
+    Future<void> put() => _putBack(scope, chatId, only: {...ids});
+    return atOnce ? put() : _queue(put);
+  }
 
   Future<String?> read(String scope, String chatId) => _withTakenBack(
     scope,

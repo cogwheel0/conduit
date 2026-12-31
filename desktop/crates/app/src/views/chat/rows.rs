@@ -143,6 +143,15 @@ impl RowSink {
         }
     }
 
+    /// Whether [`Self::send_alone`] sends now.
+    pub fn takes_words(&self, cx: &App) -> bool {
+        match self {
+            Self::Pane(p) => p.upgrade().is_some_and(|p| p.read(cx).takes_words(cx)),
+            Self::QuickAsk(q) => q.upgrade().is_some_and(|q| q.read(cx).takes_words(cx)),
+            Self::None => false,
+        }
+    }
+
     /// [`Self::send`], or nothing at all where it can't go out now. What it gives
     /// says whether the chat took it.
     pub fn send_alone(
@@ -1149,6 +1158,7 @@ impl AssistantRow {
             self.opening.clear();
             self.paces.clear();
         }
+        self.keep_released(&item, now);
         self.item = item;
         self.flags = flags;
         // An embed the answer no longer has (a new version, a replaced
@@ -1158,6 +1168,38 @@ impl AssistantRow {
         self.embeds.retain(|id, _| keep.contains(id));
         self.drawings.keep(&self.item, self.leaving.is_some());
         cx.notify();
+    }
+
+    /// `item` can cut the same words otherwise (one text where there were two around
+    /// a thought): as many of them as are out stay out, wherever they are now.
+    fn keep_released(&mut self, item: &RowItem, now: Instant) {
+        fn texts(item: &RowItem) -> impl Iterator<Item = &str> {
+            let texts = item
+                .blocks
+                .iter()
+                .filter(|b| b.kind == MessageBlockKind::Text);
+            texts.map(|b| b.markdown.as_deref().unwrap_or_default())
+        }
+        if self.paces.is_empty() || texts(&self.item).count() == texts(item).count() {
+            return;
+        }
+        // Each text is drawn anew: one that grew into another's place would be read
+        // off the main thread, and be short until then.
+        self.texts.clear();
+        let paces = std::mem::take(&mut self.paces);
+        let mut out: usize = (texts(&self.item).enumerate())
+            .map(|(n, md)| match paces.get(&n) {
+                Some(pace) => md.get(..pace.shown()).unwrap_or(md).chars().count(),
+                None => md.chars().count(),
+            })
+            .sum();
+        for (n, md) in texts(item).enumerate() {
+            let shown = md.char_indices().nth(out).map_or(md.len(), |(at, _)| at);
+            out -= md[..shown].chars().count();
+            if shown < md.len() || item.streaming {
+                self.paces.insert(n, Pace::shown_to(md, shown, now));
+            }
+        }
     }
 
     pub fn item(&self) -> &RowItem {
@@ -1284,22 +1326,24 @@ impl AssistantRow {
     /// The TextView state for `key`, made or updated with `markdown`.
     /// The view for rich content at `id` in the answer: kept while the
     /// row is, so an opened page stays open as the answer redraws.
-    pub(super) fn embed_view(
+    pub(in crate::views) fn embed_view(
         &mut self,
         id: &str,
         embed: &conduit_protocol::EmbedDto,
         tool: bool,
         cx: &mut Context<Self>,
     ) -> Entity<super::embed::EmbedView> {
-        if let Some(view) = self.embeds.get(id) {
+        if let Some(view) = self.embeds.get(id).cloned() {
             view.update(cx, |v, cx| v.set(embed, cx));
-            return view.clone();
+            self.lets_send(&view, cx);
+            return view;
         }
         let key = format!("{}-{id}", self.item.key);
         let store = self.host.store.clone();
         let embed = embed.clone();
         let view = cx.new(|cx| super::embed::EmbedView::new(key, embed, tool, store, cx));
         self.embeds.insert(id.to_string(), view.clone());
+        self.lets_send(&view, cx);
         view
     }
 
@@ -2382,13 +2426,19 @@ impl AssistantRow {
             .map(|q| self.queued_banner(&key, &q, &t, cx));
         let ran_out =
             (item.question_ran_out && !stale).then(|| answer_lines::ran_out(&key, &t, &l10n));
-        let mut actions = if queued.is_some() { None } else { actions };
+        // Its buttons have their room while it is written: they come without moving it.
+        let written = item.last_answer && (item.streaming || item.turn_running);
+        let room = (written && !leaving && self.column_of.is_none() && waiting_slot.is_none())
+            .then(|| {
+                div()
+                    .mt(px(rhythm::ACTIONS_GAP - 10.))
+                    .h(px(rhythm::ACTIONS_HEIGHT))
+                    .into_any_element()
+            });
+        let actions = actions.map(IntoElement::into_any_element).or(room);
+        let mut actions = actions.filter(|_| queued.is_none());
         if let Some(layout) = compare_layout {
-            let in_column = if layout.0 {
-                None
-            } else {
-                actions.take().map(IntoElement::into_any_element)
-            };
+            let in_column = if layout.0 { None } else { actions.take() };
             let columns = self.columns(&item, layout, in_column, cx);
             body = vec![if dim < 1. {
                 div().opacity(dim).child(columns).into_any_element()

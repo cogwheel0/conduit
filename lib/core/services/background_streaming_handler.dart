@@ -35,8 +35,9 @@ class BackgroundStreamLease {
   final bool requiresMicrophone;
   final DateTime startedAt;
 
-  /// Whether it keeps a chat reply that is still being written alive, as
-  /// opposed to read-aloud, voice mode or a note being recorded.
+  /// Whether it keeps a reply that an Open WebUI server still writes alive, as
+  /// opposed to those written on this device, read-aloud, voice mode or a note
+  /// being recorded.
   final bool isReply;
 
   PlatformBackgroundStreamLease toPlatform() {

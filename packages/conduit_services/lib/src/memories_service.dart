@@ -17,6 +17,8 @@ final class MemoriesService {
 
   final ProviderContainer _container;
 
+  PersonalizationSettings get _settings =>
+      _container.read(personalizationSettingsProvider.notifier);
   UserMemories get _memories => _container.read(userMemoriesProvider.notifier);
 
   /// Whether this account may use memories: signed in to Open WebUI, and not
@@ -36,19 +38,21 @@ final class MemoriesService {
     // A read that failed is made again here, as the phone's Memory page does.
     forgetFailure(_container, personalizationSettingsProvider);
     forgetFailure(_container, userMemoriesProvider);
+    // The windows lay the changes not answered yet over both themselves.
     final settings = await readFirstAnswer(
       _container,
       personalizationSettingsProvider,
     );
     final List<ServerMemory> items;
     try {
-      items = await readFirstAnswer(_container, userMemoriesProvider);
+      final shown = await readFirstAnswer(_container, userMemoriesProvider);
+      items = _memories.said ?? shown;
     } on ServerMemoriesOffException {
       return const MemoryList();
     }
     return MemoryList(
       available: true,
-      enabled: settings.memoryEnabled,
+      enabled: (_settings.said ?? settings).memoryEnabled,
       items: _sorted(items),
     );
   }

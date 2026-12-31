@@ -40,7 +40,12 @@ final class LibreChatRun {
   ChatMessage? assistant;
 
   /// The approval or question the run waits on.
-  Map<String, dynamic>? pendingAction;
+  Map<String, dynamic>? get pendingAction => _pendingAction;
+  Map<String, dynamic>? _pendingAction;
+  set pendingAction(Map<String, dynamic>? action) {
+    _pendingAction = action;
+    _generation?.waits = action != null;
+  }
 
   /// The answer going out to the pause the run waits on. A second answer to
   /// the same pause (its card shown again, the chat opened again) joins it
@@ -61,8 +66,8 @@ final class LibreChatRun {
   /// without that: once nothing came of a stop, or the server was lost.
   bool _overThere = false;
 
-  /// Lets go of the run's hold on the app's running generations; once.
-  void Function()? _releaseGeneration;
+  /// The run's place among the app's running generations.
+  ChatGenerationHold? _generation;
   void Function()? _settleLocally;
   /// Has the runner read the stream now, if it waits to try again.
   void Function()? _endWait;
@@ -430,7 +435,7 @@ final class LibreChatRunRegistry {
     final awaiting = _awaiting;
     scheduleMicrotask(() {
       for (final run in ended) {
-        run._releaseGeneration?.call();
+        run._generation?.release();
         final conversationId = run.conversationId;
         if (conversationId == null || generations == null) continue;
         // Another scope may still follow the same generation.

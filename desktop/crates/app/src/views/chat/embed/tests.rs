@@ -27,6 +27,11 @@ fn page_messages_are_read_strictly() {
         page_message(r#"{"type":"open","url":"file:///etc/hosts"}"#),
         None
     );
+    assert_eq!(
+        page_message(r#"{"type":"sendMessage","text":"Show June"}"#),
+        Some(PageMessage::Send("Show June".into()))
+    );
+    assert_eq!(page_message(r#"{"type":"sendMessage","text":6}"#), None);
     assert_eq!(page_message("not json"), None);
 }
 

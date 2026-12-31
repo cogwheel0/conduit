@@ -123,6 +123,13 @@ impl Pace {
         }
     }
 
+    /// A pace for text of which `shown` bytes are out already.
+    pub fn shown_to(md: &str, shown: usize, now: Instant) -> Self {
+        let mut pace = Self::new(md, 0, now);
+        pace.reset(md, shown);
+        pace
+    }
+
     /// How much of `md` may be drawn: all of it once `done`, else up to a
     /// span that has not closed ([`streaming_cut`], read from the last
     /// stable chunk on), and never less than is shown.

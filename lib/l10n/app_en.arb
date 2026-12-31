@@ -4481,7 +4481,7 @@
   "@manageMemoriesDescription": {
     "description": "Subtitle for the memories management card."
   },
-  "savedMemoriesCount": "{count} saved memories",
+  "savedMemoriesCount": "{count, plural, =1{1 saved memory} other{{count} saved memories}}",
   "@savedMemoriesCount": {
     "description": "Shows how many memories are saved.",
     "placeholders": {
@@ -5405,6 +5405,14 @@
   "notificationsEnabledDescription": "Allow notification banners and system alerts.",
   "@notificationsEnabledDescription": {
     "description": "Master toggle description."
+  },
+  "notificationOtherChatsTitle": "Other Chats on This Device",
+  "@notificationOtherChatsTitle": {
+    "description": "Title of the switch for the notifications of chats that no Open WebUI account keeps: Hermes, LibreChat, and Direct and Apple chats stored on this device. Shown under Allow Notifications, which is the Open WebUI account's."
+  },
+  "notificationOtherChatsDescription": "Notifications for chats not kept in Open WebUI.",
+  "@notificationOtherChatsDescription": {
+    "description": "Subtitle of the switch notificationOtherChatsTitle. Two lines at most on a small phone."
   },
   "notificationSoundTitle": "Sound",
   "@notificationSoundTitle": {
@@ -13189,6 +13197,14 @@
   "@pushExplainNotificationsOff": {
     "description": "Detail sheet explanation when push works but the account's notifications switch is off."
   },
+  "pushStatusOtherChatsOff": "On · Notifications are off on this device",
+  "@pushStatusOtherChatsOff": {
+    "description": "Push status of a Hermes connection when push works but notificationOtherChatsTitle is off, so pushes are not shown."
+  },
+  "pushExplainOtherChatsOff": "Push is set up, but notifications for Hermes are turned off on this device, so they aren't shown.",
+  "@pushExplainOtherChatsOff": {
+    "description": "Detail sheet explanation for a Hermes connection when push works but notificationOtherChatsTitle is off."
+  },
   "pushExplainNeedsAdminSetup": "Push needs the open-source Conduit Push function on this server, and only an admin can install it. Send your admin the setup link.",
   "@pushExplainNeedsAdminSetup": {
     "description": "Detail sheet explanation when a non-admin's Open WebUI server lacks the function."
@@ -14512,7 +14528,7 @@
   },
   "nativeChatPageNotSent": "Not sent",
   "@nativeChatPageNotSent": {
-    "description": "Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot."
+    "description": "Under a message that did not go out: a question on the native iPhone chat page, where the reason follows after a middle dot, and a channel message, where a Retry button follows."
   },
   "nativeChatPageOpensStandardPage": "Opens the standard chat page.",
   "@nativeChatPageOpensStandardPage": {

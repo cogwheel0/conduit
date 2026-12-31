@@ -98,8 +98,9 @@ use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, ChatsShown, DateBucket, HermesGroup, Hint, History,
     ListGroup, Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder,
     build_sidebar, collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated,
-    histories, history_areas, list_areas, list_now, model_rows, parse_snippet, section_of,
-    shown_history, terminal_row, top_rows, unread_label, with_new_folder, workspace_target,
+    histories, history_areas, is_being_made, list_areas, list_now, model_rows, parse_snippet,
+    section_of, shown_history, terminal_row, top_rows, unread_label, with_new_folder,
+    workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat};
 
@@ -1127,6 +1128,10 @@ impl SidebarView {
     /// The list's scroll handle (the perf pass scrolls it).
     pub fn scroll_handle(&self) -> &VirtualListScrollHandle {
         &self.scroll
+    }
+
+    pub(crate) fn in_demo(&self, cx: &App) -> bool {
+        self.stores.session.read(cx).backend(cx) == Some(session::Backend::Demo)
     }
 
     fn bulk_supported(&self, cx: &App) -> bool {
@@ -3788,6 +3793,21 @@ impl SidebarView {
         t: &ConduitTheme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if is_being_made(folder) {
+            let line = FolderLine {
+                id: folder.id.clone().into(),
+                name: folder.name.clone().into(),
+                count: None,
+                count_label: SharedString::default(),
+                expanded: false,
+                badge: None,
+                emoji: None,
+            };
+            return folder_row(&line, place, RowState::default(), None, t)
+                .aria_level(depth + 1)
+                .cursor_default()
+                .into_any_element();
+        }
         let l = cx.l10n().clone();
         let id = folder.id.clone();
         let row = KeyRow::Folder(folder.id.clone());
@@ -4046,7 +4066,8 @@ impl SidebarView {
         // Hovering shows "…" alone, in place of the date: the commands are
         // in its menu (the row's context menu), as Mail's and Notes' rows
         // keep them, so the title keeps its room.
-        let actions = if hovered && field.is_none() && !read_only {
+        let commands = hovered && !self.menu_items(chat, cx).is_empty();
+        let actions = if commands && field.is_none() && !read_only {
             let quoted = format!("\u{201c}{title}\u{201d}");
             let this = cx.entity().downgrade();
             let menu_id = id.clone();
@@ -4979,8 +5000,9 @@ impl SidebarView {
             .map(|kind| (kind.label(l), ChatCommand::Export(kind)))
             .collect();
         // Another user's chat is only read: pin, rename, move, archive and
-        // delete all fail on it, and the core's rule still offers Export.
-        if chat.read_only {
+        // delete all fail on it, and the core's rule still offers Export. So they
+        // do in the demo, whose chats nothing stores.
+        if chat.read_only || self.in_demo(cx) {
             return export;
         }
         let mut items = vec![

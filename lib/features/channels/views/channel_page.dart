@@ -11,7 +11,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
-import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -47,8 +46,8 @@ import 'package:conduit_core/features/channels/providers/channel_app_replies.dar
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
-import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
@@ -65,6 +64,7 @@ import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
 import '../widgets/channel_message_reactions.dart';
 import '../widgets/channel_read_state.dart';
+import '../widgets/channel_send_state.dart';
 import '../widgets/thread_panel.dart';
 import 'shown_channel_report.dart';
 
@@ -174,42 +174,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       context,
       message: channelFailureText(ref, l10n, error, l10n.errorMessage),
       type: AdaptiveSnackBarType.error,
-    );
-  }
-
-  /// Stores [message] through [store] now, with the signed-in user as its
-  /// sender when the server left it out. If the user is still loading, the
-  /// post is not held back: the sender is filled in through [fillSender] once
-  /// the user arrives, unless the channel changed owner in the meantime.
-  void _storeOwnMessage(
-    ChannelMessage message, {
-    required void Function(ChannelMessage message) store,
-    required void Function(String messageId, User sender) fillSender,
-    required ApiService api,
-    required Object authSessionEpoch,
-    required String channelId,
-    required int operationGeneration,
-  }) {
-    final me = ref.read(currentUserProvider).value;
-    store(me == null ? message : message.withSenderIfMissing(me));
-    if (me != null) return;
-    unawaited(
-      ref.read(currentUserProvider.future).then<void>((user) {
-        if (user == null ||
-            !_ownsChannelOperation(
-              api,
-              authSessionEpoch,
-              channelId,
-              operationGeneration,
-            )) {
-          return;
-        }
-        try {
-          fillSender(message.id, user);
-        } on StateError {
-          // The list was disposed while the user loaded; nothing to fill in.
-        }
-      }, onError: (_) {}),
     );
   }
 
@@ -406,82 +370,62 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   // Sending messages
   // ---------------------------------------------------------------------------
 
-  /// Whether the server has the message: until then the composer keeps it,
-  /// and the reply it answers.
+  /// Whether it is on its way: the composer keeps the words otherwise.
   Future<bool> _sendMessage(String text) async {
     final content = text.trim();
-    if (content.isEmpty || _isSending) return false;
+    if (content.isEmpty || ref.read(apiServiceProvider) == null) return false;
+    _send(content: content, replyTo: _replyToMessage);
+    if (_replyToMessage != null) _clearReplyTo();
+    return true;
+  }
 
-    final api = ref.read(apiServiceProvider);
-    final posts = ref.read(channelPostsProvider);
-    if (api == null || posts == null) return false;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final channelId = widget.channelId;
-    final replyToId = _replyToMessage?.id;
-    final operationGeneration = _operationGeneration;
-
-    if (!mounted || operationGeneration != _operationGeneration) return false;
-    setState(() => _isSending = true);
-    try {
-      final posted = await posts.post(
-        channelId,
-        content: content,
-        replyToId: replyToId,
-      );
-      if (!mounted ||
-          !_ownsChannelOperation(
-            api,
-            authSessionEpoch,
-            channelId,
-            operationGeneration,
-          )) {
-        // Taken all the same: its draft goes, with nothing here to show it in.
-        return true;
-      }
-      final channelMessages = ref.read(
-        channelMessagesProvider(channelId).notifier,
-      );
-      _storeOwnMessage(
-        posted,
-        store: channelMessages.prependMessage,
-        fillSender: channelMessages.fillSender,
-        api: api,
-        authSessionEpoch: authSessionEpoch,
-        channelId: channelId,
-        operationGeneration: operationGeneration,
-      );
-      if (_replyToMessage?.id == replyToId) _clearReplyTo();
-      return true;
-    } catch (e, s) {
-      developer.log(
-        'Failed to send channel message',
-        name: 'ChannelPage',
-        error: e,
-        stackTrace: s,
-      );
-      if (!mounted ||
-          !_ownsChannelOperation(
-            api,
-            authSessionEpoch,
-            channelId,
-            operationGeneration,
-          )) {
-        return false;
-      }
-      final l10n = AppLocalizations.of(context);
-      if (l10n != null) {
-        AdaptiveSnackBar.show(
-          context,
-          message: channelFailureText(ref, l10n, e, l10n.channelSendError),
-          type: AdaptiveSnackBarType.error,
+  /// Shows the message at once, at the end, and follows it there.
+  void _send({
+    required String content,
+    ChannelMessage? replyTo,
+    String? parentId,
+    List<Map<String, dynamic>> files = const [],
+  }) {
+    final sending = ref
+        .read(channelSendsProvider.notifier)
+        .send(
+          widget.channelId,
+          content: content,
+          replyTo: replyTo,
+          parentId: parentId,
+          files: files,
         );
-      }
-      return false;
-    } finally {
-      if (mounted && operationGeneration == _operationGeneration) {
-        setState(() => _isSending = false);
-      }
+    _follow(sending.sent);
+    if (parentId == null && _scrollController.hasClients) {
+      _scrollController.jumpTo(0);
     }
+  }
+
+  void _sendAgain(ChannelSend send) =>
+      _follow(ref.read(channelSendsProvider.notifier).again(send.id));
+
+  void _follow(Future<void> sent) {
+    final channelId = widget.channelId;
+    unawaited(
+      followChannelSend(
+        ref,
+        sent,
+        shown: () => mounted && widget.channelId == channelId,
+        say: _sayWhyUnsent,
+      ),
+    );
+  }
+
+  void _sayWhyUnsent(Object error) {
+    final l10n = AppLocalizations.of(context)!;
+    final why = channelFailureText(ref, l10n, error, l10n.channelSendError);
+    // No more than the message says itself.
+    if (why == l10n.channelSendError) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: why,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -612,7 +556,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       }
       return;
     }
-    final replyToId = parentMessageId == null ? _replyToMessage?.id : null;
+    final replyTo = parentMessageId == null ? _replyToMessage : null;
 
     if (!_ownsChannelOperation(
       api,
@@ -694,53 +638,13 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
       if (files.isEmpty) return;
 
-      final posts = ref.read(channelPostsProvider);
-      if (posts == null) return;
-      final message = await posts.post(
-        channelId,
+      _send(
         content: '',
-        replyToId: replyToId,
+        replyTo: replyTo,
         parentId: parentMessageId,
         files: files,
       );
-      if (!mounted ||
-          !_ownsChannelOperation(
-            api,
-            authSessionEpoch,
-            channelId,
-            operationGeneration,
-          )) {
-        return;
-      }
-
-      if (parentMessageId != null) {
-        final replies = ref.read(
-          threadMessagesProvider(channelId, parentMessageId).notifier,
-        );
-        _storeOwnMessage(
-          message,
-          store: replies.prependMessage,
-          fillSender: replies.fillSender,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-          channelId: channelId,
-          operationGeneration: operationGeneration,
-        );
-      } else {
-        final channelMessages = ref.read(
-          channelMessagesProvider(channelId).notifier,
-        );
-        _storeOwnMessage(
-          message,
-          store: channelMessages.prependMessage,
-          fillSender: channelMessages.fillSender,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-          channelId: channelId,
-          operationGeneration: operationGeneration,
-        );
-        _clearReplyTo();
-      }
+      if (parentMessageId == null) _clearReplyTo();
     } catch (e, s) {
       developer.log(
         'Failed to send channel attachment',
@@ -1478,6 +1382,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final messagesAsync = ref.watch(messages);
     final own = !refused && ref.read(messages.notifier).holdsOwnMessages;
     final changes = ref.watch(channelChangesProvider);
+    final sends = {
+      for (final send in ref.watch(channelSendsProvider))
+        if (send.channelId == widget.channelId && send.parentId == null)
+          send.id: send,
+    };
     final me = ref.watch(currentUserProvider2);
     ref.listen(isOnlineProvider, (_, online) {
       if (online) _readAgain(read: messagesAsync.isRead && own);
@@ -1501,7 +1410,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                       child: ChannelReadState(
                         read: messagesAsync,
                         own: own,
-                        empty: messagesAsync.value?.isEmpty ?? true,
+                        empty:
+                            sends.isEmpty &&
+                            (messagesAsync.value?.isEmpty ?? true),
                         refused: refused,
                         onRetry: () => _readAgain(read: false),
                         loading: const Center(
@@ -1516,7 +1427,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                             bottom: math.max(0, _composerHeight - Spacing.xl),
                           ),
                           child: _buildMessageList(
-                            shownChannelMessages(messages, changes, me),
+                            withChannelSends(
+                              shownChannelMessages(messages, changes, me),
+                              sends.values,
+                            ),
+                            sends,
                             theme,
                             l10n,
                           ),
@@ -1588,6 +1503,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
   Widget _buildMessageList(
     List<ChannelMessage> messages,
+    Map<String, ChannelSend> sends,
     ConduitThemeExtension theme,
     AppLocalizations? l10n,
   ) {
@@ -1668,6 +1584,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 senderOf(messages[prevIndex]) != senderOf(message) ||
                 repliesTo(messages[prevIndex]).isNotEmpty;
 
+            final send = sends[message.id];
             final bubble = _MessageBubble(
               channelId: widget.channelId,
               onAppReply: ref.read(appRepliesProvider.notifier).add,
@@ -1679,9 +1596,19 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
               editController: _editController,
               onSubmitEdit: () => _submitEdit(message),
               onCancelEdit: _cancelEditing,
-              contextMenuActions: _buildMessageActions(message),
+              send: send,
+              onRetry: () => _sendAgain(send!),
+              contextMenuActions: send == null
+                  ? _buildMessageActions(message)
+                  : channelSendActions(
+                      l10n!,
+                      send,
+                      onRetry: () => _sendAgain(send),
+                      onDrop: () =>
+                          ref.read(channelSendsProvider.notifier).drop(send.id),
+                    ),
               onReactionTap: (emoji) => _toggleReaction(message, emoji),
-              onThreadTap: message.parentId == null
+              onThreadTap: message.parentId == null && send == null
                   ? () => _openThread(message)
                   : null,
             );

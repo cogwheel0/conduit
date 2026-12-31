@@ -101,7 +101,6 @@ final class PersonalConnectionsListState {
     this.cleared = const [],
     this.pending = const {},
     this.notice,
-    this.noticeIsError = false,
   });
 
   final bool advanced;
@@ -118,7 +117,6 @@ final class PersonalConnectionsListState {
   /// with the state each was moved to.
   final Map<String, bool> pending;
   final String? notice;
-  final bool noticeIsError;
 }
 
 /// The account's personal tool servers and terminals: each opening its
@@ -212,7 +210,7 @@ NativeSheetDetailConfig buildPersonalConnectionsPage(
             _note(
               '$pageId-notice',
               state.notice!,
-              state.noticeIsError ? 'exclamationmark.triangle' : 'info.circle',
+              'exclamationmark.triangle',
             ),
         ],
       ),
@@ -961,9 +959,11 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
   /// The account the list was last drawn for: its switches act for it.
   PersonalConnectionsSession? _drawnFor;
 
-  final Map<String, bool> _pending = {};
-  String? _notice;
-  bool _noticeIsError = false;
+  /// The switches of the list on their way, each with the account it was pressed for.
+  final _pending = <String, ({PersonalConnectionsSession owner, bool value})>{};
+
+  /// Why a switch was not saved, with the account it was pressed for.
+  ({PersonalConnectionsSession owner, String text})? _notice;
   final Map<String, _ConnectionEditor> _editors = {};
   final List<ProviderSubscription<Object?>> _following = [];
   bool _redrawQueued = false;
@@ -1079,9 +1079,11 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       failed: connections.hasError && snapshot == null,
       accounts: _ref.read(openWebUiAccountsProvider).value,
       cleared: _ref.read(personalSelectionNoticeProvider),
-      pending: Map.of(_pending),
-      notice: _notice,
-      noticeIsError: _noticeIsError,
+      pending: {
+        for (final MapEntry(:key, :value) in _pending.entries)
+          if (value.owner == snapshot?.session) key: value.value,
+      },
+      notice: _notice?.owner == snapshot?.session ? _notice?.text : null,
     );
     // A list to read only has no switches to act for anyone.
     _drawnFor = moved ? null : snapshot?.session;
@@ -1145,37 +1147,38 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
   ) async {
     final parsed = _parseKey(key);
     final snapshot = _ref.read(personalConnectionsProvider).asData?.value;
-    if (parsed == null ||
-        snapshot == null ||
-        !canTogglePersonalConnection(
-          advanced: _advanced,
-          available: _ref.read(personalConnectionsAccessProvider).available,
-          pending: _pending[key],
-        )) {
-      return;
-    }
     // The row belongs to the list it was drawn from; a switch drawn for an
     // account that has since gone is refused, not applied to the new one.
     final owner = _drawnFor;
-    if (owner == null) return;
-    _pending[key] = value;
+    if (parsed == null ||
+        snapshot == null ||
+        owner == null ||
+        !canTogglePersonalConnection(
+          advanced: _advanced,
+          available: _ref.read(personalConnectionsAccessProvider).available,
+          pending: _pending[key]?.owner == owner ? _pending[key]?.value : null,
+        )) {
+      return;
+    }
+    final pending = _pending[key] = (owner: owner, value: value);
     _notice = null;
     await _applyList(l10n);
     try {
-      final outcome = await _controller.save(
+      await _controller.save(
         owner,
         parsed.kind,
         SetPersonalConnectionEnabled(parsed.identity, value),
       );
-      if (outcome.stale) {
-        _notice = l10n.personalConnectionsSavedForPreviousAccount;
-        _noticeIsError = false;
-      }
     } catch (error) {
-      _notice = personalConnectionSaveError(l10n, error);
-      _noticeIsError = true;
+      // Another account's list has nothing to say about this one's switch.
+      if (owner.isCurrent()) {
+        _notice = (
+          owner: owner,
+          text: personalConnectionSaveError(l10n, error),
+        );
+      }
     } finally {
-      _pending.remove(key);
+      if (_pending[key] == pending) _pending.remove(key);
     }
     if (_listShown) await _applyList(l10n);
   }
@@ -1431,7 +1434,8 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       return true;
     }
     if (field == 'enabled' && extra != null) {
-      await _setEnabledFromList(l10n, key, extra == 'on');
+      // The changes behind it don't wait for the server.
+      unawaited(_setEnabledFromList(l10n, key, extra == 'on'));
       return true;
     }
     final editor = _editors[key];
@@ -1489,7 +1493,7 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
         await _applyEditor(l10n, editor);
         return true;
       case 'enabled-now' when value is bool:
-        await _setEnabledNow(l10n, editor, value);
+        unawaited(_setEnabledNow(l10n, editor, value));
         return true;
       case 'test':
         await _test(l10n, editor);

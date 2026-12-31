@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart'
     hide CalendarAgendaDay;
@@ -9,11 +10,12 @@ import 'package:conduit_core/features/calendar/calendar_time.dart' as time;
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
     as cal;
-import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'openwebui_answers.dart';
+import 'server_rules.dart';
 import 'server_said_args.dart';
 import 'event_bus.dart';
 import 'settled.dart';
@@ -39,6 +41,9 @@ final class CalendarService {
   final Map<String, _EditorSession> _editors = <String, _EditorSession>{};
   static const int _maxEditors = 8;
   final Random _random = Random.secure();
+
+  /// The invitation answered last.
+  ({String key, CalendarEventModel event, cal.CalendarOwner owner})? _answered;
 
   cal.CalendarAgenda get _notifier =>
       _container.read(cal.calendarAgendaProvider.notifier);
@@ -209,7 +214,15 @@ final class CalendarService {
 
   Future<CalendarEventDetail> respond(CalendarRsvpEdit edit) async {
     final data = await _requireData();
-    final event = _storedEvent(data, edit.key);
+    final owner = _owner();
+    final event = switch (_answered) {
+      // Declined, it is in the agenda no more, and can still be answered.
+      final last? when last.key == edit.key && _notifier.isCurrentOwner(last.owner) =>
+        _itemOrNull(data, edit.key) is CalendarEventModel
+            ? _storedEvent(data, edit.key)
+            : last.event,
+      _ => _storedEvent(data, edit.key),
+    };
     final status = switch (edit.answer) {
       'accepted' => CalendarRsvp.accepted,
       'tentative' => CalendarRsvp.tentative,
@@ -220,8 +233,9 @@ final class CalendarService {
       ),
     };
     final stored = await _guard(
-      () => _notifier.respond(event, status, owner: _owner()),
+      () => _notifier.respond(event, status, owner: owner),
     );
+    _answered = (key: edit.key, event: event, owner: owner);
     // A declined invitation leaves the agenda, so the sheet keeps the event
     // it was opened on, with the answer the server stored.
     final dto = _itemDto(event, _firstDayOf(event, data), data);
@@ -316,27 +330,12 @@ final class CalendarService {
 
   // ── Helpers ────────────────────────────────────────────────────────────
 
-  /// Whether the account may use the calendar, once the server's config and
-  /// the account's permissions have loaded (both read as no while loading).
-  Future<bool> _available() async {
-    if (_container.read(cal.calendarAvailableProvider)) return true;
-    if (_container.read(apiServiceProvider) == null) return false;
-    // The config answers with its cached copy first and refreshes behind
-    // it, so right after a sign-in the rule can still read the old one.
-    try {
-      await _container
-          .read(backendConfigProvider.notifier)
-          .refresh()
-          .timeout(const Duration(seconds: 10));
-      await readSettled(
-        _container,
-        userPermissionsProvider.future,
-      ).timeout(const Duration(seconds: 10));
-    } on Object {
-      // A failed read leaves the rule at its answer, which is no.
-    }
-    return _container.read(cal.calendarAvailableProvider);
-  }
+  /// Whether the calendar is there for the account ([offeredOrUnread]).
+  Future<bool> _available() => offeredOrUnread(
+    _container,
+    cal.calendarAvailableProvider,
+    switchedOn: (config) => config.enableCalendar,
+  );
 
   _EditorSession _session(String token) =>
       _editors[token] ??
@@ -412,6 +411,13 @@ final class CalendarService {
         args: <String, String>{'reason': error.denial.name},
       );
     }
+    if (error is RightsUnread) {
+      return RpcError(
+        code: failedOrNotReachedCode(error),
+        debugMessage: '$error',
+        retryable: true,
+      );
+    }
     if (error is DioException) {
       final status = error.response?.statusCode;
       final detail = serverSaid(error)?.words;
@@ -445,10 +451,11 @@ final class CalendarService {
     );
   }
 
+  CalendarAgendaItem? _itemOrNull(cal.CalendarAgendaData data, String key) =>
+      data.items.where((item) => item.key == key).firstOrNull;
+
   CalendarAgendaItem _item(cal.CalendarAgendaData data, String key) {
-    for (final item in data.items) {
-      if (item.key == key) return item;
-    }
+    if (_itemOrNull(data, key) case final item?) return item;
     throw RpcError(
       code: ConduitErrorCodes.notFound,
       args: const <String, String>{'reason': 'notFound'},

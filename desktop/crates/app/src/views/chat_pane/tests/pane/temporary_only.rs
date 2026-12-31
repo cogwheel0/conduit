@@ -85,13 +85,14 @@ fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
 }
 
 /// Save Chat is offered for a temporary chat only where the server would keep
-/// it; a stored chat goes on as it is.
+/// it, so not in the demo, which has none; a stored chat goes on as it is.
 #[gpui_kit::test]
 fn its_temporary_chat_cannot_be_saved(cx: &mut TestAppContext) {
-    for (only, temporary, saveable) in [
-        (false, true, true),
-        (true, true, false),
-        (true, false, false),
+    for (only, demo, temporary, saveable) in [
+        (false, false, true, true),
+        (true, false, true, false),
+        (true, false, false, false),
+        (false, true, true, false),
     ] {
         let (daemon, stores, pane, vcx) = bench(cx);
         let mut chat = chat_a(serde_json::json!([
@@ -103,12 +104,19 @@ fn its_temporary_chat_cannot_be_saved(cx: &mut TestAppContext) {
         }
         daemon.returns::<methods::ChatsGet>(chat);
         rule(only, &stores, vcx);
+        if demo {
+            stores.session.update(vcx, |s, cx| {
+                let auth = serde_json::json!({"phase": "unauthenticated", "isReviewerMode": true});
+                s.auth = Some(serde_json::from_value(auth).unwrap());
+                cx.notify();
+            });
+        }
         stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
         vcx.run_until_parked();
         assert_eq!(
             pane.read_with(vcx, |p, cx| p.can_save_temporary(cx)),
             saveable,
-            "only temporary: {only}, this one temporary: {temporary}"
+            "only temporary: {only}, demo: {demo}, this one temporary: {temporary}"
         );
         assert!(!is_temporary(&pane, vcx));
     }

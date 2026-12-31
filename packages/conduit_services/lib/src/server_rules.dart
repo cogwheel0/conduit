@@ -3,7 +3,9 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
         PersonalConnectionsAccess,
         PersonalConnectionsBlock,
         personalConnectionsAccessProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'settled.dart';
@@ -53,6 +55,39 @@ Future<T> readServerRule<T>(
     value = read();
   }
   return value;
+}
+
+/// Whether something of the Open WebUI server is there for its account by
+/// [available], once the server's settings and the account's permissions were
+/// read: a no that is old, or whose last read failed, is asked for once more.
+/// True also where that can't be known: the read of the data says so then, and
+/// it is no refusal.
+Future<bool> offeredOrUnread(
+  ProviderContainer container,
+  ProviderListenable<bool> available, {
+  required bool? Function(BackendConfig config) switchedOn,
+}) async {
+  if (container.read(available)) return true;
+  if (container.read(apiServiceProvider) == null) return false;
+  const wait = Duration(seconds: 10);
+  try {
+    // The config answers with its cached copy first and refreshes behind it,
+    // so right after a sign-in the rule can still read the old one.
+    await container
+        .read(backendConfigProvider.notifier)
+        .refresh()
+        .timeout(wait);
+    await readSettled(container, userPermissionsProvider.future).timeout(wait);
+    if (container.read(available)) return true;
+    await container
+        .read(userPermissionsRereadsProvider)
+        .mayHaveChanged()
+        .timeout(wait);
+  } on Object {
+    // A failed read leaves the server's last word.
+  }
+  return container.read(available) ||
+      accountPermissionsUnread(container.read, switchedOn: switchedOn) != null;
 }
 
 /// Whether the signed-in account may use personal connections now

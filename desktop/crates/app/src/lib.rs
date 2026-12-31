@@ -772,6 +772,13 @@ pub fn run() {
     );
 
     let app = gpui_kit::application().with_assets(crate::views::model_logo::AppAssets);
+    #[cfg(target_os = "macos")]
+    let app = desktop::starts_without_dock_icon(
+        app,
+        prefs::load::<prefs::Preferences>(&app_paths.prefs_file())
+            .desktop
+            .close_to_menu_bar,
+    );
     // `conduit://` links and "Open with" files, cold launch included: they
     // can come before the app state exists, so they wait in a channel.
     let (urls_tx, urls_rx) = desktop::url_channel();
