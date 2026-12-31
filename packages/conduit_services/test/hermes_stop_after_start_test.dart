@@ -8,13 +8,17 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show hermesOpenTurnsProvider;
+    show chatMessagesProvider, hermesOpenTurnsProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show kHermesCanonicalGatewayProtocol;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/ports/ports.dart';
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeChatIdsProvider, modelsProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -109,11 +113,16 @@ final class _Mac {
 void main() {
   for (final atGateway in [true, false]) {
     for (final inAccount in [true, false]) {
-      for (final stops in [true, false]) {
+      for (final (stops, looks) in [
+        (true, false),
+        (false, false),
+        if (inAccount) (false, true),
+      ]) {
         test('an answer that goes on is followed after a start, '
             '${stops ? 'and Stop reaches Hermes' : 'to its end'}, '
             '${atGateway ? 'at a gateway' : 'at an API server'}, in '
-            '${inAccount ? 'an Open WebUI chat' : 'a Hermes chat'}', () async {
+            '${inAccount ? 'an Open WebUI chat' : 'a Hermes chat'}'
+            '${looks ? ' that is looked at for another device' : ''}', () async {
           final folder = Directory.systemTemp.createTempSync('hermes-start');
           addTearDown(() => folder.deleteSync(recursive: true));
           final preferences = InMemoryKeyValueStore();
@@ -206,6 +215,17 @@ void main() {
               'content': 'hold:tide Low tide is at noon.',
             });
           }
+          if (inAccount && !looks) {
+            // The server has the half answer, as one that isn't done.
+            final container = first.runtime.container;
+            await container
+                .read(chatMessagesProvider.notifier)
+                .persistPauseCheckpoint();
+            await container.read(syncEngineProvider.notifier).drainNow();
+            await owui.chats.storedAs(
+              () => '${owui.chats.stored[chat]!['chat']}'.contains('hold:tide'),
+            );
+          }
           accounts.dispose();
           auth.dispose();
           await first.quit();
@@ -235,12 +255,28 @@ void main() {
           final ended = next.told.stream.firstWhere(
             (it) => it.event == ConduitEvents.turnFinished,
           );
-          subscribeWindow(next.events, next.turns, 'window', [chat]);
-          if (follows) await started;
-          for (var i = 0; i < 30 && follows && atGateway; i++) {
-            if (next.asked.isNotEmpty) break;
-            await Future<void>.delayed(const Duration(milliseconds: 100));
+          final asks = next.told.stream.firstWhere(
+            (it) => it.event == ConduitEvents.uiRequest,
+          );
+          if (looks) {
+            owui.chats.holdChatReads = Completer<void>();
+            next.runtime.container
+                .read(activeChatIdsProvider.notifier)
+                .setActive(chat);
           }
+          subscribeWindow(next.events, next.turns, 'window', [chat]);
+          if (looks) {
+            await owui.chats.chatReadAsked.future;
+            final there = Completer<void>();
+            next.runtime.container.listen(hermesApiServiceProvider, (_, now) {
+              if (now != null && !there.isCompleted) there.complete();
+            }, fireImmediately: true);
+            await there.future;
+            owui.chats.dropHeldChats = true;
+            owui.chats.holdChatReads!.complete();
+          }
+          if (follows) await started;
+          if (follows && atGateway) await asks;
           check(next.asked).length.equals(follows && atGateway ? 1 : 0);
           if (follows) {
             check((await next.chats.get(chat))!.messages.last.streaming)
@@ -248,10 +284,15 @@ void main() {
           }
 
           if (stops) {
-            await next.turns.stop(chat);
-            for (var i = 0; i < 50 && stopped().isEmpty; i++) {
-              await Future<void>.delayed(const Duration(milliseconds: 100));
+            final stop = atGateway ? Completer<void>() : server.firstStop;
+            for (final method in ['prompt.cancel', 'session.interrupt']) {
+              gateway.answers[method] = (_) {
+                stop.complete();
+                return const <String, Object?>{};
+              };
             }
+            await next.turns.stop(chat);
+            await stop.future;
           } else {
             if (next.asked.singleOrNull case final card?) {
               await next.turns.hermesCards!.answer(
@@ -279,11 +320,34 @@ void main() {
             server.release('tide');
           }
           if (follows) await ended;
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-          check(stopped()).length.equals(stops ? 1 : 0);
           final last = (await next.chats.get(chat))!.messages.last;
           if (follows) check(last.streaming).isFalse();
           if (!stops) check(last.content).contains('Low tide is at noon.');
+
+          // The server's copy comes in again, and the app starts once more.
+          if (inAccount && stops) {
+            Future<bool> writes(_Mac mac) async {
+              await mac.runtime.container
+                  .read(syncEngineProvider.notifier)
+                  .pullChatNow(chat!);
+              await pumpEventQueue();
+              final now = (await mac.chats.get(chat!))!.messages.last;
+              check(now.content).contains('Low');
+              return now.streaming;
+            }
+
+            check(await writes(next)).isFalse();
+            await next.quit();
+            final later = await _Mac.start(folder, preferences, secrets);
+            addTearDown(later.quit);
+            await later.accountOpen();
+            subscribeWindow(later.events, later.turns, 'window', [chat]);
+            check(await writes(later)).isFalse();
+          } else {
+            await next.quit();
+          }
+          // Nothing can come after the end of what would send it.
+          check(stopped()).length.equals(stops ? 1 : 0);
         });
       }
     }

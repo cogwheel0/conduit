@@ -8,6 +8,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
@@ -32,6 +34,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
@@ -86,6 +89,9 @@ final class _Api extends HermesApiService {
 
   /// The runs it was asked after.
   final looked = <String>{};
+
+  @override
+  Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
 
   @override
   Future<Map<String, dynamic>> getRun(
@@ -401,6 +407,88 @@ void main() {
     await aWhile();
     check(shown().isStreaming).isTrue();
     check(asked()).equals('ask-run-1');
+  });
+
+  /// Stops chat-1's answer while something else has the chat, so its end is not stored
+  /// yet: what lets go of the chat, and the Stop.
+  Future<(Completer<void>, Future<bool>)> stopsWhileBusy() async {
+    start();
+    await keep('chat-1', 'run-1');
+    opens('chat-1');
+    await aWhile();
+    final busy = Completer<void>();
+    app
+        .read(chatLocksProvider)
+        .runExclusive('chat-1', () => busy.future)
+        .ignore();
+    final stopped = app.read(stopGenerationSettledProvider)();
+    await aWhile();
+    return (busy, stopped);
+  }
+
+  Future<Object?> keptRun() async => (await database.syncMetaDao.openHermesTurn(
+    'chat-1',
+    'answer',
+  ))?['run'];
+
+  fakeTimeTest('a stopped answer is kept no more once its end is '
+      'stored', () async {
+    final (busy, stopped) = await stopsWhileBusy();
+    check(await keptRun()).equals('run-1');
+    busy.complete();
+    await stopped;
+    await aWhile();
+    check(await keptRun()).isNull();
+  });
+
+  fakeTimeTest('a turn that begins while the end of a stopped one is stored '
+      'stays kept', () async {
+    final (busy, _) = await stopsWhileBusy();
+    // Regenerate gives its answer the id of the one before.
+    await database.syncMetaDao.keepOpenHermesTurn('chat-1', 'answer', {
+      'connection': hermesConnectionIdentityInUse(app),
+      'session': 'session-run-2',
+      'run': 'run-2',
+      'after': 0,
+    });
+    busy.complete();
+    await aWhile();
+    check(await keptRun()).equals('run-2');
+  });
+
+  fakeTimeTest('a stopped answer whose end the app did not get to store is '
+      'asked after at the next start', () async {
+    final (busy, stopped) = await stopsWhileBusy();
+    stopped.ignore();
+    app.dispose();
+    busy.complete();
+    await aWhile();
+    check(await keptRun()).equals('run-1');
+  });
+
+  fakeTimeTest('Stop of a Direct answer does not wait for a Hermes one that is '
+      'still being stored', () async {
+    final (busy, _) = await stopsWhileBusy();
+    opens('chat-2', more: [next()]);
+    app
+        .read(chatMessagesProvider.notifier)
+        .addMessage(
+          ChatMessage(
+            id: 'direct',
+            role: 'assistant',
+            content: 'High tide ',
+            timestamp: DateTime.utc(2026, 12, 31),
+            isStreaming: true,
+            metadata: const {'parentId': 'next', 'transport': kDirectTransport},
+          ),
+        );
+    check(shown().isStreaming).isTrue();
+    var over = false;
+    app.read(stopGenerationSettledProvider)().then((_) => over = true).ignore();
+    await aWhile();
+    check(over).isTrue();
+    busy.complete();
+    await aWhile();
   });
 
   /// Ordering: the chat's tasks are known while what is kept is still being read. The
