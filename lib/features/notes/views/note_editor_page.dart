@@ -2396,6 +2396,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (_isLoading || _note == null) return null;
     final notice = _accessNotice(AppLocalizations.of(context)!);
     if (notice == null) _noticeLow = true;
+    if (!_offersDraft) _draftFailed = false;
     return (_noticeLow ??= _offersDraft) == low ? notice : null;
   }
 
@@ -2415,6 +2416,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     final notice = _noticeAt(context, low: true);
     if (notice == null) return null;
     return NoteLowNotice(
+      below: MediaQuery.paddingOf(context).top +
+          conduitAdaptiveToolbarHeightOf(context),
       above: _noticeInset(context),
       onHeight: (height) {
         if (mounted && height > _noticeHeight) {

@@ -45,29 +45,43 @@ class NoteAccessNotice extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: IconSize.small, color: theme.iconSecondary),
-                const SizedBox(width: Spacing.sm),
-                Expanded(
-                  child: Text(
-                    notice,
-                    style: theme.bodySmall?.copyWith(
-                      color: theme.textSecondary,
+            // In a low page the words give way, and what answers them stays in sight.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          icon,
+                          size: IconSize.small,
+                          color: theme.iconSecondary,
+                        ),
+                        const SizedBox(width: Spacing.sm),
+                        Expanded(
+                          child: Text(
+                            notice,
+                            style: theme.bodySmall?.copyWith(
+                              color: theme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    if (offersDraft && failed) ...[
+                      const SizedBox(height: Spacing.xs),
+                      Text(
+                        l10n.errorMessage,
+                        style: theme.bodySmall?.copyWith(color: theme.error),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
+              ),
             ),
             if (offersDraft) ...[
-              if (failed) ...[
-                const SizedBox(height: Spacing.xs),
-                Text(
-                  l10n.errorMessage,
-                  style: theme.bodySmall?.copyWith(color: theme.error),
-                ),
-              ],
               const SizedBox(height: Spacing.sm),
               Wrap(
                 spacing: Spacing.sm,
@@ -96,15 +110,18 @@ class NoteAccessNotice extends StatelessWidget {
   }
 }
 
-/// A notice over the lower edge of the page's [Stack], [above] what is docked there.
+/// A notice over the lower edge of the page's [Stack], [above] what is docked there and
+/// [below] the bar at its top.
 class NoteLowNotice extends StatelessWidget {
   const NoteLowNotice({
     super.key,
+    required this.below,
     required this.above,
     required this.onHeight,
     required this.child,
   });
 
+  final double below;
   final double above;
   final ValueChanged<double> onHeight;
   final Widget child;
@@ -113,17 +130,21 @@ class NoteLowNotice extends StatelessWidget {
   Widget build(BuildContext context) => Positioned(
     left: Spacing.inputPadding,
     right: Spacing.inputPadding,
+    top: below,
     bottom: above,
-    child: MeasureSize(
-      onChange: (size) => onHeight(size.height),
-      child: Semantics(
-        liveRegion: true,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppBorderRadius.small),
-            boxShadow: ConduitShadows.high(context),
+    child: Align(
+      alignment: Alignment.bottomCenter,
+      child: MeasureSize(
+        onChange: (size) => onHeight(size.height),
+        child: Semantics(
+          liveRegion: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppBorderRadius.small),
+              boxShadow: ConduitShadows.high(context),
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     ),

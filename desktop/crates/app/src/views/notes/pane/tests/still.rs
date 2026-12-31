@@ -72,6 +72,8 @@ fn why_a_change_was_refused_lies_over_the_text(cx: &mut TestAppContext) {
         });
         let said = banner(vcx).expect("it is said");
         assert_eq!(title(vcx), before, "scrolled by {by}");
+        let offset = pane.read_with(vcx, |p, cx| p.editor.read(cx).scroll.offset());
+        assert_eq!(offset.y, px(-by));
         assert!(pane.read_with(vcx, |p, _| p.refused.is_some()));
 
         // The text's end comes clear of it.

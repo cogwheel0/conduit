@@ -87,6 +87,81 @@ void _stillCases({
     expect(tops, hasLength(1));
   });
 
+  testWidgets('a try that failed is no more said once its words are taken', (
+    tester,
+  ) async {
+    final detail = _noteJson(writeAccess: false, md: md);
+    await store(detail);
+    await db().update(db().notes).write(
+      const NotesCompanion(dirtyData: Value(true)),
+    );
+    final api = _DetailApi(detail: detail);
+    await pump(tester, api);
+    final failed = find.text(
+      AppLocalizations.of(
+        tester.element(find.byType(NoteEditorPage)),
+      )!.errorMessage,
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    api.detailError = StateError('not reached');
+    await tester.tap(find.byKey(const ValueKey<String>('note-discard-draft')));
+    await settle();
+    expect(failed, findsOneWidget);
+
+    api.detailError = null;
+    for (final writeAccess in [true, false]) {
+      api.detail = _noteJson(writeAccess: writeAccess, md: md);
+      await db().notesDao.storeNoteAccessProjection(
+        'note-1',
+        writeAccess: writeAccess,
+      );
+      await settle();
+      expect(notice, writeAccess ? findsNothing : findsOneWidget);
+    }
+    expect(
+      find.byKey(const ValueKey<String>('note-discard-draft')),
+      findsOneWidget,
+    );
+    expect(failed, findsNothing);
+  });
+
+  testWidgets('in a low page with large text the words of a notice scroll, and '
+      'its buttons are in sight', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(900, 230);
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final detail = _noteJson(writeAccess: false, md: md);
+    await store(detail);
+    await db().update(db().notes).write(
+      const NotesCompanion(dirtyData: Value(true)),
+    );
+    await pump(tester, _DetailApi(detail: detail));
+    for (final button in ['note-save-as-own', 'note-discard-draft']) {
+      expect(find.byKey(ValueKey<String>(button)).hitTestable(), findsOneWidget);
+    }
+    final card = tester.getRect(notice);
+    expect(card.top, greaterThanOrEqualTo(56));
+    final words = tester.state<ScrollableState>(
+      find.descendant(of: notice, matching: find.byType(Scrollable)),
+    );
+    expect(words.position.extentAfter, greaterThan(0));
+    await tester.dragFrom(
+      card.topCenter + const Offset(0, 20),
+      const Offset(0, -900),
+    );
+    await tester.pumpAndSettle();
+    expect(words.position.extentAfter, 0);
+    expect(tester.getRect(notice), card);
+  });
+
   for (final (what, native, focus) in [
     ('the buttons', false, null),
     ('the formatting bar', false, text),
