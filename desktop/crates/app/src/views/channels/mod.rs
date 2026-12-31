@@ -1320,7 +1320,12 @@ pub fn run_channel_command(
                     (stores.areas).update(cx, |a, cx| a.refresh(Area::Channels, cx));
                     if let Err(e) = result {
                         log::warn!("channel leave/delete: {e}");
-                        failed(cx);
+                        let l = cx.l10n();
+                        let text = match leave {
+                            true => l.channel_leave_refused(&name),
+                            false => l.channel_delete_refused(&name),
+                        };
+                        (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                     }
                 });
             })
