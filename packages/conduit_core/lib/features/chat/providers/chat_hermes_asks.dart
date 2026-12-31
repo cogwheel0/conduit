@@ -62,12 +62,9 @@ final class _HermesAsks {
     return ask;
   }
 
-  /// A new turn writes answer [answerId].
-  void overtaken(String answerId) {
-    for (final MapEntry(:key, value: ask) in _out.entries.toList()) {
-      if (key.answer == answerId) ask.cancelToken.cancel();
-    }
-  }
+  /// A new turn writes answer [answerId] of chat [chatId].
+  void overtaken(String chatId, String answerId) =>
+      _out[(chat: chatId, answer: answerId)]?.cancelToken.cancel();
 
   /// Another connection or account is in use.
   void keepOnly(HermesBackendService? service, AppDatabase? database) {
@@ -173,7 +170,8 @@ final class _HermesAsks {
       end: end,
       stands: stands,
     );
-    await drop();
+    // Cancelled as it stored: another ask, or the next start, needs it still.
+    if (stored != null || stands()) await drop();
     return stored;
   }
 
@@ -237,3 +235,70 @@ final _hermesAsksProvider = Provider<_HermesAsks>((ref) {
   ref.onDispose(asks._close);
   return asks;
 });
+
+/// Looks again at the open chat's last answer, where Hermes had stayed out of reach
+/// for so long that nobody knows how it ended.
+///
+/// Once an API server says anything of the run again, the note under its answer goes,
+/// and the run is asked after to its end. A gateway's chat is read again instead.
+Future<void> _lookAtUnheardRun(Ref ref) async {
+  // What tells of a change can be heard while the chat is being built.
+  await null;
+  if (!ref.mounted || !ref.read(chatMessagesProvider.exists)) return;
+  final chat = ref.read(chatMessagesProvider.notifier);
+  final conversation = ref.read(activeConversationProvider);
+  final service = ref.read(hermesApiServiceProvider);
+  ChatMessage? last() => ref.read(chatMessagesProvider).lastOrNull;
+  final answer = last();
+  if (conversation == null || service is! HermesApiService || answer == null) {
+    return;
+  }
+  // An Open WebUI chat read again has it as what the server says: it counts where
+  // this device noted the same.
+  final named = <String, dynamic>{
+    ...?answer.metadata,
+    ...?hermesSessionCandidate(answer.metadata ?? const {}),
+  };
+  final byResponse = named['hermesTransportMode'] == kHermesResponsesMode;
+  final id = validateHermesOpaqueIdentifier(
+    named[byResponse ? 'hermesResponseId' : 'hermesRunId'],
+  );
+  if (answer.role != 'assistant' ||
+      answer.isStreaming ||
+      !(answer.error?.turnMayHaveRun ?? false) ||
+      id == null ||
+      ref.read(_hermesRunProjectionStoreProvider).writes(answer.id) ||
+      !chat._canRecoverHermesCheckpointFromProvider(conversation, answer)) {
+    return;
+  }
+  try {
+    await (byResponse ? service.getResponse(id) : service.getRun(id));
+  } catch (_) {
+    return;
+  }
+  if (!ref.mounted ||
+      !identical(ref.read(hermesApiServiceProvider), service) ||
+      !identical(ref.read(activeConversationProvider), conversation) ||
+      !identical(last(), answer)) {
+    return;
+  }
+  chat.updateMessageById(
+    answer.id,
+    (half) => half.copyWith(
+      error: null,
+      isStreaming: true,
+      metadata: {
+        ...?half.metadata,
+        ...named,
+        'transport': kHermesTransport,
+      },
+    ),
+  );
+  await chat._recoverColdHermesCheckpointIfNeeded(
+    conversation,
+    settleUnrecoverable: true,
+    expectedMessageId: answer.id,
+    // What was kept of the turn as it broke off is over.
+    besideKept: true,
+  );
+}

@@ -1244,11 +1244,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       );
       return;
     }
-    if (!store) return;
     // A reply waiting for its saved run had stopped streaming, so finishing
     // it does nothing: its answer is put in the chat and saved here, or a
     // reload would bring back the empty reply and ask again.
     _syncConversationStateAfterStreamingUpdate();
+    if (!store) return;
     _persistCompletedTurnForMessage(
       state.indexWhere((message) => message.id == checkpoint.id),
     );
@@ -1258,6 +1258,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     Conversation conversation, {
     bool settleUnrecoverable = false,
     String? expectedMessageId,
+    bool besideKept = false,
   }) async {
     if (_disposed || state.isEmpty) return;
     final checkpoint = state.last;
@@ -1269,7 +1270,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         !(checkpoint.isStreaming || awaiting) ||
         isRestoredHermesDesktopRunningMessage(checkpoint) ||
         checkpoint.metadata?['transport'] != kHermesTransport ||
-        _hasLiveHermesProjection(conversation, checkpoint) ||
+        !besideKept && _hasLiveHermesProjection(conversation, checkpoint) ||
         _coldHermesRecoveryMessageId == checkpoint.id) {
       return;
     }

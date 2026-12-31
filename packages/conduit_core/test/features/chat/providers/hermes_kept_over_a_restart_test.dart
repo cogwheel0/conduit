@@ -24,14 +24,21 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart' show appLifecycleProvider;
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -77,6 +84,25 @@ final class _Config extends HermesConfigController {
 final class _OpenDatabase extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
+/// The connection's client, which can be another while the app runs.
+final _client = NotifierProvider<_Client, HermesBackendService?>(_Client.new);
+
+final class _Client extends Notifier<HermesBackendService?> {
+  @override
+  HermesBackendService? build() => null;
+
+  void use(HermesBackendService client) => state = client;
+}
+
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool online) => state = online;
 }
 
 /// Counts what is sent up.
@@ -275,7 +301,10 @@ void main() {
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
   });
 
-  ProviderContainer start(HermesBackendService hermes) {
+  ProviderContainer start(
+    HermesBackendService hermes, {
+    List<Override> more = const [],
+  }) {
     sync = _Sync();
     final engine = sync;
     final container = ProviderContainer(
@@ -289,7 +318,10 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         syncEngineProvider.overrideWith(() => engine),
         hermesConfigProvider.overrideWith(() => _Config(hermes.config)),
-        hermesApiServiceProvider.overrideWithValue(hermes),
+        hermesApiServiceProvider.overrideWith(
+          (ref) => ref.watch(_client) ?? hermes,
+        ),
+        ...more,
       ],
     );
     addTearDown(container.dispose);
@@ -316,15 +348,30 @@ void main() {
       'modelName': 'Pier',
     },
   );
-  Conversation chat(List<ChatMessage> messages) => withChatStorageProvenance(
+  Conversation chat(
+    List<ChatMessage> messages, {
+    String id = 'chat-1',
+  }) => withChatStorageProvenance(
     Conversation(
-      id: 'chat-1',
+      id: id,
       title: 'Tides',
       createdAt: DateTime.utc(2026, 12, 31),
       updatedAt: DateTime.utc(2026, 12, 31),
       messages: messages,
     ),
     ChatStorageKind.openWebUi,
+  );
+
+  /// [open] as a chat of Hermes's own list.
+  Conversation hermesChat(Conversation open) => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_session-1',
+      title: open.title,
+      createdAt: open.createdAt,
+      updatedAt: open.updatedAt,
+      messages: open.messages,
+      metadata: const {'backend': 'hermes', 'hermesSessionId': 'session-1'},
+    ),
   );
 
   Future<({String content, bool done, bool note, Map<String, dynamic> payload})>
@@ -365,7 +412,7 @@ void main() {
       (await database.syncMetaDao.openHermesTurns()).length;
 
   /// The chat as it is stored with the question asked: the answer's row.
-  Future<MessageRow> seeded() async {
+  Future<MessageRow> seeded({String chatId = 'chat-1'}) async {
     await database.chatsDao.upsertLocalOnlyChat(
       rows: ChatBlobMapper.blobToRows(
         blob: {
@@ -392,21 +439,28 @@ void main() {
             },
           },
         },
-        chatId: 'chat-1',
+        chatId: chatId,
         title: 'Tides',
         createdAt: 1,
         updatedAt: 1,
       ),
     );
-    return (await database.messagesDao.getMessage('chat-1', 'answer'))!;
+    return (await database.messagesDao.getMessage(chatId, 'answer'))!;
   }
 
   /// The app with [hermes] in the middle of the answer.
-  Future<ProviderContainer> answering(_Hermes hermes) async {
-    final app = start(hermes);
+  Future<ProviderContainer> answering(
+    _Hermes hermes, {
+    bool native = false,
+  }) async {
+    final app = start(
+      hermes,
+      more: [isOnlineProvider.overrideWith((ref) => ref.watch(_online))],
+    );
+    final open = chat([question, placeholder]);
     app
         .read(activeConversationProvider.notifier)
-        .set(chat([question, placeholder]));
+        .set(native ? hermesChat(open) : open);
     app.read(chatMessagesProvider.notifier).setMessages([question, placeholder]);
     unawaited(
       dispatchHermesRunFromChatForTest(
@@ -774,6 +828,193 @@ void main() {
     await database.customStatement('DROP TRIGGER full');
     await app.read(chatMessagesProvider.notifier).persistPauseCheckpoint();
     check(await open()).equals(1);
+  });
+
+  for (final native in [false, true]) {
+    for (final back in ['the network', 'the app']) {
+      fakeTimeTest('the note under a run goes as Hermes can say more, once $back is '
+          'back, ${native ? 'in a Hermes chat' : 'in an Open WebUI chat'}',
+          () async {
+        await endsMidAnswer(_Api([_running]));
+        final half = await reopened();
+        final lifecycle = FakeAppLifecycle();
+        final hermes = _Api([const SocketException('unreachable')]);
+        final app = start(
+          hermes,
+          more: [
+            isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
+            appLifecycleProvider.overrideWithValue(lifecycle),
+          ],
+        )
+          ..listen(chatMessagesProvider, (_, _) {})
+          ..listen(isOnlineProvider, (_, _) {})
+          ..listen(hermesOpenTurnsProvider, (_, _) {});
+        app.read(activeConversationProvider.notifier).set(
+          native ? hermesChat(half) : half,
+        );
+        ChatMessage answer() => app.read(chatMessagesProvider).last;
+        await untilQuiet();
+        check(answer().error?.turnMayHaveRun).equals(true);
+
+        // Nothing changes while it stays away.
+        app.read(_online.notifier).set(false);
+        app.read(_online.notifier).set(true);
+        await Future<void>.delayed(const Duration(minutes: 3));
+        check(answer())
+          ..has((it) => it.error?.turnMayHaveRun, 'note').equals(true)
+          ..has((it) => it.isStreaming, 'isStreaming').isFalse();
+
+        hermes.later
+          ..clear()
+          ..addAll([for (var i = 0; i < 20; i++) _running, _done]);
+        if (back == 'the network') {
+          app.read(_online.notifier).set(false);
+          await pumpEventQueue();
+          app.read(_online.notifier).set(true);
+        } else {
+          lifecycle
+            ..emit(AppLifecyclePhase.paused)
+            ..emit(AppLifecyclePhase.resumed);
+        }
+        await Future<void>.delayed(const Duration(seconds: 5));
+        check(answer())
+          ..has((it) => it.error, 'note').isNull()
+          ..has((it) => it.isStreaming, 'isStreaming').isTrue()
+          ..has((it) => it.content.trim(), 'content').equals('Low tide');
+        await untilQuiet();
+        check(answer())
+          ..has((it) => it.error, 'note').isNull()
+          ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+          ..has((it) => it.content, 'content').equals(_whole);
+      });
+    }
+  }
+
+  for (final native in [false, true]) {
+    fakeTimeTest('the note of an answer that broke off here goes, too, as the '
+        'network is back, ${native ? 'in a Hermes chat' : 'in an Open WebUI chat'}',
+        () async {
+      await seeded();
+      final hermes = _Api([const SocketException('unreachable')]);
+      final app = await answering(hermes, native: native);
+      app
+        ..listen(chatMessagesProvider, (_, _) {})
+        ..listen(isOnlineProvider, (_, _) {})
+        ..listen(hermesOpenTurnsProvider, (_, _) {});
+      ChatMessage answer() => app.read(chatMessagesProvider).last;
+      hermes.events.addError(const SocketException('gone'));
+      await untilQuiet();
+      check(answer().error?.turnMayHaveRun).equals(true);
+
+      hermes.later
+        ..clear()
+        ..addAll([for (var i = 0; i < 20; i++) _running, _done]);
+      app.read(_online.notifier).set(false);
+      await pumpEventQueue();
+      app.read(_online.notifier).set(true);
+      await Future<void>.delayed(const Duration(seconds: 5));
+      check(answer())
+        ..has((it) => it.error, 'note').isNull()
+        ..has((it) => it.isStreaming, 'isStreaming').isTrue();
+      await untilQuiet();
+      check(answer())
+        ..has((it) => it.error, 'note').isNull()
+        ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+        ..has((it) => it.content, 'content').equals(_whole);
+      // Still so as the chat's messages are set anew.
+      app.read(chatMessagesProvider.notifier).setMessages([
+        ...app.read(chatMessagesProvider),
+      ]);
+      check(answer())
+        ..has((it) => it.error, 'note').isNull()
+        ..has((it) => it.content, 'content').equals(_whole);
+    });
+  }
+
+  fakeTimeTest('an answer written again in a copy of the chat leaves the one asked '
+      'after alone', () async {
+    await endsMidAnswer(_Api([_running]));
+    // A copy has the same answer ids.
+    await seeded(chatId: 'chat-2');
+    final hermes = _Api([for (var i = 0; i < 6; i++) _running, _done])
+      ..creates = 'run-2';
+    final app = start(hermes);
+    app.listen(hermesOpenTurnsProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(seconds: 2));
+    app
+        .read(activeConversationProvider.notifier)
+        .set(chat([question, placeholder], id: 'chat-2'));
+    app.read(chatMessagesProvider.notifier).setMessages([question, placeholder]);
+    unawaited(
+      dispatchHermesRunFromChatForTest(
+        app,
+        assistantMessageId: placeholder.id,
+        assistantSeed: placeholder,
+        input: _asked,
+        existingMessages: const [],
+      ),
+    );
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check((await stored()).content).equals(_whole);
+    check((await database.syncMetaDao.openHermesTurns()).map((it) => it.chatId))
+        .deepEquals(['chat-2']);
+  });
+
+  fakeTimeTest('an ask that is replaced as it stores leaves the turn to the next',
+      () async {
+    await endsMidAnswer(_Api([_running]));
+    final first = _Api([_done]);
+    final app = start(first);
+    // The chat is written to while the first has the whole answer already.
+    final busy = Completer<void>();
+    final written = app
+        .read(chatLocksProvider)
+        .runExclusive('chat-1', () => busy.future);
+    app.listen(hermesOpenTurnsProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(seconds: 2));
+    check(first.asked).equals(1);
+
+    final next = _Api([_running]);
+    app.read(_client.notifier).use(next);
+    await pumpEventQueue();
+    busy.complete();
+    await written;
+    await Future<void>.delayed(const Duration(seconds: 5));
+    check(next.asked).isGreaterThan(0);
+    check((await stored()).content.trim()).equals('Low tide');
+    check(await open()).equals(1);
+  });
+
+  fakeTimeTest('an answer that waited for a run, and is gone, waits no more, in the '
+      'open chat either', () async {
+    await endsMidAnswer(_Api([_running]));
+    final half = await reopened();
+    await (database.delete(database.chats)..where((t) => t.id.equals('chat-1')))
+        .go();
+    final app = start(_Api([_running]));
+    app.read(chatMessagesProvider);
+    app.read(activeConversationProvider.notifier).set(
+      half.copyWith(
+        messages: [
+          half.messages.first,
+          half.messages.last.copyWith(
+            isStreaming: false,
+            metadata: {
+              ...?half.messages.last.metadata,
+              kHermesRunAwaitingAnswerKey: true,
+            },
+          ),
+        ],
+      ),
+    );
+    await untilQuiet();
+    for (final answer in [
+      app.read(chatMessagesProvider).last,
+      app.read(activeConversationProvider)!.messages.last,
+    ]) {
+      check(answer.metadata?[kHermesRunAwaitingAnswerKey]).isNull();
+      check(answer.error?.turnMayHaveRun).equals(true);
+    }
   });
 
   fakeTimeTest('a chat deleted meanwhile stays deleted', () async {

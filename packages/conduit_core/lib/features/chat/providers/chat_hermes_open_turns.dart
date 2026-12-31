@@ -94,9 +94,12 @@ final class _HermesOpenTurnKeeper {
 
   /// A new turn in the answer's place: whoever asks after the one before is too late.
   void begin() {
-    (_ref.read(_hermesAsksProvider) as _HermesAsks).overtaken(
-      projection.message.id,
-    );
+    if (owner._conversationId case final chat?) {
+      (_ref.read(_hermesAsksProvider) as _HermesAsks).overtaken(
+        chat,
+        projection.message.id,
+      );
+    }
     _next(() async {
       if (owner._conversationId case final chat?) {
         await database.syncMetaDao.dropOpenHermesTurn(
@@ -408,7 +411,9 @@ Future<_StoredHermesAnswer?> _storeHermesEnd(
       final kept = _openHermesTurnFrom(
         await database.syncMetaDao.openHermesTurn(currentId, answerId),
       );
-      if (half == null || kept != null && kept != turn || !stands()) return;
+      // A turn that was kept and isn't any more was overtaken, or stopped.
+      final others = kept == null ? turn.connection.isNotEmpty : kept != turn;
+      if (half == null || others || !stands()) return;
       if (!_hermesEndOpen(half.answer)) {
         stored = (chatId: currentId, answer: half.answer);
         return;
@@ -510,14 +515,9 @@ Future<void> _trustStoredHermesAnswer(
 /// Which connection is in use, as answers name it. Null without one that can be asked.
 String? _hermesConnectionInUse(dynamic ref) {
   final config = ref.read(hermesConfigProvider) as HermesConfig;
-  final endpoint = HermesConfigController.connectionEndpoint(config.baseUrl);
-  if (!config.isUsable || config.awaitsSignIn || endpoint == null) return null;
-  final controller =
-      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
-  return HermesLocalDocumentTrustStore.connectionIdentity(
-    endpointIdentity: endpoint,
-    principalId: controller.documentTrustPrincipalId(),
-  );
+  return config.isUsable && !config.awaitsSignIn
+      ? hermesConnectionIdentityInUse(ref)
+      : null;
 }
 
 /// Asks after the turns whose end this device didn't hear, of the account in use and
@@ -599,7 +599,11 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
     }
   }
 
-  void again() => unawaited(look());
+  void again() {
+    unawaited(look());
+    unawaited(_lookAtUnheardRun(ref));
+  }
+
   // Weak: neither is started for this.
   ref
     ..listen(appDatabaseProvider, (_, _) => again(), fireImmediately: true)
