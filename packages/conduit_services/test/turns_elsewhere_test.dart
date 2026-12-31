@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/database/local_conversation_loader.dart'
+    show readStoredConversation;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -442,6 +444,47 @@ void main() {
     await clock.during(turns.stop(chatId));
     expect(owui.chats.stopped, hasLength(1));
     expect(turns.isRunning(chatId), isFalse);
+  });
+
+  test('an answer another device asks for in a chat no window shows is read '
+      'once as it ends', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    askedElsewhere();
+    await answering();
+    await clock.during(syncAtRest(runtime));
+    final reads = owui.chats.chatReads..clear();
+    owui.chats.say(chatId, answerId(), {'content': 'Eggs.', 'done': true});
+    String? words;
+    for (var i = 0; i < 100 && words != 'Eggs.'; i++) {
+      await clock.during(pumpEventQueue());
+      final chat = await readStoredConversation(runtime.container, chatId);
+      words = chat?.messages.last.content;
+    }
+    expect(words, 'Eggs.');
+    expect(reads[chatId], 1);
+  });
+
+  test('an answer asked for here is read by its turn alone as it ends, in a '
+      'chat no window shows', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    await clock.during(syncAtRest(runtime));
+    final reads = owui.chats.chatReads;
+    window = <EventEnvelope>[];
+    events.attach('window', window.add);
+    reads.clear();
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'Is the kettle on?',
+        ),
+      ),
+    );
+    await until(() => heard(ConduitEvents.turnFinished).isNotEmpty);
+    await clock.during(turns.settled(chatId));
+    // Once by its stream and once by the turn, as without the other's rule.
+    expect(reads[chatId], 2);
   });
 
   test('ours alone are stopped as these services end', () async {

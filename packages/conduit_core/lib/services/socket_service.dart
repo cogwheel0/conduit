@@ -1066,6 +1066,10 @@ class SocketService {
     }
   }
 
+  /// Whether something follows chat [id] itself, as its page does.
+  bool followsChat(String id) =>
+      _chatEventHandlers.values.any((h) => h.conversationId == id);
+
   SocketEventSubscription addChatEventHandler({
     String? conversationId,
     String? sessionId,

@@ -395,6 +395,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         _handleChatTitleEvent(map);
         _handleChatTasksEvent(map);
         _handleAccessEvent(map);
+        _handleReplyFinished(socket!, map);
       },
     );
 
@@ -599,6 +600,28 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           chatId,
           pending: payload is Map && payload['pending_approval'] == true,
         );
+  }
+
+  /// Fetches a chat whose reply has finished where nothing follows the chat, as
+  /// its page would: it was left meanwhile, or asked from another device. Only
+  /// then does its row say Unread, as a notification of the reply says now.
+  void _handleReplyFinished(SocketService socket, Map<String, dynamic> map) {
+    final id = const NotificationEventClassifier().chatOfFinishedReply(map);
+    if (id == null || isTemporaryChat(id) || socket.followsChat(id)) return;
+    unawaited(() async {
+      try {
+        await ref.read(syncEngineProvider.notifier).pullChatNow(id);
+      } catch (error, stackTrace) {
+        // The next sync brings it.
+        DebugLogger.error(
+          'finished-reply-not-fetched',
+          scope: 'chat/global-sync',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'chatId': id},
+        );
+      }
+    }());
   }
 
   /// Open WebUI's web client reads what the account may do again on this one.
