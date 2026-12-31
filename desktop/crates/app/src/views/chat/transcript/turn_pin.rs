@@ -119,6 +119,13 @@ impl Transcript {
         f32::from(self.list.viewport_bounds().size.height)
     }
 
+    /// Whether a message of the queue is on its way.
+    pub(super) fn queue_goes(&self, store: &ChatStore) -> bool {
+        self.queue_sends
+            || store.queue.phase == QueuePhase::Admitting
+            || store.queue.drafts.iter().any(|draft| draft.frozen)
+    }
+
     /// The rows changed. The question goes by another id once it is stored; gone
     /// altogether, the page rests at the chat's end. One that comes out of the queue is
     /// pinned. Says whether a new one is another device's.
@@ -159,6 +166,9 @@ impl Transcript {
             return came && self.turn_pin.is_none();
         }
         self.queue_sends = false;
+        if let Some(question) = newest {
+            self.along.asks(question.clone());
+        }
         let holds = (self.turn_pin.as_ref()).is_some_and(|pin| !matches!(pin.at, At::LetGo));
         if came && self.pins_queued && pins_queued(was_at_end, holds) {
             let (key, before) = questions.split_last().expect("the newest");

@@ -1310,7 +1310,11 @@ impl StateInner {
                         item.element.prepaint_at(item_origin, window, cx);
                     });
 
-                    if let Some(autoscroll_bounds) = window.take_autoscroll()
+                    let requested = window.take_autoscroll();
+                    if requested.is_some() && !autoscroll {
+                        window.reveal_focused_again();
+                    }
+                    if let Some(autoscroll_bounds) = requested
                         && autoscroll
                     {
                         // Conduit patch 3: a focused item outside the visible

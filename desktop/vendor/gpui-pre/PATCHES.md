@@ -52,6 +52,12 @@ copied, and says `publish = false`, so the licence notices list the crate once
    so Shift-Tab into the row above scrolls by that row, not a whole page.
    `conduit-components`' `focus_reveal` tests cover both.
 
+   A list goes to one place in a frame. A focused element whose request came
+   after another was taken asks once more in the next frame
+   (`Window::reveal_focused_again`); it asks once per focus change, so its
+   control stayed out of view. The chat's transcript moves its list for what
+   comes above the words read (its `asked_place` tests).
+
 4. `src/elements/div.rs`, `InteractiveElement::aria_live` and
    `Interactivity::write_a11y_info`: an element can be a live region
    (AccessKit's `Node::set_live`); `src/gpui.rs` re-exports `Live`.

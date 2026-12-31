@@ -178,6 +178,8 @@ pub struct LiveTurn {
     /// away) never is, and gives way to the stored row that shows it
     /// queued ([`ChatStore::settle`]).
     pub heard: bool,
+    /// It was asked for in this window, as was known when it began.
+    asked_here: bool,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
@@ -205,6 +207,7 @@ impl LiveTurn {
             behind: 0,
             continued: None,
             heard: false,
+            asked_here: false,
             since: 0,
             missed: false,
             before: None,
@@ -2011,6 +2014,7 @@ impl ChatStore {
                     live.before = before;
                 }
                 live.heard = true;
+                live.asked_here |= asked;
                 live.missed = false;
                 live.model = Some(e.model.clone());
                 live.model_name = e.display_names.get(&e.message_id).cloned();

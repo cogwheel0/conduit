@@ -35,6 +35,7 @@
 //! * **Find in Chat** (⌘F) highlights the find bar's text in every loaded
 //!   row and scrolls to the current match ([`find`]).
 
+mod along;
 mod find;
 mod focus_moves;
 mod held_words;
@@ -158,6 +159,7 @@ pub struct Transcript {
     /// Where the view stays once an answer has ended ([`rest`]).
     rest: Option<rest::Rest>,
     held: held_words::Shared,
+    along: along::Along,
     /// The question at the top of the page, or on its way there.
     turn_pin: Option<turn_pin::TurnPin>,
     /// The list has a row of room under the last ([`turn_pin`]).
@@ -458,6 +460,7 @@ impl Transcript {
             pins_queued: true,
             parked: false,
             newest: NewestAnswer::Other,
+            along: Default::default(),
             focus: cx.focus_handle(),
             last_focus: None,
             painted_fades: true,
@@ -662,6 +665,7 @@ impl Transcript {
         self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
+        self.along.taken_to_end(&self.keys);
         cx.notify();
     }
 
@@ -740,6 +744,13 @@ impl Transcript {
             && !sent
             && self.newest != NewestAnswer::Writing
             && (keys != self.keys || revisions.0 != self.seen.0);
+        let queued = self.queue_goes(store);
+        let passes = (self.along).takes(
+            (&self.keys, &keys),
+            &self.newest,
+            (queued, self.follows_end()),
+            store,
+        );
         let top = self.time_lines.top(&self.list, &self.keys);
         if (keys != self.keys || store.is_streaming()) && self.rest.is_some() {
             self.parked |= matches!(self.rest, Some(rest::Rest::At { .. }));
@@ -812,6 +823,11 @@ impl Transcript {
         }
         if self.turn_pin.is_some() {
             // The answer grows below the question.
+        } else if passes && was_at_end {
+            // Another device asked, or goes on: that is written below the page, which would
+            // follow the chat's end again where nothing is below it yet.
+            self.let_go();
+            self.keep_place();
         } else if elsewhere {
             // Another device asked: it is answered below the page.
             self.let_go();
@@ -1916,7 +1932,9 @@ impl Render for Transcript {
 
 #[cfg(test)]
 mod tests {
+    mod along;
     mod ask_again;
+    mod asked_place;
     mod auto_scroll;
     mod dock;
     mod end;

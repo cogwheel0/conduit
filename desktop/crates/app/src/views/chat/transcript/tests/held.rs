@@ -14,7 +14,7 @@ fn paragraph(name: &str) -> String {
     )
 }
 
-fn words(from: usize, to: usize) -> String {
+pub(super) fn words(from: usize, to: usize) -> String {
     (from..to)
         .map(|n| paragraph(&format!("Line {n}")))
         .collect()
@@ -24,33 +24,36 @@ fn block(value: Value) -> MessageBlockDto {
     serde_json::from_value(value).expect("a block")
 }
 
-fn text(md: &str) -> MessageBlockDto {
+pub(super) fn text(md: &str) -> MessageBlockDto {
     block(json!({"kind": "text", "markdown": md}))
 }
 
-fn thought() -> MessageBlockDto {
+pub(super) fn thought() -> MessageBlockDto {
     block(
         json!({"kind": "reasoning", "body": "First the orbits.", "done": true,
         "pending": false, "durationSeconds": 3}),
     )
 }
 
-fn picture() -> MessageBlockDto {
-    use base64::Engine as _;
-    let mut png = std::io::Cursor::new(vec![]);
-    (image::RgbaImage::new(300, 280).write_to(&mut png, image::ImageFormat::Png)).expect("a png");
-    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
-    block(
-        json!({"kind": "files", "files": [{"name": "pier.png", "image": true,
-        "contentType": "image/png", "dataUrl": format!("data:image/png;base64,{data}")}]}),
-    )
+pub(super) fn picture() -> MessageBlockDto {
+    block(json!({"kind": "files", "files": [picture_of(300, 280)]}))
 }
 
-fn page() -> MessageBlockDto {
+fn picture_of(width: u32, height: u32) -> Value {
+    use base64::Engine as _;
+    let mut png = std::io::Cursor::new(vec![]);
+    let image = image::RgbaImage::new(width, height);
+    (image.write_to(&mut png, image::ImageFormat::Png)).expect("a png");
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    json!({"name": "pier.png", "image": true, "contentType": "image/png",
+        "dataUrl": format!("data:image/png;base64,{data}")})
+}
+
+pub(super) fn page() -> MessageBlockDto {
     block(json!({"kind": "embeds", "embeds": [{"kind": "html", "source": "<h1>Tides</h1>"}]}))
 }
 
-fn chat(last: Vec<MessageBlockDto>) -> Vec<ChatMessageDto> {
+pub(super) fn chat(last: Vec<MessageBlockDto>) -> Vec<ChatMessageDto> {
     let content: String = last.iter().filter_map(|b| b.markdown.clone()).collect();
     vec![
         message("u1", "user", "Which moon?"),
@@ -63,16 +66,16 @@ fn chat(last: Vec<MessageBlockDto>) -> Vec<ChatMessageDto> {
     ]
 }
 
-struct Page<'a> {
-    store: Entity<ChatStore>,
-    transcript: Entity<Transcript>,
-    daemon: FakeDaemon,
+pub(super) struct Page<'a> {
+    pub store: Entity<ChatStore>,
+    pub transcript: Entity<Transcript>,
+    pub daemon: FakeDaemon,
     width: f32,
-    cx: &'a mut VisualTestContext,
+    pub cx: &'a mut VisualTestContext,
 }
 
 impl<'a> Page<'a> {
-    fn open(messages: Vec<ChatMessageDto>, cx: &'a mut TestAppContext) -> Self {
+    pub fn open(messages: Vec<ChatMessageDto>, cx: &'a mut TestAppContext) -> Self {
         let (store, transcript, cx, daemon) = open_with(messages, cx);
         transcript.update(cx, |t, cx| {
             t.set_top_inset(HEADER, cx);
@@ -90,7 +93,7 @@ impl<'a> Page<'a> {
     }
 
     /// One frame, and where each text begins in it, by the hash of what it says.
-    fn frame(&mut self) -> Vec<(u64, f32)> {
+    pub fn frame(&mut self) -> Vec<(u64, f32)> {
         let texts = self.texts().into_iter();
         texts
             .map(|text| (text.says, f32::from(text.bounds.top())))
@@ -113,12 +116,12 @@ impl<'a> Page<'a> {
         texts
     }
 
-    fn frames(&mut self, n: usize) {
+    pub fn frames(&mut self, n: usize) {
         (0..n).for_each(|_| drop(self.frame()));
     }
 
     /// Scrolls until `offset` of row `ix` is under the header.
-    fn reads(&mut self, ix: usize, offset: f32) {
+    pub fn reads(&mut self, ix: usize, offset: f32) {
         self.transcript.update(self.cx, |t, cx| {
             t.stop_following();
             t.list.scroll_to(ListOffset {
@@ -130,25 +133,25 @@ impl<'a> Page<'a> {
         self.frames(10);
     }
 
-    fn copy(&mut self, messages: Vec<ChatMessageDto>) {
+    pub fn copy(&mut self, messages: Vec<ChatMessageDto>) {
         (self.daemon).returns::<methods::ChatsGet>(chat_result(messages));
         self.store.update(self.cx, |s, cx| s.fetch(cx));
     }
 
-    fn length(&mut self) -> f32 {
+    pub fn length(&mut self) -> f32 {
         (self.transcript).read_with(self.cx, |t, _| t.reachable_end().expect("laid out"))
     }
 }
 
 /// The first text that begins on the page and is in the chat only once.
-fn first(texts: &[(u64, f32)]) -> (u64, f32) {
+pub(super) fn first(texts: &[(u64, f32)]) -> (u64, f32) {
     let once = |says: u64| texts.iter().filter(|(is, _)| *is == says).count() == 1;
     let on_page = texts.iter().copied().filter(|(_, top)| *top >= HEADER);
     let on_page = on_page.filter(|(says, _)| once(*says));
     on_page.min_by(|a, b| a.1.total_cmp(&b.1)).expect("words")
 }
 
-fn place(texts: &[(u64, f32)], says: u64, near: f32) -> Option<f32> {
+pub(super) fn place(texts: &[(u64, f32)], says: u64, near: f32) -> Option<f32> {
     let same = texts.iter().filter(|(is, _)| *is == says);
     let same = same.map(|(_, top)| *top);
     same.min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))
@@ -286,19 +289,27 @@ fn a_page_goes_as_far_as_it_is_scrolled(cx: &mut TestAppContext) {
 
 /// The page gets narrower, by the window or the side pane, and wide again: the lines break
 /// anew, all above the ones read, too. A line with code in it is drawn in pieces, which
-/// say something else then.
+/// say something else then. The line with the first word on the page stays, also at the
+/// chat's end.
 #[gpui_kit::test]
 fn what_one_reads_stays_as_the_page_gets_narrower(cx: &mut TestAppContext) {
-    let plain = |n: usize| {
-        format!(
-            "Line {n}: {}\n\n",
-            "a steady stream of words about tides ".repeat(5)
-        )
+    // No word is there twice.
+    let numbered = |code: bool| -> String {
+        let word = |line: usize, n: usize| match n {
+            9 if code => format!("`w{line}x{n}`"),
+            _ => format!("w{line}x{n}"),
+        };
+        let line = |line: usize| {
+            let words: Vec<_> = (0..24).map(|n| word(line, n)).collect();
+            words.join(" ") + "\n\n"
+        };
+        (0..40).map(line).collect()
     };
+    let has = |text: &str, word: &str| text.split_whitespace().any(|one| one == word);
     let mut faults = vec![];
     for (what, md) in [
-        ("with code in the lines", words(0, 40)),
-        ("plain", (0..40).map(plain).collect::<String>()),
+        ("with code in the lines", numbered(true)),
+        ("plain", numbered(false)),
     ] {
         for (whereto, at_end) in [("inside the answer", false), ("at the chat's end", true)] {
             for (how, steps) in [
@@ -309,53 +320,35 @@ fn what_one_reads_stays_as_the_page_gets_narrower(cx: &mut TestAppContext) {
                 if !at_end {
                     page.reads(3, 1500.);
                 }
-                // The first paragraph that begins on the page, right under the header.
-                let begins = |page: &mut Page| {
-                    let texts = page.texts().into_iter();
-                    let texts = texts.map(|text| (text.text, f32::from(text.bounds.top())));
-                    let lines =
-                        texts.filter(|(says, top)| says.starts_with("Line") && *top >= HEADER);
-                    lines
-                        .min_by(|a, b| a.1.total_cmp(&b.1))
-                        .expect("a paragraph")
-                };
-                let (says, top) = begins(&mut page);
-                if !at_end {
-                    let by = top - HEADER - 1.;
-                    page.transcript
-                        .update(page.cx, |t, cx| t.scroll_by(px(by), cx));
-                    page.frames(5);
-                }
-                let name = says.split(':').next().expect("its name").to_string() + ":";
+                let texts = page.texts().into_iter();
+                let first = texts
+                    .map(|text| (text.text, f32::from(text.bounds.top())))
+                    .filter(|(says, top)| says.starts_with('w') && *top >= HEADER)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                let (says, before) = first.expect("a line");
+                let word = says.split_whitespace().next().expect("a word").to_string();
                 let is = |page: &mut Page| {
                     let texts = page.texts();
-                    let text = texts.iter().find(|text| text.text.starts_with(&name));
+                    let text = texts.iter().find(|text| has(&text.text, &word));
                     text.map(|text| f32::from(text.bounds.top()))
                 };
-                let before = is(&mut page).expect("the paragraph");
-                let mut lines_above = false;
                 let back = steps.iter().rev().skip(1).copied().chain([800.]);
                 for width in steps.iter().copied().chain(back.collect::<Vec<_>>()) {
                     page.width = width;
                     let now = is(&mut page);
-                    // At the end the paragraph's own line may not be the page's first.
-                    lines_above |= at_end;
-                    let slack = if lines_above { 120. } else { 0.5 };
-                    if now.is_none_or(|now| (now - before).abs() > slack) {
+                    if now.is_none_or(|now| (now - before).abs() > 0.5) {
                         faults.push(format!(
-                            "{what}, {whereto}, {how}, {width} wide: from {before} to {now:?}"
+                            "{what}, {whereto}, {how}, {width} wide: {word} from {before} to {now:?}"
                         ));
                     }
                 }
                 if at_end {
-                    let mut seen = vec![];
-                    for _ in 0..4 {
-                        seen.push(is(&mut page));
-                    }
+                    page.frames(4);
+                    let now = is(&mut page);
                     let follows = page.transcript.read_with(page.cx, |t, _| t.follows_end());
-                    if seen.last() != Some(&Some(before)) || !follows {
+                    if now != Some(before) || !follows {
                         faults.push(format!(
-                            "{what}, {how}: wide again, from {before} to {seen:?}, follows: {follows}"
+                            "{what}, {how}: wide again, from {before} to {now:?}, follows: {follows}"
                         ));
                     }
                 }
@@ -363,6 +356,43 @@ fn what_one_reads_stays_as_the_page_gets_narrower(cx: &mut TestAppContext) {
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// A question that is only a picture has no words to hold. Where the page's top cuts it,
+/// the answer below is what is read; whole on the page, it grows down from its place.
+#[gpui_kit::test]
+fn a_picture_alone_that_grows_above_the_words_read_moves_none(cx: &mut TestAppContext) {
+    for (above, cut) in [(40., true), (0., false)] {
+        let asked = |height: u32| {
+            let mut all = chat(vec![text(&words(0, 40))]);
+            all[2].content.clear();
+            all[2].blocks.clear();
+            let file = picture_of(300, height);
+            all[2].files = vec![serde_json::from_value(file).expect("a file")];
+            all
+        };
+        let mut page = Page::open(asked(60), cx);
+        // Once more, as it is higher while it loads.
+        page.reads(2, above);
+        page.reads(2, above);
+        let (says, before) = first(&page.frame());
+        page.copy(asked(280));
+        let mut now = None;
+        for frame in 0..8 {
+            now = place(&page.frame(), says, before);
+            if cut {
+                assert!(
+                    now.is_some_and(|now| (now - before).abs() < 0.5),
+                    "frame {frame}: from {before} to {now:?}"
+                );
+            }
+        }
+        if !cut {
+            assert!(now.is_some_and(|now| now > before + 50.), "{now:?}");
+            let top = (page.transcript).read_with(page.cx, |t, _| t.list.logical_scroll_top());
+            assert_eq!((top.item_ix, top.offset_in_item), (2, px(0.)));
+        }
+    }
 }
 
 /// A chat that is open at its end, with nobody touching: what a newer copy of it brings,

@@ -381,7 +381,10 @@ impl Element for HeldRow {
             if on_page {
                 held.places(self.ix);
             }
-            let first = held.now.is_none() && on_page;
+            // A row without words, as a picture alone, that the page's top cuts: what is read
+            // is below it.
+            let no_words = |now: &Held| now.is_cut && now.words.is_empty();
+            let first = on_page && held.now.as_ref().is_none_or(no_words);
             let has = |last: &Held| held.any_row || last.row == self.key;
             let holds = held.scrolled_in(width).is_some();
             (first, holds && held.last.as_ref().is_some_and(has))
@@ -402,14 +405,16 @@ impl Element for HeldRow {
             let first = words
                 .first()
                 .and_then(|first| texts.iter().position(|text| text == first));
-            held.now = Some(Held {
-                row: self.key.clone(),
-                row_top,
-                is_cut: from > 0.,
-                running: first.map_or_else(String::new, |first| running(&places, first)),
-                runs_from: words.first().map_or(0., |(_, top)| *top),
-                words,
-            });
+            if held.now.is_none() || !words.is_empty() {
+                held.now = Some(Held {
+                    row: self.key.clone(),
+                    row_top,
+                    is_cut: from > 0.,
+                    running: first.map_or_else(String::new, |first| running(&places, first)),
+                    runs_from: words.first().map_or(0., |(_, top)| *top),
+                    words,
+                });
+            }
         }
         if !looks.1 || bottom <= top {
             return;
@@ -422,6 +427,13 @@ impl Element for HeldRow {
             held.keep_running(width, inside);
         }
         if by.abs() <= SEEN {
+            return;
+        }
+        // Something in this row is to come into view, which a match can take a few frames for:
+        // the window keeps one such place.
+        if let Some(place) = window.take_autoscroll() {
+            window.request_autoscroll(place);
+            (held.scrolled, held.at_end) = (None, false);
             return;
         }
         if held.asked {
@@ -542,5 +554,8 @@ mod tests {
         ] {
             assert_eq!(went(&read, &row(&now)), by, "{case}");
         }
+        // A picture that grows below the first line pushes most of them: it isn't followed.
+        let read = first_words(&row(&[1, 2, 3, 4]), 0., 900.);
+        assert_eq!(went(&read, &row(&[1, 8, 9, 2, 3, 4])), Some(0.));
     }
 }
