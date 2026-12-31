@@ -357,7 +357,7 @@ final class ChatDataControlsService {
     }
     return ChatExport(
       envelope:
-          withoutDeviceText(_asUpstreamEnvelope(envelope))!
+          withoutDeviceOwn(_asUpstreamEnvelope(envelope))!
               as Map<String, dynamic>,
       hasUnsyncedChanges: unsynced,
       fromServer: false,

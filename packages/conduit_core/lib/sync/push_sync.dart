@@ -21,6 +21,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kCompletionHeldMetadataKey,
         kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
+        kWrittenHereMetadataKey,
         kTakenFromServerMetadataKey,
         kStoppedHereMetadataKey;
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
@@ -30,7 +31,12 @@ import 'package:conduit_core/services/answer_copies.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
-    show answerAt, kMessageTextFields, withDerivedChildren;
+    show
+        answerAt,
+        cutOffGivesWay,
+        isOwnRun,
+        kMessageTextFields,
+        withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
@@ -164,7 +170,7 @@ class PushSync {
       meanwhile.read(messages);
       final rows = chatRowsFromDb(chat, messages);
       final prints = await _printsOf(messages);
-      final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
+      final blob = ChatBlobMapper.rowsToBlob(_forServer(rows))..['id'] = '';
       if (folderGone) {
         // Outside any folder, as one the server no longer has.
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
@@ -765,10 +771,15 @@ class PushSync {
                     ..remove('error')
                     ..['done'] = false,
             )
-          : _isSettledHere(message) || _isTakenFromServer(message)
+          : _isSettledHere(message) ||
+                _isTakenFromServer(message) ||
+                _isWrittenHere(message)
           ? _withoutMark(
-              _withoutMark(message, kSettledHereMetadataKey),
-              kTakenFromServerMetadataKey,
+              _withoutMark(
+                _withoutMark(message, kSettledHereMetadataKey),
+                kTakenFromServerMetadataKey,
+              ),
+              kWrittenHereMetadataKey,
             )
           : message,
   ]);
@@ -778,6 +789,9 @@ class PushSync {
 
   static bool _isSettledHere(MessageRowData message) =>
       _metadataOf(message.payload)?[kSettledHereMetadataKey] == true;
+
+  static bool _isWrittenHere(MessageRowData message) =>
+      _metadataOf(message.payload)?[kWrittenHereMetadataKey] == true;
 
   static bool _endUnknown(MessageRowData message) =>
       _metadataOf(message.payload)?[kEndUnknownMetadataKey] == true;
@@ -864,8 +878,10 @@ class PushSync {
   ) async {
     if (copy == null ||
         message.role != 'assistant' ||
-        message.payload['done'] == true && !_endUnknown(message) ||
-        copy.payload['done'] != true) {
+        isOwnRun(message, copy) ||
+        !cutOffGivesWay(message, copy) &&
+            (message.payload['done'] == true && !_endUnknown(message) ||
+                copy.payload['done'] != true)) {
       return message;
     }
     final unknown = _endUnknown(message);
@@ -956,8 +972,10 @@ class PushSync {
   /// Drops the mark of each answer [ids] of [chatId] settled here, sent and
   /// landed now: it holds what the server holds, and a later edit of it goes
   /// as made.
-  Future<void> _clearSettledMarks(String chatId, Iterable<String> ids) =>
-      _clearMarks(chatId, ids, kSettledHereMetadataKey);
+  Future<void> _clearSettledMarks(String chatId, Iterable<String> ids) async {
+    await _clearMarks(chatId, ids, kSettledHereMetadataKey);
+    await _clearMarks(chatId, ids, kWrittenHereMetadataKey);
+  }
 
   /// Drops the metadata mark [key] from the messages [ids] of chat [chatId]
   /// that carry it, in one transaction.

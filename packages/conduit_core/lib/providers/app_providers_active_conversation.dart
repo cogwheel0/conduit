@@ -235,12 +235,17 @@ ActiveConversationRemapNamespace _activeConversationRemapNamespaceFor(
 /// refused. Returns whether there was one: the caller reads the chat again,
 /// as a run may also have finished or replaced it meanwhile.
 ///
+/// One this device wrote is ended for good: its end goes to the server, whose copy
+/// would have it running again otherwise. One another device may be writing stays
+/// as it is for as long as that can be ([kDirectAnswerLongest]), and is ended
+/// here alone after that.
+///
 /// Under the chat's lock, so a run's own writes, which take it too, land
 /// whole before or after; one that started after the check here writes its
-/// placeholder over the settled row. Only the message's payload changes: the
-/// chat keeps its time, so opening it does not move it in the list or mark
-/// it for a push to the server (and so for another device's Unread); a row
-/// already owed to the server stays dirty, its push still to go.
+/// placeholder over the settled row. The chat keeps its time, so opening it does
+/// not move it in the list here. One ended here alone is not marked for a push
+/// (which another device shows as Unread) either; a row already owed to the
+/// server stays dirty, its push still to go.
 Future<bool> _settleOrphanedDirectAnswers(
   Ref ref,
   Conversation conversation, {
@@ -248,11 +253,17 @@ Future<bool> _settleOrphanedDirectAnswers(
   required ChatDatabaseLocation location,
 }) async {
   final registry = ref.read(directRunRegistryProvider);
+  final now = ref.read(syncClockProvider).nowEpochSeconds();
   final orphans = <String>[
     for (final message in conversation.messages)
       if (message.role == 'assistant' &&
           message.isStreaming &&
           message.metadata?['transport'] == kDirectTransport &&
+          directAnswerIsCutOff(
+            message,
+            storage: location.storage,
+            now: now,
+          ) &&
           !registry.hasLiveIntentForMessage(message.id))
         message.id,
   ];
@@ -265,11 +276,62 @@ Future<bool> _settleOrphanedDirectAnswers(
         final row = await messages.getMessage(chatId, id);
         if (row == null) continue;
         final payload = jsonDecode(row.payload);
-        if (payload is! Map || payload['isStreaming'] != true) continue;
-        await messages.markAssistantStopped(
+        if (payload is! Map<String, dynamic> || payload['isStreaming'] != true) {
+          continue;
+        }
+        final error = answerErrorFor(
+          AnswerErrorCode.cutOff,
+          const AnswerSource(AnswerSource.genericKind),
+        );
+        final metadata = payload['metadata'];
+        if (location.storage == ChatStorageKind.openWebUi &&
+            (metadata is! Map || metadata[kWrittenHereMetadataKey] != true)) {
+          await messages.markAssistantStopped(
+            chatId: chatId,
+            messageId: id,
+            keepDirty: true,
+            unlessEnded: error,
+          );
+          continue;
+        }
+        final empty = [row.content, payload['output'], payload['files']].every(
+          (part) => switch (part) {
+            final String text => text.trim().isEmpty,
+            final List items => items.isEmpty,
+            _ => true,
+          },
+        );
+        await ref.read(chatDatabaseRepositoryProvider).persistDirectMessages(
+          location,
           chatId: chatId,
-          messageId: id,
-          keepDirty: true,
+          messages: [
+            MessageRowData(
+              id: id,
+              chatId: chatId,
+              parentId: row.parentId,
+              role: row.role,
+              content: row.content,
+              model: row.model,
+              createdAt: row.createdAt,
+              orderIndex: row.orderIndex,
+              payload: {
+                ...payload,
+                'isStreaming': false,
+                'done': true,
+                if (empty) 'error': error.toJson(),
+                'metadata': <String, dynamic>{
+                  if (metadata is Map)
+                    for (final entry in metadata.entries)
+                      '${entry.key}': entry.value,
+                  if (location.storage == ChatStorageKind.openWebUi)
+                    kSettledHereMetadataKey: true,
+                },
+              },
+            ),
+          ],
+          updatedAt: (await location.database.chatsDao.getChat(
+            chatId,
+          ))?.updatedAt,
         );
       }
     });

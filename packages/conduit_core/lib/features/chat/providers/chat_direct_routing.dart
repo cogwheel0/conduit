@@ -572,6 +572,22 @@ bool _isDirectSendConversationOwnerActive(
       _conversationMatchesDirectRunOwner(ref, active, ownerConversationId);
 }
 
+/// Whether no run here writes [answer], a Direct one, any more, nor can another
+/// device ([directAnswerIsCutOff]). Direct transports are client-owned: there is no
+/// server task to resume then. Loading the chat ends it in the store, too.
+bool _directRunWasCutOff(
+  Ref ref,
+  DirectRunRegistry registry,
+  ChatMessage answer,
+  ChatStorageKind? storage,
+) =>
+    !registry.hasLiveIntentForMessage(answer.id) &&
+    directAnswerIsCutOff(
+      answer,
+      storage: storage,
+      now: ref.read(syncClockProvider).nowEpochSeconds(),
+    );
+
 /// Keeps a direct completion's durable owner aligned with a synchronous
 /// local-to-server chat id remap. The callback shape makes the race invariant
 /// directly testable without exposing the private owner object.

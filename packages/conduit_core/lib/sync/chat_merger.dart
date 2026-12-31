@@ -12,7 +12,10 @@ library;
 
 import '../database/mappers/chat_blob_mapper.dart';
 import '../models/chat_comparison.dart'
-    show kEndUnknownMetadataKey, kStoppedHereMetadataKey;
+    show
+        kEndUnknownMetadataKey,
+        kStoppedHereMetadataKey,
+        kWrittenHereMetadataKey;
 import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
@@ -222,7 +225,8 @@ ChatMergeResult _threeWay({
   // Local side first (preserves local relative ordering).
   for (final localMsg in local.messages) {
     final id = localMsg.id;
-    if (dirtyMessageIds.contains(id)) {
+    if (dirtyMessageIds.contains(id) &&
+        !cutOffGivesWay(localMsg, serverById[id])) {
       // Dirty local always wins (both-sides or local-only-new), keeping a
       // compaction summary the server wrote on it since, and its text where
       // that wasn't changed here.
@@ -435,7 +439,10 @@ MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
 /// ([kEndUnknownMetadataKey]): only this device knows what became of it here.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
+/// One this device writes, or was cut off in, stays over a copy that says nothing newer
+/// ([isOwnRun]).
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
+    local.role == 'assistant' && isOwnRun(local, server) ||
     local.role == 'assistant' &&
     local.payload['done'] == true &&
     server.payload['done'] != true &&
@@ -449,6 +456,25 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
               local.content,
               _outputOf(local),
             ));
+
+/// Whether [server]'s copy goes over [local], an answer this device was cut off in
+/// ([kWrittenHereMetadataKey]): another run wrote it since, or it has its end.
+bool cutOffGivesWay(MessageRowData local, MessageRowData? server) =>
+    server != null &&
+    local.payload['done'] == true &&
+    _isMarked(local, kWrittenHereMetadataKey) &&
+    !isOwnRun(local, server);
+
+/// Whether [local] is an answer of a run of this device's, and [server]'s copy says
+/// nothing newer: it is that run's own as sent before, or an earlier run's. A run
+/// writes the time it began with its answer, and keeps it. The words can't tell: a
+/// new run begins with none, and thoughts sent half way end with a tag of their own.
+bool isOwnRun(MessageRowData local, MessageRowData server) {
+  if (!_isMarked(local, kWrittenHereMetadataKey)) return false;
+  final (ours, theirs) = (local.payload['timestamp'], server.payload['timestamp']);
+  if (ours is! num || theirs is! num) return false;
+  return theirs < ours || theirs == ours && server.payload['done'] != true;
+}
 
 bool _endedHereAlone(MessageRowData row) =>
     _isMarked(row, kStoppedHereMetadataKey) ||

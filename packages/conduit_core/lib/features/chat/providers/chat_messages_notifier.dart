@@ -320,7 +320,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
                   previous == null || isSameStoredConversation(previous, next),
             ),
             next,
-            settleOrphanedDirect: true,
+            opened: true,
           );
           final currentMessagesAlreadyVisible =
               state.isNotEmpty &&
@@ -404,7 +404,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final initialMessages = _restoreLiveTransportRunState(
       _withRunningReplies(activeConversation?.messages ?? const []),
       activeConversation,
-      settleOrphanedDirect: true,
+      opened: true,
     );
     final initialHermesCheckpoint =
         initialMessages.isNotEmpty &&
@@ -885,6 +885,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> messages,
     Conversation? conversation, {
     bool settleOrphaned = false,
+    bool opened = false,
   }) {
     if (conversation == null || messages.isEmpty) return messages;
     DirectRunRegistry registry;
@@ -951,13 +952,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         restored.add(message.copyWith(isStreaming: true));
         changed = true;
       } else if (!shouldStream &&
-          settleOrphaned &&
           message.isStreaming &&
           message.role == 'assistant' &&
-          message.metadata?['transport'] == kDirectTransport) {
-        // Direct transports are client-owned. After process death there is no
-        // server task to resume, so an orphaned pause checkpoint is a retained
-        // partial answer rather than a live stream.
+          message.metadata?['transport'] == kDirectTransport &&
+          (settleOrphaned ||
+              opened && _directRunWasCutOff(ref, registry, message, storage))) {
         restored.add(message.copyWith(isStreaming: false));
         changed = true;
       } else {
@@ -970,7 +969,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   List<ChatMessage> _restoreLiveTransportRunState(
     List<ChatMessage> messages,
     Conversation? conversation, {
-    bool settleOrphanedDirect = false,
+    bool opened = false,
     Set<String> removedIds = const <String>{},
   }) => _restoreLiveLibreChatRunState(
     ref,
@@ -978,7 +977,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _restoreLiveDirectRunState(
         shownAnswers(messages, _readApiServiceOrNull(ref)),
         conversation,
-        settleOrphaned: settleOrphanedDirect,
+        opened: opened,
       ),
       conversation,
       removedIds: removedIds,

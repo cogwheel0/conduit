@@ -232,11 +232,12 @@ abstract class _ApiServiceBase {
     _dio.interceptors.add(
       InterceptorsWrapper(
         // Where no request can pass it by: a message's stored error may name
-        // the user's own connections, which no server is told, and its files
-        // may hold text read here for a model that is not the server's. Not in
+        // the user's own connections, which no server is told, its files may
+        // hold text read here for a model that is not the server's, and an
+        // answer's marks are true on this device alone. Not in
         // an interceptor of its own, which would hold every request back a step.
         onRequest: (options, handler) {
-          options.data = withoutDeviceText(withoutAnswerFailures(options.data));
+          options.data = withoutDeviceOwn(options.data);
           handler.next(options);
         },
         onResponse: (response, handler) {
