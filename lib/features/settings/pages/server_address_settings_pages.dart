@@ -81,6 +81,15 @@ String serverAddressesRowId(String field, String serverId, [String? extra]) =>
     'server-addresses.$field:${Uri.encodeComponent(serverId)}'
     '${extra == null ? '' : ':${Uri.encodeComponent(extra)}'}';
 
+/// What went wrong on the page [pageId].
+NativeSheetItemConfig _problemRow(String pageId, String title) =>
+    NativeSheetItemConfig(
+      id: '$pageId-notice',
+      title: title,
+      sfSymbol: 'exclamationmark.triangle',
+      kind: NativeSheetItemKind.info,
+    );
+
 /// The server and address an editor key names.
 ({String serverId, String? endpointId})? _parseEditorKey(String key) {
   final parts = key.split(':');
@@ -110,25 +119,23 @@ NativeSheetDetailConfig buildServerAddressesPage(
   String? changingToHttps,
 }) {
   final pageId = serverAddressesPageId(serverId);
-  NativeSheetItemConfig problem(String title) => NativeSheetItemConfig(
-    id: '$pageId-notice',
-    title: title,
-    sfSymbol: 'exclamationmark.triangle',
-    kind: NativeSheetItemKind.info,
-  );
   if (server == null) {
+    final problem = notice ?? l10n.errorMessage;
     return NativeSheetDetailConfig(
       id: pageId,
       title: l10n.accountsServerAddresses,
-      items: [problem(notice ?? l10n.errorMessage)],
+      announcement: problem,
+      items: [_problemRow(pageId, problem)],
     );
   }
   final removable = serverAddressesRemovable(server);
   return NativeSheetDetailConfig(
     id: pageId,
     title: accounts.firstOrNull?.serverName ?? serverDisplayName(server),
+    announcement: notice,
     sections: [
-      if (notice != null) NativeSheetSectionConfig(items: [problem(notice)]),
+      if (notice != null)
+        NativeSheetSectionConfig(items: [_problemRow(pageId, notice)]),
       NativeSheetSectionConfig(
         title: l10n.accountsTitle,
         items: [
@@ -289,7 +296,7 @@ NativeSheetDetailConfig buildServerAddressPage(
     discardPrompt: nativeDiscardPrompt(l10n),
     busy: busy,
     edited: edited,
-    announcement: notice,
+    announcement: busy ? l10n.connecting : notice,
     sections: [
       if (busy)
         NativeSheetSectionConfig(
@@ -304,16 +311,7 @@ NativeSheetDetailConfig buildServerAddressPage(
           ],
         )
       else if (notice != null)
-        NativeSheetSectionConfig(
-          items: [
-            NativeSheetItemConfig(
-              id: '$pageId-notice',
-              title: notice,
-              sfSymbol: 'exclamationmark.triangle',
-              kind: NativeSheetItemKind.info,
-            ),
-          ],
-        ),
+        NativeSheetSectionConfig(items: [_problemRow(pageId, notice)]),
       NativeSheetSectionConfig(
         footer: l10n.serverAddressFooter,
         items: [
@@ -386,16 +384,7 @@ NativeSheetDetailConfig buildServerAddressAdvancedPage(
     announcement: notice,
     sections: [
       if (notice != null)
-        NativeSheetSectionConfig(
-          items: [
-            NativeSheetItemConfig(
-              id: '$pageId-notice',
-              title: notice,
-              sfSymbol: 'exclamationmark.triangle',
-              kind: NativeSheetItemKind.info,
-            ),
-          ],
-        ),
+        NativeSheetSectionConfig(items: [_problemRow(pageId, notice)]),
       NativeSheetSectionConfig(
         items: [
           NativeSheetItemConfig(
@@ -519,16 +508,7 @@ NativeSheetDetailConfig buildServerAddressHeaderPage(
     announcement: notice,
     sections: [
       if (notice != null)
-        NativeSheetSectionConfig(
-          items: [
-            NativeSheetItemConfig(
-              id: '$pageId-notice',
-              title: notice,
-              sfSymbol: 'exclamationmark.triangle',
-              kind: NativeSheetItemKind.info,
-            ),
-          ],
-        ),
+        NativeSheetSectionConfig(items: [_problemRow(pageId, notice)]),
       NativeSheetSectionConfig(
         footer: l10n.customHeadersDescription,
         items: [

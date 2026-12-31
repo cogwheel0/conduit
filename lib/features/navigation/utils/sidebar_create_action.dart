@@ -224,6 +224,9 @@ Future<NewChatStart> _startNewChat(
         message: modelsFailed
             ? l10n.failedToLoadModels
             : l10n.noModelsAvailable,
+        type: modelsFailed
+            ? AdaptiveSnackBarType.error
+            : AdaptiveSnackBarType.info,
       );
       return NewChatStart.failed;
     }

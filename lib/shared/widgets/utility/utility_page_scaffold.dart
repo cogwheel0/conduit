@@ -5,6 +5,7 @@ import '../../theme/theme_extensions.dart';
 import '../adaptive_route_shell.dart';
 import '../adaptive_toolbar_components.dart';
 import '../chrome_gradient_fade.dart';
+import '../measure_size.dart';
 import '../platform_ui/platform_ui.dart';
 import 'utility_grouped_surfaces.dart';
 
@@ -41,6 +42,7 @@ class UtilityPageScaffold extends StatefulWidget {
     this.bottomActionPadding,
     this.onTitleLongPress,
     this.trailing,
+    this.notice,
     this.largeTitle = false,
     this.largeTitleHeader,
     this.systemListMargins = false,
@@ -94,6 +96,7 @@ class UtilityPageScaffold extends StatefulWidget {
     required List<Widget> children,
     Color? backgroundColor,
     Widget? trailing,
+    Widget? notice,
     EdgeInsetsGeometry? contentPadding,
   }) => UtilityPageScaffold._(
     key: key,
@@ -103,6 +106,7 @@ class UtilityPageScaffold extends StatefulWidget {
     interactiveScrollbar: false,
     backgroundColor: backgroundColor,
     trailing: trailing,
+    notice: notice,
     contentPadding: contentPadding,
   );
 
@@ -118,6 +122,11 @@ class UtilityPageScaffold extends StatefulWidget {
   final EdgeInsets? bottomActionPadding;
   final VoidCallback? onTitleLongPress;
   final Widget? trailing;
+
+  /// Something to be read that comes while the page is used, over its lower
+  /// edge: no row moves for it, and one under it still takes the press meant for
+  /// it. The page's end can be brought clear of it.
+  final Widget? notice;
 
   /// On iOS, shows [title] as a large title at the top of the content, and
   /// in the bar, semibold, only once the large title has scrolled under it.
@@ -145,6 +154,10 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
   /// Content inset above the large title, from the last build.
   double _largeTitleTop = 0;
   bool _inlineTitleShown = false;
+
+  /// The room below the content for [UtilityPageScaffold.notice]. It stays once
+  /// that is gone, or a page at its end would move.
+  double _noticeRoom = 0;
 
   /// Whether content continues below the bottom edge. A page with nothing
   /// pinned under its list fades its rows out above the home indicator
@@ -284,6 +297,7 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
     final content = [
       if (largeTitleActive) _buildLargeTitle(context),
       ...widget.content,
+      if (_noticeRoom > 0) SizedBox(height: _noticeRoom),
     ];
     final list = ListView(
       controller: _controller,
@@ -397,6 +411,10 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
               leading: leading,
               title: title,
               actions: widget.trailing == null ? null : [widget.trailing!],
+              // As far from its edge as Back is from the other.
+              actionsPadding: const EdgeInsetsDirectional.only(
+                end: (kToolbarHeight - TouchTarget.minimum) / 2,
+              ),
             ),
           );
 
@@ -429,6 +447,44 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
               ),
             ),
           ),
+          if (widget.notice case final notice?)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: MeasureSize(
+                onChange: (size) {
+                  if (mounted && size.height > _noticeRoom) {
+                    setState(() => _noticeRoom = size.height);
+                  }
+                },
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    contentPadding.left,
+                    0,
+                    contentPadding.right,
+                    Spacing.md + mediaQuery.viewPadding.bottom,
+                  ),
+                  child: IgnorePointer(
+                    child: Center(
+                      heightFactor: 1,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: widget.maxWidth),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                              AppBorderRadius.card,
+                            ),
+                            boxShadow: ConduitShadows.high(context),
+                          ),
+                          child: notice,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (fadesBottomEdge)
             Positioned(
               left: 0,
