@@ -22,7 +22,15 @@ final class _HermesKeptAnswers {
   int _generation = 0;
 
   /// The reading of what is kept for the open chat, while it is out.
-  Future<void>? reading;
+  Future<void>? _reading;
+
+  /// Once what is kept for the open chat is read. A newer reading can begin during
+  /// the one that is out, which finds nothing then.
+  Future<void> whenRead() async {
+    for (var reading = _reading; reading != null; reading = _reading) {
+      await reading;
+    }
+  }
 
   /// Whether Hermes says how answer [answerId] ends, and nobody else.
   bool keeps(String answerId) => _turns.containsKey(answerId);
@@ -82,14 +90,14 @@ final class _HermesKeptAnswers {
     final database = _database;
     if (chat == null || database == null) return;
     final generation = ++_generation;
-    final reading = this.reading = _read(chat, database, () =>
+    final reading = _reading = _read(chat, database, () =>
         _ref.mounted &&
         generation == _generation &&
         identical(_database, database) &&
         _ref.read(activeConversationProvider)?.id == chat.id);
     unawaited(
       reading.whenComplete(() {
-        if (identical(this.reading, reading)) this.reading = null;
+        if (identical(_reading, reading)) _reading = null;
       }),
     );
   }
@@ -317,7 +325,7 @@ final class _HermesKeptAnswers {
 
   void _forgetAll() {
     _generation++;
-    reading = null;
+    _reading = null;
     _turns.clear();
     _forgetPrompts();
   }

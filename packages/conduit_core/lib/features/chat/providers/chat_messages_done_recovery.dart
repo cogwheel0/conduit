@@ -219,7 +219,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         // next copy checks again.
         return;
       }
-      await kept.reading;
+      await kept.whenRead();
       if (taskIds.isNotEmpty ||
           _disposed ||
           activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
@@ -482,7 +482,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
 
     // Read by now, and not waited for before: an answer that starts meanwhile is no
     // checkpoint. How one ends that Hermes writes, only Hermes says.
-    await kept.reading;
+    await kept.whenRead();
     if (_disposed ||
         kept.keeps(openedMessageId) ||
         !_stillOwnsReopenedTail(owner, openedMessageId) ||

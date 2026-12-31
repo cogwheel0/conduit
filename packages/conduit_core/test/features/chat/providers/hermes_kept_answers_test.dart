@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -14,12 +16,17 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show markNativeHermesConversation;
 import 'package:conduit_core/models/chat_comparison.dart'
-    show kMessageServerUnfinishedMetadataKey;
+    show
+        kMessageServerUnfinishedMetadataKey,
+        kMessageUnfinishedAnswersMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
@@ -30,11 +37,15 @@ import 'package:test/test.dart';
 import '../../../support/on_fake_time.dart';
 
 final class _Config extends HermesConfigController {
+  _Config(this._secrets);
+
+  final Future<void> Function() _secrets;
+
   @override
   HermesConfig build() => _config;
 
   @override
-  Future<void> waitForSecretsHydration() async {}
+  Future<void> waitForSecretsHydration() => _secrets();
 
   @override
   String documentTrustPrincipalId() => 'principal-1';
@@ -90,6 +101,27 @@ final class _Api extends HermesApiService {
   }
 }
 
+/// The chat's server, which runs no task.
+final class _Server extends ApiService {
+  _Server()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'pier',
+          name: 'Pier',
+          url: 'https://pier.example',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  var asked = 0;
+
+  @override
+  Future<List<String>> getTaskIdsByChat(String chatId) async {
+    asked++;
+    return const [];
+  }
+}
+
 final class _Client extends Notifier<_Api> {
   @override
   _Api build() => _Api();
@@ -103,25 +135,31 @@ final _client = NotifierProvider<_Client, _Api>(_Client.new);
 void main() {
   late AppDatabase database;
   late ProviderContainer app;
+  // What the connection's secrets are still waited for, if they are.
+  Future<void>? secrets;
 
   setUp(() {
+    secrets = null;
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     database = AppDatabase(NativeDatabase.memory());
   });
-  tearDown(PreferencesStore.debugReset);
+  tearDown(() async {
+    PreferencesStore.debugReset();
+    await database.close();
+  });
 
-  void start() {
+  void start({ApiService? server}) {
     final container = app = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         openWebUiDatabaseAccessProvider.overrideWith(_Open.new),
         appDatabaseProvider.overrideWithValue(database),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(server),
         socketServiceProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),
         syncEngineProvider.overrideWith(_Sync.new),
-        hermesConfigProvider.overrideWith(_Config.new),
+        hermesConfigProvider.overrideWith(() => _Config(() async => secrets)),
         hermesApiServiceProvider.overrideWith((ref) => ref.watch(_client)),
       ],
     );
@@ -129,14 +167,15 @@ void main() {
     container.listen(chatMessagesProvider, (_, _) {});
   }
 
-  /// Chat [id] as stored, its answer kept as [run].
-  Future<void> keep(String id, String run) async {
+  /// Chat [id] as stored, its answer kept as [run]. With [next], another question
+  /// follows it.
+  Future<void> keep(String id, String run, {bool next = false}) async {
     await database.chatsDao.upsertLocalOnlyChat(
       rows: ChatBlobMapper.blobToRows(
         blob: {
           'title': 'Tides',
           'history': {
-            'currentId': 'answer',
+            'currentId': next ? 'next' : 'answer',
             'messages': {
               'question': {
                 'id': 'question',
@@ -149,11 +188,21 @@ void main() {
               'answer': {
                 'id': 'answer',
                 'parentId': 'question',
-                'childrenIds': <String>[],
+                'childrenIds': [if (next) 'next'],
                 'role': 'assistant',
-                'content': '',
+                'content': next ? 'Low tide ' : '',
+                if (next) 'done': false,
                 'timestamp': 1,
               },
+              if (next)
+                'next': {
+                  'id': 'next',
+                  'parentId': 'answer',
+                  'childrenIds': <String>[],
+                  'role': 'user',
+                  'content': 'And high tide?',
+                  'timestamp': 2,
+                },
             },
           },
         },
@@ -186,10 +235,15 @@ void main() {
       metadata: const {
         'parentId': 'question',
         kMessageServerUnfinishedMetadataKey: true,
+        kMessageUnfinishedAnswersMetadataKey: ['answer'],
       },
     ),
   ];
-  void opens(String id, {String title = 'Tides'}) =>
+  void opens(
+    String id, {
+    String title = 'Tides',
+    List<ChatMessage> more = const [],
+  }) =>
       app.read(activeConversationProvider.notifier).set(
         withChatStorageProvenance(
           Conversation(
@@ -197,7 +251,7 @@ void main() {
             title: title,
             createdAt: DateTime.utc(2026, 12, 31),
             updatedAt: DateTime.utc(2026, 12, 31),
-            messages: copy(),
+            messages: [...copy(), ...more],
           ),
           ChatStorageKind.openWebUi,
         ),
@@ -248,6 +302,43 @@ void main() {
     await aWhile();
     check(shown().isStreaming).isTrue();
     check(asked()).equals('ask-run-1');
+  });
+
+  /// Ordering: the chat's tasks are known while what is kept is still being read. The
+  /// connection gets another client then, and a second reading begins.
+  fakeTimeTest('an earlier answer is not taken for finished where what is '
+      'kept is read twice', () async {
+    final server = _Server();
+    start(server: server);
+    await keep('chat-1', 'run-1', next: true);
+    final (first, second) = (Completer<void>(), Completer<void>());
+    secrets = first.future;
+    final more = [
+      ChatMessage(
+        id: 'next',
+        role: 'user',
+        content: 'And high tide?',
+        timestamp: DateTime.utc(2026, 12, 31),
+        metadata: const {'parentId': 'answer'},
+      ),
+    ];
+    opens('chat-1', more: more);
+    await aWhile();
+    check(server.asked).isGreaterThan(0);
+    secrets = second.future;
+    app.read(_client.notifier).use(_Api());
+    await aWhile();
+    // The server's copy comes in again.
+    opens('chat-1', title: 'Tides at noon', more: more);
+    await aWhile();
+    ChatMessage answer() => app.read(chatMessagesProvider)[1];
+    first.complete();
+    await aWhile();
+    // Nothing takes it for finished meanwhile.
+    check(answer().metadata?[kMessageUnfinishedAnswersMetadataKey]).isNotNull();
+    second.complete();
+    await aWhile();
+    check(answer().isStreaming).isTrue();
   });
 
   fakeTimeTest('a run whose end is not known is asked after with a new client, but '
