@@ -873,13 +873,11 @@ NativeSheetDetailConfig buildCalendarPeoplePage(
 class CalendarCalendarsState {
   const CalendarCalendarsState({
     this.data,
-    this.busy = false,
     this.error,
     this.failure,
   });
 
   final CalendarAgendaData? data;
-  final bool busy;
   final String? error;
 
   /// Why the agenda, and with it the calendars, could not be read.
@@ -959,7 +957,6 @@ buildCalendarCalendarsPage(
                 access,
                 filterable: filterable,
                 shown: visible.contains(calendar.id),
-                busy: state.busy,
               ),
           ],
         ),
@@ -970,7 +967,6 @@ buildCalendarCalendarsPage(
               title: l10n.calendarNewCalendar,
               sfSymbol: 'plus.circle',
               accent: true,
-              disabled: state.busy,
             ),
           ],
         ),
@@ -988,7 +984,6 @@ NativeSheetItemConfig _calendarRow(
   CalendarAccess? access, {
   required bool filterable,
   required bool shown,
-  required bool busy,
 }) {
   final badges = _badges(l10n, calendar, access);
   // Only the account's own calendars can be its default; another owner's
@@ -1011,7 +1006,6 @@ NativeSheetItemConfig _calendarRow(
     checked: filterable && shown,
     // The last calendar shown stays shown: tapping it does nothing (see
     // the module), while its menu, Make Default, stays reachable.
-    disabled: busy,
     rowActions: [
       if (canMakeDefault)
         NativeSheetRowAction(

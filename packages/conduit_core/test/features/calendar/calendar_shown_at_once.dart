@@ -27,12 +27,13 @@ void _shownAtOnce() {
         session.container.read(calendarAgendaProvider).value!;
     bool listed() => shown().items.any((item) => item.key.startsWith('ev-mine'));
     String? chosen() => shown().access!.defaultCalendar(shown().calendars)?.id;
+    /// What it was refused with; null where there is nothing to tell.
     Future<Object?> choose(String id) => calendar
         .makeDefault(
           shown().calendars.firstWhere((c) => c.id == id),
           owner: owner,
         )
-        .then<Object?>((it) => it.id, onError: (Object error) => error);
+        .then<Object?>((_) => null, onError: (Object error) => error);
 
     test('a deleted event is gone, also over a read of the agenda, and stays '
         'gone', () async {
@@ -74,7 +75,7 @@ void _shownAtOnce() {
       await pumpEventQueue();
       check(words).length.equals(1);
       words[0].complete(200);
-      check(await first).equals('cal-home');
+      check(await first).isNull();
       check(chosen()).equals('cal-club');
       await pumpEventQueue();
       words[1].complete(500);
@@ -83,6 +84,37 @@ void _shownAtOnce() {
       // Another owner's default is not this account's to change.
       check(shown().calendars.firstWhere((c) => c.id == 'cal-ro').isDefault)
           .isTrue();
+    });
+
+    test('a refused default calendar is not told once another was chosen',
+        () async {
+      final first = choose('cal-home');
+      final second = choose('cal-club');
+      await pumpEventQueue();
+      words[0].complete(500);
+      check(await first).isNull();
+      check(chosen()).equals('cal-club');
+      await pumpEventQueue();
+      words[1].complete(200);
+      check(await second).isNull();
+      check(chosen()).equals('cal-club');
+    });
+
+    test('the next account\'s default calendar does not wait for the last '
+        'account\'s', () async {
+      final first = choose('cal-home');
+      await pumpEventQueue();
+      check(words).length.equals(1);
+      session.switchAccount();
+      await session.container.read(calendarAgendaProvider.future);
+      owner = calendar.captureOwner()!;
+      final next = choose('cal-club');
+      await pumpEventQueue();
+      check(words).length.equals(2);
+      words[1].complete(200);
+      check(await next).isNull();
+      words[0].complete(500);
+      check(await first).isNotNull();
     });
 
     test('nothing of it is in the next account\'s agenda', () async {
