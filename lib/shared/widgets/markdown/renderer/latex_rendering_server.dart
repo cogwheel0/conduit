@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_tex/flutter_tex.dart';
-import 'package:meta/meta.dart';
 
 /// Coordinates startup of the shared MathJax rendering server.
 ///
@@ -14,22 +14,21 @@ class LatexRenderingServer {
   LatexRenderingServer._();
 
   static Future<void>? _startFuture;
-  static bool _started = false;
-  static Completer<void> _runs = Completer<void>();
+  static final ValueNotifier<bool> _running = ValueNotifier(false);
   @visibleForTesting
   static Future<void> Function()? debugStartOverride;
   @visibleForTesting
   static int debugStartInvocationCount = 0;
 
   /// Whether the renderer has completed startup.
-  static bool get isStarted => _started;
+  static bool get isStarted => _running.value;
 
-  /// Completes once the renderer runs, whoever started it.
-  static Future<void> get runs => _runs.future;
+  /// [isStarted], told as it changes, whoever started it.
+  static ValueListenable<bool> get running => _running;
 
   /// Starts the renderer once and returns the in-flight startup future.
   static Future<void> ensureStarted() {
-    if (_started) return Future<void>.value();
+    if (isStarted) return Future<void>.value();
 
     final existingFuture = _startFuture;
     if (existingFuture != null) return existingFuture;
@@ -63,8 +62,7 @@ class LatexRenderingServer {
       } else {
         await TeXRenderingServer.start();
       }
-      _started = true;
-      if (!_runs.isCompleted) _runs.complete();
+      _running.value = true;
       DebugLogger.log(
         'latex-started',
         scope: 'chat/markdown',
@@ -85,8 +83,7 @@ class LatexRenderingServer {
   @visibleForTesting
   static void debugReset() {
     _startFuture = null;
-    _started = false;
-    _runs = Completer<void>();
+    _running.value = false;
     debugStartOverride = null;
     debugStartInvocationCount = 0;
   }

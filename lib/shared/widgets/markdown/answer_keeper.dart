@@ -20,8 +20,8 @@ class AnswerKeeper extends ChangeNotifier {
   /// answer written on screen, whose end can wait for it.
   bool awaitsFormulas = false;
 
-  /// Whether a formula is drawn as soon as it is ready: while the answer is
-  /// being written. After that all of them come in one frame ([_draw]), with
+  /// Whether a formula is drawn without waiting for the others: while the
+  /// answer is being written. After that all of them come in one frame, with
   /// the buttons if those still wait.
   bool drawsAtOnce = false;
 
@@ -66,12 +66,8 @@ class AnswerKeeper extends ChangeNotifier {
 
   void _formulaDone(Object formula) {
     if (!_making.remove(formula)) return;
-    if (drawsAtOnce) {
-      prepared(formula);
-    } else if (_preparing.contains(formula)) {
-      _made.add(formula);
-    }
-    if (_making.isEmpty) _drawSoon();
+    if (_preparing.contains(formula)) _made.add(formula);
+    if (_making.isEmpty || drawsAtOnce) _drawSoon();
   }
 
   bool _drawScheduled = false;
@@ -90,7 +86,7 @@ class AnswerKeeper extends ChangeNotifier {
   /// Draws what waits, all of it in one frame and with the reader's place kept
   /// ([FormulasComeNotification]), but not under a finger or as the page moves.
   void _draw() {
-    if (_disposed || _making.isNotEmpty) return;
+    if (_disposed || (_making.isNotEmpty && !drawsAtOnce)) return;
     if (_waiting.isEmpty) return _allDrawn();
     final fingers = _Fingers.instance;
     if (fingers.anyDown) {
@@ -288,7 +284,7 @@ class _DrawnFormulaState extends State<DrawnFormula> {
     _keeper = keeper;
     _place = context.findAncestorStateOfType<_FormulaInTheMakingState>();
     _drawn =
-        keeper == null || keeper.drawsAtOnce || (_place?._wasDrawn ?? true);
+        keeper == null || (_place?._wasDrawn ?? true);
     if (_drawn) {
       _place?._wasDrawn = true;
     } else {

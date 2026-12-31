@@ -612,24 +612,25 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
               !widget.document.hasLatex) {
             return;
           }
-          // Another text can start it: this one draws its formulas then, too.
-          unawaited(
-            LatexRenderingServer.runs.then((_) {
-              if (!mounted || !identical(_latexStartupFuture, startupFuture)) {
-                return;
-              }
-              _cancelLatexStartupRetry();
-              _startLatexStartup(notify: true);
-            }),
-          );
+          LatexRenderingServer.running
+            ..removeListener(_onLatexRuns)
+            ..addListener(_onLatexRuns);
+          _onLatexRuns();
           _scheduleLatexStartupRetry();
         },
       ),
     );
   }
 
+  /// Another text can start the engine: this one draws its formulas then, too.
+  void _onLatexRuns() {
+    if (!LatexRenderingServer.isStarted) return;
+    _cancelLatexStartupRetry();
+    _startLatexStartup(notify: true);
+  }
+
   void _scheduleLatexStartupRetry() {
-    if (_latexStartupRetryTimer != null) {
+    if (_latexStartupRetryTimer != null || LatexRenderingServer.isStarted) {
       return;
     }
     if (_latexStartupRetryCount >= _maxLatexStartupRetryCount) {
@@ -654,6 +655,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   }
 
   void _cancelLatexStartupRetry() {
+    LatexRenderingServer.running.removeListener(_onLatexRuns);
     _latexStartupRetryTimer?.cancel();
     _latexStartupRetryTimer = null;
   }

@@ -527,6 +527,45 @@ void main() {
       }
     });
 
+    testWidgets('of an answer being written waits for the finger, not for the '
+        'answer\'s others', (tester) async {
+      LatexRenderingServer.debugStartOverride = () async {};
+      await LatexRenderingServer.ensureStarted();
+      final (:app, :close) = await _open(tester);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        final first = held(r'\frac{n}{1}');
+        held(r'\frac{n}{2}');
+        await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+        await _settle(tester);
+        final none = drawn.evaluate().length;
+        chat.appendToLastMessage(
+          'markBeforex\n\n\$\$\\frac{n}{1}\$\$\n\nmarkBetweenx\n\n'
+          '\$\$\\frac{n}{2}\$\$\n\nmarkAfterx',
+        );
+        await _settle(tester);
+        final before = _lines(tester);
+        check(before).containsKey('markBetweenx');
+
+        final finger = await tester.startGesture(const Offset(200, 600));
+        first.complete(svg);
+        await decoded(tester);
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          check(because: 'under a finger', _lines(tester)).deepEquals(before);
+        }
+        await finger.up();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        check(drawn.evaluate().length).equals(none + 1);
+        check(_lines(tester)['markBeforex']).equals(before['markBeforex']);
+      } finally {
+        await close();
+      }
+    });
+
     for (final upperFirst in [true, false]) {
       testWidgets('in each of two answers in view: nothing above the upper one '
           'moves, the ${upperFirst ? 'upper' : 'lower'} ready first', (
