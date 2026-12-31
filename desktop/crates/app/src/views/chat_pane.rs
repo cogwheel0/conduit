@@ -6262,6 +6262,7 @@ mod tests {
         mod picker;
         mod pictures_again;
         mod reading_order;
+        mod unused_server;
         mod waiting_answer;
         use conduit_protocol::methods;
         use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};

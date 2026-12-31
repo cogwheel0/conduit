@@ -231,11 +231,14 @@ void main() {
           DraftSave(text: 'High tide, or low?', account: lab),
         );
         check(saved.stored).isTrue();
+        // The window stores nothing while it can't be told whose drafts these are.
+        final here = (await before.get(const DraftRef())).keptIn;
+        check(here).isNotNull();
         await first.dispose();
 
         final (next, drafts) = await start();
-        check((await drafts.get(const DraftRef())).text)
-            .equals('High tide, or low?');
+        final again = await drafts.get(const DraftRef());
+        check((again.text, again.keptIn)).equals(('High tide, or low?', here));
         final device = ComposerDraftStore(
           next.container.read(directLocalDatabaseProvider),
         );
@@ -243,7 +246,9 @@ void main() {
 
         // Whoever signs in there starts with an empty box.
         await signIn(next, added: true);
-        check((await drafts.get(const DraftRef())).text).isEmpty();
+        final theirs = await drafts.get(const DraftRef());
+        check(theirs.text).isEmpty();
+        check(theirs.keptIn).isNotNull().not((it) => it.equals(here!));
       },
     );
   }

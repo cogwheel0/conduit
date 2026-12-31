@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
     show undecidedRepliesProvider;
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
@@ -182,7 +183,7 @@ final class DraftsService {
     }
     if (ref.chatId == null && _demo.isNotEmpty) await _takeOver();
     final context = await contextFor(ref.chatId, ref.folderId);
-    final account = _items?.ofAccount;
+    final storage = _storageInCharge();
     final store = context.store;
     if (store == null) {
       if (ref.chatId case final chatId?
@@ -191,7 +192,7 @@ final class DraftsService {
       }
       return switch (ref.chatId) {
         final chatId? => _returnedTo(chatId).copyWith(
-          keptIn: await DraftItemsService.idOf(account),
+          keptIn: await DraftItemsService.idOf(storage),
         ),
         null => const Draft(stored: false),
       };
@@ -220,7 +221,7 @@ final class DraftsService {
         final model? when ref.chatId == null => _told(model),
         _ => null,
       },
-      keptIn: await DraftItemsService.idOf(account),
+      keptIn: await DraftItemsService.idOf(storage),
       returned: returned.isEmpty ? null : returned,
     );
   }
@@ -549,6 +550,16 @@ final class DraftsService {
         // Older versions left this one only.
         _container.read(openWebUiAccountOwnerMarkerStoreProvider).read(id) ==
             null;
+  }
+
+  /// What [Draft.keptIn] stands for: the storage of the account in charge, or this
+  /// device's where that one is [_nobodysYet].
+  AppDatabase? _storageInCharge() {
+    if (_items == null) return null;
+    return _items.ofAccount ??
+        (_nobodysYet(_account())
+            ? _container.read(directLocalDatabaseProvider)
+            : null);
   }
 
   static final _notOpenYet = TimeoutException(
