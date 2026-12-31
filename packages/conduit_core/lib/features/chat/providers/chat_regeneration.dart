@@ -181,6 +181,9 @@ typedef HermesShownAnswer = ({
   /// It goes out, to the place in its session that is cut for it.
   void Function(EditPlace? cut) goesOut,
   void Function({bool sure}) taken,
+
+  /// Whether whoever asked still waits for it.
+  bool Function() isWanted,
 });
 
 Future<void> _regenerateHermesMessage(
@@ -306,9 +309,10 @@ Future<void> _regenerateHermesMessage(
       !identical(ref.read(hermesApiServiceProvider), serviceGeneration) ||
       // Stopped, or no longer here.
       shown != null &&
-          !(ref.read(chatMessagesProvider) as List<ChatMessage>).any(
-            (message) => message.id == shown.answer && message.isStreaming,
-          );
+          (!shown.isWanted() ||
+              !(ref.read(chatMessagesProvider) as List<ChatMessage>).any(
+                (message) => message.id == shown.answer && message.isStreaming,
+              ));
   if (overtaken()) return;
   // A Desktop Gateway session keeps its own transcript: the replayed turn is
   // cut from it and sent again into that session, so every Hermes surface

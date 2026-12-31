@@ -484,7 +484,7 @@ void main() {
       );
       final over = cancelled
           ? check(edit).throws<ChatEditCancelledException>()
-          : edit;
+          : check(edit).throws<HermesTurnStopped>();
       await held.asked.future;
       const edited = ['Robin?', 'robin', 'Heron?', ''];
       check(page()).deepEquals(edited);
@@ -504,10 +504,8 @@ void main() {
       await over;
       await pumpEventQueue();
 
-      check(page()).deepEquals(cancelled ? _shown : edited);
-      check(container.read(chatMessagesProvider)[2].timestamp).equals(
-        cancelled ? before : asked.timestamp,
-      );
+      check(page()).deepEquals(_shown);
+      check(container.read(chatMessagesProvider)[2].timestamp).equals(before);
       check(container.read(chatMessagesProvider).last)
         ..has((it) => it.isStreaming, 'isStreaming').isFalse()
         ..has((it) => it.error, 'error').isNull();

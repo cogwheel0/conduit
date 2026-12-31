@@ -76,6 +76,10 @@ final class _ChatSession {
   /// them ([TurnsService._untilQuiet]).
   int claims = 0;
 
+  /// Stop was pressed since a question was last asked again: what of that has not
+  /// begun yet does not.
+  bool stopAsked = false;
+
   /// The last turn's post-turn sync, while it runs.
   Future<void>? settling;
 
