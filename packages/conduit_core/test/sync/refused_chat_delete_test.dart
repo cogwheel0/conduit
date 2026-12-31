@@ -187,7 +187,7 @@ void main() {
       client.onDeleteRefused = client.terminalWriteIds.clear;
       await drainer.drain();
 
-      check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+      check(told).deepEquals([(ChatRefusal.deleted, 'About the heron')]);
       check((await db.chatsDao.getChat('heron'))!.deleted).isFalse();
       check(await messages()).equals(2);
       check(await drafts()).deepEquals(['Half a thought more']);
@@ -414,7 +414,7 @@ void main() {
             .equals(met == 'refused' ? 'Egrets at dusk' : 'Little egrets');
         check(server.getChatById('egret')!['title']).equals(chat.title);
         check(told).deepEquals([
-          (ChatRefusal.changed, 'Little egrets'),
+          (ChatRefusal.deleted, 'Little egrets'),
           if (met == 'refused') (ChatRefusal.changed, 'Little egrets'),
         ]);
         check(await queued()).isEmpty();

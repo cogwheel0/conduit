@@ -12,6 +12,9 @@ enum ChatRefusalKind {
   /// Its move: it is in the folder it was in.
   moved,
 
+  /// Its delete: it is back.
+  deleted,
+
   /// Any change: the server no longer has it.
   gone,
 }
