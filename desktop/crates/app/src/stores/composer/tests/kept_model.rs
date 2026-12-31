@@ -1071,6 +1071,9 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         DefaultModel,
         OwnPick,
         OwnPickSent,
+        OwnPickAndATemporaryChatSent,
+        LeftMeanwhile,
+        ListedAgainMeanwhile,
         Refused,
         CodingAgent,
         ListedForItsChat,
@@ -1080,6 +1083,9 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         (With::DefaultModel, "harbour"),
         (With::OwnPick, "kite"),
         (With::OwnPickSent, "storm"),
+        (With::OwnPickAndATemporaryChatSent, "kite"),
+        (With::LeftMeanwhile, "storm"),
+        (With::ListedAgainMeanwhile, "harbour"),
         (With::Refused, "harbour"),
         (With::CodingAgent, "harbour"),
         (With::ListedForItsChat, "harbour"),
@@ -1087,6 +1093,7 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.on_unless_set::<methods::ComposerOptions>(verdicts(None));
         daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.returns::<methods::DraftsSave>(Draft::default());
         let list = move |selected: &str| {
             let mut storm = model("storm", "storm");
             if with == With::CodingAgent {
@@ -1119,6 +1126,10 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         });
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, None));
+        store.update(cx, |_, cx| {
+            cx.observe_self(ComposerStore::keep_new_chats_model)
+                .detach()
+        });
         let open = |chat: Option<&str>, cx: &mut TestAppContext| {
             store.update(cx, |s, cx| {
                 s.switch_draft(Some(key(chat)), "", cx);
@@ -1127,7 +1138,10 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         };
         open(None, cx);
         cx.run_until_parked();
-        if matches!(with, With::OwnPick | With::OwnPickSent) {
+        if matches!(
+            with,
+            With::OwnPick | With::OwnPickSent | With::OwnPickAndATemporaryChatSent
+        ) {
             store.update(cx, |s, cx| s.select_model("kite", cx));
             cx.run_until_parked();
             assert_eq!(shown(&store, cx).as_deref(), Some("kite"));
@@ -1135,9 +1149,23 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         if with == With::OwnPickSent {
             store.update(cx, |s, _| s.own_model_sent());
         }
+        if with == With::OwnPickAndATemporaryChatSent {
+            store.update(cx, |s, cx| s.set_temporary(true, cx));
+            cx.run_until_parked();
+            store.update(cx, |s, _| s.own_model_sent());
+        }
         open(Some("c1"), cx);
         cx.run_until_parked();
+        let answer = daemon.hold::<methods::ModelsSelect>();
         store.update(cx, |s, cx| s.select_model("storm", cx));
+        cx.run_until_parked();
+        match with {
+            With::LeftMeanwhile => open(Some("c2"), cx),
+            With::ListedAgainMeanwhile => store.update(cx, |s, cx| s.refresh_models(cx)),
+            _ => {}
+        }
+        cx.run_until_parked();
+        answer.release();
         cx.run_until_parked();
 
         let _list = daemon.hold::<methods::ModelsList>();

@@ -99,9 +99,16 @@ pub(super) struct NewChatModel {
     /// kind has one.
     along: Option<String>,
     place: NewChatPlace,
-    /// New Chat's list names a model picked there, which no other chat's pick changes
-    /// until a message takes it.
-    pub(super) usual_is_picked: bool,
+}
+
+/// What New Chat was on last, whatever is shown since: it names that until its own list
+/// has come.
+#[derive(Default)]
+pub(super) struct UsualModel {
+    model: Option<ModelSummary>,
+    /// It was picked in New Chat, which no other chat's pick changes until a message
+    /// takes it.
+    is_picked: bool,
 }
 
 /// Where a call goes ([`ComposerStore::call_goes_to`]).
@@ -140,7 +147,7 @@ impl ComposerStore {
         let of_a_chat = |asked: &conduit_protocol::ModelListQuery| asked.chat_id.is_some();
         if self.chat_id().is_none() && self.models_for.as_ref().is_some_and(of_a_chat) {
             // That list may be another service's alone.
-            return self.usual_model.as_ref();
+            return self.usual_model.model.as_ref();
         }
         find_model(list, list.selected_id.as_deref()?)
     }
@@ -154,23 +161,32 @@ impl ComposerStore {
             let selected = list.selected_id.as_deref();
             let usual = selected.and_then(|id| find_model(list, id).cloned());
             let id = |model: &Option<ModelSummary>| model.as_ref().map(|m| m.id.clone());
-            self.new_chat_model.usual_is_picked &= id(&usual) == id(&self.usual_model);
-            self.usual_model = usual;
+            self.usual_model.is_picked &= id(&usual) == id(&self.usual_model.model);
+            self.usual_model.model = usual;
         }
     }
 
-    /// The daemon took a pick in the chat `asked` names, and `list` is its answer. With
-    /// no Default Model, New Chat is on what was picked last in any chat, but for
-    /// a coding agent and a model that is only listed for its chat.
-    pub(super) fn note_pick(&mut self, list: &ModelList, asked: &conduit_protocol::ModelListQuery) {
+    /// The daemon took a pick in the chat `asked` names, and `list` is its answer, in that
+    /// `order`: it counts also where that chat was left since. With no Default
+    /// Model, New Chat is on what was picked last in any chat, but for a coding agent
+    /// and a model that is only listed for its chat.
+    pub(super) fn note_pick(
+        &mut self,
+        list: &ModelList,
+        asked: &conduit_protocol::ModelListQuery,
+        order: (u64, i64, u64),
+    ) {
+        if self.list_query() == *asked && !self.newer_answer(asked, order) {
+            return;
+        }
         if asked.chat_id.is_none() {
             if !asked.temporary {
                 self.note_usual_model(list, asked);
-                self.new_chat_model.usual_is_picked = true;
+                self.usual_model.is_picked = true;
             }
             return;
         }
-        if self.new_chat_model.usual_is_picked || list.default_id.is_some() {
+        if self.usual_model.is_picked || list.default_id.is_some() {
             return;
         }
         let in_the_picker = |id: &str| {
@@ -181,7 +197,17 @@ impl ComposerStore {
         if let Some(model) = picked.and_then(|id| find_model(list, id))
             && model.agent.is_none()
         {
-            self.usual_model = Some(model.clone());
+            self.usual_model.model = Some(model.clone());
+        }
+    }
+
+    /// The first message of the new chat shown went. The daemon hands New Chat's pick on
+    /// with it, unless that box had one of its own, or is a temporary chat's.
+    pub(super) fn usual_pick_sent(&mut self) {
+        let usual = self.usual_model.model.as_ref().map(|m| m.id.as_str());
+        let takes = |picked: String| usual == Some(picked.as_str());
+        if !self.list_query().temporary && self.picked_here().is_none_or(takes) {
+            self.usual_model.is_picked = false;
         }
     }
 
