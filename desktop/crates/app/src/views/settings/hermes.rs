@@ -8,8 +8,8 @@
 //! * for the connection in use: **Server Status** (reachable, what it can
 //!   do, what it reports), **Scheduled Agents** (Review Schedules opens
 //!   them in the main window), **Skills** and **Toolsets** (the catalog),
-//!   and on a Desktop Gateway the gateway's own **Chat**, **Safety** and
-//!   **Archiving** settings ([`super::hermes_agent`]) and **MCP Servers**:
+//!   and last, on a Desktop Gateway, the gateway's own **Chat**, **Safety**
+//!   and **Archiving** settings ([`super::hermes_agent`]) and **MCP Servers**:
 //!   test, sign in, an API key, tools on or off, remove (asked first), add
 //!   one of the user's own or from Hermes's catalog.
 //!
@@ -159,20 +159,11 @@ pub fn sections(
         }
         return out;
     }
-    // Reachable and what it can do; then what is managed on it (MCP
-    // servers, schedules), what the agent brings (skills, toolsets), and
-    // last, as on a phone, the server's own report.
+    // Reachable and what it can do; then what is managed on it (schedules,
+    // conversations), what the agent brings (skills, toolsets) and the
+    // server's own report. The agent's own settings are read slowest, one row
+    // until they are several groups: last, where they move nothing.
     out.push(status_section(stores, status.as_ref(), &l, window, cx));
-    let gateway = active.is_some_and(|c| c.mode == "desktop");
-    if gateway {
-        out.extend(super::hermes_agent::sections(
-            stores,
-            agent_fields,
-            &l,
-            window,
-            cx,
-        ));
-    }
     let jobs = status
         .as_ref()
         .and_then(Loaded::ready)
@@ -198,6 +189,16 @@ pub fn sections(
         out.push(
             settings_section(l.hermes_server_status_title(), None, rows, cx).into_any_element(),
         );
+    }
+    let gateway = active.is_some_and(|c| c.mode == "desktop");
+    if gateway {
+        out.extend(super::hermes_agent::sections(
+            stores,
+            agent_fields,
+            &l,
+            window,
+            cx,
+        ));
     }
     out
 }
@@ -1255,5 +1256,89 @@ mod shown_summary_tests {
                 connection_summary_shown(&c, &l, cx).contains("private-gateway.harbour.internal")
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod late_group_tests {
+    use conduit_protocol::{HermesSettingDto, HermesSettingsDto};
+
+    use super::*;
+    use crate::stores::hermes_agent_settings::{Section, flag, keys};
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::settings::hermes_agent::AgentFields;
+
+    /// Settings › Hermes as a whole.
+    struct Page(Stores, gpui_kit::Entity<AgentFields>);
+
+    impl Render for Page {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            div()
+                .flex()
+                .flex_col()
+                .children(sections(&self.0, &self.1, window, cx))
+        }
+    }
+
+    /// The agent's settings, one row until they are read, leave the rest of
+    /// the page in place.
+    #[gpui_kit::test]
+    fn the_agents_settings_leave_the_rest_of_the_page_in_place(cx: &mut gpui_kit::TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.returns::<methods::HermesGatewaySettingsGet>(HermesSettingsDto {
+            available: true,
+            settings: vec![HermesSettingDto {
+                key: keys::CHECKPOINTS.into(),
+                value: flag(false),
+                choices: vec![],
+            }],
+        });
+        let held = daemon.hold::<methods::HermesGatewaySettingsGet>();
+        let connections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "shed",
+            "connection": "0a1b2c3d:shed",
+            "connections": [{
+                "id": "shed", "name": "Potting shed", "active": true,
+                "baseUrl": "http://127.0.0.1:20401", "mode": "desktop",
+            }],
+        }))
+        .expect("a synthetic connection");
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.adopt_connections(connections, cx));
+        let stores_ = stores.clone();
+        let (_, vcx) = cx.add_window_view(|window, cx| {
+            let fields = cx.new(|cx| AgentFields::new(stores_.clone(), window, cx));
+            Page(stores_, fields)
+        });
+        let link = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            vcx.debug_bounds("hermes-capabilities-link")
+                .expect("the way to Capabilities")
+        };
+        let section = |vcx: &gpui_kit::VisualTestContext| {
+            stores
+                .hermes_admin
+                .read_with(vcx, |a, _| a.agent.section.clone())
+        };
+        let before = link(vcx);
+        assert!(matches!(section(vcx), None | Some(Section::Loading)));
+        held.release();
+        assert_eq!(link(vcx), before);
+        assert!(matches!(section(vcx), Some(Section::Ready)));
     }
 }

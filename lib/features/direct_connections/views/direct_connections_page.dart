@@ -394,15 +394,6 @@ class DirectConnectionsContent extends StatelessWidget {
         ),
         const SizedBox(height: Spacing.lg),
       ],
-      if (showOpenWebUi) ...[
-        _OpenWebUiDirectConnectionSection(
-          connections: openWebUiConnections,
-          onAdd: onAddOpenWebUi ?? onAdd,
-          onEdit: onEditOpenWebUi ?? onEdit,
-          onRetry: onRetryOpenWebUi,
-        ),
-        const SizedBox(height: Spacing.xl),
-      ],
       _DirectConnectionSection(
         title: showOpenWebUi
             ? l10n.deviceDirectConnectionsSectionTitle
@@ -422,6 +413,16 @@ class DirectConnectionsContent extends StatelessWidget {
         onEdit: onEditMcp,
         onRetry: onRetryMcp,
       ),
+      // Read from the server, so it comes late: last, where it moves nothing.
+      if (showOpenWebUi) ...[
+        const SizedBox(height: Spacing.xl),
+        _OpenWebUiDirectConnectionSection(
+          connections: openWebUiConnections,
+          onAdd: onAddOpenWebUi ?? onAdd,
+          onEdit: onEditOpenWebUi ?? onEdit,
+          onRetry: onRetryOpenWebUi,
+        ),
+      ],
     ];
 
     return _buildDirectConnectionsScaffold(

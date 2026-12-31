@@ -246,10 +246,10 @@ void main() {
         _l10n.openWebUiDirectConnectionsMovedToTether,
       );
       expect(moved.items.single.kind, NativeSheetItemKind.info);
-      // The choice of where chats are kept is there all the same, above it.
-      final history = page.sections[page.sections.indexOf(moved) - 1];
-      expect(history.items.single.id, directRowId('history-sync'));
-      expect(history.items.single.value, isTrue);
+      // The choice of where chats are kept is there all the same.
+      final history = [for (final section in page.sections) ...section.items]
+          .singleWhere((row) => row.id == directRowId('history-sync'));
+      expect(history.value, isTrue);
     });
 
     test('lists server and device providers apart, each opening its '
@@ -269,7 +269,7 @@ void main() {
       final titles = page.sections.map((section) => section.title).toList();
       expect(
         titles,
-        containsAllInOrder(['Open WebUI Server', 'On This Device']),
+        containsAllInOrder(['On This Device', 'Open WebUI Server']),
       );
       final rows = [for (final section in page.sections) ...section.items];
       final server = rows.singleWhere(
