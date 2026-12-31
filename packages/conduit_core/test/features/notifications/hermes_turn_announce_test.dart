@@ -1327,7 +1327,7 @@ void main() {
       true,
       true,
     ),
-    // Sent, and nobody knows: if it ran, Hermes tells of it.
+    // Sent, and nobody knows: it may never have become a turn.
     (
       'whose start timed out, with push for that,',
       () => _ScriptedHermesApi(null)
@@ -1337,7 +1337,7 @@ void main() {
         ),
       false,
       true,
-      false,
+      true,
     ),
     (
       'whose start timed out',

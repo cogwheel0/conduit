@@ -340,6 +340,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/navigation/providers/listed_chat_name.dart'
+    show listedChatName;
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
@@ -387,6 +389,8 @@ import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef;
 import 'package:conduit_core/features/chat/services/reviewer_mode_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads, notificationsDeliveredNow;

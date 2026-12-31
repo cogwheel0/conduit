@@ -1740,22 +1740,13 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
   }
 
-  // Whether Hermes has the turn, or may: what surely never came there, only this
-  // app can tell.
+  // Whether Hermes has the turn: what fails before, only this app can tell.
   var taken = false;
-  void mayHaveTurn(String told) {
-    taken = true;
-    _markToldToHermes(
-      ref,
-      owner._conversationSnapshot,
-      assistantMessageId,
-      told,
-    );
-  }
 
   // A prompt kept off a model switch counts as sent once Hermes took it,
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
+    taken = true;
     // Its own record: a newer edit of the question can have its id by now.
     kept?.safe().ignore();
     ChatMessage accepted(ChatMessage message) =>
@@ -2406,7 +2397,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         }
         markPromptAccepted();
       },
-      onMayHaveTurn: () => mayHaveTurn(told),
+      onMayHaveTurn: () => _markToldToHermes(
+        ref,
+        owner._conversationSnapshot,
+        assistantMessageId,
+        told,
+      ),
       onPromptStored: (stored) {
         final rowId = stored.rowId;
         projection.turnStoredIn(stored.turnRowIds);
@@ -2548,7 +2544,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     appendStatus: appendProjectedStatus,
     updateMessage: updateProjectedMessage,
     reportStopError: reportTerminalCleanupError,
-    onMayHaveTurn: () => mayHaveTurn(told),
+    onMayHaveTurn: () => _markToldToHermes(
+      ref,
+      owner._conversationSnapshot,
+      assistantMessageId,
+      told,
+    ),
     onTurnAccepted: markPromptAccepted,
     reach: _hermesReachWait(ref, owner),
     onSessionRefused: markSessionRefused,
