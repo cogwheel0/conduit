@@ -3,6 +3,8 @@ import 'package:dio/dio.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart'
+    show HermesPendingDesktopDecision;
 
 final class HermesResponseStream {
   const HermesResponseStream({
@@ -184,6 +186,17 @@ abstract interface class HermesSessionTurns {
 
   /// Stops the one that runs in session [storedId].
   Future<void> interrupt(String storedId);
+}
+
+/// What a gateway's sessions wait for the person on, whoever asked there.
+abstract interface class HermesSessionPrompts implements HermesSessionTurns {
+  /// What session [storedId] waits on.
+  Future<List<HermesPendingDesktopDecision>> pendingDecisionsForSession(
+    String storedId,
+  );
+
+  /// Tells of a session that has something new to read, what it waits on included.
+  Stream<String> get transcriptChanges;
 }
 
 /// A Desktop Gateway a new session can be given the chat so far on: one
