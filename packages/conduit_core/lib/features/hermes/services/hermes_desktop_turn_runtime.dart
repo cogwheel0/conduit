@@ -123,10 +123,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // a session authority's within the event's own `replay_epoch`. A number
     // counts once the event is shown, not when it waits for the prompt's
     // acknowledgement, and only within its domain (the runtime session and
-    // that epoch): a new domain starts afresh. A legacy socket that drops
-    // mid-turn asks the new one for what came after [lastSeq] instead of
-    // reading the whole history again, when the gateway is the same
-    // process; a session authority reconciles through its admission.
+    // that epoch): a new domain starts afresh. A turn whose socket drops asks
+    // the new one for what came after [lastSeq], when the epoch is the same;
+    // on a session authority its admission says whether it is over.
     var replayEpoch = _replayEpochOf(_rpc.readyPayload);
     (String, String?)? seqDomain;
     int? lastSeq;
@@ -481,9 +480,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       disconnectReconciliationRunning = true;
       droppedAgain = false;
       final replayFrom = lastSeq;
-      final epochBefore = replayEpoch;
+      // A session authority numbers each session's events in an epoch of its own.
+      final epochBefore = canonical ? seqDomain?.$2 : replayEpoch;
       final replayable =
-          !canonical &&
           replayFrom != null &&
           epochBefore != null &&
           seqDomain == (activeRuntimeId, epochBefore);
@@ -511,7 +510,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           if (terminal) return;
           final epochNow = _replayEpochOf(_rpc.readyPayload);
           if (replayable &&
-              epochNow == epochBefore &&
+              (canonical || epochNow == epochBefore) &&
               reconciled.binding.runtimeId == activeRuntimeId) {
             final missed = await _replayMissedEvents(
               runtimeId: activeRuntimeId,
@@ -1019,6 +1018,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           params: {
             'session_id': runtimeId,
             'last_seen': after,
+            if (_canonical) ...{'last_sequence': after, 'replay_epoch': epoch},
             ..._sessionScope(storedId),
           },
         ),
@@ -1052,6 +1052,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
               : <String, dynamic>{},
           sessionId: frame['session_id']?.toString() ?? runtimeId,
           seq: seq,
+          replayEpoch: _canonical ? epoch : null,
           executionGeneration: generation is int ? generation : null,
           admissionId: validateHermesOpaqueIdentifier(frame['admission_id']),
         ),

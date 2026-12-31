@@ -325,6 +325,11 @@ final class ConversationReads {
   void _fromServer(String conversationId) => _waiting[conversationId]?.call();
 }
 
+/// This device keeps no such chat, and no server is asked for it: it is gone.
+final class ChatNotKeptException extends StateError {
+  ChatNotKeptException(super.message);
+}
+
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;
@@ -503,10 +508,10 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   }
 
   if (preferredStorage == ChatStorageKind.directLocal) {
-    throw StateError('On-device conversation is unavailable');
+    throw ChatNotKeptException('On-device conversation is unavailable');
   }
   if (hermesSessionChat) {
-    throw StateError('A Hermes chat is not stored on a server');
+    throw ChatNotKeptException('A Hermes chat is not stored on a server');
   }
   // A LibreChat chat is never fetched from Open WebUI, whatever its id: one
   // not stored yet, or without its messages, comes from its own server. So
@@ -552,6 +557,11 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
 
   if (openWebUiOwnership == null ||
       !openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
+    // The demo's chats are stored nowhere: the list has them whole.
+    if (demoIsOn(ref.read)) {
+      final chats = await ref.read(conversationsProvider.future);
+      return chats.firstWhere((chat) => chat.id == rawConversationId);
+    }
     throw OpenWebUiConversationOwnershipException(
       OpenWebUiConversationOwnershipFailureReason.unavailable,
     );

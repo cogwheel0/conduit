@@ -171,6 +171,7 @@ final class _Gateway {
     'session_id': 'rt-1',
     'payload': payload,
     'seq': ++_seq,
+    if (authority) 'replay_epoch': ?epoch,
   };
 
   /// Sends [frame] (a [numbered] event) on the open socket.
@@ -914,6 +915,56 @@ void main() {
       check(asked['session_id']).equals('rt-1');
       check(asked['last_seen']).equals(2);
       check(dropped.transcriptChanges).isEmpty();
+    });
+
+    /// Ordering: the socket drops after "Tide " while the turn runs on; the words
+    /// of that time come before the ones the new socket brings. The end, which
+    /// holds the whole answer, is not needed for them.
+    test('a session authority is asked for what it missed too', () async {
+      for (final lost in [false, true]) {
+        final gateway = _Gateway(authority: true, epoch: 'ep-1')
+          ..running = true;
+        final dropped = await dropMidTurn(gateway);
+        final since = [
+          gateway.numbered('message.delta', {'text': 'tables are '}),
+        ];
+        final live = [
+          gateway.numbered('message.delta', {'text': 'posted.'}),
+          gateway.numbered('session.info', {'running': false}),
+        ];
+        void goesOn() {
+          live.forEach(gateway.send);
+          live.clear();
+        }
+
+        gateway.handler = (method, params) {
+          if (method == 'prompt.receipt') {
+            goesOn();
+            return {'status': 'running'};
+          }
+          if (method != 'session.events.since') return null;
+          goesOn();
+          return {
+            'events': lost ? <Object?>[] : since,
+            'latest_seq': 5,
+            'truncated': lost,
+            'epoch': 'ep-1',
+            'replay_epoch': 'ep-1',
+          };
+        };
+
+        final events = await dropped.events;
+
+        check(because: 'lost: $lost', _text(events))
+            .equals(lost ? 'Tide posted.' : 'Tide tables are posted.');
+        final asked = gateway.calls('session.events.since').single;
+        check(asked['session_id']).equals('rt-1');
+        check(asked['last_sequence']).equals(2);
+        check(asked['replay_epoch']).equals('ep-1');
+        // What could not be had again is read from the chat.
+        check(dropped.transcriptChanges)
+            .deepEquals([if (lost) 'stored-1']);
+      }
     });
 
     /// Ordering: the socket drops after "Tide "; the replay of "tables

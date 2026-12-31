@@ -10,10 +10,12 @@
 //!   spliced in by key (common prefix and suffix); a refetch remeasures
 //!   every row (keeping the scroll position); a streaming tick remeasures
 //!   only the live row.
+//! * **A sent message** goes to the top and stays there while its answer grows
+//!   below it ([`turn_pin`]); Quick Ask has none.
 //! * **Stick to bottom** while streaming: the list follows its tail until
-//!   the user scrolls up, and again once they scroll back down. Sending a
-//!   message jumps to the end. (Following must be paused before a
-//!   programmatic `scroll_by`, or the list snaps back.) Following lays out
+//!   the user scrolls up, and again once they scroll back down. (Following
+//!   must be paused before a programmatic `scroll_by`, or the list snaps
+//!   back.) Following lays out
 //!   from the end, and a top-aligned list clamps what does not fill the
 //!   window to the top, so the change from a short chat to a tall one is
 //!   continuous: no jump the moment it overflows. Once the last word of an
@@ -38,6 +40,7 @@ mod focus_moves;
 pub use find::find_fills;
 mod reading;
 mod rest;
+mod turn_pin;
 pub use find::{FindMatch, FindPart, find_ranges};
 
 use std::collections::{HashMap, HashSet};
@@ -147,6 +150,15 @@ pub struct Transcript {
     chase_quiet: u8,
     /// Where the view stays once an answer has ended ([`rest`]).
     rest: Option<rest::Rest>,
+    /// The question at the top of the page, or on its way there.
+    turn_pin: Option<turn_pin::TurnPin>,
+    /// The list has a row of room under the last ([`turn_pin`]).
+    has_room: bool,
+    /// A message of the queue is on its way out.
+    queue_sends: bool,
+    newest_question: Option<String>,
+    /// Whether a message of the queue is pinned as it goes. Not in Quick Ask.
+    pins_queued: bool,
     /// The view rested there: the next growth is followed from here.
     parked: bool,
     /// The newest answer as the last sync saw it: the view rests as it ends.
@@ -229,9 +241,6 @@ const ROW_CACHE: usize = 400;
 
 /// The fade at the top that earlier messages slide under.
 const TOP_FADE: f32 = 20.;
-/// How far above the chat's end the view goes before the scroll-to-bottom
-/// button shows, and where it sits over the transcript's bottom edge.
-const SCROLL_BUTTON_AFTER: f32 = 120.;
 const SCROLL_BUTTON_INSET: f32 = 12.;
 /// How far the fade reaches above a floating composer (SPEC: 96 from the
 /// window's bottom, over a 44 composer 16 up).
@@ -429,6 +438,11 @@ impl Transcript {
             chase_fresh: false,
             chase_quiet: 0,
             rest: None,
+            turn_pin: None,
+            has_room: false,
+            queue_sends: false,
+            newest_question: None,
+            pins_queued: true,
             parked: false,
             newest: NewestAnswer::Other,
             focus: cx.focus_handle(),
@@ -530,8 +544,11 @@ impl Transcript {
         if !row.read(cx).editing() {
             return false;
         }
-        if !self.is_on_page(ix) {
-            self.end_rest();
+        let there = self.is_on_page(ix);
+        if !there || self.chase.is_some() {
+            self.let_go();
+        }
+        if !there {
             self.list.scroll_to(gpui_kit::ListOffset {
                 item_ix: ix,
                 offset_in_item: px(0.),
@@ -574,9 +591,11 @@ impl Transcript {
         BOTTOM_INSET + self.composer_room.get()
     }
 
-    /// Leaves the edge fades to the window (see `painted_fades`).
+    /// Leaves the edge fades to the window (see `painted_fades`), and pins nothing:
+    /// Quick Ask's area is too low for that.
     pub fn without_painted_fades(mut self) -> Self {
         self.painted_fades = false;
+        self.pins_queued = false;
         self
     }
 
@@ -595,8 +614,9 @@ impl Transcript {
         // What is being read stays where it is on screen (the inset grows
         // over it): the scroll moves by the same amount, across row
         // boundaries (only the list's very top stops it). A list following
-        // its end keeps the end where it is anyway.
-        if !self.follows_end() {
+        // its end keeps the end where it is anyway, and a pinned question goes
+        // with the header.
+        if !self.follows_end() && !self.holds_turn() {
             self.list.scroll_by(px(delta));
             self.rests_here();
         }
@@ -612,9 +632,10 @@ impl Transcript {
         &self.list
     }
 
-    /// Follows the end again (after sending).
+    /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.let_go();
+        self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
         cx.notify();
@@ -682,6 +703,8 @@ impl Transcript {
         let answer_moved =
             live_ix.is_some() && !sent && (keys != self.keys || revisions.0 != self.seen.0);
         let newest = newest_answer(store);
+        let was_at_end =
+            self.follows_end() || self.parked || matches!(self.rest, Some(rest::Rest::At { .. }));
         let top = self.time_lines.top(&self.list, &self.keys);
         if (keys != self.keys || store.is_streaming()) && self.rest.is_some() {
             self.parked |= matches!(self.rest, Some(rest::Rest::At { .. }));
@@ -700,6 +723,7 @@ impl Transcript {
                 .count();
             if old.is_empty() {
                 self.list.reset(keys.len());
+                self.has_room = false;
                 self.list.set_follow_mode(FollowMode::Tail);
             } else {
                 // Rows only added at the end: the answer arriving.
@@ -735,6 +759,7 @@ impl Transcript {
         self.time_lines
             .settle(top, &self.list, self.store.read(cx), cx);
         self.seen = revisions;
+        self.turn_pin_follows(was_at_end, cx);
         let was = std::mem::replace(&mut self.newest, newest);
         match (&was, &self.newest) {
             (NewestAnswer::Writing, NewestAnswer::Done { .. }) => self.rest_soon(cx),
@@ -750,7 +775,9 @@ impl Transcript {
             ) if before == key => self.rest_now(),
             _ => {}
         }
-        if (written || answer_moved) && !self.follows_answers(cx) {
+        if self.turn_pin.is_some() {
+            // The answer grows below the question.
+        } else if (written || answer_moved) && !self.follows_answers(cx) {
             // Response Auto-Scroll off: the answer is written below the
             // view, which stays where it is (a send still went to the end).
             self.let_go();
@@ -767,6 +794,7 @@ impl Transcript {
     fn let_go(&mut self) {
         self.chase = None;
         self.end_rest();
+        self.let_go_of_turn();
         self.parked = false;
     }
 
@@ -884,6 +912,7 @@ impl Transcript {
             let _ = weak.update(cx, |t, cx| {
                 // The user took the wheel.
                 t.let_go();
+                t.scrolled_with_turn_pin();
                 let away = t.is_away_from_end();
                 if away != t.away_from_end {
                     t.away_from_end = away;
@@ -897,14 +926,16 @@ impl Transcript {
         }
     }
 
-    /// Whether the view is more than [`SCROLL_BUTTON_AFTER`] above the
-    /// chat's end and not following it (as last laid out).
+    /// Whether the chat goes on below the view, which doesn't follow it (as last
+    /// laid out).
     fn is_away_from_end(&self) -> bool {
-        if self.list.is_following_tail() {
+        if self.follows_end() {
             return false;
         }
-        self.reachable_end()
-            .is_some_and(|end| end - self.scroll_offset() > SCROLL_BUTTON_AFTER)
+        self.reachable_end().is_some_and(|end| {
+            let below = end - self.scroll_offset();
+            turn_pin::shows_jump(self.away_from_end, self.turn_moves(), below)
+        })
     }
 
     /// The furthest the list scrolls (points from its top, as last laid
@@ -916,7 +947,8 @@ impl Transcript {
     fn reachable_end(&self) -> Option<f32> {
         let viewport = self.list.viewport_bounds();
         let at = -self.list.scroll_px_offset_for_scrollbar().y;
-        let extent = self.list.max_offset_for_scrollbar().y;
+        let room = px(self.measured_room());
+        let extent = self.list.max_offset_for_scrollbar().y - room;
         let rows = if extent > px(0.) {
             extent + viewport.size.height
         } else {
@@ -1122,6 +1154,9 @@ impl Transcript {
     }
 
     fn render_row(&mut self, ix: usize, cx: &mut App) -> AnyElement {
+        if ix == self.keys.len() {
+            return turn_pin::room();
+        }
         let store = self.store.read(cx);
         let Some(row) = store.rows().get(ix).copied() else {
             return div().into_any_element();
@@ -1657,6 +1692,7 @@ impl Render for Transcript {
         self.refresh_find(cx);
         self.refresh_reading(cx);
         self.step_chase(window, cx);
+        self.step_turn_pin(window, cx);
         self.reveal_focused(window, cx);
         self.step_rest(window, cx);
         let t = cx.conduit().clone();
@@ -1829,6 +1865,7 @@ mod tests {
     mod pictures;
     mod ran_out;
     mod time_lines;
+    mod turn_pin;
     use std::rc::Rc;
 
     use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
@@ -2282,7 +2319,7 @@ mod tests {
         for _ in 0..20 {
             frame(&transcript, 16, cx);
         }
-        // 180 above the end: past the 120 pt threshold, though the
+        // 180 above the end: past the threshold, though the
         // scrollbar's extent (no paddings: 12 + 32 + 60 short) says 76.
         transcript.update(cx, |t, _| {
             t.stop_following();
@@ -2305,7 +2342,6 @@ mod tests {
             vec![message("u1", "user", "Which glaze?"), answer("a1", 5, &[])],
             cx,
         );
-        transcript.update(cx, |t, _| t.composer_room().set(180.));
         draw(&transcript, cx);
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         transcript.update(cx, |t, _| {
@@ -2326,19 +2362,20 @@ mod tests {
                 )
             })
             .sum();
-        // At the top, the padded end is under 120 below: the scrollbar's
-        // extent (0, rows fitting) plus the paddings would say 224.
-        let end = rows + 12. + BOTTOM_INSET + 180. - VIEWPORT;
+        // At the top, the padded end is 40 below: the scrollbar's extent (0,
+        // rows fitting) plus the paddings would say more.
+        let room = VIEWPORT + 40. - rows - 12. - BOTTOM_INSET;
         assert!(
-            rows < VIEWPORT && end > 0. && end < 120.,
-            "the premise: {rows} of rows fit, the paddings overflow by {end}"
+            rows < VIEWPORT && room > 40.,
+            "the premise: {rows} of rows fit, {room} of composer does not"
         );
+        transcript.update(cx, |t, _| t.composer_room().set(room));
         for _ in 0..20 {
             frame(&transcript, 16, cx);
         }
         assert!(
             cx.debug_bounds("scroll-to-bottom").is_none(),
-            "shown less than 120 from the end"
+            "shown 40 from the end"
         );
     }
 

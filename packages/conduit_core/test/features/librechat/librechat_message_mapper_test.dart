@@ -572,6 +572,64 @@ void main() {
       ]);
     });
 
+    test('wait for the end of an anchor still being written', () {
+      String shown(String text, {bool inProgress = true}) => '${[
+        for (final item in LibreChatMessageMapper.outputItems(
+          [
+            {'type': 'text', 'text': text},
+          ],
+          inProgress: inProgress,
+          citations: LibreChatCitations.fromAttachments([
+            {
+              'type': 'web_search',
+              'web_search': {
+                'turn': 0,
+                'organic': [
+                  {'title': 'A', 'link': 'https://a.example'},
+                ],
+              },
+            },
+          ]),
+        ))
+          ((item['content'] as List).single as Map)['text'],
+      ].single}';
+      check(shown('Noon\ue202turn0sea')).equals('Noon');
+      for (final part in [r'\', r'\u', r'\ue', r'\ue2', r'\ue20', r'\ue202']) {
+        check(because: part, shown('Noon$part')).equals('Noon');
+      }
+      check(shown(r'Noon\ue202turn0search0')).equals('Noon');
+      check(shown('Noon\ue202turn0search0.')).equals('Noon [1].');
+      check(
+        shown('Noon\ue202turn0search0', inProgress: false),
+      ).equals('Noon [1]');
+    });
+
+    test('keep the numbers a saved copy gave its sources', () {
+      final citations = LibreChatCitations.fromAttachments(
+        [
+          {
+            'type': 'web_search',
+            'web_search': {
+              'turn': 1,
+              'organic': [
+                {'title': 'B', 'link': 'https://b.example'},
+              ],
+            },
+          },
+        ],
+        // Two without an id take their places in the list.
+        known: ['', '', '0/references/2', '0/organic/0'],
+      );
+      check(
+        citations.rewrite(
+          'a\ue202turn0search0 b\ue202turn0ref2 c\ue202turn1search0 '
+          'd\ue202turn1search0 e\ue202turn0search1',
+        ),
+      ).equals('a [4] b [3] c [5] d [5] e');
+      check([for (final source in citations.sources) source['id']])
+          .deepEquals(['1/organic/0']);
+    });
+
     test('drop anchors to sources that do not exist', () {
       check(
         LibreChatCitations.none().rewrite('Hiturn3search9 there'),

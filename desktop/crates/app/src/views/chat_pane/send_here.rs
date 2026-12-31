@@ -84,7 +84,7 @@ impl ChatPane {
         let replied = (store.read(cx).takes_replies())
             .then(|| self.composer_store.read(cx).sent_from())
             .flatten();
-        chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        chat.transcript.update(cx, |t, cx| t.pin_sent(false, cx));
         let composer = self.composer.downgrade();
         let models = self.composer_store.downgrade();
         let account = self.account.clone();
