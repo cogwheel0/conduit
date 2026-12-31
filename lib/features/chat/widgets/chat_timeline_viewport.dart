@@ -741,8 +741,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         _freeAnchor = null;
         final target =
             contentTop - place.offsetForContentHeight(_contentHeight(place));
-        // The rest of a long answer comes over the next frames.
-        if (target <= newMetrics.maxScrollExtent + _geometryEpsilon) {
+        // The rest of a long answer comes over the next frames, and that of
+        // one being written as it is.
+        if (target <= newMetrics.maxScrollExtent + _geometryEpsilon ||
+            widget.turnEnded &&
+                _comingRows.isEmpty &&
+                !_isOlderCopy(_messageIds)) {
           _awaitedPlace = null;
         }
         return target
@@ -1032,12 +1036,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
 
     if (messageIdsChanged) {
       if (!_initialPositionResolved && _messageIds.isNotEmpty) {
-        if (previousMessageIds.isEmpty) {
+        final turnComes =
+            _isOlderCopy(previousMessageIds) && !_isOlderCopy(_messageIds);
+        if (previousMessageIds.isEmpty || turnComes) {
           // An asynchronously loaded transcript starts one bounded settlement
           // phase after the empty fallback. Layout-maintenance re-arms within
           // either phase never reset this monotonic retry budget.
           _initialPositionAttempts = 0;
         }
+        // It may be on its way to the end of the older copy.
+        if (turnComes) _invalidateInitialPositionCallback();
         _initialEmptyFallbackVisible = false;
         _scheduleInitialPositionCallback(_restoreInitialPosition);
       }
@@ -1439,6 +1447,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return ChatScrollAnchor(
       messageId: best.id,
       offsetWithinMessage: best.rect.top + _leadOf(best.id) - insetY,
+      lastMessageId: _messageIds.last,
     );
   }
 
@@ -1970,9 +1979,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     });
   }
 
+  /// Whether [messages] lack the last one there was as the chat was left.
+  bool _isOlderCopy(List<String> messages) {
+    final last = widget.initialAnchor?.lastMessageId;
+    return last != null && !messages.contains(last);
+  }
+
   void _finishInitialPosition(int ownerGeneration) {
     if (!_ownsInitialPosition(ownerGeneration)) return;
     _invalidateInitialPositionCallback();
+    if (_isOlderCopy(_messageIds)) _awaitedPlace = widget.initialAnchor;
     _freeAnchor = _captureVisibleMaintenanceAnchor();
     setState(() {
       _initialPositionResolved = true;

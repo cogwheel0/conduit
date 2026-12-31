@@ -173,6 +173,159 @@ void _restsOrGoesAlong() {
       });
     }
 
+    for (final frames in [1, 40]) {
+      testWidgets('opens at the place it was left at, where '
+          'the turn comes $frames frames after an older copy', (tester) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        final active = app.read(activeConversationProvider.notifier);
+        final running = said('a2', 'assistant', _answer(9)).copyWith(
+          isStreaming: true,
+        );
+        app.read(chatMessagesProvider.notifier).answersAskedHere.add(running);
+        try {
+          await opened(tester, app, [asked, answered, later, running]);
+          final list = find.byType(ChatTimelineViewport);
+          for (var i = 0; !_lines(tester).containsKey('markLaterx'); i++) {
+            check(i).isLessThan(60);
+            await tester.timedDragFrom(
+              tester.getCenter(list),
+              const Offset(0, 150),
+              const Duration(milliseconds: 160),
+            );
+            await _settle(tester);
+          }
+          final finger = await tester.startGesture(tester.getCenter(list));
+          // What a drag needs to begin with moves nothing.
+          await finger.moveBy(const Offset(0, -20));
+          await tester.pump(const Duration(milliseconds: 16));
+          await finger.moveBy(
+            Offset(0, 118 - _lines(tester)['markLaterx']!),
+          );
+          await tester.pump(const Duration(milliseconds: 400));
+          await finger.up();
+          await _settle(tester);
+          check(_lines(tester)['markLaterx']!).isCloseTo(118, 1);
+          final left = _lines(tester);
+
+          active.set(
+            _chat('next').copyWith(
+              messages: [said('n', 'assistant', 'markNextx At noon.')],
+            ),
+          );
+          await _settle(tester);
+          void back(List<ChatMessage> messages, int day) => active.set(
+            _chat('read').copyWith(
+              messages: messages,
+              updatedAt: DateTime.utc(2026, 7, day),
+            ),
+          );
+          back([asked, answered], 14);
+          for (var i = 0; i < frames; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          back([asked, answered, later, running], 15);
+          await tester.pump(const Duration(milliseconds: 16));
+          for (var i = 0; i < 30; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final now = _lines(tester);
+            if (now.isEmpty) {
+              check(because: 'hidden for a moment only', i).isLessThan(8);
+            } else {
+              check(
+                because: 'frame $i',
+                now['markLaterx'],
+              ).equals(left['markLaterx']);
+            }
+          }
+        } finally {
+          app.read(chatMessagesProvider.notifier).finishStreaming();
+          await close();
+        }
+      });
+    }
+
+    testWidgets('stays at its end in every frame, where an earlier answer gets '
+        'its height only then, and in pieces', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      void show(String earlier, int day) => app
+          .read(activeConversationProvider.notifier)
+          .set(
+            _chat('read').copyWith(
+              updatedAt: DateTime.utc(2026, 7, day),
+              messages: [
+                asked,
+                said('a', 'assistant', earlier),
+                for (var i = 0; i < 5; i++) ...[
+                  said('q$i', 'user', 'And then?'),
+                  said('a$i', 'assistant', 'markShort${i}x At six.'),
+                ],
+              ],
+            ),
+          );
+      double height() {
+        final metrics = tester
+            .widget<ChatTimelineViewport>(find.byType(ChatTimelineViewport))
+            .controller
+            .metrics!;
+        return metrics.maxScrollExtent - metrics.minScrollExtent;
+      }
+
+      try {
+        show('So.', 14);
+        await _settle(tester);
+        final before = _lines(tester);
+        check(before).containsKey('markShort4x');
+
+        show(_answer(137), 15);
+        final heights = <double>{};
+        for (var frame = 0; frame < 40; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          heights.add(height());
+          final now = _lines(tester);
+          check(
+            because: 'frame $frame',
+            {for (final line in before.keys) line: now[line]},
+          ).deepEquals(before);
+        }
+        check(because: 'it comes in pieces', heights.length).isGreaterThan(3);
+      } finally {
+        await close();
+      }
+    });
+
+    testWidgets('goes along again with an answer it was left going along with', (
+      tester,
+    ) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final active = app.read(activeConversationProvider.notifier);
+      final chat = app.read(chatMessagesProvider.notifier);
+      final running = answered.copyWith(isStreaming: true);
+      chat.answersAskedHere.add(running);
+      try {
+        final left = await opened(tester, app, [asked, running]);
+        check(left).containsKey('markEndx');
+        active.set(
+          _chat('next').copyWith(
+            messages: [said('n', 'assistant', 'markNextx At noon.')],
+          ),
+        );
+        await _settle(tester);
+        await opened(tester, app, [
+          asked,
+          running.copyWith(
+            content: '${running.content}\n\n${_answer(9)}\n\nmarkMorex',
+          ),
+        ]);
+        check(_lines(tester)).containsKey('markMorex');
+        chat.appendToLastMessage('\n\n${_answer(9)}\n\nmarkNowx');
+        await _settle(tester);
+        check(_lines(tester)).containsKey('markNowx');
+      } finally {
+        chat.finishStreaming();
+        await close();
+      }
+    });
+
     testWidgets('shows the end of another version of its answer, and stays there '
         'with a question from another device', (tester) async {
       final (:app, :close) = await _open(tester, realCore: true);

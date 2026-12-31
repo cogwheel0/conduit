@@ -49,6 +49,7 @@ Future<ScrollPosition> _openRows(
   ChatTimelineViewportController? controller,
   String? pinned,
   bool restsAtEnd = false,
+  bool settles = true,
 }) async {
   tester.view
     ..physicalSize = const Size(411, 914)
@@ -86,11 +87,11 @@ Future<ScrollPosition> _openRows(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settles) await tester.pumpAndSettle();
   final position = tester
       .state<ScrollableState>(find.byType(Scrollable))
       .position;
-  if (place != null) return position;
+  if (place != null || !settles) return position;
   position.jumpTo(position.maxScrollExtent);
   await tester.pumpAndSettle();
   return position;
@@ -362,6 +363,35 @@ void main() {
       text.value = _lines;
       await tester.pumpAndSettle();
       check(_onScreen(tester)['line 15']).equals(before['line 15']);
+    });
+  }
+
+  // Under a pinned question the place is its own.
+  for (final frames in [0, 1, 2, 3, 30]) {
+    testWidgets('a place in a message that comes $frames frames after an older '
+        'copy of the chat is found', (tester) async {
+      final list = ChatTimelineViewportController();
+      Future<void> show(int count) => _openRows(
+        tester,
+        count,
+        (index) => index == 3
+            ? const SizedBox(height: 3000, child: Text('the answer'))
+            : SizedBox(height: 400, child: Text('short $index')),
+        place: const ChatScrollAnchor(
+          messageId: 'message-2',
+          offsetWithinMessage: 40,
+          lastMessageId: 'message-3',
+        ),
+        controller: list,
+        settles: false,
+      );
+      await show(2);
+      for (var frame = 0; frame < frames; frame++) {
+        await tester.pump();
+      }
+      await show(4);
+      await tester.pumpAndSettle();
+      check(_onScreen(tester)['short 2']).equals(100);
     });
   }
 

@@ -3317,6 +3317,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final id = conversationId ?? _lastConversationId;
     if (id == null) return;
     if (ref.read(chatMessagesProvider).isEmpty) return;
+    // With an answer at the end the page is there again, and goes along.
+    if (_turns.goesAlong(_timelineScrollMode)) {
+      _savedScrollAnchors.remove(id);
+      return;
+    }
     final anchor = _timelineViewportController.captureTopVisibleAnchor();
     if (anchor == null) return;
     _keepScrollAnchor(id, anchor);
