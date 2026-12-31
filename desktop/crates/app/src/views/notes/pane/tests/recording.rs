@@ -490,18 +490,21 @@ fn a_file_refused_for_the_last_accounts_note_is_not_told_to_the_next(
     }
 }
 
-/// A recording kept only after a switch is not told to the next account.
+/// A recording kept only after a switch is not told to the next account; that one
+/// is lost is, as nothing says so later.
 #[gpui_kit::test]
-fn a_recording_kept_for_the_last_accounts_note_is_not_told_to_the_next(
-    cx: &mut gpui_kit::TestAppContext,
-) {
+fn after_a_switch_only_a_lost_recording_is_told(cx: &mut gpui_kit::TestAppContext) {
     use crate::views::sheet::bench::switch_account;
-    for late in [false, true] {
+    for (late, kept) in [(false, true), (true, true), (false, false), (true, false)] {
         let (daemon, stores, area, vcx) = bench::open(cx);
         let pane = bench::pane(&area, vcx);
-        daemon.returns::<methods::NotesAddRecording>(conduit_protocol::NoteRecordings {
-            note_id: "n1".into(),
-            recordings: vec![],
+        daemon.once::<methods::NotesAddRecording>(if kept {
+            Ok(conduit_protocol::NoteRecordings {
+                note_id: "n1".into(),
+                recordings: vec![],
+            })
+        } else {
+            Err(conduit_daemon::protocol::error("x", "no"))
         });
         let keeping = daemon.hold::<methods::NotesAddRecording>();
         pane.update(vcx, |p, cx| {
@@ -513,7 +516,14 @@ fn a_recording_kept_for_the_last_accounts_note_is_not_told_to_the_next(
             switch_account(&stores, vcx);
         }
         drop(keeping);
-        assert_eq!(said(&stores, vcx).len(), usize::from(!late), "late {late}");
+        let told = said(&stores, vcx).len();
+        assert_eq!(
+            told,
+            usize::from(!late || !kept),
+            "late {late}, kept {kept}"
+        );
+        // Quit no longer waits for it, told or not.
+        assert_eq!(pane.read_with(vcx, |p, _| p.recordings_out), 0);
     }
 }
 

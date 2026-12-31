@@ -981,10 +981,15 @@ impl NotePane {
         .detach();
     }
 
+    /// Whether another account than the note's is in charge: it is told nothing.
+    pub(super) fn is_anothers_turn(&self, cx: &App) -> bool {
+        let mine = &self.opened_under;
+        mine.is_some() && self.stores.accounts.read(cx).is_another(mine)
+    }
+
     /// Tells the account the note was opened under, not the next one.
     fn toast(&self, level: NoticeLevel, text: String, cx: &mut App) {
-        let mine = &self.opened_under;
-        if mine.is_some() && self.stores.accounts.read(cx).is_another(mine) {
+        if self.is_anothers_turn(cx) {
             return;
         }
         self.stores
