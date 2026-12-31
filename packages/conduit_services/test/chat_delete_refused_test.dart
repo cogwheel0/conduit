@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/models/model.dart' as core;
@@ -13,7 +14,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
@@ -149,17 +150,17 @@ void main() {
       'takes a new name, a message and another delete', () async {
     await storeAnsweredChat();
     const words = ['How long should the glaze dry?', 'A day.'];
-    expect(await read(), words);
+    check(await read()).isNotNull().deepEquals(words);
     events.attach('window', (_) {});
     subscribeWindow(events, turns, 'window', <String>[chatId]);
 
     owui.chats.refusedChatDeletes.add(chatId);
     final answer = owui.chats.holdChatDeletes = Completer<void>();
-    expect(listed(await chats.delete(chatId)), isEmpty);
+    check(listed(await chats.delete(chatId))).isEmpty();
     await owui.chats.chatDeleteAsked.future;
     // Gone in a window that shows it too, before the server has answered.
-    expect(await read(), isNull);
-    expect(listed(await chats.list()), isEmpty);
+    check(await read()).isNull();
+    check(listed(await chats.list())).isEmpty();
 
     final refused = Completer<ChatChangeRefused>();
     // What has a window that shows the chat read it again.
@@ -175,20 +176,19 @@ void main() {
       }),
     );
     answer.complete();
-    expect(
-      await refused.future,
+    check(await refused.future).equals(
       const ChatChangeRefused(
         refusal: ChatRefusalKind.changed,
         title: 'Glaze test',
       ),
     );
     await told.future;
-    expect(listed(await chats.list()).single.title, 'Glaze test');
-    expect(await read(), words);
+    check(listed(await chats.list()).single.title).equals('Glaze test');
+    check(await read()).isNotNull().deepEquals(words);
 
     owui.chats.refusedChatDeletes.clear();
     final renamed = await chats.rename(chatId, 'Glaze, dried');
-    expect(listed(renamed).single.title, 'Glaze, dried');
+    check(listed(renamed).single.title).equals('Glaze, dried');
     await owui.chats.storedAs(
       () => owui.chats.stored[chatId]?['title'] == 'Glaze, dried',
     );
@@ -202,11 +202,13 @@ void main() {
         ),
       ),
     );
-    expect(sent.chatId, chatId);
-    expect(await read(), containsAllInOrder([...words, 'And in the rain?']));
+    check(sent.chatId).equals(chatId);
+    check(await read())
+        .isNotNull()
+        .containsEqualInOrder([...words, 'And in the rain?']);
 
-    expect(listed(await chats.delete(chatId)), isEmpty);
+    check(listed(await chats.delete(chatId))).isEmpty();
     await owui.chats.storedAs(() => !owui.chats.stored.containsKey(chatId));
-    expect(listed(await chats.list()), isEmpty);
+    check(listed(await chats.list())).isEmpty();
   });
 }

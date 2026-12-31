@@ -17,6 +17,7 @@ import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
@@ -199,6 +200,31 @@ void main() {
       check(await queued()).isEmpty();
     },
   );
+
+  for (final (from, body, back) in [
+    ('Open WebUI itself', {'detail': 'Something went wrong'}, true),
+    ('something in between', '<h1>Bad request</h1>', false),
+  ]) {
+    test(
+      'a 400 of $from ${back ? 'is a refusal' : 'is tried again'}',
+      () async {
+        final request = RequestOptions(path: '/api/v1/chats/heron');
+        client.deleteFails = DioException(
+          requestOptions: request,
+          response: Response(
+            requestOptions: request,
+            statusCode: 400,
+            data: body,
+          ),
+        );
+        await drainer.drain();
+
+        check(told).length.equals(back ? 1 : 0);
+        check((await db.chatsDao.getChat('heron'))!.deleted).equals(!back);
+        check(await queued()).length.equals(back ? 0 : 3);
+      },
+    );
+  }
 
   test('it goes past an answer being written, which its server ends', () async {
     await drainer.drain();
@@ -384,9 +410,8 @@ void main() {
         final chat = (await db.chatsDao.getChat('egret'))!;
         check(chat.deleted).isFalse();
         check(chat.dirty).isFalse();
-        check(
-          chat.title,
-        ).equals(met == 'refused' ? 'Egrets at dusk' : 'Little egrets');
+        check(chat.title)
+            .equals(met == 'refused' ? 'Egrets at dusk' : 'Little egrets');
         check(server.getChatById('egret')!['title']).equals(chat.title);
         check(told).deepEquals([
           (ChatRefusal.changed, 'Little egrets'),

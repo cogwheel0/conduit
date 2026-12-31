@@ -994,14 +994,14 @@ class PushSync {
   // ---- deleteChat (§7.5) ----
 
   /// Confirms the server delete (or 404 already-gone), then purges the local
-  /// rows. On a terminal 401/403 the [SyncTerminalException] propagates so the
-  /// drainer parks the op; the rows stay tombstoned (NOT purged).
+  /// rows. On the server's final no the [SyncTerminalException] propagates, and
+  /// the rows stay tombstoned (NOT purged).
   Future<void> pushDeleteChat(String chatId) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
       // 404 -> false (already gone) -> still proceed to purge. 401/403 throws
       // and aborts the purge.
-      await client.deleteChat(chatId);
+      await _finallyRefused(() => client.deleteChat(chatId));
       await _db.chatsDao.purgeReconciledChat(chatId);
     });
   }
