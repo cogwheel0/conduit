@@ -436,9 +436,7 @@ impl MarkdownPlugin for BlockMath {
         let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
         let ground = fill.as_ref().map(|fill| fill.color);
         let math = render_math(&latex, size, window.scale_factor(), color, images);
-        // Behind the formula as it is drawn, not the blank pixels around it: one wider than the
-        // page is drawn smaller, in the middle of its box. Painted there, so that it takes the
-        // same room with a fill as without.
+        // Behind the formula as it is drawn: smaller if it is wider than the page. Takes no room.
         let at = Place::default();
         let drawn = math.as_ref().map(|(image, w, ..)| (image.size(0), px(*w)));
         let behind = drawn.zip(ground).map(|((image, width), color)| {
