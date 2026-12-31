@@ -252,6 +252,14 @@ impl ChatStore {
             .map(|row| self.row_key(row))
     }
 
+    /// How much the last answer says, as it is shown.
+    pub fn last_says(&self) -> usize {
+        let stored = || self.messages().last().map_or(0, |last| last.content.len());
+        self.live
+            .as_ref()
+            .map_or_else(stored, |live| live.text.len())
+    }
+
     /// An answer is being written, or the daemon says so of the chat: a turn runs in it, or
     /// its server lists it as answering.
     pub fn is_busy(&self) -> bool {

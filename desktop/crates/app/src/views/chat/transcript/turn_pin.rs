@@ -115,7 +115,7 @@ impl Transcript {
             .collect()
     }
 
-    fn page(&self) -> f32 {
+    pub(super) fn page(&self) -> f32 {
         f32::from(self.list.viewport_bounds().size.height)
     }
 
@@ -204,7 +204,7 @@ impl Transcript {
     }
 
     /// The row of room comes or goes. Under all others, it moves none.
-    fn set_room(&mut self, on: bool) {
+    pub(super) fn set_room(&mut self, on: bool) {
         if std::mem::replace(&mut self.has_room, on) != on {
             let end = self.keys.len();
             self.list
@@ -214,7 +214,7 @@ impl Transcript {
 
     pub(super) fn drop_turn_pin(&mut self) {
         self.turn_pin = None;
-        self.set_room(false);
+        self.set_room(self.kept_room.is_some());
     }
 
     /// How far down in the chat the pinned question's row starts, as last laid out.

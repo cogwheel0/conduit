@@ -40,7 +40,12 @@ struct Held {
     row_top: f32,
     /// The row reaches past the page's top.
     is_cut: bool,
+    height: f32,
     words: Vec<Words>,
+    /// What those of them say that were there only once.
+    once: Vec<u64>,
+    /// Those above them in the row, the nearest first.
+    above: Vec<Words>,
     /// The row's text from the first of them on, without its spaces.
     running: String,
     /// Where the line stands that this begins in.
@@ -70,6 +75,11 @@ enum Taken {
 pub(super) struct HeldWords {
     last: Option<Held>,
     now: Option<Held>,
+    /// What was read before all of it was taken out, until somebody scrolls: a copy can
+    /// have only half of the answer for a while.
+    lost: Option<Held>,
+    /// The row read is brought in, wherever the page went for that.
+    brought: bool,
     laid: Option<Laid>,
     taken: Taken,
     /// How far down the page went since. None: its first words are not held.
@@ -83,8 +93,8 @@ pub(super) struct HeldWords {
     /// The row placed last in this frame. One before it begins another pass: the page was
     /// moved, and its rows are placed once more.
     placed: Option<usize>,
-    /// It was moved to the words held.
-    asked: bool,
+    /// It was moved to the words held, by so much.
+    asked: Option<f32>,
     moved: bool,
 }
 
@@ -102,6 +112,23 @@ fn first_words(texts: &[Words], from: f32, to: f32) -> Vec<Words> {
         words.insert(words.len().min(1), cut);
     }
     words
+}
+
+/// What those of `words` say that are in their row's `texts` only once.
+fn there_once(texts: &[Words], words: &[Words]) -> Vec<u64> {
+    let says = words.iter().map(|(says, _)| *says);
+    says.filter(|says| texts.iter().filter(|(is, _)| is == says).count() == 1)
+        .collect()
+}
+
+/// The texts of a row above the `words` kept of it, the nearest first.
+fn texts_above(texts: &[Words], words: &[Words]) -> Vec<Words> {
+    let Some(top) = words.iter().map(|(_, top)| *top).reduce(f32::min) else {
+        return vec![];
+    };
+    let mut above: Vec<_> = texts.iter().copied().filter(|(_, at)| *at < top).collect();
+    above.sort_by(|a, b| b.1.total_cmp(&a.1));
+    above
 }
 
 /// How far `words` went down in their row, which holds `texts` now. None where none of
@@ -123,15 +150,20 @@ fn went(words: &[Words], texts: &[Words]) -> Option<f32> {
         };
         places.iter().filter(there).count()
     };
-    places.iter().find_map(|(top, now)| {
-        let moves = now.iter().map(|now| now - top);
-        let moves = moves.map(|by| (agreeing(by), by));
-        let best = moves.min_by(|a, b| {
-            let more = b.0.cmp(&a.0);
-            more.then(a.1.abs().total_cmp(&b.1.abs()))
-        });
-        best.map(|(_, by)| by)
-    })
+    // Where the first one is gone, "and" beside it may be any: only one that is there once
+    // tells the place.
+    let known = |(nth, (_, now)): &(usize, &(f32, Vec<f32>))| *nth == 0 || now.len() == 1;
+    (places.iter().enumerate())
+        .filter(known)
+        .find_map(|(_, (top, now))| {
+            let moves = now.iter().map(|now| now - top);
+            let moves = moves.map(|by| (agreeing(by), by));
+            let best = moves.min_by(|a, b| {
+                let more = b.0.cmp(&a.0);
+                more.then(a.1.abs().total_cmp(&b.1.abs()))
+            });
+            best.map(|(_, by)| by)
+        })
 }
 
 /// The text of a row from its `first` text on, without spaces.
@@ -157,6 +189,9 @@ fn runs_on(running: &str, texts: &[TextPlace], tops: &[Words], top: f32) -> Opti
             .map_or(running.len(), |(at, _)| at);
         let text = &running[..end];
         let found = (!text.is_empty()).then(|| all.match_indices(text))?;
+        if *letters < RUNNING[0] && all.match_indices(text).count() > 1 {
+            return None;
+        }
         let tops =
             found.map(|(at, _)| begins[begins.partition_point(|(from, _)| *from <= at) - 1].1);
         tops.min_by(|a, b| (a - top).abs().total_cmp(&(b - top).abs()))
@@ -167,8 +202,20 @@ fn runs_on(running: &str, texts: &[TextPlace], tops: &[Words], top: f32) -> Opti
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pushed {
     by: f32,
+    /// None of the words held are left: another line has their place.
+    lost: bool,
     /// That much of it in their own row. None where they are gone.
     inside: Option<f32>,
+}
+
+impl Held {
+    /// How far its words went down in their row. None where they are gone: one that says
+    /// the same as others doesn't stand for those that no other did.
+    fn went(&self, texts: &[Words]) -> Option<f32> {
+        let is_there = |says: &u64| texts.iter().any(|(is, _)| is == says);
+        let known = self.once.is_empty() || self.once.iter().any(is_there);
+        known.then(|| went(&self.words, texts))?
+    }
 }
 
 impl HeldWords {
@@ -192,10 +239,50 @@ impl HeldWords {
             .is_some_and(|laid| (laid.width - width).abs() > SEEN)
     }
 
+    /// The row read, where nothing is on the page any more. Once: else it has none of the
+    /// lines there were.
+    pub(super) fn row_to_bring(&mut self) -> Option<String> {
+        let row = self
+            .last
+            .as_ref()
+            .filter(|_| self.now.is_none())?
+            .row
+            .clone();
+        (!std::mem::replace(&mut self.brought, true)).then_some(row)
+    }
+
     /// How far the page was scrolled, if its words are held in a page of `width`. One at
     /// the chat's end goes with that, but for a page that gets another width.
     fn scrolled_in(&self, width: f32) -> Option<f32> {
         (self.scrolled).or((self.at_end && self.is_resized(width)).then_some(0.))
+    }
+
+    /// How far the words that were lost are from their place, once row `key` has them again.
+    fn comes_back(
+        &mut self,
+        key: &str,
+        (row_top, height): (f32, f32),
+        places: &[TextPlace],
+        texts: &[Words],
+    ) -> Option<f32> {
+        let lost = self.lost.as_mut().filter(|lost| lost.row == key)?;
+        let by_text = || {
+            let top = lost.runs_from;
+            Some(runs_on(&lost.running, places, texts, top)? - top)
+        };
+        let by = row_top - lost.row_top;
+        if let Some(inside) = lost.went(texts).or_else(by_text) {
+            // They are the ones held again, and tell the place in the next pass, too.
+            self.last = self.lost.take();
+            return Some(by + inside);
+        }
+        // They can be far from the page, where nothing is drawn: once the row is as high as
+        // it was, the page goes there and looks.
+        (height >= lost.height - 1.).then(|| {
+            self.last = Some(lost.clone());
+            lost.height = f32::INFINITY;
+            by
+        })
     }
 
     /// How far row `key` pushed the words held down, laid out at `row_top` with `texts`.
@@ -214,13 +301,32 @@ impl HeldWords {
             Some(runs_on(&last.running, places, texts, top)? - top)
         };
         let inside = if self.is_resized(width) {
-            by_text().or_else(|| went(&last.words, texts))
+            by_text().or_else(|| last.went(texts))
         } else {
-            went(&last.words, texts).or_else(by_text)
+            last.went(texts).or_else(by_text)
         };
+        let lost = inside.is_none();
+        let inside = inside.or_else(|| {
+            // They were taken out: the nearest text above that still is takes their place.
+            // In a page of another width the texts say something else.
+            if self.is_resized(width) {
+                return None;
+            }
+            let top = last.words.first()?.1;
+            let nearest = last.above.iter().find_map(|(says, _)| {
+                let mut now = texts.iter().filter(|(is, _)| is == says);
+                now.next().filter(|_| now.next().is_none())
+            });
+            // Those further up weren't drawn, so nobody knows them: then it is the last one
+            // left, where the row ends above.
+            let end = || texts.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+            let nearest = nearest.or_else(|| end().filter(|(_, at)| *at < top));
+            Some(nearest?.1 - top)
+        });
         let Some(inside) = inside else {
-            return (!self.any_row).then_some(Pushed {
+            return (!self.any_row && !self.brought).then_some(Pushed {
                 by: row,
+                lost: true,
                 inside: None,
             });
         };
@@ -230,6 +336,7 @@ impl HeldWords {
         let by = if grows_down { row } else { row + inside };
         Some(Pushed {
             by,
+            lost,
             inside: Some(inside),
         })
     }
@@ -239,7 +346,7 @@ impl HeldWords {
     fn places(&mut self, ix: usize) {
         if self.placed.replace(ix).is_some_and(|last| last >= ix) {
             self.now = None;
-            if !self.asked {
+            if self.asked.is_none() {
                 (self.scrolled, self.at_end) = (None, false);
             }
         }
@@ -264,7 +371,9 @@ fn offset(list: &ListState) -> f32 {
 impl Transcript {
     /// Somebody scrolls: the words go with it.
     pub(super) fn taken_by_hand(&self) {
-        self.held.borrow_mut().taken = Taken::ByHand;
+        let mut held = self.held.borrow_mut();
+        held.taken = Taken::ByHand;
+        held.lost = None;
     }
 
     /// Runs `change`, which gives the list other rows and may set its place anew.
@@ -298,9 +407,18 @@ impl Transcript {
             _ if now.top == laid.top => Some(laid.inset - now.inset),
             _ => None,
         });
-        held.last = held.now.take();
+        let read = held.now.take();
+        if held.brought && read.is_none() {
+            (held.scrolled, held.at_end) = (Some(0.), false);
+        } else {
+            held.brought = false;
+            // Nothing on the page: a copy with fewer words, which is looked after next.
+            if read.is_some() || self.kept_room.is_none() {
+                held.last = read;
+            }
+        }
         held.any_row = (held.last.as_ref()).is_some_and(|last| !self.keys.contains(&last.row));
-        held.asked = false;
+        held.asked = None;
         held.placed = None;
     }
 
@@ -318,6 +436,13 @@ impl Transcript {
             insets: (self.top_inset, self.bottom_inset()),
         }
         .into_any_element()
+    }
+
+    /// Whether the message read is still in the chat.
+    pub(super) fn has_row_read(&self) -> bool {
+        let held = self.held.borrow();
+        let read = held.now.as_ref();
+        read.is_some_and(|read| self.keys.contains(&read.row))
     }
 
     /// Called once the list is laid out.
@@ -388,7 +513,8 @@ impl Element for HeldRow {
         let width = f32::from(page.size.width);
         let looks = {
             let mut held = self.held.borrow_mut();
-            let on_page = bounds.bottom() > top && bounds.top() < bottom;
+            // The room under the last row is none.
+            let on_page = !self.key.is_empty() && bounds.bottom() > top && bounds.top() < bottom;
             if on_page {
                 held.places(self.ix);
             }
@@ -430,6 +556,9 @@ impl Element for HeldRow {
                     row: self.key.clone(),
                     row_top,
                     is_cut: from > 0.,
+                    height: f32::from(bounds.size.height),
+                    once: there_once(&texts, &words),
+                    above: texts_above(&texts, &words),
                     running: first.map_or_else(String::new, |first| running(&places, first)),
                     runs_from: words.first().map_or(0., |(_, top)| *top),
                     words,
@@ -439,10 +568,20 @@ impl Element for HeldRow {
         if !looks.1 || bottom <= top {
             return;
         }
-        let Some(Pushed { by, inside }) = held.pushed(&self.key, row_top, width, &places, &texts)
-        else {
+        let back = held.comes_back(
+            &self.key,
+            (row_top, f32::from(bounds.size.height)),
+            &places,
+            &texts,
+        );
+        let pushed = held.pushed(&self.key, row_top, width, &places, &texts);
+        let Some(Pushed { by, lost, inside }) = pushed else {
             return;
         };
+        if back.is_none() && lost && held.lost.is_none() && !held.is_resized(width) {
+            held.lost = held.last.clone().filter(|last| !last.words.is_empty());
+        }
+        let by = back.unwrap_or(by);
         if let Some(inside) = inside {
             held.keep_running(width, inside);
         }
@@ -456,13 +595,13 @@ impl Element for HeldRow {
             (held.scrolled, held.at_end) = (None, false);
             return;
         }
-        if held.asked {
+        if let Some(asked) = held.asked {
             // The chat ends before that: where the page rests is still its place, for
             // when there is more of the chat again.
-            held.moved = false;
+            held.moved &= (asked - by).abs() > SEEN;
             return;
         }
-        held.asked = true;
+        held.asked = Some(by);
         held.left_end = held.scrolled.is_none();
         held.moved = true;
         // The list places its rows again in this frame, so that this is in view: past
