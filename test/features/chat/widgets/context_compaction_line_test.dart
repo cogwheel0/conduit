@@ -6,6 +6,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show streamingHapticsEnabledProvider;
@@ -174,6 +176,27 @@ void main() {
     );
     check(words('Tides first.').evaluate()).isNotEmpty();
     check(words('Context compacted').evaluate()).isEmpty();
+  });
+
+  testWidgets('a summary stays open as the server gives its answer another id', (
+    tester,
+  ) async {
+    final output = [
+      _text('Tides first.'),
+      _compaction('completed', 'Earlier, in short.'),
+    ];
+    await show(tester, answer(_answer(output, id: 'local')));
+    final messages = ProviderScope.containerOf(
+      tester.element(find.byType(AssistantMessageWidget)),
+    ).read(chatMessagesProvider.notifier)
+      ..setMessages([_answer(output, id: 'local')]);
+    await tester.tap(find.text('Context compacted'));
+    await tester.pump();
+    check(words('in short.').evaluate()).isNotEmpty();
+
+    messages.renameMessage('local', 'server');
+    await show(tester, answer(_answer(output, id: 'server')));
+    check(words('in short.').evaluate()).isNotEmpty();
   });
 
   for (final role in ['user', 'assistant']) {

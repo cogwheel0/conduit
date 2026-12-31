@@ -244,6 +244,18 @@ void main() {
     check(
       chatMenuAvailability(container, chat.copyWith(shareId: 'web')).share,
     ).isTrue();
+    // Back at the first, after the other's role was told: its own holds.
+    role = Completer()
+      ..complete(const LibreChatCapabilities(sharedLinks: true));
+    sessions.becomes(signedInToLibreChat('two'));
+    await offers(true);
+    role = Completer();
+    account = 'one';
+    container.invalidate(activeLibreChatAccountProvider);
+    sessions.becomes(signedInToLibreChat('one'));
+    await offers(false);
+    role.completeError(StateError('500'));
+    await offers(false);
   });
 
   test('what the account may not do is left out of its own chats only', () async {

@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show kHermesCanonicalGatewayProtocol;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
@@ -25,6 +28,8 @@ const _words = 'Which ferry goes first?';
 void main() {
   late FakeHermesGateway gateway;
   late TurnsService turns;
+  late EventBus events;
+  late HermesDesktopApiService Function() service;
   late ChatsService chats;
   late List<(String, Map<String, dynamic>)> told;
   late StreamController<(String, Map<String, dynamic>)> arrivals;
@@ -44,12 +49,12 @@ void main() {
     'seq': ++seq,
   });
 
-  Map<String, Object?> row(String status) => {
+  Map<String, Object?> row(String status, String input) => {
     'admission_id': 'adm-1',
     'sequence': 2,
     'status': status,
     'outcome': null,
-    'input_id': 'theirs',
+    'input_id': input,
     'text': _words,
     'controls': const <String>[],
     'steering': false,
@@ -98,8 +103,10 @@ void main() {
       'prompts': const <Object?>[],
       'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
     };
-    final events = EventBus();
+    events = EventBus();
     final container = runtime.container;
+    service = () =>
+        container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
     final hermes = HermesService(container, events: events);
     turns = TurnsService(container, events, hermes: hermes);
     chats = ChatsService(container, events: events, hermes: hermes)
@@ -129,22 +136,27 @@ void main() {
     });
     subscribeWindow(events, turns, 'window', [_chat]);
     await cards.watch('window', const HermesWorkWatch(chatId: _chat));
+  });
+
+  void begins([String input = 'theirs']) {
     frame(
       'session.info',
       admission: null,
-      payload: {'running': false, 'pending': [row('queued')]},
+      payload: {'running': false, 'pending': [row('queued', input)]},
     );
     frame('message.start');
     frame(
       'session.info',
-      payload: {'running': true, 'pending': [row('started')]},
+      payload: {'running': true, 'pending': [row('started', input)]},
     );
     frame('message.delta', payload: {'text': 'The one '});
-  });
+  }
 
   test('is told to the window with its question, and its words as they come',
       () async {
+    begins();
     final started = await event(ConduitEvents.turnStarted);
+    check(started['queuedHere']).equals(false);
     check(started['chatId']).equals(_chat);
     check(turns.isRunning(_chat)).isTrue();
     // Its question was asked in no window: that reads the chat for it.
@@ -166,8 +178,25 @@ void main() {
         .equals('The one at nine.');
   });
 
+  test('to a message queued here is told as such, also to a window that comes later',
+      () async {
+    await service().queue('stored-1', _words);
+    begins('${gateway.paramsOf('prompt.submit').single['submission_id']}');
+    check((await event(ConduitEvents.turnStarted))['queuedHere']).equals(true);
+
+    final later = <Map<String, dynamic>>[];
+    events.attach('later', (envelope) {
+      if (envelope.event == ConduitEvents.turnStarted) {
+        later.add(envelope.payload);
+      }
+    });
+    subscribeWindow(events, turns, 'later', [_chat]);
+    check(later.single['queuedHere']).equals(true);
+  });
+
   for (final stops in [true, false]) {
     test(stops ? 'is stopped by Stop' : 'goes on as the app quits', () async {
+      begins();
       await event(ConduitEvents.turnDelta);
       if (stops) {
         await turns.stop(_chat);

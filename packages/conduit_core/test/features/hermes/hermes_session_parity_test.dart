@@ -994,9 +994,6 @@ void main() {
       check(dropped.transcriptChanges).isEmpty();
     });
 
-    /// Ordering: the socket drops after "Tide " while the turn runs on; the words
-    /// of that time come before the ones the new socket brings. The end, which
-    /// holds the whole answer, is not needed for them.
     test('a session that another message runs in by then goes on running once '
         'ours, whose start was missed, is over', () async {
       final gateway = _Gateway(authority: true, epoch: 'ep-1');
@@ -1020,6 +1017,9 @@ void main() {
           .equals(HermesDesktopTurnState.running);
     });
 
+    /// Ordering: the socket drops after "Tide " while the turn runs on; the words
+    /// of that time come before the ones the new socket brings. The end, which
+    /// holds the whole answer, is not needed for them.
     test('a session authority is asked for what it missed too', () async {
       for (final lost in [false, true]) {
         final gateway = _Gateway(authority: true, epoch: 'ep-1')

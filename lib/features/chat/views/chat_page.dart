@@ -236,6 +236,7 @@ import '../widgets/chat_timeline_row.dart';
 import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/transcript_time_line.dart';
 import '../widgets/chat_scroll_to_latest_button.dart';
+import '../widgets/docked_by_itself.dart';
 import '../../../platform/frame_profiler.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 
@@ -607,6 +608,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _scrollToBottomPrewarmPending = false;
   bool _isDeactivated = false;
   double _inputHeight = 0;
+  double _dockedHeight = 0;
+  late final _docked = DockedHeights(
+    onChanged: () {
+      if (mounted) _handleComposerHeightChange(_inputHeight);
+    },
+  );
   final _voiceOverlayKey = GlobalKey();
   final _sendFlight = ChatPageSendFlight();
   bool _didStartupFocus = false; // one-time auto-focus on startup
@@ -2700,13 +2707,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void _handleComposerHeightChange(double nextInputHeight) {
-    if ((nextInputHeight - _inputHeight).abs() < _scrollCorrectionEpsilon) {
+    final docked = _docked.total;
+    if ((nextInputHeight - _inputHeight).abs() < _scrollCorrectionEpsilon &&
+        (docked - _dockedHeight).abs() < _scrollCorrectionEpsilon) {
       return;
     }
     // The viewport moves the transcript with its new bottom padding in the
     // layout that applies it.
     setState(() {
       _inputHeight = nextInputHeight;
+      _dockedHeight = docked;
     });
   }
 
@@ -3919,6 +3929,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
       topContentInset: topPadding,
       bottomPadding: bottomPadding,
+      dockedHeight: _dockedHeight,
       horizontalPadding: Spacing.inputPadding,
       cacheExtent: _chatMessageScrollCachePixels,
       physics: platformAlwaysScrollablePhysics(context),
@@ -4864,6 +4875,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ref.watch(
           boxContextProvider.select((attachments) => attachments.isNotEmpty),
         );
+    return DockedHeightsScope(
+      heights: _docked,
+      child: _measuredComposer(context, hasAttachments),
+    );
+  }
+
+  Widget _measuredComposer(BuildContext context, bool hasAttachments) {
     return RepaintBoundary(
       child: MeasureSize(
         onChange: (size) {
@@ -4882,8 +4900,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(height: Spacing.xl),
-              OpenWebUiTaskList(
-                keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+              DockedByItself(
+                child: OpenWebUiTaskList(
+                  keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+                ),
               ),
               const NewChatFolderMenu(),
               const ComposerAttachments(),

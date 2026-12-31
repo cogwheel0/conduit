@@ -4,6 +4,7 @@ part of 'rpc_session.dart';
 /// core attaches; until then every one is null.
 final class CoreServices {
   const CoreServices({
+    this.accountStands,
     this.accounts,
     this.servers,
     this.auth,
@@ -63,6 +64,10 @@ final class CoreServices {
     this.artifacts,
     this.hermesRooms,
   });
+
+  /// What ends once this process has opened its account, or knows that there is none
+  /// to open; null where nothing is to be waited for.
+  final Future<void>? Function()? accountStands;
 
   final AccountsService? accounts;
   final ServersService? servers;
@@ -164,4 +169,115 @@ final class CoreServices {
   final HermesRoomsService? hermesRooms;
   final DictationService? dictation;
   final RecordingsService? recordings;
+}
+
+/// What is an account's own: whole namespaces, and single methods of those that
+/// have others, too. The rest tell a window who is in charge, or have nothing to
+/// do with it.
+const _ofTheAccount = <String>{
+  'access',
+  'admin',
+  'artifacts',
+  'automations',
+  'calendar',
+  'channels',
+  'chatPrompts',
+  'chatSettings',
+  'chats',
+  'composer',
+  'computer',
+  'context',
+  'data',
+  'dictation',
+  'drafts',
+  'embeds',
+  'files',
+  'folders',
+  'integrations',
+  'intents',
+  'knowledge',
+  'librechat.composer',
+  'librechat.duplicate',
+  'librechat.memories.delete',
+  'librechat.memories.list',
+  'librechat.memories.save',
+  'librechat.memories.setEnabled',
+  'mcpApps',
+  'memories',
+  'mentions',
+  'messages',
+  'models',
+  'notes',
+  'notifications.route',
+  'profile',
+  'prompts',
+  'queue',
+  'recordings.transcribe',
+  'settings.getAccount',
+  'settings.interface',
+  'settings.modelPrompt',
+  'settings.quickPills',
+  'settings.setAccount',
+  'settings.setInterface',
+  'settings.setModelPrompt',
+  'settingsPages.act',
+  'settingsPages.open',
+  'skills',
+  'sync',
+  'terminal',
+  'turns',
+  'valves',
+  'voice.voices',
+  'webhooks',
+  'workspace',
+};
+
+extension on RpcSession {
+  /// What [handler] answers to [method], once this process has its account if the
+  /// method is about one: an account that is still being opened has no chat and no
+  /// list yet, and an answer from it would say that they are gone.
+  Future<R> _answer<R>(String method, FutureOr<R> Function() handler) {
+    final stands =
+        _ofTheAccount.contains(method) ||
+            _ofTheAccount.contains(method.split('.').first)
+        ? _services().accountStands?.call()
+        : null;
+    if (stands == null) return withTailscaleRefusals(handler);
+    return withTailscaleRefusals(() async {
+      await stands;
+      try {
+        return await handler();
+      } finally {
+        // The window may have gone meanwhile.
+        if (_closing != null) _forgetWindow();
+      }
+    });
+  }
+
+  /// Lets go of what the closed window held.
+  void _forgetWindow() {
+    // The chats it showed are no longer on screen.
+    for (final view in _shownViews) {
+      _chats?.setShown(sessionId, ShownChat(view: view));
+    }
+    // If that was the last window, nobody is left to answer: questions
+    // still waiting take their conservative default now rather than hang
+    // the turn that asked them.
+    _uiRequests?.onWindowsChanged();
+    _handoff?.onWindowsChanged();
+    _channels?.forgetWindow(sessionId);
+    // The Hermes chats it watched are no longer shown here.
+    _hermesCards?.forgetWindow(sessionId);
+    // And the rooms it showed or listed.
+    _hermesRooms?.forgetWindow(sessionId);
+    // Its Apple engine runs nothing more; its commands are not answered.
+    _apple?.forgetWindow(sessionId);
+    // The Settings pages it had open are on no screen.
+    _settingsPages?.forgetWindow(sessionId);
+    _data?.forgetWindow(this);
+    // The import it read, passwords and all, goes with it.
+    _admin?.forgetWindow(sessionId);
+    // What its open pages still wanted to save is not sent.
+    _mcpApps?.forgetWindow(sessionId);
+  }
 }

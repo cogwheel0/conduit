@@ -2,6 +2,7 @@
 //! does): the old one until the new answer is synced, which can say just the same.
 
 use super::*;
+use conduit_protocol::AnswerPresentationDto;
 
 /// What the stored copy of such an answer was before it.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +53,12 @@ impl Stale {
 /// shows. The text alone doesn't say it where a thought or a tool stands before the
 /// words: until the answer has ended, it is stored as one that isn't over.
 pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
+    let stored = messages.iter().find(|m| m.id == live.message_id);
+    stored.is_some_and(|m| only_begins(m, &live.text, &live.blocks))
+}
+
+/// Whether `stored` has only the beginning of the answer that says `text` in `blocks`.
+pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[MessageBlockDto]) -> bool {
     fn words(blocks: &[MessageBlockDto]) -> String {
         let texts = blocks.iter().filter(|b| b.kind == MessageBlockKind::Text);
         texts.filter_map(|b| b.markdown.as_deref()).collect()
@@ -60,13 +67,162 @@ pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
         let (stored, live) = (stored.trim_end(), live.trim_end());
         stored.len() < live.len() && live.starts_with(stored)
     };
-    messages.iter().any(|m| {
-        m.id == live.message_id
-            && (begins(&m.content, &live.text) || begins(&words(&m.blocks), &words(&live.blocks)))
-    })
+    fn calls(block: &MessageBlockDto) -> Vec<String> {
+        let calls = block.calls.iter().flatten();
+        calls.map(|call| call.id.clone()).collect()
+    }
+    let extent = |blocks: &[MessageBlockDto]| {
+        let bodies = blocks.iter().filter_map(|b| b.body.as_deref());
+        let called: usize = blocks.iter().map(|b| calls(b).len()).sum();
+        let thought: usize = bodies.map(|body| body.trim_end().len()).sum();
+        (blocks.len(), thought, called)
+    };
+    // Without a word yet, it is the beginning where its thoughts and tools are: an answer
+    // of its own can have no words, either.
+    let same_so_far = |stored: &[MessageBlockDto]| {
+        let mut shown = blocks.iter();
+        stored.iter().all(|s| {
+            shown.next().is_some_and(|b| {
+                let (said, all) = (s.body.as_deref(), b.body.as_deref());
+                b.kind == s.kind
+                    && all
+                        .unwrap_or_default()
+                        .trim_end()
+                        .starts_with(said.unwrap_or_default().trim_end())
+                    && calls(b).starts_with(&calls(s))
+            })
+        })
+    };
+    let (said, all) = (words(&stored.blocks), words(blocks));
+    begins(&stored.content, text)
+        || match said.trim_end().is_empty() {
+            false => begins(&said, &all),
+            // The same thoughts and tools are the whole of it, not its beginning.
+            true => same_so_far(&stored.blocks) && extent(&stored.blocks) != extent(blocks),
+        }
+}
+
+/// An answer that has ended while the next one is written already.
+pub(super) struct Finished {
+    answer: LiveTurn,
+    /// Its question, where that isn't stored yet either.
+    question: Option<ChatMessageDto>,
+    /// It stands in the place of the answer it was written anew for.
+    anew: bool,
+}
+
+/// A message that no stored copy has yet, without its words. The wire leaves out what is
+/// left out here.
+fn stand_in(id: &str, role: &str, timestamp_ms: i64) -> Option<ChatMessageDto> {
+    let message = serde_json::json!({
+        "id": id, "role": role, "content": "", "timestampMs": timestamp_ms,
+    });
+    serde_json::from_value(message).ok()
 }
 
 impl ChatStore {
+    /// Another answer takes the overlay. The one that has just ended stays as it is until
+    /// the stored copy has it, which may be empty yet, or without the whole turn.
+    pub(super) fn keep_finished(&mut self) {
+        let ended = (self.live.take()).filter(|l| !l.streaming() && !l.ended_with_nothing());
+        let Some(answer) = ended else {
+            return;
+        };
+        let question = self
+            .pending_shown()
+            .filter(|asked| asked.replaces.is_none());
+        let question = question.and_then(|asked| {
+            let mut stored = stand_in(asked.message_id.as_ref()?, "user", asked.sent_ms)?;
+            stored.content = asked.text.clone();
+            stored.files = asked.files.clone();
+            Some(stored)
+        });
+        self.finished = Some(Finished {
+            answer,
+            question,
+            anew: false,
+        });
+        self.lay_finished();
+    }
+
+    /// Puts that answer over its stored copy, if that is behind it, or where it will be.
+    pub(super) fn lay_finished(&mut self) {
+        let Some(Finished { answer, .. }) = &self.finished else {
+            return;
+        };
+        let own = (self.messages().iter()).position(|m| m.id == answer.message_id);
+        let at = own.or_else(|| self.replaced_at(answer));
+        let anew = own.is_none() && at.is_some();
+        // Without a row for it a copy is only late, however often: what was sent stays. One
+        // that has the next turn says that it is gone.
+        let next = self.live.as_ref().map(|live| &live.message_id);
+        let is_gone = own.is_none() && self.messages().iter().any(|m| Some(&m.id) == next);
+        let mut at = at.unwrap_or(self.messages().len());
+        let (Some(ended), Some(detail)) = (&mut self.finished, self.detail.get_mut()) else {
+            return;
+        };
+        let (messages, answer) = (&mut detail.messages, &mut ended.answer);
+        let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
+        let is_stored = stored_has_answer(messages, &answer.message_id, stale)
+            && !stored_behind(messages, answer);
+        if is_stored || is_gone || answer.behind >= BEHIND_TRIES {
+            self.finished = None;
+            return;
+        }
+        answer.behind += u8::from(own.is_some());
+        ended.anew = anew;
+        if let Some(question) = &ended.question
+            && !messages.iter().any(|m| m.id == question.id)
+        {
+            messages.insert(at, question.clone());
+            at += 1;
+        }
+        if at == messages.len() {
+            messages.extend(stand_in(&answer.message_id, "assistant", answer.began_ms));
+        }
+        let Some(m) = messages.get_mut(at) else {
+            return;
+        };
+        m.id = answer.message_id.clone();
+        m.streaming = false;
+        m.model = answer.model.clone().or(m.model.take());
+        if let Some(name) = &answer.model_name {
+            // What can be done with it, the stored copy says.
+            let unknown = || AnswerPresentationDto {
+                display_name: None,
+                matched_model_id: None,
+                can_regenerate: false,
+                footer_actions: vec![],
+                inline_action_ids: None,
+                more_action_ids: None,
+            };
+            m.answer.get_or_insert_with(unknown).display_name = Some(name.clone());
+        }
+        m.content = answer.text.clone();
+        m.blocks = answer.display_blocks();
+        m.artifacts = answer.artifacts.clone();
+        m.open_web_ui_links = answer.open_web_ui_links;
+        if let LivePhase::Failed { code, .. } = &answer.phase {
+            m.error_code = Some(code.clone());
+        }
+    }
+
+    /// Message `at`, if it stands in for one that isn't stored yet, and whether that is an
+    /// answer written anew: whether it has a time above it is not known then.
+    pub fn stood_in(&self, at: usize) -> Option<(Unstored<'_>, bool)> {
+        let ended = self.finished.as_ref()?;
+        let messages = self.messages();
+        let message = messages.get(at)?;
+        let (ms, anew) = if Some(message) == ended.question.as_ref() {
+            (message.timestamp_ms, false)
+        } else if ended.anew && message.id == ended.answer.message_id {
+            (ended.answer.began_ms, true)
+        } else {
+            return None;
+        };
+        Some(((ms, &messages[..at], self.remote_has_older), anew))
+    }
+
     /// Where the stored copy has the answer whose place `live` takes. One that isn't stored
     /// yet took the place of another, and goes by the same row.
     pub(super) fn replaced_at(&self, live: &LiveTurn) -> Option<usize> {
