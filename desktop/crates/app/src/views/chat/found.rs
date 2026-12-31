@@ -20,31 +20,58 @@ use gpui_kit::{App, Bounds, EntityId, Global, Pixels, Window, px};
 /// How long an element is waited for: its row is drawn, and its chunk, by then.
 const SHOWS_WITHIN: Duration = Duration::from_secs(1);
 
+/// What stays free above an element that is taller than the view.
+const ABOVE: Pixels = px(12.);
+
+/// A match to scroll to.
+struct ToShow {
+    range: Range<usize>,
+    asked: Instant,
+    /// What of the list's view is under the header, and under the composer.
+    covered: (Pixels, Pixels),
+}
+
 /// The matches in one text. They are painted as long as Find holds this.
 pub struct Found {
     text: RenderedText,
     marks: Vec<RangeHighlight>,
-    /// The match to scroll to, and when that was asked.
-    to_show: RefCell<Option<(Range<usize>, Instant)>>,
+    to_show: RefCell<Option<ToShow>>,
     /// Where its element is in this frame.
     place: Place,
 }
 
 impl Found {
-    /// Scrolls to `range`, if an element stands for it, as `asked` at that moment.
-    pub fn show(self: &Rc<Self>, range: Range<usize>, asked: Instant, cx: &mut App) {
-        *self.to_show.borrow_mut() = Some((range, asked));
+    /// Scrolls to `range`, if an element stands for it, as `asked` at that moment, in a
+    /// view of which that much is `covered` above and below.
+    pub fn show(
+        self: &Rc<Self>,
+        range: Range<usize>,
+        asked: Instant,
+        covered: (Pixels, Pixels),
+        cx: &mut App,
+    ) {
+        *self.to_show.borrow_mut() = Some(ToShow {
+            range,
+            asked,
+            covered,
+        });
         cx.default_global::<AllFound>().shown = Rc::downgrade(self);
+    }
+
+    /// The person moves the view now.
+    pub fn let_go(&self) {
+        self.to_show.take();
     }
 
     /// When the match was asked for that is not scrolled to yet.
     pub fn still_to_show(&self) -> Option<Instant> {
-        self.to_show.borrow().as_ref().map(|(_, asked)| *asked)
+        self.to_show.borrow().as_ref().map(|to_show| to_show.asked)
     }
 
     fn shows(&self, element: &Range<usize>, now: Instant) -> bool {
-        (self.to_show.borrow().as_ref()).is_some_and(|(range, asked)| {
-            element.contains(&range.start) && now.duration_since(*asked) < SHOWS_WITHIN
+        (self.to_show.borrow().as_ref()).is_some_and(|to_show| {
+            element.contains(&to_show.range.start)
+                && now.duration_since(to_show.asked) < SHOWS_WITHIN
         })
     }
 }
@@ -117,7 +144,7 @@ pub fn in_block(state: EntityId, node: &MarkdownNode, cx: &App) -> CodeMarks {
         .to_show
         .borrow()
         .as_ref()
-        .map(|(range, _)| range.clone());
+        .map(|to_show| to_show.range.clone());
     CodeMarks {
         fills,
         show: (shown.filter(|_| shows).and_then(inside)).map(|range| (range, found.place.clone())),
@@ -171,9 +198,19 @@ pub fn scroll_to_shown(_: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App
     let Some(place) = found.place.take() else {
         return;
     };
-    window.request_autoscroll(place);
-    let seen = window.content_mask().bounds.dilate(px(0.5));
-    if place.top() >= seen.top() && place.bottom() <= seen.bottom() {
+    let Some((above, below)) = found.to_show.borrow().as_ref().map(|s| s.covered) else {
+        return;
+    };
+    let view = window.content_mask().bounds;
+    let (top, bottom) = (view.top() + above, view.bottom() - below);
+    let mut target = place;
+    if place.size.height >= bottom - top {
+        // Never in view whole, so the list would go to its two ends by turns.
+        target.origin.y -= ABOVE;
+        target.size.height = (bottom - top - px(1.)).max(px(1.));
+    }
+    window.request_autoscroll(target);
+    if place.top() >= top - px(0.5) && target.bottom() <= bottom + px(0.5) {
         // Once: from now on the person scrolls.
         found.to_show.take();
     } else {

@@ -635,6 +635,7 @@ impl Transcript {
     /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.let_go();
+        self.let_go_of_match();
         self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
@@ -652,6 +653,7 @@ impl Transcript {
     /// the list does not snap back.
     pub fn scroll_by(&mut self, delta: Pixels, cx: &mut Context<Self>) {
         self.let_go();
+        self.let_go_of_match();
         self.list.pause_following_tail();
         self.list.scroll_by(delta);
         cx.notify();
@@ -912,6 +914,7 @@ impl Transcript {
             let _ = weak.update(cx, |t, cx| {
                 // The user took the wheel.
                 t.let_go();
+                t.let_go_of_match();
                 t.scrolled_with_turn_pin();
                 let away = t.is_away_from_end();
                 if away != t.away_from_end {
