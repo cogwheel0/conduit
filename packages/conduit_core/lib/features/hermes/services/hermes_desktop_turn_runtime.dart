@@ -834,16 +834,18 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           finish();
           return response();
         }
+        transcriptCut = true;
         await _canonicalMutate(
           binding,
           'rewind',
           {'target_message_id': truncateBeforeRowId},
           pinned: fences,
         );
-        transcriptCut = true;
       } catch (error) {
         transcriptCut =
-            error is HermesDesktopRpcException && error.deliveryAmbiguous;
+            transcriptCut &&
+            error is HermesDesktopRpcException &&
+            error.deliveryAmbiguous;
         DebugLogger.error(
           'rewind-failed',
           scope: 'hermes/desktop/ws',
