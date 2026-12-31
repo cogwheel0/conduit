@@ -217,6 +217,9 @@ final class _Storage implements OptimizedStorageService {
   final asked = Completer<void>();
 
   @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
   Future<String?> getActiveServerId() async {
     if (!asked.isCompleted) asked.complete();
     return _server.id;

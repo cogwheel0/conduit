@@ -18008,7 +18008,8 @@ pub struct ServerAddressEditResult {
 }
 
 /// Payload of `servers.changed`: a saved server's name or addresses
-/// changed, or which of them is in use. Fetch `servers.addresses.list`.
+/// changed, or which of them is in use (fetch `servers.addresses.list`), or
+/// whether the core can reach it (`servers.status`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServersChanged {
@@ -32407,8 +32408,8 @@ pub mod events {
     /// added, switched to, signed in to or removed, from any window. Payload
     /// `AccountsChanged`.
     pub const ACCOUNTS_CHANGED: &str = "accounts.changed";
-    /// A saved server's name or addresses changed, or which address is in
-    /// use. Payload `ServersChanged`.
+    /// A saved server's name or addresses changed, which address is in use, or
+    /// whether the core can reach it. Payload `ServersChanged`.
     pub const SERVERS_CHANGED: &str = "servers.changed";
     pub const NOTES_CHANGED: &str = "notes.changed";
     pub const CHANNELS_MESSAGE: &str = "channels.message";
@@ -32911,8 +32912,8 @@ pub enum Event {
     ///
     /// `accounts.changed`.
     AccountsChanged(AccountsChanged),
-    /// A saved server's name or addresses changed, or which address is in
-    /// use. Payload `ServersChanged`.
+    /// A saved server's name or addresses changed, which address is in use, or
+    /// whether the core can reach it. Payload `ServersChanged`.
     ///
     /// `servers.changed`.
     ServersChanged(ServersChanged),
