@@ -1,0 +1,59 @@
+//! Where a page of Settings stands when it opens, and when one goes back to it.
+
+use conduit_components::views::settings::PaneScrollRequest;
+
+use super::*;
+
+/// Where the page shown ends: it moves as the page is scrolled.
+fn end(vcx: &mut gpui_kit::VisualTestContext) -> gpui_kit::Pixels {
+    draw_settled(vcx);
+    vcx.debug_bounds("settings-page-end").expect("a page").top()
+}
+
+/// Scrolls the page shown to `fraction` of its height; where it ends then.
+fn scroll(fraction: f32, vcx: &mut gpui_kit::VisualTestContext) -> gpui_kit::Pixels {
+    vcx.update(|_, cx| cx.set_global(PaneScrollRequest(Some(fraction))));
+    end(vcx)
+}
+
+/// A page opened from the list or a row begins at its top, however far the one
+/// before was scrolled; Back finds the page behind where it was left.
+#[gpui_kit::test]
+fn a_page_opens_at_its_top_and_back_finds_the_one_behind_where_it_was(cx: &mut TestAppContext) {
+    let (view, vcx) = open_seeded(cx);
+    vcx.simulate_resize(gpui_kit::size(px(800.), px(300.)));
+    let show = |tab: Tab, vcx: &mut gpui_kit::VisualTestContext| {
+        view.update(vcx, |v, cx| v.show_tab(tab, cx));
+        end(vcx)
+    };
+    // Each shown once, so what it reads is there, and measured at its top.
+    let pages = [Tab::Hermes, Tab::Direct, Tab::Keyboard, Tab::Connections];
+    let tops = pages.map(|tab| {
+        show(tab, vcx);
+        scroll(0., vcx)
+    });
+    let [hermes, direct, keyboard, connections] = tops;
+
+    // From the list.
+    assert!(scroll(1., vcx) < connections, "Connections doesn't scroll");
+    assert_eq!(show(Tab::Keyboard, vcx), keyboard, "Keyboard");
+    assert!(scroll(1., vcx) < keyboard, "Keyboard doesn't scroll");
+    assert_eq!(show(Tab::Connections, vcx), connections, "Connections");
+
+    // A deep page, and back: one that is scrolled meanwhile, and one too short
+    // for that (its list isn't answered here).
+    for (tab, top, scrolls) in [(Tab::Hermes, hermes, true), (Tab::Direct, direct, false)] {
+        show(Tab::Connections, vcx);
+        let left = scroll(0.5, vcx);
+        assert!(left < connections);
+        assert_eq!(show(tab, vcx), top, "{tab:?}");
+        assert_eq!(scroll(1., vcx) < top, scrolls, "{tab:?}");
+        view.update(vcx, |v, cx| assert!(v.go_back(cx)));
+        assert_eq!(end(vcx), left, "back from {tab:?}");
+    }
+
+    // Its parent chosen in the list instead: from its top, as any page.
+    scroll(0.5, vcx);
+    show(Tab::Direct, vcx);
+    assert_eq!(show(Tab::Connections, vcx), connections);
+}

@@ -858,7 +858,8 @@ Future<void> _turn(
             final [from, to] = move.split(' ').last.split('>');
             return to == 'gone' || int.parse(to) < int.parse(from);
           }) &&
-          now.isNotEmpty;
+          // The words under a picture come after it.
+          (now.isNotEmpty || what == 'a picture');
       if (moved.isNotEmpty && !follows) {
         films.add(
           'frame $frame: ${moved.join(', ')} after ${server.log.last}; '

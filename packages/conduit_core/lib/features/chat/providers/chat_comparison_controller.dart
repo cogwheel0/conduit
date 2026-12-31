@@ -1483,6 +1483,7 @@ Future<ComparisonAnswerStop> stopComparisonAnswer(
   }
   if (!acknowledged) return ComparisonAnswerStop.refused;
   onStopped?.call(taskId);
+  ref.read(stoppedAnswersProvider.notifier).add({assistantMessageId});
   // The server keeps the stopped answer as its last running checkpoint, so it
   // is stored as finished before the caller goes on to a sibling or next turn.
   // What this reports is the server's acknowledgement; a failed local write is

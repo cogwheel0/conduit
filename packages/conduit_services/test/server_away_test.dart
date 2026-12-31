@@ -155,7 +155,17 @@ void main() {
         ..has((e) => e.args['failure'], 'failure').equals('httpsOnly')
         ..has((e) => e.args['inAnswer'], 'inAnswer').isNull(),
     );
-    await turns.settled(sent.chatId);
+    // It is stored until the chat is opened, which asks for the server's copy.
+    final messages = runtime.container.read(appDatabaseProvider)!.messagesDao;
+    Future<void> stored({required bool old}) => messages
+        .watchActiveBranchWindow(sent.chatId)
+        .firstWhere(
+          (chat) =>
+              (chat.primaryRows.last.id == sent.assistantMessageId) == old,
+        );
+    await stored(old: false);
+    await chats.get(sent.chatId);
+    await stored(old: true);
     final answer = (await chats.get(sent.chatId))!.messages.singleWhere(
       (m) => m.id == sent.assistantMessageId,
     );

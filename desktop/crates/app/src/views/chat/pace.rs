@@ -21,23 +21,29 @@
 //!   ([`streaming_cut`] of what is shown): a span the stream has already
 //!   closed is let out whole in that frame rather than held while the rate
 //!   crosses it. Code inside an open fence goes out character by character.
+//! * **Whole characters:** nor inside an emoji or before a letter's marks.
 //! * **Only appends:** what is shown only grows (TextView then parses the
 //!   new tail alone, and fades only it in, word by word).
+//!
+//! The phones have the same rule (`TextPace` in the core), and
+//! `text_pace.json` holds both to the same cases: change them together.
 
 use std::time::{Duration, Instant};
+
+use unicode_segmentation::GraphemeCursor;
 
 use super::markdown::{stable_chunks, streaming_cut};
 
 /// How long the rate text arrives at is averaged over (seconds).
-pub const ARRIVAL_SMOOTHING: f32 = 0.3;
+pub const ARRIVAL_SMOOTHING: f64 = 0.3;
 /// How much of the arrival rate the release keeps in hand (seconds): what
 /// arrives in lumps is spread over the gaps between them.
-pub const DELAY: f32 = 0.15;
+pub const DELAY: f64 = 0.15;
 /// How quickly the release closes the gap to [`DELAY`] (seconds).
-pub const CATCH_UP: f32 = 0.25;
+pub const CATCH_UP: f64 = 0.25;
 /// The slowest release, in characters a second (a short tail still moves on
 /// every frame or two).
-pub const MIN_RATE: f32 = 60.;
+pub const MIN_RATE: f64 = 60.;
 /// After the turn ends, everything shows within this.
 pub const DRAIN: Duration = Duration::from_millis(250);
 /// …or within this while the answer's suggestions are still on their way
@@ -50,7 +56,7 @@ pub const DRAIN_AWAITING: Duration = Duration::from_millis(400);
 pub const MAX_BACKLOG: usize = 6_000;
 /// A frame's worth of time at most per step: a stalled frame never releases
 /// a lump.
-const MAX_STEP: f32 = 0.05;
+const MAX_STEP: f64 = 0.05;
 /// Text at most this long when a pace starts is released from its start
 /// (an answer seen from its first words); longer text (a chat reopened mid-
 /// answer) shows at once and only what follows is paced.
@@ -62,12 +68,12 @@ pub struct Pace {
     /// Bytes of the text released so far.
     shown: usize,
     /// The part of a character owed from earlier frames.
-    carry: f32,
+    carry: f64,
     last: Instant,
     /// What had arrived at the last step (bytes), and the smoothed rate it
     /// arrives at (characters a second).
     arrived: usize,
-    arrival_rate: f32,
+    arrival_rate: f64,
     /// When the turn ended, once it has.
     ended: Option<Instant>,
     /// Where a stable chunk of the text starts at or before what was last
@@ -204,7 +210,7 @@ impl Pace {
         self.shown = floor_boundary(md, self.shown.min(target));
         let dt = now
             .saturating_duration_since(self.last)
-            .as_secs_f32()
+            .as_secs_f64()
             .min(MAX_STEP);
         self.last = now;
         if done && self.ended.is_none() {
@@ -212,7 +218,7 @@ impl Pace {
         }
         // What came in since the last step, into the smoothed arrival rate.
         let arrived = floor_boundary(md, self.arrived.min(target));
-        let new = md[arrived..target].chars().count() as f32;
+        let new = md[arrived..target].chars().count() as f64;
         self.arrived = target;
         let keep = 1. - (dt / ARRIVAL_SMOOTHING).min(1.);
         self.arrival_rate = self.arrival_rate * keep + new / ARRIVAL_SMOOTHING;
@@ -228,13 +234,13 @@ impl Pace {
             return self.shown;
         }
         let v = self.arrival_rate;
-        let mut rate = (v + (backlog as f32 - v * DELAY) / CATCH_UP).max(MIN_RATE);
+        let mut rate = (v + (backlog as f64 - v * DELAY) / CATCH_UP).max(MIN_RATE);
         if let Some(ended) = self.ended {
             let left = (ended + drain)
                 .saturating_duration_since(now)
-                .as_secs_f32()
+                .as_secs_f64()
                 .max(1. / 60.);
-            rate = rate.max(backlog as f32 / left);
+            rate = rate.max(backlog as f64 / left);
         }
         self.carry += rate * dt;
         let whole = self.carry.floor();
@@ -242,10 +248,11 @@ impl Pace {
         if whole < 1. {
             return self.shown;
         }
-        let p = advance(md, self.shown, whole as usize, target);
+        let p = cluster_end(md, advance(md, self.shown, whole as usize, target), target);
         if p < target {
             let base = self.chunk_base(md, p);
-            self.shown = clean_end(md, base, p, target).max(self.shown);
+            let clean = clean_end(md, base, p, target);
+            self.shown = cluster_end(md, clean, target).max(self.shown);
         } else {
             self.shown = target;
         }
@@ -260,6 +267,16 @@ fn advance(md: &str, from: usize, n: usize, to: usize) -> usize {
         .char_indices()
         .nth(n)
         .map_or(to, |(i, _)| from + i)
+}
+
+/// `at`, or the end of the emoji or the letter with its marks it stands in.
+fn cluster_end(md: &str, at: usize, to: usize) -> usize {
+    let md = &md[..to];
+    if at == 0 || GraphemeCursor::new(at, to, true).is_boundary(md, 0) != Ok(false) {
+        return at;
+    }
+    let next = GraphemeCursor::new(at, to, true).next_boundary(md, 0);
+    next.ok().flatten().unwrap_or(to)
 }
 
 /// The largest char boundary of `md` at or before `at`.
@@ -333,7 +350,10 @@ fn chunk_start(md: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
+    use crate::shared_cases::{cases_at, same, verdict};
 
     const FRAME: Duration = Duration::from_micros(16_667);
 
@@ -366,6 +386,65 @@ mod tests {
             k += 1;
         }
         out
+    }
+
+    /// The cases the phones' copy of this rule is held to, too. Places are
+    /// counted in code points there.
+    #[test]
+    fn the_shared_cases_hold() {
+        let at = |md: &str, n: u64| advance(md, 0, n as usize, md.len());
+        let places = |v: &Value| -> Vec<usize> {
+            let list = v.as_array().unwrap().iter();
+            list.map(|n| n.as_u64().unwrap() as usize).collect()
+        };
+        let mut results = vec![];
+        for case in cases_at("text_pace.json", "open") {
+            let f = case.take(&["text", "drawn"]);
+            let md = f["text"].as_str().unwrap();
+            let drawn: Vec<usize> = (0..=md.chars().count() as u64)
+                .map(|n| &md[..at(md, n)])
+                .map(|md| md[..streaming_cut(md)].chars().count())
+                .collect();
+            results.push((case.name.clone(), same(drawn, places(&f["drawn"]))));
+        }
+        for case in cases_at("text_pace.json", "cases") {
+            let f = case.take(&[
+                "text", "arrivals", "ends", "awaiting", "frame", "frames", "shown",
+            ]);
+            let md = f["text"].as_str().unwrap();
+            let arrivals: Vec<Vec<usize>> = f["arrivals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(places)
+                .collect();
+            let have = |us: u64| {
+                let come = arrivals.iter().rfind(|a| a[0] as u64 * 1_000 <= us);
+                &md[..come.map_or(0, |a| at(md, a[1] as u64))]
+            };
+            let number = |key: &str| f.get(key).and_then(Value::as_u64);
+            let frame = number("frame").unwrap_or(16_667);
+            let drain = match f.contains_key("awaiting") {
+                true => DRAIN_AWAITING,
+                false => DRAIN,
+            };
+            let t0 = Instant::now();
+            let mut pace = Pace::new(have(0), streaming_cut(have(0)), t0);
+            let shown: Vec<usize> = (1..=number("frames").unwrap())
+                .map(|k| {
+                    let us = k * frame;
+                    let done = number("ends").is_some_and(|ms| ms * 1_000 <= us);
+                    let now = if done { md } else { have(us) };
+                    let target = pace.target(now, done);
+                    let at = t0 + Duration::from_micros(us);
+                    now[..pace.step_within(now, target, done, drain, at)]
+                        .chars()
+                        .count()
+                })
+                .collect();
+            results.push((case.name.clone(), same(shown, places(&f["shown"]))));
+        }
+        verdict("text_pace.json", results, &[]);
     }
 
     /// The longest time nothing new showed while something was waiting.
