@@ -710,7 +710,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
           );
     var messages =
         hermesMessagesToChatMessages(
-          raw,
+          hermesRowsAsShown(service, raw),
           modelId: hermesModel.id,
           trustedLocalDocumentKeys: trustedDocuments,
           sensitiveValues: hermesSentSecrets(service),

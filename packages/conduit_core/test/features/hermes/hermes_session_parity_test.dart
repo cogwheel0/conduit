@@ -627,7 +627,7 @@ void main() {
         ]) {
           check(because: case_, rows).length.equals(3);
           check(because: case_, [
-            for (final row in rows)
+            for (final row in hermesRowsAsShown(service, rows))
               ?row['reasoning'] ?? row['reasoning_content'],
           ]).length.equals(stored ? 2 : 0);
         }

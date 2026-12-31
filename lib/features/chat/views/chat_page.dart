@@ -1361,7 +1361,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           keepUnsentHermesPrompts(
             keepShownHermesMessageIds(
               hermesMessagesToChatMessages(
-                merged.raw,
+                hermesRowsAsShown(service, merged.raw),
                 modelId: model.id,
                 trustedLocalDocumentKeys: trustedKeys,
                 sensitiveValues: hermesSentSecrets(service),
@@ -1562,7 +1562,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         // them: a decision the server still waits on stays on screen.
         updatedMessages = mergeHermesTranscriptResetPage(
           hermesMessagesToChatMessages(
-            prepended.raw,
+            hermesRowsAsShown(service, prepended.raw),
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
             sensitiveValues: hermesSentSecrets(service),
@@ -1575,7 +1575,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         // the two.
         final mapped = keepShownHermesMessageIds(
           hermesMessagesToChatMessages(
-            prepended.raw,
+            hermesRowsAsShown(service, prepended.raw),
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
             sensitiveValues: hermesSentSecrets(service),

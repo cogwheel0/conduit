@@ -1402,7 +1402,7 @@ final class HermesService {
     }
     await settleHermesEdits(_container, service, identity, sessionId);
     final read = hermesMessagesToChatMessages(
-      raw,
+      hermesRowsAsShown(service, raw),
       modelId: kHermesDefaultModelId,
       trustedLocalDocumentKeys: identity == null
           ? const <String>{}
@@ -1551,7 +1551,7 @@ final class HermesService {
       final whole = _namedWindow(
         sessionId,
         hermesMessagesToChatMessages(
-          paging.loadedRaw,
+          hermesRowsAsShown(service, paging.loadedRaw),
           modelId: kHermesDefaultModelId,
           trustedLocalDocumentKeys: trustedKeys,
           sensitiveValues: hermesSentSecrets(service),
@@ -1615,7 +1615,7 @@ final class HermesService {
     // result opens the page already read, and only a whole read pairs the
     // two.
     final mapped = hermesMessagesToChatMessages(
-      prepended.raw,
+      hermesRowsAsShown(service, prepended.raw),
       modelId: kHermesDefaultModelId,
       trustedLocalDocumentKeys: trustedKeys,
       sensitiveValues: hermesSentSecrets(service),

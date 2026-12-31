@@ -798,34 +798,22 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       // What was known before counts on.
     }
   }
-
-  /// What [read] of the stored rows gives, its thoughts left out ([without])
-  /// where the user's Hermes shows none: it hands them out all the same. Where
-  /// that isn't known, they stay.
-  Future<T> _asThinkingShows<T>(Future<T> read, T Function(T) without) async {
-    final rows = await read;
-    return _thinking.shown == false ? without(rows) : rows;
-  }
 }
 
-List<Map<String, dynamic>> _withoutThoughts(List<Map<String, dynamic>> rows) => [
-  for (final row in rows)
-    {...row}
-      ..remove('reasoning')
-      ..remove('reasoning_content'),
-];
-
-HermesTranscriptPage _pageWithoutThoughts(HermesTranscriptPage page) =>
-    HermesTranscriptPage(
-      messages: _withoutThoughts(page.messages),
-      hasOlder: page.hasOlder,
-      nextOffset: page.nextOffset,
-      nextCursor: page.nextCursor,
-      honoredLatest: page.honoredLatest,
-      reset: page.reset,
-      byCursor: page.byCursor,
-      leading: _withoutThoughts(page.leading),
-    );
+/// Stored [rows] as a chat shows them: without their thoughts where the user's
+/// Hermes shows none. It hands them out all the same, and a chat keeps them in
+/// its pages, for when the setting is on again. Where that isn't known, they show.
+List<Map<String, dynamic>> hermesRowsAsShown(
+  HermesBackendService service,
+  List<Map<String, dynamic>> rows,
+) => service is HermesDesktopApiService && service._thinking.shown == false
+    ? [
+        for (final row in rows)
+          {...row}
+            ..remove('reasoning')
+            ..remove('reasoning_content'),
+      ]
+    : rows;
 
 /// What this app asked of its sessions' thinking.
 final class _HermesThinkingRequests {

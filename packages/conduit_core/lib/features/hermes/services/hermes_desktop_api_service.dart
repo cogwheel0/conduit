@@ -1066,10 +1066,7 @@ final class HermesDesktopApiService
   Future<List<Map<String, dynamic>>> getSessionMessages(
     String id, {
     CancelToken? cancelToken,
-  }) => _asThinkingShows(
-    _runtimeGetSessionMessages(id, cancelToken: cancelToken),
-    _withoutThoughts,
-  );
+  }) => _runtimeGetSessionMessages(id, cancelToken: cancelToken);
   /// A page of session [id]'s transcript, newest first from [offset] or
   /// [cursor]. [before] is the row id of the oldest row the caller holds,
   /// which an older page read by [offset] must meet
@@ -1082,10 +1079,13 @@ final class HermesDesktopApiService
     int? before,
     int limit = kHermesDesktopTranscriptTailPageSize,
     CancelToken? cancelToken,
-  }) => _asThinkingShows(
-    _runtimeGetSessionMessagesPage(id, offset: offset, cursor: cursor,
-        before: before, limit: limit, cancelToken: cancelToken),
-    _pageWithoutThoughts,
+  }) => _runtimeGetSessionMessagesPage(
+    id,
+    offset: offset,
+    cursor: cursor,
+    before: before,
+    limit: limit,
+    cancelToken: cancelToken,
   );
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
