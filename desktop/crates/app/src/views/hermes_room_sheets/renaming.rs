@@ -101,7 +101,9 @@ fn offer_again(stores: Stores, before: String, name: String, of: RoomKey, cx: &m
         let (stores, before) = (stores.clone(), before.clone());
         let (name, of) = (name.clone(), of.clone());
         cx.defer(move |cx| {
-            if !open_with(&stores, &name, &of, cx) {
+            // In another account or connection there is nothing to open any more.
+            let same = stores.hermes_rooms.read(cx).room_key(&of.room) == of;
+            if same && !open_with(&stores, &name, &of, cx) {
                 offer_again(stores, before, name, of, cx);
             }
         })
@@ -113,8 +115,7 @@ fn offer_again(stores: Stores, before: String, name: String, of: RoomKey, cx: &m
 
 /// Opens Room Info of the room `of` with `name` typed. Whether it is open.
 fn open_with(stores: &Stores, name: &str, of: &RoomKey, cx: &mut App) -> bool {
-    let same = stores.hermes_rooms.read(cx).room_key(&of.room) == *of;
-    let Some(window) = cx.active_window().filter(|_| same) else {
+    let Some(window) = cx.active_window() else {
         return false;
     };
     if sheet::refuse_another(cx) {
