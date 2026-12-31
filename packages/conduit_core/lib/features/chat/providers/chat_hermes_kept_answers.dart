@@ -18,6 +18,9 @@ final class _HermesKeptAnswers {
   /// What the last answer waits on, as its metadata has it. Null until that is known.
   Map<String, dynamic>? _cards;
   StreamSubscription<void>? _prompts;
+
+  /// The answer that [_cards] and [_prompts] are for.
+  String? _promptsOf;
   final _followed = Set<_HermesAsk>.identity();
   int _generation = 0;
 
@@ -109,7 +112,18 @@ final class _HermesKeptAnswers {
   ) async {
     try {
       final kept = await database.syncMetaDao.openHermesTurnsOf(chat.id);
-      if (kept.isEmpty || !stands()) return;
+      if (!stands()) return;
+      for (final answerId in _turns.keys.toList()) {
+        if (kept.any((it) => it.answerId == answerId)) continue;
+        final ask = _ref.read(_hermesAsksProvider).out(chat.id, answerId);
+        // One that is out tells of the end itself.
+        if (ask == null ||
+            ask.isReplaced ||
+            !identical(ask._service, _ref.read(hermesApiServiceProvider))) {
+          _dropped(answerId);
+        }
+      }
+      if (kept.isEmpty) return;
       await _ref.read(hermesConfigProvider.notifier).waitForSecretsHydration();
       if (!stands()) return;
       final written = _ref.read(_hermesRunProjectionStoreProvider);
@@ -196,6 +210,8 @@ final class _HermesKeptAnswers {
     String answerId,
     _HermesAsk ask,
   ) {
+    if (_promptsOf != answerId) _forgetPrompts();
+    _promptsOf = answerId;
     unawaited(_prompts?.cancel());
     if (service case final HermesSessionPrompts prompts) {
       _prompts = prompts.transcriptChanges.listen(
@@ -295,12 +311,36 @@ final class _HermesKeptAnswers {
   ) {
     if (!_ref.mounted || chatId != _chat?.id || !keeps(answerId)) return;
     if (ask.isReplaced) return;
+    final half = _end(answerId);
+    final notifier = _notifier;
+    if (notifier == null ||
+        half == null ||
+        half.id == notifier._messages.last.id ||
+        !half.isStreaming ||
+        ask.cancelToken.isCancelled) {
+      return;
+    }
+    _settle(notifier, half, stored);
+  }
+
+  /// Nothing is kept of answer [answerId] any more, and no ask says how it ends: the
+  /// words so far stay, with their note.
+  void _dropped(String answerId) {
+    if (!keeps(answerId)) return;
+    final half = _end(answerId);
+    final notifier = _notifier;
+    if (notifier == null || half == null || !half.isStreaming) return;
+    _settle(notifier, half, null);
+  }
+
+  /// Answer [answerId] is kept no more, and waits on nothing: as it is shown, if it is.
+  ChatMessage? _end(String answerId) {
     _turns.remove(answerId);
+    if (_promptsOf == answerId) _forgetPrompts();
     final notifier = _notifier;
     final half = notifier?._messages
         .where((message) => message.id == answerId)
         .firstOrNull;
-    // What it waited on goes with it.
     if (half != null) {
       notifier!.updateMessageById(
         answerId,
@@ -309,19 +349,20 @@ final class _HermesKeptAnswers {
         ),
       );
     }
-    if (half == null || half.id == notifier!._messages.last.id) {
-      _forgetPrompts();
-      return;
-    }
-    if (!half.isStreaming || ask.cancelToken.isCancelled) return;
-    notifier._settleColdHermesCheckpoint(
-      _HermesConversationOwner.capture(_ref, _ref.read(activeConversationProvider)),
-      half,
-      whole: stored?.answer,
-      error: stored == null ? notifier._hermesUnsureError : null,
-      store: stored != null,
-    );
+    return half;
   }
+
+  void _settle(
+    ChatMessagesNotifier notifier,
+    ChatMessage half,
+    _StoredHermesAnswer? stored,
+  ) => notifier._settleColdHermesCheckpoint(
+    _HermesConversationOwner.capture(_ref, _ref.read(activeConversationProvider)),
+    half,
+    whole: stored?.answer,
+    error: stored == null ? notifier._hermesUnsureError : null,
+    store: stored != null,
+  );
 
   void _forgetAll() {
     _generation++;
@@ -332,6 +373,7 @@ final class _HermesKeptAnswers {
 
   void _forgetPrompts() {
     _cards = null;
+    _promptsOf = null;
     unawaited(_prompts?.cancel());
     _prompts = null;
   }
@@ -351,8 +393,12 @@ _HermesKeptAnswers _hermesKeptAnswers(Ref ref) {
     },
     weak: true,
   );
+  final dropped = ref.read(_hermesAsksProvider).dropped.listen((it) {
+    if (it.chat == kept._chat?.id) kept._dropped(it.answer);
+  });
   ref.onDispose(() {
     clients.close();
+    unawaited(dropped.cancel());
     kept._forgetAll();
   });
   return kept;
