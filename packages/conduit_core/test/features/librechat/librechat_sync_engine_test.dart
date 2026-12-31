@@ -51,6 +51,8 @@ void main() {
   // real clock, and would lapse against a fixed one.
   var now = DateTime.now().toUtc();
 
+  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
   setUp(() async {
@@ -77,6 +79,9 @@ void main() {
     engine = LibreChatSyncEngine(
       db: db,
       api: LibreChatApiService(client),
+      // A change that failed is due again a second later, in the same drain if
+      // that second goes by meanwhile.
+      clock: _StoppedClock(seconds(now)),
       backoff: Backoff(jitter: () => 0),
       onPurged: purgedIds.add,
     );
@@ -86,8 +91,6 @@ void main() {
     for (final row in await db.select(db.chats).get())
       if (!row.deleted) row.id,
   ];
-
-  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
   /// Whether chat [id] shows as unread in the chats list.
   Future<bool> unread(String id) async {
@@ -405,9 +408,7 @@ void main() {
       enqueue: true,
     );
     // The retry is due now, rather than after its backoff.
-    await db.outboxDao.resetBackoffForPending(
-      nowEpochSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    );
+    await db.outboxDao.resetBackoffForPending(nowEpochSeconds: seconds(now));
     await engine.drain();
     check(fake.conversations['c1']!['title']).equals('A');
     check((await db.chatsDao.getChat('c1'))!.dirty).isTrue();
@@ -533,9 +534,7 @@ void main() {
     await engine.drain();
     check(fake.conversations['c1']!['title']).equals('B');
 
-    await db.outboxDao.resetBackoffForPending(
-      nowEpochSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    );
+    await db.outboxDao.resetBackoffForPending(nowEpochSeconds: seconds(now));
     await engine.drain();
     check(fake.conversations['c1']!['title']).equals('A');
     check(fake.conversations['c1']!['pinned']).equals(true);
