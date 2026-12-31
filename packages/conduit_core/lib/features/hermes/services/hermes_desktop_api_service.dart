@@ -818,6 +818,9 @@ final class HermesDesktopApiService
   final _turnStates = StreamController<HermesDesktopTurnState>.broadcast();
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
+  /// The sessions with an accepted message of ours that hasn't started, and
+  /// whether Hermes says meanwhile that they run ([_runs]).
+  final Map<String, bool> _accepted = {};
   final _transcriptChanges = StreamController<String>.broadcast();
   final _unheardEnds = <String>{};
 

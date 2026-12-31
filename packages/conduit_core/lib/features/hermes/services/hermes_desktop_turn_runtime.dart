@@ -49,6 +49,16 @@ bool _hermesRefusedDeepTruncateConfirmation(Object error) =>
     error.message.contains('confirm_deep_truncate');
 
 extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
+  /// Whether the session of [event], a `session.info`, runs. It says no more than
+  /// that nothing did as it was made: a message Hermes has accepted still waits
+  /// then, and that it runs is told late where its events come fast.
+  bool _runs(HermesDesktopEvent event) {
+    final running = event.payload['running'] == true;
+    if (!_accepted.containsKey(event.sessionId)) return running;
+    _accepted[event.sessionId!] = running;
+    return true;
+  }
+
   Future<HermesResponseStream> _runtimeStreamDesktopResponse(
     HermesChatInput input, {
     String? sessionId,
@@ -182,7 +192,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       _ownTurnEnded(submissionId, error);
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
-      if (authoritativeIdle && promptAcknowledged && hasAuthoritativeState()) {
+      // Over before it started: what Hermes said meanwhile counts.
+      final idle = _accepted.remove(activeRuntimeId) == false;
+      if ((authoritativeIdle || idle) &&
+          promptAcknowledged &&
+          hasAuthoritativeState()) {
         _applyAuthoritativeRunning(
           false,
           storedId: binding.storedId,
@@ -248,6 +262,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       if (event.type.startsWith('message.') ||
           (event.type == 'session.info' && payload['running'] == true)) {
         turnStarted = true;
+        _accepted.remove(activeRuntimeId);
       }
       if (answer.take(event, value: value, add: controller.add)) return;
       if (_projectHermesTurnEvent(
@@ -703,6 +718,17 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       admissionId = validateHermesOpaqueIdentifier(submitted['admission_id']);
     }
 
+    void accepted() {
+      _accepted[activeRuntimeId] = true;
+      if (hasAuthoritativeState()) {
+        _applyAuthoritativeRunning(
+          true,
+          storedId: binding.storedId,
+          runtimeId: binding.runtimeId,
+        );
+      }
+    }
+
     void replayEventsBeforeAcknowledgement() {
       for (final event in List<HermesDesktopEvent>.of(
         eventsBeforePromptAcknowledgement,
@@ -866,13 +892,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         return response();
       }
       promptAcknowledged = true;
-      if (hasAuthoritativeState()) {
-        _applyAuthoritativeRunning(
-          true,
-          storedId: binding.storedId,
-          runtimeId: binding.runtimeId,
-        );
-      }
+      accepted();
       replayEventsBeforeAcknowledgement();
     } catch (error) {
       DebugLogger.error(
@@ -919,13 +939,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             finish(error: kHermesUnknownAdmission);
             _emitTranscriptChange(storedId);
           } else {
-            if (hasAuthoritativeState()) {
-              _applyAuthoritativeRunning(
-                true,
-                storedId: binding.storedId,
-                runtimeId: binding.runtimeId,
-              );
-            }
+            accepted();
             replayEventsBeforeAcknowledgement();
           }
           return response();

@@ -910,6 +910,62 @@ void main() {
     });
   });
 
+  // As a session authority tells it: idle once more as it takes the message, which
+  // still waits there, and then its start. That the session runs can come much later.
+  test('a session runs from its accepted message on, whatever is said before '
+      'that starts', () async {
+    for (final authority in [false, true]) {
+      // What the new session says of itself.
+      for (final running in [false, null]) {
+        for (final stopped in [false, true]) {
+          final gateway = _Gateway(authority: authority);
+          gateway.handler = (method, _) => method == 'session.create'
+              ? {
+                  for (final MapEntry(:key, :value) in (gateway._answer(
+                    'session.resume',
+                    const {'session_id': 'stored-1'},
+                  )! as Map<String, Object?>).entries)
+                    if (key != 'running') key: value,
+                  'running': ?running,
+                }
+              : null;
+          final service = _service(gateway);
+          final case_ = 'authority: $authority, $running, stopped: $stopped';
+          await service.createDesktopSession();
+          final stop = CancelToken();
+          final sent = await _send(service, gateway, stop);
+          await sent.acknowledged;
+          await pumpEventQueue();
+          Future<void> says(
+            String type,
+            Map<String, Object?> payload,
+            HermesDesktopTurnState state,
+          ) async {
+            gateway.send(gateway.numbered(type, payload));
+            await pumpEventQueue();
+            check(because: '$case_, $type', service.turnStateFor('stored-1'))
+                .equals(state);
+          }
+
+          const runs = HermesDesktopTurnState.running;
+          const idle = HermesDesktopTurnState.idle;
+          await says('session.info', {'running': false}, runs);
+          if (stopped) {
+            stop.cancel();
+            await sent.events;
+            check(because: case_, service.turnStateFor('stored-1')).equals(idle);
+            continue;
+          }
+          await says('message.start', {}, runs);
+          await says('message.delta', {'text': 'Low at '}, runs);
+          await says('message.complete', {'text': 'Low at six.'}, runs);
+          await says('session.info', {'running': false}, idle);
+          check(_text(await sent.events)).startsWith('Low at');
+        }
+      }
+    }
+  });
+
   group('a socket that drops mid-turn', () {
     /// Starts a turn, has it write "Tide " and drops the socket; the
     /// reconnect finds the turn over.

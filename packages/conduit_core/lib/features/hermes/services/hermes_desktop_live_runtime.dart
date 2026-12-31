@@ -93,7 +93,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         // clears that, so the second turn onward fails the safety gate with
         // "Hermes run failed." until a resume repairs the state.
         _applyAuthoritativeRunning(
-          event.payload['running'],
+          _runs(event),
           storedId: _storedIdForRuntime(event.sessionId),
           runtimeId: event.sessionId,
         );
