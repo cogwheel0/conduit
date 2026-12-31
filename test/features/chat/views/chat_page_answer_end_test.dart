@@ -293,6 +293,7 @@ void main() {
   _formulas();
   _edits();
   _editedAtTheTop();
+  _askedAgain();
 
   // A branch has the ids of the chat it came from.
   for (final (name, branch) in [

@@ -145,6 +145,7 @@ import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
+import '../widgets/hermes_turn_refused_notice.dart';
 import '../services/once_stored.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
@@ -4594,6 +4595,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     String? columnAnswerId,
   }) async {
     final container = ProviderScope.containerOf(context, listen: false);
+    _timelineViewportController.holdPlaceAbove(_rowId(assistantMessageId));
     try {
       await runAskingForEarlierMessages(
         context,
@@ -4607,9 +4609,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
+    } on HermesTurnRefused catch (refusal) {
+      if (mounted && _onScreen) showHermesTurnRefused(context, refusal);
     } catch (e) {
       if (mounted && _onScreen && !showFilesRefused(context, e)) {
-        _sayHermesHistoryChanged(e);
+        _sayNotAskedAgain(e);
       }
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
     }
@@ -4617,8 +4621,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The answer asked for again is as it was, so nothing in the chat says
   /// that the new one was not asked for.
-  void _sayHermesHistoryChanged(Object error) {
-    if (error is! HermesHistoryChanged) return;
+  void _sayNotAskedAgain(Object error) {
+    if (error is! HermesHistoryChanged &&
+        !isNativeHermesConversation(ref.read(activeConversationProvider))) {
+      return;
+    }
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.channelSendError,

@@ -84,10 +84,21 @@ final class _PendingTurn {
   /// A batch of queued messages: no window has its question yet.
   bool batch = false;
 
-  /// An edit, whose words are its window's until the chat has taken it
-  /// ([taken]): its turn starts then, not once its answer shows.
+  /// An edit, whose words are its window's until the chat has taken it, or an
+  /// answer asked for again, whose old one can come back until then ([taken]):
+  /// its turn starts then, not once its answer shows.
   bool startsOnceTaken = false;
   bool taken = false;
+
+  /// Refuses one that a Stop took back before the chat had it.
+  void requireNotStopped() {
+    if (!startsOnceTaken || !dropped || taken) return;
+    throw const RpcError(
+      code: ConduitErrorCodes.conflict,
+      args: <String, String>{'reason': 'stopped'},
+      debugMessage: 'the question was stopped before it was sent',
+    );
+  }
 
   /// A comparison's answers, as they showed before its turn started.
   final Set<String> columns = <String>{};

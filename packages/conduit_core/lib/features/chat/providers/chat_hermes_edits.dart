@@ -40,15 +40,16 @@ Future<void> _editGoesInto(
   await kept?.told;
 }
 
-/// Hermes didn't take an edit: the chat is as it was. [error] is what it, or the
-/// way to it, said; null while it still ends the answer before.
-final class HermesEditRefused implements Exception {
-  const HermesEditRefused([this.error]);
+/// Hermes didn't take a question that was asked again, edited or not: the chat is as
+/// it was. [error] is what it, or the way to it, said; null while it still ends the
+/// answer before.
+final class HermesTurnRefused implements Exception {
+  const HermesTurnRefused([this.error]);
 
   final ChatMessageError? error;
 
   @override
-  String toString() => 'The edit was not sent. Try again.';
+  String toString() => 'The question was not sent. Try again.';
 }
 
 /// How long Hermes may take to end an answer that an edit replaces.
@@ -108,7 +109,7 @@ Future<void>? _endHermesAnswers(dynamic ref, Conversation active, int index) {
 
   return ends().timeout(
     _kHermesEndsAnswerWithin,
-    onTimeout: () => throw const HermesEditRefused(),
+    onTimeout: () => throw const HermesTurnRefused(),
   );
 }
 
@@ -151,6 +152,49 @@ void _backToHermesSession(
   }
 }
 
+/// The page has [rows] again, which it had before. In a Hermes chat they are just as
+/// they were, and the open chat has them, too: nothing kept of their answers is joined
+/// to them a second time.
+void showRowsAgain(dynamic ref, List<ChatMessage> rows) {
+  if (isNativeHermesConversation(
+    ref.read(activeConversationProvider) as Conversation?,
+  )) {
+    _putHermesRowsBack(ref, rows);
+    keepHermesChatAsShown(ref);
+    return;
+  }
+  (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier).setMessages(
+    rows,
+  );
+}
+
+void _putHermesRowsBack(dynamic ref, List<ChatMessage> rows) {
+  final notifier =
+      ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  notifier.shownIds.reread(notifier._messages, rows);
+  notifier
+    .._messages = List<ChatMessage>.unmodifiable(rows)
+    .._syncStreamingProfileWithState();
+}
+
+/// The open Hermes chat has the messages that the page shows: a run binds its session
+/// to the chat with those of that moment, and they can be taken back since.
+void keepHermesChatAsShown(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  if (!isNativeHermesConversation(chat) || listEquals(chat!.messages, page)) {
+    return;
+  }
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        inheritNativeHermesConversationProvenance(
+          chat,
+          chat.copyWith(messages: page),
+        ),
+      );
+}
+
 /// Replays an edited user turn in a Hermes session while retaining Conduit's
 /// persisted local image/document descriptors. Reopened local documents no
 /// longer have a source filesystem attachment, so sending their old opaque id
@@ -176,14 +220,12 @@ Future<void> regenerateEditedHermesUserMessage(
   if (!isNativeHermesConversation(active)) {
     throw StateError('The active conversation is not a Hermes session.');
   }
-  final activeConversationId = conversationScopedId(active!);
-  final service = ref.read(hermesApiServiceProvider);
   final index = (ref.read(chatMessagesProvider) as List<ChatMessage>)
       .indexWhere(
         (message) => message.id == messageId && message.role == 'user',
       );
   if (index < 0) throw StateError('The Hermes user message was not found.');
-  final ended = _endHermesAnswers(ref, active, index);
+  final ended = _endHermesAnswers(ref, active!, index);
   // With what was said until the stop.
   final messages = List<ChatMessage>.from(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
@@ -233,6 +275,119 @@ Future<void> regenerateEditedHermesUserMessage(
   );
   notifier.addMessage(answer);
   onShown?.call(answer.id);
+  await _askHermesAgain(
+    ref,
+    active,
+    answer: answer,
+    replaces: null,
+    before: messages,
+    index: index,
+    ended: ended,
+    kept: kept,
+    onTaken: onTaken,
+    ask: (shown, taken) => regenerateMessage(
+      ref,
+      content,
+      null,
+      // A Desktop session finds the turn to cut by the text it stored: the
+      // one before any edit, or the one shown now once an edit went through.
+      hermesOriginalUserContent: neverSent ? null : storedContent,
+      hermesPreviousUserContent: neverSent ? null : original.content,
+      hermesPromptNeverSent: neverSent,
+      hermesQuestion: question,
+      hermesKept: kept,
+      requireWanted: requireWanted,
+      hermesShown: shown,
+      onHermesTaken: taken,
+    ),
+  );
+  await forgetReplacedHermesStoredContent(ref, messageId: messageId);
+}
+
+/// Answers the last question of [active] again: its new answer's place is shown at
+/// once, before Hermes is asked where to cut, with the old one among its versions.
+/// That is back, as it was, where Hermes doesn't take the question or a Stop comes
+/// before it could.
+Future<void> _regenerateShownHermesAnswer(
+  dynamic ref,
+  Conversation active, {
+  required Model? model,
+  required Future<void> Function(HermesShownAnswer shown, void Function() taken)
+  ask,
+}) async {
+  final notifier =
+      ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  final before = List<ChatMessage>.of(
+    ref.read(chatMessagesProvider) as List<ChatMessage>,
+  );
+  final index = before.lastIndexWhere((message) => message.role == 'user');
+  final last = before.lastOrNull;
+  final replaces = last?.role == 'assistant' ? last : null;
+  final now = clock.now();
+  final answer = ChatMessage(
+    id: replaces?.id ?? const Uuid().v4(),
+    role: 'assistant',
+    content: '',
+    timestamp: now,
+    model: model?.id,
+    isStreaming: true,
+    versions: replaces == null ? const [] : _buildReplayVersions(replaces),
+    metadata: {'modelName': ?model?.name, 'transport': kHermesTransport},
+  );
+  if (!questionGoesAgain(before[index], answer: replaces)) {
+    const refusal = HermesAttachmentsUnsupportedException(
+      FileRefusal(FileRefusalReason.notRegenerated),
+    );
+    // An answer that is there stays.
+    if (replaces == null) {
+      notifier.addMessage(
+        answer.copyWith(
+          isStreaming: false,
+          error: chatMessageErrorFor(refusal),
+        ),
+      );
+    }
+    throw refusal;
+  }
+  // Hermes stores the question anew: the time line is above it, not above its
+  // answer.
+  notifier.updateMessageById(
+    before[index].id,
+    (question) => question.copyWith(timestamp: now, timeUnknown: false),
+  );
+  replaces == null
+      ? notifier.addMessage(answer)
+      : notifier.updateLastMessageWithFunction((_) => answer);
+  await _askHermesAgain(
+    ref,
+    active,
+    answer: answer,
+    replaces: replaces,
+    before: before,
+    index: index,
+    ask: ask,
+  );
+}
+
+/// Has [ask] ask question [index] of [before], the messages of [active], again. Its
+/// [answer] is on the page already, in place of [replaces]. Until Hermes can have the
+/// question, what goes wrong brings [before] back; and a Stop does, where it left
+/// [replaces] behind.
+Future<void> _askHermesAgain(
+  dynamic ref,
+  Conversation active, {
+  required ChatMessage answer,
+  required ChatMessage? replaces,
+  required List<ChatMessage> before,
+  required int index,
+  required Future<void> Function(HermesShownAnswer shown, void Function() taken)
+  ask,
+  Future<void>? ended,
+  SentMessage? kept,
+  void Function()? onTaken,
+}) async {
+  final service = ref.read(hermesApiServiceProvider);
+  final activeConversationId = conversationScopedId(active);
   var goesOut = false;
   var hasIt = false;
   /// The answer, while its chat is open and nothing came after it.
@@ -251,13 +406,30 @@ Future<void> regenerateEditedHermesUserMessage(
 
   bool waits() => shown()?.isStreaming ?? false;
 
+  void takeBack() {
+    final current = ref.read(activeConversationProvider) as Conversation;
+    _forgetHermesAnswers(ref, current, [answer.id]);
+    final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    final restored = [
+      // One changed since is newer than what was cut.
+      ...page.takeWhile((message) => message.id != before[index].id),
+      ...before.sublist(index),
+    ];
+    if (current.id != active.id) {
+      _backToHermesSession(ref, active, from: current, messages: restored);
+    }
+    _putHermesRowsBack(ref, restored);
+    // A regenerate shows its old answer again itself first.
+    if (replaces == null) keepHermesChatAsShown(ref);
+  }
+
   try {
     if (ended != null) {
       Object? refusal;
       try {
         await ended;
         if (!identical(ref.read(hermesApiServiceProvider), service)) {
-          refusal = const HermesEditRefused();
+          refusal = const HermesTurnRefused();
         }
       } catch (error) {
         refusal = error;
@@ -266,56 +438,33 @@ Future<void> regenerateEditedHermesUserMessage(
       if (!waits()) return;
       if (refusal != null) {
         // Found by its question where it is saved again, or given up.
-        kept?.goesOut(messageId, null);
+        kept?.goesOut(before[index].id, null);
         throw refusal;
       }
     }
-    await regenerateMessage(
-      ref,
-      content,
-      null,
-      // A Desktop session finds the turn to cut by the text it stored: the
-      // one before any edit, or the one shown now once an edit went through.
-      hermesOriginalUserContent: neverSent ? null : storedContent,
-      hermesPreviousUserContent: neverSent ? null : original.content,
-      hermesPromptNeverSent: neverSent,
-      hermesQuestion: question,
-      hermesKept: kept,
-      requireWanted: requireWanted,
-      hermesShown: (
+    await ask(
+      (
         answer: answer.id,
         since: answer.timestamp,
+        replaces: replaces,
         goesOut: () => goesOut = true,
       ),
-      onHermesTaken: () {
+      () {
         hasIt = true;
         onTaken?.call();
       },
     );
     if (!goesOut && waits()) {
-      throw StateError('The edit was not sent. Try again.');
+      throw StateError('The question was not sent. Try again.');
     }
-    if (!hasIt) {
-      if (shown()?.error case final error?) throw HermesEditRefused(error);
-    }
-    await forgetReplacedHermesStoredContent(ref, messageId: messageId);
+    if (hasIt) return;
+    final left = shown();
+    if (left?.error case final error?) throw HermesTurnRefused(error);
+    if (!goesOut && replaces != null && left != null) takeBack();
   } catch (_) {
-    // Editing is a branch operation, but the original branch must remain
+    // Asking again is a branch operation, but the original branch must remain
     // intact when the replacement cannot even be started.
-    if (!hasIt && (waits() || shown()?.error != null)) {
-      final current = ref.read(activeConversationProvider) as Conversation;
-      _forgetHermesAnswers(ref, current, [answer.id]);
-      final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
-      final restored = [
-        // One changed since is newer than what was cut.
-        ...page.takeWhile((message) => message.id != messageId),
-        ...messages.sublist(index),
-      ];
-      if (current.id != active.id) {
-        _backToHermesSession(ref, active, from: current, messages: restored);
-      }
-      notifier.setMessages(restored);
-    }
+    if (!hasIt && (waits() || shown()?.error != null)) takeBack();
     rethrow;
   }
 }

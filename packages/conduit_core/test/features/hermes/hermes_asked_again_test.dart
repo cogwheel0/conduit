@@ -126,13 +126,24 @@ class _Hermes {
 
   void unwinds() => ends(status: 'interrupted');
 
-  void ends({String? status}) {
+  /// With [receipt], Hermes names the rows the turn has.
+  void ends({String? status, bool receipt = false}) {
     stored.transcript = [
       ...stored.transcript,
       {'id': ++_row, 'role': 'assistant', 'content': _said},
     ];
     running = false;
-    _tell('message.complete', {'text': _said, 'status': ?status});
+    _tell('message.complete', {
+      'text': _said,
+      'status': ?status,
+      if (receipt)
+        'persisted_turn': {
+          'row_ids': [_row - 1, _row],
+          'complete': true,
+          'user_row_id': _row - 1,
+          'final_assistant_row_id': _row,
+        },
+    });
     _tell('session.info', {'running': false});
   }
 
@@ -366,12 +377,25 @@ class _Chat {
     return chat;
   }
 
+  /// [words] sent in this app, and answered.
+  Future<void> asks(String words, {required bool receipt}) async {
+    final sent = sendMessageWithContainer(app, words, null);
+    await pumpEventQueue();
+    hermes
+      ..says('Happy to help.')
+      ..ends(receipt: receipt);
+    await sent;
+    await pumpEventQueue();
+  }
+
   Future<bool> edit(String words) => resendEditedUserMessage(
     app,
     messageId: 'u2',
     newText: words,
     onTaken: () => taken++,
   );
+
+  List<ChatMessage> get messages => app.read(chatMessagesProvider);
 
   /// What the chat shows, an answer on its way with `…`, a failed one with `!`.
   List<String> page() => [
@@ -430,7 +454,7 @@ void main() {
       test('comes back where Hermes takes no cut then', () async {
         final chat = await _Chat.answering(authority: authority);
         final sent = chat.edit('Ice?');
-        final refused = check(sent).throws<HermesEditRefused>(
+        final refused = check(sent).throws<HermesTurnRefused>(
           (it) => it.has((it) => it.error, 'error').isNotNull(),
         );
         await pumpEventQueue();
@@ -457,7 +481,7 @@ void main() {
           check(chat.page()).deepEquals(edited);
           check(refused).isNull();
           time.elapse(const Duration(seconds: 2));
-          check(refused).isA<HermesEditRefused>();
+          check(refused).isA<HermesTurnRefused>();
           check(chat.page()).deepEquals(before);
           check(chat.taken).equals(0);
           check(chat.hermes.gateway.calls('prompt.submit')).length.equals(1);
@@ -546,31 +570,194 @@ void main() {
         .deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold ice']);
   });
 
-  test('an edit that the API server refuses comes back, in the session it was in',
-      () async {
-    final api = _ApiServer()..refuses = true;
-    final chat = await _Chat.opened(api: api);
-    final before = chat.app.read(chatMessagesProvider);
-    await check(chat.edit('Ice?')).throws<HermesEditRefused>();
-    check(chat.app.read(chatMessagesProvider)).deepEquals(before);
-    final open = chat.app.read(activeConversationProvider)!;
-    check(open.id).equals('local:hermes_stored-1');
-    check(open.metadata['hermesSessionId']).equals('stored-1');
-    check(open.messages).deepEquals(before);
-    check(chat.app.read(hermesActiveSessionProvider)).equals('stored-1');
-    // The one made for it holds nothing.
-    check(api.log).deepEquals(['made-1 deleted']);
+  for (final (what, ask) in <(String, Future<void> Function(_Chat))>[
+    ('an edit', (chat) => chat.edit('Ice?')),
+    (
+      'an earlier answer asked for again',
+      (chat) => regenerateHistoricalMessageById(chat.app, 'a1'),
+    ),
+  ]) {
+    test('$what that the API server refuses comes back, in the session it was in',
+        () async {
+      final api = _ApiServer()..refuses = true;
+      final chat = await _Chat.opened(api: api);
+      final before = chat.app.read(chatMessagesProvider);
+      await check(ask(chat)).throws<HermesTurnRefused>();
+      check(chat.app.read(chatMessagesProvider)).deepEquals(before);
+      final open = chat.app.read(activeConversationProvider)!;
+      check(open.id).equals('local:hermes_stored-1');
+      check(open.metadata['hermesSessionId']).equals('stored-1');
+      check(open.messages).deepEquals(before);
+      check(chat.app.read(hermesActiveSessionProvider)).equals('stored-1');
+      // The one made for it holds nothing.
+      check(api.log).deepEquals(['made-1 deleted']);
 
-    // It is still one of Hermes's own: saved once more, the edit goes to a session
-    // made for it again.
-    check(isNativeHermesConversation(open)).isTrue();
-    api
-      ..refuses = false
-      ..log.clear();
-    chat.edit('Ice?').ignore();
-    await pumpEventQueue();
-    check(api.log).deepEquals(['Ice? in made-2']);
-  });
+      // It is still one of Hermes's own: saved once more, the edit goes to a session
+      // made for it again.
+      check(isNativeHermesConversation(open)).isTrue();
+      api
+        ..refuses = false
+        ..log.clear();
+      chat.edit('Ice?').ignore();
+      await pumpEventQueue();
+      check(api.log).deepEquals(['Ice? in made-2']);
+    });
+  }
+
+  for (final authority in [false, true]) {
+    group('an answer asked for again, over '
+        '${authority ? 'a session authority' : 'the legacy wire'},', () {
+      const again = ['Snacks?', 'Rolls.', 'Drinks?', '…'];
+
+      test('has its place before Hermes is asked anything', () async {
+        final chat = await _Chat.opened(authority: authority);
+        final held = chat.hermes.stored.hold = Completer<void>();
+        final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+        await pumpEventQueue();
+        check(chat.page()).deepEquals(again);
+        final [_, _, question, answer] = chat.messages;
+        check(answer.id).equals('a2');
+        check(
+          answer.versions.map((version) => version.content),
+        ).deepEquals(['Lemonade.']);
+        check(question.timestamp).equals(answer.timestamp);
+        check(chat.hermes.rows).length.equals(4);
+
+        held.complete();
+        await pumpEventQueue();
+        check(chat.page()).deepEquals(again);
+        check(chat.messages.last.timestamp).equals(answer.timestamp);
+        check(chat.hermes.rows).deepEquals(['Snacks?', 'Rolls.', 'Drinks?']);
+        chat.hermes
+          ..says('Water.')
+          ..ends();
+        await asked;
+        check(chat.page()).deepEquals([...again.take(3), 'Water.']);
+      });
+
+      for (final (what, refuses) in <(String, void Function(_Hermes))>[
+        ('takes no cut', (hermes) => hermes.refusesCuts = true),
+        ('cannot say its history', (hermes) => hermes.stored.fails = true),
+      ]) {
+        test('comes back as it was where Hermes $what, and says so', () async {
+          final chat = await _Chat.opened(authority: authority);
+          final before = chat.messages;
+          refuses(chat.hermes);
+          await check(
+            regenerateHistoricalMessageById(chat.app, 'a2'),
+          ).throws<Object>();
+          check(chat.messages).deepEquals(before);
+          check(
+            chat.app.read(activeConversationProvider)!.messages,
+          ).deepEquals(before);
+          check(chat.hermes.rows).length.equals(4);
+        });
+      }
+
+      for (final (edits, receipt) in [
+        (false, false),
+        (false, true),
+        (true, false),
+        (true, true),
+      ]) {
+        test('${edits ? 'and one edited come' : 'comes'} back in the rows that '
+            'were there once the gateway has gone, after turns of this app'
+            '${receipt ? ' whose rows it named' : ''}', () async {
+          final chat = await _Chat.opened(authority: authority);
+          for (final words in ['Plates?', 'Cups?', 'Forks?']) {
+            await chat.asks(words, receipt: receipt);
+          }
+          // The clock was ahead for the first.
+          chat.app
+              .read(chatMessagesProvider.notifier)
+              .updateMessageById(
+                chat.messages[4].id,
+                (it) => it.copyWith(
+                  timestamp: it.timestamp.add(const Duration(minutes: 90)),
+                ),
+              );
+          final before = chat.messages;
+          check(before).length.equals(10);
+          chat.hermes.gateway.leave();
+          await pumpEventQueue();
+          final waiting = <List<String>>[];
+          chat.app.listen(chatMessagesProvider, (_, messages) {
+            if (messages.last.isStreaming) waiting.add(chat.page());
+          });
+          await check(
+            edits
+                ? resendEditedUserMessage(
+                    chat.app,
+                    messageId: before[8].id,
+                    newText: 'Knives?',
+                    onTaken: () {},
+                  )
+                : regenerateHistoricalMessageById(chat.app, before.last.id),
+          ).throws<Object>();
+          check(waiting).isNotEmpty();
+          for (final page in waiting) {
+            check(page).deepEquals([
+              for (final it in before.take(8)) it.content,
+              edits ? 'Knives?' : 'Forks?',
+              '…',
+            ]);
+          }
+          await pumpEventQueue();
+          check(chat.page()).deepEquals([for (final it in before) it.content]);
+          if (!edits) check(chat.messages).deepEquals(before);
+          for (final rows in [
+            chat.messages,
+            chat.app.read(activeConversationProvider)!.messages,
+          ]) {
+            check([
+              for (final it in rows) (it.id, it.content, it.timestamp, it.versions),
+            ]).deepEquals([
+              for (final it in before)
+                (it.id, it.content, it.timestamp, it.versions),
+            ]);
+          }
+        });
+      }
+
+      test('comes back, with the turns after it, beside what changed before it '
+          'meanwhile', () async {
+        final chat = await _Chat.opened(authority: authority);
+        await chat.asks('Plates?', receipt: true);
+        final before = chat.messages;
+        final held = chat.hermes.stored.hold = Completer<void>();
+        chat.hermes.stored.fails = true;
+        final asked = check(
+          regenerateHistoricalMessageById(chat.app, 'a2'),
+        ).throws<Object>();
+        await pumpEventQueue();
+        ChatMessage changed(ChatMessage it) =>
+            it.copyWith(followUps: const ['And plates?']);
+        chat.app
+            .read(chatMessagesProvider.notifier)
+            .updateMessageById('u1', changed);
+        held.complete();
+        await asked;
+        check(chat.messages).deepEquals([
+          changed(before[0]),
+          ...before.skip(1),
+        ]);
+      });
+
+      test('comes back as it was where Stop is pressed before that', () async {
+        final chat = await _Chat.opened(authority: authority);
+        final before = chat.messages;
+        final held = chat.hermes.stored.hold = Completer<void>();
+        final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+        await pumpEventQueue();
+        await chat.app.read(stopGenerationSettledProvider)();
+        held.complete();
+        await asked;
+        check(chat.messages).deepEquals(before);
+        check(chat.hermes.gateway.calls('prompt.submit')).isEmpty();
+        check(chat.hermes.rows).length.equals(4);
+      });
+    });
+  }
 
   test('a question edited while it is answered, over the API server, stops that '
       'answer and stands above the new one alone', () async {

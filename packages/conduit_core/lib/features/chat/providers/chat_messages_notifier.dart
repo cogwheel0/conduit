@@ -1003,6 +1003,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
     if (projections.isEmpty) return messages;
 
+    // A gateway names the session, and with it every answer of it.
+    final namesTurns = ref.read(hermesApiServiceProvider) is HermesApiService;
+    String? transportIdOf(ChatMessage message) =>
+        namesTurns ? _hermesMessageTransportId(message) : null;
+
     var restored = List<ChatMessage>.from(messages);
     final matched = <_HermesRunProjection>{};
     // Hermes's own transcript has a row for each step of a turn, so there the
@@ -1010,13 +1015,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (isNativeHermesConversation(conversation)) {
       final turns = <HermesKeptTurn, _HermesRunProjection>{};
       for (final projection in projections) {
-        final transportId = _hermesMessageTransportId(projection.message);
+        final transportId = transportIdOf(projection.message);
         final at = messages.indexWhere(
           (message) =>
               message.role == 'assistant' &&
               (message.id == projection.message.id ||
                   transportId != null &&
-                      _hermesMessageTransportId(message) == transportId),
+                      transportIdOf(message) == transportId),
         );
         turns[projection.keptTurn(
           at: at < 0 ? null : at,
@@ -1044,7 +1049,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     for (var index = 0; index < restored.length; index++) {
       final message = restored[index];
       if (message.role != 'assistant') continue;
-      final messageTransportId = _hermesMessageTransportId(message);
+      final messageTransportId = transportIdOf(message);
       _HermesRunProjection? projection = projections
           .where(
             (candidate) =>
@@ -1057,8 +1062,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             .where(
               (candidate) =>
                   !matched.contains(candidate) &&
-                  _hermesMessageTransportId(candidate.message) ==
-                      messageTransportId,
+                  transportIdOf(candidate.message) == messageTransportId,
             )
             .firstOrNull;
       }

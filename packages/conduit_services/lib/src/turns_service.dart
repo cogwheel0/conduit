@@ -2226,21 +2226,31 @@ final class TurnsService implements ChatTurns, AddressReplies {
         regenerates: true,
         modelId: model.id,
         userMessageId: target.userMessage.id,
-        start: (_) => regenerateHistoricalMessageById(
-          session.scope.container,
-          request.messageId,
-          model: switch (session.scope.conversation) {
-            final chat? when request.model != null => turnModelNamed(
-              session.scope.container,
-              chat,
-              modelId: model.id,
-              question: target.userMessage,
-            ),
-            _ => turn,
-          },
-          agreed: agreed,
-          onAssistantPlaceholderCreated: session.pending?.follow,
-        ),
+        // Until Hermes has it, the old answer can come back.
+        startsOnceTaken: hermesSessionOf(request.chatId) != null,
+        start: (_) async {
+          final pending = session.pending;
+          await regenerateHistoricalMessageById(
+            session.scope.container,
+            request.messageId,
+            model: switch (session.scope.conversation) {
+              final chat? when request.model != null => turnModelNamed(
+                session.scope.container,
+                chat,
+                modelId: model.id,
+                question: target.userMessage,
+              ),
+              _ => turn,
+            },
+            agreed: agreed,
+            onAssistantPlaceholderCreated: pending?.follow,
+            onHermesTaken: () {
+              pending?.taken = true;
+              _project(session);
+            },
+          );
+          pending?.requireNotStopped();
+        },
       );
     } finally {
       claim?.end();

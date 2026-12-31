@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -27,7 +28,9 @@ final class GatewayRefusal implements Exception {
 /// wire when [authority]. Every request is recorded with its params.
 final class EditGateway {
   EditGateway({this.authority = false}) {
-    when(() => channel.ready).thenAnswer((_) async {});
+    when(() => channel.ready).thenAnswer((_) async {
+      if (isGone) throw const SocketException('Connection refused');
+    });
     when(() => channel.stream).thenAnswer((_) {
       scheduleMicrotask(
         () => incoming.add(
@@ -88,6 +91,16 @@ final class EditGateway {
   }
 
   final bool authority;
+
+  /// Nothing listens there any more: [leave].
+  bool isGone = false;
+
+  /// Its socket closes, and no other is made; what it stored can't be read.
+  void leave() {
+    isGone = true;
+    rest!.isGone = true;
+    unawaited(incoming.close());
+  }
   final channel = _Channel();
   final sink = _Sink();
   final incoming = StreamController<dynamic>.broadcast();
@@ -196,6 +209,12 @@ final class StoredTranscript implements HttpClientAdapter {
   /// When set, the next transcript read waits for it.
   Completer<void>? hold;
 
+  /// Whether the transcript can't be read.
+  bool fails = false;
+
+  /// Whether nothing listens there.
+  bool isGone = false;
+
   /// Called with each request's path before it is answered.
   void Function(String path)? onRequest;
 
@@ -214,6 +233,13 @@ final class StoredTranscript implements HttpClientAdapter {
     final path = options.uri.path;
     requests.add('${options.method} $path');
     onRequest?.call(path);
+    if (isGone) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'Connection refused',
+        error: const SocketException('Connection refused'),
+      );
+    }
     final other = RegExp(r'^/api/sessions/([^/]+)/messages$').firstMatch(path);
     final Object body;
     if (path == '/api/status') {
@@ -222,6 +248,7 @@ final class StoredTranscript implements HttpClientAdapter {
       final held = hold;
       hold = null;
       await held?.future;
+      if (fails) return ResponseBody.fromString('{}', 502);
       final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
       body = {'messages': transcript.skip(offset).toList()};
     } else if (other != null && others.containsKey(other.group(1))) {
