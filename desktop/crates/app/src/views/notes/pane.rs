@@ -592,6 +592,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: page,
+            account_id: None,
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
@@ -719,6 +720,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
+            account_id: None,
         });
         let revision = self.editor.read(cx).revision();
         let asked = self.page_asked;

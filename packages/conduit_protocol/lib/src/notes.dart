@@ -144,11 +144,15 @@ abstract class NotePageDto with _$NotePageDto {
       _$NotePageDtoFromJson(json);
 }
 
-/// Params for `notes.get`: the note, and the page to read (by default the
-/// main page).
+/// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
+/// default the main page). [accountId]: as in [NoteRef].
 @freezed
 abstract class NoteOpen with _$NoteOpen {
-  const factory NoteOpen({required String id, String? pageId}) = _NoteOpen;
+  const factory NoteOpen({
+    required String id,
+    String? pageId,
+    String? accountId,
+  }) = _NoteOpen;
 
   factory NoteOpen.fromJson(Map<String, dynamic> json) =>
       _$NoteOpenFromJson(json);
@@ -205,24 +209,27 @@ abstract class NoteRecordings with _$NoteRecordings {
 /// Params for `notes.addRecording`: an audio file the window recorded, which
 /// the daemon moves into the account's storage before anything else, then
 /// uploads and attaches to page [pageId] (by default the main page).
+/// [accountId]: the one the recording was made under, as in [NoteRef].
 @freezed
 abstract class NoteRecordingAdd with _$NoteRecordingAdd {
   const factory NoteRecordingAdd({
     required String noteId,
     required String path,
     String? pageId,
+    String? accountId,
   }) = _NoteRecordingAdd;
 
   factory NoteRecordingAdd.fromJson(Map<String, dynamic> json) =>
       _$NoteRecordingAddFromJson(json);
 }
 
-/// Params naming one of a note's waiting recordings.
+/// Params naming one of a note's waiting recordings. [accountId]: as in [NoteRef].
 @freezed
 abstract class NoteRecordingRef with _$NoteRecordingRef {
   const factory NoteRecordingRef({
     required String noteId,
     required String id,
+    String? accountId,
   }) = _NoteRecordingRef;
 
   factory NoteRecordingRef.fromJson(Map<String, dynamic> json) =>
@@ -247,13 +254,14 @@ abstract class NoteFile with _$NoteFile {
 
 /// Params for `notes.attach`: a file already uploaded through `/upload`,
 /// linked from page [pageId] (by default the main page) on a server with
-/// pages.
+/// pages. [accountId]: as in [NoteRef].
 @freezed
 abstract class NoteAttach with _$NoteAttach {
   const factory NoteAttach({
     required String noteId,
     required NoteFile file,
     String? pageId,
+    String? accountId,
   }) = _NoteAttach;
 
   factory NoteAttach.fromJson(Map<String, dynamic> json) =>
@@ -261,13 +269,15 @@ abstract class NoteAttach with _$NoteAttach {
 }
 
 /// Params for `notes.detach`: the file comes out of the file list and out
-/// of page [pageId]'s links (by default the main page's).
+/// of page [pageId]'s links (by default the main page's). [accountId]: as in
+/// [NoteRef].
 @freezed
 abstract class NoteDetach with _$NoteDetach {
   const factory NoteDetach({
     required String noteId,
     required String fileId,
     String? pageId,
+    String? accountId,
   }) = _NoteDetach;
 
   factory NoteDetach.fromJson(Map<String, dynamic> json) =>
@@ -326,9 +336,15 @@ abstract class NoteSave with _$NoteSave {
 }
 
 /// Params naming one note.
+///
+/// [accountId]: the account the note was opened under (an account's id, as
+/// [AccountRef.accountId]). With another one active the request is refused with
+/// `auth.sessionExpired`, `reason: account`. Two accounts can have a note of the
+/// same id, shared between them: with none named, the note is taken for that of the
+/// account that opened it last.
 @freezed
 abstract class NoteRef with _$NoteRef {
-  const factory NoteRef({required String id}) = _NoteRef;
+  const factory NoteRef({required String id, String? accountId}) = _NoteRef;
 
   factory NoteRef.fromJson(Map<String, dynamic> json) =>
       _$NoteRefFromJson(json);
