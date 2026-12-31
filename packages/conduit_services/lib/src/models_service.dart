@@ -18,6 +18,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
+        noteModelPicked,
         persistOpenWebUiReasoningPick,
         reasoningEffortSentTo,
         resolveTerminalAgentModel,
@@ -185,11 +186,6 @@ final class ModelsService {
   /// The model picked by hand in the chat [chatId], if one is.
   core.Model? pickedIn(String chatId) =>
       _picksOf(AccountScope.capture(_container))[_now(chatId)]?.model;
-
-  /// [model] as [chatId]'s pick for [account], at a new revision.
-  void _pick(AccountScope account, String? chatId, core.Model model) {
-    _picksOf(account)[_now(chatId)] = _Pick(model, ++_revision);
-  }
 
   /// The slot of a temporary new chat's pick: its own, never New Chat's
   /// (both have no chat yet). No chat id is ever this.

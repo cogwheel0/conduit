@@ -85,13 +85,18 @@ DraftsModel _draftOf(ChatModelRead read, Conversation? chat) =>
 /// it is listed now where that is shown.
 Model? _knownIn(ChatModelRead read, Conversation? chat) {
   final pick = _pickIn(read, chat);
+  final own =
+      pick ??
+      switch (_notedIn(read, chat)) {
+        UsesModel(:final model) => model,
+        _ => null,
+      };
   final shown = read(selectedModelProvider);
-  if (shown == null) return pick;
-  if (pick != null) {
-    return shown.id == pick.id &&
-            ModelService.of(shown) == ModelService.of(pick)
+  if (shown == null) return own;
+  if (own != null) {
+    return shown.id == own.id && ModelService.of(shown) == ModelService.of(own)
         ? shown
-        : pick;
+        : own;
   }
   // A connection kept in Open WebUI is stored by its provider's id, which
   // another may share: the one already shown is the one meant, unless the
@@ -173,6 +178,9 @@ ChatModel chatModelOf(
   ({Model? model})? standIn,
   DraftsModel? draft,
 }) {
+  if (known == null) {
+    if (_notedIn(read, chat) case final noted?) return noted;
+  }
   final savedId = _savedModelId(chat);
   if (known == null && savedId.isEmpty) {
     // Gone, nothing takes its place.
@@ -908,7 +916,7 @@ FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
         offeredNow(read, savedId, service, chat: chat, shown: shown) == null
         ? (agent: null as Model?)
         : null;
-    answer = () => switch (asked) {
+    answer = () => _notedIn(read, chat) ?? switch (asked) {
       null => FindingModel(() async {
         asked = (
           agent: await resolveTerminalAgentModel(
@@ -979,7 +987,12 @@ ChatBackendNotReady _whyNoModel(
   final gone =
       pick ??
       Model(
-        id: waitsFor?.id ?? _savedModelId(chat),
+        id:
+            waitsFor?.id ??
+            switch (_notedIn(ref.read, chat)) {
+              null => _savedModelId(chat),
+              _ => _notedOnDevice(ref.read, chat)?.note?.profileId ?? '',
+            },
         name: '',
       );
   if (own ||

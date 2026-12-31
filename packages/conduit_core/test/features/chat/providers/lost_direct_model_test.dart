@@ -17,7 +17,7 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
-    show modelSavedWithChat;
+    show applyChatModelPick, modelSavedWithChat;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -26,6 +26,7 @@ import 'package:conduit_core/features/chat/services/historical_message_regenerat
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_availability.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -64,6 +65,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+part 'chat_on_device_model_cases.dart';
 part 'lost_direct_model_notes.dart';
 
 const _server = ServerConfig(
@@ -306,6 +308,7 @@ Future<ModelsApp> start({
   required bool signedIn,
   PreferredBackend? primary,
   bool gateway = false,
+  HermesConfigController Function()? hermes,
   AppDatabase? database,
   bool accountStorage = true,
   List<Override> overrides = const [],
@@ -366,9 +369,10 @@ Future<ModelsApp> start({
         appDatabaseProvider.overrideWithValue(null),
       activeConversationProvider.overrideWith(_OpenChat.new),
       hermesConfigProvider.overrideWith(
-        gateway || primary == PreferredBackend.hermes
-            ? _Gateway.new
-            : _Hermes.new,
+        hermes ??
+            (gateway || primary == PreferredBackend.hermes
+                ? _Gateway.new
+                : _Hermes.new),
       ),
       directModelRegistryProvider.overrideWithValue(registry),
       directModelDiscoveryProvider.overrideWith(() => discovery),
@@ -435,6 +439,7 @@ Future<void> refused(
     );
 
 void main() {
+  _onThisDevice();
   _withNotes();
 
   for (final signedIn in [true, false]) {

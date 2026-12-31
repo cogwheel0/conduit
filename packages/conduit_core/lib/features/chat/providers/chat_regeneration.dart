@@ -1165,6 +1165,7 @@ Future<void> regenerateMessage(
     ref,
     [selectedModel],
     address: openWebUiDirectRoute?.profile.baseUrl,
+    onlyAnswerer: true,
   );
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,
