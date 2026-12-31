@@ -149,12 +149,22 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
     }, fallback: l10n.calendarCreateFailed);
   }
 
-  Future<void> _makeDefault(CalendarModel calendar) {
+  /// Shows at once; another can be chosen meanwhile.
+  Future<void> _makeDefault(CalendarModel calendar) async {
     final l10n = AppLocalizations.of(context)!;
-    return _run(
-      () => _notifier.makeDefault(calendar, owner: widget.owner),
-      fallback: l10n.calendarMakeDefaultFailed,
-    );
+    if (_error != null) setState(() => _error = null);
+    try {
+      await _notifier.makeDefault(calendar, owner: widget.owner);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarMakeDefaultFailed,
+        ),
+      );
+    }
   }
 
   /// The calendars the agenda shows: all of them when the filter is empty.

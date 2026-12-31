@@ -1,0 +1,141 @@
+part of 'calendar_mutation_owner_test.dart';
+
+void _shownAtOnce() {
+  group('shows at once', () {
+    late _Session session;
+    late CalendarAgenda calendar;
+    late CalendarOwner owner;
+    late List<Completer<int>> words;
+
+    setUp(() async {
+      session = await _Session.start(configure: (s) => s.server.ownsMore = true);
+      addTearDown(session.dispose);
+      await session.container.read(calendarAgendaProvider.future);
+      calendar = session.container.read(calendarAgendaProvider.notifier);
+      owner = calendar.captureOwner()!;
+      words = [];
+      session.server
+        ..requests.clear()
+        ..answersWrite = () {
+          final word = Completer<int>();
+          words.add(word);
+          return word.future;
+        };
+    });
+
+    CalendarAgendaData shown() =>
+        session.container.read(calendarAgendaProvider).value!;
+    bool listed() => shown().items.any((item) => item.key.startsWith('ev-mine'));
+    String? chosen() => shown().access!.defaultCalendar(shown().calendars)?.id;
+    Future<Object?> choose(String id) => calendar
+        .makeDefault(
+          shown().calendars.firstWhere((c) => c.id == id),
+          owner: owner,
+        )
+        .then<Object?>((it) => it.id, onError: (Object error) => error);
+
+    test('a deleted event is gone, also over a read of the agenda, and stays '
+        'gone', () async {
+      final deleted = calendar.deleteEvent(_own(), owner: owner);
+      check(listed()).isFalse();
+      await calendar.refresh(owner: owner);
+      check(listed()).isFalse();
+      words.single.complete(200);
+      await deleted;
+      check(listed()).isFalse();
+      // Another device made one of that id since: nothing hides it.
+      session.server.events = [_event('ev-mine', 'cal-mine')];
+      await calendar.refresh(owner: owner);
+      check(listed()).isTrue();
+    });
+
+    test('one the server keeps is back, with what was read meanwhile', () async {
+      final deleted = check(
+        calendar.deleteEvent(_own(), owner: owner),
+      ).throws<DioException>();
+      check(listed()).isFalse();
+      session.server.events = [
+        _event('ev-mine', 'cal-mine'),
+        _event('ev-new', 'cal-mine'),
+      ];
+      await calendar.refresh(owner: owner);
+      words.single.complete(500);
+      await deleted;
+      check(shown().items.map((item) => item.key.split('|').first))
+          .unorderedEquals(['ev-mine', 'ev-new']);
+    });
+
+    test('of two default calendars the last counts, one request at a time',
+        () async {
+      final first = choose('cal-home');
+      check(chosen()).equals('cal-home');
+      final second = choose('cal-club');
+      check(chosen()).equals('cal-club');
+      await pumpEventQueue();
+      check(words).length.equals(1);
+      words[0].complete(200);
+      check(await first).equals('cal-home');
+      check(chosen()).equals('cal-club');
+      await pumpEventQueue();
+      words[1].complete(500);
+      check(await second).isA<DioException>();
+      check(chosen()).equals('cal-home');
+      // Another owner's default is not this account's to change.
+      check(shown().calendars.firstWhere((c) => c.id == 'cal-ro').isDefault)
+          .isTrue();
+    });
+
+    test('nothing of it is in the next account\'s agenda', () async {
+      final deleted = check(
+        calendar.deleteEvent(_own(), owner: owner),
+      ).throws<Object>();
+      session.switchAccount();
+      await session.container.read(calendarAgendaProvider.future);
+      check(listed()).isTrue();
+      await pumpEventQueue();
+      for (final word in words) {
+        word.complete(500);
+      }
+      await deleted;
+      check(listed()).isTrue();
+    });
+
+    test('a refusal while the agenda is built anew has it read again, though an '
+        'older read ends meanwhile', () async {
+      session.container.listen(calendarAgendaProvider, (_, _) {});
+      final old = session.server.slowAgenda = Completer<void>();
+      Future<void> agendaReads(int count) async {
+        while (session.server.requests
+                .where((r) => r.uri.path == '/api/v1/calendars/events')
+                .length <
+            count) {
+          await pumpEventQueue(times: 1);
+        }
+      }
+
+      final reading = calendar.refresh(owner: owner);
+      await agendaReads(1);
+      final built = session.server.slowAgenda = Completer<void>();
+      session.container.invalidate(backendConfigProvider);
+      await agendaReads(2);
+      final deleted = check(
+        calendar.deleteEvent(_own(), owner: owner),
+      ).throws<DioException>();
+      await pumpEventQueue();
+      old.complete();
+      await reading;
+      session.server
+        ..slowAgenda = null
+        ..events = [
+          _event('ev-mine', 'cal-mine'),
+          _event('ev-new', 'cal-mine'),
+        ];
+      words.single.complete(500);
+      await deleted;
+      built.complete();
+      await pumpEventQueue(times: 200);
+      check(shown().items.map((item) => item.key.split('|').first))
+          .unorderedEquals(['ev-mine', 'ev-new']);
+    });
+  });
+}

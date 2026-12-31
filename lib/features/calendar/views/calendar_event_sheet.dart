@@ -7,6 +7,8 @@ import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -55,7 +57,6 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   CalendarEventModel? _fresh;
   final _replies = CalendarReplies();
   bool _fetchingForEdit = false;
-  bool _deleting = false;
   String? _error;
 
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
@@ -71,7 +72,6 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     data: _notifier.agendaOf(widget.owner),
     answered: _replies.answered,
     fetchingForEdit: _fetchingForEdit,
-    deleting: _deleting,
   );
 
   @override
@@ -186,31 +186,24 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       isDestructive: true,
     );
     if (!confirmed || !mounted || _state.busy || !_state.canEdit) return;
-    setState(() {
-      _deleting = true;
-      _error = null;
-    });
+    final (calendar, owner) = (_notifier, widget.owner);
+    final notices = ref.read(uiRequestPortProvider);
+    // Gone from the agenda at once, and this sheet with it.
+    final deleted = calendar.deleteEvent(_event, owner: owner);
+    Navigator.of(context).pop();
     try {
-      await _notifier.deleteEvent(_event, owner: widget.owner);
-      if (mounted && _notifier.isCurrentOwner(widget.owner)) {
-        Navigator.of(context).pop();
-      }
+      await deleted;
     } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarEventDeleteFailed,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _deleting = false;
-        });
-      }
+      if (!calendar.isCurrentOwner(owner)) return;
+      notices.notify(
+        UiNoticeLevel.error,
+        calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarEventDeleteFailed,
+        ),
+        whileMeant: () => calendar.isCurrentOwner(owner),
+      );
     }
   }
 
@@ -327,7 +320,6 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           isDestructive: true,
           isSecondary: true,
           isFullWidth: true,
-          isLoading: _deleting,
           onPressed: state.busy ? null : _delete,
         ),
       ],

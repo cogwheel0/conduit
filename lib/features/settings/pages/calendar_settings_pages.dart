@@ -45,9 +45,7 @@ final class _EventView {
     detail: detail,
     data: data,
     answered: replies.answered,
-    deleting: deleting,
   );
-  bool deleting = false;
   String? error;
 }
 
@@ -653,32 +651,31 @@ class CalendarSettingsPages extends SettingsPageModule {
     final owner = _owner;
     final state = view.snapshot(_data);
     if (owner == null || state.busy || !state.canEdit) return;
-    view
-      ..deleting = true
-      ..error = null;
-    await _drawEvent(l10n, view);
+    // Gone from the month at once, and its page with it.
+    final deleted = _notifier.deleteEvent(state.shown, owner: owner);
+    unawaited(_tellNotDeleted(l10n, owner, deleted));
+    _events.remove(view.event.key);
+    await _surface.closeDetail(calendarEventPageId(view.event.key));
+  }
+
+  Future<void> _tellNotDeleted(
+    AppLocalizations l10n,
+    CalendarOwner owner,
+    Future<void> deleted,
+  ) async {
     try {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) return;
-      await _notifier.deleteEvent(state.shown, owner: owner);
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      _events.remove(view.event.key);
-      await _surface.closeDetail(calendarEventPageId(view.event.key));
-      return;
+      await deleted;
     } catch (error) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      view.error = calendarErrorText(
-        l10n,
-        error,
-        fallback: l10n.calendarEventDeleteFailed,
+      if (!_current(owner)) return;
+      await _surface.ask(
+        title: calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarEventDeleteFailed,
+        ),
+        actions: [NativeSheetAlertAction('ok', l10n.ok)],
       );
-    } finally {
-      view.deleting = false;
     }
-    await _drawEvent(l10n, view);
   }
 
   // -- The event editor ----------------------------------------------------
@@ -1073,25 +1070,32 @@ class CalendarSettingsPages extends SettingsPageModule {
     }
   }
 
+  /// Shows at once. Its answer isn't waited for: Settings hands over the next
+  /// press once this one is done.
   Future<void> _makeDefault(AppLocalizations l10n, String id) async {
     final owner = _owner;
     final calendar = _data?.calendars.where((c) => c.id == id).firstOrNull;
-    if (owner == null || calendar == null || _calendarsBusy) return;
-    _calendarsBusy = true;
+    if (owner == null || calendar == null) return;
     _calendarsError = null;
+    final made = _notifier.makeDefault(calendar, owner: owner);
+    unawaited(_tellNotDefault(l10n, owner, made));
     await _drawCalendars(l10n);
+  }
+
+  Future<void> _tellNotDefault(
+    AppLocalizations l10n,
+    CalendarOwner owner,
+    Future<Object?> made,
+  ) async {
     try {
-      await _notifier.makeDefault(calendar, owner: owner);
+      await made;
     } catch (error) {
-      if (_current(owner)) {
-        _calendarsError = calendarErrorText(
-          l10n,
-          error,
-          fallback: l10n.calendarMakeDefaultFailed,
-        );
-      }
-    } finally {
-      _calendarsBusy = false;
+      if (!_current(owner)) return;
+      _calendarsError = calendarErrorText(
+        l10n,
+        error,
+        fallback: l10n.calendarMakeDefaultFailed,
+      );
     }
     if (_current(owner) && _calendarsShown) await _drawCalendars(l10n);
   }

@@ -20,6 +20,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+part 'calendar_shown_at_once.dart';
+
 const _server = ServerConfig(
   id: 'test-server',
   name: 'Test Server',
@@ -949,6 +951,8 @@ void main() {
     });
   });
 
+  _shownAtOnce();
+
   group('calendars', () {
     test('the account\'s default is its own, never another owner\'s', () async {
       final session = await _Session.start();
@@ -1280,6 +1284,13 @@ final class _Server implements HttpClientAdapter {
   ({int status, String detail})? writeRejection;
   bool agendaFails = false;
 
+  /// The account's default, and whether it has more than one to choose.
+  String defaultCalendar = 'cal-mine';
+  bool ownsMore = false;
+
+  /// The status a delete or a new default gets, once it is known.
+  Future<int> Function()? answersWrite;
+
   /// The status each answer to an invitation gets, once it is known.
   Future<int> Function()? answersRsvp;
   final created = <Map<String, dynamic>>[];
@@ -1312,7 +1323,10 @@ final class _Server implements HttpClientAdapter {
     }
     if (path == '/api/v1/calendars/') {
       return _json([
-        _calendar('cal-mine', 'user-1', isDefault: true),
+        _calendar('cal-mine', 'user-1', isDefault: defaultCalendar == 'cal-mine'),
+        if (ownsMore)
+          for (final id in ['cal-home', 'cal-club'])
+            _calendar(id, 'user-1', isDefault: defaultCalendar == id),
         _calendar(
           'cal-rw',
           'user-9',
@@ -1359,8 +1373,20 @@ final class _Server implements HttpClientAdapter {
       await holdWrites?.future;
       return _json(calendar);
     }
-    if (path.endsWith('/default')) {
-      return _json(_calendar('cal-mine', 'user-1'));
+    if (options.method == 'DELETE' || path.endsWith('/default')) {
+      await holdWrites?.future;
+      final status = await answersWrite?.call() ?? 200;
+      if (status != 200) return _json({'detail': 'no'}, status);
+      final id = path.split('/').lastWhere((part) => part.contains('-'));
+      if (options.method == 'DELETE') {
+        events = [
+          for (final event in events)
+            if (event['id'] != id) event,
+        ];
+        return _json({'status': true});
+      }
+      defaultCalendar = id;
+      return _json(_calendar(id, 'user-1', isDefault: true));
     }
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
@@ -1404,10 +1430,6 @@ final class _Server implements HttpClientAdapter {
         ];
       }
       return _json({'status': true, 'rsvp': status});
-    }
-    if (path.endsWith('/delete')) {
-      await holdWrites?.future;
-      return _json({'status': true});
     }
     final event = events.firstWhere(
       (e) => path.contains('/events/${e['id']}'),

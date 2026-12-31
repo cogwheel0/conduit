@@ -1028,12 +1028,11 @@ pub fn color_dot(color: Hsla, size: f32) -> gpui_kit::Div {
         .border_color(with_alpha(gpui_kit::black(), 0.12))
 }
 
-/// What runs once a deleted event is gone (the sheet it was deleted from
-/// closing).
+/// What runs as an event is deleted (the sheet it was deleted from closing).
 pub type AfterDelete = Box<dyn FnOnce(&mut App)>;
 
 /// Asks before deleting `item`'s event (its whole series when it repeats),
-/// then deletes it. `after` runs once it is gone (the sheet closing).
+/// then deletes it. `after` runs then, before the server has answered.
 pub fn confirm_delete(
     stores: Stores,
     item: CalendarItemDto,
@@ -1069,19 +1068,17 @@ pub fn confirm_delete(
         if !ask.await || cx.update(|cx| stores.calendar.read(cx).generation()) != generation {
             return;
         }
-        let result = rpc
-            .call::<methods::CalendarDeleteEvent>(&CalendarItemRef {
-                key: item.key.clone(),
-            })
-            .await;
+        // The daemon lists it no more at once, and again when the server refuses.
+        let call = rpc.call::<methods::CalendarDeleteEvent>(&CalendarItemRef {
+            key: item.key.clone(),
+        });
+        if let Some(after) = after {
+            cx.update(after);
+        }
+        let result = call.await;
         cx.update(|cx| match result {
             _ if stores.calendar.read(cx).generation() != generation => {}
-            Ok(agenda) => {
-                stores.calendar.update(cx, |c, cx| c.adopt(agenda, cx));
-                if let Some(after) = after {
-                    after(cx);
-                }
-            }
+            Ok(agenda) => stores.calendar.update(cx, |c, cx| c.adopt(agenda, cx)),
             Err(e) => {
                 let l = cx.l10n().clone();
                 let text = format::failure_text(&e, l.calendar_event_delete_failed(), &l);
@@ -1432,9 +1429,11 @@ mod tests {
         let held = daemon.hold::<methods::CalendarDeleteEvent>();
         vcx.update(|window, cx| shown.update(cx, |e, cx| e.delete(window, cx)));
         vcx.run_until_parked();
-        // Meanwhile the sheet goes and the event editor comes up.
-        vcx.update(|_, cx| sheet::dismiss(cx));
-        vcx.run_until_parked();
+        // The sheet went with the press, and the event editor comes up.
+        assert!(
+            vcx.update(|_, cx| sheet::current::<event_sheet::EventSheet>(cx))
+                .is_none()
+        );
         let s = stores.clone();
         vcx.update(|window, cx| editor::open(s, None, None, window, cx));
         vcx.run_until_parked();

@@ -460,7 +460,6 @@ buildCalendarEventPage(
               sfSymbol: 'trash',
               destructive: true,
               showsDisclosure: false,
-              pending: state.deleting ? true : null,
               disabled: busy,
               confirmMessage: shown.isRecurring
                   ? l10n.calendarEventDeleteSeriesConfirm(title)

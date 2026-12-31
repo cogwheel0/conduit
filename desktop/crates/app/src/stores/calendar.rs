@@ -231,13 +231,11 @@ impl CalendarStore {
         self.after(call, "calendar.setVisible", cx);
     }
 
-    /// Makes `calendar_id` the account's default.
+    /// Makes `calendar_id` the account's default. The daemon says so at once.
     pub fn make_default(&mut self, calendar_id: &str, cx: &mut Context<Self>) {
         let Some(rpc) = self.rpc.clone() else {
             return;
         };
-        self.busy = true;
-        cx.notify();
         let call = rpc.call::<methods::CalendarMakeDefault>(&CalendarRef {
             calendar_id: calendar_id.to_string(),
         });
