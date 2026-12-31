@@ -163,14 +163,18 @@ void main() {
     check(listed(await chats.list())).isEmpty();
 
     final refused = Completer<ChatChangeRefused>();
-    // What has a window that shows the chat read it again.
+    // What has a window that shows the chat read it again, once the list has it.
     final told = Completer<void>();
+    bool isBack() => (runtime.container.read(conversationsProvider).value ?? [])
+        .any((chat) => chat.id == chatId);
     addTearDown(
       events.tap((event, _, payload) {
         if (event == ConduitEvents.chatsChangeRefused) {
           refused.complete(ChatChangeRefused.fromJson(payload));
+          // The list can be told of for something else just before that.
+          events.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
         }
-        if (event != ConduitEvents.chatsChanged || !refused.isCompleted) return;
+        if (event != ConduitEvents.chatsChanged || !isBack()) return;
         final of = ChatsChanged.fromJson(payload).chatId;
         if ((of == null || of == chatId) && !told.isCompleted) told.complete();
       }),
