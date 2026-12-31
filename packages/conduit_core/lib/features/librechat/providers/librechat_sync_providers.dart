@@ -172,6 +172,13 @@ final class LibreChatAccountChangedException implements Exception {
 final libreChatListPullsProvider =
     NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
 
+/// How many times that list began to be pulled: told before it is read, which can
+/// take a slow server seconds, for what is to be known sooner. Pulls asked for
+/// together are one; one asked for later is told although it joins another, which
+/// can hang since before the app was away.
+final libreChatListPullsBegunProvider =
+    NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
+
 class LibreChatListPulls extends Notifier<int> {
   @override
   int build() => 0;
@@ -203,7 +210,15 @@ class LibreChatPulling extends Notifier<bool> {
 
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.
 final libreChatPrimarySyncProvider = Provider<PrimarySync>(
-  (ref) => LibreChatPrimarySync(ref),
+  (ref) {
+    final sync = LibreChatPrimarySync(ref);
+    // What was asked as the connection went may have had no answer.
+    final online = ref.container.listen<bool>(isOnlineProvider, (_, online) {
+      if (!online) sync._begunAt = null;
+    });
+    ref.onDispose(online.close);
+    return sync;
+  },
 );
 
 /// Drives the signed-in LibreChat account's [LibreChatSyncEngine] from the
@@ -212,6 +227,9 @@ final class LibreChatPrimarySync implements PrimarySync {
   LibreChatPrimarySync(this._ref);
 
   final Ref _ref;
+
+  /// When [libreChatListPullsBegunProvider] last told of a pull.
+  int? _begunAt;
 
   LibreChatSyncEngine? get _engine => _ref.read(libreChatSyncEngineProvider);
 
@@ -253,10 +271,26 @@ final class LibreChatPrimarySync implements PrimarySync {
       if (_ref.mounted) _ref.read(libreChatPullingProvider.notifier)._look();
     }
 
+    final joins = engine.pulling;
+    void begun() {
+      look();
+      if (!_ref.mounted ||
+          !identical(engine, _engine) ||
+          !_ref.read(isOnlineProvider)) {
+        return;
+      }
+      final now = _ref.read(syncClockProvider).nowEpochSeconds();
+      final since = now - (_begunAt ?? 0);
+      // The clock counts whole seconds: together can be across one's end.
+      if (joins && since >= 0 && since < 2) return;
+      _begunAt = now;
+      _ref.read(libreChatListPullsBegunProvider.notifier)._ran();
+    }
+
     try {
       final pulled = engine.pull(forceReconcile: forceReconcile);
       // A provider that asks for the pull as it builds may change no other.
-      scheduleMicrotask(look);
+      scheduleMicrotask(begun);
       final result = await pulled;
       _notePulled(engine, result);
       return result;

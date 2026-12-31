@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
@@ -469,6 +471,84 @@ void main() {
   });
 
   // As with an older page of a long turn, put before what is on screen.
+  for (final (what, last, more, runs) in [
+    ('this turn', 5, const <ChatMessage>[], true),
+    (
+      'this turn, a step of it stored',
+      5,
+      [_message('assistant', 'I look it up.', row: 6, tools: [_tool('look_up')])],
+      true,
+    ),
+    (
+      'this turn, stored to its end',
+      5,
+      [
+        _message('assistant', 'I look it up.', row: 6, tools: [_tool('look_up')]),
+        _message('assistant', 'Yes, until ten.', row: 7),
+      ],
+      false,
+    ),
+    (
+      "another client's",
+      5,
+      [
+        _message('assistant', 'Yes, until ten.', row: 6),
+        _message('user', 'And tomorrow?', row: 7),
+      ],
+      false,
+    ),
+  ]) {
+    test('an answer whose end was not heard shows as being written while what runs '
+        'in the session is $what', () {
+      final kept = HermesKeptTurn(
+        answer: _message('assistant', 'Yes, un').copyWith(
+          error: answerErrorFor(
+            AnswerErrorCode.hermesUnsure,
+            const AnswerSource('Hermes'),
+          ),
+        ),
+        finished: true,
+        question: asked,
+        sentAfter: 4,
+      );
+      final question = _message('user', 'Is the harbour open?', row: last);
+      List<ChatMessage> read({required bool running}) =>
+          restoreHermesDesktopRunningMessage(
+            [question, ...more],
+            sessionId: 'session-1',
+            modelId: 'hermes',
+            isRunning: running,
+          );
+      final joined = joinHermesKeptTurns(read(running: true), [kept]);
+      if (runs) {
+        check(joined.messages.last)
+          ..has((it) => it.content, 'content').equals('Yes, un')
+          ..has((it) => it.error, 'error').isNull()
+          ..has((it) => it.isStreaming, 'isStreaming').isTrue()
+          ..has(isRestoredHermesDesktopRunningMessage, 'runs there').isTrue();
+        check(joined.found[kept]).isNotNull();
+        check(joined.messages.where((it) => it.isStreaming)).length.equals(1);
+        // Over there, and not to its end: the kept answer stays, with its note.
+        final after = joinHermesKeptTurns(read(running: false), [kept]);
+        check(after.messages.where((it) => it.isStreaming)).isEmpty();
+        check((after.found[kept]?.answer ?? kept.answer).error).isNotNull();
+      } else {
+        check(joined.messages.where((it) => it.content == 'Yes, un')
+            .every((it) => !it.isStreaming)).isTrue();
+        if (more.last.role == 'assistant') {
+          check(joined.found[kept]?.whole).equals(true);
+          check([
+            for (final message in joined.messages.skip(1)) message.content,
+          ]).deepEquals(['I look it up.', 'Yes, until ten.']);
+          check(joined.messages.last)
+            ..has((it) => it.error, 'error').isNull()
+            ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+            ..has(isRestoredHermesDesktopRunningMessage, 'runs there').isFalse();
+        }
+      }
+    });
+  }
+
   test('an answer already shown is there once beside stored rows of its turn, '
       'with or without the last one', () {
     final tools = [

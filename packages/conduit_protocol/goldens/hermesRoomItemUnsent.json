@@ -1,0 +1,15 @@
+{
+  "kind": "message",
+  "key": "message:user:ab12",
+  "seq": 3,
+  "own": true,
+  "scheduled": false,
+  "author": "",
+  "text": "@fern how many seed trays?",
+  "continued": false,
+  "send": "failed",
+  "detail": "room is busy",
+  "names": [],
+  "messageCount": 0,
+  "actionable": false
+}

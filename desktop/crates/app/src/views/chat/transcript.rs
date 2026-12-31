@@ -43,9 +43,12 @@ pub use find::find_fills;
 mod dock;
 mod reading;
 pub use dock::Dock;
+mod remembered;
 mod rest;
+mod shorter;
 mod turn_pin;
 pub use find::{FindMatch, FindPart, find_ranges};
+pub use remembered::Place;
 
 use std::collections::{HashMap, HashSet};
 
@@ -159,11 +162,17 @@ pub struct Transcript {
     /// Where the view stays once an answer has ended ([`rest`]).
     rest: Option<rest::Rest>,
     held: held_words::Shared,
+    /// Where the chat was left, until the page is there.
+    coming: Option<remembered::Coming>,
     along: along::Along,
     /// The question at the top of the page, or on its way there.
     turn_pin: Option<turn_pin::TurnPin>,
     /// The list has a row of room under the last ([`turn_pin`]).
     has_room: bool,
+    /// That is for a page that would fall ([`shorter`]).
+    kept_room: Option<shorter::KeptRoom>,
+    /// How much the last answer said at the last sync.
+    said: usize,
     /// A message of the queue is on its way out.
     queue_sends: bool,
     /// Those of its messages that are on their way.
@@ -452,8 +461,11 @@ impl Transcript {
             chase_quiet: 0,
             rest: None,
             held: Default::default(),
+            coming: None,
             turn_pin: None,
             has_room: false,
+            kept_room: None,
+            said: 0,
             queue_sends: false,
             queue_frozen: Default::default(),
             newest_question: None,
@@ -661,8 +673,10 @@ impl Transcript {
 
     /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        self.goes_elsewhere();
         self.let_go();
         self.let_go_of_match();
+        self.kept_room = None;
         self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
@@ -673,6 +687,7 @@ impl Transcript {
     /// Stops following the end (and easing toward it) until the view is
     /// sent back to the end: for a caller that scrolls the list itself.
     pub fn stop_following(&mut self) {
+        self.goes_elsewhere();
         self.let_go();
         self.list.set_follow_mode(FollowMode::Normal);
     }
@@ -680,11 +695,13 @@ impl Transcript {
     /// Scrolls by `delta` (negative is up), pausing tail-following first so
     /// the list does not snap back.
     pub fn scroll_by(&mut self, delta: Pixels, cx: &mut Context<Self>) {
+        self.goes_elsewhere();
         self.let_go();
         self.taken_by_hand();
         self.let_go_of_match();
         self.list.pause_following_tail();
         self.list.scroll_by(delta);
+        self.scrolled_in_kept_room();
         cx.notify();
     }
 
@@ -738,6 +755,10 @@ impl Transcript {
         let answer_moved =
             live_ix.is_some() && !sent && (keys != self.keys || revisions.0 != self.seen.0);
         let newest = newest_answer(store);
+        let copied = !self.keys.is_empty() && (keys != self.keys || revisions.0 != self.seen.0);
+        let mut followed_end = self.follows_end();
+        let said = std::mem::replace(&mut self.said, store.last_says());
+        let says_less = self.said < said;
         let was_at_end =
             self.follows_end() || self.parked || matches!(self.rest, Some(rest::Rest::At { .. }));
         // Nobody here asked for it, and no answer is written: a newer copy of the chat.
@@ -772,6 +793,7 @@ impl Transcript {
             if old.is_empty() {
                 self.list.reset(keys.len());
                 self.has_room = false;
+                self.kept_room = None;
                 self.list.set_follow_mode(FollowMode::Tail);
             } else {
                 // Rows only added at the end: the answer arriving.
@@ -810,6 +832,13 @@ impl Transcript {
         let elsewhere = self.turn_pin_follows(was_at_end, cx);
         let was = std::mem::replace(&mut self.newest, newest);
         match (&was, &self.newest) {
+            // All of it is out, and the copy that ends it has less: the page rests here.
+            (NewestAnswer::Writing, NewestAnswer::Done { .. })
+                if says_less && self.chase.is_none() && followed_end =>
+            {
+                self.keep_place();
+                followed_end = false;
+            }
             (NewestAnswer::Writing, NewestAnswer::Done { .. }) => self.rest_soon(cx),
             (
                 NewestAnswer::Done {
@@ -845,6 +874,10 @@ impl Transcript {
             self.at_real_end();
             self.ease_to_end(cx);
         }
+        if copied && !followed_end {
+            self.keep_room(cx);
+        }
+        self.comes_back(cx);
         self.find_rows_changed();
         cx.notify();
     }
@@ -983,10 +1016,12 @@ impl Transcript {
         cx.defer(move |cx| {
             let _ = weak.update(cx, |t, cx| {
                 // The user took the wheel.
+                t.goes_elsewhere();
                 t.taken_by_hand();
                 t.let_go();
                 t.let_go_of_match();
                 t.scrolled_with_turn_pin();
+                t.scrolled_in_kept_room();
                 let away = t.is_away_from_end();
                 if away != t.away_from_end {
                     t.away_from_end = away;
@@ -1706,6 +1741,7 @@ impl Transcript {
         let Some(ix) = self.keys.iter().position(|k| *k == key) else {
             return;
         };
+        self.goes_elsewhere();
         self.let_go();
         self.list.pause_following_tail();
         if self.list.bounds_for_item(ix).is_none() && ix < self.list.logical_scroll_top().item_ix {
@@ -1766,10 +1802,13 @@ impl Render for Transcript {
         self.refresh_find(cx);
         self.refresh_reading(cx);
         self.step_dock();
+        // Before anything goes to the chat's end: that is above the room.
+        self.step_kept_room();
         self.step_chase(window, cx);
         self.step_turn_pin(window, cx);
         self.reveal_focused(window, cx);
         self.step_rest(window, cx);
+        self.step_coming(window, cx);
         self.step_held_words(cx);
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
@@ -1946,6 +1985,7 @@ mod tests {
     mod opening;
     mod pictures;
     mod ran_out;
+    mod shorter;
     mod time_lines;
     mod turn_pin;
     use std::rc::Rc;

@@ -5,6 +5,7 @@ use super::*;
 /// The draft shown as it was asked for: what it was last `saved` as.
 pub(super) struct AskedDraft {
     key: DraftKey,
+    models: u64,
     saved: DraftWords,
 }
 
@@ -183,6 +184,7 @@ impl ComposerStore {
         });
         self.owed.waited = Some(AskedDraft {
             key,
+            models: self.models_now(),
             saved: self.draft_saved.clone(),
         });
         Waited::Asked(cx.background_spawn(call))
@@ -209,6 +211,7 @@ impl ComposerStore {
         if self.draft_saved != asked.saved || self.owed.drafts.contains_key(&key) {
             return false;
         }
+        let holds = is_unsent(&draft.text, draft.items.as_deref());
         let stored = DraftWords::new(draft.text, draft.mentions.as_deref().unwrap_or_default());
         let words = stored.under(&asked.saved);
         // Not behind the words of this box: another window has stored its own. What
@@ -217,10 +220,13 @@ impl ComposerStore {
             return draft.returned.is_none_or(|ids| ids.is_empty());
         }
         self.has_come_back(&key, draft.returned, cx);
+        // First: the words come into a box that is for their model.
+        self.model_read(&key, draft.model, holds, asked.models, cx);
         self.items_read(&key, draft.items, cx);
         self.put_unsent_back(cx);
         if let Some(words) = words {
             self.draft_saved = stored;
+            self.words_are_back();
             cx.emit(ComposerEvent::DraftLoaded { key, words });
         }
         true

@@ -402,7 +402,11 @@ final class _HermesDesktopAdministration {
       '/api/mcp/servers/${Uri.encodeComponent(name)}/enabled',
       body: {'enabled': enabled},
     );
-    await reloadMcp();
+    try {
+      await reloadMcp();
+    } on Object {
+      throw const HermesMcpNotReloadedException();
+    }
   }
 
   Future<void> reloadMcp({String? runtimeId}) async {

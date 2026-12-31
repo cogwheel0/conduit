@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_switches.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
@@ -330,7 +331,6 @@ final class HermesManagementState {
     required this.desktop,
     this.toolsets,
     this.toolsetsFailed = false,
-    this.pendingToolsets = const {},
     this.skills = const [],
     this.status,
     this.statusFailed = false,
@@ -343,7 +343,6 @@ final class HermesManagementState {
   /// Null while they are read.
   final List<HermesToolset>? toolsets;
   final bool toolsetsFailed;
-  final Set<String> pendingToolsets;
   final List<String> skills;
 
   /// Null while it is read.
@@ -818,7 +817,6 @@ List<NativeSheetSectionConfig> _managementSections(
                   ? NativeSheetItemKind.toggle
                   : NativeSheetItemKind.info,
               value: management.desktop ? toolset.enabled : null,
-              disabled: management.pendingToolsets.contains(toolset.name),
             ),
       ],
     ),
@@ -936,7 +934,6 @@ NativeSheetDetailConfig buildHermesHiddenChatsPage(
   AppLocalizations l10n, {
   required List<HermesSessionSummary>? sessions,
   bool failed = false,
-  Set<String> unhiding = const {},
   String? notice,
 }) {
   const pageId = hermesHiddenChatsPageId;
@@ -985,8 +982,6 @@ NativeSheetDetailConfig buildHermesHiddenChatsPage(
                 subtitle: session.preview,
                 sfSymbol: 'bubble.left',
                 showsDisclosure: false,
-                disabled: unhiding.contains(session.id),
-                pending: unhiding.contains(session.id) ? true : null,
                 rowActions: [
                   NativeSheetRowAction(
                     id: hermesHiddenChatRowId('unhide', session.id),
@@ -1065,7 +1060,6 @@ final class _Editor {
   // The server's own sections, for the connection in use.
   List<HermesToolset>? toolsets;
   bool toolsetsFailed = false;
-  final Set<String> pendingToolsets = {};
   List<String> skills = const [];
   Map<String, dynamic>? status;
   bool statusFailed = false;
@@ -1140,7 +1134,6 @@ class HermesSettingsPages extends SettingsPageModule {
   /// The connection [_hidden] was asked of: another in use since may have a
   /// chat of the same id, which is not the one meant.
   String? _hiddenConnection;
-  final Set<String> _unhiding = {};
   String? _hiddenNotice;
   AppLocalizations? _l10n;
 
@@ -1574,6 +1567,7 @@ class HermesSettingsPages extends SettingsPageModule {
         activeConfig.isUsable &&
         !demoIsOn(_ref.read);
     final statusValue = _ref.read(hermesServerStatusProvider).value;
+    final switches = _ref.read(hermesSwitchesProvider).toolsets;
     return HermesConnectionPageState(
       key: key,
       variant: editor.variant,
@@ -1617,9 +1611,10 @@ class HermesSettingsPages extends SettingsPageModule {
                       ? HermesCapabilities.desktopCoreOnly
                       : HermesCapabilities.enabledByDefault),
               desktop: activeConfig.mode == HermesBackendMode.desktopGateway,
-              toolsets: editor.toolsets,
+              toolsets: editor.toolsets
+                  ?.map((it) => it.turned(switches.shown(it.name, it.enabled)))
+                  .toList(growable: false),
               toolsetsFailed: editor.toolsetsFailed,
-              pendingToolsets: Set.of(editor.pendingToolsets),
               skills: editor.skills,
               status: editor.status,
               statusFailed: editor.statusFailed,
@@ -2486,25 +2481,29 @@ class HermesSettingsPages extends SettingsPageModule {
     String name,
     bool enabled,
   ) async {
-    if (!editor.pendingToolsets.add(name)) return;
+    if (!_actsOn(key, editor)) return;
     editor.serverNotice = null;
-    await _applyServer(l10n, key, editor);
-    // Another connection in use, or the editor left, while it was drawn:
-    // nothing is sent to the connection in use now.
-    if (!_actsOn(key, editor)) {
-      editor
-        ..pendingToolsets.remove(name)
-        ..serverNotice = l10n.hermesToolsetUpdateFailed;
-      await _applyServer(l10n, key, editor);
-      return;
-    }
-    var changed = false;
+    final service = _ref.read(hermesApiServiceProvider);
     try {
-      final service = _ref.read(hermesApiServiceProvider);
-      if (service is HermesDesktopApiService) {
-        await service.configureTools([name], enabled: enabled);
-        changed = true;
-      }
+      final last =
+          service is HermesDesktopApiService &&
+          await _ref
+              .read(hermesSwitchesProvider)
+              .setToolset(
+                service,
+                name,
+                enabled,
+                shows: () => unawaited(_applyServer(l10n, key, editor)),
+              );
+      if (!last) return;
+      // Made: a list that cannot be read after it is only stale.
+      editor.toolsets = [
+        for (final toolset in editor.toolsets ?? const <HermesToolset>[])
+          toolset.name == name ? toolset.turned(enabled) : toolset,
+      ];
+      // Another connection in use meanwhile: its toolsets are not this
+      // editor's to read.
+      if (_actsOn(key, editor)) await _readToolsetsAgain(key, editor);
     } catch (error) {
       DebugLogger.warning(
         'toolset-update-failed',
@@ -2513,48 +2512,24 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       editor.serverNotice = l10n.hermesToolsetUpdateFailed;
     }
-    if (changed) {
-      // The change is made; a list that cannot be read after it is only
-      // stale, and shows the change as made.
-      void showMade() => editor.toolsets = [
-        for (final toolset in editor.toolsets ?? const <HermesToolset>[])
-          toolset.name == name
-              ? HermesToolset(
-                  name: toolset.name,
-                  label: toolset.label,
-                  description: toolset.description,
-                  enabled: enabled,
-                  tools: toolset.tools,
-                )
-              : toolset,
-      ];
-      // Another connection in use meanwhile: its toolsets are not this
-      // editor's to read.
-      if (!_actsOn(key, editor)) {
-        showMade();
-      } else {
-        try {
-          _ref.invalidate(hermesToolsetsProvider);
-          final read = await _readFuture(hermesToolsetsProvider) ?? const [];
-          if (_actsOn(key, editor)) {
-            editor
-              ..toolsets = read
-              ..toolsetsFailed = false;
-          } else {
-            showMade();
-          }
-        } catch (error) {
-          DebugLogger.warning(
-            'toolsets-reload-failed',
-            scope: 'settings/hermes',
-            data: {'errorType': error.runtimeType.toString()},
-          );
-          showMade();
-        }
-      }
-    }
-    editor.pendingToolsets.remove(name);
     await _applyServer(l10n, key, editor);
+  }
+
+  Future<void> _readToolsetsAgain(String key, _Editor editor) async {
+    try {
+      _ref.invalidate(hermesToolsetsProvider);
+      final read = await _readFuture(hermesToolsetsProvider) ?? const [];
+      if (!_actsOn(key, editor)) return;
+      editor
+        ..toolsets = read
+        ..toolsetsFailed = false;
+    } catch (error) {
+      DebugLogger.warning(
+        'toolsets-reload-failed',
+        scope: 'settings/hermes',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
   }
 
   Future<void> _gatewayAction(
@@ -2605,8 +2580,7 @@ class HermesSettingsPages extends SettingsPageModule {
     await _surface.applyDetail(
       buildHermesHiddenChatsPage(
         l10n,
-        sessions: _hidden,
-        unhiding: _unhiding,
+        sessions: null,
         notice: _hiddenNotice,
       ),
     );
@@ -2635,46 +2609,51 @@ class HermesSettingsPages extends SettingsPageModule {
     await _applyHidden(l10n);
   }
 
+  /// The chats read that are still hidden, as the core has them. Those of a
+  /// connection no longer in use stay as they were read.
+  List<HermesSessionSummary>? get _hiddenShown {
+    final read = _hidden;
+    final service = _ref.read(hermesApiServiceProvider);
+    return read == null ||
+            service == null ||
+            _ref.read(hermesActiveConnectionIdProvider) != _hiddenConnection
+        ? read
+        : hermesHiddenRowsAsAsked(service, read);
+  }
+
   Future<void> _applyHidden(AppLocalizations l10n) => _surface.applyDetail(
     buildHermesHiddenChatsPage(
       l10n,
-      sessions: _hidden,
+      sessions: _hiddenShown,
       failed: _hiddenFailed,
-      unhiding: _unhiding,
       notice: _hiddenNotice,
     ),
   );
 
+  /// Shows the chat in the list again. The core does so at once, and it is back
+  /// here when the gateway refuses it.
   Future<void> _unhide(AppLocalizations l10n, String sessionId) async {
-    final session = _hidden
+    final session = _hiddenShown
         ?.where((candidate) => candidate.id == sessionId)
         .firstOrNull;
-    if (session == null || !_unhiding.add(sessionId)) return;
-    final connection = _hiddenConnection;
+    if (session == null) return;
     // The list the chat was unhidden from: an answer arriving after another
     // list was read (another connection's, perhaps, with a chat by the same
-    // id) changes nothing on it.
+    // id) says nothing on it.
     final list = _hiddenList;
-    bool sameList() =>
-        list == _hiddenList &&
-        _ref.read(hermesActiveConnectionIdProvider) == connection;
     _hiddenNotice = null;
-    await _applyHidden(l10n);
     try {
       // Another connection in use since the list was drawn: the chat is the
       // last one's, and is not sent to this one.
-      if (_ref.read(hermesActiveConnectionIdProvider) != connection) {
+      if (_ref.read(hermesActiveConnectionIdProvider) != _hiddenConnection) {
         throw StateError('Hermes connection changed.');
       }
-      await _ref
+      final asked = _ref
           .read(hermesSessionsProvider.notifier)
-          .setHidden(session, false);
-      if (sameList()) {
-        _hidden = [
-          for (final candidate in _hidden ?? const <HermesSessionSummary>[])
-            if (candidate.id != sessionId) candidate,
-        ];
-      }
+          .setHidden(session, false)
+        ..ignore();
+      await _applyHidden(l10n);
+      await asked;
     } catch (error) {
       DebugLogger.warning(
         'unhide-session-failed',
@@ -2682,8 +2661,6 @@ class HermesSettingsPages extends SettingsPageModule {
         data: {'errorType': error.runtimeType.toString()},
       );
       if (list == _hiddenList) _hiddenNotice = l10n.hermesSessionUpdateFailed;
-    } finally {
-      _unhiding.remove(sessionId);
     }
     await _applyHidden(l10n);
   }
@@ -2733,7 +2710,8 @@ class HermesSettingsPages extends SettingsPageModule {
         case 'open':
           await _openHidden(sessionId);
         case 'unhide':
-          await _unhide(l10n, sessionId);
+          // Not awaited: Settings hands over the next press once this is done.
+          unawaited(_unhide(l10n, sessionId));
       }
       return true;
     }
@@ -2857,7 +2835,8 @@ class HermesSettingsPages extends SettingsPageModule {
       case 'switch-to-native':
         await _switchToNativeSignIn(l10n, key, editor);
       case 'toolset' when extra != null && value is bool:
-        await _configureToolset(l10n, key, editor, extra, value);
+        // Not awaited: Settings hands over the next press once this is done.
+        unawaited(_configureToolset(l10n, key, editor, extra, value));
       case 'reload-skills':
         await _gatewayAction(l10n, key, editor, () async {
           final service = _ref.read(hermesApiServiceProvider);

@@ -37,6 +37,7 @@ import '../services/local_notification_service.dart';
 import '../services/notification_tap_router.dart';
 
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
+import 'package:conduit_core/features/notifications/services/in_app_banners.dart';
 import 'package:conduit_core/features/notifications/services/openable_notification.dart';
 
 import '../../../platform/native_chat_page.dart'
@@ -58,7 +59,7 @@ NotificationRouter notificationRouter(Ref ref) {
   // goes unseen, and the chat under it is not on screen.
   final screenPushed = ref.read(nativeScreenPushedProvider);
   late final NotificationRouter router;
-  final banners = _Banners(ref);
+  _followActiveView(ref);
   router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
@@ -71,7 +72,7 @@ NotificationRouter notificationRouter(Ref ref) {
     ),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
-    showInAppBanner: (n) => _showInAppBanner(ref, n, router, banners),
+    showInAppBanner: (n) => _showInAppBanner(ref, n, router),
     onChannelUnread: (n) => _bumpChannelUnread(ref, n),
     // The ledger the push extension shares: a socket notification and a push
     // for the same event never both show.
@@ -208,7 +209,6 @@ void _showInAppBanner(
   Ref ref,
   AppNotification notification,
   NotificationRouter router,
-  _Banners banners,
 ) {
   final context = NavigationService.navigatorKey.currentContext;
   if (context == null) return;
@@ -228,38 +228,24 @@ void _showInAppBanner(
       ref.read(notificationTapRouterProvider).openNotification(notification),
     ),
   );
-  banners.shown(notification, notice);
+  ref
+      .read(inAppBannersProvider)
+      .shown(
+        notification,
+        takeAway: notice.call,
+        isThere: () => notice.isThere,
+      );
 }
 
-/// The banners there are, each taken away once what it is about is on screen, as
-/// the system's notifications of a chat are: with a screen reader on, one
-/// stays until then or until it is pressed.
-class _Banners {
-  _Banners(Ref ref) {
-    // The container's: nothing watches the router's provider, and a listener of
-    // its own would pause.
-    final views = ref.container.listen(activeViewProvider, (_, view) {
-      final seen = [
-        for (final banner in _shown)
-          if (view.isViewing(banner.notification)) banner,
-      ];
-      if (seen.isEmpty) return;
-      _shown.removeWhere(seen.contains);
-      // A page can say so while it is built, when no notice may change.
-      scheduleMicrotask(() {
-        for (final banner in seen) {
-          banner.notice();
-        }
-      });
-    });
-    ref.onDispose(views.close);
-  }
-
-  final _shown = <({AppNotification notification, ShownNotice notice})>[];
-
-  void shown(AppNotification notification, ShownNotice notice) => _shown
-    ..removeWhere((banner) => !banner.notice.isThere)
-    ..add((notification: notification, notice: notice));
+/// Takes each banner away once what it is about is on screen.
+void _followActiveView(Ref ref) {
+  // The container's: nothing watches the router's provider, and a listener of
+  // its own would pause.
+  final views = ref.container.listen(
+    activeViewProvider,
+    (_, view) => ref.read(inAppBannersProvider).takeAway(view.isViewing),
+  );
+  ref.onDispose(views.close);
 }
 
 void _bumpChannelUnread(Ref ref, AppNotification notification) => ref

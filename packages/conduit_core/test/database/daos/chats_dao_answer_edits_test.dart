@@ -6,6 +6,7 @@ import 'package:conduit_core/database/daos/chats_dao.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -72,6 +73,40 @@ void main() {
   ];
 
   group('saving an edited answer', () {
+    test('the text from before stays beside it as the turn is stored once '
+        'more, until the answer has other words', () async {
+      await seed();
+      await db.chatsDao.saveAnswerTextWithOutbox(
+        'c1',
+        'a1',
+        text: 'Wednesday.',
+        updatedAt: 9,
+      );
+      for (final (words, before) in [
+        ('Wednesday.', 'Tuesday.'),
+        ('Wednesday. Or Friday.', null),
+      ]) {
+        await db.messagesDao.upsertLocalEchoTurn(
+          chatId: 'c1',
+          user: null,
+          assistant: MessageRowData(
+            id: 'a1',
+            chatId: 'c1',
+            parentId: 'u1',
+            role: 'assistant',
+            content: words,
+            model: 'kiln-helper',
+            createdAt: 2,
+            orderIndex: 0,
+            payload: {'id': 'a1', 'role': 'assistant', 'content': words},
+          ),
+        );
+        final stored = (await history())['messages']['a1'] as Map;
+        check(stored['content']).equals(words);
+        check(stored['originalContent']).equals(before);
+      }
+    });
+
     test('replaces its text, keeps the old one as originalContent, and '
         'queues it for the server', () async {
       await seed();
@@ -101,6 +136,66 @@ void main() {
         },
       ]);
     });
+
+    for (final (what, row, taken) in <(String, Map<String, Object?>, bool)>[
+      ('as it was given', {'content': 'Tuesday.', 'done': true}, true),
+      (
+        'as it was given, in blocks',
+        {
+          'content': '',
+          'done': true,
+          'output': [
+            {
+              'type': 'message',
+              'content': [
+                {'type': 'output_text', 'text': 'Tuesday.'},
+              ],
+            },
+          ],
+        },
+        true,
+      ),
+      (
+        'with more words by now',
+        {'content': 'Tuesday. Or Friday.', 'done': true},
+        false,
+      ),
+      ('edited meanwhile', {'content': 'Monday.', 'done': true}, false),
+      ('going on again', {'content': 'Tuesday.', 'done': false}, false),
+      ('not there yet', {'content': '', 'done': false}, false),
+    ]) {
+      test('what a filter left is ${taken ? '' : 'not '}taken for an answer '
+          '$what', () async {
+        await seed();
+        final stored = (await db.messagesDao.getMessage('c1', 'a1'))!;
+        final before = {...jsonDecode(stored.payload) as Map, ...row};
+        await (db.update(
+          db.messages,
+        )..where((t) => t.chatId.equals('c1') & t.id.equals('a1'))).write(
+          MessagesCompanion(
+            content: Value(row['content']! as String),
+            payload: Value(jsonEncode(before)),
+          ),
+        );
+
+        final saved = await db.chatsDao.saveAnswerTextWithOutbox(
+          'c1',
+          'a1',
+          text: 'Tue…',
+          updatedAt: 9,
+          leftOf: 'Tuesday.',
+        );
+
+        check(saved).equals(
+          taken ? AnswerTextSave.saved : AnswerTextSave.unchanged,
+        );
+        final now = (await db.messagesDao.getMessage('c1', 'a1'))!;
+        check(now.content).equals(taken ? 'Tue…' : row['content']! as String);
+        check(now.dirty).equals(taken);
+        check(await ops()).length.equals(taken ? 1 : 0);
+        if (!taken) check(jsonDecode(now.payload)).isA<Map>().deepEquals(before);
+      });
+    }
 
     test('writes nothing for the same text, a question or an unknown '
         'message', () async {

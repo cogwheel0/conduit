@@ -798,8 +798,17 @@ impl ChannelTimeline {
 
         let column = match sending {
             Some(failed) => {
-                let (content, pane) = (column.into_any_element(), self.pane.clone());
-                let content = super::unsent::content(content, id, failed, pane, &l, &t);
+                let (pane, message) = (self.pane.clone(), id.to_string());
+                let state = super::unsent::Unsent {
+                    id,
+                    failed,
+                    reason: None,
+                    own: false,
+                    retry: Rc::new(move |_, window, cx| {
+                        let _ = pane.update(cx, |p, cx| p.send_again(&message, window, cx));
+                    }),
+                };
+                let content = super::unsent::content(column.into_any_element(), state, &l, &t);
                 div().flex_1().min_w_0().child(content)
             }
             None => column,

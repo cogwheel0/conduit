@@ -280,23 +280,22 @@ abstract class HermesRoomMessage with _$HermesRoomMessage {
       _$HermesRoomMessageFromJson(json);
 }
 
-/// Reply to `hermes.rooms.send`.
-///
-/// Sent: Hermes has the words (the field clears). Otherwise the words stay
-/// in the field: refused before Hermes posted anything (with Hermes's
-/// [detail] when it gave one), or unclear -- Hermes may have them, and
-/// sending again posts them at most once (the room's view keeps
-/// [HermesRoomView.unsentText] until its log settles it).
+/// Params for `hermes.rooms.sendAgain` and `hermes.rooms.dropUnsent`.
 @freezed
-abstract class HermesRoomSendResult with _$HermesRoomSendResult {
-  const factory HermesRoomSendResult({
-    @Default(false) bool sent,
-    @Default(false) bool refused,
-    String? detail,
-  }) = _HermesRoomSendResult;
+abstract class HermesRoomUnsentRef with _$HermesRoomUnsentRef {
+  const factory HermesRoomUnsentRef({
+    required String roomId,
 
-  factory HermesRoomSendResult.fromJson(Map<String, dynamic> json) =>
-      _$HermesRoomSendResultFromJson(json);
+    /// The message's row ([HermesRoomItemDto.key]).
+    required String key,
+
+    /// The Hermes connection this was asked under (`HermesChanged.connection`):
+    /// refused (`sessionExpired`) once another connection is in use.
+    String? connection,
+  }) = _HermesRoomUnsentRef;
+
+  factory HermesRoomUnsentRef.fromJson(Map<String, dynamic> json) =>
+      _$HermesRoomUnsentRefFromJson(json);
 }
 
 /// Reply to `hermes.rooms.stop`: how many tasks stopped.
@@ -360,6 +359,16 @@ enum HermesRoomItemKind {
   /// A discussion paused at its limit, with Continue while
   /// [HermesRoomItemDto.actionable].
   pause,
+}
+
+/// What became of a message written here that Hermes doesn't have.
+enum HermesRoomSendState {
+  /// On its way.
+  sending,
+
+  /// Not sent: it waits for `hermes.rooms.sendAgain` or
+  /// `hermes.rooms.dropUnsent`.
+  failed,
 }
 
 /// What a notice line says.
@@ -428,11 +437,16 @@ abstract class HermesRoomItemDto with _$HermesRoomItemDto {
     @Default(false) bool continued,
     int? createdAtMs,
 
+    /// `message`: null once Hermes has it.
+    HermesRoomSendState? send,
+
     /// `notice`.
     HermesRoomNoticeKind? notice,
 
-    /// `notice`: the bot it is about, by name; and Hermes's reason.
+    /// `notice`: the bot it is about, by name.
     String? memberName,
+
+    /// Hermes's reason for a `notice`, or for a `message` that isn't sent.
     String? detail,
 
     /// `route`.
@@ -536,11 +550,6 @@ abstract class HermesRoomView with _$HermesRoomView {
 
     /// Its bots are at work: Stop applies.
     @Default(false) bool working,
-    @Default(false) bool sending,
-
-    /// Words Hermes may or may not have; sending them again posts them at
-    /// most once.
-    String? unsentText,
 
     /// Who-answers modes Hermes offers (none: Hermes cannot choose).
     @Default(<HermesRoomRouting>[]) List<HermesRoomRouting> routingModes,

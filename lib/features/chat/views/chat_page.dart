@@ -138,6 +138,7 @@ import '../../navigation/utils/open_listed_chat.dart';
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_header_words.dart';
 import '../widgets/chat_reading_direction.dart';
 import '../widgets/chat_send_refusal_notice.dart';
 import '../widgets/earlier_messages_question.dart';
@@ -228,6 +229,7 @@ import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_row_layout_metadata.dart';
+import 'hermes_transcript_refresh.dart';
 import 'shown_turns.dart';
 import '../widgets/answer_words.dart' show AnswerNotification;
 import '../widgets/chat_timeline_row.dart';
@@ -566,53 +568,6 @@ class _PinToTopState {
       streamingMessageId: streamingMessageId,
     );
   }
-}
-
-/// What a Desktop chat's transcript refresh does with the read it made.
-enum HermesTranscriptRefreshStep {
-  /// Show the read.
-  apply,
-
-  /// Keep the chat as it is.
-  keep,
-
-  /// Read again now.
-  retry,
-
-  /// Read again once the reply running now ends.
-  afterReply,
-}
-
-/// The step for a transcript read, given whether the chat on screen
-/// changed while it was read ([shownChanged]), whether a reply streams now,
-/// whether this read is already a retry, the authoritative message counts
-/// on screen and in the read, and [shortened], which uses up the allowance
-/// a change that shortened the chat gave (an undo) and says whether there
-/// was one. It is asked only for a read that is compared.
-@visibleForTesting
-HermesTranscriptRefreshStep hermesTranscriptRefreshStep({
-  required bool shownChanged,
-  required bool streaming,
-  required bool retried,
-  required int shownCount,
-  required int readCount,
-  required bool Function() shortened,
-}) {
-  // A message sent, or a reply streamed, while the transcript was read is
-  // not in it: replacing the chat now would drop it.
-  if (shownChanged) {
-    if (streaming) return HermesTranscriptRefreshStep.afterReply;
-    return retried
-        ? HermesTranscriptRefreshStep.keep
-        : HermesTranscriptRefreshStep.retry;
-  }
-  final allowed = shortened();
-  // A shorter read is taken only after a change that shortened the chat;
-  // otherwise it is an incomplete one.
-  if (shownCount > 0 && readCount < shownCount && !allowed) {
-    return HermesTranscriptRefreshStep.keep;
-  }
-  return HermesTranscriptRefreshStep.apply;
 }
 
 class ChatPage extends ConsumerStatefulWidget {
@@ -1115,6 +1070,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         (change) => unawaited(_refreshDesktopHermesTranscript(change.storedId)),
       ),
     );
+    // A message that waited in Hermes's queue goes where a sent one does, but for a
+    // reader who is elsewhere in the chat.
+    ref.listenManual(hermesTurnBegunHereProvider, (_, begun) {
+      if (begun == null ||
+          _timelineScrollMode == ChatTimelineScrollMode.freeScrolling) {
+        return;
+      }
+      _activatePinToTopAnchor(
+        begun.questionId,
+        begun.answerId,
+        settleImmediately: false,
+      );
+    });
     _hermesStreamingSub = ref.listenManual(isChatStreamingProvider, (
       wasStreaming,
       isStreaming,
@@ -4575,10 +4543,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _deleteMessageGroup(List<String> messageIds) async {
     if (messageIds.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
-    final removedCount = chatMessageIdsRemovedByDelete(
+    final removedCount = messagesSeenToGo(
       ref.read(chatMessagesProvider),
       messageIds,
-    ).length;
+    );
     if (removedCount == 0) return;
     final confirmed = await ThemedDialogs.confirm(
       context,
@@ -4676,12 +4644,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget _buildEmptyState(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
     // Whoever owns the Chats tab: an Open WebUI or a LibreChat user.
-    final account = ref.watch(personInChargeProvider);
+    final (:account, :user) = ref.watch(greetedPersonProvider);
     if (account != _greetingAccount) {
       _greetingAccount = account;
       _cachedGreetingName = null;
     }
-    final user = ref.watch(primaryUserProvider);
     String? greetingName;
     if (user != null) {
       // "Hello, Robin", not a form letter's full name; the whole name when
@@ -5060,12 +5027,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ),
                     );
                   }
-                  final selectedModelName = composerRef.watch(
-                    selectedModelProvider.select(
-                      (model) =>
-                          model == null ? null : displayNameForModel(model),
-                    ),
-                  );
                   final hermesBot = chatHermesBotPresentation(
                     activeConversation,
                   );
@@ -5078,7 +5039,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     placeholder: showModelName
                         ? chatComposerPlaceholder(
                             AppLocalizations.of(context)!,
-                            modelName: hermesBot?.title ?? selectedModelName,
+                            modelName: watchOpenChatModelName(
+                              composerRef,
+                              bot: hermesBot?.title,
+                            ),
                           )
                         : null,
                     onSendMessage: _handleMessageSend,
@@ -5741,14 +5705,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final activeConversation = ref.watch(activeConversationProvider);
-    // A shared chat is asked nothing: its title stands in the picker's place.
     final sharedLink = isSharedLinkChatId(activeConversation?.id);
-    if (sharedLink) {
-      modelLabel = chatTitleText(
-        AppLocalizations.of(context)!,
-        activeConversation!.title,
-      );
-    }
+    final words = watchChatHeaderWords(ref, AppLocalizations.of(context)!);
+    modelLabel = words.alone ?? words.ownModel ?? modelLabel;
+    // The chat being opened is not the bot's below it.
+    if (isLoadingConversation) hermesBot = null;
     final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
@@ -5966,8 +5927,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The chat's title over the model; none where it is the bar's one line.
   String? _barTitleAboveModel() {
-    final chat = ref.watch(activeConversationProvider);
-    return isSharedLinkChatId(chat?.id) ? null : chatHeaderTitle(chat?.title);
+    final words = watchChatHeaderWords(ref, AppLocalizations.of(context)!);
+    if (words.alone != null) return null;
+    return chatHeaderTitle(ref.watch(activeConversationProvider)?.title);
   }
 
   Widget _buildChatToolbarTitle({
@@ -6004,11 +5966,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         active: hermesBotActive,
       );
     }
+    final l10n = AppLocalizations.of(context)!;
+    final isUnknown = watchChatHeaderWords(ref, l10n).isUnknown;
     return Builder(
       builder: (pillContext) => ConduitAdaptiveAppBarModelSelector(
         label: modelLabel,
         maxWidth: maxModelWidth,
-        isLoading: isLoadingConversation || _isOpeningModelSelector,
+        isLoading: isUnknown || _isOpeningModelSelector,
         showChevron: showModelDropdown,
         title: _barTitleAboveModel(),
         showsTitle: _headerShowsTitle,

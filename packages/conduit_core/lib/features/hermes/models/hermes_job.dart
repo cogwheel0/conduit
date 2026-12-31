@@ -235,6 +235,28 @@ class HermesJob {
   /// run that a newer refused Run-now row hides from [latestExecution].
   final HermesJobExecution? liveExecution;
 
+  /// The job as it is once it is [on], or paused.
+  HermesJob turned(bool on) => on == enabled
+      ? this
+      : HermesJob(
+          id: id,
+          prompt: prompt,
+          schedule: schedule,
+          name: name,
+          enabled: on,
+          lastStatus: lastStatus,
+          state: state == null ? null : (on ? 'scheduled' : 'paused'),
+          deliveryTarget: deliveryTarget,
+          deliveryKnown: deliveryKnown,
+          lastError: lastError,
+          lastDeliveryError: lastDeliveryError,
+          nextRun: nextRun,
+          lastRun: lastRun,
+          catchUp: catchUp,
+          latestExecution: latestExecution,
+          liveExecution: liveExecution,
+        );
+
   HermesJobCatchUp get catchUpChoice => HermesJobCatchUp.fromValue(catchUp);
 
   /// Whether a run of this job is in flight, which is when Stop applies.

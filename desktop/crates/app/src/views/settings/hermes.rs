@@ -26,7 +26,7 @@ use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppSettingsPatch, HermesConnectionDto, HermesMcpCatalogAdd, HermesMcpCatalogAdded,
-    HermesMcpRef, HermesMcpToggle, HermesStatus, NoParams, NoticeLevel, methods,
+    HermesMcpRef, HermesStatus, NoParams, NoticeLevel, methods,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
@@ -961,21 +961,10 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
         "signIn" => sign_in(stores, &name, false, cx),
         "key" => crate::views::hermes_mcp::open_key(stores, &name, window, cx),
         "enable" | "disable" => {
-            let call = rpc.call::<methods::HermesMcpSetEnabled>(&HermesMcpToggle {
-                name: name.clone(),
-                enabled: action == "enable",
-                connection: connection.clone(),
-            });
-            let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
-            hermes_admin::act(
-                stores,
-                call,
-                l.desktop_hermes_mcp_action_failed(),
-                move |a, servers, cx| {
-                    a.answer_mcp(ticket, servers, cx);
-                },
-                cx,
-            );
+            let on = action == "enable";
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.set_mcp_enabled(stores, &name, on, cx));
         }
         "remove" => {
             let spec = SheetSpec::new(

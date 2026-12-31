@@ -87,6 +87,7 @@ pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
+pub use sending::Unstored;
 pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -180,6 +181,7 @@ pub struct LiveTurn {
     pub heard: bool,
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
+    began_ms: i64,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
@@ -208,6 +210,7 @@ impl LiveTurn {
             continued: None,
             heard: false,
             asked_here: false,
+            began_ms: chrono::Local::now().timestamp_millis(),
             since: 0,
             missed: false,
             before: None,
@@ -2423,11 +2426,7 @@ impl ChatStore {
             messages
                 .iter()
                 .position(|m| m.id == live.message_id)
-                .or_else(|| {
-                    live.replaces
-                        .as_deref()
-                        .and_then(|old| messages.iter().position(|m| m.id == old))
-                })
+                .or_else(|| self.replaced_at(live))
         });
         // Never a row of its own: an answer another message carries as one
         // of its versions (a sibling branch, which a copy saved mid-regenerate
@@ -3271,6 +3270,8 @@ impl ChatStore {
         #[cfg(test)]
         self.speaker_scans.set(self.speaker_scans.get() + 1);
         let live = self.live.as_ref();
+        let replaced = live.and_then(|l| self.replaced_at(l));
+        let replaced = replaced.map(|at| self.messages()[at].id.as_str());
         let mut answers: Vec<(&str, Option<&str>)> = self
             .messages()
             .iter()
@@ -3278,9 +3279,9 @@ impl ChatStore {
             .map(|m| {
                 // The live answer stands in for the one it rewrites, under
                 // its own id (the row drawing it asks by that id).
-                if let Some(l) = live.filter(|l| {
-                    l.message_id == m.id || l.replaces.as_deref() == Some(m.id.as_str())
-                }) {
+                if let Some(l) =
+                    live.filter(|l| l.message_id == m.id || replaced == Some(m.id.as_str()))
+                {
                     return (
                         l.message_id.as_str(),
                         l.model.as_deref().or(m.model.as_deref()),
@@ -3297,7 +3298,7 @@ impl ChatStore {
         if let Some(l) = live
             && !answers
                 .iter()
-                .any(|(id, _)| *id == l.message_id || l.replaces.as_deref() == Some(*id))
+                .any(|(id, _)| *id == l.message_id || replaced == Some(*id))
         {
             answers.push((l.message_id.as_str(), l.model.as_deref()));
         }

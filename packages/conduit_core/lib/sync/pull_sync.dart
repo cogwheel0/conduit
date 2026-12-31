@@ -336,7 +336,7 @@ class PullSync {
     void Function()? onAnswered,
     PullFetchMemo? fetchMemo,
     String? Function()? readerAccountId,
-    void Function(Map<String, int> lastReadAts)? onListedReads,
+    ListedReads? onListedReads,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -364,7 +364,7 @@ class PullSync {
   final String? Function()? _readerAccountId;
 
   /// Told when the server says each chat it listed was last read, by its id.
-  final void Function(Map<String, int> lastReadAts)? _onListedReads;
+  final ListedReads? _onListedReads;
   final _taskVersionsAtFetch = Expando<int>();
 
   /// [ChatsDao.modelListVersion] when each raw response was requested.
@@ -459,6 +459,7 @@ class PullSync {
     // Every row on the fetched pages, changed or not: a chat read or marked
     // unread elsewhere keeps its updatedAt, so only its list row says so.
     final listedReadStates = <String, int>{};
+    final listedChanges = <String, int>{};
     // Those the watermark says are here already.
     final listedOlder = <String>{};
     final readAt = _db.chatsDao.beginServerRead();
@@ -477,6 +478,7 @@ class PullSync {
           if (parsed == null) continue;
           if (parsed.lastReadAt case final lastReadAt?) {
             listedReadStates.putIfAbsent(parsed.id, () => lastReadAt);
+            listedChanges.putIfAbsent(parsed.id, () => parsed.updatedAt);
           }
           if (parsed.title case final title?) {
             listedTitles.putIfAbsent(parsed.id, () => title);
@@ -750,10 +752,17 @@ class PullSync {
       // As this device ends up with them: a chat marked unread here is not
       // read, though the server still lists the read before that.
       final stored = await _db.chatsDao.serverChatLastReadAts();
-      told({
+      final reads = {
         for (final MapEntry(key: id, value: listed) in listedReadStates.entries)
           if (stored[id] case final read?) id: math.min(listed, read),
-      });
+      };
+      told(
+        reads,
+        readSinceChange: {
+          for (final MapEntry(key: id, value: read) in reads.entries)
+            if (read > (listedChanges[id] ?? read)) id,
+        },
+      );
     }
 
     // 6. Watermark advance rule (REQ 5).

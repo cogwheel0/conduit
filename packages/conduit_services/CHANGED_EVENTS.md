@@ -24,7 +24,7 @@ others are unscoped unless directed to one session.
 | `settings.changed` | One per unequal app settings DTO. Setter and observer share the last announced value. |
 | `notifications.changed` | One per unequal notification settings DTO. Unrelated settings are silent. |
 | `capabilities.changed` | One per unequal computed capabilities snapshot, including an initial difference, plus one per Tether device update. |
-| `models.changed` | One per selected model ID, terminal ID or Tether device change. First catalog seeds comparison, then one per change to ordered ID/name pairs or image generation availability. Picking suppresses intermediate emissions and announces once. Consuming or losing a New Chat pick also announces. |
+| `models.changed` | One per selected model ID, terminal ID or Tether device change. First catalog seeds comparison, then one per change to ordered ID/name pairs or image generation availability. Picking suppresses intermediate emissions and announces once. Consuming or losing a New Chat pick also announces. So does each finished look-up of the model a New Chat draft is kept for (`Draft.model`), when no list on hand has it. |
 | `workspace.changed` | One per announced resource mutation with kind and optional ID. A batch import announces its kind once. |
 | `hermes.changed` | One per configuration, session, job or admin mutation announcement. The same operation may also invalidate chats. |
 | `hermes.work.changed` | At most one unequal work snapshot per watched chat per scheduled microtask, scoped to the chat ID. |

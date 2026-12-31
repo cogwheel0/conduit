@@ -623,6 +623,42 @@ void main() {
       },
     );
 
+    testWidgets(
+      'one of the page that came over a sheet and went takes no later '
+      'one along',
+      (tester) async {
+        await open(tester);
+        Navigator.of(popup!).pop();
+        await tester.pumpAndSettle();
+        AdaptiveSnackBar.show(page, message: 'Saved');
+        final waited = AdaptiveSnackBar.show(page, message: 'Shared');
+        await tester.pumpAndSettle();
+        showModalBottomSheet<void>(
+          context: page,
+          builder: (_) => const SizedBox(height: 300),
+        ).ignore();
+        await tester.pumpAndSettle();
+        AdaptiveSnackBar.show(page, message: 'Not shared');
+        await tester.pumpAndSettle();
+        check(find.text('Shared').hitTestable().evaluate()).isNotEmpty();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        Navigator.of(page).pop();
+        await tester.pumpAndSettle();
+        check(waited.isThere).isFalse();
+
+        AdaptiveSnackBar.show(page, message: 'Copied');
+        await tester.pumpAndSettle();
+        waited();
+        await tester.pumpAndSettle();
+        check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      },
+    );
+
     testWidgets('one said as the sheet closes is the page\'s', (tester) async {
       await open(tester);
       Navigator.of(popup!).pop();

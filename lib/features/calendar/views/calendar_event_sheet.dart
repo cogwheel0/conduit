@@ -53,7 +53,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     with HoldsOpen {
   CalendarEventDetail _detail = CalendarEventDetail.skipped;
   CalendarEventModel? _fresh;
-  CalendarReply _reply = const CalendarReply();
+  final _replies = CalendarReplies();
   bool _fetchingForEdit = false;
   bool _deleting = false;
   String? _error;
@@ -69,7 +69,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     fresh: _fresh,
     detail: _detail,
     data: _notifier.agendaOf(widget.owner),
-    reply: _reply,
+    answered: _replies.answered,
     fetchingForEdit: _fetchingForEdit,
     deleting: _deleting,
   );
@@ -111,32 +111,22 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
 
   Future<void> _respond(CalendarRsvp status) async {
     final state = _state;
-    final reply = state.beginReply(status);
-    if (reply == null) return;
+    if (!state.canReply) return;
     final l10n = AppLocalizations.of(context)!;
+    setState(() => _error = null);
+    final refused = await _replies.follow(
+      _notifier.respond(state.shown, status, owner: widget.owner),
+    );
+    if (!mounted) return;
     setState(() {
-      _reply = reply;
-      _error = null;
-    });
-    try {
-      final stored = await _notifier.respond(
-        state.shown,
-        status,
-        owner: widget.owner,
-      );
-      if (mounted) setState(() => _reply = reply.finish(stored));
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _reply = reply.finish(null);
-          _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarRsvpFailed,
-          );
-        });
+      if (refused != null) {
+        _error = calendarErrorText(
+          l10n,
+          refused,
+          fallback: l10n.calendarRsvpFailed,
+        );
       }
-    }
+    });
   }
 
   Future<void> _edit() async {
@@ -406,30 +396,18 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           ],
           if (invited) ...[
             const SizedBox(height: Spacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      l10n.calendarRsvpPrompt,
-                      style: theme.label?.copyWith(color: theme.textSecondary),
-                    ),
-                  ),
-                ),
-                if (state.responding)
-                  const ConduitLoadingIndicator(
-                    key: Key('calendar-rsvp-sending'),
-                    size: IconSize.sm,
-                    isCompact: true,
-                  ),
-              ],
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.calendarRsvpPrompt,
+                style: theme.label?.copyWith(color: theme.textSecondary),
+              ),
             ),
             const SizedBox(height: Spacing.sm),
-            // Held still while an answer is sending, with the choice still
-            // shown, so a tap neither clicks nor queues another.
+            // Held still, with the choice still shown, while the event is being
+            // deleted or read for its editor.
             IgnorePointer(
-              ignoring: state.busy,
+              ignoring: !state.canReply,
               child: SizedBox(
                 width: double.infinity,
                 child: AdaptiveSegmentedSelector<CalendarRsvp>(
