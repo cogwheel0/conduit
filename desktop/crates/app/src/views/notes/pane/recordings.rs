@@ -204,10 +204,11 @@ impl NotePane {
             .update(cx, |t, cx| t.dismiss_about(&self.microphone, cx));
     }
 
-    /// Whether another account than the one `recording` was made under is in charge.
+    /// Whether the account `recording` was made under isn't known to be in charge:
+    /// another one is, or the accounts are being read. The request names no account.
     fn waits(&self, recording: &Recording, cx: &App) -> bool {
         let account = &recording.account;
-        account.is_some() && self.stores.accounts.read(cx).is_another(account)
+        account.is_some() && self.stores.accounts.read(cx).known_scope().as_ref() != Some(account)
     }
 
     pub(super) fn keep_recording(&mut self, recording: Recording, cx: &mut Context<Self>) {
@@ -243,10 +244,7 @@ impl NotePane {
                     }
                     // Not lost: handed over again once its account is back, or
                     // after a while where it is back already, as a draft is.
-                    Err(e)
-                        if is_reason(&e, "account")
-                            && (this.opened_under.is_some() || this.waits(&recording, cx)) =>
-                    {
+                    Err(e) if is_reason(&e, "account") && recording.account.is_some() => {
                         log::warn!("notes.addRecording: {e}");
                         let back = !this.waits(&recording, cx);
                         this.recordings_held.push(recording);

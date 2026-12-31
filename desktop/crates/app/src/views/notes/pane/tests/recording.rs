@@ -735,6 +735,120 @@ fn a_recording_in_a_pane_opened_with_none_is_kept_too(cx: &mut gpui_kit::TestApp
     assert_eq!(said(&stores, vcx), []);
     back(vcx);
     assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 1);
+
+    // Refused, as another account was in charge while it was sent; its own is back.
+    let mut refused = conduit_daemon::protocol::error("auth.sessionExpired", "another");
+    refused.args.insert("reason".into(), "account".into());
+    daemon.once::<methods::NotesAddRecording>(Err(refused));
+    let answer = daemon.hold::<methods::NotesAddRecording>();
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    pane.update(vcx, |p, cx| {
+        p.keep_recording(bench::take(p, "main", cx), cx)
+    });
+    vcx.run_until_parked();
+    switch_account(&stores, vcx);
+    back(vcx);
+    drop(answer);
+    vcx.run_until_parked();
+    assert_eq!(said(&stores, vcx), []);
+    vcx.executor().advance_clock(RETRY_DELAY);
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 3);
+}
+
+/// Avery's account in charge, or Blake's, as the list says once it is read again.
+fn in_charge(stores: &Stores, id: &str, vcx: &mut gpui_kit::VisualTestContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let now = list(vec![
+        account("a", "Avery", id == "a", true),
+        account("b", "Blake", id == "b", true),
+    ]);
+    (stores.accounts).update(vcx, |a, cx| a.adopt(now, cx));
+    vcx.run_until_parked();
+}
+
+/// Nobody is known to be in charge while the accounts are read again, as after
+/// conduitd started anew: a recording waits for its own account, and goes once. One
+/// made under none goes at once.
+#[gpui_kit::test]
+fn a_held_recording_waits_until_its_account_is_known(cx: &mut gpui_kit::TestAppContext) {
+    for blake_first in [false, true] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        in_charge(&stores, "a", vcx);
+        let pane = bench::pane(&area, vcx);
+        daemon.returns::<methods::NotesAddRecording>(conduit_protocol::NoteRecordings {
+            note_id: "n1".into(),
+            recordings: vec![],
+        });
+        let sent = || daemon.calls::<methods::NotesAddRecording>().len();
+        let ended = pane.read_with(vcx, |p, cx| bench::take(p, "main", cx));
+        in_charge(&stores, "b", vcx);
+        pane.update(vcx, |p, cx| p.keep_recording(ended, cx));
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        pane.update(vcx, |p, cx| p.save_now(cx));
+        vcx.run_until_parked();
+        assert_eq!(sent(), 0, "sent with nobody known");
+        if blake_first {
+            in_charge(&stores, "b", vcx);
+            pane.update(vcx, |p, cx| p.save_now(cx));
+            vcx.run_until_parked();
+            assert_eq!(sent(), 0, "sent to Blake");
+        }
+        in_charge(&stores, "a", vcx);
+        pane.update(vcx, |p, cx| p.save_now(cx));
+        vcx.run_until_parked();
+        assert_eq!(sent(), 1, "Blake first: {blake_first}");
+
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        pane.update(vcx, |p, cx| {
+            let nobodys = recordings::Recording {
+                account: None,
+                ..bench::take(p, "main", cx)
+            };
+            p.keep_recording(nobodys, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(sent(), 2, "one made under no account");
+    }
+}
+
+/// Quit waits for the accounts where a recording waits for them, and no longer: the
+/// recording is handed over, or is another account's now.
+#[gpui_kit::test]
+fn quit_waits_until_a_recordings_account_is_known(cx: &mut gpui_kit::TestAppContext) {
+    for (then, handed_over) in [("a", 1), ("b", 0)] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        in_charge(&stores, "a", vcx);
+        let pane = bench::pane(&area, vcx);
+        daemon.returns::<methods::NotesAddRecording>(conduit_protocol::NoteRecordings {
+            note_id: "n1".into(),
+            recordings: vec![],
+        });
+        let storing = daemon.hold::<methods::NotesAddRecording>();
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        pane.update(vcx, |p, cx| {
+            p.keep_recording(bench::take(p, "main", cx), cx)
+        });
+        let over = std::rc::Rc::new(std::cell::Cell::new(false));
+        let quit = pane.update(vcx, |p, cx| p.finish_for_quit(cx));
+        let ended = over.clone();
+        vcx.update(|_, cx| {
+            cx.spawn(async move |_| {
+                quit.await;
+                ended.set(true);
+            })
+            .detach()
+        });
+        vcx.run_until_parked();
+        assert!(!over.get(), "{then}: quit with the accounts unread");
+        in_charge(&stores, then, vcx);
+        assert_eq!(over.get(), handed_over == 0, "{then}: before it is stored");
+        drop(storing);
+        vcx.run_until_parked();
+        assert!(over.get(), "{then}: Quit waits on");
+        let sent = daemon.calls::<methods::NotesAddRecording>().len();
+        assert_eq!(sent, handed_over, "{then}");
+    }
 }
 
 /// What the note says about its microphone: the message and its button.

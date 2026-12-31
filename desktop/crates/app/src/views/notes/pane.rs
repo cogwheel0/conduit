@@ -356,6 +356,7 @@ impl NotePane {
                 // last one stops (the one held-recording check).
                 this.playable_changed(cx);
                 if active.is_none() {
+                    this.settle_for_quit(cx);
                     return;
                 }
                 if this.recordings_unread == active {
@@ -367,6 +368,7 @@ impl NotePane {
                     this.held_for_account &= !draft;
                     this.save_now(cx);
                 }
+                this.settle_for_quit(cx);
             }),
             cx.observe(&audio, |_, _, cx| cx.notify()),
             cx.subscribe_in(&stores.connection, window, |this, _, e, window, cx| {
