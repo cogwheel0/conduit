@@ -12,14 +12,15 @@ void _standsStill() {
   Future<(ProviderContainer, ScrollPosition, Map<String, double> Function())>
   opened(
     WidgetTester tester,
-    double from, [
+    double from, {
     Completer<Map<String, dynamic>>? answer,
-  ]) async {
+    bool isLong = false,
+  }) async {
     final container = _appRigContainer(
       _ChannelApi(
         sendResponse: answer,
         messages: [
-          for (var hour = 17; hour > (answer == null ? -1 : -40); hour--)
+          for (var hour = 17; hour > (isLong ? -40 : -1); hour--)
             said(
               'm-$hour',
               List.filled(1 + hour % 4, 'Hour $hour').join('\n'),
@@ -38,6 +39,7 @@ void _standsStill() {
     final position = tester.state<ScrollableState>(list.first).position;
     position.jumpTo(from);
     await tester.pumpAndSettle();
+    check(position.pixels).equals(from);
     final screen = tester.getRect(find.byType(ChannelPage));
     Map<String, double> places() => {
       for (var hour = 17; hour >= 0; hour--)
@@ -46,7 +48,7 @@ void _standsStill() {
               when row.overlaps(screen))
             'm-$hour': row.top,
     };
-    if (answer == null) check(places()).length.isGreaterThan(3);
+    if (!isLong) check(places()).length.isGreaterThan(3);
     return (container, position, places);
   }
 
@@ -146,12 +148,90 @@ void _standsStill() {
     });
   });
 
+  for (final (what, by) in [('up', 1.0), ('down', -1.0)]) {
+    for (final heldAt in [null, 9]) {
+      testWidgets(
+        'a page that runs on $what after a swipe goes on as messages come'
+        '${heldAt == null ? '' : ', until a finger holds it'}',
+        (tester) async {
+          await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+            final (container, position, _) = await opened(
+              tester,
+              1200,
+              isLong: true,
+            );
+            Map<Object, double> rows() => {
+              for (final row in find.byType(StillListRow).evaluate())
+                (row.widget as StillListRow).id: tester
+                    .getRect(find.byWidget(row.widget))
+                    .top,
+            };
+            void comes(int n) => container
+                .read(channelMessagesProvider('channel-1').notifier)
+                .prependMessage(
+                  ChannelMessage.fromJson(
+                    said('new-$n', 'New $n', DateTime(2026, 11, 8, 17, n)),
+                  ),
+                );
+
+            await tester.fling(
+              find.byType(TimelineDayHeaders),
+              Offset(0, 100 * by),
+              1500,
+            );
+            var before = rows();
+            // A glide that is taken up again stands for a frame, in Flutter's own list, too.
+            final steps = [double.infinity];
+            double step() => steps.reversed.take(3).reduce(math.max);
+            var ran = 0;
+            for (var frame = 0; frame < 400; frame++) {
+              // The last ones as it has almost come to rest.
+              if (frame % 4 == 1 && (frame < 24 || step() < 2)) comes(frame);
+              if (frame == heldAt) {
+                final finger = await tester.startGesture(
+                  tester.getCenter(find.byType(TimelineDayHeaders)),
+                );
+                addTearDown(finger.up);
+              }
+              await tester.pump(const Duration(milliseconds: 16));
+              final now = rows();
+              final id = before.keys.firstWhere(now.containsKey);
+              final moved = (now[id]! - before[id]!) * by;
+              final because = 'frame $frame, $moved after $steps';
+              // It only gets slower, and never goes back.
+              check(because: because, moved).isGreaterOrEqual(-0.01);
+              check(because: because, moved).isLessOrEqual(step() + 0.5);
+              if (heldAt != null && frame >= heldAt) {
+                check(because: because, moved).isCloseTo(0, 0.01);
+              }
+              if (moved > 0) ran = frame;
+              if (frame > 1) steps.add(moved);
+              before = now;
+              if (frame > ran + 12 && frame > 30) break;
+            }
+            check(position.isScrollingNotifier.value).equals(heldAt != null);
+            check(ran).isGreaterThan(heldAt == null ? 24 : 6);
+          });
+        },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        }),
+      );
+    }
+  }
+
   for (final from in [0.0, 60.0, 300.0, 500.0, 700.0, 900.0, 2500.0]) {
     testWidgets('a message sent from $from points up stands whole at the end, '
         'also as the server answers', (tester) async {
       await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
         final answer = Completer<Map<String, dynamic>>();
-        final (_, position, _) = await opened(tester, from, answer);
+        final (_, position, _) = await opened(
+          tester,
+          from,
+          answer: answer,
+          isLong: true,
+        );
         final composer = find.byType(ModernChatInput).first;
         final send = tester.widget<ModernChatInput>(composer).onSendMessage;
         unawaited(Future.value(send('Mine')));
@@ -160,8 +240,10 @@ void _standsStill() {
             await tester.pump(const Duration(milliseconds: 16));
             final row = tester.getRect(find.text('Mine'));
             check(because: '$what, frame $frame', position.pixels).equals(0);
-            check(because: '$what, frame $frame', row.bottom)
-                .isLessOrEqual(tester.getRect(composer).top);
+            check(
+              because: '$what, frame $frame',
+              row.bottom,
+            ).isLessOrEqual(tester.getRect(composer).top);
           }
         }
 
@@ -172,35 +254,47 @@ void _standsStill() {
     });
   }
 
-  testWidgets(
-    'pulled past its end, the page stays with the finger as a message comes',
-    (tester) async {
-      await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
-        final (container, position, _) = await opened(tester, 0);
-        final finger = await tester.startGesture(
-          tester.getCenter(find.byType(TimelineDayHeaders)),
-        );
-        await finger.moveBy(const Offset(0, -40));
-        await finger.moveBy(const Offset(0, -80));
-        await tester.pump();
-        final pulled = position.pixels;
-        check(pulled).isLessThan(-10);
-        container
-            .read(channelMessagesProvider('channel-1').notifier)
-            .prependMessage(
-              ChannelMessage.fromJson(
-                said('new', 'New', DateTime(2026, 11, 8, 17, 1)),
-              ),
-            );
-        await tester.pump();
-        check(position.pixels).equals(pulled);
-        await finger.up();
-        await tester.pumpAndSettle();
-        check(position.pixels).equals(0);
-      });
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+  for (final (where, by) in [('end', -1.0), ('top', 1.0)]) {
+    testWidgets(
+      'pulled past its $where, the page stays with the finger as a message comes',
+      (tester) async {
+        await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+          final (container, position, _) = await opened(tester, 0);
+          if (by > 0) {
+            for (var n = 0; n < 5; n++) {
+              position.jumpTo(position.maxScrollExtent);
+              await tester.pumpAndSettle();
+            }
+          }
+          // How far it is pulled past that side.
+          double pulled() => by > 0
+              ? position.pixels - position.maxScrollExtent
+              : position.minScrollExtent - position.pixels;
+          final finger = await tester.startGesture(
+            tester.getCenter(find.byType(TimelineDayHeaders)),
+          );
+          await finger.moveBy(Offset(0, 40 * by));
+          await finger.moveBy(Offset(0, 80 * by));
+          await tester.pump();
+          final before = pulled();
+          check(before).isGreaterThan(10);
+          container
+              .read(channelMessagesProvider('channel-1').notifier)
+              .prependMessage(
+                ChannelMessage.fromJson(
+                  said('new', 'New', DateTime(2026, 11, 8, 17, 1)),
+                ),
+              );
+          await tester.pump();
+          check(pulled()).isCloseTo(before, 0.01);
+          await finger.up();
+          await tester.pumpAndSettle();
+          check(pulled()).isCloseTo(0, 0.01);
+        });
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
 
   testWidgets('channel previews exclude the composer as its height changes', (
     tester,

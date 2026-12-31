@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -62,9 +64,14 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
   /// The rows read as the last layout settled, and how far each was from the list's end.
   List<(Object, double)> _read = const [];
 
+  /// Where the page was then, and the top of what there was to read.
+  double _at = 0;
+  double _top = 0;
+
   /// Where the layout under way began, and what Flutter itself corrected in it.
   double? _began;
   double _corrected = 0;
+  bool _moved = false;
   int _looks = 0;
 
   @override
@@ -87,28 +94,40 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     // Pulled past its end, it is left to that.
     if (from >= -_epsilon &&
         (atEnd ? _looks++ < _mostLooks : _read.isNotEmpty)) {
-      final target = atEnd ? minScrollExtent : _stays(began);
+      final target = atEnd ? minScrollExtent : _stays(from) ?? began;
       if ((target - pixels).abs() > _epsilon) {
         correctPixels(target);
+        _moved = true;
         return false;
       }
     }
     _note();
+    // A page that runs on after a swipe does so on a line of its own, which doesn't know
+    // of this: it would go back to it.
+    if (_moved && activity is BallisticScrollActivity) {
+      activity!.resetActivity();
+    }
+    _moved = false;
     return true;
   }
 
-  /// The offset at which what was read is where it was, or one to look for it at.
-  double _stays(double began) {
+  /// The offset at which what was read is where it was, moved as far as the page was, to
+  /// [from]; or one to look for it at. Null where it can't be found.
+  double? _stays(double from) {
     final now = {for (final (id, offset) in _rows()) id: offset};
     for (final (id, before) in _read) {
       if (now[id] case final offset?) {
-        return (began + offset - before - _corrected).clamp(
+        // Pulled past the top, it is left to that, too.
+        final past = math.max(0, from - _top);
+        return (from + offset - before).clamp(
           minScrollExtent,
-          maxScrollExtent,
+          maxScrollExtent + past,
         );
       }
     }
-    if (_looks++ >= _mostLooks) return began;
+    // Sent somewhere else, as by the scroll bar, the page has others to read.
+    if ((from - _at).abs() > viewportDimension) return null;
+    if (_looks++ >= _mostLooks) return null;
     return (pixels + viewportDimension).clamp(minScrollExtent, maxScrollExtent);
   }
 
@@ -116,6 +135,8 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     _began = null;
     _corrected = 0;
     _looks = 0;
+    _at = pixels;
+    _top = maxScrollExtent;
     final rows = _rows().toList();
     final first = rows.indexWhere((row) => row.$2 >= pixels);
     // The lowest that is whole, or the one that fills the page.
