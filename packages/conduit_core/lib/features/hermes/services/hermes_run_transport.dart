@@ -760,12 +760,14 @@ Future<void> dispatchHermesRun({
       finishStreaming();
       completeStreamingUi();
     }
-    await _bestEffortStopRemote(
-      service,
-      runId,
-      timeout: remoteStopTimeout,
-      onFailure: reportStopFailure,
-    );
+    if (!hermesTurnIsLeft(runCancelToken)) {
+      await _bestEffortStopRemote(
+        service,
+        runId,
+        timeout: remoteStopTimeout,
+        onFailure: reportStopFailure,
+      );
+    }
     registry.complete(registryKey(), cancelToken: runCancelToken);
     return;
   }
