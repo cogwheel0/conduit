@@ -232,13 +232,13 @@ void _onThisDevice() {
         await pumpEventQueue();
         check(selected(app)?.id).equals(_accountDefault.id);
         final named = <String?>[];
-        app.container.listen(openChatModelPendingProvider, (_, pending) {
-          if (!pending) named.add(selected(app)?.name);
+        app.container.listen(openChatModelShownProvider, (_, shown) {
+          if (!shown.pending) named.add(selected(app)?.name);
         });
-        check(app.container.read(openChatModelPendingProvider)).isFalse();
+        check(app.container.read(openChatModelShownProvider).pending).isFalse();
         openIt(app);
         await pumpEventQueue();
-        check(app.container.read(openChatModelPendingProvider)).isTrue();
+        check(app.container.read(openChatModelShownProvider).pending).isTrue();
         var ready = false;
         final sending = sendsWith(app).then((model) {
           ready = true;
@@ -251,10 +251,88 @@ void _onThisDevice() {
         final name = onDevice ? 'pier' : _accountDefault.name;
         check((await sending)?.name).equals(name);
         await pumpEventQueue();
-        check(app.container.read(openChatModelPendingProvider)).isFalse();
+        check(app.container.read(openChatModelShownProvider).pending).isFalse();
         check(named).deepEquals([name]);
       });
     }
+
+    for (final answered in [true, false]) {
+      test('offline, one on a model that no list here holds goes by '
+          '${answered ? 'the name its answers have' : 'its id'}, and by the '
+          'server\'s once that is back', () async {
+        final online = StateProvider((_) => false);
+        final app = await start(
+          signedIn: true,
+          database: store,
+          overrides: [
+            backendConfigProvider.overrideWith(() => _Config('0.14.3')),
+            isOnlineProvider.overrideWith((ref) => ref.watch(online)),
+          ],
+        );
+        app.discovery.list(const []);
+        _Api.away = true;
+        addTearDown(() => _Api.away = false);
+        await pumpEventQueue();
+        open(
+          app,
+          withChatStorageProvenance(
+            _chat('tide-mini').copyWith(
+              messages: [
+                if (answered)
+                  ChatMessage(
+                    id: 'answer',
+                    role: 'assistant',
+                    content: 'High water is at nine.',
+                    timestamp: DateTime.utc(2026),
+                    model: 'tide-mini',
+                    metadata: const {'modelName': 'The tide table'},
+                  ),
+              ],
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+        app.container.listen(openChatModelShownProvider, (_, _) {});
+        await pumpEventQueue();
+        check(app.container.read(openChatModelShownProvider)).equals((
+          pending: false,
+          own: answered
+              ? 'The tide table'
+              : displayNameForModel(
+                  const Model(id: 'tide-mini', name: 'tide-mini'),
+                ),
+        ));
+
+        _Api.away = false;
+        hide(const [Model(id: 'tide-mini', name: 'Tides')]);
+        app.container.read(online.notifier).state = true;
+        await app.container.read(modelsProvider.notifier).refresh();
+        await sendsWith(app);
+        await pumpEventQueue();
+        check(selected(app)?.name).equals('Tides');
+        check(app.container.read(openChatModelShownProvider)).equals((
+          pending: false,
+          own: null,
+        ));
+      });
+    }
+
+    test('no model is named while another chat is opened, and the one picked '
+        'for a new chat stays', () async {
+      final app = await begin();
+      app.discovery.list(const []);
+      await pumpEventQueue();
+      bool pending() =>
+          app.container.read(openChatModelShownProvider).pending;
+      check(pending()).isFalse();
+      final loading = app.container.read(
+        isLoadingConversationProvider.notifier,
+      );
+      loading.set(true);
+      check(pending()).isTrue();
+      loading.set(false);
+      check(pending()).isFalse();
+    });
 
     test('what was noted of it is read as it is loaded', () async {
       await store.chatsDao.upsertLocalOnlyChat(

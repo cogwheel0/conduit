@@ -60,9 +60,10 @@ class _Active extends ActiveConversationNotifier {
 
 /// Says which chat is being opened, and opens none.
 class _Opening extends ConversationSelection {
-  void set(String? id) {
+  void set(String? id, {String? title}) {
     state = ConversationSelectionState(
       pendingConversationId: id,
+      pendingTitle: title,
       isLoading: id != null,
     );
     ref.read(isLoadingConversationProvider.notifier).set(id != null);
@@ -171,6 +172,13 @@ final _conversation = Conversation(
   createdAt: DateTime.utc(2026, 10, 1),
   updatedAt: DateTime.utc(2026, 10, 1),
 );
+
+typedef _PageWords = ({
+  String? title,
+  String label,
+  bool bare,
+  String? hint,
+});
 
 final class _Pending extends Notifier<bool> {
   @override
@@ -646,8 +654,8 @@ void main() {
     final pending = NotifierProvider<_Pending, bool>(_Pending.new);
     final container = await _pumpChatPage(
       tester,
-      more: openChatModelPendingProvider.overrideWith(
-        (ref) => ref.watch(pending),
+      more: openChatModelShownProvider.overrideWith(
+        (ref) => (pending: ref.watch(pending), own: null),
       ),
     );
     container
@@ -669,6 +677,55 @@ void main() {
     container.read(pending.notifier).known();
     await tester.pump();
     expect((pill().title, pill().label), ('The ferry list', model));
+    await _tearDown(tester);
+  });
+
+  testWidgets('from the press on a chat until it is open, header and message '
+      'box name it and no model', (tester) async {
+    final container = await _pumpChatPage(
+      tester,
+      more: appSettingsProvider.overrideWithBuild(
+        (_, _) => const AppSettings(showModelNameInComposer: true),
+      ),
+    );
+    final opening =
+        container.read(conversationSelectionProvider.notifier) as _Opening;
+    _PageWords read() {
+      final pill = tester.widget<ConduitAdaptiveAppBarModelSelector>(
+        find.byType(ConduitAdaptiveAppBarModelSelector),
+      );
+      return (
+        title: pill.title,
+        label: pill.label,
+        bare: pill.isLoading,
+        hint: tester
+            .widget<ModernChatInput>(find.byType(ModernChatInput))
+            .placeholder,
+      );
+    }
+
+    final model = container.read(selectedModelProvider)!.name;
+    final before = read();
+    expect(before.label, model);
+    expect(before.hint, contains(model));
+
+    opening.set('ferry', title: 'The ferry list');
+    await tester.pump();
+    expect(read(), (
+      title: null,
+      label: 'The ferry list',
+      bare: false,
+      hint: null,
+    ));
+
+    // From a link: nothing here knows its title.
+    opening.set('pier');
+    await tester.pump();
+    expect(read(), (title: null, label: 'Loading', bare: true, hint: null));
+
+    opening.set(null);
+    await tester.pump();
+    expect(read(), before);
     await _tearDown(tester);
   });
 

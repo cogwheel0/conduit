@@ -138,6 +138,7 @@ import '../../navigation/utils/open_listed_chat.dart';
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_header_words.dart';
 import '../widgets/chat_reading_direction.dart';
 import '../widgets/chat_send_refusal_notice.dart';
 import '../widgets/earlier_messages_question.dart';
@@ -5056,12 +5057,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ),
                     );
                   }
-                  final selectedModelName = composerRef.watch(
-                    selectedModelProvider.select(
-                      (model) =>
-                          model == null ? null : displayNameForModel(model),
-                    ),
-                  );
                   final hermesBot = chatHermesBotPresentation(
                     activeConversation,
                   );
@@ -5071,11 +5066,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     ),
                   );
                   return ModernChatInput(
-                    placeholder:
-                        showModelName && !composerRef.watch(openChatModelPendingProvider)
+                    placeholder: showModelName
                         ? chatComposerPlaceholder(
                             AppLocalizations.of(context)!,
-                            modelName: hermesBot?.title ?? selectedModelName,
+                            modelName: watchOpenChatModelName(
+                              composerRef,
+                              bot: hermesBot?.title,
+                            ),
                           )
                         : null,
                     onSendMessage: _handleMessageSend,
@@ -5738,14 +5735,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final activeConversation = ref.watch(activeConversationProvider);
-    // A shared chat is asked nothing: its title stands in the picker's place.
     final sharedLink = isSharedLinkChatId(activeConversation?.id);
-    final titleAlone = sharedLink || ref.watch(openChatModelPendingProvider);
-    if (activeConversation != null && titleAlone) {
-      modelLabel = chatTitleText(
-        AppLocalizations.of(context)!, activeConversation.title,
-      );
-    }
+    final words = watchChatHeaderWords(ref, AppLocalizations.of(context)!);
+    modelLabel = words.alone ?? words.ownModel ?? modelLabel;
+    // The chat being opened is not the bot's below it.
+    if (isLoadingConversation) hermesBot = null;
     final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
@@ -5963,9 +5957,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The chat's title over the model; none where it is the bar's one line.
   String? _barTitleAboveModel() {
-    final chat = ref.watch(activeConversationProvider);
-    final alone = ref.watch(openChatModelPendingProvider) || isSharedLinkChatId(chat?.id);
-    return alone ? null : chatHeaderTitle(chat?.title);
+    final words = watchChatHeaderWords(ref, AppLocalizations.of(context)!);
+    if (words.alone != null) return null;
+    return chatHeaderTitle(ref.watch(activeConversationProvider)?.title);
   }
 
   Widget _buildChatToolbarTitle({
@@ -6004,9 +5998,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     return Builder(
       builder: (pillContext) => ConduitAdaptiveAppBarModelSelector(
-        label: modelLabel,
+        label: modelLabel.isEmpty
+            ? AppLocalizations.of(context)!.loadingShort
+            : modelLabel,
         maxWidth: maxModelWidth,
-        isLoading: isLoadingConversation || _isOpeningModelSelector,
+        isLoading: modelLabel.isEmpty || _isOpeningModelSelector,
         showChevron: showModelDropdown,
         title: _barTitleAboveModel(),
         showsTitle: _headerShowsTitle,
