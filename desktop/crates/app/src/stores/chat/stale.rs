@@ -52,6 +52,12 @@ impl Stale {
 /// shows. The text alone doesn't say it where a thought or a tool stands before the
 /// words: until the answer has ended, it is stored as one that isn't over.
 pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
+    let stored = messages.iter().find(|m| m.id == live.message_id);
+    stored.is_some_and(|m| only_begins(m, &live.text, &live.blocks))
+}
+
+/// Whether `stored` has only the beginning of the answer that says `text` in `blocks`.
+pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[MessageBlockDto]) -> bool {
     fn words(blocks: &[MessageBlockDto]) -> String {
         let texts = blocks.iter().filter(|b| b.kind == MessageBlockKind::Text);
         texts.filter_map(|b| b.markdown.as_deref()).collect()
@@ -60,10 +66,7 @@ pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
         let (stored, live) = (stored.trim_end(), live.trim_end());
         stored.len() < live.len() && live.starts_with(stored)
     };
-    messages.iter().any(|m| {
-        m.id == live.message_id
-            && (begins(&m.content, &live.text) || begins(&words(&m.blocks), &words(&live.blocks)))
-    })
+    begins(&stored.content, text) || begins(&words(&stored.blocks), &words(blocks))
 }
 
 impl ChatStore {
