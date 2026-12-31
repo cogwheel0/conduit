@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
+import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
@@ -25,6 +26,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
@@ -199,6 +201,15 @@ class _FakeRoom extends HermesRoomController {
     await sendGate?.future;
     await sendOutcome?.call(text);
   }
+
+  final again = <String>[];
+  final dropped = <String>[];
+
+  @override
+  Future<void> sendAgain(String id) async => again.add(id);
+
+  @override
+  Future<void> dropUnsent(String id) async => dropped.add(id);
 
   @override
   Future<int> stop() async {
@@ -1115,94 +1126,71 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('keeps words typed while a message sends', (tester) async {
+    testWidgets(
+      'a message stands in the room at the press, and the next can be '
+      'sent meanwhile',
+      (tester) async {
+        await pumpRoom(tester, liveView());
+        room.sendGate = Completer<void>();
+        final field = find.byKey(const ValueKey('hermes-room-composer'));
+        for (final text in ['First', 'Second']) {
+          await tester.enterText(field, text);
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
+          await tester.pump();
+          check(
+            tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: field,
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text,
+          ).equals('');
+        }
+        check(room.sent).deepEquals(['First', 'Second']);
+
+        final unsent = [
+          for (final text in room.sent)
+            HermesRoomUnsent(
+              send: HermesRoomSend(text: text),
+              at: DateTime(2026),
+            ),
+        ];
+        room.show(room.view.copyWith(unsent: unsent));
+        await tester.pump();
+        expect(find.text('First'), findsOneWidget);
+        expect(find.text('Second'), findsOneWidget);
+        expect(find.text('Retry'), findsNothing);
+        await unmount(tester);
+      },
+    );
+
+    testWidgets("a message that wasn't sent says why, and goes again or "
+        'goes', (tester) async {
       await pumpRoom(tester, liveView());
-      final gate = room.sendGate = Completer<void>();
+      final failed = HermesRoomUnsent(
+        send: HermesRoomSend(text: 'Ship it'),
+        at: DateTime(2026),
+        state: HermesRoomSendState.failed,
+        reason: 'The room is full.',
+      );
+      room.show(room.view.copyWith(unsent: [failed]));
+      await tester.pump();
+      expect(find.text('Not sent · The room is full.'), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      check(room.again).deepEquals([failed.id]);
 
-      final field = find.byKey(const ValueKey('hermes-room-composer'));
-      await tester.enterText(field, 'First');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-      await tester.enterText(field, 'Second');
-      gate.complete();
-      await tester.pump();
-
-      check(room.sent).deepEquals(['First']);
-      expect(find.text('Second'), findsOneWidget);
-
-      await unmount(tester);
-    });
-
-    testWidgets('a message the log settles leaves the field', (tester) async {
-      await pumpRoom(tester, liveView());
-      // Hermes' answer is lost: the words stay, marked unclear.
-      room.sendOutcome = (text) async {
-        room.show(room.view.copyWith(sending: false, unsentText: text));
-        throw StateError('answer lost');
-      };
-      final field = find.byKey(const ValueKey('hermes-room-composer'));
-      await tester.enterText(field, 'Ship it');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-      expect(find.text('Ship it'), findsOneWidget);
-
-      // A later read finds the message in the log.
-      room.show(room.view.copyWith(unsentText: null));
-      await tester.pump();
-
-      expect(find.text('Ship it'), findsNothing);
-      await unmount(tester);
-    });
-
-    // The refusal's updates landed in one frame: the field saw only the
-    // unclear message settle, with no send under way, and cleared it.
-    testWidgets('a retry refused at once keeps its words', (tester) async {
-      await pumpRoom(tester, liveView());
-      room.sendOutcome = (text) async {
-        room.show(room.view.copyWith(sending: false, unsentText: text));
-        throw StateError('answer lost');
-      };
-      final field = find.byKey(const ValueKey('hermes-room-composer'));
-      await tester.enterText(field, 'Ship it');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-
-      room.sendOutcome = (text) async {
-        room.show(room.view.copyWith(sending: true, unsentText: text));
-        room.show(room.view.copyWith(sending: false, unsentText: null));
-        throw StateError('refused');
-      };
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.text('Ship it'), findsOneWidget);
-      await unmount(tester);
-    });
-
-    testWidgets('refused words stay for editing', (tester) async {
-      await pumpRoom(tester, liveView());
-      final refusal = Completer<void>();
-      room.sendOutcome = (text) async {
-        room.show(room.view.copyWith(sending: true, unsentText: text));
-        await refusal.future;
-        // Hermes refused before posting anything: the send settles it.
-        room.show(room.view.copyWith(sending: false, unsentText: null));
-        throw StateError('refused');
-      };
-      final field = find.byKey(const ValueKey('hermes-room-composer'));
-      await tester.enterText(field, 'Ship it');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-      refusal.complete();
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.text('Ship it'), findsOneWidget);
+      final menu = tester.widget<ConduitContextMenu>(
+        find.ancestor(
+          of: find.text('Ship it'),
+          matching: find.byType(ConduitContextMenu),
+        ),
+      );
+      await menu.actions.singleWhere((one) => one.destructive).onSelected();
+      check(room.dropped).deepEquals([failed.id]);
       await unmount(tester);
     });
 

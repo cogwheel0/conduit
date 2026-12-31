@@ -36,6 +36,9 @@ final class _Server implements ApiService {
   final rows = <Map<String, dynamic>>[];
   final posts = <_Post>[];
   var readable = true;
+
+  /// Holds the reads, when set.
+  Completer<void>? gate;
   var _at = 10;
 
   Map<String, dynamic> store(
@@ -76,6 +79,7 @@ final class _Server implements ApiService {
   }
 
   Future<List<Map<String, dynamic>>> _read(String? parentId) async {
+    await gate?.future;
     if (!readable) throw _lost;
     return [
       for (final row in rows)
@@ -210,13 +214,13 @@ void main() {
     return (sent, failed);
   }
 
-  void event(_Post post, Map<String, dynamic> row, {bool named = true}) =>
+  void event(_Post? post, Map<String, dynamic> row, {bool named = true}) =>
       socket.deliver({
         'channel_id': 'c',
         'message_id': row['id'],
         'data': {
           'type': 'message',
-          'data': {'temp_id': named ? post.tempId : null, ...row},
+          'data': {'temp_id': named ? post?.tempId : null, ...row},
         },
       });
 
@@ -382,6 +386,35 @@ void main() {
       expect(shown(), ['Hello', 'ok', 'One!', 'Two!', 'Later']);
     });
   });
+
+  for (final (first, refusedLate) in [
+    (<String>[], false),
+    (<String>[], true),
+    (['Hello'], true),
+  ]) {
+    test('one written before the first page, which has $first, '
+        '${refusedLate ? 'and refused after the next message ' : ''}'
+        'stands before what is written later', () {
+      inChannel(readable: false, (async) {
+        server.rows.clear();
+        for (final text in first) {
+          server.store(text, by: 'bea');
+        }
+        if (refusedLate) server.gate = Completer();
+        send('One');
+        async.elapse(const Duration(seconds: 1));
+        server.readable = true;
+        server.gate?.complete();
+        container.invalidate(channelMessagesProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(shown(), [...first, refusedLate ? 'One…' : 'One!']);
+        event(null, server.store('Later', by: 'bea'));
+        if (refusedLate) server.posts.single.answer.completeError(_refused);
+        async.flushMicrotasks();
+        expect(shown(), [...first, 'One!', 'Later']);
+      });
+    });
+  }
 
   test('the same words sent twice are two messages, though the first one was '
       'lost', () {

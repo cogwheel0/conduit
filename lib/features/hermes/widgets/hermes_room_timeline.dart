@@ -6,14 +6,17 @@ import 'package:flutter/widgets.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import '../../../shared/widgets/unsent_message.dart';
 import 'hermes_approval_card.dart';
 import 'hermes_room_avatars.dart';
 import 'hermes_rooms_section.dart';
@@ -29,6 +32,8 @@ class HermesRoomTimelineRow extends StatelessWidget {
     this.previous,
     this.onContinue,
     this.onStop,
+    this.onRetry,
+    this.onDrop,
     this.busy = false,
   });
 
@@ -41,6 +46,10 @@ class HermesRoomTimelineRow extends StatelessWidget {
   /// Continues a paused discussion.
   final ValueChanged<String>? onContinue;
   final VoidCallback? onStop;
+
+  /// Sends the message of this id that wasn't sent again, and lets go of it.
+  final ValueChanged<String>? onRetry;
+  final ValueChanged<String>? onDrop;
   final bool busy;
 
   @override
@@ -49,7 +58,7 @@ class HermesRoomTimelineRow extends StatelessWidget {
     return switch (item) {
       HermesRoomMessageItem() =>
         item.own
-            ? _OwnMessage(item: item)
+            ? _OwnMessage(item: item, onRetry: onRetry, onDrop: onDrop)
             : _AuthorMessage(
                 item: item,
                 roomId: roomId,
@@ -81,14 +90,35 @@ class HermesRoomTimelineRow extends StatelessWidget {
 }
 
 class _OwnMessage extends StatelessWidget {
-  const _OwnMessage({required this.item});
+  const _OwnMessage({required this.item, this.onRetry, this.onDrop});
 
   final HermesRoomMessageItem item;
+  final ValueChanged<String>? onRetry;
+  final ValueChanged<String>? onDrop;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.78, 640.0);
+    final bubble = Container(
+      key: ValueKey<String>('hermes-room-own-${item.seq}'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.sm + Spacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: theme.chatBubbleUser,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(AppBorderRadius.chatBubble),
+        ),
+      ),
+      child: Text(
+        item.text,
+        style: AppTypography.chatMessageStyle.copyWith(
+          color: theme.chatBubbleUserText,
+        ),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Spacing.xxl,
@@ -100,27 +130,34 @@ class _OwnMessage extends StatelessWidget {
         alignment: Alignment.centerRight,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          child: Container(
-            key: ValueKey<String>('hermes-room-own-${item.seq}'),
-            padding: const EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: Spacing.sm + Spacing.xxs,
-            ),
-            decoration: BoxDecoration(
-              color: theme.chatBubbleUser,
-              borderRadius: const BorderRadius.all(
-                Radius.circular(AppBorderRadius.chatBubble),
-              ),
-            ),
-            child: Text(
-              item.text,
-              style: AppTypography.chatMessageStyle.copyWith(
-                color: theme.chatBubbleUserText,
-              ),
-            ),
-          ),
+          child: _withState(context, bubble),
         ),
       ),
+    );
+  }
+
+  /// [bubble], and what became of it while the log doesn't have it.
+  Widget _withState(BuildContext context, Widget bubble) {
+    final unsent = item.unsent;
+    if (unsent == null) return bubble;
+    void retry() => onRetry?.call(unsent.id);
+    final shown = UnsentMessage(
+      failed: unsent.failed,
+      sending: unsent.state == HermesRoomSendState.sending,
+      reason: unsent.reason,
+      own: true,
+      onRetry: retry,
+      child: bubble,
+    );
+    return ConduitContextMenu(
+      actions: unsentMessageActions(
+        AppLocalizations.of(context)!,
+        failed: unsent.failed,
+        text: unsent.text,
+        onRetry: retry,
+        onDrop: () => onDrop?.call(unsent.id),
+      ),
+      child: shown,
     );
   }
 }

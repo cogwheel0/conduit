@@ -467,8 +467,8 @@ impl ChannelStore {
                     match result {
                         Ok(page) => {
                             s.list.replace(page.messages, page.has_older);
+                            s.place_unsent(None);
                             s.hear_again();
-                            s.place_unsent();
                             s.loaded = true;
                             s.older_failed = false;
                             s.failed = None;
@@ -970,6 +970,7 @@ impl ChannelStore {
                     t.loading = false;
                     t.loading_older = false;
                     let heard = std::mem::take(&mut t.heard);
+                    let first = result.is_ok() && !older;
                     match result {
                         Ok(page) if older => t.list.prepend_older(page.messages, page.has_older),
                         Ok(page) => {
@@ -988,10 +989,14 @@ impl ChannelStore {
                             }
                         }
                     }
-                    for change in &heard.changes {
-                        t.apply(change);
+                    if first {
+                        s.place_unsent(Some(&parent));
                     }
-                    s.place_unsent();
+                    for change in &heard.changes {
+                        if let Some(t) = &mut s.thread {
+                            t.apply(change);
+                        }
+                    }
                     s.changed(cx);
                 });
             }),

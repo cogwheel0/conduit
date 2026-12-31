@@ -15,12 +15,12 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     as core;
+import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart'
+    as core;
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesGatewaySignInRequired;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
-import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart'
-    as core;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/hermes_connection.dart';
@@ -153,18 +153,43 @@ final class _ScriptedRoom extends core.HermesRoomController {
   }
 
   @override
-  Future<void> send(String text) async {
-    script.sent.add(text);
-    state = state.copyWith(sending: true, unsentText: text);
-    final gate = script.sendGate;
-    if (gate != null) await gate.future;
+  Future<void> send(String text) => _post(
+    core.HermesRoomUnsent(
+      send: HermesRoomSend(text: text),
+      at: DateTime(2026),
+    ),
+  );
+
+  @override
+  Future<void> sendAgain(String id) =>
+      _post(state.unsent.singleWhere((one) => one.id == id));
+
+  @override
+  Future<void> dropUnsent(String id) async => _without(id);
+
+  void _without(String id, [core.HermesRoomUnsent? instead]) =>
+      state = state.copyWith(
+        unsent: [
+          for (final one in state.unsent)
+            if (one.id != id) one,
+          ?instead,
+        ],
+      );
+
+  Future<void> _post(core.HermesRoomUnsent unsent) async {
+    script.sent.add(unsent.text);
+    script.sentIds.add(unsent.id);
     final error = script.sendError;
-    // An unclear answer keeps the words (Hermes may have them); a post or a
-    // refusal settles them.
-    final keeps = error != null && !core.hermesRoomSendAdmittedNothing(error);
-    if (ref.mounted) {
-      state = state.copyWith(sending: false, unsentText: keeps ? text : null);
-    }
+    _without(
+      unsent.id,
+      error == null
+          ? null
+          : core.HermesRoomUnsent(
+              send: unsent.send,
+              at: unsent.at,
+              state: core.HermesRoomSendState.failed,
+            ),
+    );
     if (error != null) throw error;
   }
 
@@ -210,7 +235,7 @@ final class _Script {
   void Function()? duringRoster;
 
   /// Holds a send until completed.
-  Completer<void>? sendGate;
+  final sentIds = <String>[];
   final List<String> sent = <String>[];
   final List<String> answers = <String>[];
 }
@@ -1002,6 +1027,17 @@ void main() {
       const HermesRoomMessage(roomId: 'room-1', text: 'again'),
     );
     expect((result.sent, result.refused), (false, false));
+    expect((await rooms.watch('w1', 'room-1')).unsentText, 'again');
+
+    script.sendError = null;
+    result = await rooms.send(
+      const HermesRoomMessage(roomId: 'room-1', text: 'again'),
+    );
+    expect(result.sent, isTrue);
+    expect((await rooms.watch('w1', 'room-1')).unsentText, isNull);
+    // The refused one was let go; the unclear one went under its id once more.
+    expect(script.sentIds[1], isNot(script.sentIds[2]));
+    expect(script.sentIds[3], script.sentIds[2]);
   });
 
   test('actions run on the room, open or not', () async {
@@ -1386,57 +1422,6 @@ void main() {
       final second = rooms.connection.current;
       expect(second, isNot(first));
       expect((await rooms.rooms('w1')).connection, second);
-    });
-  });
-
-  group('words Hermes may have stay with their room until settled', () {
-    test('after the room is left', () async {
-      await rooms.watch('w1', 'room-1');
-      script.sendError = TimeoutException('no answer');
-      final result = await rooms.send(
-        const HermesRoomMessage(roomId: 'room-1', text: 'hello'),
-      );
-      expect((result.sent, result.refused), (false, false));
-      rooms.unwatch('w1', 'room-1');
-      await container.pump();
-      final view = await rooms.watch('w1', 'room-1');
-      expect(view.unsentText, 'hello');
-    });
-
-    test('when the room is left while they are being sent', () async {
-      await rooms.watch('w1', 'room-1');
-      script.sendError = TimeoutException('no answer');
-      script.sendGate = Completer<void>();
-      final sending = rooms.send(
-        const HermesRoomMessage(roomId: 'room-1', text: 'hello'),
-      );
-      rooms.unwatch('w1', 'room-1');
-      await container.pump();
-      script.sendGate!.complete();
-      await sending;
-      await container.pump();
-      final view = await rooms.watch('w1', 'room-1');
-      expect(view.unsentText, 'hello');
-    });
-
-    test('and go once the room settles them', () async {
-      await rooms.watch('w1', 'room-1');
-      script.sendError = TimeoutException('no answer');
-      await rooms.send(
-        const HermesRoomMessage(roomId: 'room-1', text: 'hello'),
-      );
-      rooms.unwatch('w1', 'room-1');
-      await container.pump();
-      // The log shows them: the room lets them go, and is let go itself.
-      final controller = container.read(
-        core.hermesRoomProvider('room-1').notifier,
-      );
-      controller.state = controller.state.copyWith(unsentText: null);
-      await container.pump();
-      expect(
-        container.read(core.hermesRoomProvider('room-1').notifier),
-        isNot(same(controller)),
-      );
     });
   });
 }
