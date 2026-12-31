@@ -437,18 +437,17 @@ void main() {
         if (params['key'] == 'show_reasoning') params,
     ];
 
-    test('is asked for only while the user has Hermes show it', () async {
+    test('is asked for by what the connection knows of the setting', () async {
       final gateway = _Gateway(authority: true);
       final service = _service(gateway);
       for (final (display, values) in [
-        (null, const <String>[]),
-        // Said once, as an earlier run of the app may have said otherwise.
-        ('hide', const ['off']),
-        ('hide', const ['off']),
-        ('show', const ['off', 'on']),
-        // Once is enough: `/reasoning hide` in the session stays.
-        ('show', const ['off', 'on']),
-        ('hide', const ['off', 'on', 'off']),
+        // Not known yet: as Hermes itself.
+        (null, const ['on']),
+        ('show', const ['on']),
+        ('hide', const ['on', 'off']),
+        // Once is enough: `/reasoning` in the session stays.
+        ('hide', const ['on', 'off']),
+        ('show', const ['on', 'off', 'on']),
       ]) {
         gateway.handler = (method, _) => method == 'config.get'
             ? {'value': 'medium', 'display': ?display}
@@ -457,6 +456,7 @@ void main() {
         check(because: '$display', [
           for (final params in asked(gateway)) params['value'],
         ]).deepEquals(values);
+        await gateway.drop();
       }
       // Hermes refuses a request with anything more in it.
       for (final params in asked(gateway)) {
@@ -469,70 +469,37 @@ void main() {
       }
     });
 
-    test('left unanswered, is asked for again beside each message, which waits '
-        'only once', () {
+    test('goes out right before the message, which waits for no answer, and '
+        'again beside the next one where none came', () {
       fakeAsync((async) {
+        var connected = false;
         final gateway = _Gateway(authority: true);
         final service = _service(gateway);
-        var display = 'show';
-        var silent = '';
-
-        /// Sends a message: which requests about its thinking went out before
-        /// it did, `!` where the message had to wait for one to time out.
         List<String> say() {
-          gateway.handler = (method, params) => switch (method) {
-            _ when method == silent && params['key'] != null => _Gateway.silent,
-            'config.get' => {'value': 'medium', 'display': display},
-            _ => null,
+          gateway.handler = (method, params) {
+            // The next one asks for the effort, which the message needs.
+            final reads = method == 'config.get' && !connected;
+            connected = connected || reads;
+            return reads || params['key'] == 'show_reasoning'
+                ? _Gateway.silent
+                : null;
           };
           final from = gateway.sent.length;
-          int prompts() => gateway.calls('prompt.submit').length;
-          final before = prompts();
-          unawaited(turn(service, gateway));
+          turn(service, gateway).ignore();
           async.elapse(const Duration(milliseconds: 100));
-          final waited = prompts() == before;
-          if (waited) async.elapse(const Duration(seconds: 5));
-          check(prompts()).equals(before + 1);
-          async.elapse(const Duration(seconds: 1));
-          final sent = gateway.sent.skip(from).toList();
-          final prompt = sent.indexWhere((it) => it.$1 == 'prompt.submit');
           return [
-            for (final (method, params) in sent.take(prompt))
-              if (method == 'config.get' && params.containsKey('session_id'))
-                'ask'
+            for (final (method, params) in gateway.sent.skip(from))
+              if (method == 'prompt.submit')
+                'message'
               else if (params['key'] == 'show_reasoning')
                 '${params['value']}',
-            if (waited) '!',
           ];
         }
 
-        check(say()).deepEquals(['ask', 'on']);
-        check(say()).deepEquals(['ask']);
-        // Turned off, and the session doesn't say that it heard so.
-        display = 'hide';
-        silent = 'config.set';
-        check(say()).deepEquals(['ask', 'off', '!']);
-        check(say()).deepEquals(['ask']);
-        // Not twice while one is still out.
-        check(say()).deepEquals([]);
+        check(say()).deepEquals(['on', 'message']);
+        check(say()).deepEquals(['message']);
         async.elapse(const Duration(seconds: 5));
-        // Turned on again since: what was told before is not said again.
-        display = 'show';
-        silent = '';
-        final before = asked(gateway).length;
-        check(say()).deepEquals(['ask']);
-        check([for (final it in asked(gateway).skip(before)) it['value']])
-            .deepEquals(['on']);
-        check(say()).deepEquals(['ask']);
-        check(asked(gateway)).length.equals(before + 1);
-        // Nor is a question without an answer the last one.
-        silent = 'config.get';
-        check(say()).deepEquals(['ask', '!']);
-        display = 'hide';
-        silent = '';
-        check(say()).deepEquals(['ask']);
-        check(asked(gateway).last['value']).equals('off');
-        check(say()).deepEquals(['ask']);
+        check(say()).deepEquals(['on', 'message']);
       });
     });
 
@@ -554,35 +521,6 @@ void main() {
       gateway.epoch = 'p2';
       await gateway.drop();
       check(await say()).deepEquals(['on']);
-    });
-
-    test('is one question for messages sent at once, and all wait for it', () {
-      fakeAsync((async) {
-        final gateway = _Gateway(authority: true);
-        final service = _service(gateway);
-        Iterable<Object> asks() => gateway
-            .calls('config.get')
-            .where((params) => params.containsKey('session_id'));
-        gateway.handler = (method, params) =>
-            method == 'config.get' && params.containsKey('session_id')
-            ? _Gateway.silent
-            : null;
-        for (var i = 0; i < 2; i++) {
-          service
-              .streamDesktopResponse(
-                HermesChatInput.text('Tide tables for Saturday?'),
-                sessionId: 'stored-1',
-                options: const HermesDesktopSessionOptions(),
-              )
-              .ignore();
-        }
-        async.elapse(const Duration(seconds: 4));
-        check(asks()).length.equals(1);
-        check(gateway.calls('prompt.submit')).isEmpty();
-        async.elapse(const Duration(seconds: 2));
-        check(asks()).length.equals(1);
-        check(gateway.calls('prompt.submit')).isNotEmpty();
-      });
     });
 
     test('holds up no message when Hermes refuses', () async {

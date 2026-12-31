@@ -78,7 +78,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     if (!_sessionProfiles.containsKey(binding.storedId)) {
       await _applySessionOptions(binding, options, cancelToken: cancelToken);
     }
-    await _followThinkingSetting(binding);
+    _tellThinkingSetting(binding);
     final attached = await _attachInput(binding.runtimeId, input);
     var text = attached.text;
     final stagedPaths = attached.paths;
