@@ -430,6 +430,102 @@ void main() {
     });
   });
 
+  test('a job turned off shows so at once, also over a read from before it, '
+      'and as it was where that is refused', () async {
+    const listed = 'GET /api/cron/jobs';
+    const pause = 'POST /api/cron/jobs/job-1/pause';
+    (int, Object?) list({required bool on}) => (
+      200,
+      [
+        {
+          'id': 'job-1',
+          'prompt': 'Water',
+          'schedule': '0 7 * * *',
+          'enabled': on,
+          'state': on ? 'scheduled' : 'paused',
+        },
+      ],
+    );
+    final adapter = _RoutesAdapter({listed: list(on: true)});
+    final container = containerFor(_service(adapter));
+    container.listen(hermesJobsProvider, (_, _) {});
+    final jobs = container.read(hermesJobsProvider.notifier);
+    await container.read(hermesJobsProvider.future);
+    (bool, String?) shown() {
+      final job = container.read(hermesJobsProvider).value!.single;
+      return (job.enabled, job.state);
+    }
+
+    var held = adapter.hold = Completer<void>();
+    final off = jobs.setEnabled('job-1', false);
+    check(shown()).equals((false, 'paused'));
+    await pumpEventQueue();
+    await jobs.refreshQuietly();
+    container.invalidate(hermesJobsProvider);
+    await container.read(hermesJobsProvider.future);
+    check(shown()).equals((false, 'paused'));
+    adapter.routes[listed] = list(on: false);
+    held.complete();
+    check(await off).isTrue();
+    await pumpEventQueue();
+    check(shown()).equals((false, 'paused'));
+
+    adapter.routes[listed] = list(on: true);
+    adapter.routes[pause] = (503, <String, Object?>{});
+    await jobs.refreshQuietly();
+    check(shown()).equals((true, 'scheduled'));
+    held = adapter.hold = Completer<void>();
+    final refused = check(jobs.setEnabled('job-1', false)).throws<Object>();
+    check(shown()).equals((false, 'paused'));
+    held.complete();
+    await refused;
+    check(shown()).equals((true, 'scheduled'));
+  });
+
+  test("a job turned off just before a switch says nothing of the next "
+      "connection's", () async {
+    _RoutesAdapter gateway() => _RoutesAdapter({
+      'GET /api/cron/jobs': (
+        200,
+        [
+          {'id': 'job-1', 'prompt': 'Water', 'schedule': '0 7 * * *'},
+        ],
+      ),
+    });
+    final (home, shed) = (gateway(), gateway());
+    final onHome = _service(home);
+    final onShed = _service(shed, baseUrl: 'https://shed.example');
+    final inUse = NotifierProvider<_InUse, HermesDesktopApiService>(
+      () => _InUse(onHome),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(hermesJobsProvider, (_, _) {});
+    await container.read(hermesJobsProvider.future);
+    bool on() => container.read(hermesJobsProvider).value!.single.enabled;
+
+    final held = home.hold = Completer<void>();
+    final off = container
+        .read(hermesJobsProvider.notifier)
+        .setEnabled('job-1', false);
+    check(on()).isFalse();
+    container.read(inUse.notifier).use(onShed);
+    await container.read(hermesJobsProvider.future);
+    check(on()).isTrue();
+    final asked = shed.requests.length;
+    held.complete();
+    await off;
+    await pumpEventQueue();
+    check(on()).isTrue();
+    check(shed.requests).length.equals(asked);
+    check(home.requests.map((r) => r.path))
+        .contains('/api/cron/jobs/job-1/pause');
+  });
+
   test('a read from before a Stop that fails after it says nothing of '
       'it', () async {
     final adapter = _RoutesAdapter({

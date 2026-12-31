@@ -66,6 +66,7 @@ pub mod memories;
 pub mod navigation;
 pub mod notifications;
 pub mod palette;
+pub mod pressed;
 pub mod router;
 pub mod rpc;
 pub mod sections;

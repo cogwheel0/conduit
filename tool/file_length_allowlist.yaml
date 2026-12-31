@@ -17,7 +17,7 @@ files:
   desktop/crates/app/src/stores/chat_list.rs: 3434
   desktop/crates/app/src/stores/composer.rs: 11159
   desktop/crates/app/src/stores/connection.rs: 1902
-  desktop/crates/app/src/stores/hermes_admin.rs: 3021
+  desktop/crates/app/src/stores/hermes_admin.rs: 2975
   desktop/crates/app/src/stores/session.rs: 1745
   desktop/crates/app/src/views/admin/groups.rs: 3298
   desktop/crates/app/src/views/admin/groups_view.rs: 1948
@@ -105,7 +105,7 @@ files:
   packages/conduit_core/lib/features/direct_connections/providers/direct_connection_providers.dart: 2875
   packages/conduit_core/lib/features/direct_connections/services/direct_chat_bridge.dart: 1656
   packages/conduit_core/lib/features/direct_connections/services/openai_compatible_adapter.dart: 3357
-  packages/conduit_core/lib/features/hermes/providers/hermes_providers.dart: 4924
+  packages/conduit_core/lib/features/hermes/providers/hermes_providers.dart: 4698
   packages/conduit_core/lib/features/hermes/services/hermes_api_service.dart: 2295
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_api_service.dart: 1550
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_live_runtime.dart: 1760
