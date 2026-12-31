@@ -13,14 +13,28 @@ use crate::voice::InputOverride;
 
 /// The main window on note `n1`.
 fn note(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTestContext) {
+    let (_, stores, view, vcx) = note_of("Ridge at dawn", cx);
+    (stores, view, vcx)
+}
+
+fn note_of<'a>(
+    text: &str,
+    cx: &'a mut TestAppContext,
+) -> (
+    FakeDaemon,
+    Stores,
+    Entity<MainWindow>,
+    &'a mut VisualTestContext,
+) {
     let daemon = FakeDaemon::new();
+    let text = text.to_string();
     daemon.returns::<methods::NotesList>(serde_json::from_value(json!({"notes": []})).unwrap());
     daemon.returns::<methods::NotesRecordings>(
         serde_json::from_value(json!({"noteId": "n1", "recordings": []})).unwrap(),
     );
-    daemon.on::<methods::NotesGet>(|_| {
+    daemon.on::<methods::NotesGet>(move |_| {
         Ok(serde_json::to_value(conduit_protocol::NoteResult {
-            note: Some(detail("n1", "main", "Ridge at dawn")),
+            note: Some(detail("n1", "main", &text)),
         })
         .unwrap())
     });
@@ -32,11 +46,11 @@ fn note(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTest
     drawn(&view, vcx);
     // What the chat said meanwhile of a daemon that answers it nothing.
     stores.toasts.update(vcx, |t, _| t.toasts.clear());
-    (stores, view, vcx)
+    (daemon, stores, view, vcx)
 }
 
 /// Draws frames until a message has faded in and reached its place.
-fn drawn(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+pub(super) fn drawn(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
     for _ in 0..30 {
         frame_drawn(view, vcx);
     }
@@ -263,4 +277,178 @@ fn a_message_floats_over_a_console_only(cx: &mut TestAppContext) {
         let page = vcx.debug_bounds("area-page").expect("the page");
         assert_eq!(toast.top() < page.bottom(), floats, "{case}");
     }
+}
+
+/// The core is connected.
+pub(super) fn connect(stores: &Stores, vcx: &mut VisualTestContext) {
+    use conduit_daemon::rpc::{ConnectionState, Handshake};
+    stores.connection.update(vcx, |c, _| {
+        c.rpc = ConnectionState::Connected(Handshake {
+            protocol_version: "1.0.0".into(),
+            daemon_version: "0.1.0".into(),
+            session_id: "s".into(),
+            platform: "macos".into(),
+            needs_onboarding: Some(false),
+            response: None,
+            raw: json!({}),
+        })
+    });
+}
+
+/// The server is "reachable" or "unreachable", drawn.
+pub(super) fn server(
+    how: &str,
+    stores: &Stores,
+    view: &Entity<MainWindow>,
+    vcx: &mut VisualTestContext,
+) {
+    stores.session.update(vcx, |s, cx| {
+        s.system_capabilities = Some(conduit_protocol::Capabilities {
+            calendar: true,
+            automations: true,
+            scheduled_tasks: true,
+            artifacts: true,
+            workspace: true,
+            ..Default::default()
+        });
+        s.server = serde_json::from_value(json!({
+            "activeServerId": "a", "reachability": how, "maxSupportedVersion": "0.13.2",
+        }))
+        .ok();
+        cx.notify();
+    });
+    drawn(view, vcx);
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    drawn(view, vcx);
+}
+
+/// The server goes away and comes back while the calendar is read: its controls and its
+/// rows stay where they are, the notice lies over the page's end alone, and the last row
+/// can be scrolled clear of it. A message stands below it.
+#[gpui_kit::test]
+fn an_offline_notice_moves_nothing_on_a_page(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, Pixels, px};
+
+    let daemon = FakeDaemon::new();
+    let items: Vec<_> = (0..30)
+        .map(|n| {
+            let at = json!({"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0});
+            json!({"key": format!("k{n}"), "kind": "event", "id": format!("k{n}"),
+                "calendarId": "c", "title": format!("Tide {n}"), "start": at,
+                "time": {"kind": "allDay"}})
+        })
+        .collect();
+    let day = json!({"year": 2026, "month": 11, "day": 12, "hour": 0, "minute": 0});
+    let agenda = json!({"available": true, "firstDay": day, "today": day,
+        "days": [{"day": day, "items": items}]});
+    daemon.on::<methods::CalendarAgenda>(move |_| Ok(agenda.clone()));
+    let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    vcx.simulate_resize(gpui_kit::size(px(720.), px(600.)));
+    connect(&stores, vcx);
+    let server = |how: &str, vcx: &mut VisualTestContext| server(how, &stores, &view, vcx);
+    server("reachable", vcx);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Calendar, cx));
+    drawn(&view, vcx);
+    let at = |what: &'static str, vcx: &mut VisualTestContext| -> Option<Bounds<Pixels>> {
+        vcx.debug_bounds(what)
+    };
+    let places = |vcx: &mut VisualTestContext| {
+        [
+            "calendar-header",
+            "calendar-row-1",
+            "calendar-row-9",
+            "area-page",
+        ]
+        .map(|what| at(what, vcx))
+    };
+    let before = places(vcx);
+    assert!(before.iter().all(Option::is_some), "{before:?}");
+
+    server("unreachable", vcx);
+    let banner = at("banner", vcx).expect("the notice");
+    let page = at("area-page", vcx).expect("the page");
+    assert_eq!(places(vcx), before);
+    assert!(banner.bottom() <= page.bottom() && banner.top() > page.center().y);
+
+    let over = before[2].expect("a row").center();
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: over,
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-100_000.))),
+        ..Default::default()
+    });
+    drawn(&view, vcx);
+    let last = at("calendar-row-30", vcx).expect("the last row");
+    assert!(last.bottom() <= banner.top(), "{last:?} under {banner:?}");
+    server("reachable", vcx);
+    assert_eq!(
+        at("calendar-row-30", vcx),
+        Some(last),
+        "it fell as the notice went"
+    );
+
+    server("unreachable", vcx);
+    stores
+        .toasts
+        .update(vcx, |t, cx| t.show(NoticeLevel::Info, "Saved", cx));
+    drawn(&view, vcx);
+    let (toast, banner) = (at("toast", vcx).unwrap(), at("banner", vcx).unwrap());
+    assert!(banner.bottom() <= toast.top(), "{banner:?} and {toast:?}");
+}
+
+/// A note whose change was refused, while the server is away: its card with Save as My Own
+/// Note and Discard, and the notice above that. The text stays as either comes and goes, and
+/// its end can be scrolled clear of both.
+#[gpui_kit::test]
+fn an_offline_notice_lies_above_a_notes_own_card(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+
+    let text: Vec<_> = (0..80).map(|n| format!("Line {n} of the walk")).collect();
+    let (daemon, stores, view, vcx) = note_of(&text.join("\n"), cx);
+    connect(&stores, vcx);
+    server("reachable", &stores, &view, vcx);
+    let pane = view.read_with(vcx, |w, cx| {
+        let notes = w.area_pane.read(cx).notes.read(cx);
+        notes.note_pane().cloned().expect("a note shown")
+    });
+    let mut refused = conduit_daemon::protocol::error("notes.refused", "no right to edit");
+    refused.args.insert("reason".into(), "readOnly".into());
+    daemon.once::<methods::NotesSave>(Err(refused));
+    let title = vcx.debug_bounds("note-title").expect("the title");
+
+    // The notice, then the card under it.
+    server("unreachable", &stores, &view, vcx);
+    let alone = vcx.debug_bounds("banner").expect("the notice");
+    pane.update(vcx, |p, cx| {
+        p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx));
+        p.save_now(cx);
+    });
+    drawn(&view, vcx);
+    let card = vcx.debug_bounds("note-banner").expect("the card");
+    let banner = vcx.debug_bounds("banner").expect("the notice");
+    assert!(banner.bottom() <= card.top(), "{banner:?} over {card:?}");
+    assert!(card.top() - banner.bottom() < px(24.), "far from {card:?}");
+    assert_eq!(vcx.debug_bounds("note-title"), Some(title));
+
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: title.center(),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-100_000.))),
+        ..Default::default()
+    });
+    drawn(&view, vcx);
+    let end = vcx.debug_bounds("note-end").expect("the text's end");
+    assert!(end.top() <= banner.top(), "{end:?} under {banner:?}");
+
+    // Each goes: the text stays, and the notice comes down as the card is gone.
+    server("reachable", &stores, &view, vcx);
+    assert_eq!(vcx.debug_bounds("note-banner"), Some(card));
+    server("unreachable", &stores, &view, vcx);
+    pane.update(vcx, |p, cx| {
+        p.refused = None;
+        cx.notify();
+    });
+    drawn(&view, vcx);
+    assert_eq!(vcx.debug_bounds("banner"), Some(alone));
+    assert_eq!(vcx.debug_bounds("note-end"), Some(end));
 }

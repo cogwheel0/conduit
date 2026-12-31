@@ -45,6 +45,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/providers/demo_mode.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
+import 'hermes_list_news.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
 import 'hermes_transcripts.dart';
 import 'hermes_checkpoint_restore.dart';
@@ -120,6 +121,8 @@ final class HermesService {
       hermesThinkingChangesProvider,
       (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
     );
+    _listNews = HermesListNews(_container, _announce,
+        begins: _listBegins, isArchived: (id) => _known[id]?.archived ?? false);
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -163,6 +166,7 @@ final class HermesService {
     _archivedFailed = null;
   }
 
+  late final HermesListNews<_ListBegan> _listNews;
   ProviderSubscription<bool>? _scheduledWatch;
   ProviderSubscription<int>? _askedWatch;
   ProviderSubscription<int>? _thinkingWatch;
@@ -193,6 +197,7 @@ final class HermesService {
     _askedWatch?.close();
     _thinkingWatch?.close();
     _titleWatch?.close();
+    _listNews.dispose();
   }
 
   void _announceChat(String sessionId) => _events?.emit(
@@ -515,8 +520,9 @@ final class HermesService {
       if (hermesIsChangingSessions(_container.read(hermesApiServiceProvider))) {
         if (_lastListed() case final last?) return last;
       }
-      final began = _listBegins();
-      final read = await _readLists();
+      final justRead = _listNews.takeRead();
+      final began = justRead ?? _listBegins();
+      final read = await _readLists(again: justRead == null);
       if (generation == _generationNow) return _listed(read, began);
       if (attempt == 2) {
         throw const RpcError(
@@ -535,10 +541,9 @@ final class HermesService {
       bool archivedFailed,
     })
   >
-  _readLists() async {
-    _container
-      ..invalidate(hermesSessionsProvider)
-      ..invalidate(hermesArchivedSessionsProvider);
+  _readLists({bool again = true}) async {
+    if (again) _container.invalidate(hermesSessionsProvider);
+    _container.invalidate(hermesArchivedSessionsProvider);
     final sessions = await readSettled(
       _container,
       hermesSessionsProvider.future,

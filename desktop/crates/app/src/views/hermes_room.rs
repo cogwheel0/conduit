@@ -724,6 +724,7 @@ impl HermesRoomPane {
             Row::Action(action) => self.decision(&action, &t, &l, cx),
         };
         div()
+            .debug_selector(|| format!("page-row-{ix}"))
             .w_full()
             .flex()
             .justify_center()
@@ -1370,7 +1371,6 @@ impl HermesRoomPane {
     }
 }
 
-/// A quiet centred line between messages.
 impl Render for HermesRoomPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();

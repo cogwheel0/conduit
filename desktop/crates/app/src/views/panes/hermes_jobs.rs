@@ -142,7 +142,7 @@ pub fn pane(stores: &Stores, cx: &mut App) -> AnyElement {
         .items_center()
         .px(px(32.))
         .pt(px(12.))
-        .pb(px(32.))
+        .pb(px(32.) + crate::views::status::EndRoom::of(cx))
         .child(
             div()
                 .w_full()

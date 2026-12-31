@@ -24,6 +24,7 @@ use crate::stores::Stores;
 use crate::stores::navigation::WorkspaceSection;
 use crate::views::chat::error_words::refusal_text;
 use crate::views::chat_pane::send_refusal::or_by_code;
+use crate::views::status::{EndRoom, with_notice};
 use crate::views::{forms, not_loaded};
 
 /// What an editor tells the pane.
@@ -407,7 +408,7 @@ pub fn frame<V: ItemEditor + 'static>(
                 .w_full()
                 .max_w(px(760.))
                 .px(px(24.))
-                .pb(px(24.))
+                .pb(px(24.) + EndRoom::of(cx))
                 .flex()
                 .flex_col()
                 .gap(px(16.))
@@ -465,6 +466,20 @@ pub fn frame<V: ItemEditor + 'static>(
             }));
         footer_row(edited, left, save)
     });
+    let bar = (failure.is_some() || footer.is_some()).then(|| {
+        div()
+            .debug_selector(|| "workspace-editor-bar".into())
+            .flex_none()
+            .py(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .border_t_1()
+            .border_color(r.divider)
+            .children(failure)
+            .children(footer)
+    });
+    let bar = with_notice(div().children(bar), cx);
     let save_key = save.clone();
     let key_view = cx.entity().downgrade();
     let retry = Rc::new(cx.listener(|v, _, window, cx| v.reload(window, cx)));
@@ -509,19 +524,7 @@ pub fn frame<V: ItemEditor + 'static>(
         } else {
             scroll.into_any_element()
         })
-        .children((failure.is_some() || footer.is_some()).then(|| {
-            div()
-                .debug_selector(|| "workspace-editor-bar".into())
-                .flex_none()
-                .py(px(12.))
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .border_t_1()
-                .border_color(r.divider)
-                .children(failure)
-                .children(footer)
-        }))
+        .child(bar)
         .into_any_element()
 }
 
