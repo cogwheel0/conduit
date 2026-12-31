@@ -26,16 +26,13 @@ class ReviewerMode extends _$ReviewerMode {
 
   Future<void> setEnabled(bool enabled) async {
     _loadGeneration++;
-    final begins = !state && enabled;
-    final ends = state && !enabled;
-    if (begins) {
-      // The open chat is the account's, and so is a model picked for a new one.
+    if (enabled != state) {
+      // The open chat is of the side that is left, and so is a model picked for a
+      // new one.
       ref.read(activeConversationProvider.notifier).clear();
       ref.read(isManualModelSelectionProvider.notifier).set(false);
     }
     state = enabled;
-    // Its chats are nowhere else, and nobody's.
-    if (ends) ref.read(activeConversationProvider.notifier).clear();
     await _storage.setReviewerMode(enabled);
   }
 

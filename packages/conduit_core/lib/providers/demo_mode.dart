@@ -5,7 +5,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show demoIsOn, reviewerModeProvider;
+    show demoIsOn, reviewerModeProvider, selectedModelProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PreferredBackend, preferredBackendProvider;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart'
@@ -31,10 +31,19 @@ final _wentTo = Expando<DemoWentTo>();
 /// Whom the words left in the demo's New Chat are for.
 DemoWentTo? demoWentTo(ProviderContainer container) => _wentTo[container];
 
+/// Switches the demo. No model is both its and an account's, and the list of the other
+/// side can take a while: until then none is selected.
+Future<void> _switch(ProviderContainer container, {required bool on}) {
+  final changes = container.read(reviewerModeProvider) != on;
+  final switched = container.read(reviewerModeProvider.notifier).setEnabled(on);
+  if (changes) container.read(selectedModelProvider.notifier).clear();
+  return switched;
+}
+
 /// The demo is switched on, or off for good.
 Future<void> switchDemo(ProviderContainer container, {required bool on}) {
   _wentTo[container] = null;
-  return container.read(reviewerModeProvider.notifier).setEnabled(on);
+  return _switch(container, on: on);
 }
 
 /// Ends the demo, which has no server and is what shows for as long as it is on:
@@ -53,7 +62,7 @@ Future<void> endDemo(
   }
   _added[container] = added;
   _wentTo[container] = (account: added);
-  await container.read(reviewerModeProvider.notifier).setEnabled(false);
+  await _switch(container, on: false);
 }
 
 /// Account [id] is removed: the demo is back if it was added from there and never

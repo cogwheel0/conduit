@@ -63,6 +63,7 @@ void main() {
   late DraftsService drafts;
   late TurnsService turns;
   late ChatsService chats;
+  late FakeOwuiAuthServer owui;
   final clock = StepClock();
 
   setUp(() async {
@@ -100,6 +101,7 @@ void main() {
       },
     );
     addTearDown(server.close);
+    owui = server;
     server.models = const ['tide-model'];
     final accounts = AccountsService(container, events: EventBus());
     addTearDown(accounts.dispose);
@@ -295,8 +297,75 @@ void main() {
         check((await container.read(modelsProvider.future)).where(backend.offers))
             .isNotEmpty();
         await container.read(defaultModelProvider.future);
+        if (what == 'an Open WebUI account') await opens(appDatabaseProvider);
         check((await drafts.get(const DraftRef())).text).equals('And high tide?');
       });
     }
   }
+
+  for (final (where, inChat) in [('a new chat', false), ('its chat', true)]) {
+    test('a demo model picked in $where goes with the demo, before the '
+        "account's list is read again", () async {
+      final backend = await openWebUi();
+      await container.read(modelsProvider.future);
+      await switchDemo(container, on: true);
+      final demo = await container.read(modelsProvider.future);
+      await container.read(defaultModelProvider.future);
+      if (inChat) {
+        final welcome = await container.read(conversationsProvider.future);
+        container.read(activeConversationProvider.notifier).set(welcome.first);
+      }
+      chooseModelByHand(container, demo.last);
+      await pumpEventQueue();
+      check(container.read(selectedModelProvider)?.id).equals(demo.last.id);
+
+      final list = owui.holdModels = Completer<void>();
+      addTearDown(() => list.isCompleted ? null : list.complete());
+      owui.modelsAsked = Completer<void>();
+      await switchDemo(container, on: false);
+      final models = container.read(modelsProvider.future);
+      final usual = container.read(defaultModelProvider.future);
+      await owui.modelsAsked.future;
+      await pumpEventQueue(times: 200);
+      // Once it is read, the list may put this right by itself.
+      check(container.read(isManualModelSelectionProvider)).isFalse();
+      final shown = container.read(selectedModelProvider)?.id;
+      check(demo.where((model) => model.id == shown)).isEmpty();
+      list.complete();
+      await models;
+      await usual;
+      await pumpEventQueue();
+      check(container.read(selectedModelProvider))
+          .isNotNull()
+          .has(backend.offers, "is the account's")
+          .isTrue();
+    });
+  }
+
+  test('a chat begun in the demo is still there when the list is read again, and '
+      'the next demo starts without it', () async {
+    await switchDemo(container, on: true);
+    await container.read(defaultModelProvider.future);
+    final time = StillTime();
+    final sent = await clock.during(
+      time.run(() => turns.send(const SendTurn(text: 'Show me code'))),
+    );
+    final stopped = time.run(() => turns.stop(sent.chatId));
+    await pumpEventQueue();
+    time.tick();
+    await stopped;
+    Future<List<String>> listed() async => [
+      for (final chat in await container.read(conversationsProvider.future))
+        chat.id,
+    ];
+    check(await listed()).contains(sent.chatId);
+
+    container.invalidate(conversationsProvider);
+    check(await listed()).contains(sent.chatId);
+
+    await switchDemo(container, on: false);
+    await listed();
+    await switchDemo(container, on: true);
+    check(await listed()).not((it) => it.contains(sent.chatId));
+  });
 }

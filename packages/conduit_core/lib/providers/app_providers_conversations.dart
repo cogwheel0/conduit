@@ -6,6 +6,9 @@ class Conversations extends _$Conversations {
   static const int _archivedPageSize = 200;
 
   int _databaseWatchGeneration = 0;
+
+  /// Whether the list is the demo's.
+  bool _ofDemo = false;
   StreamSubscription<List<LocatedChatListEntry>>? _databaseSubscription;
   StreamSubscription<int>? _archivedCountSubscription;
   Future<void> _databaseWatchCancellation = Future<void>.value();
@@ -42,6 +45,9 @@ class Conversations extends _$Conversations {
   @override
   Future<List<Conversation>> build() async {
     ref.watch(_conversationListPageTickProvider);
+    // The demo's chats are nowhere else.
+    final demoBefore = _ofDemo ? state.value : null;
+    _ofDemo = false;
     final generation = ++_databaseWatchGeneration;
     final previousSubscription = _databaseSubscription;
     final previousArchivedCountSubscription = _archivedCountSubscription;
@@ -71,7 +77,8 @@ class Conversations extends _$Conversations {
     }
 
     if (ref.watch(reviewerModeProvider)) {
-      final conversations = _demoConversations();
+      final conversations = demoBefore ?? _demoConversations();
+      _ofDemo = true;
       // Force the next real database build to establish a fresh ownership
       // context. Demo rows must never become the retained fallback for a
       // production watch that fails before its first emission.
