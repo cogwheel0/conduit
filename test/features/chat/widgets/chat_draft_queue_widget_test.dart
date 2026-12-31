@@ -582,6 +582,7 @@ void main() {
   ) async {
     final rig = await _pump(
       tester,
+      hermesChat: true,
       model: hermesSyntheticModel(name: 'Hermes'),
       overrides: [
         chatDraftQueueOfferProvider.overrideWithValue(false),

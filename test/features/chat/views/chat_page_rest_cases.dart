@@ -293,6 +293,85 @@ void _restsOrGoesAlong() {
       }
     });
 
+    for (final (whose, begin) in <(String, void Function(WidgetTester, ProviderContainer))>[
+      ('the sidebar\'s', (_, app) => startNewChat(app)),
+      (
+        'the page\'s',
+        (tester, _) =>
+            (tester.state(find.byType(ChatPage)) as dynamic).startNewChat(),
+      ),
+    ]) {
+      testWidgets('is as it was left where $whose New Chat came between', (
+        tester,
+      ) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        try {
+          await opened(tester, app, [asked, answered]);
+          for (final up in [false, true, false]) {
+            if (up) {
+              await tester.timedDragFrom(
+                tester.getCenter(find.byType(ChatTimelineViewport)),
+                const Offset(0, 300),
+                const Duration(milliseconds: 160),
+              );
+              await _settle(tester);
+            } else if (toLatest().evaluate().isNotEmpty) {
+              await tester.tap(toLatest());
+              await _settle(tester);
+            }
+            final left = _lines(tester);
+            check(left.containsKey('markEndx')).equals(!up);
+
+            begin(tester, app);
+            await _settle(tester);
+            check(app.read(activeConversationProvider)).isNull();
+            check(_lines(tester)).isEmpty();
+
+            check(await opened(tester, app, [asked, answered])).deepEquals(left);
+            await _settle(tester);
+            check(toLatest().evaluate().length).equals(up ? 1 : 0);
+          }
+        } finally {
+          await close();
+        }
+      });
+    }
+
+    testWidgets('is as it was left where a chat without messages came between, '
+        'the way down as well', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final active = app.read(activeConversationProvider.notifier);
+      final chat = app.read(chatMessagesProvider.notifier);
+      final running = answered.copyWith(isStreaming: true);
+      chat.answersAskedHere.add(running);
+      try {
+        await opened(tester, app, [asked, running]);
+        await tester.timedDragFrom(
+          tester.getCenter(find.byType(ChatTimelineViewport)),
+          const Offset(0, 300),
+          const Duration(milliseconds: 160),
+        );
+        await _settle(tester);
+        for (final goesAlong in [false, true]) {
+          if (goesAlong) {
+            await tester.tap(toLatest());
+            await _settle(tester);
+          }
+          final left = _lines(tester);
+          check(left.containsKey('markEndx')).equals(goesAlong);
+          active.set(_chat('empty'));
+          await _settle(tester);
+          check(_lines(tester)).isEmpty();
+          await opened(tester, app, [asked, running]);
+          check(_lines(tester)).deepEquals(left);
+          check(toLatest().evaluate().length).equals(goesAlong ? 0 : 1);
+        }
+      } finally {
+        chat.finishStreaming();
+        await close();
+      }
+    });
+
     testWidgets('goes along again with an answer it was left going along with', (
       tester,
     ) async {

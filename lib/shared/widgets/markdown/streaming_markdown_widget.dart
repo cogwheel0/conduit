@@ -107,6 +107,7 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
     this.onSourceTap,
     this.askConduitComposerTargetId,
     this.stateScopeId,
+    this.answerId,
     this.keeper,
     this.enableStreamingTextFade = true,
     this.debugTreatAsWidgetTest,
@@ -137,6 +138,10 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
 
   /// Optional scope used to preserve state for remounted markdown blocks.
   final String? stateScopeId;
+
+  /// The answer the text is of. When only [stateScopeId] changes, another
+  /// version of it comes: the text shown stays until that one is prepared.
+  final String? answerId;
 
   /// Told while text that ended is not all laid out. Its formulas ask it, too.
   final AnswerKeeper? keeper;
@@ -188,6 +193,13 @@ class _StreamingMarkdownWidgetState
   CompiledMarkdownDocument? _displayPartsSourceDocument;
   bool _displayPartsWereStreaming = false;
   List<MarkdownDisplayPart>? _displayPartsMemo;
+  /// The [StreamingMarkdownWidget.stateScopeId] of the version still shown
+  /// while the chosen one is prepared.
+  String? _shownScopeId;
+  int _versionsShown = 0;
+
+  String? get _scopeId => _shownScopeId ?? widget.stateScopeId;
+
   // Unique per-instance prefix used when no stateScopeId is supplied, so two
   // scope-less StreamingMarkdownWidgets on the same route don't share
   // PageStorage keys (markdown_compile_service reuses block ids across unrelated
@@ -389,6 +401,13 @@ class _StreamingMarkdownWidgetState
     }
 
     if (!widget.isStreaming) {
+      final isOtherVersion =
+          scopeChanged &&
+          !oldWidget.isStreaming &&
+          widget.answerId != null &&
+          widget.answerId == oldWidget.answerId;
+      if (isOtherVersion) _shownScopeId ??= oldWidget.stateScopeId;
+      final clearsText = scopeChanged && !isOtherVersion;
       _retirePreparationSession();
       _invalidatePendingAsyncSnapshot();
       final compiler = _compileService;
@@ -407,17 +426,17 @@ class _StreamingMarkdownWidgetState
           prepareMarkdownContent(widget.content, streaming: false),
           // A scope change means a new message/version, not a continuation of
           // the current content. Clear stale content while the new body compiles.
-          clearStaleDocument: scopeChanged,
+          clearStaleDocument: clearsText,
         );
       } else {
-        if (scopeChanged) {
+        if (clearsText) {
           _documentController.clearDocument();
         }
         final generation = _snapshotGeneration;
         _queueSettledSnapshot(
           widget.content,
           generation: generation,
-          clearStaleDocument: scopeChanged,
+          clearStaleDocument: clearsText,
         );
       }
       _tellKeeper();
@@ -741,7 +760,7 @@ class _StreamingMarkdownWidgetState
     if (whole) {
       widget.keeper?.prepared(this);
     } else {
-      widget.keeper?.preparing(this);
+      widget.keeper?.preparing(this, hasText: _compiledDocument != null);
     }
   }
 
@@ -860,6 +879,12 @@ class _StreamingMarkdownWidgetState
     if (compiledDocument == null) {
       return const SizedBox.shrink();
     }
+    if (_shownScopeId != null &&
+        hasFreshCompiledDocument &&
+        !_settledPreparationPending) {
+      _shownScopeId = null;
+      _versionsShown += 1;
+    }
     // Once a compiled document exists, always render it — even when it is stale
     // (a newer snapshot is still compiling). Replacing already-rendered content
     // with a placeholder/blank causes the streaming body to flash whenever the
@@ -882,9 +907,10 @@ class _StreamingMarkdownWidgetState
     // must not be made selectable: SelectionArea over rapidly-changing content
     // triggers concurrent-modification errors in Flutter's selection system.
     // Chunked inflation mutates children per frame, so it also holds this off.
+    // A version that stays until another is prepared doesn't change.
     if (widget.isStreaming ||
-        _settledPreparationPending ||
-        !hasFreshCompiledDocument ||
+        _shownScopeId == null &&
+            (_settledPreparationPending || !hasFreshCompiledDocument) ||
         !_renderGate.isComplete) {
       return result;
     }
@@ -928,7 +954,7 @@ class _StreamingMarkdownWidgetState
       _displayPartDocumentCache.clear();
       return _buildMarkdownWithCitations(
         document: document,
-        stateScopeId: widget.stateScopeId,
+        stateScopeId: _scopeId,
         enableStreamingTextFade:
             widget.isStreaming && widget.enableStreamingTextFade,
         trimLastBlockBottomPadding: true,
@@ -982,6 +1008,8 @@ class _StreamingMarkdownWidgetState
     return VisualizationSlot.owning(
       visualizationRows,
       ChunkedBlockColumn(
+        // Laid out anew for another version, from the end that is read.
+        key: ValueKey(_versionsShown),
         revealImmediately: widget.isStreaming,
         children: partWidgets,
       ),
@@ -1040,7 +1068,7 @@ class _StreamingMarkdownWidgetState
   }
 
   String? _stateScopeIdForPart(MarkdownDisplayPart part) {
-    final scope = widget.stateScopeId;
+    final scope = _scopeId;
     if (scope == null || scope.isEmpty) {
       return '$_scopelessFallbackScopeId:${part.partId}';
     }

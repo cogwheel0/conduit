@@ -93,6 +93,8 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show AllReadBoundary, ChatsDao;
 import 'package:conduit_core/database/daos/sent_words.dart'
     show EditPlace;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
@@ -309,6 +311,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';

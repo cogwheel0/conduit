@@ -339,6 +339,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// only the chats changed by something pressed after its boundary.
   final _readStatePressedAt = <String, int>{};
 
+  /// [_readStateClock] when chat [chatId] was last held unread.
+  final _heldAt = <String, int>{};
+
+  /// Whether chat [chatId] was read, marked unread or held here after [since]
+  /// ([localReadStateClock]).
+  bool readStateAskedSince(String chatId, int since) =>
+      (_readStatePressedAt[chatId] ?? 0) > since ||
+      (_heldAt[chatId] ?? 0) > since;
+
   int _readStatesStored = 0;
 
   /// How many reads, unreads and deletes made on this device are stored. A
@@ -3750,6 +3759,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// held unread ([Chats.heldUnread]) until it is read here, whatever a
   /// later push of this device's own sends.
   Future<void> holdUnread(String chatId) {
+    _heldAt[chatId] = ++_readStateClock;
     return customUpdate(
       'UPDATE chats SET held_unread = 1 WHERE id = ?',
       variables: [Variable.withString(chatId)],
@@ -3763,6 +3773,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// bring: held unread ([holdUnread]), and a read here leaves the hold
   /// until a pull stores a copy that new ([Chats.heldTextAt]).
   Future<void> holdUnreadUntilPulled(String chatId, int serverUpdatedAt) {
+    _heldAt[chatId] = ++_readStateClock;
     return customUpdate(
       'UPDATE chats SET held_unread = 1, '
       'held_text_at = max(coalesce(held_text_at, 0), ?) WHERE id = ?',

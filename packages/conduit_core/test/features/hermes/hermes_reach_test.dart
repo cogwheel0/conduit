@@ -418,6 +418,28 @@ void main() {
       },
     );
 
+    /// The quick reads are over after two minutes.
+    fakeTimeTest('a $kind that Hermes still works on is waited for', () async {
+      final working = {
+        'id': responses ? 'resp-1' : 'run-1',
+        'status': responses ? 'in_progress' : 'running',
+      };
+      final (:answer, reach: _) = await _answer(
+        _Api([for (var i = 0; i < 200; i++) working, whole[responses]!]),
+        responses: responses,
+      );
+      check(answer.error).isNull();
+      check(answer.content).equals('Low tide is at noon.');
+
+      // One that never ends is given up, with what it said so far.
+      final (answer: endless, reach: _) = await _answer(
+        _Api([working]),
+        responses: responses,
+      );
+      check(endless.error?.failure?.known).equals(AnswerErrorCode.hermesUnsure);
+      check(endless.content).equals('Low tide ');
+    });
+
     /// Ordering: a first read starts the time that the recovery has (half an
     /// hour); the app stays without a network in the background for longer; the
     /// read after it comes back still goes out.

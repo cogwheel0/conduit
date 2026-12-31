@@ -57,12 +57,23 @@ sealed class AnswerNotification extends Notification {
 
 /// They are prepared beside the frames, and come later.
 class AnswerComesNotification extends AnswerNotification {
-  AnswerComesNotification(super.answer);
+  AnswerComesNotification(super.answer, {this.hasText = true});
+
+  /// Whether they are prepared, and only laid out over several frames now.
+  final bool hasText;
 }
 
 /// All of them are on screen: nothing it still gets takes the page along.
 class AnswerWholeNotification extends AnswerNotification {
   AnswerWholeNotification(super.answer);
+}
+
+/// Another version of the answer comes, by a press on what stands [below] its
+/// words or above them. That stays where it is.
+class AnswerVersionNotification extends AnswerNotification {
+  AnswerVersionNotification(super.answer, {required this.below});
+
+  final bool below;
 }
 
 /// For an answer's row: tells the page once an ended answer is laid out whole.
@@ -83,14 +94,23 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
     answerKeeper
       ..awaitsFormulas = answerRuns(widget)
       ..drawsAtOnce = answerRuns(widget)
+      ..onText = _tellText
       ..addListener(_nothingLeft);
     if (answerRuns(widget)) return;
     // Its text says what it lacks as it is built.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || answerKeeper.isWhole || answerRuns(widget)) return;
       _ended = true;
-      AnswerComesNotification(context).dispatch(context);
+      _tellText();
     });
+  }
+
+  void _tellText() {
+    if (!mounted || !_ended) return;
+    AnswerComesNotification(
+      context,
+      hasText: answerKeeper.hasText,
+    ).dispatch(context);
   }
 
   @override

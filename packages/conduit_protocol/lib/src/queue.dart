@@ -302,8 +302,8 @@ abstract class QueueState with _$QueueState {
     @Default(false) bool sendNowOffered,
 
     /// A message typed now would be queued rather than sent: an answer is
-    /// running in a chat that takes queued turns, on every backend but a
-    /// Hermes Desktop Gateway ([hermes]).
+    /// running in a chat that takes queued turns. That is every chat but a
+    /// Hermes session's own on a Desktop Gateway ([hermes]).
     @Default(false) bool offer,
 
     /// A reply is being written in the chat: one streaming, or a Hermes

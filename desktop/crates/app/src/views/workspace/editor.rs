@@ -544,8 +544,8 @@ fn footer_row(edited: Option<AnyElement>, left: Button, save: Button) -> gpui_ki
                 .justify_end()
                 .gap(px(8.))
                 .children(edited.map(|e| div().mr_auto().child(e)))
-                .child(whole(left).debug_selector(|| "workspace-editor-left".into()))
-                .child(whole(save).debug_selector(|| "workspace-editor-right".into())),
+                .child(whole(left))
+                .child(whole(save)),
         )
         .child(margin())
 }
@@ -700,7 +700,9 @@ mod tests {
     fn a_save_that_fails_says_so_in_view(cx: &mut gpui_kit::TestAppContext) {
         use conduit_protocol::{WorkspaceKind, methods};
         let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
-        daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
+        let mut access = bench::manages_all();
+        access.skills.share = true;
+        daemon.returns::<methods::WorkspaceCapabilities>(access);
         let (pane, page) = vcx.add_window_view(|window, cx| {
             WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
         });
@@ -759,7 +761,7 @@ mod tests {
             let height = page.update(|window, _| window.viewport_size().height);
             assert!(said.bottom() < height, "{kind:?}: {said:?} of {height:?}");
             // Reverted, nothing is left to save, and nothing to say.
-            let revert = page.debug_bounds("workspace-editor-left").unwrap();
+            let revert = page.debug_bounds("workspace-editor-revert-button").unwrap();
             page.simulate_click(revert.center(), gpui_kit::Modifiers::none());
             page.run_until_parked();
             assert!(!pane.read_with(page, |p, cx| p.editors[&section].is_dirty(cx)));
@@ -790,8 +792,8 @@ mod tests {
             "{bar:?}"
         );
 
-        // The smallest window with its sidebar open, in German: 143 px are left
-        // for the form.
+        // The smallest window with its sidebar open, in German: 443 px are left
+        // for the form, which the list gives way to.
         page.update(|_, cx| cx.set_global(L10n::new("de")));
         let (right, bottom) = (px(443.), px(420.));
         page.simulate_resize(gpui_kit::size(right, bottom));
@@ -802,14 +804,46 @@ mod tests {
         });
         page.run_until_parked();
         assert!(page.debug_bounds("workspace-editor-failure").is_some());
-        for button in ["workspace-editor-left", "workspace-editor-right"] {
-            let at = page.debug_bounds(button).unwrap();
+        for button in [
+            "workspace-editor-share",
+            "workspace-editor-revert",
+            "workspace-editor-save",
+        ] {
+            let at = page
+                .debug_bounds(format!("{button}-button").leak())
+                .unwrap();
             assert!(
-                at.left() > px(311.) && at.right() < right - px(11.) && at.bottom() <= bottom,
+                at.left() >= px(24.) && at.right() < right - px(11.) && at.bottom() <= bottom,
                 "{button}: {at:?}"
             );
-            assert!(at.size.width > px(60.), "{button}: {at:?}");
+            let says = page.debug_bounds(format!("{button}-label").leak()).unwrap();
+            assert!(
+                at.left() < says.left() && says.right() < at.right(),
+                "{button}: {says:?} of {at:?}"
+            );
         }
+        // Back asks about the unsaved change first, and leaves it on No.
+        let back = page.debug_bounds("workspace-back-button").unwrap().center();
+        let shown = |page: &mut gpui_kit::VisualTestContext, answer: bool| {
+            page.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(answer))));
+            page.simulate_click(back, gpui_kit::Modifiers::none());
+            page.run_until_parked();
+            let list = page.debug_bounds("workspace-list").is_some();
+            (list, page.debug_bounds("workspace-editor-bar").is_some())
+        };
+        assert!(page.debug_bounds("workspace-list").is_none());
+        assert_eq!(shown(page, false), (false, true));
+        assert_eq!(shown(page, true), (true, false));
+        // With room for both, they stand beside each other.
+        pane.update_in(page, |p, window, cx| {
+            p.open_now(WorkspaceSection::Skills, Some("trail".into()), window, cx)
+        });
+        page.run_until_parked();
+        assert!(page.debug_bounds("workspace-list").is_none());
+        page.simulate_resize(gpui_kit::size(px(684.), bottom));
+        page.run_until_parked();
+        assert!(page.debug_bounds("workspace-list").is_some());
+        assert!(page.debug_bounds("workspace-back-button").is_none());
     }
 
     /// `Ctrl+S`, and what stands there while it saves, are wider than `⌘S`.
@@ -819,9 +853,12 @@ mod tests {
         struct Row(SharedString, f32);
         impl gpui_kit::Render for Row {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let revert = Button::new("left", cx.l10n().desktop_workspace_revert());
+                let revert = Button::new(
+                    "workspace-editor-revert",
+                    cx.l10n().desktop_workspace_revert(),
+                );
                 let keys = describe(&area_stroke(AreaKey::SaveWorkspaceItem), false);
-                let save = Button::new("right", self.0.clone())
+                let save = Button::new("workspace-editor-save", self.0.clone())
                     .primary()
                     .shortcut(keys);
                 div().w(px(self.1)).child(footer_row(None, revert, save))
@@ -838,16 +875,30 @@ mod tests {
         ] {
             let (_, row) = cx.add_window_view(|_, _| Row(label.into(), room));
             row.run_until_parked();
-            for button in ["workspace-editor-left", "workspace-editor-right"] {
-                let at = row.debug_bounds(button).unwrap();
+            for button in ["workspace-editor-revert", "workspace-editor-save"] {
+                let at = row.debug_bounds(format!("{button}-button").leak()).unwrap();
                 assert!(
                     at.left() >= px(12.) && at.right() <= px(room - 12.),
                     "{button} in {room}: {at:?}"
                 );
                 assert_eq!(at.size.height, px(28.), "{button} in {room}: {at:?}");
+                // What it says stays inside of it, and the shortcut beside the words
+                // or on the next line, which is out of sight.
+                let words = row.debug_bounds(format!("{button}-label").leak()).unwrap();
+                assert!(
+                    words.left() >= at.left() + px(12.) && words.right() <= at.right() - px(12.),
+                    "{button} in {room}: {words:?} of {at:?}"
+                );
+                if let Some(keys) = row.debug_bounds(format!("{button}-keys").leak()) {
+                    assert!(
+                        keys.right() <= at.right() - px(12.) || keys.top() >= words.bottom(),
+                        "{button} in {room}: {keys:?} of {at:?}"
+                    );
+                    assert!(room < 600. || keys.top() < words.bottom(), "{keys:?}");
+                }
             }
             widths.push(
-                row.debug_bounds("workspace-editor-right")
+                row.debug_bounds("workspace-editor-save-button")
                     .unwrap()
                     .size
                     .width,
