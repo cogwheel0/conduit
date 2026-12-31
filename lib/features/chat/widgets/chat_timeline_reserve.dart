@@ -26,7 +26,9 @@ class SliverTimelineReserve extends MultiChildRenderObjectWidget {
   });
 
   final String? anchorId;
-  final double? Function(String id) anchorTopOf;
+
+  /// Where a row is laid out, and the height of the time line it begins with.
+  final ({double top, double lead})? Function(String id) anchorTopOf;
   final double topInset;
   final double bottomInset;
   final void Function(RenderSliverTimelineReserve reserve, bool attached)
@@ -73,7 +75,7 @@ class RenderSliverTimelineReserve extends RenderSliver
        _topInset = topInset,
        _bottomInset = bottomInset;
 
-  double? Function(String id) anchorTopOf;
+  ({double top, double lead})? Function(String id) anchorTopOf;
   void Function(RenderSliverTimelineReserve reserve, bool attached) onAttach;
 
   String? _anchorId;
@@ -82,6 +84,7 @@ class RenderSliverTimelineReserve extends RenderSliver
     _anchorId = value;
     reserved = 0;
     anchorMeasured = false;
+    _anchorHadNoLead = false;
     markNeedsLayout();
   }
 
@@ -105,6 +108,12 @@ class RenderSliverTimelineReserve extends RenderSliver
 
   /// Whether the pinned prompt has been laid out since it was pinned.
   bool anchorMeasured = false;
+  bool _anchorHadNoLead = false;
+
+  /// Whether [id] is the pinned prompt and had no time line above it as it was
+  /// first laid out. It rests by its words: a line that comes in later stands
+  /// above them.
+  bool restsByWords(String id) => _anchorHadNoLead && id == _anchorId;
 
   @override
   void attach(PipelineOwner owner) {
@@ -192,9 +201,10 @@ class RenderSliverTimelineReserve extends RenderSliver
     } else if (viewport is RenderViewport) {
       // The prompt's list (this one, or the older list the viewport laid
       // out before it) is laid out by now.
-      final anchorTop = anchorTopOf(anchorId);
-      if (anchorTop != null) {
+      if (anchorTopOf(anchorId) case (:final top, :final lead)) {
+        if (!anchorMeasured) _anchorHadNoLead = lead == 0;
         anchorMeasured = true;
+        final anchorTop = _anchorHadNoLead ? top + lead : top;
         final usable = math.max(
           0.0,
           constraints.viewportMainAxisExtent - _topInset - _bottomInset,
