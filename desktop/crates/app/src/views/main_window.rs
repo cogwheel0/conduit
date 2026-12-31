@@ -259,6 +259,7 @@ impl MainWindow {
             // Keyboard Navigation may have been switched in System Settings.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    this.stores.connection.update(cx, |c, cx| c.look_again(cx));
                     crate::sync_keyboard_access(cx);
                     this.shows_hermes = false;
                     this.follow_hermes(cx);
@@ -2544,22 +2545,6 @@ pub(crate) mod chat_menu_tests {
         })
     }
 
-    #[gpui_kit::test]
-    fn the_chats_are_listed_again_as_the_window_comes_back(cx: &mut TestAppContext) {
-        use conduit_protocol::methods::ChatsList;
-        let daemon = chats();
-        let (_, _, vcx) = bench(&daemon, cx);
-        vcx.update(|window, _| window.activate_window());
-        vcx.run_until_parked();
-        let before = daemon.calls::<ChatsList>().len();
-        vcx.deactivate_window();
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<ChatsList>().len(), before);
-        vcx.update(|window, _| window.activate_window());
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<ChatsList>().len(), before + 1);
-    }
-
     pub(crate) fn bench<'a>(
         daemon: &FakeDaemon,
         cx: &'a mut TestAppContext,
@@ -3985,3 +3970,6 @@ mod hermes_look_tests;
 
 #[cfg(test)]
 mod hermes_menu_tests;
+
+#[cfg(test)]
+mod comes_back_tests;
