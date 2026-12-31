@@ -177,7 +177,10 @@ typedef HermesShownAnswer = ({
   String answer,
   DateTime since,
   ChatMessage? replaces,
-  void Function() goesOut,
+
+  /// It goes out, to the place in its session that is cut for it.
+  void Function(EditPlace? cut) goesOut,
+  void Function({bool sure}) taken,
 });
 
 Future<void> _regenerateHermesMessage(
@@ -343,7 +346,11 @@ Future<void> _regenerateHermesMessage(
   // placeholder; its previous content remains available through [versions].
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
-  shown?.goesOut();
+  shown?.goesOut(
+    rewind == null
+        ? null
+        : EditPlace.inside(row: rewind.rowId, seen: rewind.lastRowId),
+  );
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
   await _dispatchHermesRunFromChat(
     ref,
@@ -354,7 +361,7 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
-    onSessionTaken: onTaken,
+    onSessionTaken: shown?.taken ?? ({bool sure = true}) => onTaken?.call(),
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -1032,7 +1039,8 @@ Future<void> regenerateMessage(
       ref,
       conversationAtRegenerationStart!,
       model: turnModelNow(ref, agreed, turn),
-      ask: (shown, taken) => regenerateMessage(
+      onTaken: onHermesTaken,
+      ask: (shown) => regenerateMessage(
         ref,
         userMessageContent,
         attachments,
@@ -1041,10 +1049,6 @@ Future<void> regenerateMessage(
         agreed: agreed,
         model: turn,
         hermesShown: shown,
-        onHermesTaken: () {
-          taken();
-          onHermesTaken?.call();
-        },
       ),
     );
   }

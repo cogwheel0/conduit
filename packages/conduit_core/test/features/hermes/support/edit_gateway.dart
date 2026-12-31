@@ -32,6 +32,7 @@ final class EditGateway {
       if (isGone) throw const SocketException('Connection refused');
     });
     when(() => channel.stream).thenAnswer((_) {
+      if (isGone) return incoming.stream;
       scheduleMicrotask(
         () => incoming.add(
           jsonEncode({
@@ -78,6 +79,8 @@ final class EditGateway {
         );
         return;
       }
+      // Its socket went as this was heard.
+      if (isGone) return;
       void answer() => incoming.add(
         jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
       );
@@ -95,15 +98,22 @@ final class EditGateway {
   /// Nothing listens there any more: [leave].
   bool isGone = false;
 
-  /// Its socket closes, and no other is made; what it stored can't be read.
-  void leave() {
+  /// Its socket closes, and no other is made. What it stored can't be read either,
+  /// unless [history] can.
+  void leave({bool history = false}) {
     isGone = true;
-    rest!.isGone = true;
+    rest!.isGone = !history;
     unawaited(incoming.close());
+  }
+
+  void comeBack() {
+    incoming = StreamController<dynamic>.broadcast();
+    isGone = false;
+    rest!.isGone = false;
   }
   final channel = _Channel();
   final sink = _Sink();
-  final incoming = StreamController<dynamic>.broadcast();
+  var incoming = StreamController<dynamic>.broadcast();
   final sent = <Map<String, dynamic>>[];
 
   /// When set, `prompt.submit` is answered only once it completes.

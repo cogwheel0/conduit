@@ -285,7 +285,7 @@ Future<void> regenerateEditedHermesUserMessage(
     ended: ended,
     kept: kept,
     onTaken: onTaken,
-    ask: (shown, taken) => regenerateMessage(
+    ask: (shown) => regenerateMessage(
       ref,
       content,
       null,
@@ -298,7 +298,6 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesKept: kept,
       requireWanted: requireWanted,
       hermesShown: shown,
-      onHermesTaken: taken,
     ),
   );
   await forgetReplacedHermesStoredContent(ref, messageId: messageId);
@@ -312,8 +311,8 @@ Future<void> _regenerateShownHermesAnswer(
   dynamic ref,
   Conversation active, {
   required Model? model,
-  required Future<void> Function(HermesShownAnswer shown, void Function() taken)
-  ask,
+  required Future<void> Function(HermesShownAnswer shown) ask,
+  void Function()? onTaken,
 }) async {
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -366,7 +365,71 @@ Future<void> _regenerateShownHermesAnswer(
     before: before,
     index: index,
     ask: ask,
+    onTaken: onTaken,
   );
+}
+
+/// Whether the session of [chat] was cut at [place], or has a question since: what it
+/// holds tells, where the answer to a question that went there was lost. Null while it
+/// can't be read.
+Future<bool?> _hermesHistoryHas(
+  Object? service,
+  Conversation chat,
+  EditPlace place,
+) async {
+  final session = chat.metadata['hermesSessionId'];
+  if (service is! HermesDesktopApiService || session is! String) return null;
+  final List<Map<String, dynamic>> rows;
+  try {
+    rows = await service.storedMessages(session);
+  } catch (_) {
+    return null;
+  }
+  final ids = rows.map(hermesTranscriptRowId).nonNulls;
+  final row = place.row;
+  if (row != null) return !ids.contains(row);
+  return ids.any((id) => id > (place.seen ?? 0));
+}
+
+/// [_hermesHistoryHas] once Hermes is back, for answer [answerId] of [chat], which
+/// stands there failed until then. If Hermes never got its question, the chat is read
+/// again without it, and the words of an edit, [kept], are in the message box.
+void _settleOnceRead(
+  ProviderContainer container,
+  HermesDesktopApiService service,
+  Conversation chat,
+  EditPlace place, {
+  required String answerId,
+  required SentMessage? kept,
+}) {
+  final session = chat.metadata['hermesSessionId'] as String;
+  // Asked again since, it is another turn's.
+  bool stands() => container
+      .read(_hermesRunProjectionStoreProvider)
+      .forOwner(
+        ownerConversationId: chatMutationOwnerScopeForConversation(chat),
+        backendIdentity: null,
+      )
+      .any((it) => it.message.id == answerId && it.message.error != null);
+  late final StreamSubscription<String> changes;
+  Future<void> look() async {
+    final has = await _hermesHistoryHas(service, chat, place);
+    if (has == null) return;
+    unawaited(changes.cancel());
+    try {
+      if (has || !stands()) return;
+      _forgetHermesAnswers(container, chat, [answerId]);
+      kept?.neverTaken().ignore();
+      service.refreshTranscript(session);
+    } on StateError {
+      // The app or its window closes.
+    }
+  }
+
+  changes = service.transcriptChanges
+      .where((changed) => changed == session)
+      .listen((_) => unawaited(look()));
+  service.readAgainOnceBack(session);
 }
 
 /// Has [ask] ask question [index] of [before], the messages of [active], again. Its
@@ -380,8 +443,7 @@ Future<void> _askHermesAgain(
   required ChatMessage? replaces,
   required List<ChatMessage> before,
   required int index,
-  required Future<void> Function(HermesShownAnswer shown, void Function() taken)
-  ask,
+  required Future<void> Function(HermesShownAnswer shown) ask,
   Future<void>? ended,
   SentMessage? kept,
   void Function()? onTaken,
@@ -397,6 +459,9 @@ Future<void> _askHermesAgain(
   final activeConversationId = conversationScopedId(active);
   var goesOut = false;
   var hasIt = false;
+  // Whether only the session's history can say that it has it.
+  var isOpen = false;
+  EditPlace? cut;
   /// The answer, while its chat is open and nothing came after it.
   ChatMessage? shown() {
     final current = ref.read(activeConversationProvider) as Conversation?;
@@ -454,13 +519,40 @@ Future<void> _askHermesAgain(
         answer: answer.id,
         since: answer.timestamp,
         replaces: replaces,
-        goesOut: () => goesOut = true,
+        goesOut: (place) {
+          goesOut = true;
+          cut = place;
+        },
+        taken: ({bool sure = true}) {
+          if (hasIt) return;
+          isOpen = !sure && cut != null;
+          hasIt = !isOpen;
+          if (hasIt) onTaken?.call();
+        },
       ),
-      () {
-        hasIt = true;
-        onTaken?.call();
-      },
     );
+    if (isOpen && shown()?.error != null) {
+      final said = await _hermesHistoryHas(service, active, cut!);
+      if (said == false) {
+        throw HermesTurnRefused(
+          answerErrorFor(AnswerErrorCode.unreachable, _hermesSource(ref)),
+        );
+      }
+      if (said == null && service is HermesDesktopApiService) {
+        _settleOnceRead(
+          _shownIn(ref),
+          service,
+          active,
+          cut!,
+          answerId: answer.id,
+          kept: kept,
+        );
+      }
+    }
+    if (isOpen) {
+      hasIt = true;
+      onTaken?.call();
+    }
     // An edit's words have to go back to its editor.
     if (!goesOut && replaces != null && isSwitched()) {
       if (shown() != null) takeBack();

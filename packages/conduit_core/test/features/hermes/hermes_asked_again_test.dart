@@ -5,6 +5,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show hermesChatDrafts;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
@@ -17,7 +19,10 @@ import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesMessagesToChatMessages;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -55,6 +60,10 @@ class _Hermes {
 
   /// Refuses a prompt, after its cut where that is an edit of its own.
   bool refusesPrompts = false;
+
+  /// The request that its socket is cut at, before it is heard.
+  String? leavesAt;
+  bool historyStays = true;
   String _said = '';
   int _turns = 0;
   int _row = 14;
@@ -73,6 +82,10 @@ class _Hermes {
       ];
     }
 
+    if (leavesAt case final at? when at == method || at == params['operation']) {
+      gateway.leave(history: historyStays);
+      return null;
+    }
     switch (method) {
       case 'session.resume':
         return {
@@ -759,6 +772,88 @@ void main() {
           ...before.skip(1),
         ]);
       });
+
+      for (final edits in [false, true]) {
+        final what = edits ? 'and an edited question come' : 'comes';
+        test('$what back where the socket is cut as it is asked, once the '
+            'history shows that Hermes never got it', () async {
+          final chat = await _Chat.opened(authority: authority);
+          final before = chat.messages;
+          chat.hermes.leavesAt = authority ? 'rewind' : 'prompt.submit';
+          await check(
+            edits
+                ? chat.edit('Ice?')
+                : regenerateHistoricalMessageById(chat.app, 'a2'),
+          ).throws<HermesTurnRefused>();
+          check(chat.messages).deepEquals(before);
+          check(
+            chat.app.read(activeConversationProvider)!.messages,
+          ).deepEquals(before);
+          check(chat.taken).equals(0);
+          check(chat.hermes.rows).length.equals(4);
+        });
+      }
+
+      for (final (edits, left) in [(false, false), (true, false), (true, true)]) {
+        final what = edits ? 'and an edited question come' : 'comes';
+        test('$what back once Hermes is, where neither it nor its history could '
+            'be reached as the socket was cut${left ? ', in a chat that was left' : ''}',
+            () async {
+          final chat = await _Chat.opened(authority: authority);
+          final before = chat.messages;
+          chat.hermes
+            ..leavesAt = authority ? 'rewind' : 'prompt.submit'
+            ..historyStays = false;
+          if (edits) {
+            check(await chat.edit('Ice?')).isTrue();
+          } else {
+            await regenerateHistoricalMessageById(chat.app, 'a2');
+          }
+          check(chat.messages.last.error).isNotNull();
+          check(chat.messages[2].content).equals(edits ? 'Ice?' : 'Drinks?');
+
+          final service =
+              chat.app.read(hermesApiServiceProvider)!
+                  as HermesDesktopApiService;
+          final open = chat.app.read(activeConversationProvider.notifier);
+          final shown = chat.app.read(activeConversationProvider)!;
+          Future<void> read() async {
+            final rows = await service.storedMessages('stored-1');
+            open.set(
+              markNativeHermesConversation(
+                shown.copyWith(messages: hermesMessagesToChatMessages(rows)),
+              ),
+            );
+          }
+
+          // The open chat is read again by its page, one that was left as it is opened.
+          if (!left) {
+            final reads = service.transcriptChanges.listen((_) => read());
+            addTearDown(reads.cancel);
+          } else {
+            open.set(null);
+          }
+          chat.hermes
+            ..leavesAt = null
+            ..gateway.comeBack();
+          await service.hearEndsAgain();
+          await pumpEventQueue();
+          if (left) await read();
+          check(
+            chat.page(),
+          ).deepEquals([for (final message in before) message.content]);
+          final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+          await store.settleEdits(
+            scope,
+            'local:hermes_stored-1',
+            questionsAt: (_) async => const [(row: 11, text: 'Snacks?'), (row: 13, text: 'Drinks?')],
+          );
+          final draft = await store.read(scope, 'local:hermes_stored-1');
+          edits
+              ? check(draft).isNotNull().contains('Ice?')
+              : check(draft).isNull();
+        });
+      }
 
       for (final fails in [false, true]) {
         test('comes back without a word where another connection is chosen '
