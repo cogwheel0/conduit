@@ -3624,6 +3624,24 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "Conduit nie mógł opuścić „{channel}”. Spróbuj ponownie.",
+  "@channelLeaveRefused": {
+    "description": "Notice when the server did not leave a channel that was already taken off the list; the channel is in the list again.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "channelDeleteRefused": "Conduit nie mógł usunąć „{channel}”. Spróbuj ponownie.",
+  "@channelDeleteRefused": {
+    "description": "Notice when the server did not delete a channel that was already taken off the list; the channel is in the list again.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "channelEdit": "Edytuj kanał",
   "@channelEdit": {
     "description": "Button label to edit channel details"

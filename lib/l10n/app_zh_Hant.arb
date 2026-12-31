@@ -1462,6 +1462,8 @@
   "channelJoin": "加入頻道",
   "channelLeave": "退出頻道",
   "channelDelete": "刪除頻道",
+  "channelLeaveRefused": "Conduit 無法退出「{channel}」。請再試一次。",
+  "channelDeleteRefused": "Conduit 無法刪除「{channel}」。請再試一次。",
   "channelEdit": "編輯頻道",
   "channelDeleteConfirm": "刪除此頻道？此操作無法復原。",
   "channelLeaveConfirm": "退出此頻道？",

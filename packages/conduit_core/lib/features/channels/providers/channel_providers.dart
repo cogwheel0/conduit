@@ -8,10 +8,13 @@ import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/held_for_account.dart';
+import 'package:conduit_core/providers/unanswered_changes.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException;
 
 import 'channel_sends.dart';
 import 'channel_socket_handler.dart';
@@ -81,9 +84,18 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   /// The list being read, until it is answered.
   _AskedList? _asked;
 
+  /// This account's: the list, and the changes to it on their way.
+  var _changes = UnansweredChanges<List<Channel>>();
+  ListAccount? _changesOf;
+
   @override
   Future<List<Channel>> build() async {
     startForAccount();
+    final whose = ref.read(listAccountProvider);
+    if (!identical(whose, _changesOf)) {
+      _changes = UnansweredChanges();
+      _changesOf = whose;
+    }
     final api = ref.watch(apiServiceProvider);
     ref.watch(openWebUiSessionKeyProvider);
     ref.watch(openWebUiAuthSessionEpochProvider);
@@ -137,8 +149,11 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     final answer = result.whenData((read) {
       final (channels, enabled) = read;
       ref.read(channelsFeatureEnabledProvider.notifier).setEnabled(enabled);
-      return channels.map(_readWhereShown).toList()
-        ..sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
+      _changes.read(
+        channels.map(_readWhereShown).toList()
+          ..sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0)),
+      );
+      return _changes.shown!;
     });
     // Here, not where it is awaited: the account may be another one by then.
     if (!asked.byBuild && (!answer.hasError || asked.showsFailure)) {
@@ -202,37 +217,97 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     await _request(api, asked);
   }
 
-  void addChannel(Channel channel) {
-    final current = state.value ?? [];
-    _asked?.outdated = true;
-    state = AsyncValue.data([
-      channel,
-      ...current.where((item) => item.id != channel.id),
-    ]);
+  /// The list as the server has it, without the changes on their way.
+  List<Channel> get _said => _changes.said ?? state.value ?? const [];
+
+  void _say(List<Channel> said) {
+    _changes.read(said);
+    _show();
   }
 
-  void removeChannel(String channelId) {
-    final current = state.value ?? [];
-    if (!current.any((channel) => channel.id == channelId)) return;
+  void _show() {
+    // A read asked for before this may not have it.
     _asked?.outdated = true;
-    state = AsyncValue.data(current.where((c) => c.id != channelId).toList());
+    if (_changes.shown case final shown?) state = AsyncValue.data(shown);
+  }
+
+  /// Lays [over] the list at once, and takes it back when [send] is refused,
+  /// which this then throws. Nothing is sent for another account than the one
+  /// it was asked for.
+  Future<R> _change<R>({
+    required List<Channel> Function(List<Channel> shown) over,
+    required Future<R> Function(ApiService api) send,
+    required List<Channel> Function(List<Channel> said, R answer) taken,
+  }) {
+    final changes = _changes;
+    final isTheirs = stillHeldForNow();
+    if (state.value case final there? when changes.said == null) {
+      changes.read(there);
+    }
+    return changes.change(
+      over: over,
+      send: () {
+        final api = isTheirs() ? ref.read(apiServiceProvider) : null;
+        if (api == null) throw const OpenWebUiAccountChangedException();
+        return send(api);
+      },
+      taken: (said, answer) => said == null ? null : taken(said, answer),
+      shows: () {
+        if (isTheirs() && identical(changes, _changes)) _show();
+      },
+    );
+  }
+
+  /// Leaves [channelId], which is gone from the list and closed at once, and
+  /// back in the list when the server refuses: this then throws.
+  Future<void> leave(String channelId) => _part(
+    channelId,
+    (api) => api.updateMemberActiveStatus(channelId, isActive: false),
+  );
+
+  /// Deletes [channelId] for everybody, shown as in [leave].
+  Future<void> delete(String channelId) =>
+      _part(channelId, (api) => api.deleteChannel(channelId));
+
+  Future<void> _part(
+    String channelId,
+    Future<void> Function(ApiService api) send,
+  ) {
+    List<Channel> others(List<Channel> channels) => [
+      for (final channel in channels)
+        if (channel.id != channelId) channel,
+    ];
+    if (ref.read(activeChannelProvider)?.id == channelId) {
+      ref.read(activeChannelProvider.notifier).clear();
+    }
+    return _change<void>(
+      over: others,
+      send: send,
+      taken: (said, _) => others(said),
+    );
+  }
+
+  void addChannel(Channel channel) =>
+      _say([channel, ..._said.where((item) => item.id != channel.id)]);
+
+  void removeChannel(String channelId) {
+    final current = _said;
+    if (!current.any((channel) => channel.id == channelId)) return;
+    _say(current.where((c) => c.id != channelId).toList());
   }
 
   void updateChannel(Channel updated) {
-    final current = state.value ?? [];
+    final current = _said;
     final index = current.indexWhere((channel) => channel.id == updated.id);
     if (index < 0 || current[index] == updated) return;
-    _asked?.outdated = true;
-    final next = List<Channel>.of(current);
-    next[index] = updated;
-    state = AsyncValue.data(next);
+    _say(List<Channel>.of(current)..[index] = updated);
   }
 
   /// Applies the server's answer to an edit to the channel's row and to the
   /// open channel.
   void applyEditResponse(Channel response) {
     var listed = false;
-    for (final channel in state.value ?? const <Channel>[]) {
+    for (final channel in _said) {
       if (channel.id == response.id) {
         updateChannel(channel.withEditResponse(response));
         listed = true;
@@ -250,59 +325,67 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   }
 
   /// Sets whether [channelId] notifies the signed-in user for every message
-  /// or for mentions only, and applies the value the server stored to the
-  /// list and to the open channel. Mirrors Open WebUI's ChannelMenu.svelte.
-  /// Throws when the request fails.
+  /// or for mentions only: at once in the list and the open channel, then as
+  /// the server stored it. Mirrors Open WebUI's ChannelMenu.svelte. When the
+  /// request fails it is as it was, and this throws.
   Future<void> updateMuted(String channelId, bool isChannelMuted) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) return;
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final stored = await api.updateMemberMuteStatus(
-      channelId,
-      isChannelMuted: isChannelMuted,
+    if (ref.read(apiServiceProvider) == null) return;
+    final isTheirs = stillHeldForNow();
+    final answer = _change(
+      over: (shown) => _muted(shown, channelId, isChannelMuted),
+      send: (api) => api.updateMemberMuteStatus(
+        channelId,
+        isChannelMuted: isChannelMuted,
+      ),
+      taken: (said, stored) => _muted(said, channelId, stored),
     );
-    if (!ref.mounted ||
-        !identical(ref.read(apiServiceProvider), api) ||
-        !identical(
-          ref.read(openWebUiAuthSessionEpochProvider),
-          authSessionEpoch,
-        )) {
-      return;
+    _muteOpen(channelId, isChannelMuted);
+    var stored = !isChannelMuted;
+    try {
+      stored = await answer;
+    } finally {
+      if (isTheirs()) _muteOpen(channelId, stored);
     }
-    setMuted(channelId, stored);
   }
 
-  /// Records whether [channelId] notifies for mentions only, from the mute
-  /// endpoint's answer or a `channel:mute` event. The unread count is kept,
-  /// as in Open WebUI: it shows again once the channel is unmuted.
+  /// Records whether [channelId] notifies for mentions only, from a
+  /// `channel:mute` event. The unread count is kept, as in Open WebUI: it
+  /// shows again once the channel is unmuted.
   void setMuted(String channelId, bool isChannelMuted) {
-    var listed = false;
-    for (final channel in state.value ?? const <Channel>[]) {
-      if (channel.id == channelId) {
-        updateChannel(channel.copyWith(isChannelMuted: isChannelMuted));
-        listed = true;
-        break;
-      }
+    final listed = _said.where((channel) => channel.id == channelId);
+    if (listed.firstOrNull case final channel?) {
+      updateChannel(channel.copyWith(isChannelMuted: isChannelMuted));
+    } else {
+      // A list still loading may bring the channel with its old setting.
+      _asked?.outdated = true;
     }
-    // A list still loading may bring the channel with its old setting.
-    if (!listed) _asked?.outdated = true;
-    // The open channel may not be in the list yet, as when it was opened
-    // from a notification.
+    _muteOpen(channelId, isChannelMuted);
+  }
+
+  static List<Channel> _muted(List<Channel> channels, String id, bool muted) =>
+      [
+        for (final channel in channels)
+          channel.id == id ? channel.copyWith(isChannelMuted: muted) : channel,
+      ];
+
+  /// The open channel [channelId] as the list shows it, or as [otherwise]: it
+  /// may not be in the list yet, as when it was opened from a notification.
+  void _muteOpen(String channelId, bool otherwise) {
     final active = ref.read(activeChannelProvider);
-    if (active != null &&
-        active.id == channelId &&
-        active.isChannelMuted != isChannelMuted) {
-      ref
-          .read(activeChannelProvider.notifier)
-          .set(active.copyWith(isChannelMuted: isChannelMuted));
-    }
+    if (active == null || active.id != channelId) return;
+    final listed = state.value?.where((channel) => channel.id == channelId);
+    final muted = listed?.firstOrNull?.isChannelMuted ?? otherwise;
+    if (active.isChannelMuted == muted) return;
+    ref
+        .read(activeChannelProvider.notifier)
+        .set(active.copyWith(isChannelMuted: muted));
   }
 
   /// Counts one more unread message in [channelId], as a message someone
   /// else posted while the user was not looking at it does. No-op for a
   /// channel the list does not hold.
   void bumpUnread(String channelId, {int? postedAt}) {
-    for (final channel in state.value ?? const <Channel>[]) {
+    for (final channel in _said) {
       if (channel.id == channelId) {
         updateChannel(
           channel.copyWith(
@@ -322,19 +405,10 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   /// the channel is unknown or already read so it never triggers a rebuild
   /// without a real change.
   void markRead(String channelId) {
-    final current = state.value;
-    if (current == null) return;
-    var changed = false;
-    final updated = current.map((c) {
-      if (c.id == channelId && c.unreadCount != 0) {
-        changed = true;
-        return c.copyWith(unreadCount: 0);
+    for (final channel in _said) {
+      if (channel.id == channelId && channel.unreadCount != 0) {
+        return updateChannel(channel.copyWith(unreadCount: 0));
       }
-      return c;
-    }).toList();
-    if (changed) {
-      _asked?.outdated = true;
-      state = AsyncValue.data(updated);
     }
   }
 }

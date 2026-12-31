@@ -6,8 +6,8 @@ part of 'chat_providers.dart';
 /// does not read news stored meanwhile (whether that news ends read follows
 /// the server), and a mark of unread made meanwhile stays
 /// ([ChatsDao.markAllRead]).
-/// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); a
-/// refused one marks nothing here. A LibreChat account's chats and
+/// They are read here at once; an Open WebUI server that refuses
+/// (`POST /api/v1/chats/read`) has them as they were again. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
 ///
 /// The system is asked for its notifications at the press, before any wait.
@@ -86,8 +86,14 @@ Future<void> _markAccountRead(
     throw StateError('No signed-in user for this account yet.');
   }
   final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-  await turn;
-  await account.send((api) => api.markAllConversationsRead());
+  final takeBack = await db.chatsDao.markAllReadAhead(boundary);
+  try {
+    await turn;
+    await account.send((api) => api.markAllConversationsRead());
+  } catch (_) {
+    await account.store((_) => takeBack());
+    rethrow;
+  }
   if (!account.mayStore) return;
   final read = await db.chatsDao.markAllRead(boundary);
   _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);

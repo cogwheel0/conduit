@@ -3214,6 +3214,8 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "「{channel}」を退出できませんでした。もう一度お試しください。",
+  "channelDeleteRefused": "「{channel}」を削除できませんでした。もう一度お試しください。",
   "channelEdit": "チャンネルを編集",
   "@channelEdit": {
     "description": "Button label to edit channel details"

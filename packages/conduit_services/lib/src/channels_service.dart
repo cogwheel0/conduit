@@ -365,26 +365,22 @@ final class ChannelsService {
 
   Future<ChannelList> delete(String id) async {
     final session = _session();
-    await _api().deleteChannel(id);
+    _api();
+    final deleted = _container.read(channelsListProvider.notifier).delete(id);
+    if (_focused == id) _setFocused(null);
+    await deleted;
     _sameAccount(session);
-    _forget(id);
     return list();
   }
 
   Future<ChannelList> leave(String id) async {
     final session = _session();
-    await _api().updateMemberActiveStatus(id, isActive: false);
-    _sameAccount(session);
-    _forget(id);
-    return list();
-  }
-
-  void _forget(String id) {
-    _container.read(channelsListProvider.notifier).removeChannel(id);
-    if (_container.read(activeChannelProvider)?.id == id) {
-      _container.read(activeChannelProvider.notifier).clear();
-    }
+    _api();
+    final left = _container.read(channelsListProvider.notifier).leave(id);
     if (_focused == id) _setFocused(null);
+    await left;
+    _sameAccount(session);
+    return list();
   }
 
   Future<ChannelList> setMuted(ChannelMute mute) async {

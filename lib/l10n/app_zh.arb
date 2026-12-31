@@ -1462,6 +1462,8 @@
   "channelJoin": "加入频道",
   "channelLeave": "退出频道",
   "channelDelete": "删除频道",
+  "channelLeaveRefused": "Conduit 无法退出“{channel}”。请重试。",
+  "channelDeleteRefused": "Conduit 无法删除“{channel}”。请重试。",
   "channelEdit": "编辑频道",
   "channelDeleteConfirm": "删除此频道？此操作无法撤销。",
   "channelLeaveConfirm": "退出此频道？",

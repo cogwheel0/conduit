@@ -34,6 +34,7 @@ export 'chat_list_entry.dart';
 export 'server_chat_bulk_scope.dart';
 
 part 'chats_dao.g.dart';
+part 'chats_dao_read_ahead.dart';
 
 const _chatListColumns =
     'id, title, created_at, updated_at, pinned, archived, folder_id, '
