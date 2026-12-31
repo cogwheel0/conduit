@@ -94,6 +94,8 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
     _observedRemoteTask = false;
     _tasksDoneGracePolls = 0;
     _unobservedReopenedEmptyPolls = 0;
+    _sameCopyReads = 0;
+    _lastReadCopy = null;
     _reopenedStreamingMessageId = null;
     _reopenedSocketCatchUpPollsRemaining = 0;
     _awaitingFirstReopenedSocketActivity = false;
@@ -256,6 +258,34 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
         _nonTailToolTaskMonitors.remove(monitor);
       }
     }());
+  }
+
+  /// Whether the followed answer has ended is read from the chat itself, as
+  /// its task list keeps failing.
+  Future<void> _endByServerCopyAlone(
+    ApiService api,
+    OpenWebUiCompletionOwner owner,
+  ) async {
+    final generation = _taskStatusGeneration;
+    final read = await _refreshReopenedStreamFromServer(
+      api: api,
+      owner: owner,
+      expectedLocalMessageId: _reopenedStreamingMessageId ?? _messages.last.id,
+      streaming: null,
+      source: 'poll without a task list',
+      onlyOnceStill: true,
+      persist: true,
+    );
+    if (!read ||
+        _disposed ||
+        generation != _taskStatusGeneration ||
+        activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+        _hasStreamingAssistant) {
+      return;
+    }
+    _cancelMessageStream();
+    _recheckEarlierAnswers();
+    unawaited(_takeStoredCopyThatGoesOn(owner));
   }
 
   Future<void> _syncRemoteTaskStatus({bool scheduleNext = true}) async {
@@ -489,6 +519,7 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
         }
       }
     } catch (err, stack) {
+      final lookupFailed = !taskLookupSucceeded;
       // Any failure in the iteration, including authoritative transcript
       // reconciliation after a successful task lookup, should cool the monitor
       // down rather than re-entering the steady cadence.
@@ -499,6 +530,14 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
         error: err,
         stackTrace: stack,
       );
+      if (lookupFailed &&
+          _remoteTaskConsecutiveFailures >= 2 &&
+          _isReopenedStreamingTail &&
+          !_tailIsAnotherPersons &&
+          generation == _taskStatusGeneration &&
+          activeOpenWebUiChatIdForMutation(_ref, owner) != null) {
+        await _endByServerCopyAlone(api, owner);
+      }
     } finally {
       if (generation == _taskStatusGeneration) {
         _taskStatusCheckInFlight = false;

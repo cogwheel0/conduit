@@ -98,6 +98,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   // task lookup previously failed. Requiring a second empty observation keeps
   // a temporarily unregistered server task from being finalized immediately.
   int _unobservedReopenedEmptyPolls = 0;
+
+  /// How often in a row the server's copy of the followed answer was read as
+  /// it is, beside the same text here. One read [_stillCopyReads] times is
+  /// not being written any more.
+  int _sameCopyReads = 0;
+  (String, String, String)? _lastReadCopy;
+  static const _stillCopyReads = 3;
   static const int _unobservedReopenedEmptyPollGrace = 1;
   bool _passiveConversationRefreshInFlight = false;
   int _passiveConversationGeneration = 0;

@@ -2503,6 +2503,70 @@ void main() {
       },
     );
 
+    for (final (what, copy, listFails, runs) in [
+      ('shorter', 'The tide turns', false, false),
+      ('empty', '', false, false),
+      ('no task list', 'The tide turns twice.', true, false),
+      ('no task list, and not finished', 'The tide turns twice.', true, true),
+    ]) {
+      fakeTimeTest('an answer ends once its finished copy no longer changes: '
+          '$what', () async {
+        final at = DateTime.now();
+        final question = _userMessage('user-1', 'Tides?', at);
+        const shown = 'The tide turns twice.';
+        Conversation chat(String answer) => _conversation('chat-1', [
+          question,
+          _assistantMessage('assistant-1', answer, at),
+        ], at);
+        final api = _FakeApiService(chat(shown))
+          ..taskIds = const <String>['task-1'];
+        final container = ProviderContainer(
+          overrides: [
+            secureStorageProvider.overrideWithValue(
+              FlutterSecureKeyValueStore(),
+            ),
+            ...openWebUiStorageOpenOverrides(),
+            activeConversationProvider.overrideWith(
+              () => _TestActiveConversationNotifier(),
+            ),
+            socketServiceProvider.overrideWithValue(null),
+            apiServiceProvider.overrideWithValue(api),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(chatMessagesProvider, (_, _) {});
+        final notifier = container.read(chatMessagesProvider.notifier);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(chat(shown));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await _drainRemoteTaskStatusCheck(notifier);
+        ChatMessage tail() => container.read(chatMessagesProvider).last;
+        check(tail().isStreaming).isTrue();
+
+        api
+          ..taskIds = const <String>[]
+          ..taskIdFailuresRemaining = listFails ? 1000 : 0
+          ..conversation = _conversation('chat-1', [
+            question,
+            _assistantMessage('assistant-1', copy, at).copyWith(
+              metadata: runs
+                  ? const {kMessageServerUnfinishedMetadataKey: true}
+                  : null,
+            ),
+          ], at);
+        await notifier.debugSyncRemoteTaskStatus();
+        check(tail().isStreaming).isTrue();
+        for (var poll = 0; poll < 20; poll++) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          await notifier.debugSyncRemoteTaskStatus();
+        }
+
+        check(tail().isStreaming).equals(runs);
+        check(tail().content).equals(shown);
+      });
+    }
+
     fakeTimeTest(
       'poll-only reopened snapshots are throttled between full fetches',
       () async {
