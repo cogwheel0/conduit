@@ -288,6 +288,46 @@ extension _HermesElsewhere on TurnsService {
     }
     gone.complete();
   }
+
+  Future<void> _answerHermesApproval(
+    _ChatSession session,
+    _Turn turn,
+    HermesPendingApproval approval,
+    Completer<void> gone,
+  ) async {
+    final ask = _uiRequests;
+    if (ask == null) return;
+    // Nothing waits on the answer once its run is over, or the prompt gone.
+    final until = Future.any<void>([turn.ended.future, gone.future]);
+    bool over() =>
+        session.scope.isDisposed || turn.finished || gone.isCompleted;
+    Map<String, String>? heldBack;
+    while (true) {
+      final choice = await ask.askHermesApproval(
+        summary: approval.summary ?? '',
+        chatId: session.chatId,
+        choices: OpenChatApprovals._hermesApprovalChoices(approval),
+        cost: OpenChatApprovals._hermesApprovalCost(approval),
+        approvalKind: approval.kind,
+        access: approval.access,
+        heldBack: heldBack,
+        until: until,
+      );
+      if (choice == null || over()) return;
+      final sent = await sentOrHeldBack(
+        () => resolveHermesApproval(
+          session.scope.container,
+          approval,
+          choice: choice,
+        ),
+      );
+      if (sent.told == true) return;
+      DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+      heldBack = sent.heldBack;
+      // Asked again only for an answer Tailscale held back.
+      if (heldBack == null || over()) return;
+    }
+  }
 }
 
 /// The news of one session, kept from the start until somebody listens to them.
