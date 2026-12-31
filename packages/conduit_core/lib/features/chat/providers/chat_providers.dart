@@ -276,7 +276,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
 import 'package:conduit_core/features/push/models/push_status.dart'
-    show PushState;
+    show PushState, PushStatus;
 import 'package:conduit_core/features/push/models/push_target.dart'
     show PushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';

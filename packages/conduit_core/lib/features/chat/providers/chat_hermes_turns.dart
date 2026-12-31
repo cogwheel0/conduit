@@ -1593,14 +1593,15 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   Map<String, String>? knownTitles;
   projection.prompts = HermesPromptWatch(
     ref,
-    connectionId: owner.usesOpenWebUiBackend ? null : runConnectionId,
-    fallbackSessionId: capturedSessionId,
+    connectionId: runConnectionId,
     waits: (waits) => _generationOf[owner]?.waits = waits,
-    title: (sessionId) => _hermesChatTitleAtFinish(
+    chat: (message) => _hermesPromptChat(
       ref,
-      owner._conversationSnapshot,
-      sessionId,
-      knownTitles?[sessionId],
+      owner,
+      message,
+      connectionId: runConnectionId,
+      fallbackSessionId: capturedSessionId,
+      knownTitle: (sessionId) => knownTitles?[sessionId],
     ),
   );
   HermesRunKey currentRunKey() => owner.runKey(assistantMessageId);
@@ -1779,37 +1780,27 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // The titles known for this connection's sessions; set once the turn has
   // its service.
   void announceFinished() {
-    if (announcedFinish || owner.usesOpenWebUiBackend) return;
+    if (announcedFinish) return;
     announcedFinish = true;
     // Hermes titles a chat during its turn; a gateway that announces no
     // title lists it by now.
-    ref.invalidate(hermesSessionsProvider);
+    if (!owner.usesOpenWebUiBackend) ref.invalidate(hermesSessionsProvider);
     // A stop finishes the stream too; there is no reply to tell about. A
     // call's reply is heard while its call lasts (`_voiceCallStillLive`).
     if (registry.wasStopped(cancelToken) || callStillLive()) {
       return;
     }
-    final connectionId = runConnectionId;
-    if (connectionId == null || connectionId.isEmpty) return;
     try {
-      final message = projection.message;
-      final sessionId =
-          message.metadata?['hermesSessionId'] ?? capturedSessionId;
-      if (sessionId is! String || sessionId.isEmpty) return;
-      registry.announceCompletion(
-        HermesTurnCompletion(
-          connectionId: connectionId,
-          sessionId: sessionId,
-          message: message,
-          runId: turnRunId,
-          title: _hermesChatTitleAtFinish(
-            ref,
-            owner._conversationSnapshot,
-            sessionId,
-            knownTitles?[sessionId],
-          ),
-        ),
+      final completion = _hermesTurnCompletion(
+        ref,
+        owner,
+        projection.message,
+        runId: turnRunId,
+        connectionId: runConnectionId,
+        fallbackSessionId: capturedSessionId,
+        knownTitle: (sessionId) => knownTitles?[sessionId],
       );
+      if (completion != null) registry.announceCompletion(completion);
     } catch (_) {
       DebugLogger.error(
         'turn-completion-announce-failed',

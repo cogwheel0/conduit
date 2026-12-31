@@ -7,6 +7,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
@@ -21,8 +22,10 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
@@ -45,6 +48,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../support/on_fake_time.dart';
+
+part 'hermes_turn_announce_plugin.dart';
 
 const _config = HermesConfig(
   enabled: true,
@@ -205,6 +210,7 @@ ProviderContainer _container(
   PushState? push,
   List<Override> host = const [],
   bool callLive = false,
+  DatabaseManager? databases,
 }) => ProviderContainer(
   overrides: [
     ...host,
@@ -222,7 +228,9 @@ ProviderContainer _container(
         (connectionId, sessionId) => unwatched.add('$connectionId $sessionId'),
       ),
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+    if (databases != null) databaseManagerProvider.overrideWithValue(databases),
     appDatabaseProvider.overrideWith((ref) {
+      if (databases != null) return databases.openForServerId('account-1');
       final database = AppDatabase(NativeDatabase.memory());
       ref.onDispose(() => unawaited(database.close()));
       return database;
@@ -234,12 +242,36 @@ ProviderContainer _container(
   ],
 );
 
+/// Stores that belong to an account.
+DatabaseManager _accountDatabases() => DatabaseManager(
+  databaseDirectory: () => throw StateError('no files here'),
+  openDatabase: (_) => AppDatabase(NativeDatabase.memory()),
+);
+
+/// Push is on for the connection, and asks for [events].
+PushState _pushOf(List<String> events) => PushState(
+  enabled: true,
+  targets: {
+    PushTarget.hermesScope('conn-1'): PushTargetState(
+      target: const HermesPushTarget(
+        connectionId: 'conn-1',
+        label: 'Home Hermes',
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.responsesApi,
+      ),
+      status: PushStatus.on,
+      events: events,
+    ),
+  },
+);
+
 /// Runs one turn in the native Hermes chat of session `s-1`, and returns
 /// what the run registry announced.
 Future<List<HermesTurnCompletion>> _runTurn(
   ProviderContainer container, {
   Future<void> Function(HermesRunRegistry registry)? whileRunning,
   bool inOpenWebUiChat = false,
+  bool temporary = false,
   Map<String, Object> metadata = const <String, Object>{},
   bool voiceCall = false,
 }) async {
@@ -255,7 +287,15 @@ Future<List<HermesTurnCompletion>> _runTurn(
     isStreaming: true,
     metadata: const <String, dynamic>{'transport': kHermesTransport},
   );
-  final conversation = inOpenWebUiChat
+  final conversation = temporary
+      ? Conversation(
+          id: 'local:temporary-1',
+          title: 'Tides',
+          createdAt: DateTime.utc(2026, 10, 10),
+          updatedAt: DateTime.utc(2026, 10, 10),
+          messages: <ChatMessage>[placeholder],
+        )
+      : inOpenWebUiChat
       ? withChatStorageProvenance(
           Conversation(
             id: 'server-chat',
@@ -1122,21 +1162,7 @@ void main() {
           _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
           watched: <String>[],
           watches: watches,
-          push: PushState(
-            enabled: true,
-            targets: {
-              PushTarget.hermesScope('conn-1'): PushTargetState(
-                target: const HermesPushTarget(
-                  connectionId: 'conn-1',
-                  label: 'Home Hermes',
-                  baseUrl: 'https://hermes.example',
-                  mode: HermesBackendMode.responsesApi,
-                ),
-                status: PushStatus.on,
-                events: ['reply', if (subscribed) 'waiting'],
-              ),
-            },
-          ),
+          push: _pushOf(['reply', if (subscribed) 'waiting']),
         );
         addTearDown(container.dispose);
         await _runTurn(container);
@@ -1181,13 +1207,116 @@ void main() {
       },
     );
 
-    // It belongs to that chat, which Open WebUI notifies about.
     check(watched).isEmpty();
+    // No account is known for this test's store, so there is no chat to name.
     check(announced).isEmpty();
     check(answeringWhileRunning).isTrue();
     // Nor does it hold the app while it waits for the person.
     check(waiting).deepEquals([0, 1]);
     check(container.read(answeringChatIdsProvider)).isEmpty();
+  });
+
+  // Open WebUI only stores what Hermes answers. The plugin tells of every chat
+  // only on a dashboard without a session authority, and of what it is asked for.
+  for (final (how, events, authority, told, end) in const [
+    ('without push', null, false, true, true),
+    ('with push for replies', ['reply'], false, true, false),
+    ('with push for prompts', ['waiting'], false, false, true),
+    ('with push for both', ['reply', 'waiting'], false, false, false),
+    ('with push for what is watched', ['reply', 'waiting'], true, true, true),
+  ]) {
+    test('of a Hermes answer in an Open WebUI chat, $how, the app tells '
+        '${[if (told) 'the prompt', if (end) 'the end'].join(' and ')} '
+        'once', () async {
+      final service = _ScriptedHermesApi(null);
+      final container = _container(
+        service,
+        databases: _accountDatabases(),
+        watches: HermesPushWatches()
+          ..sessionAuthority('conn-1', live: authority),
+        push: events == null ? null : _pushOf(events),
+      );
+      addTearDown(container.dispose);
+      final changes = <WaitingPromptChange>[];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+
+      final announced = await _runTurn(
+        container,
+        inOpenWebUiChat: true,
+        whileRunning: (_) async {
+          final live = await service.streaming.future;
+          live.add(const HermesApprovalRequested(approvalId: 'approval-7'));
+          await pumpEventQueue();
+          check(container.read(localChatGenerationsWaitingProvider)).equals(1);
+          check(changes).length.equals(told ? 1 : 0);
+          live.add(const HermesRunDone());
+          await live.close();
+        },
+      );
+
+      check(announced).length.equals(end ? 1 : 0);
+      if (end) {
+        final notification = appNotificationForHermesTurn(announced.single)!;
+        check(notification.scope).equals('owui:account-1');
+        check(notification.sourceId).equals('server-chat');
+        check(notification.group).equals('chat:server-chat');
+        check(notification.title).equals('Server chat');
+      }
+      if (!told) return check(changes).isEmpty();
+      final opened = changes.first as WaitingPromptOpened;
+      check(opened.scope)
+          .equals(const NotificationScope.openWebUi('account-1'));
+      check(opened.chatId).equals('server-chat');
+      check(opened.group).equals('chat:server-chat');
+      check(opened.title).equals('Server chat');
+      check(changes.skip(1).single)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+    });
+  }
+
+  test('a Hermes answer in an Open WebUI chat that fails is told as failed, and '
+      'one that is stopped not at all', () async {
+    for (final stops in [false, true]) {
+      final service = _ScriptedHermesApi(null);
+      final container = _container(service, databases: _accountDatabases());
+      addTearDown(container.dispose);
+      final announced = await _runTurn(
+        container,
+        inOpenWebUiChat: true,
+        whileRunning: (registry) async {
+          final live = await service.streaming.future;
+          if (stops) return Future.wait(registry.cancelAll()).then((_) {});
+          live.add(const HermesRunError('model overloaded'));
+          await live.close();
+        },
+      );
+      check(announced.map((turn) => turn.failed)).deepEquals([if (!stops) true]);
+    }
+  });
+
+  test('neither a prompt nor the end of a Hermes answer in a temporary chat of '
+      'an account is told: a tap could not open it again', () async {
+    final service = _ScriptedHermesApi(null);
+    final container = _container(service, databases: _accountDatabases());
+    addTearDown(container.dispose);
+    final changes = <WaitingPromptChange>[];
+    container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+    final announced = await _runTurn(
+      container,
+      temporary: true,
+      whileRunning: (_) async {
+        final live = await service.streaming.future;
+        live.add(const HermesApprovalRequested(approvalId: 'approval-7'));
+        await pumpEventQueue();
+        check(container.read(localChatGenerationsWaitingProvider)).equals(1);
+        live.add(const HermesRunDone());
+        await live.close();
+      },
+    );
+    check(announced).isEmpty();
+    check(changes).isEmpty();
   });
 
   test('a failed turn is announced as failed', () async {
@@ -1225,203 +1354,4 @@ void main() {
 
     check(announced).isEmpty();
   });
-}
-
-/// What the plugin was sent while the first request was held, everything
-/// it was sent, and whether the session counts as watched after.
-typedef _Overlap = ({
-  List<Object?> whileHeld,
-  List<Object?> sent,
-  bool watched,
-});
-
-_LiveCall _call(ProviderContainer container) =>
-    container.read(chatVoiceModeControllerProvider.notifier) as _LiveCall;
-
-/// Where the edited dashboard connection `conn-1` points.
-final _dashboardAddress = NotifierProvider<_Address, String>(_Address.new);
-
-final class _Address extends Notifier<String> {
-  @override
-  String build() => 'https://hermes.example/v1';
-
-  void moveTo(String baseUrl) => state = baseUrl;
-}
-
-/// The daemon's host with one dashboard connection, `conn-1`, that the test
-/// can edit ([_dashboardAddress]).
-ProviderContainer _editableMac(
-  _PluginFactory factory, {
-  HermesPushWatches? watches,
-}) => ProviderContainer(
-  overrides: [
-    ...hermesSessionWatchWithoutPush(),
-    if (watches != null) hermesPushWatchesProvider.overrideWithValue(watches),
-    pushBackendFactoryProvider.overrideWithValue(factory),
-    hermesConnectionsProvider.overrideWith(
-      (ref) => [_dashboardAt(ref.watch(_dashboardAddress))],
-    ),
-  ],
-);
-
-HermesConnectionProfile _dashboardAt(String baseUrl) => HermesConnectionProfile(
-  id: 'conn-1',
-  name: 'Workshop',
-  documentTrustPrincipalId: 'principal-1',
-  baseUrl: baseUrl,
-  mode: HermesBackendMode.desktopGateway,
-);
-
-/// A call live in the test's host until [end] hangs it up.
-final class _LiveCall extends ChatVoiceModeController {
-  @override
-  ChatVoiceModeSnapshot build() => ChatVoiceModeSnapshot(
-    phase: ChatVoiceModePhase.listening,
-    startedAt: DateTime.utc(2026, 12, 17, 9),
-  );
-
-  void end() =>
-      state = const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.ended);
-
-  /// A new call, started after the one before ended.
-  void callAgain() => state = ChatVoiceModeSnapshot(
-    phase: ChatVoiceModePhase.listening,
-    startedAt: DateTime.utc(2026, 12, 17, 9, 5),
-  );
-}
-
-/// The turn's reply finished, and not as a failure.
-void _checkFinished(ProviderContainer container) {
-  final reply = container.read(chatMessagesProvider).single;
-  check(reply.isStreaming).isFalse();
-  check(reply.error).isNull();
-}
-
-/// The Conduit plugin on a gateway's API server: what each request was
-/// sent to and with, answered as the plugin does, or as a Hermes without it.
-final class _PluginEndpoint implements HttpClientAdapter {
-  final paths = <String>[];
-  final bodies = <Object?>[];
-  bool refuse = false;
-
-  /// Answers as a plugin older than 1.2.0 does to `unwatch`.
-  bool unknownOp = false;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<List<int>>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    paths.add(options.uri.toString());
-    final body = jsonDecode(options.data as String);
-    bodies.add(body);
-    final unknown = unknownOp && body is Map && body['op'] == 'unwatch';
-    return ResponseBody.fromString(
-      refuse
-          ? '{"error":{"code":"platform_unavailable"}}'
-          : unknown
-          ? '{"ok":false,"error":"unknown_op"}'
-          : '{"ok":true}',
-      refuse ? 503 : 200,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// The Conduit plugin behind a dashboard's sign-in. While [holding], a
-/// request is answered only once it completes.
-final class _PluginDashboard implements HermesDashboardClient {
-  final bodies = <Object?>[];
-  bool refuse = false;
-  bool unknownOp = false;
-  Future<void>? holding;
-
-  @override
-  Future<HermesDashboardResponse> request(
-    String method,
-    String path, {
-    Object? body,
-    Map<String, dynamic>? query,
-    bool Function()? beforeSend,
-  }) async {
-    if (path != '/api/plugins/conduit/v1/events') {
-      return const HermesDashboardResponse(404, '{}');
-    }
-    bodies.add(body);
-    await holding;
-    if (unknownOp && body is Map && body['op'] == 'unwatch') {
-      return const HermesDashboardResponse(
-        200,
-        '{"ok":false,"error":"unknown_op"}',
-      );
-    }
-    return refuse
-        ? const HermesDashboardResponse(503, '{}')
-        : const HermesDashboardResponse(200, '{"ok":true}');
-  }
-
-  @override
-  Future<bool> gatewayRunning() async => true;
-
-  @override
-  void close() {}
-}
-
-/// The daemon's host: no push subscription of its own, and one saved
-/// Hermes connection, `conn-1`.
-List<Override> _macHost(
-  _PluginEndpoint endpoint,
-  _PluginDashboard dashboard, {
-  required bool desktop,
-}) => [
-  ...hermesSessionWatchWithoutPush(),
-  pushBackendFactoryProvider.overrideWithValue(
-    _PluginFactory(endpoint, dashboard),
-  ),
-  hermesConnectionsProvider.overrideWithValue([
-    HermesConnectionProfile(
-      id: 'conn-1',
-      name: 'Workshop',
-      documentTrustPrincipalId: 'principal-1',
-      baseUrl: 'https://hermes.example/v1',
-      mode: desktop
-          ? HermesBackendMode.desktopGateway
-          : HermesBackendMode.responsesApi,
-    ),
-  ]),
-];
-
-final class _PluginFactory implements PushBackendFactory {
-  _PluginFactory(this._endpoint, this._dashboard);
-
-  final _PluginEndpoint _endpoint;
-  final _PluginDashboard _dashboard;
-
-  /// How many clients were opened.
-  int opens = 0;
-
-  @override
-  Future<PushBackend> open(PushTarget target) async {
-    opens++;
-    return switch (target) {
-      HermesPushTarget(mode: HermesBackendMode.desktopGateway) =>
-        HermesDashboardPushBackend(client: _dashboard, profile: 'default'),
-      _ => HermesApiPushBackend(
-        root: HermesApiPushBackend.rootOf(
-          target is HermesPushTarget ? target.baseUrl : '',
-        ),
-        dio: Dio()..httpClientAdapter = _endpoint,
-      ),
-    };
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnsupportedError('${invocation.memberName}');
 }

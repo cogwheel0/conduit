@@ -4387,12 +4387,18 @@ final class HermesTurnCompletion {
     required this.message,
     required this.runId,
     this.title,
+    this.openWebUiChat,
   });
+
+  /// The Open WebUI chat it answers in, and the account that keeps it; null in
+  /// a session's own chat.
+  final ({String accountId, String chatId})? openWebUiChat;
 
   /// The saved connection that ran it.
   final String connectionId;
 
-  /// The server session it belongs to.
+  /// The server session it belongs to; empty when an answer in an Open WebUI
+  /// chat ended before it had one.
   final String sessionId;
 
   /// The reply: its content, or its error.
