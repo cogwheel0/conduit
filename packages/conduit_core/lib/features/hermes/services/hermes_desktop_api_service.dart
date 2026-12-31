@@ -1510,7 +1510,7 @@ final class HermesDesktopApiService
     unawaited(_backgroundWorkHints.close());
     unawaited(_sideTaskChanges.close());
     unawaited(_queueDisconnects?.cancel());
-    unawaited(_queueChanges.close());
+    _queues.close(_queueChanges);
     unawaited(_desktopContractChanges.close());
     _eventBuffer.clear();
     _bindings.clear();

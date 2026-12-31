@@ -191,18 +191,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _openWebUiContextProvider,
         (_, next) => _onOpenWebUiContextChanged(next),
       );
-      ref.listen<HermesBackendService?>(hermesApiServiceProvider, (_, next) {
-        // A cold recovery is authorized and routed by the concrete Hermes
-        // service that started it. Retire that attempt on every owner change;
-        // otherwise the old poll blocks the new service behind the same-message
-        // guard and can leave the checkpoint streaming forever.
-        _cancelColdHermesRecovery();
-        if (next == null) return;
-        final active = ref.read(activeConversationProvider);
-        if (active != null) {
-          unawaited(_recoverColdHermesCheckpointIfNeeded(active));
-        }
-      });
+      _followHermes(ref, this);
       // A check of earlier cut-off answers waits while the chat is listed as
       // running a task: once the listing clears, the chat is checked again,
       // since no copy of it may follow.
@@ -3021,6 +3010,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     messages.forEach(answersAskedHere.add);
     if (messages.any((message) => message.role == 'user')) {
       _dropAnswersOfEarlierStops();
+    }
+    // The words not yet in the list are the last answer's, and stay with it.
+    if (state.lastOrNull?.isStreaming ?? false) {
+      _syncStreamingBufferToState();
+      _clearStreamingBuffer();
+      _clearStreamingContent();
     }
     state = [...state, ...messages];
     for (final message in messages.reversed) {

@@ -171,6 +171,10 @@ abstract interface class HermesDesktopTurnService
   });
 }
 
+/// Why a turn is cancelled that the person stops, and not what ends around it, such
+/// as its account or its connection.
+const String kHermesTurnStopped = 'stopped';
+
 /// Why a turn is cancelled that ends here alone, as the app does: Hermes goes on
 /// with it, and is told nothing.
 const String kHermesTurnLeft = 'Left to Hermes';

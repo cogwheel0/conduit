@@ -37,6 +37,29 @@ final class HermesQueuedTurn {
   String toString() => 'HermesQueuedTurn($id, editable: $editable)';
 }
 
+/// A turn that the gateway began to run and no run of this client's follows: one
+/// queued here, or another device's.
+final class HermesStartedTurn {
+  const HermesStartedTurn({
+    required this.storedId,
+    required this.turn,
+    required this.socket,
+    required this.queuedHere,
+  });
+
+  /// The session it runs in.
+  final String storedId;
+
+  /// As the gateway listed it while it waited.
+  final HermesQueuedTurn turn;
+
+  /// It was queued from here: another device's can have more than its words.
+  final bool queuedHere;
+
+  /// The socket that told of it.
+  final int socket;
+}
+
 /// What became of an edit or a removal of a queued turn.
 enum HermesQueueOutcome {
   /// Saved, or taken out of the queue.

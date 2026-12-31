@@ -3845,7 +3845,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         (pending == null || pending.started.isCompleted)) {
       current =
           _followQueued(session, messages) ??
-          (session.root || session.followsElsewhere
+          (session.root ||
+                  session.followsElsewhere ||
+                  _followsHermesTurn(session, messages)
               ? _followAppTurn(session, messages)
               : null) ??
           current;
@@ -5885,6 +5887,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       subscription.close();
     }
     session.subscriptions.clear();
+    if (turn != null && !session.root) {
+      leaveFollowedHermesAnswer(_container, turn.messageId);
+    }
     // A temporary chat's transcript lived in the scope; keep it for the next
     // turn and for `chats.get`. The app keeps its own open chat's.
     if (!session.root && !session.scope.isDisposed) {
