@@ -1156,6 +1156,7 @@ class AdaptivePopupMenuButton<T> {
       container: true,
       button: true,
       enabled: false,
+      selected: item.checked ? true : null,
       label: [
         item.label,
         if (item.subtitle?.isNotEmpty == true) item.subtitle!,

@@ -323,6 +323,11 @@ void main() {
             items: [
               ...titledItems,
               const AdaptivePopupMenuItem<int>(label: 'Kept', checked: true),
+              const AdaptivePopupMenuItem<int>(
+                label: 'Fixed',
+                checked: true,
+                enabled: false,
+              ),
             ],
             onSelected: (_, entry) => chosen.add(entry.value),
           ),
@@ -343,7 +348,11 @@ void main() {
         ),
       );
       final sheet = platform == TargetPlatform.iOS;
-      for (final (label, checked) in [('Kept', true), ('Export', false)]) {
+      for (final (label, checked) in [
+        ('Kept', true),
+        ('Fixed', true),
+        ('Export', false),
+      ]) {
         expect(
           tester.getSemantics(find.text(label)),
           sheet
