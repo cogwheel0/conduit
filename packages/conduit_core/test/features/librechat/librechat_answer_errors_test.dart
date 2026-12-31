@@ -14,6 +14,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -417,6 +418,13 @@ void main() {
     ).isFalse();
     check(libreChatNotReached(const LibreChatSessionExpiredException()))
         .isFalse();
+    // What the account may do, which could not be read for the same reasons.
+    bool unread(DioException? error) => libreChatNotReached(
+      RightsUnread(error == null ? null : libreChatErrorOf(error)),
+    );
+    check(unread(null)).isTrue();
+    check(unread(answered(503))).isTrue();
+    check(unread(answered(500))).isFalse();
   });
 
   test('a request that failed is told by what answered it', () {
