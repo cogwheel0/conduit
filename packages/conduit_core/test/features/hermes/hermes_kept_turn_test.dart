@@ -522,7 +522,7 @@ void main() {
         // Over there, and not to its end: the kept answer stays, with its note.
         final after = joinHermesKeptTurns(read(running: false), [kept]);
         check(after.messages.where((it) => it.isStreaming)).isEmpty();
-        check(after.found[kept]?.answer.error ?? kept.answer.error).isNotNull();
+        check((after.found[kept]?.answer ?? kept.answer).error).isNotNull();
       } else {
         check(joined.messages.where((it) => it.content == 'Yes, un')
             .every((it) => !it.isStreaming)).isTrue();
