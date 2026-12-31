@@ -343,3 +343,46 @@ fn a_message_without_a_time_is_passed_over(cx: &mut TestAppContext) {
         assert_eq!(has_line(cx), expected, "{name}, begun");
     }
 }
+
+/// Regenerate, and once more before the first of the new answers is stored: the line stays,
+/// and the answer is there once.
+#[gpui_kit::test]
+fn an_answer_written_anew_twice_keeps_its_line(cx: &mut TestAppContext) {
+    let now = chrono::Local::now().timestamp_millis();
+    let ago = 2 * 3_600_000;
+    let mut question = message("u1", "user", "Which glaze?");
+    (question.timestamp_ms, question.time_line_ms) = (now - ago, Some(now - ago));
+    let mut old = answer("a1", 1, &[]);
+    old.timestamp_ms = now - ago;
+    // The daemon has no other copy yet.
+    let (store, transcript, cx, daemon) = open_with(vec![question, old], cx);
+    let shown = |cx: &mut VisualTestContext| {
+        (0..3).for_each(|_| frame(&transcript, 16, cx));
+        store.read_with(cx, |s, _| {
+            let last = *s.rows().last().expect("a row");
+            (s.rows().len(), time_above(s, last).is_some())
+        })
+    };
+    for (nth, (from, to)) in [("a1", "a2"), ("a2", "a3")].into_iter().enumerate() {
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: to.into(),
+        });
+        store.update(cx, |s, cx| s.regenerate(from, None, cx));
+        assert_eq!(shown(cx), (2, true), "{nth}, pressed");
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started(to), cx));
+        stream_answer(&store, to, 2, cx);
+        assert_eq!(shown(cx), (2, true), "{nth}, written");
+        let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
+            chat_id: "c1".into(),
+            message_id: to.into(),
+            text: "Tenmoku.".into(),
+            reasoning: None,
+            usage: None,
+        });
+        store.update(cx, |s, cx| s.on_event(&ended, cx));
+        assert_eq!(shown(cx), (2, true), "{nth}, ended");
+    }
+}

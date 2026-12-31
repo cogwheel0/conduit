@@ -58,8 +58,10 @@ impl Transcript {
     /// be nothing else on it.
     pub(super) fn step_kept_room(&mut self) {
         if self.turn_pin.is_some() {
-            // It is the question's now.
-            self.kept_room = None;
+            // It is the question's now, once that is there.
+            if !self.awaits_question() {
+                self.kept_room = None;
+            }
             return;
         }
         let (at, end, follows) = (

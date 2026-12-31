@@ -67,6 +67,21 @@ pub fn stored_behind(messages: &[ChatMessageDto], live: &LiveTurn) -> bool {
 }
 
 impl ChatStore {
+    /// Where the stored copy has the answer whose place `live` takes. One that isn't stored
+    /// yet took the place of another, and goes by the same row.
+    pub(super) fn replaced_at(&self, live: &LiveTurn) -> Option<usize> {
+        let old = live.replaces.as_deref()?;
+        let key = |id: &str| {
+            let key = self.row_keys.get(id);
+            key.map_or(id, String::as_str).to_string()
+        };
+        let at = |is: &dyn Fn(&str) -> bool| self.messages().iter().position(|m| is(&m.id));
+        at(&|id| id == old).or_else(|| {
+            let row = key(old);
+            at(&|id| key(id) == row)
+        })
+    }
+
     /// The [`Stale`] of an answer asked for now in place of `old`.
     pub(super) fn stale_before(&self, old: &str) -> Option<Stale> {
         let ended = self.live.as_ref().filter(|l| l.message_id == old);

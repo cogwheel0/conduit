@@ -170,8 +170,7 @@ impl ChatStore {
     /// The answer being written in another one's place, after that one.
     pub fn written_anew(&self) -> Option<(&ChatMessageDto, Unstored<'_>)> {
         let live = self.live.as_ref()?;
-        let old = live.replaces.as_ref()?;
-        let at = self.messages().iter().position(|m| m.id == *old)?;
+        let at = self.replaced_at(live)?;
         let (before, old) = (&self.messages()[..at], &self.messages()[at]);
         Some((old, (live.began_ms, before, self.remote_has_older)))
     }

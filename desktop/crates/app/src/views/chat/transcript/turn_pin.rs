@@ -225,6 +225,11 @@ impl Transcript {
         (self.turn_pin.as_ref()).is_some_and(|pin| pin.at != At::LetGo)
     }
 
+    /// The question isn't laid out yet: nothing says that the page gets to it.
+    pub(super) fn awaits_question(&self) -> bool {
+        (self.turn_pin.as_ref()).is_some_and(|pin| matches!(pin.at, At::Awaited(_)))
+    }
+
     pub(super) fn turn_moves(&self) -> bool {
         (self.turn_pin.as_ref())
             .is_some_and(|pin| matches!(pin.at, At::Awaited(_) | At::Moving(..)))

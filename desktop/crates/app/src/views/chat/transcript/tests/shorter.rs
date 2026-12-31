@@ -167,3 +167,45 @@ fn a_filter_after_the_last_word_moves_nothing(cx: &mut TestAppContext) {
     }
     assert!(at(&mut page).1 < long - 100., "the filter's copy is there");
 }
+
+/// A message is sent while the page stands past the end of a chat that got shorter, and
+/// somebody scrolls before its question is laid out: the page goes as far as they scroll.
+#[gpui_kit::test]
+fn a_scroll_before_the_question_is_there_lets_nothing_fall(cx: &mut TestAppContext) {
+    let mut page = Page::open(stored(words(0, 40)), cx);
+    page.transcript
+        .update(page.cx, |t, cx| t.scroll_by(px(-40.), cx));
+    page.frames(5);
+    page.copy(stored(words(0, 35)));
+    page.frames(30);
+    let (is, end) = at(&mut page);
+    assert!(
+        is > end + 100.,
+        "the premise: past the end, at {is} of {end}"
+    );
+    let (says, before) = first(&page.frame());
+    page.daemon
+        .returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u3".into(),
+            assistant_message_id: "a3".into(),
+        });
+    page.store.update(page.cx, |s, cx| {
+        let ask = "And the sun?";
+        let turn = crate::stores::chat::TurnOptions::default().into_turn(ask.into(), None, false);
+        s.send(turn, crate::stores::chat::PendingMessage::new(ask), cx)
+            .detach();
+    });
+    page.transcript
+        .update(page.cx, |t, cx| t.pin_sent(false, cx));
+    page.frame();
+    page.transcript
+        .update(page.cx, |t, cx| t.scroll_by(px(-10.), cx));
+    for frame in 0..10 {
+        let is = place(&page.frame(), says, before + 10.);
+        assert!(
+            is.is_some_and(|is| (is - before - 10.).abs() < 1.),
+            "frame {frame}: from {before} to {is:?}"
+        );
+    }
+}
