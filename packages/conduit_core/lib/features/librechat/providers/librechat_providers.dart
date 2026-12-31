@@ -469,13 +469,13 @@ class LibreChatSharingOffered extends Notifier<bool> {
     final accountId = ref.watch(
       activeLibreChatAccountProvider.select((account) => account?.id),
     );
-    // Without a session the rights read as none; one still being opened says
-    // nothing of the account.
-    final now = ref.watch(libreChatSessionProvider).isLoading
-        ? null
-        : lastServerAnswerWhileRefreshed(
+    // Without a session the rights read as none, which no server said.
+    final session = ref.watch(libreChatSessionProvider).asData?.value;
+    final now = session is LibreChatSignedInState
+        ? lastServerAnswerWhileRefreshed(
             ref.watch(libreChatCapabilitiesProvider),
-          )?.sharedLinks;
+          )?.sharedLinks
+        : null;
     if (now != null) _said = (accountId: accountId, offered: now);
     final said = _said;
     return said == null || said.accountId != accountId || said.offered;

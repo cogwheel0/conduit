@@ -35,6 +35,8 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 const _root = '00000000-0000-0000-0000-000000000000';
 
 final class _Preferred extends PreferredBackendController {
@@ -563,13 +565,17 @@ void main() {
       check(state.canPublish).isTrue();
     });
 
-    test('a role that cannot be read, or not in time, may make a link',
-        () async {
-      final never = Completer<FakeLibreChatResponse>();
-      for (final role in <FutureOr<FakeLibreChatResponse> Function()>[
+    for (final (what, role) in <(String, FutureOr<FakeLibreChatResponse> Function())>[
+      (
+        'cannot be read',
         () => FakeLibreChatResponse.text('unavailable', statusCode: 503),
-        () => never.future,
-      ]) {
+      ),
+      (
+        'is not read in time',
+        () => Completer<FakeLibreChatResponse>().future,
+      ),
+    ]) {
+      fakeTimeTest('a role that $what may make a link', () async {
         fake
           ..on(
             'GET',
@@ -577,18 +583,13 @@ void main() {
             (request, match) => FakeLibreChatResponse.json({'success': false}),
           )
           ..on('GET', '/api/roles/(.+)', (request, match) => role());
-        container.invalidate(libreChatCapabilitiesProvider);
         final state = await lookUpChatShareLink(
           container,
           await listedChat('lc-1'),
-          timeout: const Duration(milliseconds: 200),
         );
         check(state.canPublish).isTrue();
-      }
-      never.complete(
-        FakeLibreChatResponse.json({'permissions': <String, Object>{}}),
-      );
-    });
+      });
+    }
 
     for (final linked in [false, true]) {
       test('a role that may not is told as that when the server refuses to '
@@ -660,11 +661,7 @@ void main() {
           });
         }
         final chat = await listedChat('lc-1');
-        final shown = await lookUpChatShareLink(
-          container,
-          chat,
-          timeout: const Duration(milliseconds: 200),
-        );
+        final shown = await lookUpChatShareLink(container, chat);
         check(shown.canPublish).isTrue();
         read();
         await expected(
@@ -677,7 +674,7 @@ void main() {
         return sent;
       }
 
-      test('no link is $change that only its owner could open', () async {
+      fakeTimeTest('no link is $change that only its owner could open', () async {
         final sent = await pressed(
           (link) => check(link).throws<ChatShareForbiddenException>(),
           read: () => rolePermits(links: true, public: false),
@@ -685,7 +682,7 @@ void main() {
         check(sent).isEmpty();
       });
 
-      test('no link is $change while the role can\'t be read', () async {
+      fakeTimeTest('no link is $change while the role can\'t be read', () async {
         final sent = await pressed(
           (link) => check(link).throws<RightsUnread>(
             (it) => it
@@ -699,7 +696,7 @@ void main() {
         check(sent).isEmpty();
       });
 
-      test('a link is $change once the role is read at the press', () async {
+      fakeTimeTest('a link is $change once the role is read at the press', () async {
         final sent = await pressed(
           (link) async => check((await link).shareId).equals('web'),
           read: () => rolePermits(links: true),

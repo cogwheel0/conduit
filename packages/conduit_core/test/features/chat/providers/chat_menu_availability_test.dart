@@ -14,7 +14,10 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -71,7 +74,27 @@ final class _Session extends LibreChatSessionController {
 
   @override
   Future<LibreChatSessionState> build() => opened;
+
+  void becomes(LibreChatSessionState next) => state = AsyncData(next);
 }
+
+LibreChatAccount _libreChatAccount(String id) => LibreChatAccount(
+  id: id,
+  server: LibreChatServer(baseUrl: 'https://chat.example.com'),
+  userId: id,
+);
+
+LibreChatSessionState _signedIn(String account) => LibreChatSignedInState(
+  _libreChatAccount(account),
+  LibreChatSessionHandle(
+    session: LibreChatSession(
+      accessToken: 'synthetic',
+      user: LibreChatUser(id: account, name: account),
+    ),
+    store: InMemoryLibreChatSessionStore(),
+    renew: (session) async => session,
+  ),
+);
 
 _Reads _account({
   bool sharedLinks = false,
@@ -178,18 +201,16 @@ void main() {
           kEveryChatPermission,
         ),
         activeLibreChatAccountProvider.overrideWith(
-          (_) => LibreChatAccount(
-            id: account,
-            server: LibreChatServer(baseUrl: 'https://chat.example.com'),
-            userId: account,
-          ),
+          (_) => _libreChatAccount(account),
         ),
         libreChatSessionProvider.overrideWith(() => _Session(session.future)),
         // Without a session nothing is allowed, as the real one has it.
         libreChatCapabilitiesProvider.overrideWith(
-          (ref) async => ref.watch(libreChatSessionProvider).isLoading
-              ? LibreChatCapabilities.minimal
-              : role.future,
+          (ref) async =>
+              ref.watch(libreChatSessionProvider).asData?.value
+                  is LibreChatSignedInState
+              ? role.future
+              : LibreChatCapabilities.minimal,
         ),
       ],
     );
@@ -206,7 +227,12 @@ void main() {
     }
 
     await offers(true);
-    session.complete(const LibreChatNoAccount());
+    final sessions =
+        container.read(libreChatSessionProvider.notifier) as _Session;
+    // Signed out by its server, which says nothing of the role either.
+    session.complete(LibreChatNeedsSignIn(_libreChatAccount('one')));
+    await offers(true);
+    sessions.becomes(_signedIn('one'));
     await offers(true);
     role.complete(const LibreChatCapabilities(sharedLinks: true));
     await offers(true);
@@ -225,6 +251,11 @@ void main() {
     container.invalidate(libreChatCapabilitiesProvider);
     await offers(false);
     role.completeError(StateError('500'));
+    await offers(false);
+    sessions.becomes(LibreChatNeedsSignIn(_libreChatAccount('one')));
+    await offers(false);
+    role = Completer();
+    sessions.becomes(_signedIn('one'));
     await offers(false);
     check(seen).deepEquals([false]);
     // Of this account alone.
