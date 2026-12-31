@@ -187,3 +187,47 @@ fn a_page_that_follows_an_answer_stays(cx: &mut TestAppContext) {
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
+
+/// The answer is written above a card that goes and comes back, as the queue's does: the
+/// page goes back for it in no frame, and moves with new lines alone.
+#[gpui_kit::test]
+fn a_card_that_comes_back_moves_nothing(cx: &mut TestAppContext) {
+    let mut faults = vec![];
+    for reduce in [true, false] {
+        let page = &mut Page::open(reduce, cx);
+        page.writes(19, 1);
+        page.frames(45);
+        let (start, bare) = (page.at(), page.docked());
+        page.queues(3);
+        for lines in 20..32 {
+            page.writes(lines, 1);
+            page.frames(6);
+        }
+        page.frames(45);
+        let (above, card) = (page.at(), page.docked() - bare);
+        assert!(card > 100., "{reduce}: nothing docked, {card}");
+        assert!(above > start + card + 100., "{reduce}: still under it");
+        for (round, drafts) in [0, 3, 0, 3].into_iter().enumerate() {
+            page.queues(drafts);
+            let mut moved = false;
+            for word in 2..8 {
+                page.writes(31, word + 6 * round);
+                for n in 0..4 {
+                    page.frames(1);
+                    let by = page.at() - above;
+                    if by.abs() > 1. && !moved {
+                        moved = true;
+                        faults.push(format!("{reduce}, {round}: by {by}, {word}.{n}"));
+                    }
+                }
+            }
+        }
+        page.writes(33, 1);
+        page.frames(45);
+        let by = page.at() - above;
+        if !(20. ..120.).contains(&by) {
+            faults.push(format!("{reduce}, two lines: by {by}"));
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}

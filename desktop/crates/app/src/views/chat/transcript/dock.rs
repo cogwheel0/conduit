@@ -55,7 +55,12 @@ impl Transcript {
             let least = self.room.over.min(self.dock.notices.get());
             self.room.over = (self.room.over - grown).max(least);
         }
-        let by_itself = all - was - by_box;
+        let mut by_itself = all - was - by_box;
+        if by_itself > 0. {
+            // Not the room still held for what went.
+            let held = (self.room.height - by_box - was).max(0.);
+            by_itself = (by_itself - held).max(0.);
+        }
         if by_itself.abs() > 0.5 {
             // An answer that just ended still goes to its end, below.
             if self.list.is_following_tail() && self.rest.is_none() && self.chase.is_none() {
