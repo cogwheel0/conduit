@@ -1479,8 +1479,7 @@ class SelectedModel extends _$SelectedModel {
   void set(Model? model, {bool allowHidden = false}) {
     final next = model?.isHidden == true && !allowHidden ? null : model;
     // First: who hears of the selection asks what is picked.
-    ref.read(isManualModelSelectionProvider.notifier)._model = next;
-    if (next != null) notePickedOnHermes(ref.read, next);
+    ref.read(isManualModelSelectionProvider.notifier)._take(next);
     state = next;
   }
 
