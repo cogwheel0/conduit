@@ -209,6 +209,9 @@ Future<void> _sendLibreChatMessage(
   ChatMessage? replacing,
   required bool temporary,
   List<FileUploadState> states = const [],
+
+  /// The message as the page shows it already: it goes on under the same ids.
+  TurnOnItsWay? ahead,
 }) async {
   if (voice?.reply != null) {
     throw StateError('LibreChat chats do not keep spoken answers.');
@@ -258,11 +261,11 @@ Future<void> _sendLibreChatMessage(
   if (replacing != null) _dropUnsentLibreChatTurn(ref, replacing);
   final existing = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final parentId = active == null ? null : _libreChatParentFor(existing);
-  final userId = const Uuid().v4();
+  final userId = ahead?.userMessageId ?? const Uuid().v4();
   if (replacing != null) {
     (ref.read(leftInBoxProvider) as LeftInBox).isNow(replacing.id, userId);
   }
-  final assistantId = const Uuid().v4();
+  final assistantId = ahead?.assistantMessageId ?? const Uuid().v4();
   final now = DateTime.now();
   final user = ChatMessage(
     id: userId,

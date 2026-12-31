@@ -403,11 +403,12 @@ class ChatPageSendFlight {
   void Function(ChatSendPlaceholderHandle) launching(
     void Function(ChatSendPlaceholderHandle) onPrepared,
   ) => (handle) {
-    if (handle.userMessageId case final id?) {
-      _scope.currentState?.launch(id);
-    }
+    if (handle.userMessageId case final id?) launch(id);
     onPrepared(handle);
   };
+
+  void launch(String userMessageId) =>
+      _scope.currentState?.launch(userMessageId);
 
   /// [page] under the scope, clipped below the bars over the transcript.
   Widget scope(

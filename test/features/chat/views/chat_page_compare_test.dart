@@ -484,18 +484,19 @@ void main() {
           .state<ChatSendFlightScopeState>(find.byType(ChatSendFlightScope))
           .showsCopy;
       await tester.pump();
+      expect(find.text('compare this'), findsOneWidget);
       expect(stand(), isTrue);
       final top = _composerTop(tester);
       change(container);
       await tester.pump();
       await tester.pump();
-      expect(stand(), what != 'another account signs in');
+      final stays = what == 'a page is attached';
+      expect(find.text('compare this'), stays ? findsOneWidget : findsNothing);
+      expect(stand(), stays);
       // Its card went at the press, and the gap over the box with it.
       container.read(attachedFilesProvider.notifier).state = const [];
       await tester.pump();
-      if (what != 'a page is attached') {
-        expect(_composerTop(tester), top);
-      }
+      if (!stays) expect(_composerTop(tester), top);
       container.read(attachedFilesProvider.notifier).state = [checked];
       listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
       await settle(tester);
@@ -949,10 +950,17 @@ void main() {
                     updatedAt: DateTime.utc(2026),
                   ),
                 );
+            gone.answer.complete();
           }
-          gone.answer.complete();
         },
       );
+      if (!left && gone.asked) {
+        // In the chat while the file is read, and the box is empty.
+        expect(find.text('compare this'), findsOneWidget);
+        expect(composerText(tester), isEmpty);
+        gone.answer.complete();
+        await settle(tester);
+      }
 
       expect(gone.asked, id == 'hermes-local:gone');
       expect(find.text(reason), left ? findsNothing : findsOneWidget);
@@ -1308,48 +1316,6 @@ class _NoNewSessionDesktopApi extends HermesApiService
   }) async {
     turns++;
     return const HermesResponseStream(events: Stream.empty());
-  }
-}
-
-class _WaitingDesktopHermesApi extends HermesApiService
-    implements HermesDesktopTurnService {
-  _WaitingDesktopHermesApi()
-    : super(
-        config: const HermesConfig(
-          enabled: true,
-          baseUrl: 'https://hermes.example.test',
-          mode: HermesBackendMode.desktopGateway,
-        ),
-        dio: Dio(),
-      );
-
-  final events = StreamController<HermesRunEvent>();
-  final asked = Completer<void>();
-
-  @override
-  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
-    String id,
-  ) async => const [];
-
-  @override
-  Future<String> createDesktopSession({
-    String? title,
-    required HermesDesktopSessionOptions options,
-    CancelToken? cancelToken,
-  }) async => 'desktop-session-1';
-
-  @override
-  Future<HermesResponseStream> streamDesktopResponse(
-    HermesChatInput input, {
-    String? sessionId,
-    required HermesDesktopSessionOptions options,
-    CancelToken? cancelToken,
-    String? voiceContext,
-    int? truncateBeforeRowId,
-    int? truncateSeenThroughRowId,
-  }) async {
-    if (!asked.isCompleted) asked.complete();
-    return HermesResponseStream(events: events.stream);
   }
 }
 

@@ -1267,6 +1267,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       text,
       sentFiles: files,
       compareModels: compareModels,
+      onShownAhead: _sendFlight.launch,
       onSendPrepared: _sendFlight.launching(onPrepared),
       onDraftCommitted: onStored,
     ),
@@ -1797,10 +1798,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
 
   void _activatePinToTopAnchor(
-    ChatSendPlaceholderHandle handle, {
+    String? userMessageId,
+    String assistantMessageId, {
     required bool settleImmediately,
   }) {
-    final userMessageId = handle.userMessageId;
     if (!mounted || userMessageId == null) return;
 
     _cancelExplicitLatestNavigation();
@@ -1824,7 +1825,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     setState(() {
       _pinToTopState = _PinToTopState.active(
         userMessageId: userMessageId,
-        streamingMessageId: handle.assistantMessageId,
+        streamingMessageId: assistantMessageId,
       );
     });
     _syncLayoutBottomAnchor();
@@ -1858,6 +1859,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     MediaAttachmentOwnershipSnapshot? sentFiles,
     List<ChatContextAttachment>? contextAttachments,
     List<Model>? compareModels,
+    void Function(String userMessageId)? onShownAhead,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
@@ -1868,6 +1870,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         sentFiles: sentFiles,
         contextAttachments: contextAttachments,
         compareModels: compareModels,
+        onShownAhead: onShownAhead,
         onSendPrepared: onSendPrepared,
         onDraftCommitted: onDraftCommitted,
       );
@@ -1881,6 +1884,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required MediaAttachmentOwnershipSnapshot? sentFiles,
     List<ChatContextAttachment>? contextAttachments,
     List<Model>? compareModels,
+    void Function(String userMessageId)? onShownAhead,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
@@ -1897,6 +1901,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final sendOwner = _messageSendAdmission.tryAcquire();
     if (sendOwner == null) return (unsaid: true, dispatched: false);
     if (mounted) setState(() {});
+    final ahead = compareModels != null
+        ? null
+        : showTurnOnItsWay(
+            ref,
+            message: text,
+            owner: owner,
+            files: sentFiles?.attachments ?? const [],
+            contextAttachments: contextAttachments,
+          );
+    if (ahead != null) {
+      onShownAhead?.call(ahead.userMessageId);
+      _activatePinToTopAnchor(
+        ahead.userMessageId,
+        ahead.assistantMessageId,
+        settleImmediately: debugShouldSettlePinImmediatelyForTesting(
+          transcriptWasEmpty: ref.read(chatMessagesProvider).isEmpty,
+        ),
+      );
+    }
     late final bool? dispatched;
     try {
       // Its model and its backend are waited for before the core's send counts
@@ -1911,11 +1934,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               contextAttachments: contextAttachments,
               sendOwner: sendOwner,
               compareModels: compareModels,
+              ahead: ahead,
               onSendPrepared: onSendPrepared,
               onDraftCommitted: onDraftCommitted,
             ),
           );
     } finally {
+      ahead?.over();
       _releaseMessageSendAdmission(sendOwner);
     }
     return (unsaid: dispatched == null, dispatched: dispatched ?? false);
@@ -1929,6 +1954,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required List<ChatContextAttachment>? contextAttachments,
     required Object sendOwner,
     List<Model>? compareModels,
+    TurnOnItsWay? ahead,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
@@ -2070,7 +2096,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         onDraftCommitted?.call(handles.first);
         _releaseMessageSendAdmission(sendOwner);
         _activatePinToTopAnchor(
-          handles.first,
+          handles.first.userMessageId,
+          handles.first.assistantMessageId,
           settleImmediately: settlePinImmediately,
         );
       } else {
@@ -2085,14 +2112,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           backendPrepared: true,
           agreed: agreed,
           attachmentStates: sentFiles?.attachments,
+          shownAhead: ahead,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
             _noteFirstSend(owner, handle);
             _releaseMessageSendAdmission(sendOwner);
             pendingSend = handle;
             onSendPrepared?.call(handle);
+            if (ahead?.userMessageId == handle.userMessageId) return;
             _activatePinToTopAnchor(
-              handle,
+              handle.userMessageId,
+              handle.assistantMessageId,
               settleImmediately: settlePinImmediately,
             );
           },
@@ -3632,7 +3662,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final isStreaming = watchRef.watch(isChatStreamingProvider);
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
-    final messages = watchRef.read(chatMessagesProvider);
+    final messages = watchRef.read(shownChatMessagesProvider);
     if (_hasActiveStreamingAssistant(messages)) _followedTurnEnded = false;
     _releasePinWhosePromptLeft(messages);
     final pinnedAssistantId = _pinnedStreamingMessageId;
@@ -4249,6 +4279,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             return ContextCompactionLine.above(latestMessage, serverRows);
           }
           final undecided = rowRef.watch(replyMayHaveArrivedProvider(messageId));
+          // Not in the chat yet: there is nothing to edit or delete.
+          final coming = rowRef.watch(
+            turnOnItsWayProvider.select(
+              (turn) => turn?.userMessageId == messageId,
+            ),
+          );
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
@@ -4272,11 +4308,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 );
               }
             },
-            onDelete: undecided || _messagesDeletable(rowRef)
+            onDelete: !coming && (undecided || _messagesDeletable(rowRef))
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
             allowsEdit:
+                !coming &&
                 !undecided &&
                 rowRef.watch(activeChatPermissionsProvider).edit &&
                 chatMessagesEditable(
