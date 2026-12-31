@@ -330,6 +330,7 @@ void main() {
           check(stopped()).length.equals(stops ? 1 : 0);
           final last = (await next.chats.get(chat))!.messages.last;
           check(last.streaming).isFalse();
+          check(last.role).equals('assistant');
           if (!stops) check(last.content).contains('Low tide is at noon.');
         });
       }
@@ -367,8 +368,7 @@ void _answers(
     200,
     {
       'messages': [
-        if ((uri.queryParameters['offset'] ?? '0') == '0')
-          ...uri.queryParameters['order'] == 'latest' ? rows.reversed : rows,
+        if ((uri.queryParameters['offset'] ?? '0') == '0') ...rows,
       ],
       if (uri.queryParameters['order'] == 'latest')
         'pagination': {'order': 'latest'},

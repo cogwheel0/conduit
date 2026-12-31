@@ -440,6 +440,46 @@ void main() {
     check((await shown()).last.$3).isFalse();
   });
 
+  // The end is told some steps after the rows were served, at each a little later: the
+  // read has them, and the app still works on them.
+  for (final opened in [true, false]) {
+    for (var steps = 0; steps < 60; steps += 5) {
+      test('is whole where it ends $steps steps after its words were read, '
+          '${opened ? 'in an open chat' : 'as the chat is opened'}', () async {
+        begins();
+        void soon() => unawaited(() async {
+          for (var i = 0; i < steps; i++) {
+            await Future<void>.delayed(Duration.zero);
+          }
+          ends();
+        }());
+        if (opened) {
+          await open();
+          await event(ConduitEvents.turnStarted);
+          asRead = soon;
+          frame('session.info', {'running': true, 'pending': pending});
+          await event(ConduitEvents.turnFinished);
+        } else {
+          await chats.get(_chat);
+          told.clear();
+          asRead = soon;
+          subscribeWindow(events, turns, 'window', [_chat]);
+          // Followed to its end, or over before it could be.
+          await Future.any([
+            event(ConduitEvents.turnFinished),
+            event(ConduitEvents.chatsChanged, (it) => it['chatId'] == _chat),
+          ]);
+          if (of(ConduitEvents.turnStarted).isNotEmpty) {
+            await event(ConduitEvents.turnFinished);
+          }
+        }
+        final last = (await shown()).last;
+        check((last.$1, last.$3)).equals(('assistant', false));
+        check(last.$2).endsWith('The list is tidy.');
+      });
+    }
+  }
+
   for (final (what, waits) in [
     ('', const <Map<String, Object?>>[]),
     (', its approval waiting', [approval]),

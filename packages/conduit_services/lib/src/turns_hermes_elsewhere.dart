@@ -33,6 +33,14 @@ extension _HermesElsewhere on TurnsService {
     final news = _HermesNews(service, sessionId);
     HermesTurnPlace? place;
     var ran = false;
+    // An older gateway names none.
+    String? turnId;
+    bool goesOn() {
+      final now = service.runningTurnFor(sessionId)?.id;
+      return _hermesRuns(service, sessionId) &&
+          (now == null || turnId == null || now == turnId);
+    }
+
     // Null where there is nothing to show of it.
     Future<List<ChatMessage>?> read({required bool atEnd}) async {
       // Asked first: that is what attaches the session, and has its state.
@@ -40,16 +48,20 @@ extension _HermesElsewhere on TurnsService {
       if (!stands() || !atEnd && !_hermesRuns(service, sessionId)) return null;
       ran = true;
       final began = service.runningTurnFor(sessionId);
-      final rows = await hermes.transcript(sessionId, reload: true);
-      if (!stands()) return null;
-      final now = service.runningTurnFor(sessionId);
+      turnId ??= began?.id;
+      late List<ChatMessage> rows;
+      late bool ranBefore, running;
+      do {
+        ranBefore = goesOn();
+        rows = await hermes.transcript(sessionId, reload: true);
+        if (!stands()) return null;
+        running = goesOn();
+        // Read as it ended, it can lack its last words.
+      } while (ranBefore && !running);
       final here = place = hermesTurnPlaceNow(
         rows,
         place ?? hermesTurnPlace(rows, began),
       );
-      final running =
-          _hermesRuns(service, sessionId) &&
-          (now == null || began == null || now.id == here.key);
       if (!atEnd && !running) return null;
       final turns = _sessionOf(chatId)?.hermesTurns.values ?? const [];
       return [
@@ -73,11 +85,8 @@ extension _HermesElsewhere on TurnsService {
     try {
       final messages = await read(atEnd: false);
       if (messages == null) {
-        // It ended as it was read: what is there of it can be the half.
-        if (ran && stands() && !isRunning(chatId)) {
-          await hermes.transcript(sessionId, reload: true);
-          _announce(chatId);
-        }
+        // It ended as it was read.
+        if (ran && stands() && !isRunning(chatId)) _announce(chatId);
         return;
       }
       if (isRunning(chatId) ||
