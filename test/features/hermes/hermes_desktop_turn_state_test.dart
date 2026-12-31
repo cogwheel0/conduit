@@ -663,8 +663,9 @@ void main() {
       await service.steer('stored-bot', 'hello');
       await service.queue('stored-bot', 'later');
       await service.renameSession('stored-bot', 'Renamed');
-      await service.resolveApprovalChoiceForSession(
-        'stored-bot',
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'stored-bot',
         approvalId: 'req-1',
         choice: 'once',
       );

@@ -1519,8 +1519,20 @@ void main() {
       }, seq: 9);
       await _settle();
 
-      await service.resolveApprovalChoiceForSession(
-        'local-1',
+      await check(
+        service.resolveApprovalChoice(
+          '',
+          storedSessionId: 'local-1',
+          approvalId: 'prompt-a',
+          choice: 'once',
+          stillValid: () => false,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(gateway.calls('approval.respond')).isEmpty();
+
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'local-1',
         approvalId: 'prompt-a',
         choice: 'once',
       );
@@ -1971,8 +1983,9 @@ void main() {
       await _settle();
       check(shown.where((e) => e.type == 'approval.request')).length.equals(32);
 
-      await service.resolveApprovalChoiceForSession(
-        'local-1',
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'local-1',
         approvalId: 'prompt-33',
         choice: 'once',
       );
