@@ -25,7 +25,9 @@ final class ChatShareForbiddenException implements Exception {
 /// the chat's row holds, which another reader may have recorded since.
 ///
 /// Throws [ChatShareForbiddenException] where Open WebUI refuses it for want
-/// of `chat.share`, and LibreChat for want of the role's `SHARED_LINKS`.
+/// of `chat.share`, and LibreChat for want of the role's `SHARED_LINKS`; and
+/// [RightsUnread], with nothing made, where LibreChat can't say what the role
+/// may.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
   String conversationId, {
@@ -77,6 +79,39 @@ Future<ChatShareLink> shareConversationLink(
   }
 }
 
+/// Throws unless the LibreChat [account]'s role may make links others can open.
+///
+/// LibreChat makes a link for a role that may not, too, and answers as for any
+/// other: only its owner can open it, and nothing in the answer says so.
+Future<void> _requireLibreChatSharing(
+  dynamic ref,
+  LibreChatAccount account,
+) async {
+  final ProviderContainer container = ref is ProviderContainer
+      ? ref
+      : ref.container;
+  var rights = lastServerAnswerWhileRefreshed(
+    container.read(libreChatCapabilitiesProvider),
+  );
+  if (rights == null) {
+    forgetFailure(container, libreChatCapabilitiesProvider);
+    try {
+      rights = await readFirstAnswer(
+        container,
+        libreChatCapabilitiesProvider,
+      ).timeout(kChatShareLinkLookupTimeout);
+    } on TimeoutException {
+      throw const RightsUnread(null);
+    } catch (error) {
+      throw RightsUnread(error);
+    }
+    if (container.read(activeLibreChatAccountProvider)?.id != account.id) {
+      throw StateError('Another LibreChat account is in use by now.');
+    }
+  }
+  if (!rights.sharedLinks) throw const ChatShareForbiddenException();
+}
+
 Future<ChatShareLink> _shareLibreChatConversation(
   dynamic ref,
   String conversationId, {
@@ -97,6 +132,9 @@ Future<ChatShareLink> _shareLibreChatConversation(
       shown: unconfirmedShareId ?? stored?.shareId,
       server: existing,
     );
+    if (plan.action != LibreChatPublishAction.copy) {
+      await _requireLibreChatSharing(ref, account);
+    }
     final String shareId;
     try {
       shareId = switch (plan.action) {
@@ -110,7 +148,7 @@ Future<ChatShareLink> _shareLibreChatConversation(
     } on LibreChatApiException catch (error) {
       // A 403 of LibreChat's own is only ever that; a proxy's page is none.
       if (error.statusCode != 403 || !error.inItsJson) rethrow;
-      // The role was not known, or has changed: the sheet asks for it again.
+      // The role has changed: the sheet asks for it again.
       ref.invalidate(libreChatCapabilitiesProvider);
       throw const ChatShareForbiddenException();
     }

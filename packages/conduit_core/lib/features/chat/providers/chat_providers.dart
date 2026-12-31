@@ -164,9 +164,12 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         keptByHermes,
         toldConnectionOf,
         toldThroughAccount;
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
+import 'package:conduit_core/utils/read_settled.dart'
+    show forgetFailure, readFirstAnswer;
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';

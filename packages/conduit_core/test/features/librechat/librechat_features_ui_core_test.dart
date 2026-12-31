@@ -17,6 +17,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -239,6 +240,29 @@ void main() {
   }
 
   group('share links', () {
+    /// The role's shared-link permissions, as LibreChat serves them.
+    void rolePermits({required bool links, bool? public}) => fake
+      ..on(
+        'GET',
+        '/api/roles/(.+)',
+        (request, match) => FakeLibreChatResponse.json({
+          'permissions': {
+            'SHARED_LINKS': {
+              'CREATE': links,
+              'SHARE': links,
+              'SHARE_PUBLIC': public ?? links,
+            },
+          },
+        }),
+      )
+      ..on(
+        'GET',
+        '/api/endpoints',
+        (request, match) => FakeLibreChatResponse.json(<String, Object>{}),
+      );
+
+    setUp(() => rolePermits(links: true));
+
     test('create, re-snapshot and delete a LibreChat link', () async {
       String? linked;
       Object? patch;
@@ -482,27 +506,6 @@ void main() {
       check(stored.shareId).equals('s1');
     });
 
-    /// The role's shared-link permissions, as LibreChat serves them.
-    void rolePermits({required bool links}) => fake
-      ..on(
-        'GET',
-        '/api/roles/(.+)',
-        (request, match) => FakeLibreChatResponse.json({
-          'permissions': {
-            'SHARED_LINKS': {
-              'CREATE': links,
-              'SHARE': links,
-              'SHARE_PUBLIC': links,
-            },
-          },
-        }),
-      )
-      ..on(
-        'GET',
-        '/api/endpoints',
-        (request, match) => FakeLibreChatResponse.json(<String, Object>{}),
-      );
-
     test('a share sheet learns of a link made elsewhere before it shows',
         () async {
       rolePermits(links: true);
@@ -590,6 +593,8 @@ void main() {
     for (final linked in [false, true]) {
       test('a role that may not is told as that when the server refuses to '
           '${linked ? 'update' : 'make'} the link', () async {
+        // May still, when the press asks; not by the time the link is made.
+        await container.read(libreChatCapabilitiesProvider.future);
         rolePermits(links: false);
         fake.on(
           'GET',
@@ -621,6 +626,110 @@ void main() {
         check(now.sharedLinks).isFalse();
       });
     }
+
+    for (final linked in [false, true]) {
+      final change = linked ? 'updated' : 'made';
+
+      /// Presses Share while the role is not known, [read] being what asking
+      /// for it once more gives; what was sent to change a link.
+      Future<List<String>> pressed(
+        Future<void> Function(Future<ChatShareLink> link) expected, {
+        required void Function() read,
+      }) async {
+        final sent = <String>[];
+        fake
+          ..on(
+            'GET',
+            '/api/share/link/lc-1',
+            (request, match) => FakeLibreChatResponse.json({
+              'success': linked,
+              if (linked) 'shareId': 'web',
+            }),
+          )
+          ..on(
+            'GET',
+            '/api/roles/(.+)',
+            (request, match) =>
+                FakeLibreChatResponse.text('broken', statusCode: 500),
+          );
+        // LibreChat makes the link all the same, for its owner alone.
+        for (final method in ['POST', 'PATCH']) {
+          fake.on(method, '/api/share/(.+)', (request, match) {
+            sent.add(method);
+            return FakeLibreChatResponse.json({'shareId': 'web'});
+          });
+        }
+        final chat = await listedChat('lc-1');
+        final shown = await lookUpChatShareLink(
+          container,
+          chat,
+          timeout: const Duration(milliseconds: 200),
+        );
+        check(shown.canPublish).isTrue();
+        read();
+        await expected(
+          shareConversationLink(
+            container,
+            conversationScopedId(chat),
+            unconfirmedShareId: linked ? 'web' : '',
+          ),
+        );
+        return sent;
+      }
+
+      test('no link is $change that only its owner could open', () async {
+        final sent = await pressed(
+          (link) => check(link).throws<ChatShareForbiddenException>(),
+          read: () => rolePermits(links: true, public: false),
+        );
+        check(sent).isEmpty();
+      });
+
+      test('no link is $change while the role can\'t be read', () async {
+        final sent = await pressed(
+          (link) => check(link).throws<RightsUnread>(
+            (it) => it
+                .has((error) => error.cause, 'cause')
+                .isA<LibreChatApiException>()
+                .has((error) => error.statusCode, 'statusCode')
+                .equals(500),
+          ),
+          read: () {},
+        );
+        check(sent).isEmpty();
+      });
+
+      test('a link is $change once the role is read at the press', () async {
+        final sent = await pressed(
+          (link) async => check((await link).shareId).equals('web'),
+          read: () => rolePermits(links: true),
+        );
+        check(sent).deepEquals([linked ? 'PATCH' : 'POST']);
+      });
+    }
+
+    test('a link there is, never shown, is handed out whatever the role',
+        () async {
+      fake
+        ..on(
+          'GET',
+          '/api/share/link/lc-1',
+          (request, match) =>
+              FakeLibreChatResponse.json({'success': true, 'shareId': 'web'}),
+        )
+        ..on(
+          'GET',
+          '/api/roles/(.+)',
+          (request, match) =>
+              FakeLibreChatResponse.text('broken', statusCode: 500),
+        );
+      final link = await shareConversationLink(
+        container,
+        conversationScopedId(await listedChat('lc-1')),
+        unconfirmedShareId: '',
+      );
+      check(link.shareId).equals('web');
+    });
 
     test('the role is asked beside the link, not after it', () async {
       // The link answers only once the role has been asked for: a look-up
