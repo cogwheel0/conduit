@@ -25,7 +25,7 @@ const _chat = 'srv-shelves';
 void main() {
   late FakeOpenWebUiServer server;
   late AppDatabase db;
-  late FakeSyncApiClient client;
+  late _Client client;
   late PullSync pull;
   late OutboxDrainer drainer;
   late List<Map<String, dynamic>> saves;
@@ -41,7 +41,7 @@ void main() {
     clock = _Clock();
     server = FakeOpenWebUiServer(nowEpochSeconds: () => clock.now);
     saves = [];
-    client = FakeSyncApiClient(server)
+    client = _Client(server)
       ..onUpdateChat = (_, blob) => saves.add(blob);
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -289,6 +289,76 @@ void main() {
     await nothingWaits();
   });
 
+  /// The server ends the answer, within the second that the chat is dated.
+  void endsInItsSecond() {
+    clock.now = dated();
+    server.saveFromTask(_chat, {
+      'history': {
+        'messages': {
+          'a1': {...there(), 'content': 'The top one.', 'done': true},
+        },
+      },
+    });
+    check(dated()).equals(clock.now);
+  }
+
+  test('a rating goes once the answer is whole, though the chat keeps its date',
+      () async {
+    await start('kettle-model', here: {'annotation': {'rating': 1}});
+    await sync();
+    check((await db.chatsDao.getChat(_chat))!.serverUpdatedAt).equals(dated());
+
+    endsInItsSecond();
+    await pull.pullChat(_chat);
+    await sync();
+    check(there()['annotation']).isA<Map>().deepEquals({'rating': 1});
+    await sync();
+    check((await here()).content).equals('The top one.');
+    check(saves).length.equals(1);
+    await nothingWaits();
+  });
+
+  for (final whole in [true, false]) {
+    test('an answer that ${whole ? 'ends' : 'gets words'} on the server between the '
+        'two reads of a push that saves nothing is '
+        '${whole ? 'taken by the next pull' : 'no news yet'}', () async {
+      await start('kettle-model');
+      await sync();
+      check((await db.chatsDao.getChat(_chat))!.serverUpdatedAt)
+          .equals(dated());
+      await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+        const MessagesCompanion(dirty: Value(true)),
+      );
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: _chat,
+        payload: const {'v': 2},
+      );
+      var reads = 0;
+      client.onRead = () {
+        if (++reads != 2) return;
+        if (whole) return endsInItsSecond();
+        clock.now = dated();
+        server.saveFromTask(_chat, {
+          'history': {
+            'messages': {
+              'a1': {...there(), 'content': 'The'},
+            },
+          },
+        });
+      };
+      await drainer.drain();
+      check(reads).equals(2);
+      check(saves).isEmpty();
+      client.onRead = null;
+      check((await db.chatsDao.getChat(_chat))!.heldUnread).equals(whole);
+
+      await sync();
+      check((await here()).content).equals(whole ? 'The top one.' : '');
+      await nothingWaits();
+    });
+  }
+
   test('an update with nothing in it is done without a save', () async {
     await start('kettle-model');
     await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
@@ -305,6 +375,19 @@ void main() {
     check(dated()).equals(date);
     await nothingWaits();
   });
+}
+
+final class _Client extends FakeSyncApiClient {
+  _Client(super.server);
+
+  /// Before each read of the chat.
+  void Function()? onRead;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) {
+    onRead?.call();
+    return super.getChatRaw(id);
+  }
 }
 
 final class _Clock implements SyncClock {
