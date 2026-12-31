@@ -631,6 +631,40 @@ void main() {
   });
 
   for (final reopened in [true, false]) {
+    test('with nothing shown yet and two turns that asked the same, the note '
+        'stays, ${reopened ? 'opened again' : 'read again'}', () async {
+      await ask([
+        const HermesRunError('Gone.', code: AnswerErrorCode.hermesUnsure),
+      ]);
+      final rows = [
+        {'id': 10, 'role': 'user', 'content': _asked},
+        {'id': 11, 'role': 'assistant', 'content': 'Closed since noon.'},
+        {'id': 12, 'role': 'user', 'content': _asked},
+        {'id': 13, 'role': 'assistant', 'content': _said},
+      ];
+      reopened
+          ? openAgain(rows)
+          : container
+                .read(chatMessagesProvider.notifier)
+                .setMessages(
+                  keepShownHermesMessageIds(
+                    read(rows),
+                    container.read(chatMessagesProvider),
+                  ),
+                );
+      final messages = container.read(chatMessagesProvider);
+      check([for (final message in messages) message.content])
+          .containsEqualInOrder(['Closed since noon.', _said]);
+      check(messages.where((message) => message.error != null))
+          .length
+          .equals(1);
+      check(messages.map((message) => message.id).toSet())
+          .length
+          .equals(messages.length);
+    });
+  }
+
+  for (final reopened in [true, false]) {
     test('an answer with a hole whose end was not heard is shown until Hermes '
         'has all of it, and not beside that, '
         '${reopened ? 'opened again' : 'read again'}', () async {
@@ -645,6 +679,7 @@ void main() {
                   ),
                 );
       await ask([...live, _receipt(10)]);
+      service.newestRow = 13;
       await ask([
         _toolStarts,
         _toolEnds,
