@@ -258,6 +258,13 @@ pub struct NotePane {
     retrying: bool,
     /// Recordings sent to conduitd (`notes.addRecording`) not answered yet.
     recordings_out: u32,
+    /// Recordings held until their own account is active.
+    recordings_held: Vec<recordings::Recording>,
+    /// The account a recording was stored for while another was active: the
+    /// waiting recordings shown are from before it.
+    recordings_unread: Option<String>,
+    /// The note was deleted here: nothing of it is kept any more.
+    discarded: bool,
     /// Counts this pane's saves that landed: a refresh asked before one is
     /// older than what the server holds (a title saved meanwhile).
     saves_landed: u64,
@@ -341,17 +348,27 @@ impl NotePane {
                     this.save_now(cx);
                 }
             }),
-            // A draft held for its account is saved once that account is
-            // active again.
+            // A draft or a recording held for its account is saved once that
+            // account is active again.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
                 let active = accounts.read(cx).active().map(|a| a.id.clone());
                 // Another account in charge: a recording started under the
                 // last one stops (the one held-recording check).
                 this.playable_changed(cx);
-                if this.held_for_account && active.is_some() && active == this.opened_under {
-                    this.held_for_account = false;
+                if active.is_none() {
+                    this.settle_for_quit(cx);
+                    return;
+                }
+                if this.recordings_unread == active {
+                    this.recordings_unread = None;
+                    this.refresh_recordings(cx);
+                }
+                let draft = this.held_for_account && active == this.opened_under;
+                if draft || this.recordings_held.iter().any(|r| r.account == active) {
+                    this.held_for_account &= !draft;
                     this.save_now(cx);
                 }
+                this.settle_for_quit(cx);
             }),
             cx.observe(&audio, |_, _, cx| cx.notify()),
             cx.subscribe_in(&stores.connection, window, |this, _, e, window, cx| {
@@ -417,6 +434,9 @@ impl NotePane {
             quit_waiters: vec![],
             retrying: false,
             recordings_out: 0,
+            recordings_held: vec![],
+            recordings_unread: None,
+            discarded: false,
             saves_landed: 0,
             refresh_asked: 0,
             run_waiters: vec![],
@@ -489,13 +509,14 @@ impl NotePane {
 
     /// Still saving, something to save (a failed save's retry too), a
     /// recording or dictation still to come in or on its way to conduitd, or
-    /// a draft held for its account.
+    /// a draft or recording held for its account.
     pub fn is_busy(&self) -> bool {
         self.saving_rev.is_some()
             || self._debounce.is_some()
             || self.recorder.is_some()
             || self.run.is_some()
             || self.recordings_out > 0
+            || !self.recordings_held.is_empty()
             || self.held_for_account
     }
 

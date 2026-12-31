@@ -1041,14 +1041,18 @@ final class NotesService {
       file,
       pageId: request.pageId,
     );
-    // Another account may have opened and listed this note id meanwhile:
-    // its list is not this request's answer.
-    _requireRecordingStill(request.noteId, account);
     if (!staged) {
+      _requireRecordingStill(request.noteId, account);
       throw const RpcError(
         code: ConduitErrorCodes.serverError,
         debugMessage: 'the recording could not be kept',
       );
+    }
+    // Kept in its own account's storage, whoever is in charge by now. Another
+    // account may have opened and listed this note id meanwhile: its list is
+    // not this request's answer.
+    if (!account.isCurrent) {
+      return NoteRecordings(noteId: request.noteId, recordings: const []);
     }
     return _recordingsOf(request.noteId, recorder);
   }
