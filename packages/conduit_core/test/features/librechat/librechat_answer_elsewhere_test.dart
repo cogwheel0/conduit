@@ -288,6 +288,34 @@ void main() {
     check(answer()).equals('When is low tide? | At noon.');
   });
 
+  test('a chat that ends in a stopped answer is read again once, not each time',
+      () async {
+    stored([
+      _question('q2', 'And at spring tide?', parent: 'a1'),
+      {..._reply('a2', 'At', to: 'q2'), 'unfinished': true},
+    ], minute: 1);
+    // The list's own pull reads its messages, not the chat by itself.
+    Iterable<FakeLibreChatRequest> read() => device.libreChat.requests.where(
+      (request) => request.path.endsWith('/convos/$_chat'),
+    );
+    Future<void> looks() async {
+      final pulls = app.read(libreChatListPullsProvider);
+      final looked = nextLook();
+      comesBack('front');
+      await looked;
+      await _reaches(app, libreChatListPullsProvider, (now) => now > pulls);
+      await pumpEventQueue(times: 100);
+    }
+
+    await looks();
+    await shows('When is low tide? | At noon. | And at spring tide? | At');
+    final before = read().length;
+    for (var i = 0; i < 3; i++) {
+      await looks();
+    }
+    check(read()).length.equals(before + 1);
+  });
+
   test('nobody is asked about a chat that is no LibreChat chat of the account',
       () async {
     final before = askedStatus().length;

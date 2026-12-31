@@ -1105,12 +1105,12 @@ Future<void> _listLibreChatChat(
 }
 
 /// Fetches [conversationId] into the LibreChat database, after a turn ended.
-Future<void> _pullLibreChatConversation(
+Future<bool> _pullLibreChatConversation(
   LibreChatSyncEngine? engine,
   String conversationId,
 ) async {
   try {
-    await engine?.pullChat(conversationId);
+    return await engine?.pullChat(conversationId) ?? false;
   } catch (error, stackTrace) {
     DebugLogger.error(
       'pull-after-turn-failed',
@@ -1118,6 +1118,7 @@ Future<void> _pullLibreChatConversation(
       error: error,
       stackTrace: stackTrace,
     );
+    return false;
   }
 }
 
@@ -1178,6 +1179,13 @@ final _libreChatEndedRepliesProvider = Provider<Map<String, int>>((ref) {
   return {};
 });
 
+/// The message each chat ended in as it was read again for its half answer. A reply
+/// that was stopped stays marked as half there: one more read brings nothing.
+final _libreChatReadAgainProvider = Provider<Map<String, String>>((ref) {
+  ref.watch(activeLibreChatAccountProvider.select((account) => account?.id));
+  return {};
+});
+
 /// What the server says of the reply it writes in [chat] now, or null with
 /// whether [chat] was read again: a reply that ended after [chat] was read is
 /// only half there.
@@ -1193,6 +1201,7 @@ Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
   // and its server is told nothing of this chat.
   final engine = ref.read(libreChatSyncEngineProvider) as LibreChatSyncEngine?;
   final ended = ref.read(_libreChatEndedRepliesProvider) as Map<String, int>;
+  final read = ref.read(_libreChatReadAgainProvider) as Map<String, String>;
   for (var tries = 1; ; tries++) {
     try {
       final status = await streams.status(chatId);
@@ -1215,8 +1224,9 @@ Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
       tail != null &&
       (tail.role == 'user' ||
           tail.metadata?[kLibreChatUnfinishedReplyKey] == true);
-  if (half) await _pullLibreChatConversation(engine, chatId);
-  return (null, half);
+  if (!half || read[chatId] == tail.id) return (null, false);
+  if (await _pullLibreChatConversation(engine, chatId)) read[chatId] = tail.id;
+  return (null, true);
 }
 
 /// What [lookAtLibreChatReply] found.
