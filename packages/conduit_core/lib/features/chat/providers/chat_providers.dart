@@ -278,6 +278,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
+    show hermesConnectionIdentityInUse;
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
 import 'package:conduit_core/features/push/models/push_status.dart'

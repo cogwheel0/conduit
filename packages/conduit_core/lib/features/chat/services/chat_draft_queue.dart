@@ -1,5 +1,5 @@
-/// Drafts queued behind a running response, on every backend but a Hermes
-/// Desktop Gateway (which keeps a queue of its own).
+/// Drafts queued behind a running response, in every chat but those a Hermes
+/// Desktop Gateway keeps (it has a queue of its own).
 ///
 /// Like Open WebUI's own queue, every draft waiting when the response finishes
 /// is combined into one next message (text joined by a blank line, attachments
@@ -39,7 +39,7 @@ import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
-    show isHermesDesktopComposer, mentionsGoAsMarkup;
+    show hermesTakesBusyMessages, mentionsGoAsMarkup;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show
         composerDraftContextProvider,
@@ -176,14 +176,14 @@ Object? chatDraftQueueAccount(dynamic read, ChatDraftQueueChat kind) =>
     };
 
 /// Whether the conversation on screen takes queued turns: any chat, on every
-/// backend, but one whose answers come from a Hermes Desktop Gateway, which
-/// takes a busy turn's messages itself (`turns.steer`).
+/// backend, but one a Hermes Desktop Gateway keeps, which takes a busy turn's
+/// messages itself (`turns.steer`).
 bool _queueableRoute(dynamic read) {
   final active = read(activeConversationProvider) as Conversation?;
   final model = read(selectedModelProvider);
   return active != null &&
       model != null &&
-      !isHermesDesktopComposer(read, model as Model);
+      !hermesTakesBusyMessages(read, model as Model, active);
 }
 
 /// Whether the visible queue's batch could go now. An Open WebUI chat still

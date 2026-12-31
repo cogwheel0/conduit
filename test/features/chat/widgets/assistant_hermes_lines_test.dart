@@ -5,6 +5,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show streamingHapticsEnabledProvider;
@@ -84,4 +86,64 @@ void main() {
           .isEmpty();
     });
   }
+
+  testWidgets('a thought goes where Hermes hides it, and is back once it shows '
+      'it', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          textToSpeechControllerProvider.overrideWith(_Silent.new),
+          streamingHapticsEnabledProvider.overrideWithValue(false),
+          activeHermesThoughtsShownProvider.overrideWith(
+            (ref) => ref.watch(_shows),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AssistantMessageWidget(
+              message: ChatMessage(
+                id: 'tide',
+                role: 'assistant',
+                content: 'High at six.',
+                timestamp: DateTime.utc(2026),
+                model: hermes,
+                metadata: withHermesThoughts(null, [(at: 0, text: 'The moon.')]),
+              ),
+              isStreaming: false,
+              showFollowUps: false,
+              animateOnMount: false,
+              onCopy: () {},
+              onRegenerate: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AssistantMessageWidget)),
+    );
+    for (final shows in [true, false, true]) {
+      container.read(_shows.notifier).set(shows);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      check(find.textContaining('High at six.', findRichText: true).evaluate())
+          .isNotEmpty();
+      check(
+        because: '$shows',
+        find.textContaining('Thought', findRichText: true).evaluate(),
+      ).length.equals(shows ? 1 : 0);
+    }
+  });
 }
+
+final class _Shows extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool value) => state = value;
+}
+
+final _shows = NotifierProvider<_Shows, bool>(_Shows.new);

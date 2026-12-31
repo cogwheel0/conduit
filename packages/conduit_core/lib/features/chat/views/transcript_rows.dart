@@ -356,10 +356,11 @@ bool _isHermesToolStatus(ChatStatusUpdate status) =>
     status.action?.startsWith('hermes_tool_') ?? false;
 
 /// Whether [message] says or holds anything of an answer, a tool's work alone
-/// included: not one that was stopped before its first word.
-bool holdsAnswer(ChatMessage message) =>
+/// included: not one that was stopped before its first word. What Hermes thought
+/// counts where that is [thoughtsShown].
+bool holdsAnswer(ChatMessage message, {bool thoughtsShown = true}) =>
     message.content.trim().isNotEmpty ||
-    hermesThoughtsOf(message.metadata).isNotEmpty ||
+    (thoughtsShown && hermesThoughtsOf(message.metadata).isNotEmpty) ||
     (message.attachmentIds?.isNotEmpty ?? false) ||
     (message.files?.isNotEmpty ?? false) ||
     (message.output?.isNotEmpty ?? false) ||
@@ -375,10 +376,11 @@ bool canCollapseGroupedAssistantRow(
   ChatMessage message, {
   required bool showModelHeader,
   required bool showActionBar,
+  bool thoughtsShown = true,
 }) {
   return !showModelHeader &&
       !showActionBar &&
-      !holdsAnswer(message) &&
+      !holdsAnswer(message, thoughtsShown: thoughtsShown) &&
       message.statusHistory.isEmpty &&
       message.followUps.isEmpty &&
       message.error == null;

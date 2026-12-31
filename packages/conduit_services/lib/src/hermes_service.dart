@@ -7,6 +7,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
@@ -114,6 +115,11 @@ final class HermesService {
       hermesSessionsShownOtherwiseProvider,
       (_, _) => _announce(),
     );
+    // The windows read their chats again, with their thoughts or without.
+    _thinkingWatch = _container.listen<int>(
+      hermesThinkingChangesProvider,
+      (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
+    );
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -159,6 +165,7 @@ final class HermesService {
 
   ProviderSubscription<bool>? _scheduledWatch;
   ProviderSubscription<int>? _askedWatch;
+  ProviderSubscription<int>? _thinkingWatch;
   ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
   _titleWatch;
 
@@ -184,6 +191,7 @@ final class HermesService {
     connection.dispose();
     _scheduledWatch?.close();
     _askedWatch?.close();
+    _thinkingWatch?.close();
     _titleWatch?.close();
   }
 

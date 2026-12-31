@@ -286,7 +286,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // A classified failure's text is its error copy, not an answer,
           // unless Hermes marks it as the partial reply so far.
           final errorCopy = surface != null && !surface.partial;
-          if (answer.unheardThought(payload['reasoning']) case final thought?) {
+          // Not sent while it was written, as where the user's Hermes shows none.
+          // Then it isn't taken up at all: another server can store this answer.
+          final thought = answer.unheardThought(payload['reasoning']);
+          if (thought != null && (showsThinkingIn(binding.storedId) ?? false)) {
             controller.add(thought);
           }
           final whole = errorCopy ? null : answer.complete(content);
@@ -1904,40 +1907,39 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
   Future<void> _runtimeResolveApprovalChoice(
     String runId, {
+    String? storedSessionId,
     required String approvalId,
     required String choice,
+    bool Function()? stillValid,
   }) async {
     if (!const {'once', 'session', 'always', 'deny'}.contains(choice)) {
       throw ArgumentError.value(choice, 'choice');
+    }
+    if (storedSessionId != null) {
+      runId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
     if (_canonical) {
       // A session authority asks approvals as events, by prompt id. One it
       // no longer lists was settled elsewhere, which closes the card too.
-      await _answerCanonicalPrompt(runId, approvalId, value: choice);
+      await _answerCanonicalPrompt(
+        runId,
+        approvalId,
+        value: choice,
+        stillValid: stillValid,
+      );
     } else {
       // [approvalId] is the server request's id; `expired` means another
       // surface or the deadline settled it first, which closes it too.
-      await _answerServerRequest(runId, approvalId, {'choice': choice});
+      await _answerServerRequest(runId, approvalId, {
+        'choice': choice,
+      }, stillValid: stillValid);
     }
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
       runtimeId: runId,
       requestId: approvalId,
-    );
-  }
-
-  Future<void> _runtimeResolveApprovalChoiceForSession(
-    String storedSessionId, {
-    required String approvalId,
-    required String choice,
-  }) async {
-    final binding = await _resume(storedSessionId);
-    await _runtimeResolveApprovalChoice(
-      binding.runtimeId,
-      approvalId: approvalId,
-      choice: choice,
     );
   }
 

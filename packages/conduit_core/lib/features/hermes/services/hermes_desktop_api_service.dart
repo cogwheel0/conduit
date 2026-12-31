@@ -1440,21 +1440,16 @@ final class HermesDesktopApiService
   );
   Future<void> resolveApprovalChoice(
     String runtimeId, {
+    String? storedSessionId,
     required String approvalId,
     required String choice,
+    bool Function()? stillValid,
   }) => _runtimeResolveApprovalChoice(
     runtimeId,
+    storedSessionId: storedSessionId,
     approvalId: approvalId,
     choice: choice,
-  );
-  Future<void> resolveApprovalChoiceForSession(
-    String storedSessionId, {
-    required String approvalId,
-    required String choice,
-  }) => _runtimeResolveApprovalChoiceForSession(
-    storedSessionId,
-    approvalId: approvalId,
-    choice: choice,
+    stillValid: stillValid,
   );
   Future<void> respondToDecision({
     required String runtimeId,
@@ -1504,6 +1499,7 @@ final class HermesDesktopApiService
     unawaited(_sessionTurnStateChanges.close());
     unawaited(_transcriptChanges.close());
     unawaited(_todoChanges.close());
+    unawaited(_thinking.changes.close());
     unawaited(_workingDirectoryChanges.close());
     unawaited(_sessionTitleChanges.close());
     unawaited(_backgroundWorkHints.close());

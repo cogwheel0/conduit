@@ -68,8 +68,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _queueDisconnects ??= _rpc.disconnects.listen(
       (_) => _forgetQueuesOnDisconnect(),
     );
-    _announceQueuesOnConnect();
-    _readUnheardEnds();
+    _connected();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
       _turnUsage.observe(event, socket: _rpc.socketGeneration);

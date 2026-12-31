@@ -299,15 +299,19 @@ bool _isOfHermes(String? chatId, String? model) =>
 /// The same with what Hermes thought where [metadata] places it, as any
 /// backend's thinking stands in an answer: for a page that shows both. Whoever
 /// wants the words takes [answerWordsAlone], before anything cuts the text.
+///
+/// The message keeps its thoughts also where they aren't [shown]
+/// ([hermesThoughtsShown]).
 String answerWithThoughts(
   String text, {
+  required bool shown,
   required String? chatId,
   required String? model,
   Map<String, dynamic>? metadata,
   bool streaming = false,
 }) {
   final thoughts = hermesThoughtsOf(metadata);
-  if (thoughts.isEmpty || !_isOfHermes(chatId, model)) {
+  if (!shown || thoughts.isEmpty || !_isOfHermes(chatId, model)) {
     return answerWordsAlone(
       text,
       chatId: chatId,
@@ -315,11 +319,11 @@ String answerWithThoughts(
       streaming: streaming,
     );
   }
-  final shown = StringBuffer();
+  final page = StringBuffer();
   void add(String part) {
     if (part.trim().isEmpty) return;
-    if (shown.isNotEmpty) shown.write('\n\n');
-    shown.write(shown.isEmpty ? part : part.replaceFirst(_leadingLines, ''));
+    if (page.isNotEmpty) page.write('\n\n');
+    page.write(page.isEmpty ? part : part.replaceFirst(_leadingLines, ''));
   }
 
   final placeFor = _placesIn(text, streaming: streaming);
@@ -339,7 +343,7 @@ String answerWithThoughts(
     );
   }
   add(readableHermesLines(text.substring(from), streaming: streaming));
-  return shown.toString();
+  return page.toString();
 }
 
 /// Where in [text] a thought from any place in it stands: before the next
@@ -370,23 +374,27 @@ final RegExp _leadingLines = RegExp(r'^\s*\n');
 /// [message] of chat [chatId], its text and its versions' as
 /// [answerWordsAlone] gives them; itself where that changes nothing.
 ChatMessage withWordsAlone(ChatMessage message, String? chatId) =>
-    _withAnswerText(message, chatId, thinking: false);
+    _withAnswerText(message, chatId, shown: false);
 
 /// The same as [answerWithThoughts] gives them.
-ChatMessage withThoughts(ChatMessage message, String? chatId) =>
-    _withAnswerText(message, chatId, thinking: true);
+ChatMessage withThoughts(
+  ChatMessage message,
+  String? chatId, {
+  required bool shown,
+}) => _withAnswerText(message, chatId, shown: shown);
 
 ChatMessage _withAnswerText(
   ChatMessage message,
   String? chatId, {
-  required bool thinking,
+  required bool shown,
 }) {
   if (message.role != 'assistant') return message;
   final text = answerWithThoughts(
     message.content,
     chatId: chatId,
     model: message.model,
-    metadata: thinking ? message.metadata : null,
+    shown: shown,
+    metadata: message.metadata,
     streaming: message.isStreaming,
   );
   var changed = text != message.content;

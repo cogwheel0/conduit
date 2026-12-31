@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -325,7 +326,9 @@ void main() {
         if (method == 'prompt.submit') {
           scheduleMicrotask(() => scheduleMicrotask(acknowledged.complete));
         }
-        return null;
+        return method == 'config.get'
+            ? const {'value': 'medium', 'display': 'show'}
+            : null;
       };
       final response = await service.streamDesktopResponse(
         HermesChatInput.text('When do the boats leave?'),
@@ -595,6 +598,106 @@ void main() {
       check(events.whereType<HermesFinalOutput>().single.text)
           .equals('Low at six.');
     });
+  });
+
+  test('a thought that comes only with the end is taken up as the user has '
+      'Hermes show thinking, and stored ones stay in the rows', () async {
+    const said = {'role': 'assistant', 'content': 'Low at six.'};
+    for (final authority in [false, true]) {
+      for (final (display, shown) in [
+        ('show', true),
+        ('hide', false),
+        // It says nothing of it.
+        (null, null),
+      ]) {
+        final gateway = _Gateway(authority: authority)
+          ..handler = (method, _) => method == 'config.get'
+              ? {'value': 'medium', 'display': ?display}
+              : null;
+        final rest = _Rest()
+          ..messages = [
+            {'id': 1, 'role': 'user', 'content': 'Tide tables for Saturday?'},
+            {'id': 2, ...said, 'reasoning': 'The moon.'},
+            {'id': 3, ...said, 'reasoning_content': 'The moon.'},
+          ];
+        final service = _service(gateway, rest);
+        final case_ = '$display, authority: $authority';
+        for (final rows in [
+          await service.getSessionMessages('stored-1'),
+          (await service.getSessionMessagesPage('stored-1')).messages,
+        ]) {
+          check(because: case_, rows).length.equals(3);
+          check(because: case_, [
+            for (final row in rows) ?row['reasoning'] ?? row['reasoning_content'],
+          ]).length.equals(2);
+        }
+        check(because: case_, service.showsThinkingIn('stored-1')).equals(shown);
+
+        final sent = await _send(service, gateway);
+        await sent.acknowledged;
+        gateway
+          ..send(gateway.numbered('message.start', {}))
+          ..send(gateway.numbered('message.delta', {'text': 'Low at six.'}))
+          ..send(
+            gateway.numbered('message.complete', {
+              'text': 'Low at six.',
+              'reasoning': 'The moon.',
+            }),
+          )
+          ..send(gateway.numbered('session.info', {'running': false}));
+        final events = await sent.events;
+        check(_text(events)).equals('Low at six.');
+        check(
+          because: case_,
+          events.whereType<HermesReasoningDelta>(),
+        ).length.equals(shown == true ? 1 : 0);
+      }
+    }
+  });
+
+  test('that is the setting of the profile a chat belongs to', () async {
+    final gateway = _Gateway()
+      ..handler = (method, params) => method == 'config.get'
+          ? {'display': params['profile'] == 'kelp' ? 'show' : 'hide'}
+          : null;
+    final service = _service(gateway);
+    await service.getSessionMessages('stored-1');
+    final bot = await service.openBotChat(
+      const HermesBot(name: 'kelp', title: 'Kelp', chatSessionId: 'bot-1'),
+    );
+    await pumpEventQueue();
+    check(service.showsThinkingIn(bot)).equals(true);
+    check(service.showsThinkingIn('stored-1')).equals(false);
+  });
+
+  test('the setting for that is read once for each connection, and nothing '
+      'waits for it', () async {
+    final gateway = _Gateway()
+      ..handler = (method, _) =>
+          method == 'config.get' ? _Gateway.silent : null;
+    final rest = _Rest()
+      ..messages = [
+        {'id': 1, 'role': 'user', 'content': 'Tide tables for Saturday?'},
+        {
+          'id': 2,
+          'role': 'assistant',
+          'content': 'Low at six.',
+          'reasoning': 'The moon.',
+        },
+      ];
+    final service = _service(gateway, rest);
+    fakeAsync((async) {
+      List<Map<String, dynamic>>? rows;
+      service.getSessionMessages('stored-1').then((it) => rows = it).ignore();
+      async.elapse(Duration.zero);
+      check(rows).isNotNull().last['reasoning'].equals('The moon.');
+    });
+    for (final asked in [1, 2]) {
+      await service.getSessionMessages('stored-1');
+      await service.getSessionMessagesPage('stored-1');
+      check(gateway.calls('config.get')).length.equals(asked);
+      await gateway.drop();
+    }
   });
 
   group('mixture of agents', () {

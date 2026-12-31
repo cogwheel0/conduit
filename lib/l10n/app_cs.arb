@@ -3214,6 +3214,8 @@
   "@channelDelete": {
     "description": "Button label to delete a channel"
   },
+  "channelLeaveRefused": "Conduit nemohl opustit „{channel}“. Zkuste to znovu.",
+  "channelDeleteRefused": "Conduit nemohl smazat „{channel}“. Zkuste to znovu.",
   "channelEdit": "Upravit kanál",
   "@channelEdit": {
     "description": "Button label to edit channel details"

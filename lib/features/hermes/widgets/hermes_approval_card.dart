@@ -58,7 +58,6 @@ class HermesApprovalCard extends StatelessWidget {
     );
 
     return ComposerPromptSurface(
-      semanticsLabel: l10n.hermesApprovalRequired,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -74,24 +73,20 @@ class HermesApprovalCard extends StatelessWidget {
                 color: theme.accentGraphic,
               ),
               const SizedBox(width: Spacing.sm),
-              Text(
-                l10n.hermesApprovalRequired,
-                style: AppTypography.standard.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: theme.textPrimary,
-                ),
-              ),
+              ComposerPromptHeading(l10n.hermesApprovalRequired),
             ],
           ),
           const SizedBox(height: Spacing.xs),
-          Text(
-            [
-              summary ?? l10n.hermesApprovalFallback,
-              if (access == 'read') l10n.hermesApprovalAccessReadOnly,
-              if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
-            ].join('\n'),
-            style: AppTypography.bodySmallStyle.copyWith(
-              color: theme.textSecondary,
+          ComposerPromptQuestion(
+            child: Text(
+              [
+                summary ?? l10n.hermesApprovalFallback,
+                if (access == 'read') l10n.hermesApprovalAccessReadOnly,
+                if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
+              ].join('\n'),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
             ),
           ),
           // A sandbox's folder or site: Always Allow saves it for good.

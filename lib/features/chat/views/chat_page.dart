@@ -210,6 +210,7 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
@@ -3276,10 +3277,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _handleViewportOwnerChanged() {
     if (!mounted) return;
-    if (readOpenWebUiOwner(ref, _savedScrollAnchorsOwner) !=
-        _savedScrollAnchorsOwner) {
-      _savedScrollAnchors.clear();
-    }
+    _forgetOthersScrollAnchors();
     // The core keeps the messages only for the account they are of: the page
     // stays where it is then.
     if (ref.read(chatMessagesProvider).isNotEmpty) return;
@@ -3310,11 +3308,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     binding.scheduleFrame();
   }
 
+  void _forgetOthersScrollAnchors() {
+    final owner = readOpenWebUiOwner(ref, _savedScrollAnchorsOwner);
+    if (owner == _savedScrollAnchorsOwner) return;
+    _savedScrollAnchors.clear();
+    _savedScrollAnchorsOwner = owner;
+  }
+
   void _keepScrollAnchor(String id, ChatScrollAnchor anchor) {
-    _savedScrollAnchorsOwner = readOpenWebUiOwner(
-      ref,
-      _savedScrollAnchorsOwner,
-    );
+    _forgetOthersScrollAnchors();
     _savedScrollAnchors.remove(id);
     _savedScrollAnchors[id] = anchor;
   }
@@ -4386,6 +4388,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           displayedMessage,
           showModelHeader: rowMetadata.showModelHeader,
           showActionBar: rowMetadata.showActionBar,
+          thoughtsShown: rowRef.watch(activeHermesThoughtsShownProvider),
         )) {
       return const SizedBox.shrink();
     }
@@ -4497,8 +4500,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         as(message).content,
   ]);
 
-  ChatMessage _shown(ChatMessage message) =>
-      withThoughts(message, ref.read(activeConversationProvider)?.id);
+  ChatMessage _shown(ChatMessage message) => withThoughts(
+    message,
+    ref.read(activeConversationProvider)?.id,
+    shown: ref.read(activeHermesThoughtsShownProvider),
+  );
 
   ChatMessage _words(ChatMessage message) =>
       withWordsAlone(message, ref.read(activeConversationProvider)?.id);

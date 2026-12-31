@@ -4,10 +4,17 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         HermesDecisionAnswerOutcome,
+        ChatMessagesNotifier,
         answerHermesDecision,
+        chatMessagesProvider,
         pendingHermesDecisionOf;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
+    show hermesConnectionIdentityInUseProvider;
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -20,7 +27,7 @@ import 'package:conduit_core/features/hermes/services/hermes_decision_projection
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show applyHermesRunEventForTest, kHermesTransport;
+    show applyHermesRunEventForTest, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
@@ -147,6 +154,73 @@ void main() {
     check(reached).isEmpty();
   });
 
+  // The runs API takes an answer by the run's id alone.
+  for (final (asked, answers) in [('the one in use', 1), ('another', 0)]) {
+    test(
+      'a run\'s question goes only to the connection that asked: $asked',
+      () async {
+        PreferencesStore.debugOverride(InMemoryKeyValueStore());
+        addTearDown(PreferencesStore.debugReset);
+        final service = _Runs();
+        final now = DateTime.now().toUtc();
+        final chat = Conversation(
+          id: 'chat-1',
+          title: 'Demo',
+          createdAt: now,
+          updatedAt: now,
+        );
+        late ChatMessage message;
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWithValue(service),
+            hermesConfigProvider.overrideWith(_DesktopConfig.new),
+            activeConversationProvider.overrideWith(() => _Chat(chat)),
+            chatMessagesProvider.overrideWith(() => _Shown(() => [message])),
+          ],
+        );
+        addTearDown(container.dispose);
+        message = ChatMessage(
+          id: 'assistant-1',
+          role: 'assistant',
+          content: '',
+          timestamp: now,
+          metadata: {
+            'transport': kHermesTransport,
+            'hermesSessionId': 'stored-1',
+            kHermesConnectionIdentityMetadataKey: asked == 'another'
+                ? 'another'
+                : container.read(hermesConnectionIdentityInUseProvider),
+            kHermesDecisionMeta: {
+              'state': 'pending',
+              'kind': 'clarification',
+              'requestId': 'clarify-1',
+              'runtimeId': 'run-1',
+              'executionGeneration': 1,
+              'questions': [
+                {'qid': 'q1', 'question': 'Which paint?'},
+              ],
+              'expiresAt': now.add(const Duration(hours: 1)).toIso8601String(),
+            },
+          },
+        );
+
+        final outcome = await answerHermesDecision(
+          container,
+          pendingHermesDecisionOf(message)!,
+          ownerConversationId: chat.id,
+          answers: const {'q1': 'White'},
+        );
+
+        check(service.answered).equals(answers);
+        check(outcome).equals(
+          answers == 1
+              ? HermesDecisionAnswerOutcome.answered
+              : HermesDecisionAnswerOutcome.settled,
+        );
+      },
+    );
+  }
+
   test('keeps restored decision message IDs stable', () {
     final pending = <HermesPendingDesktopDecision>[
       HermesPendingDesktopDecision(
@@ -215,6 +289,35 @@ void main() {
 
     check(messages.map((message) => message.id).toSet()).length.equals(2);
   });
+}
+
+final class _Runs extends HermesApiService {
+  _Runs()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'test-key',
+        ),
+      );
+
+  int answered = 0;
+
+  @override
+  Future<void> answerClarify(
+    String runId, {
+    required String promptId,
+    required int executionGeneration,
+    required String answer,
+  }) async => answered++;
+}
+
+final class _Shown extends ChatMessagesNotifier {
+  _Shown(this._messages);
+  final List<ChatMessage> Function() _messages;
+
+  @override
+  List<ChatMessage> build() => _messages();
 }
 
 final class _DesktopConfig extends HermesConfigController {

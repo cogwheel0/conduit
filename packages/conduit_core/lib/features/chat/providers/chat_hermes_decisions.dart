@@ -176,6 +176,75 @@ HermesPendingDecision? pendingHermesDecisionOf(
   );
 }
 
+/// Whether [message], in the chat open in [ref], waits on a question of the
+/// Hermes connection in use. One another connection asked gets no answer here,
+/// even if this one knows the same session. A row that does not say which is
+/// this one's where a change of connection would have ended it: in a Hermes
+/// chat, which closes then, and while the run that asks is live.
+bool hermesCardAskedHere(dynamic ref, ChatMessage? message) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  final isHermesChat = isNativeHermesConversation(active);
+  final asked =
+      message?.metadata?[kHermesConnectionIdentityMetadataKey] ??
+      (isHermesChat
+          ? active!.metadata[kHermesConnectionIdentityMetadataKey]
+          : null);
+  if (asked != null) {
+    return asked == hermesConnectionIdentityInUse(ref);
+  }
+  return isHermesChat ||
+      [
+        (message?.metadata?[kHermesDecisionMeta] as Map?)?['runtimeId'],
+        (message?.metadata?[kHermesApprovalMeta] as Map?)?['runId'],
+      ].any(
+        (run) =>
+            run is String &&
+            _hermesApprovalRunOf(ref, messageId: message!.id, runId: run) !=
+                null,
+      );
+}
+
+ChatMessage? _openChatRow(dynamic ref, String messageId) =>
+    (ref.read(chatMessagesProvider) as List<ChatMessage>)
+        .where((message) => message.id == messageId)
+        .firstOrNull;
+
+/// [pendingHermesDecisionOf] of [message] in the chat open in [ref], where the
+/// connection in use asked it ([hermesCardAskedHere]): what a card shows.
+HermesPendingDecision? answerableHermesDecisionOf(
+  dynamic ref,
+  ChatMessage message,
+) => hermesCardAskedHere(ref, message) ? pendingHermesDecisionOf(message) : null;
+
+/// Whether the card on message [messageId] of chat [ownerConversationId],
+/// asked in gateway session [storedSessionId], may be answered from the chat
+/// open in [ref]: that chat is still the open one, the connection in use asked
+/// ([hermesCardAskedHere]), in that session. A Hermes chat is its session's own. Any other chat names none:
+/// its answers can run in different sessions, and the one with the card says
+/// which. Only this app writes that; a copy read from a server has none.
+bool hermesCardIsOpenChats(
+  dynamic ref,
+  HermesDesktopApiService desktop, {
+  required String? ownerConversationId,
+  required String messageId,
+  required String? storedSessionId,
+}) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (active == null ||
+      active.id != ownerConversationId ||
+      storedSessionId == null) {
+    return false;
+  }
+  final message = _openChatRow(ref, messageId);
+  if (!hermesCardAskedHere(ref, message)) return false;
+  final asking = isNativeHermesConversation(active)
+      ? active.metadata['hermesSessionId']
+      : message?.metadata?['hermesSessionId'];
+  final session = _nonEmptyDecisionString(asking);
+  return session != null &&
+      desktop.sessionIdsReferToSameBinding(session, storedSessionId);
+}
+
 /// What answering a Hermes question came to.
 enum HermesDecisionAnswerOutcome {
   /// Hermes took the answer; the question is closed.
@@ -212,22 +281,26 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
     return HermesDecisionAnswerOutcome.failed;
   }
   final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
+  // Its time is over here. It stays open for the connection that asked.
+  if (_openChatRow(ref, decision.messageId) case final asked?
+      when !hermesCardAskedHere(ref, asked)) {
+    return HermesDecisionAnswerOutcome.settled;
+  }
   final configController =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
   final admission = configController.captureSessionActionAdmission();
   final storedSessionId = decision.storedSessionId;
 
-  bool ownsDesktop(HermesDesktopApiService desktop) {
-    if (!current() || !identical(ref.read(hermesApiServiceProvider), desktop)) {
-      return false;
-    }
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    final activeStoredId = active?.metadata['hermesSessionId']?.toString();
-    return storedSessionId != null &&
-        active?.id == ownerConversationId &&
-        activeStoredId != null &&
-        desktop.sessionIdsReferToSameBinding(activeStoredId, storedSessionId);
-  }
+  bool ownsDesktop(HermesDesktopApiService desktop) =>
+      current() &&
+      identical(ref.read(hermesApiServiceProvider), desktop) &&
+      hermesCardIsOpenChats(
+        ref,
+        desktop,
+        ownerConversationId: ownerConversationId,
+        messageId: decision.messageId,
+        storedSessionId: storedSessionId,
+      );
 
   bool owns() => switch (service) {
     final HermesDesktopApiService desktop => ownsDesktop(desktop),
@@ -235,7 +308,8 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
       current() &&
           identical(ref.read(hermesApiServiceProvider), rest) &&
           (ref.read(activeConversationProvider) as Conversation?)?.id ==
-              ownerConversationId,
+              ownerConversationId &&
+          hermesCardAskedHere(ref, _openChatRow(ref, decision.messageId)),
     _ => false,
   };
 

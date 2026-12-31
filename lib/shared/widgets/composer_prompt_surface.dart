@@ -5,12 +5,14 @@ import '../theme/theme_extensions.dart';
 class ComposerPromptSurface extends StatelessWidget {
   const ComposerPromptSurface({
     super.key,
-    required this.semanticsLabel,
+    this.semanticsLabel,
     required this.child,
     this.surfaceKey,
   });
 
-  final String semanticsLabel;
+  /// What a screen reader calls the whole card. Null for one whose title is a
+  /// [ComposerPromptHeading]: each of its parts is then read by itself.
+  final String? semanticsLabel;
   final Widget child;
   final Key? surfaceKey;
 
@@ -19,7 +21,8 @@ class ComposerPromptSurface extends StatelessWidget {
     final theme = context.conduitTheme;
     return Semantics(
       container: true,
-      liveRegion: true,
+      explicitChildNodes: semanticsLabel == null,
+      liveRegion: semanticsLabel != null,
       label: semanticsLabel,
       child: Material(
         color: Colors.transparent,
@@ -37,4 +40,35 @@ class ComposerPromptSurface extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What a prompt card asks: said as the card appears, after its title.
+class ComposerPromptQuestion extends StatelessWidget {
+  const ComposerPromptQuestion({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Semantics(container: true, liveRegion: true, child: child);
+}
+
+/// A prompt card's title: a heading, said as the card appears.
+class ComposerPromptHeading extends StatelessWidget {
+  const ComposerPromptHeading(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    liveRegion: true,
+    child: Text(
+      text,
+      style: AppTypography.standard.copyWith(
+        fontWeight: FontWeight.w600,
+        color: context.conduitTheme.textPrimary,
+      ),
+    ),
+  );
 }

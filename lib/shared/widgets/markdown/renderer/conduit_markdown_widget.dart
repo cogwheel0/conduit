@@ -626,6 +626,10 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   void _onLatexRuns() {
     if (!LatexRenderingServer.isStarted) return;
     _cancelLatexStartupRetry();
+    context
+        .getInheritedWidgetOfExactType<AnswerKeeperScope>()
+        ?.keeper
+        .engineRuns(context);
     _startLatexStartup(notify: true);
   }
 

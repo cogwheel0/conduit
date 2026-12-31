@@ -36,6 +36,11 @@ extension OpenChatApprovals on TurnsService {
         hermesCapabilitiesProvider,
         (_, _) => _hostAppApprovals(session),
       ),
+      // Asked by one Hermes connection, answered through none other.
+      _container.listen<String?>(
+        hermesConnectionIdentityInUseProvider,
+        (_, _) => _hostAppApprovals(session),
+      ),
       // Asked under one account, answered under none other.
       _container.listen<int>(accountSwitchCountProvider, (_, _) {
         _releaseAppApprovals(session);
@@ -171,10 +176,12 @@ extension OpenChatApprovals on TurnsService {
       final service = _container.read(hermesApiServiceProvider);
       final owner = _container.read(activeConversationProvider);
       return service is HermesDesktopApiService &&
-          owner != null &&
-          service.sessionIdsReferToSameBinding(
-            owner.metadata['hermesSessionId']?.toString() ?? '',
-            approval.storedSessionId!,
+          hermesCardIsOpenChats(
+            _container,
+            service,
+            ownerConversationId: owner?.id,
+            messageId: approval.messageId,
+            storedSessionId: approval.storedSessionId,
           );
     }
     final capabilities = _container
@@ -196,7 +203,7 @@ extension OpenChatApprovals on TurnsService {
       includeResolving: true,
     );
     if (approval != null && _appShowsHermesApproval(approval)) return null;
-    return pendingHermesDecisionOf(message);
+    return answerableHermesDecisionOf(_container, message);
   }
 
   Future<void> _askAppHermesQuestion(

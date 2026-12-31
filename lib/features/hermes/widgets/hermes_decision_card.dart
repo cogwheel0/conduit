@@ -95,23 +95,18 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
       HermesDecisionKind.mcpSetup => l10n.hermesMcpSetupTitle,
     };
     return ComposerPromptSurface(
-      semanticsLabel: title,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: AppTypography.standard.copyWith(
-              fontWeight: FontWeight.w600,
-              color: theme.textPrimary,
-            ),
-          ),
+          ComposerPromptHeading(title),
           if (widget.prompt?.trim().isNotEmpty == true) ...[
             const SizedBox(height: Spacing.xs),
-            Text(
-              widget.prompt!,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
+            ComposerPromptQuestion(
+              child: Text(
+                widget.prompt!,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
               ),
             ),
           ],
