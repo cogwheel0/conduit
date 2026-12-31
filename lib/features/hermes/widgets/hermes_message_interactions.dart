@@ -223,6 +223,7 @@ class _HermesComposerPromptOverlayState
             UiUtils.showMessage(
               context,
               AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
+              isError: true,
             );
           }
           return outcome == HermesDecisionAnswerOutcome.answered;
@@ -253,6 +254,7 @@ class _HermesComposerPromptOverlayState
           UiUtils.showMessage(
             context,
             AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
+            isError: true,
           );
         }
         return outcome == HermesDecisionAnswerOutcome.answered;

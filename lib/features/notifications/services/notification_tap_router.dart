@@ -64,7 +64,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   void _showMessage(String message) {
     final context = NavigationService.context;
     if (context == null || !context.mounted) return;
-    UiUtils.showMessage(context, message);
+    UiUtils.showMessage(context, message, isError: true);
     unawaited(uncoverApp());
   }
 

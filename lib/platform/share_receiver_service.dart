@@ -504,6 +504,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
         maxLines: maxLines,
         // One after the other.
         whileMeant: () => context.mounted,
+        type: AdaptiveSnackBarType.error,
       );
     }
   }
