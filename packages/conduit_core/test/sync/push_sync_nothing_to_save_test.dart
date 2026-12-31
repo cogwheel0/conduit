@@ -369,6 +369,68 @@ void main() {
     });
   }
 
+  test('an answer whose words are here already is read again for its end, and is '
+      'no news', () async {
+    await start('kettle-model', here: {'content': 'The top one.'});
+    await sync();
+    final row = await here();
+    await db.update(db.messages).replace(
+      row.copyWith(content: 'The top one.', dirty: true),
+    );
+    await db.chatsDao.setLastReadAt(_chat, clock.now);
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.updateChat,
+      chatId: _chat,
+      payload: const {'v': 2},
+    );
+    var reads = 0;
+    client.onRead = () {
+      if (++reads == 2) endsInItsSecond();
+    };
+    await drainer.drain();
+    check(reads).equals(2);
+    check(saves).isEmpty();
+    client.onRead = null;
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+
+    await sync();
+    final after = await here();
+    check(after.content).equals('The top one.');
+    check(jsonDecode(after.payload) as Map)
+      ..has((it) => it['error'], 'error').isNull()
+      ..has((it) => it['done'], 'done').equals(true);
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+    await nothingWaits();
+  });
+
+  test('words of such an answer that a save of something else came by are news, and '
+      'taken by the next pull', () async {
+    await start('kettle-model');
+    await sync();
+    server.saveFromTask(_chat, {
+      'history': {
+        'messages': {
+          'a1': {...there(), 'content': 'The top one.'},
+        },
+      },
+    });
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      const MessagesCompanion(dirty: Value(true)),
+    );
+    await db.chatsDao.patchChatCurrentMessageWithOutbox(
+      _chat,
+      'a1',
+      updatedAt: clock.now,
+    );
+    await drainer.drain();
+    check(saves).length.equals(1);
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isTrue();
+
+    await sync();
+    check((await here()).content).equals('The top one.');
+    await nothingWaits();
+  });
+
   test('an update with nothing in it is done without a save', () async {
     await start('kettle-model');
     await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
