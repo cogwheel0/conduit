@@ -171,9 +171,11 @@ class _Hermes extends HermesConfigController {
 class _Gateway extends HermesApiService implements HermesDesktopTurnService {
   _Gateway({this.session}) : super(config: _hermesConfig);
 
-  /// The one the chat is in; without it one is asked for, and never made.
+  /// The one the chat is in; without it one is asked for, and there once
+  /// [made] completes.
   final String? session;
 
+  final made = Completer<String>();
   final answer = Completer<void>();
   final events = StreamController<HermesRunEvent>();
 
@@ -196,7 +198,7 @@ class _Gateway extends HermesApiService implements HermesDesktopTurnService {
     required HermesDesktopSessionOptions options,
     CancelToken? cancelToken,
   }) => session == null
-      ? Completer<String>().future
+      ? made.future
       : throw StateError('The edit stays in its session.');
 
   @override
@@ -216,6 +218,11 @@ class _Gateway extends HermesApiService implements HermesDesktopTurnService {
       events: events.stream,
     );
   }
+}
+
+class _HermesModel extends SelectedModel {
+  @override
+  Model? build() => hermesSyntheticModel();
 }
 
 class _Epoch extends Notifier<Object> {
@@ -285,7 +292,7 @@ class _Edited {
   late final container = ProviderContainer(
     overrides: [
       activeConversationProvider.overrideWith(_ActiveConversation.new),
-      selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
+      selectedModelProvider.overrideWith(_HermesModel.new),
       hermesConfigProvider.overrideWith(() => _Hermes(hydration.future, answers)),
       hermesApiServiceProvider.overrideWithValue(
         answers ? server ?? HermesApiService(config: _hermesConfig) : null,
@@ -962,10 +969,12 @@ void main() {
     });
   }
 
-  for (final (what, session, takes) in [
+  for (final (what, session, takes) in <(String, String?, bool?)>[
     ('and can be edited again', 'session', true),
     ('also where Hermes refuses it then', 'session', false),
-    ('also before its session is made', null, false),
+    ('and what is typed in it before its session is made stays', null, true),
+    ('and what is typed in it stays where no session is made', null, false),
+    ('and what is typed in it stays where it comes back', null, null),
   ]) {
     testWidgets('an edit in a Hermes chat is an ordinary question once its answer '
         'is shown, $what', (tester) async {
@@ -994,8 +1003,44 @@ void main() {
       check(e.editor()).isNull();
       check(find.text('Edited').evaluate()).isNotEmpty();
 
-      if (session == null) return e.close();
-      if (!takes) {
+      if (session == null) {
+        final edits = e.container.read(unsentEditsProvider);
+        final first = edits.single;
+        // Given up, an editor opened now leaves the edit before it alone.
+        await e.edit();
+        await tester.tap(find.text('Cancel'));
+        await frames();
+        check(first.cancelled).isFalse();
+        check(e.container.read(unsentEditsProvider)).deepEquals([first]);
+
+        await e.edit();
+        await tester.enterText(find.byType(AdaptiveTextField), 'Edited twice');
+        // It can't be sent yet: Save waits, and the words with it.
+        await tester.tap(find.text('Save'));
+        await frames();
+        check(e.editor()).equals('Edited twice');
+        switch (takes) {
+          case true:
+            server.made.complete('session');
+          case false:
+            server.made.completeError(StateError('No.'));
+          case null:
+            e.container
+                .read(unsentEditsProvider.notifier)
+                .refuse(first, StateError('No.'));
+        }
+        await frames();
+        check(e.editor()).equals('Edited twice');
+        await tester.tap(find.text('Save'));
+        await frames();
+        await frames();
+        check(e.container.read(chatMessagesProvider).first.content)
+            .equals('Edited twice');
+        check(e.editor()).isNull();
+        await e.close();
+        return;
+      }
+      if (takes == false) {
         server.answer.completeError(StateError('No.'));
         await frames();
         final [question, answer] = e.container.read(chatMessagesProvider);

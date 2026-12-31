@@ -109,10 +109,11 @@ class UnsentEdits extends Notifier<List<UnsentEdit>> {
   /// The chat has it.
   void done(UnsentEdit edit) => state = [...state]..remove(edit);
 
-  /// The user gave up [messageId]'s edit in the chat that is open.
+  /// The user gave up [messageId]'s edit in the chat that is open. One that is
+  /// shown is the chat's: Stop ends its answer.
   void cancel(String messageId) {
     final edit = _heldFor(messageId);
-    if (edit == null) return;
+    if (edit == null || edit.shown) return;
     edit.cancelled = true;
     done(edit);
   }

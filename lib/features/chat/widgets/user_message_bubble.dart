@@ -200,7 +200,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       final edit = held.edit;
       if (_shown == null) {
         _shown = edit;
-        _openEditor(edit.words, focus: !edit.told);
+        // One opened since the edit was shown keeps what is typed in it.
+        if (!_isEditing) _openEditor(edit.words, focus: !edit.told);
       }
       if (edit.told) return;
       edit.told = true;
@@ -1360,7 +1361,9 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
   void _startInlineEdit() {
     if (_isEditing) return;
-    _shown = ref.read(unsentEditProvider(_messageId))?.edit;
+    // Once shown, an edit is the message itself, and this editor another one's.
+    final held = ref.read(unsentEditProvider(_messageId));
+    _shown = held == null || held.shown ? null : held.edit;
     _openEditor(_shown?.words ?? widget.message.content ?? '');
   }
 
