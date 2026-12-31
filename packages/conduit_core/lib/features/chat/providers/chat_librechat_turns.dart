@@ -837,7 +837,11 @@ Future<void> _runLibreChatTurn(
 
   final source = _libreChatSource(runRef);
   var settled = false;
-  void settle({ChatMessageError? error, bool announce = true}) {
+  void settle({
+    ChatMessageError? error,
+    bool announce = true,
+    bool unfinished = false,
+  }) {
     if (settled) return;
     settled = true;
     final parts = lastParts;
@@ -851,8 +855,24 @@ Future<void> _runLibreChatTurn(
     }
     final last = projector.finish();
     if (parts != null) content = last?.content ?? '';
-    // A question it still waited on ends with it.
-    run.assistant = _withoutPendingAction(run.assistant!).copyWith(
+    // The half it was picked up from was marked so; its end says what holds.
+    ChatMessage over(ChatMessage message) {
+      // A question it still waited on ends with it.
+      final last = _withoutPendingAction(message);
+      if (!unfinished &&
+          last.metadata?.containsKey(kLibreChatUnfinishedReplyKey) != true) {
+        return last;
+      }
+      return last.copyWith(
+        metadata: <String, dynamic>{
+          for (final entry in (last.metadata ?? const {}).entries)
+            if (entry.key != kLibreChatUnfinishedReplyKey) entry.key: entry.value,
+          if (unfinished) kLibreChatUnfinishedReplyKey: true,
+        },
+      );
+    }
+
+    run.assistant = over(run.assistant!).copyWith(
       content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
       sources: sources ?? run.assistant!.sources,
@@ -866,7 +886,7 @@ Future<void> _runLibreChatTurn(
       }
       visible.updateMessageById(
         run.assistantMessageId,
-        (message) => _withoutPendingAction(message).copyWith(
+        (message) => over(message).copyWith(
           output: endedItems ?? message.output,
           sources: sources ?? message.sources,
           error: error ?? message.error,
@@ -984,7 +1004,13 @@ Future<void> _runLibreChatTurn(
                 if (attachment is Map) Map<String, dynamic>.from(attachment),
             ];
           }
-          settle(error: _libreChatFrameError(frame, source), announce: !lostTrack);
+          settle(
+            error: _libreChatFrameError(frame, source),
+            announce: !lostTrack,
+            unfinished:
+                frame != null &&
+                (frame.aborted || frame.responseMessage?['unfinished'] == true),
+          );
         case LibreChatTurnFailed(:final refusal):
           if (refusal == null) run._overThere = true;
           materialize();

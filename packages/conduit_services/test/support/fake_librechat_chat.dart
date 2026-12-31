@@ -195,11 +195,14 @@ final class FakeLibreChatChat {
     'pendingEvents': <Object>[],
   });
 
-  /// The answer [responseId] is whole: [text].
-  void finished(String responseId, String text) {
+  /// The answer [responseId] is over: [text], which is all of it unless it was
+  /// [aborted].
+  void finished(String responseId, String text, {bool aborted = false}) {
     _emit({
       'final': true,
+      if (aborted) 'aborted': true,
       'responseMessage': {
+        if (aborted) 'unfinished': true,
         'messageId': responseId,
         'content': [
           {'type': 'text', 'text': text},

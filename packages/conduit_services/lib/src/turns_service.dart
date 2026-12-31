@@ -141,6 +141,8 @@ import 'package:conduit_core/database/database_provider.dart'
     show chatDatabaseRepositoryProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatStreamClientProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart'
     show LibreChatStreamClient;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -4848,7 +4850,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
             : (session.scope.conversation?.id ?? turn.chatId),
         answerId: failed ? null : turn.messageId,
         switches: switches,
-        stopped: turn.stopped,
+        // Its server may say so of one that another device stopped.
+        stopped:
+            turn.stopped ||
+            turn.metadata?[kLibreChatUnfinishedReplyKey] == true,
       );
     }
     // Only this turn's: a queued send installed meanwhile keeps its own,
@@ -6620,7 +6625,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _pull(String chatId) => _synced(() async {
     final database = _container.read(appDatabaseProvider);
     try {
-      await _container.read(syncEngineProvider.notifier).pullChatNow(chatId);
+      final libreChat = _container.read(libreChatSyncEngineProvider);
+      if (libreChat != null && await _isLibreChats(chatId)) {
+        await libreChat.pullChat(chatId);
+      } else {
+        await _container.read(syncEngineProvider.notifier).pullChatNow(chatId);
+      }
     } on Object catch (error) {
       // Its account was left meanwhile, and reads the chat again once it is back.
       if (database?.isClosing ?? false) return;

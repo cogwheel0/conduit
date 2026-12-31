@@ -15,11 +15,29 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/window.dart';
+
+/// Has a database's read wait for what it is given.
+final class _HeldRead extends QueryInterceptor {
+  _HeldRead(this.next);
+
+  final Completer<void>? Function() next;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await next()?.future;
+    return super.runSelect(executor, statement, args);
+  }
+}
 
 /// A LibreChat answer that its server is still writing as `conduitd` starts: the
 /// app was quit in the middle of it. The window shows the half the server saved.
@@ -35,6 +53,9 @@ void main() {
   /// last one from then on.
   late List<Map<String, Object?>> says;
   late int asked;
+
+  /// Holds the next read of the chats' database, where there is one.
+  Completer<void>? chatRead;
 
   Map<String, dynamic> message(String id, String text, {bool half = false}) => {
     'messageId': id,
@@ -62,7 +83,7 @@ void main() {
         ],
       );
 
-  Future<void> signIn() async {
+  Future<void> signIn([FakeLibreChatChat? at, String user = 'avery']) async {
     final events = EventBus();
     final accounts = AccountsService(runtime.container, events: events);
     final signedIn =
@@ -72,9 +93,9 @@ void main() {
           accounts: accounts,
         ).signIn(
           LibreChatSignIn(
-            url: libreChat.url,
-            email: 'avery@example.com',
-            password: 'pw-avery',
+            url: (at ?? libreChat).url,
+            email: '$user@example.com',
+            password: 'pw-$user',
           ),
         );
     expect(signedIn.outcome, LibreChatSignInOutcome.signedIn);
@@ -99,8 +120,15 @@ void main() {
     stored('At noon', half: true);
     final preferences = InMemoryKeyValueStore();
     final secrets = InMemorySecureKeyValueStore();
+    chatRead = null;
     Future<CoreRuntime> start() => startTestCore(
       temporary,
+      interceptDatabase: (file) =>
+          file.startsWith('librechat_') ? _HeldRead(() {
+            final held = chatRead;
+            chatRead = null;
+            return held;
+          }) : null,
       preferences: preferences,
       secureStore: secrets,
     );
@@ -216,6 +244,62 @@ void main() {
     await turns.stop(chatId);
     await libreChat.abortAsked.future;
     expect((libreChat.aborts.single! as Map)['generationCreatedAt'], 42);
+  });
+
+  /// The window follows the answer and has seen it grow.
+  Future<void> followed() async {
+    await signedInAgain();
+    show();
+    await libreChat.streamOpened;
+    libreChat
+      ..pickedUp('answer', 'At noon')
+      ..text('answer', ' and at');
+    await until(() => heard(ConduitEvents.turnStarted).isNotEmpty);
+  }
+
+  test('the window reads the chat again once the end is stored, which can be '
+      'later', () async {
+    await followed();
+    var reads = 0;
+    libreChat.fake.beforeAnswer = (request) async {
+      if (request.path.startsWith('/api/messages/') && ++reads == 4) {
+        stored('At noon and at midnight.');
+      }
+    };
+    libreChat.finished('answer', 'At noon and at midnight.');
+    await until(() => heard(ConduitEvents.chatsChanged).isNotEmpty);
+    expect(await answers(), ['At noon and at midnight.']);
+  });
+
+  test('one that another device stopped is not waited for', () async {
+    await followed();
+    TurnsService.syncRetryDelays = const [Duration(hours: 1)];
+    libreChat.finished('answer', 'At noon', aborted: true);
+    await until(() => heard(ConduitEvents.chatsChanged).isNotEmpty);
+    expect(await answers(), ['At noon']);
+  });
+
+  test('an account left while its chat is read hands nothing of it to the '
+      'next', () async {
+    await signedInAgain();
+    final next = await FakeLibreChatChat.start();
+    addTearDown(next.close);
+    next.fake.addUser(email: 'blake@example.com', password: 'pw-blake');
+    final held = chatRead = Completer<void>();
+    show();
+    await signIn(next, 'blake');
+    expect(chatRead, isNull, reason: 'the read is out');
+    held.complete();
+    // Time for what would go out: the same way, there and back.
+    for (var i = 0; i < 40; i++) {
+      await runtime.container
+          .read(libreChatSyncEngineProvider)!
+          .pullChat('nobodys');
+    }
+    expect(
+      next.fake.requests.map((r) => r.path).where((p) => p.contains(chatId)),
+      isEmpty,
+    );
   });
 
   test('one that ended since the chat was read is there whole, once', () async {

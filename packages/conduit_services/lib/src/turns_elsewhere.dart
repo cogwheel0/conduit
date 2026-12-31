@@ -42,17 +42,26 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
+  /// Whether the LibreChat account in charge has [chatId] stored.
+  Future<bool> _isLibreChats(String chatId) async =>
+      await _container
+          .read(chatDatabaseRepositoryProvider)
+          .libreChatLocation
+          ?.database
+          .chatsDao
+          .getChat(chatId) !=
+      null;
+
   Future<void> _lookInLibreChat(String chatId) async {
+    // Another account can be in charge after each wait: the chat is not its.
+    final account = AccountScope.capture(_container);
+    bool over() => _disposed || !account.isCurrent || isRunning(chatId);
     // A window listens to more than chats, and to other backends'.
-    final database = _container
-        .read(chatDatabaseRepositoryProvider)
-        .libreChatLocation
-        ?.database;
-    if (await database?.chatsDao.getChat(chatId) == null) return;
+    if (!await _isLibreChats(chatId) || over()) return;
     final chat = await loadConversationOnce(_container, chatId);
-    if (!isLibreChatConversation(chat) || isRunning(chatId)) return;
+    if (!isLibreChatConversation(chat) || over()) return;
     final found = await lookAtLibreChatReply(_container, chat);
-    if (_disposed || isRunning(chatId)) return;
+    if (over()) return;
     switch (found) {
       case LibreChatReplyLook.nothing:
         return;
@@ -62,13 +71,13 @@ extension _AnswersElsewhere on TurnsService {
         return;
       case LibreChatReplyLook.writing:
     }
-    final session = await _sessionFor(chatId, follow: false);
+    final session = await _sessionFor(chatId, account: account, follow: false);
     try {
       if (TurnsService._busy(session) || !_events.watches(chatId)) return;
       final before = session.turn;
       session.followsElsewhere = true;
       await followLibreChatReplyIn(session.scope.container, chat);
-      if (session.scope.isDisposed) return;
+      if (session.scope.isDisposed || !account.isCurrent) return;
       if (!TurnsService._busy(session)) session.followsElsewhere = false;
       // It ended before it could be followed.
       if (identical(session.turn, before)) {
