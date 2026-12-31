@@ -93,9 +93,14 @@ Future<void> _persistServerNoteRow(
   Map<String, dynamic> raw, {
   required String noteId,
   String? readerId,
+  int? readAt,
 }) async {
   try {
-    await db.notesDao.mergeServerNote(serverRaw: raw, readerId: readerId);
+    await db.notesDao.mergeServerNote(
+      serverRaw: raw,
+      readerId: readerId,
+      readAt: readAt,
+    );
   } catch (error, stackTrace) {
     DebugLogger.error(
       'row-upsert-failed',
@@ -921,6 +926,7 @@ Future<Note?> noteById(Ref ref, String asked) async {
   if (!isOnline) return cachedNote;
 
   try {
+    final readAt = db?.notesDao.beginServerRead();
     final json = await api.getNoteById(id);
     if (!ref.mounted) return null;
     if (!_isCurrentNoteSession(ref, api: api, db: db)) {
@@ -942,6 +948,7 @@ Future<Note?> noteById(Ref ref, String asked) async {
       json,
       noteId: id,
       readerId: isOpeningAccount() ? userId : null,
+      readAt: readAt,
     );
     if (!isOpeningAccount()) return null;
     if (userId == null || userId.isEmpty) return note;
