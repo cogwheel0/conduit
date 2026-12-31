@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "Soukromý kanál vidí jen lidé, které přidáte.",
   "desktopChannelNameRequired": "Zadejte název kanálu.",
   "desktopChannelSaveFailed": "Kanál se neuložil.",
+  "desktopChannelEditRefused": "Conduit nemohl změnit „{channel}“. Zkuste to znovu.",
   "desktopChannelMarkRead": "Označit jako přečtené",
   "desktopChannelEditMenu": "Upravit kanál…",
   "desktopChannelLeaveMenu": "Opustit kanál…",

@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "비공개 채널은 추가한 사람만 볼 수 있습니다.",
   "desktopChannelNameRequired": "채널 이름을 입력하세요.",
   "desktopChannelSaveFailed": "채널이 저장되지 않았습니다.",
+  "desktopChannelEditRefused": "“{channel}”을(를) 변경하지 못했습니다. 다시 시도해 주세요.",
   "desktopChannelMarkRead": "읽음으로 표시",
   "desktopChannelEditMenu": "채널 편집…",
   "desktopChannelLeaveMenu": "채널 나가기…",

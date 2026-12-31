@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "只有您添加的人才能看到私有频道。",
   "desktopChannelNameRequired": "请输入频道名称。",
   "desktopChannelSaveFailed": "频道未保存。",
+  "desktopChannelEditRefused": "Conduit 无法更改“{channel}”。请重试。",
   "desktopChannelMarkRead": "标记为已读",
   "desktopChannelEditMenu": "编辑频道…",
   "desktopChannelLeaveMenu": "退出频道…",

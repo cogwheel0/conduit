@@ -1638,6 +1638,7 @@
   "desktopChannelPrivateFooter": "Частный канал видят только добавленные вами люди.",
   "desktopChannelNameRequired": "Введите название канала.",
   "desktopChannelSaveFailed": "Канал не сохранён.",
+  "desktopChannelEditRefused": "Conduit не удалось изменить «{channel}». Попробуйте ещё раз.",
   "desktopChannelMarkRead": "Отметить как прочитанное",
   "desktopChannelEditMenu": "Изменить канал…",
   "desktopChannelLeaveMenu": "Покинуть канал…",
