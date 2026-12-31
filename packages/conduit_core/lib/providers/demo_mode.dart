@@ -46,8 +46,19 @@ Future<void> _switch(ProviderContainer container, {required bool on}) {
 
 /// The demo is switched on, or off for good.
 Future<void> switchDemo(ProviderContainer container, {required bool on}) {
+  // One that ended for whatever has the chats now is over as well. While an account
+  // added from there has not signed in, it is still the same one.
+  final another =
+      !container.read(reviewerModeProvider) &&
+      _wentTo[container] != null &&
+      _added[container] == null;
+  if (!on || another) container.read(demoRunProvider.notifier).over();
+  return _back(container, on: on);
+}
+
+/// As [switchDemo], but switched on it is the demo that was left.
+Future<void> _back(ProviderContainer container, {bool on = true}) {
   _wentTo[container] = null;
-  if (!on) container.read(demoRunProvider.notifier).over();
   return _switch(container, on: on);
 }
 
@@ -75,7 +86,7 @@ Future<void> endDemo(
 Future<void> backToDemoWithout(ProviderContainer container, String id) async {
   if (_added[container] != id) return;
   _added[container] = null;
-  await switchDemo(container, on: true);
+  await _back(container);
 }
 
 /// Runs [change], by which an account comes to have the chats, outside the demo,
@@ -97,7 +108,7 @@ Future<T> endingDemo<T>(
   } finally {
     if (!over) {
       _added[container] = null;
-      await switchDemo(container, on: true);
+      await _back(container);
     }
   }
 }

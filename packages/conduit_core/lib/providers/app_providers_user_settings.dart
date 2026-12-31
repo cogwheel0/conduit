@@ -39,8 +39,9 @@ class ReviewerMode extends _$ReviewerMode {
   Future<void> toggle() => setEnabled(!state);
 }
 
-/// Which demo it is: another once one was signed out of. What was typed in that one is
-/// not the next one's.
+/// Which demo it is: another once one was signed out of, or is entered again after it
+/// ended for an account or a connection. What was typed in that one is not the next
+/// one's.
 final demoRunProvider = NotifierProvider<DemoRun, int>(DemoRun.new);
 
 class DemoRun extends Notifier<int> {

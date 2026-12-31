@@ -50,11 +50,6 @@ class Conversations extends _$Conversations {
   @override
   Future<List<Conversation>> build() async {
     ref.watch(_conversationListPageTickProvider);
-    // The demo's chats are nowhere else.
-    if (_ofDemo && state.value != null) {
-      _demoLeft = (run: _demoRun, chats: state.value!);
-    }
-    _ofDemo = false;
     final generation = ++_databaseWatchGeneration;
     final previousSubscription = _databaseSubscription;
     final previousArchivedCountSubscription = _archivedCountSubscription;
@@ -83,11 +78,21 @@ class Conversations extends _$Conversations {
       return const <Conversation>[];
     }
 
+    // The demo's chats are nowhere else. Not before the wait above: another read can
+    // begin during it.
+    if (_ofDemo && state.value != null) {
+      _demoLeft = (run: _demoRun, chats: state.value!);
+    }
+    _ofDemo = false;
+
     if (ref.watch(reviewerModeProvider)) {
       final run = ref.read(demoRunProvider);
       final conversations = _demoLeft?.run == run
           ? _demoLeft!.chats
           : _demoConversations();
+      // At once: a read that begins before this one is through would take the rows
+      // of before for the demo's.
+      state = AsyncData(conversations);
       _ofDemo = true;
       _demoRun = run;
       // Force the next real database build to establish a fresh ownership

@@ -49,6 +49,15 @@ import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
 import 'support/still_time.dart';
 
+/// The ways in which a demo is over for good.
+final _waysOut = <(String, Future<void> Function(ProviderContainer))>[
+  ('signed out of', (container) => switchDemo(container, on: false)),
+  (
+    'ended for a connection',
+    (container) => endDemoForConnection(container, PreferredBackend.direct),
+  ),
+];
+
 /// What was there before the demo: how often it was asked anything, which of the
 /// models is its own, and its client.
 typedef _Backend = ({
@@ -342,75 +351,85 @@ void main() {
     });
   }
 
-  test('a model a window picked in one demo is not the next one\'s, nor the '
-      "account's, whose own pick stays", () async {
-    await openWebUi();
-    owui.models = const ['tide-model', 'reef-model'];
-    container.invalidate(modelsProvider);
-    await readSettled(container, modelsProvider.future);
-    final models = ModelsService(container, scopeOf: turns.scopeOf);
-    Future<String?> picked({String? chatId}) async =>
-        (await models.list(ModelListQuery(chatId: chatId))).selectedId;
-    Future<void> enter() async {
-      await switchDemo(container, on: true);
+  for (final (how, leave) in _waysOut) {
+    test('a model a window picked in one demo is not the next one\'s, nor the '
+        "account's, whose own pick stays, $how", () async {
+      await openWebUi();
+      owui.models = const ['tide-model', 'reef-model'];
+      container.invalidate(modelsProvider);
+      await readSettled(container, modelsProvider.future);
+      final models = ModelsService(container, scopeOf: turns.scopeOf);
+      Future<String?> picked({String? chatId}) async =>
+          (await models.list(ModelListQuery(chatId: chatId))).selectedId;
+      Future<void> enter() async {
+        await switchDemo(container, on: true);
+        await readSettled(container, modelsProvider.future);
+        await readSettled(container, defaultModelProvider.future);
+        await pumpEventQueue(times: 200);
+      }
+
+      await models.select('reef-model');
+      check(await picked()).equals('reef-model');
+
+      await enter();
+      final usual = await picked();
+      check(demoModels.map((model) => model.id)).contains(usual!);
+      final other = demoModels.map((it) => it.id).lastWhere((id) => id != usual);
+      final welcome =
+          (await readSettled(container, conversationsProvider.future)).first.id;
+      final usualThere = await picked(chatId: welcome);
+      final otherThere = demoModels
+          .map((it) => it.id)
+          .lastWhere((id) => id != usualThere);
+      await models.select(other);
+      await models.select(otherThere, chatId: welcome);
+      check(await picked()).equals(other);
+      check(await picked(chatId: welcome)).equals(otherThere);
+
+      await leave(container);
       await readSettled(container, modelsProvider.future);
       await readSettled(container, defaultModelProvider.future);
       await pumpEventQueue(times: 200);
-    }
+      check(await picked()).equals('reef-model');
 
-    await models.select('reef-model');
-    check(await picked()).equals('reef-model');
+      await enter();
+      check(await picked()).equals(usual);
+      check(await picked(chatId: welcome)).equals(usualThere);
+    });
+  }
 
-    await enter();
-    final usual = await picked();
-    check(demoModels.map((model) => model.id)).contains(usual!);
-    final other = demoModels.map((it) => it.id).lastWhere((id) => id != usual);
-    final welcome =
-        (await readSettled(container, conversationsProvider.future)).first.id;
-    final usualThere = await picked(chatId: welcome);
-    final otherThere = demoModels
-        .map((it) => it.id)
-        .lastWhere((id) => id != usualThere);
-    await models.select(other);
-    await models.select(otherThere, chatId: welcome);
-    check(await picked()).equals(other);
-    check(await picked(chatId: welcome)).equals(otherThere);
+  for (final (how, leave) in _waysOut) {
+    test('a chat begun in the demo is still there when the list is read again, '
+        'and the next demo starts without it, $how', () async {
+      await switchDemo(container, on: true);
+      await container.read(defaultModelProvider.future);
+      final time = StillTime();
+      final sent = await clock.during(
+        time.run(() => turns.send(const SendTurn(text: 'Show me code'))),
+      );
+      final stopped = time.run(() => turns.stop(sent.chatId));
+      await pumpEventQueue();
+      time.tick();
+      await stopped;
+      Future<List<String>> listed() async => [
+        for (final chat in await container.read(conversationsProvider.future))
+          chat.id,
+      ];
+      check(await listed()).contains(sent.chatId);
 
-    await switchDemo(container, on: false);
-    await readSettled(container, modelsProvider.future);
-    await readSettled(container, defaultModelProvider.future);
-    await pumpEventQueue(times: 200);
-    check(await picked()).equals('reef-model');
+      container.invalidate(conversationsProvider);
+      check(await listed()).contains(sent.chatId);
+      // Also where another read begins before the one before is through.
+      for (var reads = 0; reads < 2; reads++) {
+        container.invalidate(conversationsProvider);
+        container.read(conversationsProvider);
+      }
+      check(await listed()).contains(sent.chatId);
 
-    await enter();
-    check(await picked()).equals(usual);
-    check(await picked(chatId: welcome)).equals(usualThere);
-  });
-
-  test('a chat begun in the demo is still there when the list is read again, and '
-      'the next demo starts without it', () async {
-    await switchDemo(container, on: true);
-    await container.read(defaultModelProvider.future);
-    final time = StillTime();
-    final sent = await clock.during(
-      time.run(() => turns.send(const SendTurn(text: 'Show me code'))),
-    );
-    final stopped = time.run(() => turns.stop(sent.chatId));
-    await pumpEventQueue();
-    time.tick();
-    await stopped;
-    Future<List<String>> listed() async => [
-      for (final chat in await container.read(conversationsProvider.future))
-        chat.id,
-    ];
-    check(await listed()).contains(sent.chatId);
-
-    container.invalidate(conversationsProvider);
-    check(await listed()).contains(sent.chatId);
-
-    await switchDemo(container, on: false);
-    await listed();
-    await switchDemo(container, on: true);
-    check(await listed()).not((it) => it.contains(sent.chatId));
-  });
+      await leave(container);
+      await listed();
+      await switchDemo(container, on: true);
+      check(await listed()).not((it) => it.contains(sent.chatId));
+    });
+  }
 }

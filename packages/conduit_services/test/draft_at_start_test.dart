@@ -8,6 +8,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show
         appDatabaseProvider,
@@ -42,6 +43,27 @@ import 'package:uuid/uuid.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/online.dart';
+
+/// Whose an account's storage is, written down only once [_until] is over: it doesn't
+/// open before.
+final class _HeldOwners implements OpenWebUiAccountOwnerMarkerStore {
+  const _HeldOwners(this._until);
+
+  final Future<void> _until;
+  static const _kept = PreferencesOpenWebUiAccountOwnerMarkerStore();
+
+  @override
+  OpenWebUiAccountOwnerMarker? read(String serverId) => _kept.read(serverId);
+
+  @override
+  Future<void> write(String serverId, OpenWebUiAccountOwnerMarker marker) async {
+    await _until;
+    await _kept.write(serverId, marker);
+  }
+
+  @override
+  Future<void> remove(String serverId) => _kept.remove(serverId);
+}
 
 /// How the account's server is as the app starts anew.
 enum _Server { reached, noNetwork, gone, badGateway, answersLate }
@@ -394,11 +416,15 @@ void main() {
           check(await of(null)).equals('');
           check(await of('demo-conv-1')).equals('And low?');
 
-          // Left for nothing, nobody else gets them.
+          // Left for nothing, nobody else gets them, nor does the next demo.
           await drafts.save(DraftSave(text: 'High tide?', account: account));
           await demo(runtime, on: false);
           await pumpEventQueue();
           check(await onDevice(runtime)).isNull();
+          if (!server) check(await of(null)).equals('');
+          await demo(runtime, on: true);
+          check(await of(null)).equals('');
+          check(await of('demo-conv-1')).equals('');
         },
       );
     }
@@ -553,7 +579,13 @@ void main() {
       test('what was typed is in the box of the account added from there as it '
           'signs in, before its storage is open'
           '${saved ? ', also beside a model provider that is off' : ''}', () async {
-        final (runtime, drafts) = await start();
+        final opens = Completer<void>();
+        final (runtime, drafts) = await start([
+          openWebUiAccountOwnerMarkerStoreProvider.overrideWithValue(
+            _HeldOwners(opens.future),
+          ),
+        ]);
+        addTearDown(() => opens.isCompleted ? null : opens.complete());
         final app = runtime.container;
         if (saved) {
           await addProvider(runtime);
@@ -577,9 +609,11 @@ void main() {
         await auth.loginWithPassword(
           const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
         );
-        check(app.read(appDatabaseProvider)).isNull();
+        await pumpEventQueue();
         check((await drafts.get(const DraftRef())).text).equals('High tide?');
+        check(app.read(appDatabaseProvider)).isNull();
 
+        opens.complete();
         await until(app, appDatabaseProvider, (database) => database != null);
         await pumpEventQueue();
         check((await drafts.get(const DraftRef())).text).equals('High tide?');
@@ -588,23 +622,6 @@ void main() {
         check((await drafts.get(const DraftRef())).text).equals('Low tide?');
       });
     }
-
-    test('what was typed is gone once it is signed out of: the next one begins '
-        'anew', () async {
-      final (runtime, drafts) = await start();
-      await demo(runtime, on: true);
-      await drafts.save(const DraftSave(text: 'High tide?'));
-      await drafts.save(
-        const DraftSave(chatId: 'demo-conv-1', text: 'And low?'),
-      );
-      await demo(runtime, on: false);
-      await pumpEventQueue();
-      check((await drafts.get(const DraftRef())).text).equals('');
-      await demo(runtime, on: true);
-      check((await drafts.get(const DraftRef())).text).equals('');
-      check((await drafts.get(const DraftRef(chatId: 'demo-conv-1'))).text)
-          .equals('');
-    });
 
     test('what was typed is there again as the account added is given up', () async {
       final (runtime, drafts) = await start();
