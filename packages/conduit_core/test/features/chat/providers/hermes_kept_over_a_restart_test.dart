@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -19,17 +21,25 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
     show HermesDesktopHttpException;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show
+        kMessageServerUnfinishedMetadataKey,
+        kMessageUnfinishedAnswersMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart' show appLifecycleProvider;
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -192,8 +202,20 @@ final class _Api extends HermesApiService implements _Hermes {
 }
 
 final class _Gateway extends Fake
-    implements _Hermes, HermesDesktopTurnService, HermesSessionTurns {
+    implements _Hermes, HermesDesktopTurnService, HermesSessionPrompts {
   _Gateway(this.later);
+
+  /// What the session waits on.
+  List<HermesPendingDesktopDecision> waiting = const [];
+  final _changes = StreamController<String>.broadcast();
+
+  @override
+  Stream<String> get transcriptChanges => _changes.stream;
+
+  @override
+  Future<List<HermesPendingDesktopDecision>> pendingDecisionsForSession(
+    String storedId,
+  ) async => waiting;
 
   @override
   final config = _config(_here, gateway: true);
@@ -260,6 +282,39 @@ const _done = <String, dynamic>{
   'output': _whole,
 };
 
+/// Open WebUI, which has no task for the chat and [copy] of it.
+final class _Web implements HttpClientAdapter {
+  _Web(this.copy);
+
+  final Map<String, Object?> copy;
+  var taskReads = 0;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final Object body;
+    if (options.path == '/api/v1/chats/chat-1') {
+      body = copy;
+    } else {
+      if (options.path.contains('chat-1')) taskReads++;
+      body = {'run_ids': <Object?>[], 'task_ids': <Object?>[]};
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+}
+
 /// The session's rows: another client asked the same before, up to row 3.
 List<Map<String, dynamic>> _rows({required bool ended}) => [
   {'id': 2, 'role': 'user', 'content': _asked},
@@ -304,6 +359,7 @@ void main() {
   ProviderContainer start(
     HermesBackendService hermes, {
     List<Override> more = const [],
+    ApiService? api,
   }) {
     sync = _Sync();
     final engine = sync;
@@ -313,7 +369,7 @@ void main() {
         openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabase.new),
         appDatabaseProvider.overrideWithValue(database),
         openWebUiAuthSessionEpochProvider.overrideWithValue(session),
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),
         syncEngineProvider.overrideWith(() => engine),
@@ -686,6 +742,269 @@ void main() {
       check(await asks(opens: true)).equals(alone);
     });
   }
+
+  /// The app with the chat as Open WebUI's server has it, where its answers are
+  /// unfinished and no task runs. [more] follows its first answer.
+  ProviderContainer openedFromServer(
+    HermesBackendService hermes, {
+    List<ChatMessage> more = const [],
+    bool window = false,
+  }) {
+    final messages = [
+      question,
+      placeholder.copyWith(content: 'Low tide '),
+      ...more,
+    ];
+    final web = _Web({
+      'id': 'chat-1',
+      'user_id': 'ada',
+      'title': 'Tides',
+      'updated_at': 2,
+      'created_at': 1,
+      'chat': {
+        'title': 'Tides',
+        'history': {
+          'currentId': messages.last.id,
+          'messages': {
+            for (final (index, message) in messages.indexed)
+              message.id: {
+                'id': message.id,
+                'parentId': index == 0 ? null : messages[index - 1].id,
+                'childrenIds': [
+                  for (final next in messages.skip(index + 1).take(1)) next.id,
+                ],
+                'role': message.role,
+                'content': message.content,
+                if (message.role == 'assistant') 'done': false,
+                'timestamp': 1,
+              },
+          },
+        },
+      },
+    });
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'pier',
+        name: 'Pier',
+        url: 'https://pier.example',
+      ),
+      workerManager: WorkerManager(),
+    );
+    api.dio
+      ..httpClientAdapter = web
+      ..interceptors.clear();
+    final root = start(hermes, api: api);
+    final app = window ? ChatSessionScope.open(root).container : root;
+    app
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(hermesOpenTurnsProvider, (_, _) {});
+    app.read(activeConversationProvider.notifier).set(
+      chat([
+        for (final message in messages)
+          message.role == 'user'
+              ? message
+              : message.copyWith(
+                  isStreaming: false,
+                  metadata: {
+                    'parentId': message.metadata!['parentId'],
+                    kMessageServerUnfinishedMetadataKey: true,
+                    kMessageUnfinishedAnswersMetadataKey: [message.id],
+                  },
+                ),
+      ]),
+    );
+    return app;
+  }
+
+  /// Ordering: the app ends while Hermes waits for the person; the chat opens from
+  /// what Open WebUI's server has of it, where the answer is unfinished and no task
+  /// runs. Hermes goes on once it has its reply, minutes later.
+  for (final (what, gateway, window) in [
+    ('a gateway', true, false),
+    ('an API server', false, false),
+    ('a gateway, in a window of its own', true, true),
+  ]) {
+    fakeTimeTest('an answer that waits for the person shows that after a start, too, '
+        'with $what', () async {
+      await endsMidAnswer(
+        gateway ? _Gateway([_rows(ended: false)]) : _Api([_running]),
+        background: false,
+      );
+      final card = HermesPendingDesktopDecision(
+        origin: _here,
+        storedSessionId: 'session-1',
+        runtimeId: 'live-2',
+        requestId: 'ask-1',
+        kind: HermesPendingDesktopDecisionKind.clarification,
+        expiresAt: clock.now().toUtc().add(const Duration(hours: 1)),
+        prompt: 'At which pier?',
+      );
+      final Object waits = gateway
+          ? _rows(ended: false)
+          : {
+              ..._running,
+              'status': 'waiting_for_approval',
+              'pending_controls': [
+                {
+                  'kind': 'approval',
+                  'prompt_id': 'ask-1',
+                  'execution_generation': 1,
+                  'command': 'read the tide table',
+                },
+              ],
+            };
+      final _Hermes hermes = gateway
+          ? (_Gateway([for (var i = 0; i < 999; i++) waits])..waiting = [card])
+          : _Api([for (var i = 0; i < 999; i++) waits]);
+
+      final app = openedFromServer(hermes, window: window);
+      ChatMessage shown() => app.read(chatMessagesProvider).last;
+      Object? asks() => gateway
+          ? pendingHermesDecisionOf(shown())?.prompt
+          : pendingHermesApprovalOf(app, shown())?.approvalId;
+
+      for (final wait in const [Duration(seconds: 10), Duration(minutes: 5)]) {
+        await Future<void>.delayed(wait);
+        check(shown().error).isNull();
+        check(shown().isStreaming).isTrue();
+        check(shown().content).equals('Low tide ');
+        check(asks()).equals(gateway ? 'At which pier?' : 'ask-1');
+      }
+      check(await open()).equals(1);
+
+      hermes.later
+        ..clear()
+        ..add(gateway ? _rows(ended: true) : _done);
+      if (hermes case final _Gateway gateway) gateway.waiting = const [];
+      await untilQuiet();
+      check(shown().content).endsWith(_whole);
+      check(shown().isStreaming).isFalse();
+      check(shown().error).isNull();
+      check(asks()).isNull();
+      final whole = await stored();
+      check(whole.content).endsWith(_whole);
+      check(whole.note).isFalse();
+      check(whole.payload['metadata'].toString()).not((it) => it.contains('ask-1'));
+      check(await open()).equals(0);
+    });
+  }
+
+  fakeTimeTest('an answer that waits behind one that waits for the person is not '
+      'ended after a start either, and both are there in the end', () async {
+    await endsMidAnswer(
+      _Gateway([_rows(ended: false)]),
+      background: false,
+    );
+    final next = [
+      ChatMessage(
+        id: 'question-2',
+        role: 'user',
+        content: 'And high tide?',
+        timestamp: DateTime.utc(2026, 12, 31),
+        metadata: const {'parentId': 'answer', 'childrenIds': ['answer-2']},
+      ),
+      placeholder.copyWith(
+        id: 'answer-2',
+        metadata: const {'parentId': 'question-2'},
+      ),
+    ];
+    await database.chatsDao.appendMessagesWithUpdateOp(
+      chatId: 'chat-1',
+      messages: [
+        for (final (index, message) in next.indexed)
+          MessageRowData(
+            id: message.id,
+            chatId: 'chat-1',
+            parentId: message.metadata!['parentId'] as String,
+            role: message.role,
+            content: message.content,
+            model: message.model,
+            createdAt: 1,
+            orderIndex: 2 + index,
+            payload: {
+              'id': message.id,
+              'parentId': message.metadata!['parentId'],
+              'childrenIds': [if (index == 0) 'answer-2'],
+              'role': message.role,
+              'content': message.content,
+              if (index == 1) 'done': false,
+            },
+          ),
+      ],
+      currentMessageId: 'answer-2',
+      updatedAt: 1,
+      enqueueUpdate: false,
+      enqueueCompletion: false,
+    );
+    final first = (await database.syncMetaDao.openHermesTurns()).single.turn;
+    await database.syncMetaDao.keepOpenHermesTurn('chat-1', 'answer-2', {
+      ...first,
+      'after': 4,
+    });
+    final hermes = _Gateway([
+      for (var i = 0; i < 999; i++) _rows(ended: false),
+    ])..waiting = [
+      HermesPendingDesktopDecision(
+        origin: _here,
+        storedSessionId: 'session-1',
+        runtimeId: 'live-2',
+        requestId: 'ask-1',
+        kind: HermesPendingDesktopDecisionKind.clarification,
+        expiresAt: clock.now().toUtc().add(const Duration(hours: 1)),
+        prompt: 'At which pier?',
+      ),
+    ];
+    final app = openedFromServer(hermes, more: next);
+    List<ChatMessage> answers() => [
+      for (final message in app.read(chatMessagesProvider))
+        if (message.role == 'assistant') message,
+    ];
+
+    await Future<void>.delayed(const Duration(minutes: 2));
+    check([
+      for (final answer in answers()) (answer.isStreaming, answer.error?.content),
+    ]).deepEquals([(true, null), (true, null)]);
+    check(pendingHermesDecisionOf(answers().last)?.prompt)
+        .equals('At which pier?');
+
+    hermes
+      ..waiting = const []
+      ..later.clear()
+      ..later.add([
+        ..._rows(ended: true),
+        {'id': 8, 'role': 'user', 'content': 'And high tide?'},
+        {'id': 9, 'role': 'assistant', 'content': 'At six.'},
+      ]);
+    await untilQuiet();
+    check([
+      for (final answer in answers()) (answer.isStreaming, answer.error?.content),
+    ]).deepEquals([(false, null), (false, null)]);
+    check(answers().first.content).endsWith(_whole);
+    check(answers().last.content).equals('At six.');
+    check(await open()).equals(0);
+  });
+
+  fakeTimeTest('Stop on an answer the server has unfinished, while Hermes waits for '
+      'the person, ends it there', () async {
+    await endsMidAnswer(
+      _Gateway([_rows(ended: false)]),
+      background: false,
+    );
+    final hermes = _Gateway([
+      for (var i = 0; i < 999; i++) _rows(ended: false),
+    ]);
+    final app = openedFromServer(hermes);
+    await Future<void>.delayed(const Duration(seconds: 30));
+    check(app.read(chatMessagesProvider).last.isStreaming).isTrue();
+
+    app.read(stopGenerationProvider)();
+    await untilQuiet();
+    check(hermes.interrupted).deepEquals(['session-1']);
+    check(app.read(chatMessagesProvider).last)
+      ..has((it) => it.isStreaming, 'runs').isFalse()
+      ..has((it) => it.error, 'error').isNull();
+    check(await open()).equals(0);
+  });
 
   fakeTimeTest('Stop in a chat that opened while its run was asked after ends '
       'that ask, and the run', () async {

@@ -642,7 +642,7 @@ bool hermesTranscriptHasNewPrompt(Set<String> baseline, Set<String> current) =>
 
 /// Hermes Dashboard REST + Desktop Gateway implementation.
 final class HermesDesktopApiService
-    implements HermesSessionHistoryService, HermesSessionTurns {
+    implements HermesSessionHistoryService, HermesSessionPrompts {
   HermesDesktopApiService({
     required this.config,
     Dio? dio,
@@ -949,6 +949,7 @@ final class HermesDesktopApiService
         HermesDesktopTurnState.idle;
   }
 
+  @override
   Stream<String> get transcriptChanges => _transcriptChanges.stream;
 
   /// Asks the open chat of [storedId] to read its transcript again.
@@ -1090,6 +1091,7 @@ final class HermesDesktopApiService
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
       _runtimeGetSessionMessages(id, current: true);
+  @override
   Future<List<HermesPendingDesktopDecision>> pendingDecisionsForSession(
     String storedId,
   ) => _runtimePendingDecisionsForSession(storedId);

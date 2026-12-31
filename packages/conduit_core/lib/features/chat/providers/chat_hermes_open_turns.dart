@@ -34,6 +34,16 @@ _OpenHermesTurn? _openHermesTurnOf(ChatMessage answer, int? after) {
   );
 }
 
+/// What an answer says of [turn].
+Map<String, dynamic> _openHermesTurnMetadata(_OpenHermesTurn turn) => {
+  'transport': kHermesTransport,
+  kHermesConnectionIdentityMetadataKey: turn.connection,
+  'hermesSessionId': turn.session,
+  'hermesRunId': ?turn.run,
+  'hermesResponseId': ?turn.response,
+  'hermesTransportMode': ?turn.mode,
+};
+
 Map<String, Object?> _openHermesTurnToJson(_OpenHermesTurn turn) => {
   'connection': turn.connection,
   'session': turn.session,
@@ -215,6 +225,7 @@ Future<_HermesEnd?> _askHermesForEnd(
   required ChatMessage? question,
   required CancelToken cancelToken,
   required HermesReachWait reach,
+  required void Function(List<HermesRunEvent> waiting) onPrompts,
 }) async {
   try {
     if (service is HermesApiService) {
@@ -226,6 +237,7 @@ Future<_HermesEnd?> _askHermesForEnd(
         cancelToken: cancelToken,
         maxExtendedPolls: 720,
         reach: reach,
+        onPendingControls: onPrompts,
       );
       return ended == null
           ? null
@@ -304,7 +316,7 @@ ChatMessage _withHermesEnd(
     content: end.whole ?? _hermesAnswerSettledWith(end.text, answer),
     isStreaming: false,
     error: hermesRecoveredRunError(end.status, source),
-    metadata: {...?answer.metadata}..remove(kHermesRunAwaitingAnswerKey),
+    metadata: _hermesMetadataAtEnd(answer.metadata),
     statusHistory: [
       ...end.tools,
       for (final status in answer.statusHistory)
@@ -424,12 +436,7 @@ Future<_StoredHermesAnswer?> _storeHermesEnd(
           ? settled
           : settled.copyWith(
               metadata: {
-                'transport': kHermesTransport,
-                kHermesConnectionIdentityMetadataKey: turn.connection,
-                'hermesSessionId': turn.session,
-                'hermesRunId': ?turn.run,
-                'hermesResponseId': ?turn.response,
-                'hermesTransportMode': ?turn.mode,
+                ..._openHermesTurnMetadata(turn),
                 ...?settled.metadata,
               },
             );

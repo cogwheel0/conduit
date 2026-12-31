@@ -242,6 +242,14 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
         kept.turn,
   ].firstOrNull;
 
+  /// What is kept of chat [chatId], by its answers.
+  Future<List<({String answerId, Map<String, dynamic> turn})>>
+  openHermesTurnsOf(String chatId) async => [
+    for (final kept in await openHermesTurns())
+      if (await _isChat(kept.chatId, chatId))
+        (answerId: kept.answerId, turn: kept.turn),
+  ];
+
   Future<List<({String chatId, String answerId, Map<String, dynamic> turn})>>
   openHermesTurns() async => [
     for (final row

@@ -1220,8 +1220,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           content: whole.content,
           error: whole.error,
           statusHistory: whole.statusHistory,
-          metadata: {...?current.metadata, ...?whole.metadata}
-            ..remove(kHermesRunAwaitingAnswerKey),
+          metadata: _hermesMetadataAtEnd(current.metadata, whole.metadata),
         );
       }
       if (current.metadata?['transport'] != kHermesTransport) return current;
@@ -1291,7 +1290,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
     if (service is! HermesApiService &&
             !conversationUsesOpenWebUiStorage(conversation) ||
-        !_canRecoverHermesCheckpointFromProvider(conversation, checkpoint)) {
+        !besideKept &&
+            !_canRecoverHermesCheckpointFromProvider(conversation, checkpoint)) {
       if (settleUnrecoverable) {
         _settleColdHermesCheckpoint(
           owner,

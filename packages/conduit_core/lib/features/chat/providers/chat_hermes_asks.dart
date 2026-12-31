@@ -11,6 +11,23 @@ final class _HermesAsk {
   _OpenHermesTurn? _turn;
   final cancelToken = CancelToken();
 
+  /// Whether another client or account is in use by now: a new ask follows.
+  bool isReplaced = false;
+
+  List<HermesRunEvent>? _waiting;
+  void Function(List<HermesRunEvent> waiting)? _tell;
+
+  /// Has [tell] hear what an API server's run waits on, now and as that changes.
+  void tellPrompts(void Function(List<HermesRunEvent> waiting) tell) {
+    _tell = tell;
+    if (_waiting case final waiting?) tell(waiting);
+  }
+
+  void _waitsOn(List<HermesRunEvent> waiting) {
+    _waiting = waiting;
+    _tell?.call(waiting);
+  }
+
   /// The answer as it is stored by now; null where the ask was cancelled, the chat is
   /// gone, or the answer there is another turn's by now. Fails where Hermes can't say.
   late final Future<_StoredHermesAnswer?> whole;
@@ -62,6 +79,10 @@ final class _HermesAsks {
     return ask;
   }
 
+  /// The ask after answer [answerId] of chat [chatId] that is out.
+  _HermesAsk? out(String chatId, String answerId) =>
+      _out[(chat: chatId, answer: answerId)];
+
   /// A new turn writes answer [answerId] of chat [chatId].
   void overtaken(String chatId, String answerId) =>
       _out[(chat: chatId, answer: answerId)]?.cancelToken.cancel();
@@ -71,7 +92,9 @@ final class _HermesAsks {
     for (final ask in _out.values.toList()) {
       if (!identical(ask._service, service) ||
           ask.isStored && !identical(ask._database, database)) {
-        ask.cancelToken.cancel();
+        ask
+          ..isReplaced = true
+          ..cancelToken.cancel();
       }
     }
   }
@@ -124,6 +147,7 @@ final class _HermesAsks {
       turn,
       question: question,
       cancelToken: ask.cancelToken,
+      onPrompts: ask._waitsOn,
       reach: HermesReachWait(lifecycle: _ref.read(appLifecycleProvider)),
     );
 

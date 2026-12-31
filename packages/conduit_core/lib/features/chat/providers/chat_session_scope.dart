@@ -204,6 +204,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   isChatStreamingProvider.overrideWith(_isChatStreaming),
   openChatAnswersProvider.overrideWith(_readAnswerStates),
   _shownChatAnswersProvider.overrideWith(_shownChatAnswers),
+  _hermesKeptAnswersProvider.overrideWith(_hermesKeptAnswers),
   isOwnChatStreamingProvider.overrideWith(_isOwnChatStreaming),
   isChatRespondingProvider.overrideWith(_isChatResponding),
   isChatAnswerOwedProvider.overrideWith(_isChatAnswerOwed),

@@ -134,8 +134,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
               case final List<Object?> unfinished)
             for (final id in unfinished.whereType<String>())
               if (_isThisAccounts(_answerAuthor(message, id, owner), userId) &&
-                  // Its request in the outbox says when it ends.
-                  (inMessage != null || !outbox.containsKey(id)))
+                  // Its request in the outbox says when it ends, or Hermes.
+                  (inMessage != null || !outbox.containsKey(id)) &&
+                  !_ref.read(_hermesKeptAnswersProvider).keeps(id))
                 id,
     ];
   }
@@ -414,6 +415,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   Future<void> _lookForActiveOnOpen(Conversation conversation) async {
     final chatId = conversation.id;
     if (_disposed || isTemporaryChat(chatId)) return;
+    if (_ref.read(_hermesKeptAnswersProvider).reading case final reading?) {
+      await reading;
+      if (_disposed) return;
+    }
     if (!_hasOpenWebUiTaskRecoverableTail(
       conversation,
       requireStreaming: false,
@@ -737,7 +742,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// [messages] as a stored or server copy gives them, with each reply that
   /// runs shown running, which the copy itself may not say.
   List<ChatMessage> _withRunningReplies(List<ChatMessage> messages) =>
-      _withOthersRunningReply(_withOutboxAnswers(messages));
+      _ref
+          .read(_hermesKeptAnswersProvider)
+          .shownIn(_withOthersRunningReply(_withOutboxAnswers(messages)));
 
   /// [messages] with each answer running while its request in the outbox says
   /// it is being written ([AnswerState.written]) and it has not ended.
