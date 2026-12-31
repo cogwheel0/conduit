@@ -445,6 +445,57 @@ void main() {
     });
   });
 
+  // On the Mac: another network, a wake, the window in front again.
+  group('a host that says the network is there', () {
+    test('has a better route taken up again', () async {
+      answers = {_lan: false, _tailscale: true};
+      final routes = await resolver();
+      await routes.resolve();
+      check(await routeInUse()).equals(_tailscale);
+
+      answers[_lan] = true;
+      routes.lookAgain();
+
+      await until(() => routes.state.endpointId != 'tailscale');
+      check(await routeInUse()).equals(_lan);
+    });
+
+    test('again and again, checks once at first and once in each pause', () => onFakeTime(() async {
+      answers = {_lan: true};
+      final routes = await resolver();
+      await routes.resolve();
+      probed.clear();
+      int checks() => probed.where((url) => url == _lan).length;
+
+      for (var second = 0; second < 59; second++) {
+        routes.lookAgain();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (second == 0) check(checks()).equals(1);
+      }
+      check(checks()).equals(
+        60 ~/ OpenWebUiRouteResolver.failureCheckInterval.inSeconds,
+      );
+      // The last word is heard, too.
+      await Future<void>.delayed(OpenWebUiRouteResolver.failureCheckInterval);
+      final last = checks();
+      await Future<void>.delayed(const Duration(minutes: 5));
+      check(checks()).equals(last);
+    }));
+
+    test('leaves the route while a reply is being written', () async {
+      answers = {_lan: false, _tailscale: true};
+      final routes = await resolver();
+      await routes.resolve();
+      answers[_lan] = true;
+      replyInProgress = true;
+
+      routes.lookAgain();
+      await until(() => routes.retryPending);
+
+      check(await routeInUse()).equals(_tailscale);
+    });
+  });
+
   // Its session there expired: the address answers, with its sign-in.
   test('a proxy refusing the route in use checks the routes', () async {
     answers = {_lan: false, _tailscale: false, _public: true};

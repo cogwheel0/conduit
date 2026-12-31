@@ -819,6 +819,7 @@ class Job:
             reply = "You chose %s. Its harbour lights come on at 16:30." % (chosen or "nothing")
         elif "long" in lower.split() or "story" in lower:
             reply = " ".join(["The tide rolled in over the shingle and the lantern swung."] * 40)
+            self.step("step_think", index, "message")
             self.think("step_think", index, "Planning a long story.")
             index += 1
             self.step("step_text", index, "message")

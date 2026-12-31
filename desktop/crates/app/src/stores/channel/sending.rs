@@ -209,12 +209,24 @@ impl ChannelStore {
                 } else {
                     self.sending[at].failed = true;
                     self.sending[at].send_id = e.args.get("sendId").cloned();
+                    self.place_unsent();
                     None
                 }
             }
         };
         self.touch(cx);
         unsent
+    }
+
+    /// One sent before any message of its place was known stands behind the
+    /// newest there is now, and those written later behind it.
+    pub(super) fn place_unsent(&mut self) {
+        for at in 0..self.sending.len() {
+            if self.sending[at].after_ms == 0 {
+                let newest = self.newest(&self.sending[at].unsent.written.parent_id);
+                self.sending[at].after_ms = newest;
+            }
+        }
     }
 
     /// Lets go of message `id`, which wasn't sent.
@@ -423,6 +435,14 @@ pub(crate) mod tests {
         list.release();
         cx.run_until_parked();
         assert_eq!(shown(&store, cx), ["Tide?", "At six", "s1!", "s2!"]);
+        // What is written from then on comes after them.
+        store.update(cx, |s, cx| {
+            s.on_event(&told(vec![message("m3", 30, "Later")], &[]), cx)
+        });
+        assert_eq!(
+            shown(&store, cx),
+            ["Tide?", "At six", "s1!", "s2!", "Later"]
+        );
     }
 
     /// Its answer was lost, and the server has it: the daemon names it.

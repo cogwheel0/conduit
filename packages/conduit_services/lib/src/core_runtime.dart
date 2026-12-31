@@ -47,6 +47,8 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
         tailscaleRouterProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show openWebUiDuplicateAccountReconcilerProvider;
+import 'package:conduit_core/providers/openwebui_route_resolver.dart'
+    show openWebUiRouteResolverProvider;
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -178,12 +180,17 @@ final class CoreRuntime {
   DaemonHermesDashboardCookies get dashboardCookies => window.dashboardCookies!;
 
   /// Takes a window's view of the network, which arrives as an event where
-  /// the port can only poll. A window tells that it is there again as the
-  /// computer wakes, too, whether it had gone or not.
+  /// the port can only poll. A window tells that it is there again when it became
+  /// another one, as the computer wakes and as the window comes to the front, too,
+  /// whether it had gone or not.
   void reportNetwork({required bool online}) {
     _host.reportNetwork?.call(online);
-    if (online && container.read(tailscaleControllerProvider.exists)) {
+    if (!online) return;
+    if (container.read(tailscaleControllerProvider.exists)) {
       container.read(tailscaleControllerProvider.notifier).lookAtNode();
+    }
+    if (container.read(openWebUiRouteResolverProvider.exists)) {
+      container.read(openWebUiRouteResolverProvider.notifier).lookAgain();
     }
   }
 

@@ -24,6 +24,7 @@ use super::pane::{NotePane, PaneEvent};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::composer::DraftsRead;
 use crate::stores::navigation::{AreaItem, NavigationEvent};
 
 thread_local! {
@@ -74,6 +75,16 @@ impl NotesArea {
             // own account is back.
             cx.observe_in(&stores.accounts, window, |this, _, window, cx| {
                 this.offer_held_drafts(window, cx)
+            }),
+            // Another person has the same account: nothing of the last one's is held
+            // for it, nor saved there.
+            // Those of other accounts are kept.
+            cx.observe_global::<DraftsRead>(|this, cx| {
+                let stays = |pane: &Entity<NotePane>| pane.read(cx).is_the_same_persons(cx);
+                let note = this.note.take().filter(stays);
+                this.retiring.retain(stays);
+                this.note = note;
+                cx.notify();
             }),
         ];
         // Quitting saves the note shown first.
@@ -247,6 +258,11 @@ impl NotesArea {
         cx.spawn_in(window, async move |this, cx| {
             let keep = ask.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // Another person has the account since: nothing of the draft is
+                // kept or shown.
+                if !pane.read(cx).is_the_same_persons(cx) {
+                    return;
+                }
                 // Answered after another account became active: the draft
                 // goes nowhere, and is offered again under its own account.
                 if !pane.read(cx).account_active(cx) {

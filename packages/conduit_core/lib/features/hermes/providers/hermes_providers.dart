@@ -36,6 +36,8 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -2450,9 +2452,14 @@ final class HermesTranscriptChange {
 final hermesDesktopTranscriptChangesProvider =
     StreamProvider<HermesTranscriptChange>((ref) {
       final service = ref.watch(hermesApiServiceProvider);
-      return service is HermesDesktopApiService
-          ? service.transcriptChanges.map(HermesTranscriptChange.new)
-          : const Stream<HermesTranscriptChange>.empty();
+      if (service is! HermesDesktopApiService) {
+        return const Stream<HermesTranscriptChange>.empty();
+      }
+      // Weak: not started for this.
+      ref.listen(isOnlineProvider, weak: true, (was, online) {
+        if (was == false && online) unawaited(service.hearEndsAgain());
+      });
+      return service.transcriptChanges.map(HermesTranscriptChange.new);
     });
 
 /// Each new title a Desktop gateway gives a session, by its stored id.
