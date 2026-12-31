@@ -46,7 +46,65 @@ void main() {
         check(
           notificationPreviewText(vector['input'] as String),
         ).equals(vector['expected'] as String);
+        check(
+          pushedChannelPreview(vector['input'] as String),
+        ).equals(vector['expected'] as String);
       });
+    }
+  });
+
+  group('what is drawn otherwise in a chat reads as words:', () {
+    for (final (name, text, expected) in [
+      (
+        'a table',
+        'A relaxed plan:\n\n| Day | Morning |\n| :--- | :---: |\n'
+            '| Mon | **Market** |\n| Tue | [Museum](https://x.y/a) |\n\nEnjoy!',
+        'A relaxed plan: Day, Morning; Mon, Market; Tue, Museum Enjoy!',
+      ),
+      (
+        'a table without outer pipes, right after words',
+        'Tides\nHigh | Low\n--- | ---\n9:10 | 15:20\r\nThat is all',
+        'Tides High, Low; 9:10, 15:20 That is all',
+      ),
+      (
+        'a table in a quote, with an empty cell, a pipe and a line break in it',
+        '> | A | B |\n> |---|---|\n> | | x \\| y |\n> | one<br>two | |',
+        'A, B; x | y; one two',
+      ),
+      (
+        'a table that is not finished',
+        '| Day | Morning |\n| --- | --- |',
+        'Day, Morning',
+      ),
+      (
+        'a table that a heading, a list or a quote ends',
+        '| A | B |\n|---|---|\n# Run a | b\n\n| C | D |\n|---|---|\n'
+            '- one | two\n\n| E | F |\n|---|---|\n> said | so',
+        'A, B Run a | b C, D one | two E, F said | so',
+      ),
+      (
+        'pipes that are no table',
+        'Run a | b\nor c | d\nor e || f',
+        'Run a | b or c | d or e || f',
+      ),
+      (
+        'a rule and an underlined heading',
+        'Plan\n====\n\nOne\n\n---\n\nTwo\n* * *\nThree - four',
+        'Plan One Two Three - four',
+      ),
+      (
+        'quotes, headings and boxes in one another',
+        '> > Quoted\n> - item\n- [x] done\n1. [ ] open\n### Next',
+        'Quoted item done open Next',
+      ),
+      ('a line break', 'One<br>two<BR />three', 'One two three'),
+      (
+        'a formula stays',
+        r'So $|x| < 1$ and $$a_{1} - b$$ hold',
+        r'So $|x| < 1$ and $$a_{1} - b$$ hold',
+      ),
+    ]) {
+      test(name, () => check(notificationPreviewText(text)).equals(expected));
     }
   });
 
@@ -65,6 +123,10 @@ void main() {
       'tags': '<a ' * (megabyte ~/ 3),
       'fences': '\n```' * (megabyte ~/ 4),
       'whitespace': ' ' * megabyte,
+      'cells': '|' * megabyte,
+      'rows': '|a|\n|-|\n' * (megabyte ~/ 8),
+      'quotes': '> ' * (megabyte ~/ 2),
+      'rules': '- ' * (megabyte ~/ 2) + 'x',
     };
     for (final MapEntry(key: name, value: text) in pathological.entries) {
       test('of $name is read only at its start', () {

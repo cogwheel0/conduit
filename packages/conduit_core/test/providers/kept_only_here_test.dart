@@ -1,13 +1,18 @@
 /// What a sign-out deletes for good, and that the question before it knows.
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_manager.dart'
+    show KeptOnlyHere;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/kept_only_here.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -127,5 +132,27 @@ void main() {
     addTearDown(unread.dispose);
     check(await unread.read(keptOnlyHereProvider.notifier).read())
         .equals((chats: true, notes: true));
+  });
+
+  test('an answer that takes too long is not known', () {
+    fakeAsync((async) {
+      final slow = ProviderContainer(
+        overrides: [
+          deviceChatsExistProvider.overrideWithValue(
+            () => Completer<bool>().future,
+          ),
+        ],
+      );
+      final limit = slow.read(keptOnlyHereLimitProvider);
+      KeptOnlyHere? answer;
+      unawaited(
+        slow.read(keptOnlyHereProvider.notifier).read().then((it) => answer = it),
+      );
+      async.elapse(limit - const Duration(milliseconds: 1));
+      check(answer).isNull();
+      async.elapse(const Duration(milliseconds: 1));
+      check(answer).equals((chats: true, notes: true));
+      slow.dispose();
+    });
   });
 }

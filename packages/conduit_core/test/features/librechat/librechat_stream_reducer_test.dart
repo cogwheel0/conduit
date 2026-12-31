@@ -58,6 +58,63 @@ void main() {
     check(rendered(reducer.parts)).deepEquals(rendered(saved));
   });
 
+  test('a thought stands from its first word on, not with the saved reply', () {
+    Map<String, dynamic> step(int index) => {
+      'id': 'step-$index',
+      'runId': 'r1',
+      'index': index,
+      'stepDetails': {'type': 'message_creation'},
+    };
+    Map<String, dynamic> says(int index, String type, String words) => {
+      'id': 'step-$index',
+      'delta': {
+        'content': [
+          {'type': type, type: words},
+        ],
+      },
+    };
+    final reducer = LibreChatStreamReducer();
+    List<Object?> shown() => [
+      for (final item in LibreChatMessageMapper.outputItems(
+        reducer.parts,
+        inProgress: !reducer.isDone,
+      ))
+        item['type'],
+    ];
+    for (final (event, kinds) in [
+      (LibreChatStreamStep('on_run_step', step(0)), <Object?>[]),
+      (
+        LibreChatStreamStep('on_reasoning_delta', says(0, 'think', 'The ')),
+        ['reasoning'],
+      ),
+      (
+        LibreChatStreamStep('on_reasoning_delta', says(0, 'think', 'moon.')),
+        ['reasoning'],
+      ),
+      (LibreChatStreamStep('on_run_step', step(1)), ['reasoning']),
+      (
+        LibreChatStreamStep('on_message_delta', says(1, 'text', 'At noon.')),
+        ['reasoning', 'message'],
+      ),
+      (
+        LibreChatStreamFinal(const {
+          'final': true,
+          'responseMessage': {
+            'messageId': 'r1',
+            'content': [
+              {'type': 'think', 'think': 'The moon.'},
+              {'type': 'text', 'text': 'At noon.'},
+            ],
+          },
+        }),
+        ['reasoning', 'message'],
+      ),
+    ]) {
+      reducer.apply(event);
+      check(shown()).deepEquals(kinds);
+    }
+  });
+
   test('a stream that fails without a word is over', () {
     final reducer = LibreChatStreamReducer();
     check(reducer.isDone).isFalse();

@@ -1,5 +1,7 @@
 //! The message box while its chat's draft is read, and when it can't be.
 
+mod another_person;
+
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -550,6 +552,9 @@ pub(super) struct Accounts {
     kept_in: Option<String>,
     /// Nothing is read or stored without a session.
     no_session: bool,
+    /// What the list of accounts says: the daemon's word for who is in charge, and that
+    /// it has no session.
+    said: (String, bool),
 }
 
 pub(super) fn two_accounts(daemon: &FakeDaemon) -> Arc<Mutex<Accounts>> {

@@ -26,7 +26,11 @@ class _Harness extends StatefulWidget {
     this.keyedById = true,
     this.painted,
     this.rows = 0,
+    this.field = 0,
   });
+
+  /// Another number builds the composer's field anew.
+  final int field;
 
   final TextEditingController controller;
   final List<String> messages;
@@ -96,6 +100,7 @@ class _HarnessState extends State<_Harness> {
                       ),
                     ),
                     ChatSendFlightSource(
+                      key: ValueKey('field-${widget.field}'),
                       controller: widget.controller,
                       sent: _sent,
                       child: EditableText(
@@ -203,6 +208,13 @@ void main() {
         tester.renderObject(_copy),
         paints..paragraph(offset: Offset.zero),
       );
+      // Not over the emptied field's hint, until they take off.
+      if (!messages.contains('b')) {
+        expect(
+          tester.renderObject(find.byType(ChatSendFlightSource)),
+          paintsNothing,
+        );
+      }
       expect(
         tester.renderObject(_copy),
         paints..something((method, arguments) {
@@ -214,6 +226,10 @@ void main() {
       );
     }
     await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      tester.renderObject(find.byType(ChatSendFlightSource)),
+      paints..paragraph(),
+    );
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
     expect(_copy, findsNothing);
@@ -259,6 +275,28 @@ void main() {
     }
     expect(landed, isTrue);
     semantics.dispose();
+  });
+
+  testWidgets('the hint stays out of the words that stand, though the field is '
+      'built anew as it is emptied', (tester) async {
+    final field = find.byType(EditableText);
+    await tester.pumpWidget(_Harness(controller: controller, messages: []));
+    _sent.lift(controller.text);
+    controller.clear();
+    await tester.pumpWidget(
+      _Harness(controller: controller, messages: [], field: 1),
+    );
+    for (var frame = 0; frame < 3; frame++) {
+      expect(_scopeKey.currentState!.showsCopy, isTrue);
+      expect(isPainted(tester.renderObject<RenderBox>(field)), isFalse);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    _sent.settle();
+    await tester.pump();
+    await tester.pump();
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(isPainted(tester.renderObject<RenderBox>(field)), isTrue);
   });
 
   testWidgets('words typed anew where the old ones still stand take their '
@@ -473,6 +511,29 @@ void main() {
     expect(_copy, findsNothing);
     expect(tester.renderObject(_bubble('b')), paints..paragraph());
     expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('with reduced motion the words stand until their bubble is there', (
+    tester,
+  ) async {
+    _Harness page(List<String> messages) => _Harness(
+      controller: controller,
+      messages: messages,
+      disableAnimations: true,
+    );
+    await tester.pumpWidget(page(['a']));
+    _sent.lift(controller.text);
+    controller.clear();
+    for (var frame = 0; frame < 40; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.renderObject(_copy), paints..paragraph());
+    }
+    _scopeKey.currentState!.launch('b');
+    await tester.pumpWidget(page(['a', 'b']));
+    expect(tester.renderObject(_bubble('b')), paints..paragraph());
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    await tester.pump();
+    expect(_copy, findsNothing);
   });
 
   testWidgets('a message that arrives another way starts no flight', (

@@ -6,8 +6,8 @@ extension _MissingChats on SyncEngine {
   /// at a time; what a stop leaves, the next cycle goes on with.
   void _readMissingChats(Ref ref) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
-    final pull = _buildPullSync();
+    final client = forSync(db == null ? null : _boundClient?.ownedBy(db));
+    final pull = _buildPullSync(ofSync: true);
     if (_missingChatsRead != null || client == null || pull == null) return;
     final epoch = _sessionEpoch;
     unawaited(

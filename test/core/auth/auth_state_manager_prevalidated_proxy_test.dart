@@ -3843,6 +3843,8 @@ final class _SuccessfulAuthApi extends ApiService {
 }
 
 final class _Storage extends Mock implements OptimizedStorageService {
+  @override
+  Future<bool> getReviewerMode() async => false;
   /// The sign-out's clear, as storage's live path makes it: the marker set,
   /// the account in use cleared unless a newer session owns it (through
   /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker

@@ -100,13 +100,13 @@ final _chatMessageListStructureProvider = Provider<_ChatMessageListStructure>((
   ref,
 ) {
   return ref.watch(
-    chatMessagesProvider.select(_ChatMessageListStructure.fromMessages),
+    shownChatMessagesProvider.select(_ChatMessageListStructure.fromMessages),
   );
 });
 
 final _chatMessageMapProvider = Provider<Map<String, ChatMessage>>((ref) {
   return ref.watch(
-    chatMessagesProvider.select((messages) {
+    shownChatMessagesProvider.select((messages) {
       final byId = <String, ChatMessage>{};
       for (final message in messages) {
         byId[message.id] = message;

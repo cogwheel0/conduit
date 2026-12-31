@@ -470,6 +470,8 @@ class ConnectivityService {
       return _parseUri(api.baseUrl);
     }
 
+    // The demo has no server, whoever is signed in beside it.
+    if (demoIsOn(_ref.read)) return null;
     final activeServer = _ref.read(activeServerProvider);
     return activeServer.maybeWhen(
       data: (server) => server != null ? _parseUri(server.url) : null,

@@ -52,7 +52,7 @@ String directProviderName(
 }
 
 /// Whom Settings' account card is for.
-enum AccountCardKind { openWebUi, hermes, direct, libreChat }
+enum AccountCardKind { openWebUi, hermes, direct, libreChat, demo }
 
 /// What Settings' account card says: whom it is for -- the LibreChat
 /// account in charge of the Chats tab ([libreChatPrimary]), else the Open
@@ -78,7 +78,15 @@ enum AccountCardKind { openWebUi, hermes, direct, libreChat }
   bool countsOthers = true,
   LibreChatAccount? libreChatPrimary,
   List<LibreChatAccount> libreChatAccounts = const [],
+  bool demo = false,
 }) {
+  if (demo) {
+    return (
+      kind: AccountCardKind.demo,
+      title: l10n.demoBadge,
+      subtitle: l10n.accountsTitle,
+    );
+  }
   final hermes = hermesConnections
       .where((connection) => connection.id == hermesInUseId)
       .firstOrNull;

@@ -35,6 +35,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sends_ahead.dart' show SendsAhead;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -772,6 +773,9 @@ void main() {
     ]);
     expect(rig.drafts, isEmpty);
     expect(rig.sent, isEmpty);
+    // Nothing drains the outbox here: the sync waits for the message as long as it
+    // ever does.
+    await tester.pump(SendsAhead.limit);
   });
 
   testQueue('a draft with a file that is still uploading says so and cannot '

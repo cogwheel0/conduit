@@ -9,21 +9,24 @@
 //!
 //! Completion handlers run on the framework's queues; results come back
 //! through oneshot channels, clicks through the channel given to
-//! [`Notifier::new`] (the request identifier, see [`super::notify`]).
+//! [`Notifier::new`] ([`Click`]).
 
 use std::sync::Mutex;
 
 use block2::RcBlock;
 use futures::channel::{mpsc, oneshot};
 use objc2::rc::Retained;
-use objc2::runtime::{Bool, ProtocolObject};
+use objc2::runtime::{AnyObject, Bool, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
-use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{
+    NSArray, NSBundle, NSDictionary, NSError, NSObject, NSObjectProtocol, NSString,
+};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
-    UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
-    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
-    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationContent, UNNotificationDefaultActionIdentifier,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
 };
 
 use super::notify::Notification;
@@ -65,6 +68,46 @@ pub struct Delivered {
     pub body: String,
 }
 
+/// A click on a notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Click {
+    /// The request identifier, see [`super::notify`].
+    pub id: String,
+    /// [`Notification::chat_name`]: after a start the app has nothing else to call
+    /// the chat until its list is read.
+    pub chat_name: Option<String>,
+}
+
+/// Where a notification keeps [`Notification::chat_name`].
+const CHAT_NAME: &str = "chatName";
+
+fn content_of(n: &Notification) -> Retained<UNMutableNotificationContent> {
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(&n.title));
+    content.setBody(&NSString::from_str(&n.body));
+    content.setThreadIdentifier(&NSString::from_str(&n.id));
+    if let Some(name) = &n.chat_name {
+        let info = NSDictionary::from_slices(
+            &[&*NSString::from_str(CHAT_NAME)],
+            &[&*NSString::from_str(name)],
+        );
+        // SAFETY: strings are property-list types, as a user info's must be; the
+        // cast only forgets the dictionary's own types.
+        unsafe { content.setUserInfo(info.cast_unchecked::<AnyObject, AnyObject>()) };
+    }
+    if n.sound {
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+    }
+    content
+}
+
+fn chat_name_in(content: &UNNotificationContent) -> Option<String> {
+    let name = content
+        .userInfo()
+        .objectForKey(&NSString::from_str(CHAT_NAME))?;
+    Some(name.downcast_ref::<NSString>()?.to_string())
+}
+
 /// A one-shot completion that a block (`Fn`) can call from any thread.
 fn once<T: Send + 'static>() -> (impl Fn(T) + Send + Sync + 'static, oneshot::Receiver<T>) {
     let (tx, rx) = oneshot::channel();
@@ -90,9 +133,8 @@ pub struct Notifier {
 }
 
 impl Notifier {
-    /// The notifier, with `clicks` receiving the identifier of each
-    /// notification the user clicks. `None` outside an app bundle.
-    pub fn new(clicks: mpsc::UnboundedSender<String>) -> Option<Self> {
+    /// The notifier, with `clicks` receiving each click. `None` outside an app bundle.
+    pub fn new(clicks: mpsc::UnboundedSender<Click>) -> Option<Self> {
         let bundle = NSBundle::mainBundle();
         let in_app = bundle.bundleIdentifier().is_some()
             && bundle.bundlePath().to_string().ends_with(".app");
@@ -153,13 +195,7 @@ impl Notifier {
 
     /// Delivers `n` now. A newer one with the same id replaces the older.
     pub fn post(&self, n: &Notification) -> oneshot::Receiver<Result<(), String>> {
-        let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str(&n.title));
-        content.setBody(&NSString::from_str(&n.body));
-        content.setThreadIdentifier(&NSString::from_str(&n.id));
-        if n.sound {
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-        }
+        let content = content_of(n);
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
             &NSString::from_str(&n.id),
             &content,
@@ -222,12 +258,15 @@ impl Notifier {
     /// Hands a click to the app as the delegate would (E2E: a click can't be
     /// made programmatically).
     pub fn simulate_click(&self, id: &str) {
-        self._delegate.clicked(id.to_string());
+        self._delegate.clicked(Click {
+            id: id.to_string(),
+            chat_name: None,
+        });
     }
 }
 
 struct DelegateIvars {
-    clicks: mpsc::UnboundedSender<String>,
+    clicks: mpsc::UnboundedSender<Click>,
 }
 
 define_class!(
@@ -252,8 +291,11 @@ define_class!(
             // SAFETY: an AppKit constant.
             let default = unsafe { UNNotificationDefaultActionIdentifier };
             if &*response.actionIdentifier() == default {
-                let id = response.notification().request().identifier().to_string();
-                self.clicked(id);
+                let request = response.notification().request();
+                self.clicked(Click {
+                    id: request.identifier().to_string(),
+                    chat_name: chat_name_in(&request.content()),
+                });
             }
             completion_handler.call(());
         }
@@ -275,13 +317,34 @@ define_class!(
 );
 
 impl Delegate {
-    fn new(clicks: mpsc::UnboundedSender<String>) -> Retained<Self> {
+    fn new(clicks: mpsc::UnboundedSender<Click>) -> Retained<Self> {
         let this = Self::alloc().set_ivars(DelegateIvars { clicks });
         // SAFETY: NSObject's designated initializer.
         unsafe { msg_send![super(this), init] }
     }
 
-    fn clicked(&self, id: String) {
-        let _ = self.ivars().clicks.unbounded_send(id);
+    fn clicked(&self, click: Click) {
+        let _ = self.ivars().clicks.unbounded_send(click);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A click has the chat's name back, and none where the notification had only a
+    /// line of the app's.
+    #[test]
+    fn a_notification_keeps_its_chats_name() {
+        for name in [Some("Ferry times \u{26f4}"), None] {
+            let content = content_of(&Notification {
+                id: "chat:c1".into(),
+                title: "The answer didn't finish".into(),
+                body: "Ferry times".into(),
+                chat_name: name.map(str::to_string),
+                sound: false,
+            });
+            assert_eq!(chat_name_in(&content).as_deref(), name);
+        }
     }
 }

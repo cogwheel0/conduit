@@ -26,7 +26,13 @@ class ReviewerMode extends _$ReviewerMode {
 
   Future<void> setEnabled(bool enabled) async {
     _loadGeneration++;
+    final begins = !state && enabled;
     final ends = state && !enabled;
+    if (begins) {
+      // The open chat is the account's, and so is a model picked for a new one.
+      ref.read(activeConversationProvider.notifier).clear();
+      ref.read(isManualModelSelectionProvider.notifier).set(false);
+    }
     state = enabled;
     // Its chats are nowhere else, and nobody's.
     if (ends) ref.read(activeConversationProvider.notifier).clear();
@@ -99,10 +105,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
   _SettingsOwner? _notificationPrefsAppliedFor;
 
   /// A read or a write that was asked for by another than this lands nowhere.
-  _SettingsOwner _ownerNow() => (
-    server: ref.read(apiServiceProvider)?.serverConfig.id,
-    holder: ref.read(activeAccountHolderProvider),
-  );
+  _SettingsOwner _ownerNow() {
+    final server = ref.read(apiServiceProvider)?.serverConfig.id;
+    return (
+      server: server,
+      holder: ref.read(activeAccountHolderProvider.notifier).of(server),
+    );
+  }
 
   @override
   FutureOr<ServerUserSettings> build() {
@@ -852,8 +861,10 @@ class AccountProfile extends _$AccountProfile {
   /// another's.
   (String, int)? _readFor;
 
-  (String, int) _now(String serverId) =>
-      (serverId, ref.read(activeAccountHolderProvider));
+  (String, int) _now(String serverId) => (
+    serverId,
+    ref.read(activeAccountHolderProvider.notifier).of(serverId),
+  );
 
   @override
   Future<AccountMetadata?> build() async {
