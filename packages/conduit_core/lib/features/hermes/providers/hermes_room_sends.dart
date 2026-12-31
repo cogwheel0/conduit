@@ -51,6 +51,9 @@ final class HermesRoomUnsent {
 
   /// What it goes by, here and in the log.
   String get id => send.logEventId;
+
+  /// The key of its row (`HermesRoomMessageItem.key`).
+  String get key => 'message:$id';
   String get text => send.text;
   bool get failed => state == HermesRoomSendState.failed;
 

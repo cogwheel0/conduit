@@ -12,7 +12,7 @@
 //! store only remembers which session is which bot's, for the sidebar's
 //! selection.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -47,51 +47,6 @@ pub struct RoomKey {
     pub account: Option<String>,
     pub gateway: Option<String>,
     pub room: String,
-}
-
-/// A send to a room whose fate is not known yet. While one is kept for a
-/// key, no other message goes to that room from this app: only the same
-/// send again, which the room posts at most once.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Unresolved {
-    /// The send's identity: an answer settles only its own send.
-    pub token: u64,
-    /// As sent (trimmed).
-    pub text: String,
-    /// The newest event the room showed when they went out: only a message
-    /// after it can be them.
-    pub after: i64,
-    /// An attempt is out (its answer not in yet).
-    pub in_flight: bool,
-}
-
-impl Unresolved {
-    /// Whether `view`'s log shows these words posted: the user's own
-    /// message with them, newer than the send.
-    pub fn posted_in(&self, view: &HermesRoomView) -> bool {
-        view.items.iter().any(|item| {
-            item.kind == conduit_protocol::HermesRoomItemKind::Message
-                && item.own
-                && item.seq > self.after
-                && item.text.trim() == self.text
-        })
-    }
-}
-
-/// What a send's answer says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SendOutcome {
-    /// Hermes has the words.
-    Posted,
-    /// Nothing was posted.
-    Refused,
-    /// Unknown (an unclear answer, or no answer).
-    Unclear,
-}
-
-/// The newest event `view` shows.
-pub fn newest_seq(view: &HermesRoomView) -> i64 {
-    view.items.iter().map(|i| i.seq).max().unwrap_or(i64::MIN)
 }
 
 /// The room the main window shows.
@@ -156,14 +111,9 @@ pub struct HermesRoomsStore {
     /// wait for the room while another shows (the user's own, so a
     /// reconnect drops none of them).
     drafts: HashMap<RoomKey, String>,
-    /// Sends whose fate is not known yet, by [`RoomKey`]: kept apart from
-    /// the field's words, which a restored draft never replaces.
-    unresolved: HashMap<RoomKey, Unresolved>,
-    /// Words a send for the key was answered as having posted, until the
-    /// pane showing that key gives them up (one opened since included).
-    confirmed: HashMap<RoomKey, String>,
-    /// The last send identity given out.
-    last_token: u64,
+    /// Rooms whose field takes back what couldn't be handed to the daemon: it is in
+    /// [`Self::drafts`] by now.
+    given_back: HashSet<RoomKey>,
     revision: u64,
     bots_fetch: Option<Task<()>>,
     rooms_fetch: Option<Task<()>>,
@@ -180,7 +130,7 @@ pub struct HermesRoomsStore {
     rooms_asked: bool,
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
-    read_held: std::collections::HashSet<String>,
+    read_held: HashSet<String>,
     /// The Mark All as Read that took [`Self::read_held`], and the last
     /// one's number: only it releases the hold.
     read_hold: Option<u64>,
@@ -236,120 +186,21 @@ impl HermesRoomsStore {
         }
     }
 
-    /// The send for `key` whose fate is not known yet.
-    pub fn unresolved(&self, key: &RoomKey) -> Option<&Unresolved> {
-        self.unresolved.get(key)
-    }
-
-    /// Starts a new send of `text` for `key`: its identity, or None while
-    /// another send for the key is unresolved -- nothing else goes to that
-    /// room until it is settled (its answer, its words in the log, or the
-    /// user's Discard or Try Again).
-    pub fn begin_send(&mut self, key: &RoomKey, text: &str, after: i64) -> Option<u64> {
-        if self.unresolved.contains_key(key) {
-            return None;
-        }
-        self.last_token += 1;
-        let token = self.last_token;
-        self.unresolved.insert(
-            key.clone(),
-            Unresolved {
-                token,
-                text: text.to_string(),
-                after,
-                in_flight: true,
-            },
-        );
-        Some(token)
-    }
-
-    /// Try Again: `key`'s unresolved send goes again as itself, when no
-    /// attempt is out: its identity and words.
-    pub fn retry_send(&mut self, key: &RoomKey) -> Option<(u64, String)> {
-        let u = self.unresolved.get_mut(key).filter(|u| !u.in_flight)?;
-        u.in_flight = true;
-        Some((u.token, u.text.clone()))
-    }
-
-    /// A send's answer: it settles only its own send. Posted, its words are
-    /// posted: a draft still holding exactly them goes, and whatever pane
-    /// shows the key now (the one that sent, or one opened since) gives
-    /// them up. Refused, nothing was posted. Unclear, the send stays,
-    /// waiting on the room.
-    pub fn finish_send(
-        &mut self,
-        key: &RoomKey,
-        token: u64,
-        outcome: SendOutcome,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(u) = self.unresolved.get_mut(key).filter(|u| u.token == token) else {
-            return;
+    /// `words` were never handed to the daemon: they go back to `key`'s field, before
+    /// what was typed since.
+    pub fn give_back(&mut self, key: &RoomKey, words: &str, cx: &mut Context<Self>) {
+        let words = match self.draft(key) {
+            Some(since) => format!("{words}\n{since}"),
+            None => words.to_string(),
         };
-        match outcome {
-            // The answer did not say: the send stays unresolved until its
-            // words show in the room's log or the user acts.
-            SendOutcome::Unclear => u.in_flight = false,
-            SendOutcome::Refused => {
-                self.unresolved.remove(key);
-            }
-            SendOutcome::Posted => self.settle_posted(key),
-        }
+        self.drafts.insert(key.clone(), words);
+        self.given_back.insert(key.clone());
         cx.notify();
     }
 
-    /// The send for `key` is posted: it goes, a draft still holding exactly
-    /// its words goes, and whatever pane shows the key gives them up.
-    fn settle_posted(&mut self, key: &RoomKey) {
-        let Some(u) = self.unresolved.remove(key) else {
-            return;
-        };
-        if self.drafts.get(key).is_some_and(|d| d.trim() == u.text) {
-            self.drafts.remove(key);
-        }
-        self.confirmed.insert(key.clone(), u.text);
-    }
-
-    /// The user lets `key`'s unresolved send go: its words stay in the
-    /// field, to send again or not.
-    pub fn discard_unresolved(&mut self, key: &RoomKey, cx: &mut Context<Self>) {
-        if self.unresolved.get(key).is_some_and(|u| !u.in_flight) {
-            self.unresolved.remove(key);
-            cx.notify();
-        }
-    }
-
-    /// Words the room still holds for a retry, with no send of ours kept:
-    /// followed as an unresolved send of their own (a room opened again).
-    pub fn adopt_unsent(&mut self, key: &RoomKey, text: &str, after: i64) {
-        if self.unresolved.contains_key(key) {
-            return;
-        }
-        self.last_token += 1;
-        self.unresolved.insert(
-            key.clone(),
-            Unresolved {
-                token: self.last_token,
-                text: text.to_string(),
-                after,
-                in_flight: false,
-            },
-        );
-    }
-
-    /// The room's log shows send `token`'s exact words, as the user's own
-    /// message, newer than the send: a confirmed post, settled as a send
-    /// answered as sent (a draft still holding exactly them goes, and the
-    /// pane showing the key gives them up if its field holds exactly them).
-    pub fn settle_seen_posted(&mut self, key: &RoomKey, token: u64) {
-        if self.unresolved.get(key).is_some_and(|u| u.token == token) {
-            self.settle_posted(key);
-        }
-    }
-
-    /// The words confirmed posted for `key` since its pane last looked.
-    pub fn take_confirmed(&mut self, key: &RoomKey) -> Option<String> {
-        self.confirmed.remove(key)
+    /// The words `key`'s field takes back, if it does.
+    pub fn take_back(&mut self, key: &RoomKey) -> Option<String> {
+        (self.given_back.remove(key)).then(|| self.draft(key).map(str::to_string))?
     }
 
     /// The Hermes connection requests go out under.

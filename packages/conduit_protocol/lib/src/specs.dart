@@ -2849,11 +2849,22 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.hermesRoomsUnlist,
     result: OkResult.fromJson,
   );
-  static const hermesRoomsSend =
-      ConduitMethodSpec<HermesRoomMessage, HermesRoomSendResult>(
-        ConduitMethods.hermesRoomsSend,
-        params: HermesRoomMessage.fromJson,
-        result: HermesRoomSendResult.fromJson,
+  static const hermesRoomsSend = ConduitMethodSpec<HermesRoomMessage, OkResult>(
+    ConduitMethods.hermesRoomsSend,
+    params: HermesRoomMessage.fromJson,
+    result: OkResult.fromJson,
+  );
+  static const hermesRoomsSendAgain =
+      ConduitMethodSpec<HermesRoomUnsentRef, OkResult>(
+        ConduitMethods.hermesRoomsSendAgain,
+        params: HermesRoomUnsentRef.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const hermesRoomsDropUnsent =
+      ConduitMethodSpec<HermesRoomUnsentRef, OkResult>(
+        ConduitMethods.hermesRoomsDropUnsent,
+        params: HermesRoomUnsentRef.fromJson,
+        result: OkResult.fromJson,
       );
   static const hermesRoomsStop =
       ConduitMethodSpec<HermesRoomRef, HermesRoomStopped>(
@@ -3689,6 +3700,8 @@ abstract final class ConduitMethodSpecs {
         hermesRoomsUnwatch,
         hermesRoomsUnlist,
         hermesRoomsSend,
+        hermesRoomsSendAgain,
+        hermesRoomsDropUnsent,
         hermesRoomsStop,
         hermesRoomsContinue,
         hermesRoomsAnswer,

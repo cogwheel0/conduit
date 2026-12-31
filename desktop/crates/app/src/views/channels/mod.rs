@@ -26,7 +26,7 @@ pub mod link;
 pub mod members;
 pub mod model;
 pub mod timeline;
-mod unsent;
+pub mod unsent;
 pub mod words;
 
 use std::rc::Rc;

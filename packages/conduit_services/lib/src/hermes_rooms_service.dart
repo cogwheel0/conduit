@@ -676,13 +676,6 @@ final class HermesRoomsService implements HermesBotChats {
         (driver?.memberActivity.isNotEmpty ?? false);
   }
 
-  static bool _sending(core.HermesRoomView state) =>
-      state.unsent.any((one) => one.state == core.HermesRoomSendState.sending);
-
-  /// The first of the messages that weren't sent: this window shows one.
-  static core.HermesRoomUnsent? _unsent(core.HermesRoomView state) =>
-      state.unsent.where((one) => one.failed).firstOrNull;
-
   HermesRoomView _snapshot(_RoomWatch watch) => projectRoomView(
     watch.roomId,
     watch.subscription.read(),
@@ -703,8 +696,6 @@ final class HermesRoomsService implements HermesBotChats {
         loaded: state.loaded,
         gone: state.gone,
         readFailed: state.readError != null,
-        sending: _sending(state),
-        unsentText: _unsent(state)?.text,
       );
     }
     final driver = state.driver;
@@ -712,6 +703,7 @@ final class HermesRoomsService implements HermesBotChats {
       state.events,
       room,
       maxContinues: driver?.maxContinues,
+      unsent: state.unsent,
     );
     final statuses = core.hermesRoomMemberStatuses(
       state.events,
@@ -739,8 +731,6 @@ final class HermesRoomsService implements HermesBotChats {
       readFailed: state.readError != null,
       running: driver != null,
       working: _working(state),
-      sending: _sending(state),
-      unsentText: _unsent(state)?.text,
       routingModes: [
         for (final mode in core.hermesRoomRoutingModes(
           context?.routing,
@@ -800,6 +790,13 @@ final class HermesRoomsService implements HermesBotChats {
           : normalizeTextForPlainMarkdown(item.text, hasSources: false),
       continued: !item.own && _sameAuthor(previous, item),
       createdAtMs: item.event.createdAt?.millisecondsSinceEpoch,
+      send: switch (item.unsent?.state) {
+        core.HermesRoomSendState.sending => HermesRoomSendState.sending,
+        core.HermesRoomSendState.failed => HermesRoomSendState.failed,
+        // Hermes has it.
+        core.HermesRoomSendState.taken || null => null,
+      },
+      detail: item.unsent?.reason,
     ),
     core.HermesRoomNoticeItem() => HermesRoomItemDto(
       kind: HermesRoomItemKind.notice,
@@ -950,7 +947,9 @@ final class HermesRoomsService implements HermesBotChats {
     return _roomDto(room);
   });
 
-  Future<HermesRoomSendResult> send(HermesRoomMessage request) {
+  /// Answers once the message stands in the room, which says what becomes of
+  /// it.
+  Future<OkResult> send(HermesRoomMessage request) {
     final text = request.text.trim();
     if (text.isEmpty) {
       throw const RpcError(
@@ -959,35 +958,32 @@ final class HermesRoomsService implements HermesBotChats {
       );
     }
     return _withRoom(request.roomId, request.connection, (controller, _) async {
-      core.HermesRoomUnsent? left() => _container
-          .read(core.hermesRoomProvider(request.roomId))
-          .unsent
-          .where((one) => one.failed && one.text == text)
-          .firstOrNull;
-      try {
-        // Words that weren't sent go under the id they had, so that Hermes
-        // posts them once.
-        await switch (left()) {
-          final again? => controller.sendAgain(again.id),
-          null => controller.send(text),
-        };
-        return const HermesRoomSendResult(sent: true);
-      } on Object catch (error) {
-        // A refusal gives the words back with Hermes's reason; an unclear
-        // answer keeps them, and the room says so (its unsent text).
-        final detail = core.hermesRoomRefusalDetail(error);
-        final refused = core.hermesRoomSendAdmittedNothing(error);
-        if (!refused && detail == null && error is! HermesDesktopRpcException) {
-          return const HermesRoomSendResult();
-        }
-        if (left() case final refused?) await controller.dropUnsent(refused.id);
-        return HermesRoomSendResult(
-          refused: refused || detail != null,
-          detail: detail,
-        );
-      }
+      controller.send(text).ignore();
+      return const OkResult(ok: true);
     });
   }
+
+  Future<OkResult> sendAgain(HermesRoomUnsentRef request) => _withUnsent(
+    request,
+    (controller, id) async => controller.sendAgain(id).ignore(),
+  );
+
+  Future<OkResult> dropUnsent(HermesRoomUnsentRef request) =>
+      _withUnsent(request, (controller, id) => controller.dropUnsent(id));
+
+  Future<OkResult> _withUnsent(
+    HermesRoomUnsentRef request,
+    Future<void> Function(core.HermesRoomController controller, String id) body,
+  ) => _withRoom(request.roomId, request.connection, (controller, _) async {
+    final unsent = _container
+        .read(core.hermesRoomProvider(request.roomId))
+        .unsent
+        .where((one) => one.key == request.key)
+        .firstOrNull;
+    // Gone meanwhile: Hermes had it, or another window let go of it.
+    if (unsent != null) await body(controller, unsent.id);
+    return const OkResult(ok: true);
+  });
 
   Future<HermesRoomStopped> stop(String roomId, {String? connection}) =>
       _withRoom(

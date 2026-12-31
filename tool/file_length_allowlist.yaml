@@ -37,7 +37,7 @@ files:
   desktop/crates/app/src/views/direct/pane.rs: 1859
   desktop/crates/app/src/views/hermes_connection.rs: 2919
   desktop/crates/app/src/views/hermes_mcp.rs: 1764
-  desktop/crates/app/src/views/hermes_room.rs: 2491
+  desktop/crates/app/src/views/hermes_room.rs: 1545
   desktop/crates/app/src/views/hermes_room_sheets.rs: 1964
   desktop/crates/app/src/views/main_window.rs: 3987
   desktop/crates/app/src/views/quick_ask.rs: 1803
@@ -153,7 +153,7 @@ files:
   packages/conduit_services/lib/src/chats_service.dart: 3550
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111
   packages/conduit_services/lib/src/hermes_service.dart: 1908
-  packages/conduit_services/lib/src/rpc_session.dart: 2422
+  packages/conduit_services/lib/src/rpc_session.dart: 2363
   packages/conduit_services/lib/src/turns_service.dart: 7000
   packages/conduit_services/lib/src/workspace_service.dart: 1693
   packages/conduit_services/test/admin_service_test.dart: 3106
