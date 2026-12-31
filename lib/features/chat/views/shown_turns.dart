@@ -1,3 +1,6 @@
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kEndUnknownMetadataKey, kMessageServerUnfinishedMetadataKey;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import '../widgets/answer_words.dart';
@@ -5,6 +8,14 @@ import '../widgets/answer_words.dart';
 /// Who moves the transcript: a new question on its way to the top, the chat's
 /// end, or the reader.
 enum ChatTimelineScrollMode { anchoringNewTurn, followingLatest, freeScrolling }
+
+/// Whether [answer] is not known to have ended.
+bool isUnfinishedAnswer(ChatMessage? answer) =>
+    answer != null &&
+    answer.role == 'assistant' &&
+    (answer.isStreaming ||
+        answer.metadata?[kMessageServerUnfinishedMetadataKey] == true ||
+        answer.metadata?[kEndUnknownMetadataKey] == true);
 
 /// Whether a chat page at the chat's end goes along with what grows there, by
 /// the rows it shows.
@@ -33,47 +44,74 @@ class ShownTurns {
   String? _openedAt;
   String? _coming;
 
-  /// The answer being written to a question from elsewhere, which came under a
-  /// page at rest.
-  String? _passed;
+  /// The rows that came under a page at rest: turns asked elsewhere.
+  Set<String> _under = const {};
 
-  bool get passesAnswer => _passed != null;
+  /// The answer being written, and the last one the page went along with.
+  String? _running;
+  String? _along;
 
-  /// The page was taken to the end: it goes along with that answer too.
-  void goAlong() => _passed = null;
+  bool get passesAnswer => _under.isNotEmpty || _rest && _running != null;
+
+  /// The page was taken to the end: it goes along with an answer there, too.
+  void goAlong() {
+    _along = _running ?? (_under.isEmpty ? _along : _rows.lastOrNull);
+    _under = const {};
+  }
 
   /// Another chat comes.
   void reset() {
     _rows = const [];
-    _passed = _openedAt = _coming = null;
+    _under = const {};
+    _running = _along = _openedAt = _coming = null;
   }
 
-  /// [rows] are shown, [running] being the one whose answer is written.
-  /// A turn that is new under a page at rest was asked elsewhere: a question
-  /// from here goes to the top, unless it is [spoken].
+  /// [rows] are shown, [running] being the one whose answer is written, for a
+  /// question from [elsewhere] or from here. [unfinished]: the last answer is not
+  /// known to have ended.
+  ///
+  /// The page goes along with an answer asked here, one it went along with
+  /// before, and one that was running as the chat was opened. The news of a turn
+  /// from elsewhere comes in pieces and in any order: its rows, that its answer
+  /// is written, its question under its answer. None of them moves a page at
+  /// rest. A question from here goes to the top, unless it is [spoken].
   void show(
     List<String> rows, {
     required String? running,
+    required bool elsewhere,
+    required bool unfinished,
     required ChatTimelineScrollMode mode,
     required bool spoken,
   }) {
     final shown = _rows;
     _rows = rows;
+    _running = running;
     if (shown.isEmpty) {
       _rest = true;
       _openedAt = rows.lastOrNull;
+      _along = unfinished ? _openedAt : null;
       _coming = null;
     } else if (!listEquals(rows, shown)) {
+      final known = [
+        for (final row in shown)
+          if (!_under.contains(row)) row,
+      ];
       if (restsAtEnd(mode) &&
           !spoken &&
-          rows.length > shown.length &&
-          listEquals(rows.sublist(0, shown.length), shown)) {
-        _passed = running;
+          rows.length >= known.length &&
+          listEquals(rows.sublist(0, known.length), known)) {
+        _under = {...rows.skip(known.length)};
       } else {
         _rest = false;
+        _under = const {};
       }
     }
-    if (running != null && running != _passed) _rest = false;
+    if (running == null ||
+        _rest && running != _along && (elsewhere || _under.contains(running))) {
+      return;
+    }
+    _rest = false;
+    _along = running;
   }
 
   /// Takes in what [answer] says, and tells whether [rest] changed. [running]:

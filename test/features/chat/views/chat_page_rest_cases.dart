@@ -106,6 +106,37 @@ void _restsOrGoesAlong() {
       });
     }
 
+    // The rows come from the store, and the server's task list says a moment
+    // later that the answer is being written.
+    testWidgets('stays with a question from another device whose answer is only '
+        'then known to be written', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        final before = await opened(tester, app, [asked, answered]);
+        void copy(ChatMessage answer) => app
+            .read(activeConversationProvider.notifier)
+            .set(
+              _chat('read').copyWith(
+                messages: [asked, answered, later, answer],
+                updatedAt: DateTime.utc(2026, 7, 14),
+              ),
+            );
+        final answer = said('a2', 'assistant', '');
+        copy(answer);
+        await tester.pump(const Duration(milliseconds: 100));
+        copy(answer.copyWith(isStreaming: true));
+        await tester.pump(const Duration(milliseconds: 100));
+        check(chat.state.last.isStreaming).isTrue();
+        chat.appendToLastMessage(_answer(9));
+        await _settle(tester);
+        check(_lines(tester)['markEndx']).equals(before['markEndx']);
+        check(toLatest().evaluate()).isNotEmpty();
+      } finally {
+        await close();
+      }
+    });
+
     // In a test a stored text is prepared at once: the row's word for it is
     // given here.
     testWidgets('goes to the end of an answer whose text comes after it opened, '

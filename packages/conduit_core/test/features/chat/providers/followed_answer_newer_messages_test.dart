@@ -523,6 +523,11 @@ void main() {
         await Future<void>.delayed(const Duration(seconds: 1));
         check(texts(page)).deepEquals(['Robin?', 'robin', 'Wren?', 'w']);
         check(page.messages.last.isStreaming).isTrue();
+        check(
+          page.container
+              .read(chatMessagesProvider.notifier)
+              .followsAnswerNotAskedHere,
+        ).isTrue();
         await Future<void>.delayed(const Duration(seconds: 5));
         final reads = page.web.reads;
         write('wr');
