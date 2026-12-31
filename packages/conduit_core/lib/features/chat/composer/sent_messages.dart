@@ -331,6 +331,20 @@ final class SentMessage {
     return _drop();
   }
 
+  /// Its server has it. An edit in Hermes is kept until its [answered] all the same:
+  /// a turn that fails there can end without the question in its history.
+  void accepted() {
+    _accepted = true;
+    if (!isEdit) safe().ignore();
+  }
+
+  bool _accepted = false;
+
+  /// The server that [accepted] it answered it.
+  void answered() {
+    if (_accepted) safe().ignore();
+  }
+
   /// It was refused, and who sent it has its words, also where it is [notSent].
   void refused() {
     if (_messages._closing) return;

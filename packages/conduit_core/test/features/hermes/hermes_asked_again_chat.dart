@@ -101,6 +101,13 @@ class _Hermes {
     _tell('message.delta', {'text': words});
   }
 
+  /// Its turn fails: what was said of it is not stored.
+  void breaksOff() {
+    running = false;
+    _tell('error', {'message': 'Synthetic failure'});
+    _tell('session.info', {'running': false});
+  }
+
   void unwinds() => ends(status: 'interrupted');
 
   /// With [receipt], Hermes names the rows the turn has.

@@ -1465,6 +1465,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       replaysStoredPrompt: replaysStoredPrompt,
     );
   } finally {
+    if (projection.message.error == null) kept?.answered();
     var primaryProjectionPersisted = !owner.usesOpenWebUiBackend;
     final primaryPersistenceRevision = projection.persistenceRevision;
     if (projection.finalized && projectionStore.isCurrent(projection)) {
@@ -1770,7 +1771,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           .ignore();
     }
     // Its own record: a newer edit of the question can have its id by now.
-    kept?.safe().ignore();
+    kept?.accepted();
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
         ? message.copyWith(

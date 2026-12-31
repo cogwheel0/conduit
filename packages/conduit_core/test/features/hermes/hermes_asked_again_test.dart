@@ -219,6 +219,47 @@ void main() {
         .deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold ice']);
   });
 
+  for (final (what, stores, fails) in [
+    ('it never stored are in the message box', false, true),
+    ('it stored are not', true, true),
+    ('it answered are not', true, false),
+  ]) {
+    test('the words of an edit that Hermes took and $what as its chat is opened '
+        'again', () async {
+      final chat = await _Chat.opened(authority: true);
+      final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+      final sent = chat.edit('Ice?');
+      await pumpEventQueue();
+      chat.hermes.says('Cold');
+      if (!stores) {
+        chat.hermes.stored.transcript = chat.hermes.stored.transcript.take(2).toList();
+      }
+      if (fails) {
+        chat.hermes.breaksOff();
+      } else {
+        chat.hermes.ends();
+      }
+      check(await sent).isTrue();
+      check(chat.messages.last.error != null).equals(fails);
+
+      chat.app.read(activeConversationProvider.notifier).set(null);
+      await pumpEventQueue();
+      await store.settleEdits(
+        scope,
+        'local:hermes_stored-1',
+        questionsAt: (_) async => [
+          for (final row in chat.hermes.stored.transcript)
+            if (row['role'] == 'user')
+              (row: row['id']! as int, text: row['content']! as String),
+        ],
+      );
+      final draft = await store.read(scope, 'local:hermes_stored-1');
+      stores
+          ? check(draft).isNull()
+          : check(draft).isNotNull().contains('Ice?');
+    });
+  }
+
   for (final (what, ask) in <(String, Future<void> Function(_Chat))>[
     ('an edit', (chat) => chat.edit('Ice?')),
     (
