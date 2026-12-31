@@ -99,6 +99,9 @@ pub(super) struct NewChatModel {
     /// kind has one.
     along: Option<String>,
     place: NewChatPlace,
+    /// New Chat's list names a model picked there, which no other chat's pick changes
+    /// until a message takes it.
+    pub(super) usual_is_picked: bool,
 }
 
 /// Where a call goes ([`ComposerStore::call_goes_to`]).
@@ -149,7 +152,36 @@ impl ComposerStore {
     ) {
         if asked.chat_id.is_none() && !asked.temporary {
             let selected = list.selected_id.as_deref();
-            self.usual_model = selected.and_then(|id| find_model(list, id).cloned());
+            let usual = selected.and_then(|id| find_model(list, id).cloned());
+            let id = |model: &Option<ModelSummary>| model.as_ref().map(|m| m.id.clone());
+            self.new_chat_model.usual_is_picked &= id(&usual) == id(&self.usual_model);
+            self.usual_model = usual;
+        }
+    }
+
+    /// The daemon took a pick in the chat `asked` names, and `list` is its answer. With
+    /// no Default Model, New Chat is on what was picked last in any chat, but for
+    /// a coding agent and a model that is only listed for its chat.
+    pub(super) fn note_pick(&mut self, list: &ModelList, asked: &conduit_protocol::ModelListQuery) {
+        if asked.chat_id.is_none() {
+            if !asked.temporary {
+                self.note_usual_model(list, asked);
+                self.new_chat_model.usual_is_picked = true;
+            }
+            return;
+        }
+        if self.new_chat_model.usual_is_picked || list.default_id.is_some() {
+            return;
+        }
+        let in_the_picker = |id: &str| {
+            let mut more = list.more_sections.iter().flat_map(|section| &section.ids);
+            list.featured_ids.iter().any(|one| one == id) || more.any(|one| one == id)
+        };
+        let picked = (list.selected_id.as_deref()).filter(|id| in_the_picker(id));
+        if let Some(model) = picked.and_then(|id| find_model(list, id))
+            && model.agent.is_none()
+        {
+            self.usual_model = Some(model.clone());
         }
     }
 

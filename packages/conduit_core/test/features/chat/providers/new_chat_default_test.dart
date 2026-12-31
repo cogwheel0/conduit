@@ -626,6 +626,42 @@ void main() {
       check(shown(c)).equals('Night desk');
     });
 
+    for (final own in ['storm-desk', null]) {
+      test('that has not said its model yet, ${own ?? 'none'}, a default that '
+          'comes late is not shown before it has', () {
+        onFakeTime(() async {
+          _Storage.kept = const Model(id: 'harbour-desk', name: 'Harbour desk');
+          server.folder = {
+            'model_ids': [?own],
+          };
+          await folder(null);
+          final c = await inAChat();
+          await c.read(foldersProvider.future);
+          server.standard = 'night-desk';
+          final late = server.held!;
+          // Asked before, and answered after the three seconds it is waited for.
+          c.invalidate(defaultModelProvider);
+          unawaited(c.read(defaultModelProvider.future));
+          await Future<void>.delayed(const Duration(milliseconds: 3500));
+          final slow = server.heldFolder = Completer<void>();
+          c.read(pendingFolderIdProvider.notifier).set('log');
+          c.read(activeConversationProvider.notifier).clear();
+          unawaited(restoreFolderDraftModel(c, 'log'));
+          check(shown(c)).isNull();
+          late.complete();
+          server.held = null;
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          check(c.read(folderModelLookupProvider)).isNotNull();
+          check(shown(c)).isNull();
+          box.replacePlainText('When does it blow over?');
+          slow.complete();
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(shown(c)).equals(own == null ? 'Night desk' : 'Storm desk');
+          check(await sentNow(c)).equals(shown(c));
+        });
+      });
+    }
+
     test('whose model was changed here since names that one', () async {
       await folder({
         'model_ids': ['night-desk'],

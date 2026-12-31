@@ -186,10 +186,16 @@ final class _DefaultAnswers {
       !_ref.read(reviewerModeProvider) &&
       _defaultIsFrom(_ref.container.read) == isFrom;
 
-  /// [model] was heard once nobody waited for it any more: a new chat that
-  /// nothing was done in takes it.
-  void apply(Model model) {
+  /// [model] answered [question] once nobody waited for it any more: a new chat
+  /// that nothing was done in takes it. One whose folder is still asked for its own
+  /// model takes it after that, while the answer [counts] and is the last one.
+  void apply(int question, Model model, bool Function() counts) {
+    if (!counts() || question != _answered) return;
     final read = _ref.container.read;
+    if (folderModelToCome(read) case final folder?) {
+      unawaited(folder().then((_) => apply(question, model, counts)));
+      return;
+    }
     if (read(activeConversationProvider) == null &&
         !read(isManualModelSelectionProvider) &&
         !chatOwnsSelection(read) &&

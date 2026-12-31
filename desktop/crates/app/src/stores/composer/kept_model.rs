@@ -169,6 +169,7 @@ impl ComposerStore {
     /// The new chat shown was made into a chat, with its words.
     pub(super) fn own_model_sent(&mut self) {
         self.box_sent = None;
+        self.new_chat_model.usual_is_picked = false;
         let Some(place) = self.place() else {
             return;
         };

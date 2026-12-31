@@ -2186,6 +2186,7 @@ impl ComposerStore {
                     let Some((_, query)) = s.selecting.take() else {
                         return;
                     };
+                    result.iter().for_each(|list| s.note_pick(list, &query));
                     if s.list_query() == query {
                         match result {
                             Ok(list) => {
