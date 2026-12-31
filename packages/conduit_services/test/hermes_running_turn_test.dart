@@ -604,6 +604,85 @@ void main() {
     });
   }
 
+  for (final (back, moment) in [
+    'its question waits',
+    'it begins',
+    'it is listed as running',
+    'its question is stored',
+    'its first words',
+    'its next words',
+  ].indexed) {
+    test('begun elsewhere in a chat that was left has one answer, opened again '
+        'as $moment', () async {
+      final frames = <Map<String, Object?>>[];
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': false,
+        'events': [...frames],
+      };
+      void tells(String type, [Map<String, Object?> payload = const {}]) {
+        frames.add(numbered(frames.length + 8, type, payload));
+        gateway.frame(frames.last);
+      }
+
+      final waiting = startedRow('adm-1', 'Tidy the boat shed list.');
+      final steps = [
+        () {
+          pending = [
+            {...waiting, 'status': 'queued'},
+          ];
+          tells('session.info', {'running': false, 'pending': pending});
+        },
+        () => tells('message.start'),
+        () {
+          running = true;
+          pending = [waiting];
+          tells('session.info', {'running': true, 'pending': pending});
+        },
+        () => rows.add(row(13, 'user', 'Tidy the boat shed list.')),
+        () => tells('message.delta', {'text': 'The list '}),
+        () => tells('message.delta', {'text': 'is'}),
+      ];
+      await open();
+      await asksNoMore();
+      subscribeWindow(events, turns, 'window', const []);
+      cards.forgetWindow('window');
+      await asksNoMore();
+      told.clear();
+      for (final (n, step) in steps.indexed) {
+        step();
+        await asksNoMore();
+        if (n == back) await open();
+      }
+      const before = [
+        ('user', 'Which boats are in?', false),
+        ('assistant', 'All but one.', false),
+        ('user', 'Tidy the boat shed list.', false),
+      ];
+      // Its words are told, those said while no window was there, too.
+      await event(
+        ConduitEvents.turnBlocks,
+        (it) => '${it['blocks']}'.contains('markdown: The list is'),
+      );
+      check((await shown()).take(3)).deepEquals(before);
+      check(await shown()).length.equals(4);
+
+      running = false;
+      pending = [];
+      rows.add(row(14, 'assistant', 'The list is tidy.'));
+      tells('message.complete', {'text': 'The list is tidy.'});
+      tells('session.info', {'running': false, 'pending': <Object?>[]});
+      await event(ConduitEvents.turnFinished);
+      check(await shown()).deepEquals([
+        ...before,
+        ('assistant', 'The list is tidy.', false),
+      ]);
+      check(of(ConduitEvents.turnStarted)).length.equals(1);
+      check(turns.isRunning(_chat)).isFalse();
+      check(stops()).isEmpty();
+    });
+  }
+
   for (final (what, followed) in [
     ('a turn that was there', false),
     ('a turn that was followed here', true),

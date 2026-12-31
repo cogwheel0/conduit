@@ -81,7 +81,8 @@ extension _HermesElsewhere on TurnsService {
     if (sessionId == null ||
         hermes == null ||
         service is! HermesDesktopApiService ||
-        await hermes.elsewhere(sessionId) != null) {
+        await hermes.elsewhere(sessionId) != null ||
+        _followsHermesItself(chatId)) {
       return;
     }
     bool stands() =>
@@ -157,6 +158,7 @@ extension _HermesElsewhere on TurnsService {
         return;
       }
       if (isRunning(chatId) ||
+          _followsHermesItself(chatId) ||
           _sessionOf(chatId)?.hermesTurnStopped == place!.key) {
         return;
       }
@@ -197,6 +199,21 @@ extension _HermesElsewhere on TurnsService {
         unawaited(words?.cancel());
       }
     }
+  }
+
+  /// Whether [chatId] was open here as the turn began, and writes it out by itself, also
+  /// while no window showed it. That is told to the window now.
+  bool _followsHermesItself(String chatId) {
+    final session = _sessionOf(chatId);
+    if (session == null || session.scope.isDisposed) return false;
+    final answer = session.scope.messages.lastOrNull;
+    if (answer == null ||
+        !answer.isStreaming ||
+        !_container.read(followedHermesAnswersProvider).containsKey(answer.id)) {
+      return false;
+    }
+    _project(session);
+    return true;
   }
 
   static bool _hermesRuns(HermesDesktopApiService service, String sessionId) =>
