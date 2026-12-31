@@ -9,8 +9,14 @@ use crate::stores::Stores;
 /// Says what came of something asked while `opened` was in use. Not once another
 /// connection is: the daemon refuses its late answer then, also where it went
 /// through, and Hermes's words or a name in it are the last one's.
+///
+/// While a switch to another is on its way it waits for that to end: the switch cuts
+/// the last one's socket, and with it what was asked there, before it is through.
 pub fn tell(stores: &Stores, opened: &Opened, level: NoticeLevel, text: String, cx: &mut App) {
-    if !stores.hermes_admin.read(cx).is_another(opened) {
+    let admin = &stores.hermes_admin;
+    if admin.read(cx).leaves(opened) {
+        admin.update(cx, |a, _| a.tell_later(opened.clone(), level, text));
+    } else if !admin.read(cx).is_another(opened) {
         (stores.toasts).update(cx, |t, cx| t.show(level, text, cx));
     }
 }

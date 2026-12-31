@@ -4,7 +4,8 @@
 use conduit_protocol::{HermesConnectionDto, HermesRef, NoticeLevel, methods};
 use gpui_kit::{App, AsyncApp, Context};
 
-use super::{HermesAdminStore, close_other_connections_page};
+use super::follow::tell;
+use super::{HermesAdminStore, Opened, close_other_connections_page};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 
@@ -13,6 +14,8 @@ use crate::stores::Stores;
 pub(super) struct Picked {
     id: Option<String>,
     presses: u64,
+    /// What came meanwhile of things asked of a connection being left.
+    to_tell: Vec<(Opened, NoticeLevel, String)>,
 }
 
 impl HermesAdminStore {
@@ -41,6 +44,17 @@ impl HermesAdminStore {
     /// no newer one's mark.
     pub(super) fn forget_pick(&mut self) {
         self.picked.id = None;
+        self.picked.to_tell.clear();
+    }
+
+    /// Whether a switch from `opened` to another connection is on its way.
+    pub(super) fn leaves(&self, opened: &Opened) -> bool {
+        self.picked.id.is_some() && self.picked.id != opened.active_id
+    }
+
+    /// Told once the switch on its way has ended, if `opened` is in use then.
+    pub(super) fn tell_later(&mut self, opened: Opened, level: NoticeLevel, text: String) {
+        self.picked.to_tell.push((opened, level, text));
     }
 
     /// Another picked since stays marked. Returns whether none was.
@@ -63,15 +77,14 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
     let failure = cx.l10n().hermes_switch_connection_failed();
     let (ticket, press) = (stores.hermes_admin).update(cx, |a, cx| (a.ask_list(), a.pick(id, cx)));
     let navigation = stores.navigation.downgrade();
-    let admin = stores.hermes_admin.downgrade();
-    let toasts = stores.toasts.downgrade();
+    let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         let refused = result.is_err();
         if let Err(e) = &result {
             log::info!("hermes admin: {e}");
         }
-        let newest = admin.update(cx, |a, cx| {
+        let (newest, to_tell) = stores.hermes_admin.update(cx, |a, cx| {
             if let Ok(list) = result {
                 // The list follows the order lists were asked in. The clean-up
                 // goes by whose page is shown: a Hermes chat, room or bot that
@@ -81,11 +94,19 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
                 a.answer_list(ticket, list, cx);
                 close_other_connections_page(a, &navigation, cx);
             }
-            a.pick_ended(press, cx)
+            let newest = a.pick_ended(press, cx);
+            let ended = a.picked.id.is_none();
+            let to_tell = ended.then(|| std::mem::take(&mut a.picked.to_tell));
+            (newest, to_tell.unwrap_or_default())
         });
-        if refused && newest.unwrap_or(true) {
-            let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
-        }
+        cx.update(|cx| {
+            for (opened, level, text) in to_tell {
+                tell(&stores, &opened, level, text, cx);
+            }
+            if refused && newest {
+                (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+            }
+        });
     })
     .detach();
 }
@@ -174,5 +195,47 @@ mod tests {
             a.adopt_connections(list("a"), cx);
         });
         assert_eq!(now(cx), is("a", "a"));
+    }
+
+    /// A switch cuts the last connection's socket before it is through: what that
+    /// refuses isn't told under the next one, and is where the switch failed.
+    #[gpui_kit::test]
+    fn what_a_switch_cuts_is_told_only_where_it_failed(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let cut = || conduit_daemon::protocol::error("resource.conflict", "cut");
+        for (to, told) in [("b", 0), ("c", 3)] {
+            (stores.hermes_admin).update(vcx, |a, cx| a.adopt_connections(list("a"), cx));
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            daemon.once::<methods::HermesRenameSession>(Err(cut()));
+            daemon.once::<methods::HermesRoomsStop>(Err(cut()));
+            daemon.once::<methods::HermesConnectionsActivate>(match to {
+                "c" => Err(conduit_daemon::protocol::error("x", "no")),
+                _ => Ok(list(to)),
+            });
+            let asked = (
+                daemon.hold::<methods::HermesRenameSession>(),
+                daemon.hold::<methods::HermesRoomsStop>(),
+            );
+            let switch = daemon.hold::<methods::HermesConnectionsActivate>();
+            let session = conduit_protocol::HermesSessionRef {
+                id: "s1".into(),
+                connection: Some("0a1b2c3d:a".into()),
+            };
+            vcx.update(|_, cx| {
+                crate::views::hermes_sessions::rename(&stores, &session, "Seeds", cx);
+                crate::views::hermes_rooms::stop(&stores, "r1", cx);
+                activate(&stores, to, cx);
+            });
+            vcx.run_until_parked();
+            let notices = |vcx: &mut gpui_kit::VisualTestContext| {
+                vcx.run_until_parked();
+                stores.toasts.read_with(vcx, |t, _| t.toasts.len())
+            };
+            drop(asked);
+            assert_eq!(notices(vcx), 0, "to {to}, on its way");
+            drop(switch);
+            assert_eq!(notices(vcx), told, "to {to}");
+        }
+        assert_eq!(daemon.calls::<methods::HermesRoomsStop>().len(), 2);
     }
 }
