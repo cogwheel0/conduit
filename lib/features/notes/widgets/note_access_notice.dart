@@ -1,0 +1,96 @@
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/conduit_components.dart';
+
+/// Why a note can't be edited, or that it is gone.
+class NoteAccessNotice extends StatelessWidget {
+  const NoteAccessNotice({
+    super.key,
+    required this.notice,
+    required this.icon,
+    required this.offersDraft,
+    required this.failed,
+    required this.onSaveAsOwn,
+    required this.onDiscard,
+  });
+
+  final String notice;
+  final IconData icon;
+
+  /// Whether there are words to keep as a note of one's own, or to discard.
+  final bool offersDraft;
+
+  /// Whether the last try at either failed.
+  final bool failed;
+  final VoidCallback? onSaveAsOwn;
+  final VoidCallback? onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final l10n = AppLocalizations.of(context)!;
+    return DecoratedBox(
+      key: const ValueKey<String>('note-access-notice'),
+      decoration: BoxDecoration(
+        color: theme.surfaceContainer,
+        borderRadius: BorderRadius.circular(AppBorderRadius.small),
+        border: Border.all(color: theme.cardBorder, width: BorderWidth.thin),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: IconSize.small, color: theme.iconSecondary),
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: Text(
+                    notice,
+                    style: theme.bodySmall?.copyWith(
+                      color: theme.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (offersDraft) ...[
+              if (failed) ...[
+                const SizedBox(height: Spacing.xs),
+                Text(
+                  l10n.errorMessage,
+                  style: theme.bodySmall?.copyWith(color: theme.error),
+                ),
+              ],
+              const SizedBox(height: Spacing.sm),
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  ConduitButton(
+                    key: const ValueKey<String>('note-save-as-own'),
+                    text: l10n.noteSaveAsOwnNote,
+                    isCompact: true,
+                    onPressed: onSaveAsOwn,
+                  ),
+                  ConduitButton(
+                    key: const ValueKey<String>('note-discard-draft'),
+                    text: l10n.noteDiscardChanges,
+                    isCompact: true,
+                    isSecondary: true,
+                    onPressed: onDiscard,
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

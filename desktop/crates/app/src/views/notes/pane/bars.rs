@@ -1,12 +1,67 @@
 //! NotePane's banner and link bar, moved out of pane.rs whole.
 
+use std::cell::Cell;
+
+use gpui_kit::{Div, Pixels, Stateful};
+
 use super::*;
 
+/// What keeps the text in its place as a banner comes and goes.
+#[derive(Default)]
+pub(super) struct Still {
+    /// The note was shown without one: any that comes after lies over the text's lower
+    /// edge.
+    without: bool,
+    /// The room at the text's end for the highest of those. It stays once that is gone,
+    /// or a note at its end would move.
+    pub(super) room: Rc<Cell<Pixels>>,
+}
+
 impl NotePane {
+    /// [text], with the banner over its lower edge, if there is one to lie there.
+    pub(super) fn over_text(
+        &mut self,
+        text: Stateful<Div>,
+        t: &ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let banner = self.banner(t, true, cx).map(|banner| {
+            let room = self.still.room.clone();
+            let pane = cx.entity().downgrade();
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .occlude()
+                .on_children_prepainted(move |bounds, window, _| {
+                    let height = bounds.first().map(|b| b.size.height).unwrap_or_default();
+                    if height > room.get() {
+                        room.set(height);
+                        let pane = pane.clone();
+                        window.on_next_frame(move |_, cx| {
+                            pane.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                })
+                .child(banner)
+        });
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(text)
+            .children(banner)
+    }
+
+    /// The banner, where it lies [low], over the text, or stands above it: only one that
+    /// says no more than that the note can be read, there from the opening on.
     pub(super) fn banner(
         &mut self,
         t: &ConduitTheme,
-        window: &mut Window,
+        low: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let l = self.l(cx);
@@ -80,9 +135,12 @@ impl NotePane {
             };
             (text, vec![])
         } else {
+            self.still.without = true;
             return None;
         };
-        let _ = window;
+        if low != (self.still.without || !actions.is_empty()) {
+            return None;
+        }
         Some(
             div()
                 .id("note-banner")
@@ -95,8 +153,9 @@ impl NotePane {
                 .px(px(16.))
                 .py(px(8.))
                 .bg(raised_fill(t))
-                .border_b_1()
+                .map(|d| if low { d.border_t_1() } else { d.border_b_1() })
                 .border_color(r.divider)
+                .debug_selector(|| "note-banner".into())
                 .child(icon(IconName::Info, 15., r.text_subtle))
                 .child(
                     div()

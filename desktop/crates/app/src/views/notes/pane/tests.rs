@@ -541,6 +541,7 @@ mod columns_followups;
 mod list_tree;
 mod recording;
 mod saving;
+mod still;
 
 /// A file's name need not say what it is: its stored type counts as well. A web
 /// archive opens no app, but the sheet with its download.

@@ -62,6 +62,7 @@ import '../../../support/test_fonts.dart';
 import '../../../support/attached_router.dart';
 
 part 'note_editor_fakes.dart';
+part 'note_editor_still_cases.dart';
 part 'note_editor_voice_fakes.dart';
 
 const _alice = User(
@@ -248,6 +249,8 @@ void main() {
     await tester.tap(find.text(l10n(tester).dictation).last);
     await tester.pumpAndSettle();
   }
+
+  _stillCases(db: () => db, store: storeLocally, pump: pumpEditor);
 
   testWidgets('a read-only note opens for reading and cannot be edited', (
     tester,

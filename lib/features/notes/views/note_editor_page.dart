@@ -2,6 +2,7 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 
 import 'dart:async';
 import 'dart:io' show File, Platform;
+import 'dart:math' as math;
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:dio/dio.dart';
@@ -89,6 +90,7 @@ import '../providers/notes_providers.dart';
 import '../services/note_audio_upload_service.dart';
 import '../widgets/audio_player_dialog.dart';
 import '../widgets/audio_recording_overlay.dart';
+import '../widgets/note_access_notice.dart';
 import '../widgets/note_bottom_toolbar.dart';
 import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
@@ -224,6 +226,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// laid out above it, so it never hides the caret.
   double _bottomBarsHeight = 0;
 
+  /// Whether the note was shown without a notice: one that comes after that lies over
+  /// the page's lower edge, where it moves no line from under the finger.
+  bool _shownWithoutNotice = false;
+
+  /// How high that notice was at most. The text's end keeps the room for it once it is
+  /// gone, or a page at its end would move.
+  double _noticeHeight = 0;
+
+  /// Whether the last try to keep or to discard its words failed.
+  bool _draftFailed = false;
+
   /// On iOS 26 a native bottom toolbar holds the voice, AI and note actions
   /// that elsewhere sit in floating buttons and the top bar's ⋯ menu.
   bool get _usesNativeToolbar => PlatformUiCapabilities.usesNativeIOS26;
@@ -341,10 +354,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             });
             _address.moveTo(note.id);
           },
-      onFailure: () => _showError(
-        AppLocalizations.of(context)!.errorMessage,
-        whileMeant: () => _isOpenHere,
-      ),
+      onFailure: () => _showDraftFailed(whileMeant: () => _isOpenHere),
       onLeft: _showCopyLeft,
       onGone: () => AdaptiveSnackBar.show(
         context,
@@ -1085,6 +1095,20 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     );
   }
 
+  /// The words could not be kept, or not be discarded. The notice that offers both says
+  /// so itself: a message would lie over its buttons.
+  void _showDraftFailed({bool Function()? whileMeant}) {
+    if (!mounted) return;
+    if (_offersDraft) {
+      setState(() => _draftFailed = true);
+    } else {
+      _showError(
+        AppLocalizations.of(context)!.errorMessage,
+        whileMeant: whileMeant,
+      );
+    }
+  }
+
   Future<void> _deleteNote() async {
     final note = _note;
     if (note == null) return;
@@ -1717,6 +1741,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                 bottom: 0,
                 child: _buildFormattingToolbar(context),
               ),
+            ?_noticeBelow(context),
           ],
         ),
       ),
@@ -2352,6 +2377,53 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     return _buildEditor(context);
   }
 
+  /// The notice above the text: one that says no more than that the note can only be
+  /// read, there from the opening on.
+  Widget? _noticeAbove(AppLocalizations l10n) {
+    final notice = _accessNotice(l10n);
+    if (notice == null) _shownWithoutNotice = true;
+    return notice == null || _shownWithoutNotice || _offersDraft
+        ? null
+        : _buildAccessNotice(notice);
+  }
+
+  /// How far a notice over the lower edge is above it.
+  double _noticeInset(BuildContext context) =>
+      Spacing.sm +
+      (_usesNativeToolbar
+          ? _bottomBarsHeight
+          : MediaQuery.paddingOf(context).bottom);
+
+  /// Any other, over the lower edge.
+  Widget? _noticeBelow(BuildContext context) {
+    final notice = _isLoading
+        ? null
+        : _accessNotice(AppLocalizations.of(context)!);
+    if (notice == null || !_shownWithoutNotice && !_offersDraft) return null;
+    return Positioned(
+      left: Spacing.inputPadding,
+      right: Spacing.inputPadding,
+      bottom: _noticeInset(context),
+      child: MeasureSize(
+        onChange: (size) {
+          if (mounted && size.height > _noticeHeight) {
+            setState(() => _noticeHeight = size.height);
+          }
+        },
+        child: Semantics(
+          liveRegion: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppBorderRadius.small),
+              boxShadow: ConduitShadows.high(context),
+            ),
+            child: _buildAccessNotice(notice),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildEditor(BuildContext context) {
     final topPadding = MediaQuery.of(context).padding.top;
     // Adaptive app bar height + metadata bar (~40).
@@ -2394,14 +2466,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                 appBarHeight +
                 Spacing.sm, // Space for floating app bar
             Spacing.inputPadding,
-            120, // Extra padding for floating buttons
+            // For the floating buttons, or a notice in their place.
+            math.max(120, _noticeHeight + _noticeInset(context) + Spacing.md),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_accessNotice(AppLocalizations.of(context)!)
-                  case final notice?)
-                _buildAccessNotice(context, notice),
+              if (_noticeAbove(AppLocalizations.of(context)!) case final notice?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Spacing.md),
+                  child: notice,
+                ),
               // File attachments section (including durable pending audio).
               if (files.isNotEmpty || _attachments.pending.isNotEmpty) ...[
                 _buildAttachmentsSection(context, files),
@@ -3073,7 +3148,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (_savingAsOwnNote) return;
     // The draft being saved must stay as it is until the new note holds it:
     // Discard and other pages wait.
-    setState(() => _savingAsOwnNote = true);
+    setState(() {
+      _savingAsOwnNote = true;
+      _draftFailed = false;
+    });
     try {
       await _saveDraftAsOwnNoteOnce();
     } finally {
@@ -3100,7 +3178,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     final id = _note?.id;
     final db = _openDb;
     if (id == null || db == null || !_isOpenSessionCurrent) return;
-    setState(() => _savingAsOwnNote = true);
+    setState(() {
+      _savingAsOwnNote = true;
+      _draftFailed = false;
+    });
     var gone = false;
     try {
       gone = await discardUnsentNoteDraft(
@@ -3116,7 +3197,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (!mounted) return;
     setState(() => _savingAsOwnNote = false);
     if (!gone) {
-      _showError(AppLocalizations.of(context)!.errorMessage);
+      _showDraftFailed();
       return _followStanding();
     }
     // What was typed since goes along with them.
@@ -3138,6 +3219,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       return;
     }
     setState(() {
+      _draftFailed = false;
       _persistence.discard(_recovery.forgetPendingRetry);
       _titleController.text = _note?.title ?? '';
       if (_note != null) _settlePage(_note!);
@@ -3154,77 +3236,25 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     });
   }
 
-  Widget _buildAccessNotice(BuildContext context, String notice) {
-    final theme = context.conduitTheme;
-    final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Spacing.md),
-      child: DecoratedBox(
-        key: const ValueKey<String>('note-access-notice'),
-        decoration: BoxDecoration(
-          color: theme.surfaceContainer,
-          borderRadius: BorderRadius.circular(AppBorderRadius.small),
-          border: Border.all(color: theme.cardBorder, width: BorderWidth.thin),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(Spacing.sm),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    switch ((Platform.isIOS, _isGone)) {
-                      (true, true) => CupertinoIcons.info,
-                      (true, false) => CupertinoIcons.lock,
-                      (false, true) => Icons.info_outline,
-                      (false, false) => Icons.lock_outline,
-                    },
-                    size: IconSize.small,
-                    color: theme.iconSecondary,
-                  ),
-                  const SizedBox(width: Spacing.sm),
-                  Expanded(
-                    child: Text(
-                      notice,
-                      style: theme.bodySmall?.copyWith(
-                        color: theme.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_draftStored ||
-                  (_persistence.writeRefused || _persistence.pageMissing) &&
-                      _persistence.dirty) ...[
-                const SizedBox(height: Spacing.sm),
-                Wrap(
-                  spacing: Spacing.sm,
-                  runSpacing: Spacing.sm,
-                  children: [
-                    ConduitButton(
-                      key: const ValueKey<String>('note-save-as-own'),
-                      text: l10n.noteSaveAsOwnNote,
-                      isCompact: true,
-                      onPressed: _savingAsOwnNote ? null : _saveDraftAsOwnNote,
-                    ),
-                    ConduitButton(
-                      key: const ValueKey<String>('note-discard-draft'),
-                      text: l10n.noteDiscardChanges,
-                      isCompact: true,
-                      isSecondary: true,
-                      onPressed: _savingAsOwnNote ? null : _discardDraft,
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _buildAccessNotice(String notice) => NoteAccessNotice(
+    notice: notice,
+    icon: switch ((Platform.isIOS, _isGone)) {
+      (true, true) => CupertinoIcons.info,
+      (true, false) => CupertinoIcons.lock,
+      (false, true) => Icons.info_outline,
+      (false, false) => Icons.lock_outline,
+    },
+    onSaveAsOwn: _savingAsOwnNote ? null : _saveDraftAsOwnNote,
+    onDiscard: _savingAsOwnNote ? null : _discardDraft,
+    offersDraft: _offersDraft,
+    failed: _draftFailed,
+  );
+
+  /// Whether there are words that only this page has, to keep or to discard.
+  bool get _offersDraft =>
+      _draftStored ||
+      (_persistence.writeRefused || _persistence.pageMissing) &&
+          _persistence.dirty;
 
   /// Notes open with `go`, so the editor is often the only page in its
   /// navigator; popping it would leave nothing on screen.
