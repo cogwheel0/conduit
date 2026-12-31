@@ -12,8 +12,12 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider, isLibreChatConversation;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/providers/host_ports.dart'
+    show hostChatChangeRefusedProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -139,6 +143,13 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     completion: ref.watch(libreChatCompletionRunnerProvider),
     testGate: ref.read(outboxDrainGateProvider),
     onPurged: ref.read(chatPurgesProvider).report,
+    onRefused: (refusal, chatId, title) {
+      if (!ref.mounted || !identical(ref.read(libreChatDatabaseProvider), db)) {
+        return;
+      }
+      _showOpenChatAsStored(ref, db, chatId).ignore();
+      ref.read(hostChatChangeRefusedProvider)(refusal, title);
+    },
     // Read now: a pull can end after another account is in use.
     serverTitle: ref.read(activeLibreChatAccountProvider)?.serverTitle,
   );
@@ -148,6 +159,37 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
   ref.onDispose(() => unawaited(engine.close()));
   return engine;
 });
+
+/// The list follows the database, the open chat doesn't: what the server refused of
+/// [chatId] and was put back shows there too.
+Future<void> _showOpenChatAsStored(
+  Ref ref,
+  AppDatabase db,
+  String chatId,
+) async {
+  bool isShown() {
+    final open = ref.read(activeConversationProvider);
+    return open?.id == chatId && isLibreChatConversation(open);
+  }
+
+  if (!isShown()) return;
+  final chat = await db.chatsDao.getChat(chatId);
+  if (chat == null ||
+      !ref.mounted ||
+      !identical(ref.read(libreChatDatabaseProvider), db) ||
+      !isShown()) {
+    return;
+  }
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        ref.read(activeConversationProvider)!.copyWith(
+          title: chat.title,
+          pinned: chat.pinned,
+          archived: chat.archived,
+        ),
+      );
+}
 
 /// The LibreChat account in use has no chat of that id: it was deleted, or
 /// is another person's.
