@@ -37,14 +37,14 @@ final class _EventView {
   final CalendarEventModel event;
   CalendarEventModel? fresh;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
-  CalendarReply reply = const CalendarReply();
+  CalendarRsvp? answered;
 
   CalendarEventState snapshot(CalendarAgendaData? data) => CalendarEventState(
     event: event,
     fresh: fresh,
     detail: detail,
     data: data,
-    reply: reply,
+    answered: answered,
     deleting: deleting,
   );
   bool deleting = false;
@@ -619,8 +619,8 @@ class CalendarSettingsPages extends SettingsPageModule {
     await _drawEvent(l10n, view);
   }
 
-  /// Sends [status] as the account's answer. The choice shows at once and
-  /// goes back to the earlier answer when the server refuses it.
+  /// Sends [status] as the account's answer. The core shows it at once, and goes
+  /// back to the earlier one when the server refuses it.
   Future<void> _respond(
     AppLocalizations l10n,
     _EventView view,
@@ -629,30 +629,26 @@ class CalendarSettingsPages extends SettingsPageModule {
     final owner = _owner;
     if (owner == null) return;
     final state = view.snapshot(_data);
-    final reply = state.beginReply(status);
-    if (reply == null) return;
-    view
-      ..reply = reply
-      ..error = null;
-    await _drawEvent(l10n, view);
+    if (!state.canReply) return;
+    view.error = null;
     try {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) return;
-      final stored = await _notifier.respond(state.shown, status, owner: owner);
+      final asked = _notifier.respond(state.shown, status, owner: owner)
+        ..ignore();
+      await _drawEvent(l10n, view);
+      final stored = await asked;
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
         return;
       }
-      view.reply = reply.finish(stored);
+      view.answered = stored;
     } catch (error) {
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
         return;
       }
-      view
-        ..reply = reply.finish(null)
-        ..error = calendarErrorText(
-          l10n,
-          error,
-          fallback: l10n.calendarRsvpFailed,
-        );
+      view.error = calendarErrorText(
+        l10n,
+        error,
+        fallback: l10n.calendarRsvpFailed,
+      );
     }
     await _drawEvent(l10n, view);
   }

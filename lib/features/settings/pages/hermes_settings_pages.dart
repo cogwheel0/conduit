@@ -936,7 +936,6 @@ NativeSheetDetailConfig buildHermesHiddenChatsPage(
   AppLocalizations l10n, {
   required List<HermesSessionSummary>? sessions,
   bool failed = false,
-  Set<String> unhiding = const {},
   String? notice,
 }) {
   const pageId = hermesHiddenChatsPageId;
@@ -985,8 +984,6 @@ NativeSheetDetailConfig buildHermesHiddenChatsPage(
                 subtitle: session.preview,
                 sfSymbol: 'bubble.left',
                 showsDisclosure: false,
-                disabled: unhiding.contains(session.id),
-                pending: unhiding.contains(session.id) ? true : null,
                 rowActions: [
                   NativeSheetRowAction(
                     id: hermesHiddenChatRowId('unhide', session.id),
@@ -1140,7 +1137,6 @@ class HermesSettingsPages extends SettingsPageModule {
   /// The connection [_hidden] was asked of: another in use since may have a
   /// chat of the same id, which is not the one meant.
   String? _hiddenConnection;
-  final Set<String> _unhiding = {};
   String? _hiddenNotice;
   AppLocalizations? _l10n;
 
@@ -2599,8 +2595,7 @@ class HermesSettingsPages extends SettingsPageModule {
     await _surface.applyDetail(
       buildHermesHiddenChatsPage(
         l10n,
-        sessions: _hidden,
-        unhiding: _unhiding,
+        sessions: null,
         notice: _hiddenNotice,
       ),
     );
@@ -2629,46 +2624,51 @@ class HermesSettingsPages extends SettingsPageModule {
     await _applyHidden(l10n);
   }
 
+  /// The chats read that are still hidden, as the core has them. Those of a
+  /// connection no longer in use stay as they were read.
+  List<HermesSessionSummary>? get _hiddenShown {
+    final read = _hidden;
+    final service = _ref.read(hermesApiServiceProvider);
+    return read == null ||
+            service == null ||
+            _ref.read(hermesActiveConnectionIdProvider) != _hiddenConnection
+        ? read
+        : hermesHiddenRowsAsAsked(service, read);
+  }
+
   Future<void> _applyHidden(AppLocalizations l10n) => _surface.applyDetail(
     buildHermesHiddenChatsPage(
       l10n,
-      sessions: _hidden,
+      sessions: _hiddenShown,
       failed: _hiddenFailed,
-      unhiding: _unhiding,
       notice: _hiddenNotice,
     ),
   );
 
+  /// Shows the chat in the list again. The core does so at once, and it is back
+  /// here when the gateway refuses it.
   Future<void> _unhide(AppLocalizations l10n, String sessionId) async {
-    final session = _hidden
+    final session = _hiddenShown
         ?.where((candidate) => candidate.id == sessionId)
         .firstOrNull;
-    if (session == null || !_unhiding.add(sessionId)) return;
-    final connection = _hiddenConnection;
+    if (session == null) return;
     // The list the chat was unhidden from: an answer arriving after another
     // list was read (another connection's, perhaps, with a chat by the same
-    // id) changes nothing on it.
+    // id) says nothing on it.
     final list = _hiddenList;
-    bool sameList() =>
-        list == _hiddenList &&
-        _ref.read(hermesActiveConnectionIdProvider) == connection;
     _hiddenNotice = null;
-    await _applyHidden(l10n);
     try {
       // Another connection in use since the list was drawn: the chat is the
       // last one's, and is not sent to this one.
-      if (_ref.read(hermesActiveConnectionIdProvider) != connection) {
+      if (_ref.read(hermesActiveConnectionIdProvider) != _hiddenConnection) {
         throw StateError('Hermes connection changed.');
       }
-      await _ref
+      final asked = _ref
           .read(hermesSessionsProvider.notifier)
-          .setHidden(session, false);
-      if (sameList()) {
-        _hidden = [
-          for (final candidate in _hidden ?? const <HermesSessionSummary>[])
-            if (candidate.id != sessionId) candidate,
-        ];
-      }
+          .setHidden(session, false)
+        ..ignore();
+      await _applyHidden(l10n);
+      await asked;
     } catch (error) {
       DebugLogger.warning(
         'unhide-session-failed',
@@ -2676,8 +2676,6 @@ class HermesSettingsPages extends SettingsPageModule {
         data: {'errorType': error.runtimeType.toString()},
       );
       if (list == _hiddenList) _hiddenNotice = l10n.hermesSessionUpdateFailed;
-    } finally {
-      _unhiding.remove(sessionId);
     }
     await _applyHidden(l10n);
   }

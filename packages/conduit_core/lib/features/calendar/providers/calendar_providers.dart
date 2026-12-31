@@ -135,15 +135,16 @@ final class CalendarAgendaData {
   List<CalendarModel> get writableCalendars =>
       access?.writable(calendars) ?? const <CalendarModel>[];
 
-  CalendarAgendaData copyWith({bool? stale}) => CalendarAgendaData(
-    range: range,
-    calendars: calendars,
-    access: access,
-    filter: filter,
-    items: items,
-    scheduledTasksVisible: scheduledTasksVisible,
-    stale: stale ?? this.stale,
-  );
+  CalendarAgendaData copyWith({bool? stale, CalendarAccess? access}) =>
+      CalendarAgendaData(
+        range: range,
+        calendars: calendars,
+        access: access ?? this.access,
+        filter: filter,
+        items: items,
+        scheduledTasksVisible: scheduledTasksVisible,
+        stale: stale ?? this.stale,
+      );
 }
 
 /// Whether [user] may use the calendar on [serverId].
@@ -234,6 +235,10 @@ class CalendarAgenda extends _$CalendarAgenda {
   late CalendarRange _range;
   Set<String> _filter = const <String>{};
 
+  /// The newest answer to each invitation, by event id, until an agenda that
+  /// was read after the server took it.
+  final _answers = <String, _Answer>{};
+
   /// The account each agenda this notifier made was read for, kept on the
   /// data itself. Riverpod keeps the last published value while a rebuild
   /// for another account loads, and a build superseded by a newer one never
@@ -250,12 +255,15 @@ class CalendarAgenda extends _$CalendarAgenda {
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     _range = _defaultRange();
     _filter = const <String>{};
+    _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
     final owner = apiAlive ? captureOwner() : null;
     if (owner == null) return CalendarAgendaData(range: _range);
 
+    final taken = _takenAnswers();
     final data = await _load(owner);
     if (!_isCurrent(owner)) return CalendarAgendaData(range: _range);
-    return data;
+    _answers.removeWhere((_, answer) => taken.contains(answer));
+    return _withAnswers(data);
   }
 
   /// The account that is signed in now, for a surface to hold until it acts.
@@ -417,24 +425,121 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// Records the account's own answer to [event]'s invitation. This is open to
   /// any invited person: it needs no calendar access, and it is the only change
   /// an attendee can make.
+  ///
+  /// It shows in the agenda at once ([CalendarAccess.answers]), and is as it was
+  /// before if the server refuses it. Of several to one event, one is asked for
+  /// at a time and the newest counts: one that was replaced before it went out,
+  /// or refused since, ends as the newest does.
   Future<CalendarRsvp> respond(
     CalendarEventModel event,
     CalendarRsvp status, {
     required CalendarOwner owner,
-  }) async {
+  }) {
+    final access = state.asData?.value.access;
+    if (!_isCurrent(owner) ||
+        access == null ||
+        !event.isStored ||
+        !access.canRsvp(event)) {
+      return _sendAnswer(event, status, owner);
+    }
+    final before = _answers[event.id];
+    final mine = _Answer(status, owner);
+    before?.next = mine;
+    _answers[event.id] = mine;
+    _showAnswers();
+    return mine.result = _answer(event, mine, before)..ignore();
+  }
+
+  Future<CalendarRsvp> _answer(
+    CalendarEventModel event,
+    _Answer mine,
+    _Answer? before,
+  ) async {
+    CalendarRsvp? stored;
+    (Object, StackTrace)? refused;
+    try {
+      await before?.over.future;
+      mine.taken = before == null || before.stored == null
+          ? before?.taken
+          : before;
+      if (mine.next == null) {
+        stored = await _sendAnswer(event, mine.wanted, mine.owner);
+      }
+    } catch (error, stackTrace) {
+      refused = (error, stackTrace);
+    }
+    mine
+      ..stored = stored
+      ..over.complete();
+    if (mine.next case final next?) return stored ?? await next.result;
+
+    if (refused != null && identical(_answers[event.id], mine)) {
+      final taken = mine.taken;
+      if (taken == null) {
+        _answers.remove(event.id);
+      } else {
+        _answers[event.id] = taken..next = null;
+      }
+    }
+    _showAnswers();
+    if (stored != null || mine.taken != null) await _reload(mine.owner);
+    if (refused case (final error, final stackTrace)?) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    return stored!;
+  }
+
+  /// The answers that an agenda read from now on has, or what replaced them.
+  Set<_Answer> _takenAnswers() => {
+    for (final answer in _answers.values)
+      if (answer.stored != null) answer,
+  };
+
+  /// [data] with the answers it was read without.
+  CalendarAgendaData _withAnswers(CalendarAgendaData data) {
+    final access = data.access;
+    if (access == null || _answers.isEmpty && access.answers.isEmpty) {
+      return data;
+    }
+    final shown = data.copyWith(
+      access: access.withAnswers(
+        {
+          for (final MapEntry(:key, :value) in _answers.entries)
+            key: value.stored ?? value.wanted,
+        },
+        {
+          for (final MapEntry(:key, :value) in _answers.entries)
+            if (value.stored == null) key,
+        },
+      ),
+    );
+    _readFor[shown] = _readFor[data];
+    return shown;
+  }
+
+  void _showAnswers() {
+    if (!ref.mounted) return;
+    if (state.asData?.value case final data?) {
+      state = AsyncData(_withAnswers(data));
+    }
+  }
+
+  Future<CalendarRsvp> _sendAnswer(
+    CalendarEventModel event,
+    CalendarRsvp status,
+    CalendarOwner owner,
+  ) async {
     final operation = await _admit(owner);
     final access = _requireAccess();
     _requireStored(event);
     if (!access.canRsvp(event)) {
       throw const CalendarPermissionException(CalendarDenial.notInvited);
     }
-    final stored = await operation.api.rsvpCalendarEvent(
+    return operation.api.rsvpCalendarEvent(
       event.id,
       status,
       authSnapshot: operation.owner._auth,
     );
-    await _reload(owner);
-    return stored;
   }
 
   /// Creates a private calendar for the account, so a user who has none to
@@ -685,10 +790,12 @@ class CalendarAgenda extends _$CalendarAgenda {
   Future<void> _reload(CalendarOwner owner, {bool restart = false}) async {
     final generation = ++_loadGeneration;
     final shown = state.asData?.value;
+    final taken = _takenAnswers();
     try {
       final data = await _load(owner);
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
-      state = AsyncData(data);
+      _answers.removeWhere((_, answer) => taken.contains(answer));
+      state = AsyncData(_withAnswers(data));
     } catch (error, stackTrace) {
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
       if (shown == null || restart) {
@@ -697,13 +804,34 @@ class CalendarAgenda extends _$CalendarAgenda {
         final stale = shown.copyWith(stale: true);
         // Still the account the shown agenda was read for.
         _readFor[stale] = _readFor[shown];
-        state = AsyncData(stale);
+        state = AsyncData(_withAnswers(stale));
       }
     }
   }
 
   bool _sameSet(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
+}
+
+/// An answer to an invitation, from the press on.
+final class _Answer {
+  _Answer(this.wanted, this.owner);
+
+  final CalendarRsvp wanted;
+  final CalendarOwner owner;
+
+  /// The one pressed after it.
+  _Answer? next;
+
+  /// The one before it that the server took last.
+  _Answer? taken;
+
+  /// What the server has of it.
+  CalendarRsvp? stored;
+
+  /// Completes once the server has said something of it, or needn't.
+  final over = Completer<void>();
+  late final Future<CalendarRsvp> result;
 }
 
 /// One admitted operation: the owner, its API, and the capability facts read

@@ -24,17 +24,6 @@ const calendarRsvpChoices = [
   CalendarRsvp.declined,
 ];
 
-/// Only the submitted answer is optimistic. A refused request leaves the
-/// last confirmation in place, or falls back to the event's own answer.
-final class CalendarReply {
-  const CalendarReply({this.confirmed, this.submitted});
-  final CalendarRsvp? confirmed;
-  final CalendarRsvp? submitted;
-
-  CalendarReply finish(CalendarRsvp? stored) =>
-      CalendarReply(confirmed: stored ?? confirmed);
-}
-
 /// [data] must be the agenda for the account that opened this occurrence.
 /// A missing or stale agenda may still be displayed but cannot grant actions.
 final class CalendarEventState {
@@ -43,7 +32,7 @@ final class CalendarEventState {
     required this.data,
     this.fresh,
     this.detail = CalendarEventDetail.skipped,
-    this.reply = const CalendarReply(),
+    this.answered,
     this.deleting = false,
     this.fetchingForEdit = false,
   });
@@ -52,7 +41,10 @@ final class CalendarEventState {
   final CalendarAgendaData? data;
   final CalendarEventModel? fresh;
   final CalendarEventDetail detail;
-  final CalendarReply reply;
+
+  /// What the server last took from here as the answer: [event] and [fresh]
+  /// were read before it, and a declined event leaves the agenda.
+  final CalendarRsvp? answered;
   final bool deleting;
   final bool fetchingForEdit;
 
@@ -64,7 +56,7 @@ final class CalendarEventState {
       data?.calendars.where((c) => c.id == shown.calendarId).firstOrNull;
   bool get shouldFetch =>
       event.isStored && calendar != null && !calendar!.isVirtual;
-  bool get responding => reply.submitted != null;
+  bool get responding => data?.access?.answering.contains(shown.id) ?? false;
   bool get busy => responding || deleting || fetchingForEdit;
 
   bool get _current =>
@@ -83,10 +75,11 @@ final class CalendarEventState {
   /// An invitation can be answered even without permission to read its calendar.
   bool get invited => _current && (data?.access?.canRsvp(shown) ?? false);
   CalendarRsvp? get answer =>
-      reply.submitted ?? reply.confirmed ?? data?.access?.ownAnswer(shown);
+      data?.access?.answers[shown.id] ??
+      answered ??
+      data?.access?.ownAnswer(shown);
 
-  CalendarReply? beginReply(CalendarRsvp status) {
-    if (busy || !invited || !calendarRsvpChoices.contains(status)) return null;
-    return CalendarReply(confirmed: reply.confirmed, submitted: status);
-  }
+  /// Whether the invitation can be answered now, also while an earlier answer
+  /// is on its way: the newest one counts.
+  bool get canReply => invited && !deleting && !fetchingForEdit;
 }

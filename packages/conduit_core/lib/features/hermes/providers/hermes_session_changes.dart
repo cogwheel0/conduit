@@ -83,6 +83,27 @@ List<HermesSessionSummary> hermesRowsAsAsked(
   return shown;
 }
 
+/// [rows], read from [hermesHiddenSessionsProvider] for [service], that are still
+/// hidden: by what was asked for them, or else by this device's records, which a
+/// change the gateway confirmed has moved already. One whose showing was refused
+/// is back in its place.
+List<HermesSessionSummary> hermesHiddenRowsAsAsked(
+  HermesBackendService service,
+  List<HermesSessionSummary> rows,
+) {
+  final asked = {
+    for (final change in _hermesAskedChanges[service] ?? const <_AskedChange>[])
+      change.id,
+  };
+  final hidden = hermesSessionsHiddenHere(service);
+  return [
+    for (final row in rows)
+      if (_rowAsAsked(service, row) case final now?
+          when asked.contains(row.id) ? now.hidden : hidden.contains(row.id))
+        now,
+  ];
+}
+
 /// [row] with what was asked for it; null once that is to delete it.
 HermesSessionSummary? _rowAsAsked(
   HermesBackendService? service,

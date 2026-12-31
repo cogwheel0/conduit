@@ -646,8 +646,19 @@ void main() {
           .rows(page)
           .singleWhere((row) => row.id.startsWith('calendar.event.rsvp:'));
       expect(rsvp.kind, NativeSheetItemKind.segment);
+      NativeSheetItemConfig answer() =>
+          rig.rows(page).singleWhere((row) => row.id == rsvp.id);
 
-      await rig.change(rsvp.id, 'accepted');
+      // Shown with the press, and open to another.
+      final hold = rig.wire.holdWrites = Completer<void>();
+      final answering = rig.module.handleChange(rsvp.id, 'accepted', _l10n);
+      await tester.pump();
+      expect(answer().value, 'accepted');
+      expect(answer().disabled, isNot(true));
+      expect(answer().pending, isNot(true));
+      hold.complete();
+      rig.wire.holdWrites = null;
+      await rig._settle(answering);
 
       expect(
         (rig.wire.stored('ev-team')!['attendees'] as List).single['status'],
