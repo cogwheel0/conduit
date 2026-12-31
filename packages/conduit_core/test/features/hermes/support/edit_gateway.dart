@@ -84,8 +84,8 @@ final class EditGateway {
       void answer() => incoming.add(
         jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
       );
-      final held = holdSubmit;
-      if (method == 'prompt.submit' && held != null) {
+      final held = method == 'prompt.submit' ? holdSubmit : holds[method];
+      if (held != null) {
         unawaited(held.future.then((_) => answer()));
         return;
       }
@@ -118,6 +118,9 @@ final class EditGateway {
 
   /// When set, `prompt.submit` is answered only once it completes.
   Completer<void>? holdSubmit;
+
+  /// The same for other requests, by their method.
+  final holds = <String, Completer<void>>{};
 
   /// Answers a request in place of the defaults; null falls back to them.
   Object? Function(String method, Map<String, dynamic> params)? handler;

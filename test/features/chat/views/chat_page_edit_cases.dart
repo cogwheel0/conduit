@@ -298,6 +298,50 @@ void _standsAtTheTop(String what, {required bool refused}) {
 
 /// What somebody reads further up as an answer below is asked for again.
 void _askedAgain() {
+  testWidgets('a refused answer is not told in another chat', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final gateway = _HeldGateway();
+    final (:app, :close) = await _open(tester, realCore: true, hermes: gateway);
+    void open(String session) => app
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            _chat(session).copyWith(
+              id: 'local:hermes_$session',
+              metadata: {'backend': 'hermes', 'hermesSessionId': session},
+              messages: [
+                for (final id in ['q', 'a'])
+                  ChatMessage(
+                    id: '$session-$id',
+                    role: id == 'q' ? 'user' : 'assistant',
+                    content: '$id of $session',
+                    timestamp: DateTime(2026, 11, 7),
+                  ),
+              ],
+            ),
+          ),
+        );
+    try {
+      open('one');
+      await _settle(tester);
+      tester
+          .widget<AssistantMessageWidget>(find.byType(AssistantMessageWidget).last)
+          .onRegenerate!();
+      await tester.pump();
+      open('two');
+      await _settle(tester);
+      gateway.read.completeError(StateError('No.'));
+      await _settle(tester);
+      check(find.text('a of two').evaluate()).isNotEmpty();
+      check(
+        find.text(AppLocalizationsEn().channelSendError).evaluate(),
+      ).isEmpty();
+    } finally {
+      await close();
+    }
+  });
+
   for (final (what, ago, refused) in [
     ('goes on', Duration.zero, false),
     ('goes on, with the time above its question', const Duration(minutes: 90), false),

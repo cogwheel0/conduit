@@ -64,6 +64,7 @@ class _Hermes {
   /// The request that its socket is cut at, before it is heard.
   String? leavesAt;
   bool historyStays = true;
+  void Function()? asItLeaves;
   String _said = '';
   int _turns = 0;
   int _row = 14;
@@ -84,6 +85,7 @@ class _Hermes {
 
     if (leavesAt case final at? when at == method || at == params['operation']) {
       gateway.leave(history: historyStays);
+      asItLeaves?.call();
       return null;
     }
     switch (method) {
@@ -773,18 +775,41 @@ void main() {
         ]);
       });
 
-      for (final edits in [false, true]) {
+      for (final (edits, left) in [
+        (false, false),
+        (true, false),
+        (false, true),
+        (true, true),
+      ]) {
         final what = edits ? 'and an edited question come' : 'comes';
         test('$what back where the socket is cut as it is asked, once the '
-            'history shows that Hermes never got it', () async {
+            'history shows that Hermes never got it'
+            '${left ? ', though the chat was left' : ''}', () async {
           final chat = await _Chat.opened(authority: authority);
           final before = chat.messages;
           chat.hermes.leavesAt = authority ? 'rewind' : 'prompt.submit';
+          final shown = chat.app.read(activeConversationProvider)!;
+          if (left) {
+            chat.hermes.asItLeaves = () =>
+                chat.app.read(activeConversationProvider.notifier).set(null);
+          }
           await check(
             edits
                 ? chat.edit('Ice?')
                 : regenerateHistoricalMessageById(chat.app, 'a2'),
           ).throws<HermesTurnRefused>();
+          if (left) {
+            await pumpEventQueue();
+            chat.app.read(activeConversationProvider.notifier).set(shown);
+            await pumpEventQueue();
+            check(chat.page()).deepEquals([for (final it in before) it.content]);
+            final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+            final draft = await store.read(scope, 'local:hermes_stored-1');
+            edits
+                ? check(draft).isNotNull().contains('Ice?')
+                : check(draft).isNull();
+            return;
+          }
           check(chat.messages).deepEquals(before);
           check(
             chat.app.read(activeConversationProvider)!.messages,
@@ -877,6 +902,40 @@ void main() {
           check(other.log).isEmpty();
         });
       }
+
+      test('comes back where Stop is pressed as its session is made ready for it, '
+          'unless it is asked for again by then', () async {
+        for (final again in [false, true]) {
+          final chat = await _Chat.opened(authority: authority);
+          final before = chat.messages;
+          final held = chat.hermes.gateway.holds['config.set'] =
+              Completer<void>();
+          final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+          await pumpEventQueue();
+          check(chat.hermes.gateway.calls('config.set')).isNotEmpty();
+          final stopped = chat.app.read(stopGenerationSettledProvider)();
+          await pumpEventQueue();
+          chat.hermes.gateway.holds.clear();
+          final other = again
+              ? regenerateHistoricalMessageById(chat.app, 'a2')
+              : null;
+          await pumpEventQueue();
+          held.complete();
+          await stopped;
+          await asked;
+          if (other == null) {
+            check(chat.messages).deepEquals(before);
+            check(chat.hermes.gateway.calls('prompt.submit')).isEmpty();
+          } else {
+            check(chat.messages.last.isStreaming).isTrue();
+            chat.hermes
+              ..says('Water.')
+              ..ends();
+            await other;
+            check(chat.page().last).equals('Water.');
+          }
+        }
+      });
 
       test('comes back as it was where Stop is pressed before that', () async {
         final chat = await _Chat.opened(authority: authority);

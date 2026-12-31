@@ -2250,6 +2250,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             },
           );
           pending?.requireNotStopped();
+          // What it left in the chat, if anything, is the turn's.
+          pending?.taken = true;
         },
       );
     } finally {

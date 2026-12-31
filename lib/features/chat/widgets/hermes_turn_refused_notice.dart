@@ -9,7 +9,11 @@ import 'not_sent_notice.dart';
 
 /// Says why Hermes didn't take a question that was edited or asked again: the chat is
 /// as it was.
-void showHermesTurnRefused(BuildContext context, HermesTurnRefused refusal) {
+void showHermesTurnRefused(
+  BuildContext context,
+  HermesTurnRefused refusal, {
+  bool Function()? whileMeant,
+}) {
   final l10n = AppLocalizations.of(context)!;
   final error = refusal.error;
   AdaptiveSnackBar.show(
@@ -19,7 +23,7 @@ void showHermesTurnRefused(BuildContext context, HermesTurnRefused refusal) {
         : assistantErrorText(l10n, error),
     maxLines: error == null ? null : AdaptiveSnackBar.foreignWordLines,
     ownFirst: error != null,
-    whileMeant: whileChatShown(context),
+    whileMeant: whileMeant ?? whileChatShown(context),
     type: AdaptiveSnackBarType.error,
   );
 }

@@ -55,6 +55,16 @@ final class HermesTurnRefused implements Exception {
 /// How long Hermes may take to end an answer that an edit replaces.
 const Duration _kHermesEndsAnswerWithin = Duration(seconds: 10);
 
+/// What is kept of the run that writes answer [id] of [chat], or wrote it last.
+_HermesRunProjection? _hermesRunOf(dynamic ref, Conversation chat, String id) =>
+    (ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore)
+        .forOwner(
+          ownerConversationId: chatMutationOwnerScopeForConversation(chat),
+          backendIdentity: null,
+        )
+        .where((run) => run.message.id == id)
+        .firstOrNull;
+
 /// The answers [ids] of [active] leave the chat for good: what their runs kept of
 /// them is not joined to another row, or brought back.
 void _forgetHermesAnswers(dynamic ref, Conversation active, List<String> ids) {
@@ -404,13 +414,7 @@ void _settleOnceRead(
 }) {
   final session = chat.metadata['hermesSessionId'] as String;
   // Asked again since, it is another turn's.
-  bool stands() => container
-      .read(_hermesRunProjectionStoreProvider)
-      .forOwner(
-        ownerConversationId: chatMutationOwnerScopeForConversation(chat),
-        backendIdentity: null,
-      )
-      .any((it) => it.message.id == answerId && it.message.error != null);
+  bool stands() => _hermesRunOf(container, chat, answerId)?.message.error != null;
   late final StreamSubscription<String> changes;
   Future<void> look() async {
     final has = await _hermesHistoryHas(service, chat, place);
@@ -531,9 +535,17 @@ Future<void> _askHermesAgain(
         },
       ),
     );
-    if (isOpen && shown()?.error != null) {
+    final run = goesOut && !hasIt
+        ? _hermesRunOf(ref, active, answer.id)
+        : null;
+    if (isOpen && (shown() ?? run?.message)?.error != null) {
       final said = await _hermesHistoryHas(service, active, cut!);
       if (said == false) {
+        // The chat was left: it is opened without the failed answer.
+        if (shown() == null) {
+          _forgetHermesAnswers(ref, active, [answer.id]);
+          kept?.neverTaken().ignore();
+        }
         throw HermesTurnRefused(
           answerErrorFor(AnswerErrorCode.unreachable, _hermesSource(ref)),
         );
@@ -564,7 +576,13 @@ Future<void> _askHermesAgain(
     if (hasIt) return;
     final left = shown();
     if (left?.error case final error?) throw HermesTurnRefused(error);
-    if (!goesOut && replaces != null && left != null) takeBack();
+    if (replaces == null || left == null || left.isStreaming) return;
+    // A model switch that was declined, or a command that Hermes answered here,
+    // leaves its note.
+    final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
+    if (!goesOut || run != null && registry.wasStopped(run.cancelToken)) {
+      takeBack();
+    }
   } catch (_) {
     // Asking again is a branch operation, but the original branch must remain
     // intact when the replacement cannot even be started.
