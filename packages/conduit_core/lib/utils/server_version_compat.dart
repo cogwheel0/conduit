@@ -119,6 +119,10 @@ class ServerVersionCompat {
   /// connection of the user's.
   static const String expiringSignInSessionsVersion = '0.14.3';
 
+  /// The first Open WebUI that takes the skills of a chat's terminal, named in
+  /// a message.
+  static const String terminalSkillsVersion = '0.11.4';
+
   /// The first Open WebUI release that runs a coding agent as a scheduled
   /// task, and lists the agents a task's terminal offers.
   static const String automationAgentsVersion = '0.13.3';

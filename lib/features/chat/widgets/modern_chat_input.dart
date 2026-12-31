@@ -30,6 +30,7 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/composer/composer_skills.dart';
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
@@ -2225,16 +2226,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
 
     try {
-      final skills = await searchComposerSkills(api, query: query);
-      if (!_skillSuggestionRequestIsCurrent(command, requestId, api, token)) {
-        return;
+      await for (final skills in composerSkills(ref.read, api, query: query)) {
+        if (!_skillSuggestionRequestIsCurrent(command, requestId, api, token)) {
+          return;
+        }
+        setState(() {
+          _skillSuggestions = AsyncData(skills);
+          _promptSelectionIndex = skills.isEmpty
+              ? 0
+              : _promptSelectionIndex.clamp(0, skills.length - 1);
+        });
       }
-      setState(() {
-        _skillSuggestions = AsyncData(skills);
-        _promptSelectionIndex = skills.isEmpty
-            ? 0
-            : _promptSelectionIndex.clamp(0, skills.length - 1);
-      });
     } catch (error, stackTrace) {
       if (!_skillSuggestionRequestIsCurrent(command, requestId, api, token)) {
         return;
