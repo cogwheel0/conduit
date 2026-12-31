@@ -169,6 +169,15 @@ abstract interface class HermesDesktopTurnService
   });
 }
 
+/// The turns of a gateway's sessions, whoever asked for them.
+abstract interface class HermesSessionTurns {
+  /// Whether one runs in session [storedId], as last heard.
+  HermesDesktopTurnState turnStateFor(String storedId);
+
+  /// Stops the one that runs in session [storedId].
+  Future<void> interrupt(String storedId);
+}
+
 /// A Desktop Gateway a new session can be given the chat so far on: one
 /// without a session authority, whose create refuses that.
 abstract interface class HermesSessionHistoryService

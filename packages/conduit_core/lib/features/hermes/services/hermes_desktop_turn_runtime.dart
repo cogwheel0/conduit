@@ -64,8 +64,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var binding = await _resume(storedId);
     final freshSession = _freshSessionIds.contains(storedId);
     // Not waited for: read too late, it only leaves the turn's end unsaid.
-    final newestRow = !_canonical || freshSession
-        ? Future.value(freshSession ? 0 : null)
+    final Future<int?> newestRow = freshSession
+        ? Future.value(0)
         : _newestRowId(storedId);
     final sessionState =
         _sessionTurnStates[binding.storedId] ??

@@ -389,10 +389,12 @@ void main() {
     harness.sessionInfo('runtime-existing', running: false);
     await response.events.toList();
 
-    final historyRequest = adapter.requested.singleWhere(
-      (uri) => uri.path.endsWith('/messages'),
-    );
-    check(historyRequest.queryParameters['order']).equals('latest');
+    // The newest row alone, and the transcript.
+    final reads = adapter.requested
+        .where((uri) => uri.path.endsWith('/messages'))
+        .map((uri) => uri.queryParameters);
+    check([for (final read in reads) read['order']]).deepEquals(['latest', 'latest']);
+    check(reads.where((read) => read['limit'] == '1')).length.equals(1);
   });
 
   test(

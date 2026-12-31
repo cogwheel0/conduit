@@ -201,6 +201,62 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     updateKind: UpdateKind.delete,
   );
 
+  /// Names a turn that a Hermes answers in a chat here, by that chat and its answer,
+  /// until its end is stored: what Hermes calls it. Only here: no message, export or
+  /// request is made of these rows.
+  static const String _openHermesPrefix = 'open_hermes_turn:';
+  static String _openHermesKey(String chatId, String answerId) =>
+      '$_openHermesPrefix$chatId/$answerId';
+
+  Future<void> keepOpenHermesTurn(
+    String chatId,
+    String answerId,
+    Map<String, Object?> turn,
+  ) => setValue(
+    _openHermesKey(chatId, answerId),
+    jsonEncode({'chat': chatId, 'answer': answerId, 'turn': turn}),
+  );
+
+  Future<void> dropOpenHermesTurn(String chatId, String answerId) async {
+    for (final kept in await openHermesTurns()) {
+      if (kept.answerId == answerId && await _isChat(kept.chatId, chatId)) {
+        await (delete(syncMeta)..where(
+              (t) => t.key.equals(_openHermesKey(kept.chatId, answerId)),
+            ))
+            .go();
+      }
+    }
+  }
+
+  /// Whether [chatId] is the chat kept as [keptId], which can have got its server id
+  /// since.
+  Future<bool> _isChat(String keptId, String chatId) async =>
+      keptId == chatId || await getChatRemapTarget(keptId) == chatId;
+
+  Future<Map<String, dynamic>?> openHermesTurn(
+    String chatId,
+    String answerId,
+  ) async => [
+    for (final kept in await openHermesTurns())
+      if (kept.answerId == answerId && await _isChat(kept.chatId, chatId))
+        kept.turn,
+  ].firstOrNull;
+
+  Future<List<({String chatId, String answerId, Map<String, dynamic> turn})>>
+  openHermesTurns() async => [
+    for (final row
+        in await (select(
+          syncMeta,
+        )..where((t) => _keyFrom(t, _openHermesPrefix))).get())
+      if (jsonDecode(row.value)
+          case {
+            'chat': final String chatId,
+            'answer': final String answerId,
+            'turn': final Map<String, dynamic> turn,
+          })
+        (chatId: chatId, answerId: answerId, turn: turn),
+  ];
+
   Future<String?> getNoteRemapTarget(String localId) {
     return getValue(noteRemapKey(localId));
   }

@@ -438,6 +438,7 @@ part 'chat_local_save.dart';
 part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
 part 'chat_hermes_decisions.dart';
+part 'chat_hermes_open_turns.dart';
 part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_prompts.dart';
 part 'chat_hermes_push_watch.dart';

@@ -1323,6 +1323,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       projection,
       approvalPersistenceCoordinator.schedule,
     );
+    projection.keepOpen(ref, owner, projectionStore, persistenceContext);
   }
 
   StreamSubscription<RemapEvent>? remapSubscription;
@@ -1470,6 +1471,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
           scope: 'hermes/transport',
         );
       }
+      projection.keeper?.ended(stored: primaryProjectionPersisted);
     }
     projectionStore.markPrimaryPersistenceSettled(
       projection,
@@ -2800,6 +2802,7 @@ Future<bool> _persistCompletedHermesProjection(
   required _HermesRunProjection projection,
   _HermesProjectionPersistenceContext? persistenceContext,
   bool allowCapturedContextAfterRevocation = false,
+  bool soFar = false,
 }) async {
   if (!owner.usesOpenWebUiBackend) return true;
   // Freeze the exact generation before the first provider/lease/lock await.
@@ -2812,12 +2815,14 @@ Future<bool> _persistCompletedHermesProjection(
       projectionStore.isCurrent(projection) &&
       (allowCapturedContextAfterRevocation ||
           (ref != null && owner.backendContextIsCurrent(ref)));
-  if (!projection.finalized || !ownsCapturedPersistence()) {
+  if (projection.finalized == soFar || !ownsCapturedPersistence()) {
     return false;
   }
   bool ownsSnapshotRevision() =>
       ownsCapturedPersistence() &&
-      projection.persistenceRevision == revisionSnapshot;
+      (soFar
+          ? !projection.finalized
+          : projection.persistenceRevision == revisionSnapshot);
   final database = owner._mutationOwner.openWebUiDatabase;
   final recordedChatId = owner._conversationId;
   // A temporary chat is stored nowhere, for as long as it is one.
@@ -2918,7 +2923,7 @@ Future<bool> _persistCompletedHermesProjection(
         } else {
           row = _directMessageRow(
             chatId: currentId,
-            message: messageSnapshot,
+            message: soFar ? projectionStore.read(projection) : messageSnapshot,
             parentId: messageSnapshot.metadata?['parentId']?.toString(),
             childrenIds: message_tree
                 .chatMessageChildrenIds(messageSnapshot)
