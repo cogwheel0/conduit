@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit/features/hermes/widgets/hermes_clarify_form_card.dart';
 import 'package:conduit/features/hermes/widgets/hermes_message_interactions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -81,27 +82,27 @@ void main() {
           (node.label.split('\n').first, node.getSemanticsData()),
       ];
       final [title, question, teal, amber, ...] = read();
-      expect(title.$1, 'Hermes Needs Clarification');
-      expect(title.$2.flagsCollection.isHeader, isTrue);
-      expect(title.$2.flagsCollection.isButton, isFalse);
-      expect(question.$1, 'Which colour?');
+      check(title.$1).equals('Hermes Needs Clarification');
+      check(title.$2.flagsCollection.isHeader).isTrue();
+      check(title.$2.flagsCollection.isButton).isFalse();
+      check(question.$1).equals('Which colour?');
       for (final said in [title, question]) {
-        expect(said.$2.flagsCollection.isLiveRegion, isTrue);
+        check(said.$2.flagsCollection.isLiveRegion).isTrue();
       }
-      expect(teal.$1, startsWith('Teal'));
-      expect(amber.$1, 'Amber');
+      check(teal.$1).startsWith('Teal');
+      check(amber.$1).equals('Amber');
       for (final choice in [teal, amber]) {
-        expect(choice.$2.flagsCollection.isButton, isTrue);
-        expect(choice.$2.hasAction(SemanticsAction.tap), isTrue);
-        expect(choice.$2.flagsCollection.isLiveRegion, isFalse);
+        check(choice.$2.flagsCollection.isButton).isTrue();
+        check(choice.$2.hasAction(SemanticsAction.tap)).isTrue();
+        check(choice.$2.flagsCollection.isLiveRegion).isFalse();
       }
       final send = read().last;
-      expect(send.$1, 'Send Response');
-      expect(send.$2.flagsCollection.isButton, isTrue);
+      check(send.$1).equals('Send Response');
+      check(send.$2.flagsCollection.isButton).isTrue();
 
       tester.semantics.tap(find.semantics.byLabel('Amber'));
       await tester.pump();
-      expect(read()[3].$2.flagsCollection.isSelected.toBoolOrNull(), isTrue);
+      check(read()[3].$2.flagsCollection.isSelected.toBoolOrNull()).equals(true);
     } finally {
       semantics.dispose();
     }

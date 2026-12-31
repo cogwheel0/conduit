@@ -1519,6 +1519,17 @@ void main() {
       }, seq: 9);
       await _settle();
 
+      await check(
+        service.resolveApprovalChoice(
+          '',
+          storedSessionId: 'local-1',
+          approvalId: 'prompt-a',
+          choice: 'once',
+          stillValid: () => false,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(gateway.calls('approval.respond')).isEmpty();
+
       await service.resolveApprovalChoice(
         '',
         storedSessionId: 'local-1',
