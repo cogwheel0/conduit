@@ -135,6 +135,7 @@ void main() {
       final prepares = <Completer<void>>[];
       final compiles = <Completer<void>>[];
       final service = _SlowWorker(prepares, compiles);
+      addTearDown(service.dispose);
       Future<void> answer() async {
         for (final asked in [prepares, compiles]) {
           for (final it in [...asked]) {
@@ -179,6 +180,7 @@ void main() {
       final prepares = <Completer<void>>[];
       final compiles = <Completer<void>>[];
       final service = _SlowWorker(prepares, compiles);
+      addTearDown(service.dispose);
       debugHighlightWait = () => _SlowWorker._asked(compiles);
       addTearDown(() => debugHighlightWait = null);
       // The worker answers each question three frames after it.

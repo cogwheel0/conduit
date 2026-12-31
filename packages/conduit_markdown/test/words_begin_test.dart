@@ -25,6 +25,48 @@ void main() {
       '$_tool\n</details>\n\n```\n<details>\nLow.',
       '\n\n```\n<details>\nLow.',
     ),
+    (
+      'behind code whose quote ends in its line',
+      '> ```\n> low\n$_tool\n</details>\nHigh.',
+      '\nHigh.',
+    ),
+    (
+      'behind code whose item ends in its line',
+      '- ```\n  low\n$_tool\n</details>\nHigh.',
+      '\nHigh.',
+    ),
+    (
+      'in code of an item',
+      '- ```\n  <details>\n  ```\nLow.',
+      '- ```\n  <details>\n  ```\nLow.',
+    ),
+    (
+      'behind code, with a carriage return at each end',
+      '```\r\nlow\r\n```\r\n$_tool\r\n</details>\r\nHigh.',
+      '\r\nHigh.',
+    ),
+    ('in capitals', 'Low.\n\n<DETAILS>\nx\n</Details>\nHigh.', '\nHigh.'),
+    ('another tag', '<detailsview>\nLow.', '<detailsview>\nLow.'),
+    (
+      'indented as code',
+      'So:\n\n    <details>\nLow.',
+      'So:\n\n    <details>\nLow.',
+    ),
+    (
+      'an end in a line of code',
+      'End it by `</details>`.',
+      'End it by `</details>`.',
+    ),
+    (
+      'an end in code',
+      '```html\n<details>\n</details>\n```\nLow.',
+      '```html\n<details>\n</details>\n```\nLow.',
+    ),
+    (
+      'an end in the words of an open one',
+      '$_tool\n> `<details>`\n</details>\nx',
+      null,
+    ),
   ]) {
     test(name, () {
       final growing = WordsBegin();
@@ -42,4 +84,27 @@ void main() {
       check(growing.of('Low.\n\n$_tool')).isNull();
     });
   }
+
+  test('another indent before a tag is read anew', () {
+    final growing = WordsBegin();
+    for (final text in [
+      '```\nx\n```\n    <details>',
+      '```\nx\n```\n <details>',
+    ]) {
+      check(growing.of(text)).equals(WordsBegin().of(text));
+    }
+    check(growing.of('```\nx\n```\n <details>')).isNull();
+  });
+
+  test('a thought that grows before its end is read on from there', () {
+    final growing = WordsBegin();
+    const words = 'Low water comes at six.\nThen it turns.\n';
+    for (var end = 0; end <= words.length; end++) {
+      final text = '$_tool\n${words.substring(0, end)}\n</details>\n\nHigh.';
+      check(
+        because: text,
+        text.substring(growing.of(text)!),
+      ).equals('\n\nHigh.');
+    }
+  });
 }
