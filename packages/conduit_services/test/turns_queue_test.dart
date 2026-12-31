@@ -1071,11 +1071,17 @@ void main() {
 
     final chats = owui.chats..startServer();
     final elsewhere = chats.runElsewhere(chatId);
-    final saved = chats.chatSaved = Completer<String>();
+    final again = chats.chatSaved = Completer<String>();
     await runtime.container.setOnline(true);
-    expect(await clock.during(saved.future), chatId);
+    final db = runtime.container.read(appDatabaseProvider)!;
+    await clock.during(
+      (db.select(db.outboxOps)..where((op) => op.chatId.equals(chatId)))
+          .watch()
+          .firstWhere((ops) => ops.any((op) => op.lastError != null)),
+    );
 
     expect(chats.stopped, isEmpty);
+    expect(again.isCompleted, isFalse, reason: 'there is nothing to save yet');
     final theirsId =
         (((chats.stored[chatId]!['chat'] as Map)['history'] as Map)['messages']
                 as Map)
@@ -1090,14 +1096,7 @@ void main() {
     expect(ours['done'], isFalse);
 
     // Their answer ends; the next drain asks the stop, and sends ours.
-    final db = runtime.container.read(appDatabaseProvider)!;
-    await clock.during(
-      (db.select(db.outboxOps)..where((op) => op.chatId.equals(chatId)))
-          .watch()
-          .firstWhere((ops) => ops.any((op) => op.lastError != null)),
-    );
     elsewhere.complete();
-    final again = chats.chatSaved = Completer<String>();
     await clock.during(
       runtime.container.read(syncEngineProvider.notifier).drainNow(),
     );

@@ -39,6 +39,7 @@ import '../../shared/widgets/sign_out_options_dialog.dart';
 import '../auth/widgets/browser_sign_in_settings_sheet.dart'
     show showServerBrowserSignInSettings;
 import '../chat/providers/text_to_speech_provider.dart';
+import '../hermes/widgets/hermes_connection_switcher.dart';
 import '../notifications/services/calendar_reminder_scheduler.dart';
 import '../notifications/services/local_notification_service.dart';
 import '../profile/widgets/account_actions.dart';
@@ -229,6 +230,18 @@ class SettingsController {
         final memoryVisit = _memoryPages.visit;
         final sequence = ++_controlsQueued;
         _accountChoices.asked(sequence, event.id, event.value);
+        // Marked as it is pressed, not once its turn comes.
+        final hermesPressed = ref.read(
+          hermesConnectionPressedProvider.notifier,
+        );
+        final hermesPress = switch (event) {
+          NativeSheetControlChanged(
+            id: nativeHermesUseActionId,
+            value: final String connectionId,
+          ) =>
+            hermesPressed.press(connectionId),
+          _ => null,
+        };
         _nativeSheetControlQueue = _nativeSheetControlQueue.then((_) async {
           try {
             if (owner != _controlOwner()) return;
@@ -237,8 +250,10 @@ class SettingsController {
               event,
               source,
               memoryVisit: memoryVisit,
+              hermesPress: hermesPress,
             );
           } finally {
+            if (hermesPress != null) hermesPressed.over(hermesPress);
             _controlHandled = null;
             _controlsSettled++;
           }
@@ -269,8 +284,9 @@ class SettingsController {
   /// [actionId] was one of them.
   Future<bool> _handleNativeAccountAction(
     String actionId,
-    Object? value,
-  ) async {
+    Object? value, {
+    HermesConnectionPress? hermesPress,
+  }) async {
     final context = NavigationService.context;
     // Sign Out from an account row's menu, on the server's page: the
     // Settings sheet closes first, as the sign-out page's own rows do.
@@ -309,7 +325,7 @@ class SettingsController {
         return true;
       case nativeHermesUseActionId:
         if (context == null || value is! String) return true;
-        await useHermesConnection(context, ref, value);
+        await useHermesConnection(context, ref, value, press: hermesPress);
         return true;
       case nativeLibreChatUseActionId:
         if (context == null || value is! String) return true;
@@ -423,6 +439,7 @@ class SettingsController {
     NativeSheetControlChanged event,
     SettingsEventSource source, {
     int? memoryVisit,
+    HermesConnectionPress? hermesPress,
   }) async {
     final value = event.value;
     try {
@@ -438,7 +455,13 @@ class SettingsController {
         return;
       }
 
-      if (await _handleNativeAccountAction(event.id, value)) return;
+      if (await _handleNativeAccountAction(
+        event.id,
+        value,
+        hermesPress: hermesPress,
+      )) {
+        return;
+      }
 
       if (event.id.startsWith('tts-voice-pick:')) {
         await _handleNativeTtsVoicePick(event);

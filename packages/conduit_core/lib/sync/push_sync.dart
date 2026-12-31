@@ -462,10 +462,17 @@ class PushSync {
           };
         }
         if (named != null) {
+          final shown = switch (blob['history']) {
+            {'currentId': final String id} => id,
+            _ => null,
+          };
           _nameOnly(
             blob,
             named,
-            shown: edit.branch || _isNew(messages, chat.currentMessageId),
+            // A new message that stays out is no news to the server.
+            shown:
+                edit.branch ||
+                sent.containsKey(shown) && _isNew(messages, shown),
           );
         }
         if (renamed) blob['title'] = chat.title;
@@ -484,14 +491,30 @@ class PushSync {
       // Those that went without their text, while the text the server has isn't
       // known.
       var textUnread = const <String>{};
+      var saved = false;
+      // All that is left to send are answers the server has not finished. An older
+      // one would get the whole chat for the sake of them.
+      final onlyUnfinished =
+          (changed?.isNotEmpty ?? false) &&
+          changed!.every(
+            (id) =>
+                uncertain.contains(id) &&
+                stop.copies[id]?.payload['done'] != true,
+          ) &&
+          !(edit.title || edit.params || edit.models || edit.branch);
 
       Future<Map<String, dynamic>?> save({Set<String>? repair}) async {
         final blob = updateBlob(repair: repair);
+        // The server would date the chat for it, and every device show it as news.
+        if (_saysNothing(blob) || onlyUnfinished && repair == null) {
+          return meanwhile.out(client.getChatRaw(chatId));
+        }
         await _db.messagesDao.forgetServerCopy(
           chatId,
           but: {...leftOut, ...textless},
         );
         final answer = await meanwhile.out(client.updateChat(chatId, blob));
+        saved |= answer != null;
         textUnread = answer == null ? const {} : textless;
         if (textUnread.isEmpty) return answer;
         // The answer has these as they were sent, not with the text they keep.
@@ -533,7 +556,7 @@ class PushSync {
       // The server holds these rows now, whatever happens to the reconcile
       // below: a copy read before this is older than them, even should a
       // pin or a move fail and leave the push to run again.
-      _db.chatsDao.notePushLanded(chatId);
+      if (saved) _db.chatsDao.notePushLanded(chatId);
       if (renamed) _db.chatsDao.noteTitleWritten(chatId, chat.title);
 
       // Open WebUI keeps its own copy of an answer it holds as not done,
@@ -607,7 +630,7 @@ class PushSync {
           );
           return;
         }
-        _db.chatsDao.notePushLanded(chatId);
+        if (saved) _db.chatsDao.notePushLanded(chatId);
         resp = again;
         kept = keptOf(resp);
       }
@@ -707,11 +730,12 @@ class PushSync {
                   !await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)),
           serverUpdatedAt:
               refused == null &&
-                  (leftOut.isEmpty && textless.isEmpty ||
+                  (saved && leftOut.isEmpty && textless.isEmpty ||
                       _isAsHere(rows, landed, resp, leftOut))
               ? serverUpdatedAt
               : null,
         );
+        if (!saved) return;
         // Text it took from the server's copy (marked, so a failed attempt's
         // take still counts) is news while the chat is still held unread
         // from when that text was stored: no read here since.

@@ -12,6 +12,8 @@ import 'package:conduit_core/providers/unanswered_changes.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_actions.dart'
+    show editChannel;
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiAccountChangedException;
@@ -92,6 +94,9 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   /// without a row.
   final _openMutes = <String, UnansweredChanges<bool>>{};
 
+  /// The same for its name, its description and whether it is private.
+  final _openEdits = <String, UnansweredChanges<Channel>>{};
+
   @override
   Future<List<Channel>> build() async {
     startForAccount();
@@ -100,6 +105,7 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
       _changes = UnansweredChanges();
       _changesOf = whose;
       _openMutes.clear();
+      _openEdits.clear();
     }
     final api = ref.watch(apiServiceProvider);
     ref.watch(openWebUiSessionKeyProvider);
@@ -234,7 +240,10 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     // A read asked for before this may not have it.
     _asked?.outdated = true;
     if (_changes.shown case final shown?) state = AsyncValue.data(shown);
-    if (ref.read(activeChannelProvider) case final open?) _showMuteOf(open.id);
+    if (ref.read(activeChannelProvider) case final open?) {
+      _showMuteOf(open.id);
+      _showEditOf(open.id);
+    }
   }
 
   /// Lays [over] the list at once, and takes it back when [send] is refused,
@@ -309,25 +318,87 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     _say(List<Channel>.of(current)..[index] = updated);
   }
 
-  /// Applies the server's answer to an edit to the channel's row and to the
-  /// open channel.
-  void applyEditResponse(Channel response) {
-    var listed = false;
-    for (final channel in _said) {
-      if (channel.id == response.id) {
-        updateChannel(channel.withEditResponse(response));
-        listed = true;
-        break;
-      }
+  /// Edits [channel], which is as its form was filled in ([editChannel]): it
+  /// shows at once in the list and as the open channel, then as the server
+  /// stored it, and without this again when the server refuses. This then
+  /// throws. Nothing is sent where nothing was changed.
+  Future<void> edit(
+    Channel channel, {
+    required String name,
+    required String description,
+    bool? isPrivate,
+  }) async {
+    final id = channel.id;
+    final renamed = name != channel.name.trim();
+    final described = description != channel.description.trim();
+    final moved = isPrivate != null && isPrivate != channel.isPrivate;
+    if (!renamed && !described && !moved) return;
+    Channel edited(Channel now) => now.copyWith(
+      name: renamed ? name : now.name,
+      description: described ? description : now.description,
+      isPrivate: moved ? isPrivate : now.isPrivate,
+    );
+    List<Channel> inRow(
+      List<Channel> channels,
+      Channel Function(Channel row) change,
+    ) => [for (final row in channels) row.id == id ? change(row) : row];
+
+    final isTheirs = stillHeldForNow();
+    final open = _openEdits[id] ??= UnansweredChanges(inTurn: false);
+    if (open.said == null) {
+      final active = ref.read(activeChannelProvider);
+      open.read(active?.id == id ? active! : channel);
     }
-    // A list still loading may bring the channel as it was before the edit.
-    if (!listed) _asked?.outdated = true;
+    await open.change(
+      over: edited,
+      // In turn by the list's changes.
+      send: () => _change(
+        over: (shown) => inRow(shown, edited),
+        send: (api) async => Channel.fromJson(
+          await editChannel(
+            api,
+            id,
+            shown: channel,
+            name: name,
+            description: description,
+            isPrivate: isPrivate,
+          ),
+        ),
+        taken: (said, stored) =>
+            inRow(said, (row) => row.withEditResponse(stored)),
+      ),
+      taken: (said, stored) => said?.withEditResponse(stored),
+      shows: () {
+        if (!isTheirs()) return;
+        _showEditOf(id);
+        if (!open.isWaiting) _openEdits.remove(id);
+      },
+    );
+  }
+
+  /// The server said [read] of the open channel. It is shown, and returned,
+  /// with what is being changed of it, which a refusal then takes back to [read].
+  Channel opened(Channel read) {
+    _openEdits[read.id]?.read(read);
+    _openMutes[read.id]?.read(read.isChannelMuted);
+    final edited = _openEdits[read.id]?.shown;
+    final shown = (edited == null ? read : read.withEditResponse(edited))
+        .copyWith(
+          isChannelMuted:
+              _openMutes[read.id]?.shown ?? read.isChannelMuted,
+        );
+    ref.read(activeChannelProvider.notifier).set(shown);
+    return shown;
+  }
+
+  /// Shows the open channel [channelId] with what is being changed of it.
+  void _showEditOf(String channelId) {
     final active = ref.read(activeChannelProvider);
-    if (active?.id == response.id) {
-      ref
-          .read(activeChannelProvider.notifier)
-          .set(active!.withEditResponse(response));
-    }
+    final edited = _openEdits[channelId]?.shown;
+    if (edited == null || active == null || active.id != channelId) return;
+    ref
+        .read(activeChannelProvider.notifier)
+        .set(active.withEditResponse(edited));
   }
 
   /// Sets whether [channelId] notifies the signed-in user for every message

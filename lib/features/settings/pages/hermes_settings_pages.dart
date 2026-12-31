@@ -33,7 +33,11 @@ import '../../../shared/utils/headers_not_sent.dart';
 import '../../hermes/controllers/hermes_connection_controller.dart';
 import '../../hermes/services/hermes_dashboard_sign_in.dart';
 import '../../hermes/widgets/hermes_connection_switcher.dart'
-    show hermesConnectionSummary;
+    show
+        HermesConnectionPress,
+        activatePressedHermesConnection,
+        hermesConnectionPressedProvider,
+        hermesConnectionSummary;
 import '../../hermes/widgets/hermes_session_tile.dart'
     show openHermesSessionReading;
 import '../settings_page_module.dart';
@@ -1327,6 +1331,16 @@ class HermesSettingsPages extends SettingsPageModule {
     )) {
       return;
     }
+    await _ref
+        .read(hermesConnectionPressedProvider.notifier)
+        .during(connectionId, (press) => _switchToPressed(l10n, press));
+  }
+
+  Future<void> _switchToPressed(
+    AppLocalizations l10n,
+    HermesConnectionPress press,
+  ) async {
+    final connectionId = press.connectionId;
     _switching = connectionId;
     _rootNotice = null;
     await _applyRoot(l10n);
@@ -1335,9 +1349,7 @@ class HermesSettingsPages extends SettingsPageModule {
     final editor = _editors[Uri.encodeComponent(connectionId)];
     if (editor != null) await Future.wait(editor.tokenWork.toList());
     try {
-      await _ref
-          .read(hermesConfigProvider.notifier)
-          .setActiveConnection(connectionId);
+      await activatePressedHermesConnection(_ref.read, press);
     } catch (error) {
       DebugLogger.warning(
         'connection-switch-failed',
@@ -1754,6 +1766,17 @@ class HermesSettingsPages extends SettingsPageModule {
   ) async {
     final id = editor.controller?.connectionId;
     if (id == null || editor.switching) return false;
+    return _ref
+        .read(hermesConnectionPressedProvider.notifier)
+        .during(id, (press) => _usePressed(l10n, key, editor, press));
+  }
+
+  Future<bool> _usePressed(
+    AppLocalizations l10n,
+    String key,
+    _Editor editor,
+    HermesConnectionPress press,
+  ) async {
     editor.switching = true;
     await _applyEditor(l10n, key, editor, withPages: false);
     // A switch waits for work that rotates the connection's stored tokens,
@@ -1761,11 +1784,9 @@ class HermesSettingsPages extends SettingsPageModule {
     await Future.wait(editor.tokenWork.toList());
     var switched = false;
     try {
-      await _ref.read(hermesConfigProvider.notifier).setActiveConnection(id);
-      switched = true;
-      editor
-        ..stored = null
-        ..notice = null;
+      switched = await activatePressedHermesConnection(_ref.read, press);
+      if (switched) editor.stored = null;
+      editor.notice = null;
     } catch (error) {
       DebugLogger.warning(
         'connection-switch-failed',
