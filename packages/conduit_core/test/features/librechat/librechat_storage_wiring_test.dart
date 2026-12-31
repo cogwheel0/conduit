@@ -709,6 +709,22 @@ void main() {
     await check(load).throws<LibreChatAccountChangedException>();
   });
 
+  test('a chat looked for on this device across an account switch is not asked '
+      'for at the next account\'s server', () async {
+    final subscription = container.listen(
+      loadConversationProvider('lc-2'),
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    final load = container.read(loadConversationProvider('lc-2').future);
+    // Before the device has said that it doesn't have it.
+    container.read(_otherAccountProvider.notifier).set(true);
+    await check(load).throws<LibreChatAccountChangedException>();
+    check(
+      fake.requests.where((request) => request.path.contains('lc-2')),
+    ).isEmpty();
+  });
+
   test('a chat fetched across an account switch lands in its own account',
       () async {
     await pull();

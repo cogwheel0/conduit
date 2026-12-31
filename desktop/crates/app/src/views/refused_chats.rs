@@ -95,6 +95,8 @@ fn words(refused: &[ChatChangeRefused], l10n: &L10n) -> Option<String> {
             l10n.chat_gone_from_server(&title)
         } else if all(ChatRefusalKind::Moved) {
             l10n.chat_move_refused(&title)
+        } else if all(ChatRefusalKind::Deleted) {
+            l10n.chat_delete_refused(&title)
         } else {
             l10n.chat_change_refused(&title)
         },
@@ -137,6 +139,7 @@ mod tests {
                 let expected = match str_at(f, "says").unwrap() {
                     "chatChangeRefused" => l10n.chat_change_refused(&title),
                     "chatMoveRefused" => l10n.chat_move_refused(&title),
+                    "chatDeleteRefused" => l10n.chat_delete_refused(&title),
                     "chatGoneFromServer" => l10n.chat_gone_from_server(&title),
                     _ => l10n.chat_changes_refused(),
                 };

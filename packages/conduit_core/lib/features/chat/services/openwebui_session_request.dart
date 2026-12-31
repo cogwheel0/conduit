@@ -120,8 +120,8 @@ final class OpenWebUiAccountHold {
       if (database != null) {
         final databases = ref.read(databaseManagerProvider);
         lease = databases.tryAcquireLease(database);
-        account.leaving =
-            lease == null && databases.serverIdForDatabase(database) != null;
+        account.accountId = databases.serverIdForDatabase(database);
+        account.leaving = lease == null && account.accountId != null;
       }
     } catch (error, stackTrace) {
       _notStored(error, stackTrace);
@@ -139,6 +139,9 @@ final class OpenWebUiAccountHold {
   /// The account's own database, kept open through a switch to another
   /// account. Null when it has none, or none that opens.
   AppDatabase? database;
+
+  /// Whose [database] is; null where that is not known of it.
+  String? accountId;
 
   /// Whether [database] is closing already: another account's turn has come.
   bool leaving = false;

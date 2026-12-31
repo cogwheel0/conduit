@@ -1,4 +1,7 @@
+import 'dart:math' show min;
+
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 
 /// How far below [ancestor]'s top [box] is laid out. By the plain offsets: a
 /// transform may ask a box for its size, which layout forbids here.
@@ -19,6 +22,28 @@ double _offsetInParent(RenderObject box) => switch (box.parentData) {
   TextParentData(:final offset?) => offset.dy,
   _ => 0,
 };
+
+/// A control of a row that shows something else in the row when pressed: it
+/// stays under the finger then. [below]: it stands under what it changes.
+class PressedSpot extends SingleChildRenderObjectWidget {
+  const PressedSpot({required this.below, required super.child, super.key});
+
+  final bool below;
+
+  @override
+  RenderPressedSpot createRenderObject(BuildContext context) =>
+      RenderPressedSpot(below);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderPressedSpot spot) =>
+      spot.below = below;
+}
+
+class RenderPressedSpot extends RenderProxyBox {
+  RenderPressedSpot(this.below);
+
+  bool below;
+}
 
 /// The words somebody reads in a row of the transcript, found again after the
 /// row was laid out anew: something may have come above them by then, and a
@@ -56,14 +81,65 @@ class HeldLine {
     final cut = text.getPositionForOffset(Offset(0, from));
     final cutTop = _lineTop(text, cut);
     if (cutTop >= from) return cut;
-    final next = cutTop + text.getFullHeightForCaret(cut) + 1;
-    return next < text.textSize.height
-        ? text.getPositionForOffset(Offset(0, next))
-        : cut;
+    // The line can be taller than its words: a formula stands in it.
+    final step = text.getFullHeightForCaret(cut) + 1;
+    for (var y = cutTop + step; y < text.textSize.height; y += step) {
+      final line = text.getPositionForOffset(Offset(0, y));
+      if (line.offset != cut.offset) return line;
+    }
+    return cut;
   }
 
   static double _lineTop(RenderParagraph text, TextPosition? line) =>
       line == null ? 0 : text.getOffsetForCaret(line, Rect.zero).dy;
+
+  /// The last text of [row] on screen between [from] and [to], by its last line
+  /// there, and those before it.
+  static HeldLine? lastOf(
+    RenderObject row, {
+    required double from,
+    required double to,
+  }) {
+    final found = <_Text>[];
+    _visitTexts(row, 0, (text, top) {
+      if (top >= to) return false;
+      if (top + text.textSize.height > from) {
+        found.add((
+          box: text,
+          words: text.text.toPlainText(),
+          line: null,
+          top: top,
+        ));
+        if (found.length > _kept) found.removeAt(0);
+      }
+      return true;
+    });
+    if (found.isEmpty) return null;
+    // What changes its height within the text can stand above that line.
+    final (:box, :words, line: _, :top) = found.removeLast();
+    final end = min(to - top, box.textSize.height);
+    final line = box.getPositionForOffset(Offset(box.textSize.width, end - 1));
+    return HeldLine._([
+      (box: box, words: words, line: line, top: top + _lineTop(box, line)),
+      ...found.reversed,
+    ]);
+  }
+
+  /// The [PressedSpot] of [row] that stands [below] what it changes, or above.
+  static HeldLine? spotOf(RenderObject row, {required bool below}) =>
+      switch (_spotTop(row, 0, below)) {
+        final top? => _HeldSpot(top, below: below),
+        _ => null,
+      };
+
+  static double? _spotTop(RenderObject box, double top, bool below) {
+    if (box is RenderPressedSpot && box.below == below) return top;
+    double? found;
+    box.visitChildrenForSemantics((child) {
+      found ??= _spotTop(child, top + _offsetInParent(child), below);
+    });
+    return found;
+  }
 
   /// One of them may be the very text that changes.
   static const int _kept = 3;
@@ -116,6 +192,17 @@ class HeldLine {
     }
     return at != null;
   }
+}
+
+class _HeldSpot extends HeldLine {
+  _HeldSpot(this.top, {required this.below}) : super._(const []);
+
+  @override
+  final double top;
+  final bool below;
+
+  @override
+  double? topIn(RenderObject row) => HeldLine._spotTop(row, 0, below);
 }
 
 /// [top] is of [line] in it, or of the text itself where that is null.

@@ -573,6 +573,11 @@ void main() {
       ),
     );
     await pumpEventQueue();
+    check(
+      container
+          .read(chatMessagesProvider.notifier)
+          .wasAskedHere(container.read(chatMessagesProvider).last.id),
+    ).isTrue();
     startNewChat(container);
     container.read(pendingFolderIdProvider.notifier).set('marsh');
     permissions.complete(rights(enforced: false));

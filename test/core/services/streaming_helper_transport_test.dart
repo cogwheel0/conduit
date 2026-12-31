@@ -88,7 +88,7 @@ class _GatedChatCompletedApi extends ApiService {
 }
 
 class _RecordingChatCompletedApi extends ApiService {
-  _RecordingChatCompletedApi({this.responseMessages})
+  _RecordingChatCompletedApi({this.responseMessages, this.meanwhile})
     : super(
         serverConfig: const ServerConfig(
           id: 'completion-recorder',
@@ -103,6 +103,9 @@ class _RecordingChatCompletedApi extends ApiService {
   final List<Map<String, dynamic>>? responseMessages;
   List<Map<String, dynamic>>? capturedMessages;
 
+  /// What happens here while the filter runs.
+  final void Function()? meanwhile;
+
   @override
   Future<Map<String, dynamic>?> sendChatCompleted({
     required String chatId,
@@ -115,6 +118,7 @@ class _RecordingChatCompletedApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     capturedMessages = messages;
+    meanwhile?.call();
     return {'messages': responseMessages ?? messages};
   }
 }
@@ -2094,14 +2098,26 @@ void main() {
       check(content).not((c) => c.contains('Answer\n</details>'));
     });
 
-    test('a completed echo carrying a stale prefix does not truncate content, '
-        'while a genuine outlet rewrite still applies', () async {
-      Future<_BufferedCallbackLog> run(String echoContent) async {
+    test('what a filter asked for after the answer cuts or changes counts, and '
+        'what it gives back as it was sent, or of words the answer has '
+        'outgrown, does not', () async {
+      Future<String> run(String? left, {String? grownTo}) async {
         final log = _BufferedCallbackLog();
         final api = _RecordingChatCompletedApi(
-          responseMessages: [
-            {'id': 'msg-1', 'content': echoContent},
-          ],
+          responseMessages: left == null
+              ? null
+              : [
+                  {'id': 'msg-1', 'content': left},
+                ],
+          meanwhile: () {
+            check(log.messages.last.content).equals('Hello world');
+            if (grownTo != null) {
+              log.messages = [
+                ...log.messages.take(log.messages.length - 1),
+                log.messages.last.copyWith(content: grownTo),
+              ];
+            }
+          },
         );
         final byteStream = Stream<List<int>>.fromIterable([
           _sseFrame({
@@ -2127,79 +2143,63 @@ void main() {
         await pumpMicrotasks();
         await pumpMicrotasks();
         await Future<void>.delayed(const Duration(milliseconds: 10));
-        return log;
+        check(api.capturedMessages).isNotNull();
+        return log.messages.last.content;
       }
 
-      final stalePrefix = await run('Hello');
-      check(stalePrefix.messages.last.content).equals('Hello world');
-
-      final rewrite = await run('REWRITTEN BY OUTLET');
-      check(rewrite.messages.last.content).equals('REWRITTEN BY OUTLET');
+      check(await run(null)).equals('Hello world');
+      check(await run('Hello')).equals('Hello');
+      check(await run('REWRITTEN BY OUTLET')).equals('REWRITTEN BY OUTLET');
+      const grown = 'Hello world, once more';
+      check(await run('Hello', grownTo: grown)).equals(grown);
+      check(await run(null, grownTo: grown)).equals(grown);
     });
 
-    test(
-      'completion outlet output remains authoritative after finish',
-      () async {
-        const output = <Map<String, dynamic>>[
-          {
-            'id': 'tool',
-            'type': 'function_call',
-            'call_id': 'call',
-            'name': 'lookup',
-            'arguments': '{}',
-            'status': 'completed',
-          },
-          {
-            'id': 'result',
-            'type': 'function_call_output',
-            'call_id': 'call',
-            'output': 'Found',
-          },
-          {
-            'id': 'answer',
-            'type': 'message',
-            'content': [
-              {'type': 'output_text', 'text': 'Outlet answer'},
-            ],
-          },
-        ];
-        final log = _CallbackLog();
-        final api = _RecordingChatCompletedApi(
+    test('output items that a filter asked for after the answer makes up do not '
+        'hide the text it left', () async {
+      final log = _CallbackLog();
+      final active = _attach(
+        session: ChatCompletionSession.httpStream(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          byteStream: Stream<List<int>>.fromIterable([
+            _sseFrame({
+              'choices': [
+                {
+                  'delta': {'content': 'Original'},
+                },
+              ],
+            }),
+            _sseDone(),
+          ]),
+          abort: () async {},
+        ),
+        log: log,
+        api: _RecordingChatCompletedApi(
           responseMessages: [
-            {'id': 'msg-1', 'content': 'stale fallback', 'output': output},
+            {
+              'id': 'msg-1',
+              'content': 'What it left',
+              'output': [
+                {
+                  'type': 'message',
+                  'content': [
+                    {'type': 'output_text', 'text': 'Made up'},
+                  ],
+                },
+              ],
+            },
           ],
-        );
-        final active = _attach(
-          session: ChatCompletionSession.httpStream(
-            messageId: 'msg-1',
-            sessionId: 'sess-1',
-            byteStream: Stream<List<int>>.fromIterable([
-              _sseFrame({
-                'choices': [
-                  {
-                    'delta': {'content': 'Original'},
-                  },
-                ],
-              }),
-              _sseDone(),
-            ]),
-            abort: () async {},
-          ),
-          log: log,
-          api: api,
-        );
-        addTearDown(active.disposeWatchdog);
-        for (var i = 0; i < 5; i++) {
-          await pumpMicrotasks();
-        }
-        check(log.finishCount).equals(1);
-        check(log.messages.last.content).contains('<details type="tool_calls"');
-        check(log.messages.last.content).endsWith('Outlet answer');
-        check(log.messages.last.content)
-            .not((it) => it.contains('stale fallback'));
-        check(log.messages.last.output!).deepEquals(output);
-      },
-    );
+        ),
+      );
+      addTearDown(active.disposeWatchdog);
+      for (var i = 0; i < 5; i++) {
+        await pumpMicrotasks();
+      }
+      check(log.finishCount).equals(1);
+      check(log.messages.last.content).equals('What it left');
+      check(log.messages.last.output).isNull();
+    });
 
     test('httpStream renders output-only structured snapshots', () async {
       final log = _CallbackLog();

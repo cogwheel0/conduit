@@ -4,8 +4,9 @@
 //! search box reads it); a field that tags the chat; and the account's
 //! other tags to add with a click.
 //!
-//! Every change goes through the daemon (`chats.tags.add/remove`), whose
-//! answer is the chat's tags; the list follows its `chats.changed`. The
+//! Every change shows at once and goes through the daemon
+//! (`chats.tags.add/remove`), which asks its server in the order they were
+//! made and answers the chat's tags; the list follows its `chats.changed`. The
 //! sheet belongs to the account it opened under: another account taking
 //! over closes it, and nothing of the first is sent or shown after.
 
@@ -55,6 +56,18 @@ fn learn(all: &mut Vec<TagDto>, more: &[TagDto]) {
     }
 }
 
+/// A tag's id, as Open WebUI makes it of the name.
+fn id_of(name: &str) -> String {
+    name.replace(' ', "_").to_lowercase()
+}
+
+/// A tag put on the chat, or taken off, that is not answered yet.
+struct Change {
+    number: u64,
+    name: String,
+    add: bool,
+}
+
 pub struct TagsSheet {
     stores: Stores,
     chat_id: String,
@@ -69,8 +82,12 @@ pub struct TagsSheet {
     /// The chat's tags could not be read.
     pub failed: bool,
     pub name: Entity<InputState>,
-    /// A change is on its way.
-    pub busy: bool,
+    changes: Vec<Change>,
+    /// The number of the last change, and of the newest whose answer is in `tags`.
+    last: u64,
+    taken: u64,
+    /// How many typed names were handed in.
+    handed_in: u64,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -123,7 +140,10 @@ impl TagsSheet {
             tags: None,
             failed: false,
             name,
-            busy: false,
+            changes: vec![],
+            last: 0,
+            taken: 0,
+            handed_in: 0,
             focus,
             _subscriptions: subscriptions,
         };
@@ -185,17 +205,34 @@ impl TagsSheet {
         self.tags = Some(list.tags);
     }
 
-    /// The chat's tags, by name; empty until they are read.
+    /// The chat's tags with the changes on their way; empty until they are read.
     pub fn shown(&self) -> Vec<TagDto> {
-        self.tags.clone().unwrap_or_default()
+        let Some(mut shown) = self.tags.clone() else {
+            return vec![];
+        };
+        // One older than the answer in `tags` is in that already.
+        for change in self.changes.iter().filter(|c| c.number > self.taken) {
+            let id = id_of(&change.name);
+            if !change.add {
+                shown.retain(|t| t.id != id);
+            } else if !shown.iter().any(|t| t.id == id) {
+                let known = self.all.iter().flatten().find(|t| t.id == id);
+                shown.push(known.cloned().unwrap_or(TagDto {
+                    id,
+                    name: change.name.clone(),
+                }));
+            }
+        }
+        shown
     }
 
     /// The account's tags the chat does not have, by name; none until the
     /// chat's own are read.
     pub fn suggestions(&self) -> Vec<TagDto> {
-        let Some(on) = &self.tags else {
+        if self.tags.is_none() {
             return vec![];
-        };
+        }
+        let on = self.shown();
         let mut rest: Vec<TagDto> = self
             .all
             .iter()
@@ -216,17 +253,20 @@ impl TagsSheet {
     /// else was typed meanwhile).
     pub fn add_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.typed(cx);
-        if name.is_empty() || self.busy {
+        if name.is_empty() {
             return;
         }
         self.name.update(cx, |i, cx| i.set_value("", window, cx));
+        self.handed_in += 1;
+        let mine = self.handed_in;
         let added = self.change(&name, true, cx);
         cx.spawn_in(window, async move |this, cx| {
             if added.await {
                 return;
             }
             let _ = this.update_in(cx, |s: &mut Self, window, cx| {
-                if s.name.read(cx).value().is_empty() {
+                // Emptied by the next name's own way in, it is that one's.
+                if s.handed_in == mine && s.name.read(cx).value().is_empty() {
                     s.name.update(cx, |i, cx| i.set_value(name, window, cx));
                 }
             });
@@ -245,17 +285,26 @@ impl TagsSheet {
             .stores
             .chat_list
             .update(cx, |c, cx| c.tag(&id, name, add, cx));
-        self.busy = true;
+        self.last += 1;
+        let number = self.last;
+        self.changes.push(Change {
+            number,
+            name: name.into(),
+            add,
+        });
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |s: &mut Self, cx| {
-                s.busy = false;
+                s.changes.retain(|c| c.number != number);
                 cx.notify();
                 // A failure is the list store's to say.
                 match result {
                     Ok(list) if s.same_account(cx) => {
-                        s.adopt(list);
+                        if number > s.taken {
+                            s.taken = number;
+                            s.adopt(list);
+                        }
                         true
                     }
                     _ => false,
@@ -331,7 +380,6 @@ impl Render for TagsSheet {
                         l10n.desktop_remove_tag(&name),
                     )
                     .size(20., 11.)
-                    .disabled(self.busy)
                     .on_click(Rc::new(move |_, _, cx| {
                         let _ = sheet.update(cx, |s, cx| s.change(&off, false, cx).detach());
                     })),
@@ -367,7 +415,7 @@ impl Render for TagsSheet {
                 .children(chips)
                 .into_any_element()
         };
-        let can_add = !self.busy && !self.typed(cx).is_empty();
+        let can_add = !self.typed(cx).is_empty();
         let add = div().debug_selector(|| "tags-add".into()).child(
             Button::new("tags-add", l10n.desktop_add_tag())
                 .disabled(!can_add)
@@ -430,7 +478,6 @@ impl Render for TagsSheet {
                                     let sheet = weak.clone();
                                     let name = tag.name.clone();
                                     Button::new(("tags-suggest", offset + ix), tag.name.clone())
-                                        .disabled(self.busy)
                                         .on_click(Rc::new(move |_, _, cx| {
                                             let _ = sheet.update(cx, |s, cx| {
                                                 s.change(&name, true, cx).detach()
@@ -613,6 +660,97 @@ mod tests {
             assert!(s.shown().is_empty());
             assert_eq!(names(s.suggestions()), ["Garden", "Work notes"]);
         });
+    }
+
+    /// Tags show as they are pressed, while others are on their way, and as the chat
+    /// has them where one is refused.
+    #[gpui_kit::test]
+    fn tags_show_as_they_are_pressed(cx: &mut TestAppContext) {
+        let (daemon, _, sheet, vcx) = bench(cx, |_| {});
+        let shown = |vcx: &mut VisualTestContext| {
+            sheet.read_with(vcx, |s, _| (names(s.shown()), names(s.suggestions())))
+        };
+        let press = |name: &str, add: bool, vcx: &mut VisualTestContext| {
+            sheet.update(vcx, |s, cx| s.change(name, add, cx).detach());
+        };
+        let both = [tag("garden", "Garden"), tag("work_notes", "Work notes")];
+        daemon.returns::<methods::ChatsTagsAdd>(TagList {
+            tags: both.to_vec(),
+        });
+        daemon.returns::<methods::ChatsTagsRemove>(TagList {
+            tags: both[1..].to_vec(),
+        });
+        let adding = daemon.hold::<methods::ChatsTagsAdd>();
+        let removing = daemon.hold::<methods::ChatsTagsRemove>();
+        press("Work notes", true, vcx);
+        press("Garden", false, vcx);
+        let after = (vec!["Work notes".to_string()], vec!["Garden".to_string()]);
+        assert_eq!(shown(vcx), after);
+        assert_eq!(daemon.calls::<methods::ChatsTagsRemove>().len(), 1);
+        // The answer of the first has the tag the second takes off.
+        adding.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), after);
+        removing.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), after);
+
+        daemon.once::<methods::ChatsTagsRemove>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "refused",
+        )));
+        press("Work notes", false, vcx);
+        assert!(shown(vcx).0.is_empty());
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), after);
+    }
+
+    /// A tag added and taken off stays off where the second answer comes first.
+    #[gpui_kit::test]
+    fn an_older_change_is_not_laid_over_a_newer_answer(cx: &mut TestAppContext) {
+        let garden = || TagList {
+            tags: vec![tag("garden", "Garden")],
+        };
+        let (daemon, _, sheet, vcx) = bench(cx, |d| {
+            d.returns::<methods::ChatsTagsAdd>(TagList {
+                tags: vec![tag("garden", "Garden"), tag("work_notes", "Work notes")],
+            });
+            d.returns::<methods::ChatsTagsRemove>(garden());
+        });
+        let adding = daemon.hold::<methods::ChatsTagsAdd>();
+        for add in [true, false] {
+            sheet.update(vcx, |s, cx| s.change("Work notes", add, cx).detach());
+        }
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| assert_eq!(names(s.shown()), ["Garden"]));
+        adding.release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| assert_eq!(names(s.shown()), ["Garden"]));
+    }
+
+    /// Two names handed in one after the other, both refused: the field has the last.
+    #[gpui_kit::test]
+    fn a_refused_name_leaves_the_field_to_the_next(cx: &mut TestAppContext) {
+        let (daemon, _, sheet, vcx) = bench(cx, |d| {
+            d.on::<methods::ChatsTagsAdd>(|_| {
+                Err(conduit_daemon::protocol::error("server.error", "refused"))
+            });
+        });
+        let held = daemon.hold::<methods::ChatsTagsAdd>();
+        for name in ["Seed swap", "Tide tables"] {
+            vcx.simulate_input(name);
+            vcx.simulate_keystrokes("enter");
+        }
+        assert_eq!(daemon.calls::<methods::ChatsTagsAdd>().len(), 2);
+        held.release_one();
+        vcx.run_until_parked();
+        let typed = |vcx: &mut VisualTestContext| {
+            sheet.read_with(vcx, |s, cx| s.name.read(cx).value().to_string())
+        };
+        assert_eq!(typed(vcx), "");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(typed(vcx), "Tide tables");
     }
 
     /// A tag added before the account's tags are read is still offered

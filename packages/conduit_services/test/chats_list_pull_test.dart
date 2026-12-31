@@ -14,6 +14,7 @@ import 'package:conduit_core/database/database_provider.dart'
         appDatabaseProvider,
         directLocalDatabaseProvider;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
@@ -855,6 +856,7 @@ void main() {
     Future<int?> readAt(AppDatabase database, String id) async =>
         (await database.chatsDao.getChat(id))!.lastReadAt;
 
+    late ProviderContainer signedIn;
     ChatsService service(PrimaryAccountKind primary) {
       final container = ProviderContainer(
         overrides: [
@@ -877,6 +879,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      signedIn = container;
       return ChatsService(container, now: () => now);
     }
 
@@ -897,14 +900,38 @@ void main() {
       addTearDown(owui.dispose);
     });
 
-    test('a refused one is answered as a failure, with nothing marked '
-        'here', () async {
-      owui.markAllRefused = StateError('refused');
-      final chats = service(PrimaryAccountKind.openWebUi);
+    test('a refused one is answered as a failure, with nothing marked here: the '
+        'windows are told at the press, and the dot is gone until then', () async {
+      owui
+        ..markAllGate = Completer<void>()
+        ..markAllRefused = StateError('refused');
+      service(PrimaryAccountKind.openWebUi);
+      signedIn.read(conversationsProvider.notifier).state = AsyncData([
+        conversationFromListEntry(
+          (await openWebUi.chatsDao.getChatMeta('chat'))!,
+        ),
+      ]);
+      var told = 0;
+      final events = EventBus();
+      addTearDown(events.close);
+      events.attach('window', (event) {
+        if (event.event == ConduitEvents.chatsChanged) told++;
+      });
+      // It hears of no change of the list, which would be told a while later.
+      final chats = ChatsService(signedIn, events: events, now: () => now);
+      Future<bool> dot() async => (await chats.list()).chats.single.unread;
+      check(await dot()).isTrue();
 
-      await check(chats.markAllRead()).throws<RpcError>(
+      final refused = check(chats.markAllRead()).throws<RpcError>(
         (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.serverError),
       );
+      await owui.markAllArrived.future;
+      check(told).equals(1);
+      check(await dot()).isFalse();
+      owui.markAllGate!.complete();
+      await refused;
+      check(told).equals(2);
+      check(await dot()).isTrue();
       check(owui.toggles).deepEquals(['mark all read']);
       check(await readAt(openWebUi, 'chat')).isNull();
     });

@@ -440,7 +440,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| {
         if let Some(s) = store(cx) {
             let id = mine.clone();
-            s.update(cx, |s, cx| s.start_editing(Some(id), cx));
+            s.update(cx, |s, cx| s.start_editing(Some(id), false, cx));
         }
     });
     settle(cx, 500).await;
