@@ -21,8 +21,9 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, BorderStyle, ClipboardItem, Div, Edges, ElementId, Entity, FontWeight,
-    HighlightStyle, Hsla, Image, ImageFormat, Pixels, RenderImage, Rgba, Role, SharedString,
-    StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative, transparent_black,
+    HighlightStyle, Hsla, Image, ImageFormat, ObjectFit, Pixels, RenderImage, Rgba, Role,
+    SharedString, StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative,
+    transparent_black,
 };
 
 use ratex_parser::macro_expander::{FnMacroHandler, MacroDefinition};
@@ -415,16 +416,19 @@ impl MarkdownPlugin for BlockMath {
         let size = cx.conduit().metrics.body * 1.3;
         let images = cx.svg_renderer();
         let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
-        let mut ground = fill.as_ref().map(|fill| fill.color);
+        let ground = fill.as_ref().map(|fill| fill.color);
         let math = render_math(&latex, size, window.scale_factor(), color, images);
-        // Behind the formula, not the blank pixels around it. Painted where that is laid out,
-        // so that it takes the same room with a fill as without.
+        // Behind the formula as it is drawn, not the blank pixels around it: one wider than the
+        // page is drawn smaller, in the middle of its box. Painted there, so that it takes the
+        // same room with a fill as without.
         let at = Place::default();
-        let behind = ground.take_if(|_| math.is_some()).map(|color| {
+        let drawn = math.as_ref().map(|(image, w, ..)| (image.size(0), px(*w)));
+        let behind = drawn.zip(ground).map(|((image, width), color)| {
             let at = at.clone();
             let paint = move |_, _, window: &mut Window, _: &mut App| {
                 if let Some(bounds) = at.get() {
-                    let formula = bounds.inset(px(MATH_PAD));
+                    let drawn = ObjectFit::Contain.get_bounds(bounds, image);
+                    let formula = drawn.inset(px(MATH_PAD) * (drawn.size.width / width));
                     window.paint_quad(gpui_kit::fill(formula, color).corner_radii(px(3.)));
                 }
             };
