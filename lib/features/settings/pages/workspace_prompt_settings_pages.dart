@@ -1268,7 +1268,8 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
     final summary = editor.summary;
     if (summary == null || !editor.writeAccess) return;
     Future<void> draw() => _applyEditor(l10n, editor, withPages: false);
-    final again = editor.active.pressedAgain(_notifier, summary.id, draw);
+    final mine = _current(editor);
+    final again = editor.active.pressedAgain(_notifier, summary.id, mine, draw);
     if (again || editor.busy) return;
     editor.active.begin(!summary.isActive);
     final ok = await _operate(l10n, editor, () {

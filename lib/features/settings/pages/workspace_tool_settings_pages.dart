@@ -1352,7 +1352,8 @@ class WorkspaceToolSettingsPages extends SettingsPageModule {
     final summary = editor.summary;
     if (summary == null || editor.readOnly || summary.isActive == null) return;
     Future<void> draw() => _applyEditor(l10n, editor, withPages: false);
-    final again = editor.active.pressedAgain(_notifier, summary.id, draw);
+    final mine = _current(editor);
+    final again = editor.active.pressedAgain(_notifier, summary.id, mine, draw);
     if (again || editor.busy) return;
     // Switching reads the tool again, which would drop what was changed.
     if (editor.dirty) {
@@ -1367,8 +1368,7 @@ class WorkspaceToolSettingsPages extends SettingsPageModule {
       () => editor.active.ask(
         _notifier,
         summary.id,
-        // The toggle answers less than the whole tool (no source, no write
-        // access): only whether it is on is taken from it.
+        // The answer leaves out the source and what the account may do.
         (toggled) => editor.summary = summary.turned(toggled.isActive ?? true),
       ),
     );

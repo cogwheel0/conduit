@@ -7,10 +7,10 @@ import 'package:conduit_core/features/workspace/providers/workspace_providers.da
 import 'package:conduit_core/features/workspace/providers/workspace_switches.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Skills whose switch is answered by hand, for every press at once.
+/// Skills whose switch is answered by hand, each press on its own.
 final class _Skills extends WorkspaceSkills {
   final asked = <bool>[];
-  final answer = Completer<bool>();
+  final answers = <Completer<bool>>[];
 
   @override
   WorkspaceSwitch<WorkspaceSkillSummary> get itsSwitch =>
@@ -23,6 +23,8 @@ final class _Skills extends WorkspaceSkills {
   ) async {
     asked.add(on);
     final press = asked.length;
+    final answer = Completer<bool>();
+    answers.add(answer);
     final side = await answer.future;
     return (
       last: press == asked.length,
@@ -52,6 +54,7 @@ void main() {
   bool again() => active.pressedAgain(
     skills,
     'tides',
+    true,
     () async => drawn.add(active.shown(true)),
   );
 
@@ -70,7 +73,9 @@ void main() {
       check(again()).isTrue();
       check(drawn).deepEquals([true, false, true]);
       check(skills.asked).deepEquals([false, true]);
-      skills.answer.complete(true);
+      for (final answer in skills.answers) {
+        answer.complete(true);
+      }
       await done;
       check(taken?.isActive).equals(true);
       check(active.isTurning).isFalse();
@@ -80,9 +85,37 @@ void main() {
   test('an item that is on the other side after all is a failure', () async {
     active.begin(false);
     final failed = check(ask()).throws<StateError>();
-    skills.answer.complete(true);
+    skills.answers.single.complete(true);
     await failed;
     check(taken?.isActive).equals(true);
     check(active.shown(true)).isTrue();
+  });
+
+  test('it is on its way until the last press is answered, and the one before '
+      'is no failure', () async {
+    active.begin(false);
+    final done = ask();
+    check(again()).isTrue();
+    skills.answers.first.complete(false);
+    await pumpEventQueue();
+    check(active.isTurning).isTrue();
+    check(active.shown(true)).isTrue();
+    check(taken).isNull();
+    skills.answers.last.complete(true);
+    await done;
+    check(taken?.isActive).equals(true);
+    check(active.isTurning).isFalse();
+  });
+
+  test('a press before that is refused says nothing', () async {
+    active.begin(false);
+    final done = ask();
+    check(again()).isTrue();
+    skills.answers.first.completeError(StateError('refused'));
+    await pumpEventQueue();
+    check(active.isTurning).isTrue();
+    skills.answers.last.complete(true);
+    await done;
+    check(taken?.isActive).equals(true);
   });
 }

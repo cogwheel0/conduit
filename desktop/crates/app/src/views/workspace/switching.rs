@@ -68,6 +68,22 @@ impl WorkspacePane {
         items
     }
 
+    /// The open editor has the side `section`'s list came with, unless it was pressed since.
+    pub(super) fn editor_follows_list(&mut self, section: WorkspaceSection, cx: &mut App) {
+        let Some(editor) = self.editors.get(&section).cloned() else {
+            return;
+        };
+        let Some(id) = editor.item_id(cx) else {
+            return;
+        };
+        let row = self.list(section).items.iter().find(|i| i.id == id);
+        if let Some(on) = row.and_then(|item| item.active)
+            && !self.pressed.is_out(&key(section, &id))
+        {
+            editor.turn(Some(on), cx);
+        }
+    }
+
     /// Shows item `id` as `on` wherever it is drawn, and gives the side it had.
     fn show_switch(
         &mut self,
@@ -104,11 +120,16 @@ impl WorkspacePane {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                // Another account's lists now, or pressed once more since.
+                // Another account's lists now.
                 if active_account(&s.stores, cx) != account {
                     return;
                 }
-                let Some(said) = s.pressed.answered(&key(section, &id), number) else {
+                let key = key(section, &id);
+                if let Some(on) = result.as_ref().ok().and_then(|item| item.active) {
+                    s.pressed.confirmed(&key, on);
+                }
+                // Or pressed once more since.
+                let Some(said) = s.pressed.answered(&key, number) else {
                     return;
                 };
                 match result {
@@ -209,6 +230,29 @@ mod tests {
         assert_eq!(shown(vcx), (Some(true), Some(true)));
         vcx.run_until_parked();
         assert_eq!(shown(vcx), (Some(false), Some(false)), "refused");
+
+        // On goes through, off is refused, and the list comes later.
+        daemon.returns::<methods::WorkspaceList>(page(true));
+        daemon.once::<methods::WorkspaceToggle>(Ok(item(true)));
+        daemon.once::<methods::WorkspaceToggle>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "refused",
+        )));
+        let list = daemon.hold::<methods::WorkspaceList>();
+        press(vcx);
+        press(vcx);
+        assert_eq!(shown(vcx), (Some(false), Some(false)));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), (Some(true), Some(true)), "as confirmed before");
+        list.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), (Some(true), Some(true)));
+
+        // Another device switched it: the list says so, and the editor with it.
+        daemon.returns::<methods::WorkspaceList>(page(false));
+        pane.update(vcx, |p, cx| p.load(WorkspaceSection::Skills, false, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), (Some(false), Some(false)));
     }
 
     /// A model's switch pressed in the list leaves its open editor with nothing to save, also
@@ -237,8 +281,15 @@ mod tests {
         });
         vcx.run_until_parked();
         let editor = pane.read_with(vcx, |p, _| p.editors[&WorkspaceSection::Models].clone());
+        let EditorView::Model(open) = &editor else {
+            panic!("a model's editor")
+        };
+        // The side its switch draws, and whether there is something to save.
         let state = |vcx: &mut gpui_kit::VisualTestContext| {
-            vcx.update(|_, cx| (editor.turn(None, cx), editor.is_dirty(cx)))
+            let drawn = open.read_with(vcx, |e, _| e.model.active);
+            let had = vcx.update(|_, cx| editor.turn(None, cx));
+            assert_eq!(had, Some(drawn));
+            (drawn, vcx.update(|_, cx| editor.is_dirty(cx)))
         };
         let refused = || Err(conduit_daemon::protocol::error("server.error", "refused"));
         let press = |vcx: &mut gpui_kit::VisualTestContext| {
@@ -247,20 +298,17 @@ mod tests {
                 p.toggle(WorkspaceSection::Models, "tides".into(), cx)
             });
         };
-        assert_eq!(state(vcx), (Some(true), false));
+        assert_eq!(state(vcx), (true, false));
         press(vcx);
-        assert_eq!(state(vcx), (Some(false), false), "pressed");
+        assert_eq!(state(vcx), (false, false), "pressed");
         vcx.run_until_parked();
-        assert_eq!(state(vcx), (Some(true), false), "refused");
+        assert_eq!(state(vcx), (true, false), "refused");
 
-        let EditorView::Model(open) = &editor else {
-            panic!("a model's editor")
-        };
         open.update(vcx, |e, _| e.model.hidden = !e.model.hidden);
-        assert_eq!(state(vcx), (Some(true), true), "changed");
+        assert_eq!(state(vcx), (true, true), "changed");
         press(vcx);
-        assert_eq!(state(vcx), (Some(false), true), "and pressed");
+        assert_eq!(state(vcx), (false, true), "and pressed");
         vcx.run_until_parked();
-        assert_eq!(state(vcx), (Some(true), true), "and refused");
+        assert_eq!(state(vcx), (true, true), "and refused");
     }
 }

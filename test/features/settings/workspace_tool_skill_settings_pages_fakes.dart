@@ -251,3 +251,54 @@ final class _Skills extends WorkspaceSkills {
   @override
   Future<void> refresh() async {}
 }
+
+/// Turns the skill off, held until [held] is over, and refuses to turn it on again.
+final class _OffOnly implements HttpClientAdapter {
+  final held = Completer<void>();
+  int asked = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final writes = options.method != 'GET';
+    if (writes) await held.future;
+    final refused = writes && ++asked > 1;
+    return ResponseBody.fromString(
+      jsonEncode(
+        writes
+            ? {
+                'id': 'skill-1',
+                'name': 'Trail Planner',
+                'user_id': 'owner',
+                'is_active': false,
+              }
+            : const <Object?>[],
+      ),
+      refused ? 403 : 200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// The skill's page, on [rig], over [server].
+Future<void> _refusedAfterConfirmed(_Rig rig, _OffOnly server) async {
+  final row = _skillRow('active', _skillKey);
+  String? said() => rig.row(_skill1, row)?.title;
+  await rig.open(_skill1);
+  await rig.change(row);
+  await rig.change(row);
+  check(said()).equals(_l10n.workspaceSkillDeactivate);
+  server.held.complete();
+  await rig.settle(Future<void>.value());
+  check(server.asked).equals(2);
+  check(said()).equals(_l10n.workspaceSkillActivate);
+  check(rig.page(_skill1).announcement).equals(_l10n.workspaceSkillSaveFailed);
+}

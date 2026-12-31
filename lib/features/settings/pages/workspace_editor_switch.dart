@@ -7,8 +7,11 @@ import 'package:conduit_core/features/workspace/providers/workspace_switches.dar
 /// the editor waits for the answer. What handles a press is not awaited: Settings hands
 /// over the next one once that is done.
 final class WorkspaceEditorSwitch {
+  /// The side pressed last, until its press is answered.
   bool? _on;
-  bool _asked = false;
+
+  /// The answer to the press asked for last.
+  Future<({bool last, Object? item})>? _asked;
 
   bool get isTurning => _on != null;
 
@@ -17,40 +20,61 @@ final class WorkspaceEditorSwitch {
 
   void begin(bool on) {
     _on = on;
-    _asked = false;
+    _asked = null;
   }
 
   /// Presses it once more, where it is on its way: this is the press that counts then,
-  /// and [draw]s it.
+  /// and [draw]s it. Where the editor is no longer the account's in use ([current]), it
+  /// is nobody's: [items] are the next account's.
   bool pressedAgain<T>(
     WorkspaceSwitching<T> items,
     String id,
+    bool current,
     Future<void> Function() draw,
   ) {
     final on = _on;
     if (on == null) return false;
+    if (!current) return true;
     _on = !on;
-    if (_asked) items.setActive(id, !on).ignore();
+    if (_asked != null) _asked = items.setActive(id, !on)..ignore();
     unawaited(draw());
     return true;
   }
 
-  /// Asks for what [begin] began. [taken] is handed the item as the server has it; that
-  /// it is not on the side pressed last is a failure.
+  /// Asks for what [begin] began, and ends with the press that was the last by then. Only
+  /// that one counts: that the item is not on its side is a failure. [taken] is handed
+  /// the item as the server has it, also where the last press was refused.
   Future<void> ask<T>(
     WorkspaceSwitching<T> items,
     String id,
     void Function(T item) taken,
   ) async {
-    _asked = true;
+    final its = items.itsSwitch;
     try {
-      final item = (await items.setActive(id, _on!)).item;
-      if (item != null) taken(item);
-      if (item == null || items.itsSwitch.isOn(item) != _on) {
-        throw StateError('The item is not on the side pressed last.');
+      _asked = items.setActive(id, _on!);
+      while (true) {
+        final (press, on) = (_asked!, _on!);
+        T? item;
+        (Object, StackTrace)? refused;
+        try {
+          item = (await press).item as T?;
+        } catch (error, stackTrace) {
+          refused = (error, stackTrace);
+          item = its.confirmed(id);
+        }
+        if (!identical(press, _asked)) continue;
+        if (item != null) taken(item);
+        if (refused case (final error, final stackTrace)?) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+        if (item == null || its.isOn(item) != on) {
+          throw StateError('The item is not on the side pressed last.');
+        }
+        return;
       }
     } finally {
       _on = null;
+      _asked = null;
     }
   }
 

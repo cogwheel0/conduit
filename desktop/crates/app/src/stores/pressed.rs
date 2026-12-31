@@ -7,7 +7,7 @@ use std::collections::HashMap;
 struct Press {
     number: u64,
     on: bool,
-    /// The side the last list had.
+    /// The daemon's last word on it: of a list, or of a press before.
     said: bool,
 }
 
@@ -36,8 +36,20 @@ impl Pressed {
         })
     }
 
-    /// Press `number` of `id` was answered: the side the last list had, or nothing where
-    /// it was pressed once more since.
+    /// The daemon answered a press of `id` with `said`. Refused after that, it is there.
+    pub fn confirmed(&mut self, id: &str, said: bool) {
+        if let Some(press) = self.out.get_mut(id) {
+            press.said = said;
+        }
+    }
+
+    /// Whether a press of `id` is not answered yet.
+    pub fn is_out(&self, id: &str) -> bool {
+        self.out.contains_key(id)
+    }
+
+    /// Press `number` of `id` was answered: the daemon's last word before that, or nothing
+    /// where it was pressed once more since.
     pub fn answered(&mut self, id: &str, number: u64) -> Option<bool> {
         if self.out.get(id)?.number != number {
             return None;

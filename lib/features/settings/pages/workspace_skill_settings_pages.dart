@@ -841,7 +841,8 @@ class WorkspaceSkillSettingsPages extends SettingsPageModule {
     final summary = editor.summary;
     if (summary == null || editor.readOnly) return;
     Future<void> draw() => _applyEditor(l10n, editor, withPages: false);
-    final again = editor.active.pressedAgain(_notifier, summary.id, draw);
+    final mine = _current(editor);
+    final again = editor.active.pressedAgain(_notifier, summary.id, mine, draw);
     if (again || editor.busy) return;
     // Switched at once, it would stay switched if the changes were then
     // discarded: they are saved or discarded first.

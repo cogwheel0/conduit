@@ -331,6 +331,36 @@ void main() {
     return rig;
   }
 
+  for (final (name, page, row) in [
+    ('tool', _tool1, _toolRow('active', _toolKey)),
+    ('skill', _skill1, _skillRow('active', _skillKey)),
+  ]) {
+    testWidgets("a $name's switch pressed again on the last account's page asks "
+        'the next one for nothing', (tester) async {
+      final asked = AskedSides();
+      final rig = await pump(
+        tester,
+        tools: _Tools()..switching = asked,
+        tool: _tool(isActive: true),
+        skills: _Skills()..switching = asked,
+      );
+      await rig.open(page);
+      await pressedForNobody(
+        asked,
+        press: () => rig.change(row),
+        leaves: () => rig.container.read(_signedInProvider.notifier).use(_grace),
+      );
+      await rig.settle(Future<void>.value());
+    });
+  }
+
+  testWidgets("a skill's page has the side that went through, where the press "
+      'after it was refused', (tester) async {
+    final server = _OffOnly();
+    api.dio.httpClientAdapter = server;
+    await _refusedAfterConfirmed(await pump(tester, serverSkills: true), server);
+  });
+
   testWidgets('a tool switches with each tap on its page, also while the server '
       'is asked', (tester) async {
     final asked = AskedSides();

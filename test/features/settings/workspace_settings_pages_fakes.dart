@@ -289,6 +289,13 @@ final class _Prompts extends WorkspacePrompts {
 String _promptRow(String field, [String? key, String? extra]) =>
     workspaceRowId('prompt-$field', key ?? workspaceNewKey, extra);
 
+const _grace = User(
+  id: 'user-2',
+  username: 'grace',
+  email: 'grace@example.com',
+  role: 'user',
+);
+
 typedef _Pump = Future<_Rig> Function(
   WidgetTester tester, {
   _Models? models,
@@ -297,7 +304,58 @@ typedef _Pump = Future<_Rig> Function(
   Map<String, WorkspacePromptSummary> promptDetails,
 });
 
+/// Holds the read of a model, when a test sets it.
+Completer<void>? _modelRead;
+
+Future<WorkspaceModelSummary> _readModel(WorkspaceModelSummary model) async {
+  await _modelRead?.future;
+  return model;
+}
+
 void _switchCases(_Pump pump) {
+  testWidgets('a switch pressed while its model is read again goes back', (
+    tester,
+  ) async {
+    final asked = AskedSides()..answer.complete();
+    final rig = await pump(
+      tester,
+      models: _Models()..switching = asked,
+      modelDetails: {'model-1': _writableModel()},
+    );
+    await rig.open(_model1);
+    final read = _modelRead = Completer<void>();
+    addTearDown(() => _modelRead = null);
+    await rig.change(_modelRow('active', _model1Key));
+    await rig.change(_modelRow('active', _model1Key));
+    check(asked.sides).deepEquals([false, true]);
+    read.complete();
+    await rig.settle(Future<void>.value());
+  });
+
+  for (final (name, page, row) in [
+    ('model', _model1, _modelRow('active', _model1Key)),
+    ('prompt', _prompt1, _promptRow('active', _prompt1Key)),
+  ]) {
+    testWidgets("a $name's switch pressed again on the last account's page asks "
+        'the next one for nothing', (tester) async {
+      final asked = AskedSides();
+      final rig = await pump(
+        tester,
+        models: _Models()..switching = asked,
+        prompts: _Prompts()..switching = asked,
+        modelDetails: {'model-1': _writableModel()},
+        promptDetails: {'prompt-1': _prompt()},
+      );
+      await rig.open(page);
+      await pressedForNobody(
+        asked,
+        press: () => rig.change(row),
+        leaves: () => rig.container.read(_signedInProvider.notifier).use(_grace),
+      );
+      await rig.settle(Future<void>.value());
+    });
+  }
+
   testWidgets('a model switches with each tap on its page, also while the server '
       'is asked', (tester) async {
     final asked = AskedSides();
@@ -333,14 +391,7 @@ void _switchCases(_Pump pump) {
       if (another) {
         rig.container
             .read(_signedInProvider.notifier)
-            .use(
-              const User(
-                id: 'user-2',
-                username: 'grace',
-                email: 'grace@example.com',
-                role: 'user',
-              ),
-            );
+            .use(_grace);
       }
       asked.answer.complete();
       await rig.settle(Future<void>.value());

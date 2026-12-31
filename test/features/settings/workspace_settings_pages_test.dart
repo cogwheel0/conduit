@@ -357,7 +357,7 @@ void main() {
         ),
         for (final entry in modelDetails.entries)
           workspaceModelDetailProvider(entry.key)
-              .overrideWith((ref) async => entry.value),
+              .overrideWith((ref) => _readModel(entry.value)),
         for (final entry in promptDetails.entries)
           workspacePromptDetailProvider(entry.key)
               .overrideWith((ref) async => entry.value),

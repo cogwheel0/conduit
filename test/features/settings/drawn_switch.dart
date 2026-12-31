@@ -27,6 +27,21 @@ final class AskedSides {
   }
 }
 
+/// Presses a switch once more, by [press], after [leaves] had another account sign in and
+/// before its page was made anew: nothing goes to the next account's item.
+Future<void> pressedForNobody(
+  AskedSides asked, {
+  required Future<void> Function() press,
+  required void Function() leaves,
+}) async {
+  await press();
+  check(asked.sides).deepEquals([false]);
+  leaves();
+  await press();
+  check(asked.sides).deepEquals([false]);
+  asked.answer.complete();
+}
+
 /// Taps row [switchRow] of the drawn page [pageId], whose item is on, three
 /// times while the server is asked. Each tap counts, no row comes or goes, and
 /// afterwards the page can still be saved.

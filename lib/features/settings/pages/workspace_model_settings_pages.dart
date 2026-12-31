@@ -1502,7 +1502,12 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     final state = editor.state;
     if (state == null || !state.writeAccess || state.draft.id.isEmpty) return;
     Future<void> draw() => _applyEditor(l10n, editor, withPages: false);
-    final again = editor.active.pressedAgain(_notifier, state.draft.id, draw);
+    final again = editor.active.pressedAgain(
+      _notifier,
+      state.draft.id,
+      _current(editor),
+      draw,
+    );
     if (again || editor.busy) return;
     // Switching on or off reads the model again, so what is typed would go.
     if (editor.edited) {
@@ -1529,7 +1534,11 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     await _operate(
       l10n,
       editor,
-      () => editor.active.ask(_notifier, state.draft.id, (_) => taken = true),
+      () => editor.active.ask(_notifier, state.draft.id, (model) {
+        // The next press can come before the model is read again.
+        editor.state?.draft.isActive = model.isActive;
+        taken = true;
+      }),
       failure: l10n.workspaceModelSaveFailed,
       done: () async => _say(editor, l10n.workspaceModelSaved, error: false),
     );

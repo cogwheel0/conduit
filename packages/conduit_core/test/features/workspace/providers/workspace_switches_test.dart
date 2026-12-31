@@ -265,6 +265,30 @@ void main() {
     check(shown()).isTrue();
   });
 
+  test('refused after the press before it went through, it shows the side of '
+      'that one', () async {
+    server.goes.addAll([_Goes.taken, _Goes.refused]);
+    final held = server.hold = Completer<void>();
+    final off = press(false);
+    final on = check(press(true)).throws<DioException>();
+    await pumpEventQueue();
+    held.complete();
+    await on;
+    check((await off).last).isFalse();
+    check(server.asked).deepEquals(['flip', 'flip']);
+    check((server.on, shown())).equals((false, false));
+    final its = container.read(workspaceSwitchesProvider).tools;
+    check(its.confirmed('tides')?.isActive).equals(false);
+
+    // The next refusal has nothing to do with it.
+    server.on = true;
+    await container.read(workspaceToolsProvider.notifier).refresh();
+    server.goes.add(_Goes.refused);
+    await check(press(false)).throws<DioException>();
+    check(its.confirmed('tides')).isNull();
+    check(shown()).isTrue();
+  });
+
   test('nothing more is sent once another account is in use', () async {
     final held = server.hold = Completer<void>();
     final first = check(press(false)).throws<WorkspaceSessionChanged>();

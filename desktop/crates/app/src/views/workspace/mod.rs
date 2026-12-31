@@ -547,6 +547,7 @@ impl WorkspacePane {
                         list.total = page.total;
                         list.has_more = page.has_more;
                         list.loaded = true;
+                        s.editor_follows_list(section, cx);
                     }
                     Err(e) => {
                         log::warn!("workspace.list {}: {e}", section.id());

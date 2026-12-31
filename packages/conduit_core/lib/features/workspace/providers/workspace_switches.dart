@@ -73,13 +73,19 @@ final class WorkspaceSwitch<T> {
 
   final _switches = UnansweredSwitches<String>();
   final _unsure = <String>{};
-  final _answered = <String, T>{};
+
+  /// The server's last word on an item since its switch was at rest.
+  final _confirmed = <String, T>{};
 
   /// Why the last request about an item failed, where it was read after that.
   final _failed = <String, (Object, StackTrace)>{};
 
   /// The side to show for [id], which a list has on [said].
   bool shown(String id, bool said) => _switches.shown(id, said);
+
+  /// Item [id] as the server had it last, of the presses asked for last. What was
+  /// refused after that leaves it so. Null where none of them went through.
+  T? confirmed(String id) => _confirmed[id];
 
   Future<bool> _turn(
     Ref ref,
@@ -92,12 +98,11 @@ final class WorkspaceSwitch<T> {
         throw StateError('The switch was answered with no record.');
       }
       _unsure.remove(id);
-      _answered[id] = item;
+      _confirmed[id] = item;
       return isOn(item);
     }
 
     session.ensureCurrent(ref);
-    _answered.remove(id);
     _failed.remove(id);
     if (_unsure.contains(id)) {
       if (side(await _read(session.api, id)) == on) return on;
@@ -136,28 +141,23 @@ mixin WorkspaceSwitching<T>
   Future<({bool last, T? item})> setActive(String id, bool on) async {
     final session = WorkspaceSessionIdentity.read(ref);
     final its = itsSwitch;
-    final last = await its._switches.press(
-      id,
-      on,
-      said: !on,
-      send: (on) => its._turn(ref, session, id, on),
-      shows: (_) => _update(session, (items) => items),
-    );
-    final answered = its._answered[id];
-    session.ensureCurrent(ref);
-    // The answer leaves out what the account may do with it.
-    final listed = (state.asData?.value.items ?? <T>[])
-        .where((it) => its._idOf(it) == id)
-        .firstOrNull;
-    final item = answered == null || listed == null
-        ? answered
-        : its._turned(listed, its.isOn(answered));
-    if (last && item != null) {
-      _update(
-        session,
-        (items) => [for (final it in items) its._idOf(it) == id ? item : it],
+    if (!its._switches.isOut(id)) its._confirmed.remove(id);
+    final bool last;
+    try {
+      last = await its._switches.press(
+        id,
+        on,
+        said: !on,
+        send: (on) => its._turn(ref, session, id, on),
+        shows: (_) => _update(session, (items) => items),
       );
-      its._forgets(ref, id);
+    } catch (_) {
+      if (session.isCurrent(ref)) _takeConfirmed(session, id);
+      rethrow;
+    }
+    session.ensureCurrent(ref);
+    final item = last ? _takeConfirmed(session, id) : its.confirmed(id);
+    if (last && item != null) {
       // Read after it failed, and still on the other side.
       if (its._failed[id] case (
         final error,
@@ -168,6 +168,26 @@ mixin WorkspaceSwitching<T>
       await refreshWorkspaceAfterWrite(session, ref, 'switch', refresh, () {});
     }
     return (last: last, item: item);
+  }
+
+  /// Lists item [id] as the server confirmed it, if it did, and answers it so.
+  T? _takeConfirmed(WorkspaceSessionIdentity session, String id) {
+    final its = itsSwitch;
+    final confirmed = its.confirmed(id);
+    if (confirmed == null) return null;
+    // The answer leaves out what the account may do with it.
+    final listed = (state.asData?.value.items ?? <T>[])
+        .where((it) => its._idOf(it) == id)
+        .firstOrNull;
+    final item = listed == null
+        ? confirmed
+        : its._turned(listed, its.isOn(confirmed));
+    _update(
+      session,
+      (items) => [for (final it in items) its._idOf(it) == id ? item : it],
+    );
+    its._forgets(ref, id);
+    return item;
   }
 
   void _update(
