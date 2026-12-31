@@ -726,10 +726,9 @@ class Models extends _$Models with HeldForAccount<List<Model>> {
 
   /// Reads the list again behind the one shown, for somebody who looks at it:
   /// once it is a minute old where a picker opens, at once where they [asked]
-  /// for it (Sync Now, pulling down). Joins only a read for this session that
-  /// is under way or begins while the list is put together, and none of
-  /// [_repeats]', which reads less. Asks nothing while the device is offline,
-  /// and never throws: a failed read leaves the list.
+  /// for it (Sync Now, pulling down). Joins only a read for this session under
+  /// way or begun as the list is put together, none of [_repeats]', which reads
+  /// less. Asks nothing offline, and never throws: a failed read leaves the list.
   Future<void> readAgain({bool asked = false}) async {
     try {
       if (ref.read(reviewerModeProvider) || !ref.read(isOnlineProvider)) return;
