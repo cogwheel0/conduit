@@ -8,12 +8,14 @@ import 'package:conduit/features/settings/pages/hermes_settings_pages.dart';
 import 'package:conduit/features/settings/pages/scheduled_task_settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
-import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
-import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show reviewerModeProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:riverpod/riverpod.dart';
@@ -47,6 +49,34 @@ void _staysPut(
       come.indexOf(row),
     ).equals(waiting.indexOf(row));
   }
+}
+
+/// A connection kept on this device.
+final class _Shed extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => [
+    DirectConnectionProfile(
+      id: 'local',
+      name: 'Shed',
+      adapterKey: kOpenAiCompatibleAdapterKey,
+      baseUrl: 'https://shed.example/v1',
+    ),
+  ];
+}
+
+/// Says after four seconds which models it has, none with a context limit.
+final class _SlowModels extends Fake implements DirectProviderAdapter {
+  @override
+  String get key => kOpenAiCompatibleAdapterKey;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(DirectConnectionProfile profile) =>
+      Future.delayed(
+        const Duration(seconds: 4),
+        () => [
+          for (final id in ['reef', 'cove']) DirectRemoteModel(id: id),
+        ],
+      );
 }
 
 /// A group that comes after its page stands below what was there at once, so
@@ -110,6 +140,88 @@ void main() {
       ],
     );
   });
+
+  for (final (whose, known) in [
+    ('a connection that was never reached', false),
+    ('one whose models are known from the run before', true),
+  ]) {
+    testWidgets(
+      'the models without a context limit of $whose leave the rest in '
+      'place',
+      (tester) async {
+        final kept = <String>[];
+        Future<ProviderContainer> run() async {
+          final container = ProviderContainer(
+            retry: (_, _) => null,
+            overrides: [
+              reviewerModeProvider.overrideWithValue(false),
+              openWebUiDirectConnectionsAvailableProvider.overrideWithValue(
+                false,
+              ),
+              directConnectionProfilesProvider.overrideWith(_Shed.new),
+              directMcpServersProvider.overrideWithBuild(
+                (ref, _) async => const [],
+              ),
+              directDeviceTrustKeyProvider.overrideWith(
+                (ref) async => List.filled(32, 7),
+              ),
+              directProviderAdapterRegistryProvider.overrideWithValue(
+                DirectProviderAdapterRegistry([_SlowModels()]),
+              ),
+              directModelCacheStoreProvider.overrideWithValue(
+                DirectModelCacheStore(
+                  read: () async => kept.lastOrNull,
+                  write: (value) async => kept.add(value),
+                  delete: () async => kept.clear(),
+                ),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          container
+          ..listen(directConnectionProfilesProvider, (_, _) {})
+          ..listen(directMcpServersProvider, (_, _) {})
+          ..listen(directModelDiscoveryProvider, (_, _) {});
+          await tester.pump(const Duration(milliseconds: 100));
+          return container;
+        }
+
+        NativeSheetDetailConfig page(ProviderContainer container) =>
+            buildDirectConnectionsPage(
+              _l10n,
+              DirectSettingsView.read(container.read),
+            );
+        bool lists(NativeSheetDetailConfig page) =>
+            _rows(page)
+                .contains('heading ${_l10n.directContextCompactionTitle}');
+
+        if (known) {
+          await run();
+          await tester.pump(const Duration(seconds: 5));
+          check(kept).isNotEmpty();
+        }
+        final container = await run();
+        final waiting = page(container);
+        check(lists(waiting)).equals(known);
+        await tester.pump(const Duration(seconds: 5));
+        final come = page(container);
+        check(lists(come)).isTrue();
+        if (known) {
+          check(_rows(come)).deepEquals(_rows(waiting));
+          return;
+        }
+        _staysPut(
+          waiting,
+          come,
+          rows: [
+            directConnectionPageId(DirectConnectionEditorSource.local, 'local'),
+            directRowId('images'),
+            directRowId('web-region'),
+          ],
+        );
+      },
+    );
+  }
 
   test("a Hermes job's runs leave Delete in place", () {
     NativeSheetDetailConfig page(List<HermesSessionSummary>? runs) =>
