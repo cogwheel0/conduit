@@ -216,6 +216,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _recheckEarlierAnswers();
       });
       _followOutboxAnswers();
+      _followLibreChatRepliesElsewhere(ref, () => state);
       _conversationListener = ref.listen(activeConversationProvider, (
         previous,
         next,

@@ -143,7 +143,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatStreamClientProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
-    show libreChatSyncEngineProvider;
+    show libreChatListPullsProvider, libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart'
     show LibreChatStreamClient;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -361,6 +361,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               _followLibreChat(_events.watchedScopes);
             }
           },
+        ),
+        // As the window comes to the front, or the network is back: another
+        // device can have had an open chat answered since.
+        _container.listen<int>(
+          libreChatListPullsProvider,
+          (_, _) => _followLibreChat(_events.watchedScopes),
         ),
       ],
     ];
