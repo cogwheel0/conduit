@@ -383,8 +383,10 @@ impl RenderOnce for Button {
             self.radius.unwrap_or(f32::from(t.control_radius()))
         };
         let disabled = self.disabled;
+        let (id, said, chord) = (self.id.clone(), self.id.clone(), self.id.clone());
         let el = div()
             .id(self.id)
+            .debug_selector(move || format!("{id}-button"))
             .role(Role::Button)
             .aria_label(self.name.unwrap_or_else(|| self.label.clone()))
             .when_some(self.trailing_shortcut.clone(), |d, k| {
@@ -424,9 +426,15 @@ impl RenderOnce for Button {
             .text_color(fg)
             .when_some(self.leading, |d, i| d.child(icon(i, 15., fg)))
             .map(|d| {
-                let keys = (self.trailing_shortcut).map(|k| shortcut(k, shortcut_color, size - 1.));
+                let keys = (self.trailing_shortcut).map(|k| {
+                    shortcut(k, shortcut_color, size - 1.)
+                        .debug_selector(move || format!("{chord}-keys"))
+                });
+                let label = div()
+                    .debug_selector(move || format!("{said}-label"))
+                    .child(self.label);
                 if !self.shrinks {
-                    return d.child(self.label).children(keys);
+                    return d.child(label).children(keys);
                 }
                 // One line of it shows: what wraps to the next is out of sight.
                 let line = px(18.);
@@ -440,7 +448,7 @@ impl RenderOnce for Button {
                         .flex_wrap()
                         .justify_center()
                         .gap_x(px(6.))
-                        .child(div().min_w_0().truncate().child(self.label))
+                        .child(label.min_w_0().truncate())
                         .children(keys),
                 )
             });
