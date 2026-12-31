@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"tailscale.com/net/connreject"
 	"tailscale.com/types/ipproto"
@@ -18,13 +20,21 @@ import (
 var errNotAllowed = errors.New("this device is not allowed to connect there")
 
 const (
-	// notAllowedHeader, with any value, is on the proxy's answer to a request
-	// that ended with errNotAllowed, and on no other: a server's own is dropped.
-	notAllowedHeader = "Conduit-Tailscale-Not-Allowed"
+	// notReachedHeader is on the proxy's own answer to a request that did not
+	// get to its server, and on no other: a server's own is dropped. It says
+	// whether the request ended with errNotAllowed.
+	notReachedHeader     = "Conduit-Tailscale-Not-Reached"
+	notReachedNotAllowed = "not-allowed"
+	notReachedFailed     = "failed"
 
 	// notAllowedStatus is the proxy's answer to a CONNECT that did. The app's
 	// HTTP client tells no more of one than this line.
 	notAllowedStatus = "HTTP/1.1 502 Tailscale Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+	// othersMayAnswerFor is how long a name's other addresses still have once
+	// one was turned away. They are often the same device's, which says nothing
+	// of an IPv6 one.
+	othersMayAnswerFor = 3 * time.Second
 )
 
 // notAllowedDials ends the dials to an address that its device turned away. The
@@ -46,6 +56,32 @@ func (d *notAllowedDials) watch(connect connectFunc) connectFunc {
 		defer d.wait(dst, func() { end(errNotAllowed) })()
 		conn, err := connect(ctx, dst)
 		if err != nil && errors.Is(context.Cause(ctx), errNotAllowed) {
+			if name, ok := ctx.Value(turnedAwayKey{}).(*turnedAway); ok && !name.told.Swap(true) {
+				time.AfterFunc(othersMayAnswerFor, name.end)
+			}
+			return nil, errNotAllowed
+		}
+		return conn, err
+	}
+}
+
+type turnedAwayKey struct{}
+
+// turnedAway is the dial of a name, told of its first address turned away.
+type turnedAway struct {
+	told atomic.Bool
+	end  func()
+}
+
+// saysNotAllowed is dial, which may try several addresses of a name side by side.
+// Where one is turned away and no other answers, that is what it ends with.
+func saysNotAllowed(dial dialContextFunc) dialContextFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, end := context.WithCancel(ctx)
+		defer end()
+		name := &turnedAway{end: end}
+		conn, err := dial(context.WithValue(ctx, turnedAwayKey{}, name), network, addr)
+		if err != nil && name.told.Load() {
 			return nil, errNotAllowed
 		}
 		return conn, err
@@ -107,9 +143,11 @@ func (d *notAllowedDials) listenTo(engine wgengine.Engine) bool {
 
 // refuseRequest answers a request whose dial failed with err.
 func refuseRequest(w http.ResponseWriter, what string, err error) {
+	why := notReachedFailed
 	if errors.Is(err, errNotAllowed) {
-		w.Header().Set(notAllowedHeader, "1")
+		why = notReachedNotAllowed
 	}
+	w.Header().Set(notReachedHeader, why)
 	http.Error(w, what+err.Error(), http.StatusBadGateway)
 }
 

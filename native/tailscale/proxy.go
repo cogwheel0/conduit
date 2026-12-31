@@ -194,6 +194,7 @@ func (p *localTailscaleProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	authorized, tailnetOnly := p.authorize(r)
 	if !authorized {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="conduit-tailscale"`)
+		w.Header().Set(notReachedHeader, notReachedFailed)
 		http.Error(w, "Proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
@@ -354,7 +355,7 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	defer resp.Body.Close()
-	resp.Header.Del(notAllowedHeader)
+	resp.Header.Del(notReachedHeader)
 
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		p.handleProtocolUpgrade(w, resp, ordinary)

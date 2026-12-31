@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
-/// On the node's answer to a request whose server's device turned it away
-/// (native/tailscale/not_allowed.go), and on no other answer.
-const kTailscaleNotAllowedHeader = 'conduit-tailscale-not-allowed';
+/// On the node's own answer to a plain http request that did not get to its
+/// server (native/tailscale/not_allowed.go), and what it says where the server's
+/// device turned the request away. The node takes a server's own off; out of a
+/// tunnel, it can only be the server's.
+const _notReachedHeader = 'conduit-tailscale-not-reached';
+const _notAllowed = 'not-allowed';
 
-/// The same for a tunnel, of which `dart:io` tells only this.
+/// The latter for a tunnel, of which `dart:io` tells only this.
 const _tunnelNotAllowed = 'Tailscale Not Allowed';
 
 /// The addresses whose device last turned this one away: what a screen says of
@@ -42,10 +45,10 @@ final class TailscaleNotAllowed {
     Uri url,
     Future<HttpClientRequest> Function() open,
   ) async {
-    Never fail() {
-      turnedAway(url);
+    Never fail(Uri at) {
+      turnedAway(at);
       throw witnessed(
-        TailscaleRouteRefused(TailscaleRefusalReason.notAllowed, uri: url),
+        TailscaleRouteRefused(TailscaleRefusalReason.notAllowed, uri: at),
       );
     }
 
@@ -53,16 +56,23 @@ final class TailscaleNotAllowed {
     try {
       request = await open();
     } on HttpException catch (error) {
-      if (error.message.contains(_tunnelNotAllowed)) fail();
+      if (error.message.contains(_tunnelNotAllowed)) fail(url);
       rethrow;
     }
     return _TellingRequest(request, (response) async {
-      if (response.headers.value(kTailscaleNotAllowedHeader) == null) {
-        gotThrough(url);
-        return response;
-      }
+      // Where it was sent on to, which only an answer of its server does.
+      final at = response.redirects.fold(
+        url,
+        (from, redirect) => from.resolveUri(redirect.location),
+      );
+      if (response.redirects.isNotEmpty) gotThrough(url);
+      final notReached = at.isScheme('https')
+          ? null
+          : response.headers.value(_notReachedHeader);
+      if (notReached == null) gotThrough(at);
+      if (notReached != _notAllowed) return response;
       await response.drain<void>();
-      fail();
+      fail(at);
     });
   }
 }

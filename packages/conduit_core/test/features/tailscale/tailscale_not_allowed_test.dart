@@ -18,28 +18,44 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 
 void main() {
   const url = 'http://100.64.0.7:3000';
-  const refusal = 'HTTP/1.1 502 Bad Gateway\r\n'
-      'Conduit-Tailscale-Not-Allowed: 1\r\nContent-Length: 4\r\n\r\nno.\n';
+  const refusal =
+      'HTTP/1.1 502 Bad Gateway\r\n'
+      'Conduit-Tailscale-Not-Reached: not-allowed\r\nContent-Length: 4\r\n\r\nno.\n';
   const tunnelRefusal =
       'HTTP/1.1 502 Tailscale Not Allowed\r\nContent-Length: 0\r\n\r\n';
-  const failed = 'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n';
-  const fine = 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok';
+  const failed =
+      'HTTP/1.1 502 Bad Gateway\r\n'
+      'Conduit-Tailscale-Not-Reached: failed\r\nContent-Length: 0\r\n\r\n';
+  const serverFailed = 'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n';
   late String answer;
+  // Where a tunnel leads; none is refused as [answer] says.
+  int? tunnelTo;
   late TailscaleRouter router;
   late HttpClient client;
 
   setUp(() async {
     answer = refusal;
+    tunnelTo = null;
     final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(proxy.close);
     proxy.listen((socket) {
       final heard = StringBuffer();
-      socket.listen((bytes) {
-        heard.write(latin1.decode(bytes));
-        if (!'$heard'.contains('\r\n\r\n')) return;
-        heard.clear();
-        socket.write(answer);
-      }, onError: (_) {});
+      Socket? server;
+      socket.listen(
+        (bytes) async {
+          if (server case final server?) return server.add(bytes);
+          heard.write(latin1.decode(bytes));
+          if (!'$heard'.contains('\r\n\r\n')) return;
+          final tunnel = '$heard'.startsWith('CONNECT ') ? tunnelTo : null;
+          heard.clear();
+          if (tunnel == null) return socket.write(answer);
+          server = await Socket.connect(InternetAddress.loopbackIPv4, tunnel);
+          server!.listen(socket.add, onDone: socket.destroy, onError: (_) {});
+          socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        },
+        onDone: () => server?.destroy(),
+        onError: (_) {},
+      );
     });
     router = TailscaleRouter()
       ..updateState(
@@ -77,23 +93,28 @@ void main() {
     ..has((it) => it.saysWhy, 'saysWhy').isTrue();
 
   for (final routing in ServerTailscaleRouting.values.take(2)) {
-    test('is said by a request, a tunnel and a web socket ($routing)', () async {
-      router.setServerOverrides([(url: url, routing: routing)]);
-      isNotAllowed(check(await errorOf(() => get('$url/health'))));
-      isNotAllowed(
-        check(
-          // Else one client serves every web socket of the isolate.
-          await errorOf(
-            () => WebSocket.connect(
-              'ws://100.64.0.7:3000/ws',
-              customClient: client,
+    test(
+      'is said by a request, a tunnel and a web socket ($routing)',
+      () async {
+        router.setServerOverrides([(url: url, routing: routing)]);
+        isNotAllowed(check(await errorOf(() => get('$url/health'))));
+        isNotAllowed(
+          check(
+            // Else one client serves every web socket of the isolate.
+            await errorOf(
+              () => WebSocket.connect(
+                'ws://100.64.0.7:3000/ws',
+                customClient: client,
+              ),
             ),
           ),
-        ),
-      );
-      answer = tunnelRefusal;
-      isNotAllowed(check(await errorOf(() => get('https://100.64.0.7/health'))));
-    });
+        );
+        answer = tunnelRefusal;
+        isNotAllowed(
+          check(await errorOf(() => get('https://100.64.0.7/health'))),
+        );
+      },
+    );
   }
 
   test('is not made of another failure', () async {
@@ -119,12 +140,60 @@ void main() {
     check(router.alwaysRefusalFor(elsewhere)).isNull();
     check(container.read(tailscaleReleasesProvider)).equals(0);
 
-    answer = fine;
-    check(await get('$url/health')).equals(200);
+    // It did not get there, whatever else is wrong now.
+    answer = failed;
+    check(await get('$url/health')).equals(502);
+    await pumpEventQueue();
+    check(router.alwaysRefusalFor(uri))
+        .equals(TailscaleRefusalReason.notAllowed);
+    check(container.read(tailscaleReleasesProvider)).equals(0);
+
+    // The server's own word, if not a good one.
+    answer = serverFailed;
+    check(await get('$url/health')).equals(502);
     await pumpEventQueue();
     check(router.alwaysRefusalFor(uri)).isNull();
     check(container.read(tailscaleReleasesProvider)).equals(1);
   });
+
+  test(
+    'is not for a server to claim, asked over https or sent on there',
+    () async {
+      final made = await Directory.systemTemp.createTemp('not-allowed-');
+      addTearDown(() => made.delete(recursive: true));
+      final identity = await Process.run('openssl', [
+        ...'req -x509 -newkey rsa:2048 -nodes -keyout key -out crt'.split(' '),
+        ...'-subj /CN=synthetic -days 1'.split(' '),
+      ], workingDirectory: made.path);
+      check(
+        because: 'openssl makes the certificate',
+        identity.exitCode,
+      ).equals(0);
+      final server = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain('${made.path}/crt')
+          ..usePrivateKey('${made.path}/key'),
+      );
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        request.response
+          ..headers.set('Conduit-Tailscale-Not-Reached', 'not-allowed')
+          ..write('mine')
+          ..close();
+      });
+      tunnelTo = server.port;
+      client.badCertificateCallback = (_, _, _) => true;
+
+      check(await get('https://100.64.0.7/health')).equals(200);
+      answer =
+          'HTTP/1.1 302 Found\r\nLocation: https://100.64.0.7/health\r\n'
+          'Content-Length: 0\r\n\r\n';
+      check(await get('$url/health')).equals(200);
+      check(router.originsNotAllowed).isEmpty();
+    },
+  );
 
   test('is forgotten with the node that said it', () async {
     await errorOf(() => get('$url/health'));

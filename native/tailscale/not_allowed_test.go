@@ -17,6 +17,7 @@ import (
 
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/net/connreject"
+	"tailscale.com/net/netx"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/ipproto"
 )
@@ -91,7 +92,7 @@ func TestTheNodeTellsOfDialsTurnedAway(t *testing.T) {
 
 func TestTheProxySaysThatADialWasNotAllowed(t *testing.T) {
 	claims := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set(notAllowedHeader, "1")
+		w.Header().Set(notReachedHeader, notReachedNotAllowed)
 	}))
 	defer claims.Close()
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -117,8 +118,8 @@ func TestTheProxySaysThatADialWasNotAllowed(t *testing.T) {
 		status int
 		said   string
 	}{
-		"ferry.example":  {http.StatusBadGateway, "1"},
-		"quay.example":   {http.StatusBadGateway, ""},
+		"ferry.example":  {http.StatusBadGateway, "not-allowed"},
+		"quay.example":   {http.StatusBadGateway, "failed"},
 		"claims.example": {http.StatusOK, ""},
 	} {
 		resp, err := client.Get("http://" + host + "/")
@@ -126,7 +127,7 @@ func TestTheProxySaysThatADialWasNotAllowed(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if said := resp.Header.Get(notAllowedHeader); resp.StatusCode != want.status || said != want.said {
+		if said := resp.Header.Get(notReachedHeader); resp.StatusCode != want.status || said != want.said {
 			t.Errorf("%s: %d, said %q", host, resp.StatusCode, said)
 		}
 	}
@@ -145,5 +146,65 @@ func TestTheProxySaysThatADialWasNotAllowed(t *testing.T) {
 		}
 		_, _ = io.Copy(io.Discard, reader)
 		conn.Close()
+	}
+}
+
+// A name's addresses are tried side by side, and only one of IPv4 is told of.
+func TestAnAddressTurnedAwayAmongOthersOfAName(t *testing.T) {
+	v4, v6 := netip.MustParseAddrPort("100.64.0.7:3000"), netip.MustParseAddrPort("[fd7a:115c:a1e0::7]:3000")
+	silent := func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	for _, c := range []struct {
+		name  string
+		other func(ctx context.Context) error
+		want  error
+		took  time.Duration
+	}{
+		{"the other says nothing", silent, errNotAllowed, time.Second + othersMayAnswerFor},
+		{"the other fails first", func(context.Context) error { return errors.New("no route") }, errNotAllowed, time.Second},
+		{"the other answers later", func(context.Context) error {
+			time.Sleep(2 * time.Second)
+			return nil
+		}, nil, 2 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dials := &notAllowedDials{}
+				connect := dials.watch(func(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+					if dst == v4 {
+						return nil, silent(ctx)
+					}
+					if err := c.other(ctx); err != nil {
+						return nil, err
+					}
+					conn, _ := net.Pipe()
+					return conn, nil
+				})
+				go func() {
+					time.Sleep(time.Second)
+					dials.heard(connreject.Event{
+						Direction: connreject.Outgoing, Source: connreject.SourceTSMPRecv,
+						Proto: ipproto.TCP, Dst: v4, Reason: connreject.ReasonACL,
+					})
+				}()
+				dial := saysNotAllowed(func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return netx.RaceDial(ctx, []netip.AddrPort{v6, v4}, func(ctx context.Context, _, addr string) (net.Conn, error) {
+						return connect(ctx, netip.MustParseAddrPort(addr))
+					}, 0)
+				})
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				start := time.Now()
+				conn, err := dial(ctx, "tcp", "ferry.example:3000")
+				if !errors.Is(err, c.want) || (conn != nil) != (c.want == nil) {
+					t.Errorf("got %v, want %v", err, c.want)
+				}
+				if took := time.Since(start); took != c.took {
+					t.Errorf("it took %v, want %v", took, c.took)
+				}
+			})
+		})
 	}
 }
