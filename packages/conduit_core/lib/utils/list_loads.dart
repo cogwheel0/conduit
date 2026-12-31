@@ -25,6 +25,7 @@ final class ListLoads {
   int _newest = 0;
   int _withResult = 0;
   int _results = 0;
+  int _failed = 0;
   final _underWay = <ListLoad>{};
   Completer<void> _newestDone = Completer<void>()..complete();
   Completer<void> _nextStart = Completer<void>();
@@ -63,6 +64,9 @@ final class ListLoads {
   /// The newest read.
   int get started => _newest;
 
+  /// Whether a read that started after [read], the newest one then, failed.
+  bool failedAfter(int read) => _failed > read;
+
   /// Completes once every cache write asked for so far has ended.
   Future<void> get written => _writes;
 
@@ -92,6 +96,10 @@ final class ListLoad {
 
   /// Whether what this one was made for, if anything, still is.
   bool get isCurrent => _current?.call() ?? true;
+
+  /// The server refused this read, or gave it no answer. Not one whose answer
+  /// went nowhere, as who asked is no longer in charge.
+  void gotFailure() => _loads._failed = math.max(_loads._failed, _number);
 
   /// This read has a result, which supersedes the reads before it.
   void gotResult() {
