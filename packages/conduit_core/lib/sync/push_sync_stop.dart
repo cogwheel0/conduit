@@ -403,7 +403,7 @@ MessageRowData _finishedOver(
   MessageRowData server, {
   bool serverFinished = true,
 }) {
-  if (storedAnswerHoldsMoreThan(
+  if (!isOwnRun(local, server) && storedAnswerHoldsMoreThan(
     server.content,
     _outputOf(server),
     local.content,

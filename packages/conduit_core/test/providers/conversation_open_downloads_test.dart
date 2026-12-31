@@ -621,10 +621,14 @@ void main() {
 
     int now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
+    /// When the run here began. Its answer keeps that.
+    late int began;
+
     /// What a run here has stored of its answer by now, and the server has of it.
     Future<void> writeHere(String id, String words) async {
+      began = now() - 60;
       // Conduit's own has no `done` until it ends.
-      await storeWriting(id, content: '', done: null, writtenAt: now());
+      await storeWriting(id, content: '', done: null, writtenAt: began);
       await db.chatsDao.appendMessagesWithUpdateOp(
         chatId: id,
         messages: [
@@ -634,7 +638,7 @@ void main() {
               id: '$id-a',
               role: 'assistant',
               content: words,
-              timestamp: DateTime.now(),
+              timestamp: DateTime.fromMillisecondsSinceEpoch(began * 1000),
               isStreaming: true,
               metadata: const {'transport': 'direct'},
             ),
@@ -690,7 +694,7 @@ void main() {
           'cut',
           content: words,
           done: null,
-          writtenAt: now(),
+          writtenAt: began,
         );
 
         final answer = await shown('cut');
@@ -704,7 +708,7 @@ void main() {
           'cut',
           content: words,
           done: null,
-          writtenAt: now(),
+          writtenAt: began,
           updatedAt: now(),
         );
         check((await shown('cut')).isStreaming).isFalse();
@@ -719,16 +723,53 @@ void main() {
       });
     }
 
-    for (final done in [true, false]) {
+    // Sent half way, thoughts end with a tag that what follows them doesn't have.
+    test('thoughts that went up half way are no other answer', () async {
+      String thought(String words) =>
+          '<details type="reasoning" done="true">\n<summary>Thought</summary>\n'
+          '> $words\n</details>\n';
+      final whole = '${thought('The top or the end?')}The top';
+      await writeHere('thought', whole);
+      Future<void> earlier(int updatedAt) => storeWriting(
+        'thought',
+        content: thought('The top or'),
+        done: null,
+        writtenAt: began,
+        updatedAt: updatedAt,
+      );
+      await earlier(150);
+      check((await shown('thought')).isStreaming).isFalse();
+      // Read again before its end was sent.
+      await earlier(now());
+      final answer = await shown('thought');
+      check(answer.content).contains('the end?');
+      check(answer.isStreaming).isFalse();
+      await push('thought');
+      check(await onServer('thought'))
+        ..has((it) => it['content'], 'content').equals(whole)
+        ..has((it) => it['done'], 'done').equals(true);
+    });
+
+    for (final (words, done) in [
+      ('Left.', true),
+      ('Left.', false),
+      // Asked anew, and nothing written yet.
+      ('', false),
+    ]) {
       test('its end does not go over the answer another device '
-          '${done ? 'wrote' : 'writes'} anew meanwhile', () async {
+          '${done ? 'wrote' : words.isEmpty ? 'begins' : 'writes'} anew '
+          'meanwhile', () async {
         await writeHere('anew', 'The top one, by the');
         await push('anew');
         // Offline at the start: ended here at once.
         check((await shown('anew')).content).equals('The top one, by the');
         server.seedChat(
           id: 'anew',
-          blob: _writtenAnew(await client.getChatRaw('anew'), done: done),
+          blob: _writtenAnew(
+            await client.getChatRaw('anew'),
+            words,
+            done: done,
+          ),
           createdAt: 100,
           updatedAt: now(),
         );
@@ -736,10 +777,10 @@ void main() {
         await push('anew');
 
         check(await onServer('anew'))
-          ..has((it) => it['content'], 'content').equals('Left.')
+          ..has((it) => it['content'], 'content').equals(words)
           ..has((it) => it['done'], 'done').equals(done ? true : null);
         final answer = await shown('anew');
-        check(answer.content).equals('Left.');
+        check(answer.content).equals(words);
         check(answer.isStreaming).equals(!done);
       });
     }
@@ -1253,7 +1294,8 @@ class _DeletedOnceFound extends ChatDatabaseRepository {
 
 /// The blob of [raw] with its answer written again by another device.
 Map<String, dynamic> _writtenAnew(
-  Map<String, dynamic>? raw, {
+  Map<String, dynamic>? raw,
+  String words, {
   required bool done,
 }) {
   final blob = jsonDecode(jsonEncode(raw!['chat'])) as Map<String, dynamic>;
@@ -1261,7 +1303,7 @@ Map<String, dynamic> _writtenAnew(
   final answer = messages.values.last as Map;
   if (done) answer['done'] = true;
   answer
-    ..['content'] = 'Left.'
+    ..['content'] = words
     ..['isStreaming'] = !done
     ..['timestamp'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
   return blob;

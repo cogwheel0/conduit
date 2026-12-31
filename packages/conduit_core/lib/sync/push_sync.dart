@@ -31,7 +31,12 @@ import 'package:conduit_core/services/answer_copies.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
-    show answerAt, cutOffGivesWay, kMessageTextFields, withDerivedChildren;
+    show
+        answerAt,
+        cutOffGivesWay,
+        isOwnRun,
+        kMessageTextFields,
+        withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
@@ -165,7 +170,7 @@ class PushSync {
       meanwhile.read(messages);
       final rows = chatRowsFromDb(chat, messages);
       final prints = await _printsOf(messages);
-      final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
+      final blob = ChatBlobMapper.rowsToBlob(_forServer(rows))..['id'] = '';
       if (folderGone) {
         // Outside any folder, as one the server no longer has.
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
@@ -876,6 +881,7 @@ class PushSync {
   ) async {
     if (copy == null ||
         message.role != 'assistant' ||
+        isOwnRun(message, copy) ||
         !cutOffGivesWay(message, copy) &&
             (message.payload['done'] == true && !_endUnknown(message) ||
                 copy.payload['done'] != true)) {

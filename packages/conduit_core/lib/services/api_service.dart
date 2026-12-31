@@ -42,7 +42,7 @@ import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/database/mappers/device_text.dart'
-    show withoutDeviceText;
+    show withoutDeviceOwn;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show tailscaleRefusalIn;
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'

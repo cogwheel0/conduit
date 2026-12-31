@@ -953,15 +953,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           message.role == 'assistant' &&
           message.metadata?['transport'] == kDirectTransport &&
           (settleOrphaned ||
-              opened &&
-                  !registry.hasLiveIntentForMessage(message.id) &&
-                  directAnswerIsCutOff(
-                    message,
-                    storage: storage,
-                    now: ref.read(syncClockProvider).nowEpochSeconds(),
-                  ))) {
-        // Direct transports are client-owned: with its run gone there is no
-        // server task to resume. Loading the chat ends it in the store, too.
+              opened && _directRunWasCutOff(ref, registry, message, storage))) {
         restored.add(message.copyWith(isStreaming: false));
         changed = true;
       } else {

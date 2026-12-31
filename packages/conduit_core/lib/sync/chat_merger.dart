@@ -439,12 +439,10 @@ MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
 /// ([kEndUnknownMetadataKey]): only this device knows what became of it here.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
-/// One this device writes, or was cut off in, stays over a copy that has only a
-/// beginning of it: that is its own, as sent before.
+/// One this device writes, or was cut off in, stays over a copy that says nothing newer
+/// ([isOwnRun]).
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
-    local.role == 'assistant' &&
-        _isMarked(local, kWrittenHereMetadataKey) &&
-        !_wentOnElsewhere(local, server) ||
+    local.role == 'assistant' && isOwnRun(local, server) ||
     local.role == 'assistant' &&
     local.payload['done'] == true &&
     server.payload['done'] != true &&
@@ -460,17 +458,23 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
             ));
 
 /// Whether [server]'s copy goes over [local], an answer this device was cut off in
-/// ([kWrittenHereMetadataKey]): it has an end of its own, or other words. Another
-/// device wrote it anew then.
+/// ([kWrittenHereMetadataKey]): another run wrote it since, or it has its end.
 bool cutOffGivesWay(MessageRowData local, MessageRowData? server) =>
     server != null &&
     local.payload['done'] == true &&
     _isMarked(local, kWrittenHereMetadataKey) &&
-    _wentOnElsewhere(local, server);
+    !isOwnRun(local, server);
 
-bool _wentOnElsewhere(MessageRowData local, MessageRowData server) =>
-    server.payload['done'] == true ||
-    !local.content.startsWith(server.content.trimRight());
+/// Whether [local] is an answer of a run of this device's, and [server]'s copy says
+/// nothing newer: it is that run's own as sent before, or an earlier run's. A run
+/// writes the time it began with its answer, and keeps it. The words can't tell: a
+/// new run begins with none, and thoughts sent half way end with a tag of their own.
+bool isOwnRun(MessageRowData local, MessageRowData server) {
+  if (!_isMarked(local, kWrittenHereMetadataKey)) return false;
+  final (ours, theirs) = (local.payload['timestamp'], server.payload['timestamp']);
+  if (ours is! num || theirs is! num) return false;
+  return theirs < ours || theirs == ours && server.payload['done'] != true;
+}
 
 bool _endedHereAlone(MessageRowData row) =>
     _isMarked(row, kStoppedHereMetadataKey) ||
