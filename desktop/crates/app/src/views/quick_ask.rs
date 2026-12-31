@@ -60,6 +60,7 @@ pub struct QuickChat {
     _subscriptions: Vec<Subscription>,
 }
 
+mod not_read;
 mod render;
 mod requests;
 mod send_here;
@@ -204,13 +205,17 @@ impl QuickAskView {
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
             }),
+            not_read::follow_server(&stores, cx),
             // Another gateway: files it held for the last one are held again.
             cx.subscribe(
                 &stores.hermes_admin,
                 |this, _, event: &crate::stores::hermes_admin::HermesAdminEvent, cx| {
-                    if let crate::stores::hermes_admin::HermesAdminEvent::Switched { .. } = event {
-                        this.composer_store
-                            .update(cx, |c, cx| c.hermes_connection_changed(cx));
+                    use crate::stores::hermes_admin::HermesAdminEvent;
+                    match event {
+                        HermesAdminEvent::Switched { .. } => (this.composer_store)
+                            .update(cx, |c, cx| c.hermes_connection_changed(cx)),
+                        HermesAdminEvent::SignedIn => this.read_failed_chat_again(cx),
+                        HermesAdminEvent::SkillsReloaded => {}
                     }
                 },
             ),
@@ -573,7 +578,8 @@ impl QuickAskView {
                 }
             }
             ConnectionEvent::Reachable => {
-                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx));
+                self.read_failed_chat_again(cx);
             }
             ConnectionEvent::LocalDataReset { .. } => {}
         }
@@ -1458,6 +1464,7 @@ mod tests {
 
     mod failed_sends;
     mod new_chat_settings;
+    mod not_read;
     mod notices;
     mod requests;
     mod sent_once;

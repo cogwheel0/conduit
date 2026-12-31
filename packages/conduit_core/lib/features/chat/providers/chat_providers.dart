@@ -247,6 +247,7 @@ import 'package:conduit_core/utils/foundation_compat.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 
 import 'package:conduit_core/utils/openwebui_message_payload.dart';
+import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_core/utils/persisted_message_content.dart';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
