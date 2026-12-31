@@ -5,9 +5,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directConnectionProfilesProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show directLocalDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+    show
+        appDatabaseProvider,
+        directLocalDatabaseProvider,
+        openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/database/daos/sent_words.dart' show SentWords;
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
     show ComposerDraftStore;
@@ -542,6 +547,63 @@ void main() {
         await pumpEventQueue();
       }
       check((await drafts.get(const DraftRef())).text).equals('And low?');
+    });
+
+    for (final saved in [false, true]) {
+      test('what was typed is in the box of the account added from there as it '
+          'signs in, before its storage is open'
+          '${saved ? ', also beside a model provider that is off' : ''}', () async {
+        final (runtime, drafts) = await start();
+        final app = runtime.container;
+        if (saved) {
+          await addProvider(runtime);
+          final provider = app
+              .read(directConnectionProfilesProvider)
+              .requireValue
+              .single;
+          await app
+              .read(directConnectionProfilesProvider.notifier)
+              .setEnabled(provider.id, false);
+        }
+        await demo(runtime, on: true);
+        await drafts.save(const DraftSave(text: 'High tide?'));
+        final accounts = AccountsService(app, events: EventBus());
+        addTearDown(accounts.dispose);
+        final auth = AuthService(app);
+        addTearDown(auth.dispose);
+        await accounts.add(
+          AddAccount(server: ServerDraft(name: 'Lab', url: owui.url), force: true),
+        );
+        await auth.loginWithPassword(
+          const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+        );
+        check(app.read(appDatabaseProvider)).isNull();
+        check((await drafts.get(const DraftRef())).text).equals('High tide?');
+
+        await until(app, appDatabaseProvider, (database) => database != null);
+        await pumpEventQueue();
+        check((await drafts.get(const DraftRef())).text).equals('High tide?');
+        // Theirs, from now on: written over, they don't come back.
+        await drafts.save(const DraftSave(text: 'Low tide?'));
+        check((await drafts.get(const DraftRef())).text).equals('Low tide?');
+      });
+    }
+
+    test('what was typed is gone once it is signed out of: the next one begins '
+        'anew', () async {
+      final (runtime, drafts) = await start();
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      await drafts.save(
+        const DraftSave(chatId: 'demo-conv-1', text: 'And low?'),
+      );
+      await demo(runtime, on: false);
+      await pumpEventQueue();
+      check((await drafts.get(const DraftRef())).text).equals('');
+      await demo(runtime, on: true);
+      check((await drafts.get(const DraftRef())).text).equals('');
+      check((await drafts.get(const DraftRef(chatId: 'demo-conv-1'))).text)
+          .equals('');
     });
 
     test('what was typed is there again as the account added is given up', () async {

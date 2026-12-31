@@ -5,7 +5,11 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show demoIsOn, reviewerModeProvider, selectedModelProvider;
+    show
+        demoIsOn,
+        demoRunProvider,
+        reviewerModeProvider,
+        selectedModelProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PreferredBackend, preferredBackendProvider;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart'
@@ -43,6 +47,7 @@ Future<void> _switch(ProviderContainer container, {required bool on}) {
 /// The demo is switched on, or off for good.
 Future<void> switchDemo(ProviderContainer container, {required bool on}) {
   _wentTo[container] = null;
+  if (!on) container.read(demoRunProvider.notifier).over();
   return _switch(container, on: on);
 }
 

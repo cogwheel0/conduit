@@ -120,6 +120,7 @@ final class DraftsService {
     String? folderId,
   ) => (chatId: chatId, folderId: chatId == null ? folderId : null);
   ProviderSubscription<Object>? _afterDemo;
+  ProviderSubscription<int>? _signedOutOfDemo;
   Future<void>? _takingOver;
 
   bool _keptInDemo(String? chatId) =>
@@ -130,6 +131,11 @@ final class DraftsService {
     _afterDemo ??= _container.listen(
       newChatDraftStoresProvider,
       (_, _) => unawaited(_takeOver()),
+    );
+    // Signed out of, it takes them along.
+    _signedOutOfDemo ??= _container.listen(
+      demoRunProvider,
+      (_, _) => _demo.clear(),
     );
     final box = _boxOf(request.chatId, request.folderId);
     final before = _demo[box] ?? const Draft();
@@ -177,11 +183,32 @@ final class DraftsService {
     }
   }();
 
+  /// The words left in the demo's New Chat, while the account added from there is in
+  /// use and its storage isn't open yet: its box has them at once.
+  Draft? _stillToStore() {
+    final left = _demo[_boxOf(null, null)];
+    final account = demoWentTo(_container)?.account;
+    if (left == null ||
+        left.text.isEmpty ||
+        account == null ||
+        account != _account().id ||
+        demoIsOn(_container.read) ||
+        DraftItemsService.storageOfAccount(_container) != null) {
+      return null;
+    }
+    return left.copyWith(items: _items == null ? null : const []);
+  }
+
   Future<Draft> get(DraftRef ref) async {
     if (_keptInDemo(ref.chatId)) {
       return _demo[_boxOf(ref.chatId, ref.folderId)] ?? const Draft();
     }
-    if (ref.chatId == null && _demo.isNotEmpty) await _takeOver();
+    if (ref.chatId == null && _demo.isNotEmpty) {
+      await _takeOver();
+      if (ref.folderId == null) {
+        if (_stillToStore() case final left?) return left;
+      }
+    }
     final context = await contextFor(ref.chatId, ref.folderId);
     final storage = await _storageInCharge();
     final store = context.store;

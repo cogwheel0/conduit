@@ -319,7 +319,7 @@ ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
   // accounts share the rest of the owner: without its own id, one's unsent text
   // would stay in the other's composer.
   account: demoIsOn(read)
-      ? 'demo'
+      ? 'demo ${read(demoRunProvider)}'
       : read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
       ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
       : read(activeServerProvider).value?.id ?? 'local',

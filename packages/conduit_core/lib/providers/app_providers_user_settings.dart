@@ -39,6 +39,17 @@ class ReviewerMode extends _$ReviewerMode {
   Future<void> toggle() => setEnabled(!state);
 }
 
+/// Which demo it is: another once one was signed out of. What was typed in that one is
+/// not the next one's.
+final demoRunProvider = NotifierProvider<DemoRun, int>(DemoRun.new);
+
+class DemoRun extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void over() => state++;
+}
+
 /// Whether the demo is on, by [read] or a `watch`. Not where nothing is stored that
 /// could say so.
 bool demoIsOn(Object? Function(ProviderListenable<Object?> provider) read) {
