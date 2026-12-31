@@ -252,9 +252,10 @@ void main() {
       await pumpEventQueue();
       check([
         for (final (method, _) in gateway.calls)
-          if (method.startsWith('prompt.') || method.startsWith('session.'))
+          if (method.startsWith('prompt.') ||
+              method.startsWith('session.') && method != 'session.resume')
             method,
-      ].toSet().difference({'session.resume'})).isEmpty();
+      ]).isEmpty();
       check(told).isEmpty();
       check(turns.isRunning(chat)).isFalse();
     }, timeout: const Timeout(Duration(seconds: 20)));
