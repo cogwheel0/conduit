@@ -527,6 +527,26 @@ fn after_a_switch_only_a_lost_recording_is_told(cx: &mut gpui_kit::TestAppContex
     }
 }
 
+/// Why a dictation stopped is for the account it was made under.
+#[gpui_kit::test]
+fn why_dictation_stopped_is_not_told_to_the_next_account(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::Notice;
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
+    for (switched, told) in [(false, 1), (true, 0)] {
+        if switched {
+            crate::views::sheet::bench::switch_account(&stores, vcx);
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        }
+        dictation.update(vcx, |d, cx| {
+            d.notice = Some(Notice::TranscriptionFailed(None));
+            cx.emit(DictationEvent::Ended { restore: false });
+        });
+        assert_eq!(said(&stores, vcx).len(), told, "switched {switched}");
+    }
+}
+
 /// A recording that ends, or reaches conduitd, only as another account is in
 /// charge is not lost: its note, left meanwhile, hands it over once its own
 /// account is back, and nothing says before that it couldn't be saved.
