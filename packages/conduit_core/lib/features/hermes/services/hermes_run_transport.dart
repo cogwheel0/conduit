@@ -1532,8 +1532,8 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
   late void Function() connect;
 
   Future<void> goOnOnceInReach(HermesReachWait reach) async {
-    while (await reach.again(until: cancelToken.whenCancel)) {
-      if (closed || cancelToken.isCancelled) return close();
+    bool stopped() => closed || cancelToken.isCancelled;
+    while (await reach.again(until: cancelToken.whenCancel) && !stopped()) {
       // Its own: the time that a recovery has counts from its first look.
       final look = CancelToken();
       unawaited(cancelToken.whenCancel.then((_) => look.cancel()));
@@ -1541,13 +1541,15 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
         await service.getRun(runId, cancelToken: look);
       } catch (error) {
         if (hermesOutOfReach(error)) continue;
-        return close();
+        break;
       }
       reach.back();
-      if (closed || cancelToken.isCancelled) return close();
+      if (stopped()) break;
       attemptsWithoutProgress = 0;
       return connect();
     }
+    // Else the look for the run's end goes on with the wait, and closes it.
+    if (stopped()) reach.close();
     close();
   }
 

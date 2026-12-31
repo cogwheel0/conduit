@@ -354,9 +354,16 @@ void main() {
       () async {
     final api = _Away(const Duration(days: 1));
     final stop = CancelToken();
-    final reading = _answer(api, responses: false, stop: stop);
+    final lifecycle = FakeAppLifecycle();
+    final reading = _answer(
+      api,
+      responses: false,
+      stop: stop,
+      lifecycle: lifecycle,
+    );
     await Future<void>.delayed(const Duration(seconds: 12));
     check(api.looks).isNotEmpty();
+    check(lifecycle.isHeard).isTrue();
     final looks = api.looks.length;
     stop.cancel();
     final (:answer, reach: _) = await reading;
@@ -364,14 +371,18 @@ void main() {
     check(answer.error).isNull();
     check(answer.content).equals('Low tide ');
     check(api.looks).length.equals(looks);
+    check(lifecycle.isHeard).isFalse();
   });
 
   fakeTimeTest('a run says that its end is not known where Hermes stays out of '
       'reach after its first words', () async {
+    final lifecycle = FakeAppLifecycle();
     final (:answer, reach: _) = await _answer(
       _Away(const Duration(days: 1)),
       responses: false,
+      lifecycle: lifecycle,
     );
+    check(lifecycle.isHeard).isFalse();
     check(answer.error?.failure?.known).equals(AnswerErrorCode.hermesUnsure);
     check(answer.content).equals('Low tide ');
   });
