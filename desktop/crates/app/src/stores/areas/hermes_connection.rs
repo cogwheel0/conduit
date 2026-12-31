@@ -7,6 +7,8 @@
 //! not known until the next of those. A daemon that has just started names them all
 //! anew; the saved connections say then whether it is the same one.
 
+use std::time::{Duration, Instant};
+
 use conduit_protocol::Event;
 use gpui_kit::{App, Context};
 
@@ -14,6 +16,9 @@ use super::AreasStore;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::Area;
+
+/// A list read longer ago than this is read again when somebody looks at it anew.
+const FRESH: Duration = Duration::from_secs(60);
 
 /// The connection in use, and the ones the lists were read from, each `None`
 /// while not known.
@@ -24,14 +29,17 @@ pub(super) struct Whose {
     hidden: Option<String>,
     /// Which of the saved connections that is.
     saved: Option<String>,
+    /// When the list was last read.
+    read_at: Option<Instant>,
     /// The saved connections could not be read: the next to name the one in use
     /// may do so because it changed.
     missed: bool,
 }
 
 impl Whose {
-    pub(super) fn listed(&mut self) {
+    pub(super) fn listed(&mut self, at: Instant) {
         self.list = self.now.clone();
+        self.read_at = Some(at);
     }
 
     pub(super) fn hidden_listed(&mut self) {
@@ -48,6 +56,17 @@ impl Whose {
 }
 
 impl AreasStore {
+    /// Somebody looks at Hermes's side anew: a list read a while ago is read
+    /// again. The API server tells nothing of chats begun elsewhere, and the
+    /// gateway only while the daemon has a socket open.
+    pub fn read_old_hermes_again(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let old = |at: Instant| now.saturating_duration_since(at) >= FRESH;
+        if !self.hermes_out && self.hermes_whose.read_at.is_some_and(old) {
+            self.read_list(Area::Hermes, cx);
+        }
+    }
+
     /// Hermes changed, on the connection the daemon names `now`.
     fn follow_hermes(&mut self, now: Option<&str>, cx: &mut Context<Self>) {
         let whose = &self.hermes_whose;
@@ -96,6 +115,7 @@ impl AreasStore {
             list: now.clone(),
             hidden: now.clone(),
             saved,
+            read_at: self.hermes_whose.read_at,
             missed: false,
         };
         if mark_goes {

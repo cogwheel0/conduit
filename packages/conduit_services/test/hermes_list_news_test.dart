@@ -1,0 +1,155 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_session_news.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/fake_hermes_gateway.dart';
+
+/// A Desktop Gateway tells that its sessions changed, as when a chat was
+/// begun on another device: the windows are told once the list they have is
+/// no longer what they would read.
+void main() {
+  late FakeHermesGateway gateway;
+  late List<Map<String, Object?>> rows;
+  late ProviderContainer container;
+  late HermesService hermes;
+  late List<String> told;
+  late HermesDesktopApiService service;
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    rows = [
+      {'id': 'stored-1', 'title': 'Ferry times', 'message_count': 2},
+    ];
+    gateway.rest['GET /api/sessions'] = (uri, _) => (
+      200,
+      {
+        'sessions': uri.queryParameters['archived'] == 'only'
+            ? <Object?>[]
+            : rows,
+      },
+    );
+    service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: gateway.baseUrl,
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+        desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+      ),
+    );
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        hermesApiServiceProvider.overrideWith((ref) {
+          followHermesSessionNews(ref, service);
+          ref.onDispose(service.close);
+          return service;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final events = EventBus();
+    told = [];
+    addTearDown(events.tap((event, _, _) => told.add(event)));
+    hermes = HermesService(container, events: events);
+    addTearDown(hermes.dispose);
+  });
+
+  int listReads() => gateway.restCalls
+      .where(
+        (call) =>
+            call.$2.path == '/api/sessions' &&
+            call.$2.queryParameters['archived'] != 'only',
+      )
+      .length;
+
+  /// The gateway tells that sessions changed, and what follows here is over.
+  Future<void> tell() async {
+    final heard = Completer<void>();
+    final watch = container.listen(
+      hermesSessionNewsProvider,
+      (_, _) => heard.complete(),
+    );
+    gateway.frame({'type': 'sessions.changed', 'payload': <String, Object?>{}});
+    await heard.future;
+    watch.close();
+    if (container.read(hermesSessionsProvider.exists)) {
+      await container.read(hermesSessionsProvider.future);
+    }
+    await pumpEventQueue();
+  }
+
+  int hermesTold() =>
+      told.where((e) => e == ConduitEventSpecs.hermesChanged.name).length;
+
+  Future<void> connected() async {
+    await service.pendingDecisionsForSession('stored-1');
+    expect(service.rpc.isReady, isTrue);
+  }
+
+  test('a chat begun elsewhere: the windows are told, and list it', () async {
+    await hermes.sessions();
+    await connected();
+    final before = hermesTold();
+    rows = [
+      {'id': 'stored-2', 'title': 'Tide tables', 'message_count': 1},
+      ...rows,
+    ];
+    await tell();
+    expect(hermesTold(), before + 1);
+    expect((await hermes.sessions()).sessions.map((s) => s.id), [
+      'stored-2',
+      'stored-1',
+    ]);
+  });
+
+  for (final (what, changed) in [
+    ('renamed', {'title': 'Ferry timetable'}),
+    ('unread', {'unread': true}),
+  ]) {
+    test('a chat $what elsewhere: the windows are told', () async {
+      await hermes.sessions();
+      await connected();
+      final before = hermesTold();
+      rows = [
+        {...rows.single, ...changed},
+      ];
+      await tell();
+      expect(hermesTold(), before + 1);
+    });
+  }
+
+  test('a step of an answer elsewhere: the list is read, and the windows are '
+      'left alone', () async {
+    await hermes.sessions();
+    await connected();
+    final before = (told: hermesTold(), reads: listReads());
+    rows = [
+      {...rows.single, 'message_count': 9},
+    ];
+    await tell();
+    expect(listReads(), before.reads + 1);
+    expect(hermesTold(), before.told);
+  });
+
+  test('no window asked for the list: it is not read', () async {
+    await connected();
+    await tell();
+    expect(listReads(), 0);
+  });
+}
