@@ -4434,9 +4434,6 @@ impl Render for ChatComposer {
             .selected_model()
             .map(model_label)
             .unwrap_or_else(|| l10n.desktop_shortcut_focus_model_picker());
-        // The coding agent this chat was saved with, when another model is
-        // selected: offered, never chosen for the user.
-        let chat_agent = store.chat_agent();
 
         let frame = conduit_components::views::composer::composer_frame(&t);
         // In Quick Ask the panel is itself raised, so its composer sits a
@@ -5015,7 +5012,12 @@ impl Render for ChatComposer {
             .children(form)
             .children(panel)
             .children(notice)
-            .children(chat_agent.map(|(id, name)| chat_agent_offer(&composer, id, name, cx)))
+            // In the main window it docks on the box ([`chat_agent_offer`]).
+            .children(
+                (self.inline_model)
+                    .then(|| chat_agent_offer(&composer, cx))
+                    .flatten(),
+            )
             .children(recordings)
             .child(
                 div()
@@ -5196,19 +5198,16 @@ impl Render for ChatComposer {
 /// "This chat used <agent>" with Switch, above the message box of a chat
 /// saved with a coding agent while another model is selected. Switch picks
 /// it (`models.select`), as choosing it in the picker would.
-fn chat_agent_offer(
-    composer: &Entity<ComposerStore>,
-    id: String,
-    name: String,
-    cx: &mut Context<ChatComposer>,
-) -> AnyElement {
+pub fn chat_agent_offer(composer: &Entity<ComposerStore>, cx: &App) -> Option<AnyElement> {
+    // Offered, never chosen for the user.
+    let (id, name) = composer.read(cx).chat_agent()?;
     let l10n = cx.l10n().clone();
     let t = cx.conduit().clone();
     let r = t.roles;
     let m = t.metrics;
     let words = l10n.desktop_chat_used_agent(&name);
     let composer = composer.clone();
-    div()
+    let offer = div()
         .id("chat-agent-offer")
         .debug_selector(|| "chat-agent-offer".into())
         .role(Role::Group)
@@ -5241,8 +5240,8 @@ fn chat_agent_offer(
                     composer.update(cx, |s, cx| s.switch_to_chat_agent(&id, cx))
                 })),
             ),
-        )
-        .into_any_element()
+        );
+    Some(offer.into_any_element())
 }
 
 /// `content` without the bytes in `cut` (a trigger word): the tokens after
