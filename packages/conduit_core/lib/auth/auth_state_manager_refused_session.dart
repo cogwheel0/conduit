@@ -189,19 +189,6 @@ extension RefusedOpenWebUiSession on AuthStateManager {
   Future<void> _answerRefusalOf(String token) async {
     if (_current.user == null) return onTokenInvalidated();
     await _renewBrowserSessionInBackground(token, rejected: true);
-    if (!_ref.mounted ||
-        _current.status != AuthStatus.credentialError ||
-        _current.hasValidToken) {
-      return;
-    }
-    // Ended for good: the user goes too, here and as stored on the device.
-    _lastTransactionalSessionRevision = null;
-    _update((current) => current.copyWith(clearUser: true));
-    try {
-      await _ref.read(optimizedStorageServiceProvider).clearUserScopedAuthData();
-    } catch (error) {
-      _logAuthenticationFailure('user-auth-cache-clear-failed', error);
-    }
   }
 
   /// The active account's saved password, or null when it signs in otherwise.
@@ -535,7 +522,8 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     }
   }
 
-  /// The saved sign-in ended for good: the refused [token] goes with it.
+  /// The saved sign-in ended for good: the refused [token] goes with it, and
+  /// the user, here and as stored on the device.
   Future<void> _dropRefusedToken(
     OptimizedStorageService storage,
     String token,
@@ -546,10 +534,20 @@ extension RefusedOpenWebUiSession on AuthStateManager {
       return;
     }
     _updateApiServiceToken(null);
+    _lastTransactionalSessionRevision = null;
+    final revision = _authAttemptRevision;
+    _update((current) => current.copyWith(clearUser: true));
     try {
       await storage.deleteAuthTokenIfMatches(token);
     } catch (error) {
       _logAuthenticationFailure('refused-token-delete-failed', error);
+    }
+    // A sign-in begun meanwhile keeps what it stored.
+    if (!_ref.mounted || _authAttemptRevision != revision) return;
+    try {
+      await storage.clearUserScopedAuthData();
+    } catch (error) {
+      _logAuthenticationFailure('user-auth-cache-clear-failed', error);
     }
   }
 }

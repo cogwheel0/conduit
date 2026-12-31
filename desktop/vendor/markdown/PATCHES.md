@@ -4,7 +4,8 @@ A copy of `markdown` 1.0.0 (wooorm/markdown-rs) from crates.io (MIT, see
 `license`), used through `[patch.crates-io]` in `desktop/Cargo.toml`, so GPUI's
 text views and the app's own calls read with the same parser. Only `src/`, the
 README, the licence and the manifest are kept, without its dev-dependencies and
-its `rust-version`.
+its `rust-version`. The manifest says `publish = false`, so the licence notices
+list the crate once (`packaging/notices`).
 
 Its tests, the library's and ours, run in `desktop/` with
 `cargo test -p markdown --lib --locked`; the workspace's tests leave them out.

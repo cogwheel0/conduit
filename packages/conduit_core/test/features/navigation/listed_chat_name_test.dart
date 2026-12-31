@@ -126,7 +126,7 @@ void main() {
           );
           addTearDown(app.dispose);
           String name(PrimaryAccountRef? account) => app.read(
-            Provider((ref) => listedChatName(ref, 'c1', account: account)),
+            Provider((ref) => listedChatName(ref.read, 'c1', account: account)),
           );
           app.listen(conversationsProvider, (_, _) {});
           await app.read(conversationsProvider.future);

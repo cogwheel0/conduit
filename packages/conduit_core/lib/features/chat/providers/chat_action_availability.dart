@@ -277,25 +277,17 @@ final activeChatPermissionsProvider = Provider<OpenWebUiChatPermissions>((ref) {
       : kEveryChatPermission;
 });
 
-// A cached transcript can open before the server answers. Hosts already
-// refresh chat menus when capabilities arrive. What was loaded last holds
-// while a later read fails: hosts hear of none of that.
 bool _libreChatSharedLinks(dynamic ref) {
   try {
-    final loaded =
-        ref.read(libreChatCapabilitiesProvider) as AsyncValue<Object?>;
-    final dynamic capabilities = loaded.value;
-    return capabilities?.sharedLinks == true;
+    return ref.read(libreChatSharingOfferedProvider) == true;
   } catch (_) {
     return false;
   }
 }
 
 /// [ChatMenuAvailability] for [conversation] from what is loaded now: an
-/// account permission still loading, or that can't be read, counts as given,
-/// LibreChat's capabilities still loading as not there (a host lists again
-/// once they load). [temporary] marks a chat the server never stores (besides
-/// a `local:` id).
+/// account permission still loading, or that can't be read, counts as given.
+/// [temporary] marks a chat the server never stores (besides a `local:` id).
 ChatMenuAvailability chatMenuAvailability(
   dynamic ref,
   Conversation conversation, {

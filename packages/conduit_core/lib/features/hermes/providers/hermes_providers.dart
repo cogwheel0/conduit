@@ -30,6 +30,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         activeServerProvider,
         deviceConnectionsHeldProvider,
+        demoIsOn,
         reviewerModeProvider,
         selectedModelProvider;
 
@@ -2352,8 +2353,10 @@ final hermesOnlyModeProvider = Provider<bool>((ref) {
   return !openWebUiAuthenticated;
 });
 
-/// The Hermes client, or null when Hermes is disabled / not fully configured.
+/// The Hermes client, or null when Hermes is disabled / not fully configured, and
+/// in the demo, which reaches no backend.
 final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
+  if (demoIsOn(ref.watch)) return null;
   ref.watch(hermesConnectionGenerationProvider);
   ref.watch(
     hermesConfigProvider.select(
@@ -4387,12 +4390,18 @@ final class HermesTurnCompletion {
     required this.message,
     required this.runId,
     this.title,
+    this.openWebUiChat,
   });
+
+  /// The Open WebUI chat it answers in, and the account that keeps it; null in
+  /// a session's own chat.
+  final ({String accountId, String chatId})? openWebUiChat;
 
   /// The saved connection that ran it.
   final String connectionId;
 
-  /// The server session it belongs to.
+  /// The server session it belongs to; empty when an answer in an Open WebUI
+  /// chat ended before it had one.
   final String sessionId;
 
   /// The reply: its content, or its error.

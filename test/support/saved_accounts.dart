@@ -10,6 +10,9 @@ final class SavedAccounts extends Fake implements OptimizedStorageService {
   final List<String> ids;
 
   @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
   Future<List<ServerConfig>> getServerConfigsStrict() async => [
     for (final id in ids)
       ServerConfig(id: id, name: id, url: 'https://$id.example'),

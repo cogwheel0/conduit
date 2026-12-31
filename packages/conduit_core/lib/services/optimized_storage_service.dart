@@ -4031,10 +4031,11 @@ class OptimizedStorageService {
   /// Deciding that under the same locks as the removal, which a sign-in
   /// commits under too, is what keeps a sign-in from landing in between,
   /// after which its session would be deleted with the account. Returns
-  /// whether [thenActivate] has a session to restore.
+  /// whether [thenActivate] has a session to restore. Null hands over to none,
+  /// where it is the only account.
   Future<bool?> removePendingAccount(
     String accountId, {
-    required String thenActivate,
+    required String? thenActivate,
   }) => _removeAccount(
     accountId,
     thenActivate: thenActivate,
@@ -4065,8 +4066,10 @@ class OptimizedStorageService {
           if (!wasActive) return null;
           // The account to hand over to must be another one, and may have
           // been removed meanwhile.
-          if (thenActivate == accountId ||
-              !configs.any((config) => config.id == thenActivate)) {
+          if (thenActivate == null
+              ? configs.length > 1
+              : thenActivate == accountId ||
+                    !configs.any((config) => config.id == thenActivate)) {
             return null;
           }
           final registry = await _getRegistryStrictUnlocked(

@@ -78,11 +78,14 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showScheduledTasks: read(scheduledTasksEntryVisibleProvider),
   showPersonalConnections: read(personalConnectionsEntryVisibleProvider),
   showChatDataControls: read(chatDataControlsEntryVisibleProvider),
-  showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
+  showNotificationsWithoutAccount:
+      !demoIsOn(read) && read(notificationsWithoutAccountProvider),
   showLibreChatPersonalization:
+      !demoIsOn(read) &&
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
   // Asked of iOS as Settings opens; false until it has answered.
   showLabs: read(nativeScreensOfferedProvider).value ?? false,
+  inDemo: read(reviewerModeProvider),
 );
 
 /// Whom the account card atop the native Settings root is for, and what it
@@ -109,6 +112,7 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
         : null,
     libreChatAccounts:
         read(libreChatRegistryProvider).value?.accounts ?? const [],
+    demo: read(reviewerModeProvider),
   );
 }
 

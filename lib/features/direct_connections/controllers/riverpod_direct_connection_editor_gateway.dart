@@ -14,6 +14,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import 'direct_connection_editor_workflow.dart';
@@ -220,9 +221,10 @@ final class _RiverpodLocalEditorGateway extends _RiverpodEditorGateway {
     // Hermes-only mode hides Direct, so a provider added there would never
     // show. Direct becomes primary instead, and Hermes joins it. The provider
     // is saved by now; failing to check or switch does not undo that.
-    if (mode.isNew && intent.draft.isUsable) {
+    if (intent.draft.isUsable) {
       try {
-        if (container.read(hermesOnlyModeProvider)) {
+        await endDemoForConnection(container, PreferredBackend.direct);
+        if (mode.isNew && container.read(hermesOnlyModeProvider)) {
           await container
               .read(primaryAccountSwitcherProvider)
               .chooseBackend(

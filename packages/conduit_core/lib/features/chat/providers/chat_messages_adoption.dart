@@ -185,6 +185,34 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     ),
   );
 
+  /// The open chat goes by the title stored for it, as the list does, whoever
+  /// stored it: an event, the chat's own copy, a list, or a rename here.
+  StreamSubscription<Object?> _watchStoredTitle(
+    Conversation chat,
+    AppDatabase db,
+    OpenWebUiCompletionOwner owner,
+  ) => watchStoredChatTitle(db, chat.id).listen(
+    (stored) {
+      final active = _ref.read(activeConversationProvider);
+      if (stored == null ||
+          awaitsGeneratedTitle(stored.trim()) ||
+          !isSameStoredConversation(active, chat) ||
+          activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+          active!.title == stored) {
+        return;
+      }
+      _ref
+          .read(activeConversationProvider.notifier)
+          .set(active.copyWith(title: stored));
+    },
+    onError: (Object error, StackTrace stackTrace) => DebugLogger.error(
+      'title-watch-failed',
+      scope: 'chat/providers',
+      error: error,
+      stackTrace: stackTrace,
+    ),
+  );
+
   /// Whether the transcript ends in turn state that is still only local, and
   /// that a stored copy would wrongly replace:
   ///
