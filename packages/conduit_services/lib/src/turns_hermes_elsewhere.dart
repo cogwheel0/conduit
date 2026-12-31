@@ -25,6 +25,8 @@ extension _HermesElsewhere on TurnsService {
     String id,
   ) async {
     final chatId = hermesChatId(id);
+    // What was read before has the turn still.
+    _hermes?.forget(id);
     try {
       final rows = await _hermes?.transcript(id, reload: true);
       if (rows == null ||

@@ -1371,13 +1371,13 @@ final class HermesService {
     final List<Map<String, dynamic>> raw;
     HermesTranscriptPagingState? nextPaging;
     if (service is HermesDesktopApiService) {
+      // An undo that comes while this is read is the next read's.
+      final undone = service.takeShortenedTranscript(sessionId);
       final page = await _guard(
         () => service.getSessionMessagesPage(sessionId),
       );
-      final wasShortened = [
-        service.takeShortenedTranscript(sessionId),
-        service.takeCompactedTranscript(sessionId),
-      ].any((taken) => taken);
+      final compacted = service.takeCompactedTranscript(sessionId);
+      final wasShortened = undone || compacted;
       final existing = _transcripts.find(sessionId)?.paging;
       final merged = mergeHermesTranscriptTailPage(
         existingRaw: existing?.loadedRaw ?? const [],

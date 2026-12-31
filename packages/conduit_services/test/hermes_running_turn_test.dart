@@ -36,7 +36,7 @@ void main() {
 
   /// What the gateway lists as running, and what it does as the messages are read.
   late List<Map<String, Object?>> pending;
-  void Function()? asRead;
+  FutureOr<void> Function()? asRead;
   late List<EventEnvelope> told;
   late StreamController<EventEnvelope> arrivals;
 
@@ -178,11 +178,11 @@ void main() {
     gateway = await FakeHermesGateway.start();
     addTearDown(gateway.close);
     gateway.ready = {'session_authority': true};
-    gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) {
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) async {
       final now = [...rows];
       final then = asRead;
       asRead = null;
-      then?.call();
+      await then?.call();
       return (
         200,
         {
@@ -424,6 +424,60 @@ void main() {
       ('assistant', 'I will look at it first.\n\nThe list is tidy.', false),
     ]);
   });
+
+  // A read that is out from before the undo has the turn still.
+  for (final (left, isLast) in [(2, true), (2, false), (0, true), (0, false)]) {
+    test('an undo elsewhere holds, $left rows left, where an older read is '
+        'answered ${isLast ? 'after' : 'before'} the one for it', () async {
+      await open();
+      await asksNoMore();
+      final both = [...rows];
+      if (left > 0) {
+        both.addAll([row(13, 'user', 'And the ropes?'), row(14, 'assistant', 'Dry.')]);
+        rows = [...both];
+        await hermes.transcript('stored-1', reload: true);
+      }
+      final served = Completer<void>();
+      final answers = Completer<void>();
+      asRead = () {
+        served.complete();
+        return answers.future;
+      };
+      final older = hermes.transcript('stored-1', reload: true);
+      await served.future;
+
+      told.clear();
+      rows = both.take(left).toList();
+      final again = Completer<void>();
+      if (!isLast) {
+        asRead = () {
+          again.complete();
+          return older.then((_) {});
+        };
+      }
+      frame('session.updated', {
+        'operation': 'rewind',
+        'rewound_count': 2,
+        'revision': 4,
+        'execution_generation': 2,
+      });
+      if (isLast) {
+        await event(ConduitEvents.chatsChanged, (it) => it['chatId'] == _chat);
+      } else {
+        await again.future;
+      }
+      answers.complete();
+      await older;
+      await asksNoMore();
+      final wanted = [for (final row in rows) row['content']! as String];
+      check([for (final row in await shown()) row.$2]).deepEquals(wanted);
+      // As the chat is opened anew.
+      check([
+        for (final message in await hermes.transcript('stored-1'))
+          message.content,
+      ]).deepEquals(wanted);
+    });
+  }
 
   test('of an automation has no question of ours before it is stored', () async {
     running = true;
