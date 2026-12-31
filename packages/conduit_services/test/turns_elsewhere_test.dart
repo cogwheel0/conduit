@@ -5,9 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
-import 'package:conduit_core/database/local_conversation_loader.dart'
-    show readStoredConversation;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -453,14 +451,17 @@ void main() {
     await answering();
     await clock.during(syncAtRest(runtime));
     final reads = owui.chats.chatReads..clear();
-    owui.chats.say(chatId, answerId(), {'content': 'Eggs.', 'done': true});
-    String? words;
-    for (var i = 0; i < 100 && words != 'Eggs.'; i++) {
-      await clock.during(pumpEventQueue());
-      final chat = await readStoredConversation(runtime.container, chatId);
-      words = chat?.messages.last.content;
-    }
-    expect(words, 'Eggs.');
+    final answer = answerId();
+    final stored = runtime.container
+        .read(appDatabaseProvider)!
+        .messagesDao
+        .watchForChat(chatId)
+        .firstWhere(
+          (rows) =>
+              rows.any((row) => row.id == answer && row.content == 'Eggs.'),
+        );
+    owui.chats.say(chatId, answer, {'content': 'Eggs.', 'done': true});
+    await clock.during(stored);
     expect(reads[chatId], 1);
   });
 

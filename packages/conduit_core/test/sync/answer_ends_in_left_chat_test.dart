@@ -26,20 +26,23 @@ const _config = ServerConfig(
 );
 
 void main() {
-  for (final (what, event, follows, fetches) in [
-    ('that was left', <String, Object?>{'done': true}, false, 1),
-    ('that is followed here', {'done': true}, true, 0),
-    ('that writes on', {'content': 'At'}, false, 0),
+  for (final (what, event, follows, saved, fetches) in [
+    ('that was left', <String, Object?>{'done': true}, false, true, 1),
+    // As Open WebUI does with Stream Chat Response off.
+    ('that the server saves after it says so', {'done': true}, false, false, 2),
+    ('that is followed here', {'done': true}, true, true, 0),
+    ('that writes on', {'content': 'At'}, false, true, 0),
     (
       'with another reply to come',
       {'done': true, 'has_upcoming_reply': true},
       false,
+      true,
       0,
     ),
   ]) {
     test(
-      'an answer in a chat $what is ${fetches == 1 ? 'fetched once, and shows '
-                'Unread' : 'not fetched'}',
+      'an answer in a chat $what is ${fetches > 0 ? 'fetched $fetches times, and '
+                'shows Unread' : 'not fetched'}',
       () => onFakeTime(() async {
         final db = AppDatabase(NativeDatabase.memory());
         // Left at 200, two seconds after the question.
@@ -116,20 +119,45 @@ void main() {
           check(await unread()).isFalse();
           final before = client.chatFetchStarts.length;
 
-          server.seedChat(
+          void answer({required bool done}) => server.seedChat(
             id: 'c1',
-            blob: {'title': 'Herons'},
+            blob: {
+              'title': 'Herons',
+              'history': {
+                'currentId': 'm2',
+                'messages': {
+                  'm2': {
+                    'id': 'm2',
+                    'role': 'assistant',
+                    'content': done ? 'At dawn.' : '',
+                    'done': done,
+                  },
+                },
+              },
+            },
             createdAt: 1,
-            updatedAt: 214,
+            updatedAt: done ? 214 : 198,
             lastReadAt: 200,
           );
-          socket.debugHandleChatEvent({
-            'chat_id': 'c1',
-            'message_id': 'm2',
-            'data': {'type': 'chat:completion', 'data': event},
-          });
-          await pumpEventQueue();
-          check(client.chatFetchStarts.length - before).equals(fetches);
+          Future<void> say(String type, Map<String, Object?> data) {
+            socket.debugHandleChatEvent({
+              'chat_id': 'c1',
+              'message_id': 'm2',
+              'data': {'type': type, 'data': data},
+            });
+            return pumpEventQueue();
+          }
+
+          answer(done: saved);
+          await say('chat:completion', event);
+          check(client.chatFetchStarts.length - before)
+              .equals(fetches.clamp(0, 1));
+          answer(done: true);
+          // Its task is over, and later another's.
+          for (var i = 0; i < 2; i++) {
+            await say('chat:active', {'active': false});
+            check(client.chatFetchStarts.length - before).equals(fetches);
+          }
           check(await unread()).equals(fetches > 0);
         } finally {
           stream?.dispose();
