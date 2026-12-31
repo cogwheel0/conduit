@@ -768,6 +768,36 @@ void main() {
       expect(find.byKey(const Key('calendar-event-error')), findsNothing);
     });
 
+    testWidgets('an earlier answer that ends last does not take its place', (
+      tester,
+    ) async {
+      final session = await pumpCalendar(tester, configureWire: withInvitation);
+      await tester.tap(item('ev-invite|'));
+      await tester.pumpAndSettle();
+
+      // Going is taken; the agenda is slow to be read after it.
+      final slow = session.wire.holdAgenda = Completer<void>();
+      await tester.tap(rsvp('Going'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      session.wire.holdAgenda = null;
+      await tester.tap(rsvp('Maybe'));
+      await tester.pumpAndSettle();
+      slow.complete();
+      await tester.pumpAndSettle();
+
+      expect(session.wire.writes, hasLength(2));
+      expect(
+        tester
+            .widget<AdaptiveSegmentedSelector<CalendarRsvp>>(
+              find.byKey(const Key('calendar-rsvp')),
+            )
+            .value,
+        CalendarRsvp.tentative,
+      );
+    });
+
     testWidgets('a refused RSVP says so and changes nothing', (tester) async {
       final session = await pumpCalendar(tester, configureWire: withInvitation);
       session.wire.rejectWrites = (status: 404, detail: 'Not an attendee');

@@ -2725,7 +2725,8 @@ class HermesSettingsPages extends SettingsPageModule {
         case 'open':
           await _openHidden(sessionId);
         case 'unhide':
-          await _unhide(l10n, sessionId);
+          // Not awaited: Settings hands over the next press once this is done.
+          unawaited(_unhide(l10n, sessionId));
       }
       return true;
     }

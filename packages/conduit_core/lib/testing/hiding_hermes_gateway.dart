@@ -36,6 +36,12 @@ final class HidingHermesGateway extends HermesApiService {
         ),
       );
 
+  /// Holds the answer to a rename until completed, when set.
+  Completer<void>? renaming;
+
+  @override
+  Future<void> renameSession(String id, String title) async => renaming?.future;
+
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,

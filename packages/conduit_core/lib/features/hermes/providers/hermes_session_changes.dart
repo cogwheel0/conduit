@@ -83,23 +83,35 @@ List<HermesSessionSummary> hermesRowsAsAsked(
   return shown;
 }
 
+/// Counts the answers of gateways that hid a session or showed one again.
+int _hidingsConfirmed = 0;
+
+/// By the gateway's client, whether it has a session hidden since the change it
+/// confirmed last, and which of [_hidingsConfirmed] that was.
+final Expando<Map<String, ({bool hidden, int at})>> _hermesHidings = Expando(
+  'hermes-confirmed-hidings',
+);
+
+/// [_hidingsConfirmed] as the read of a list of hidden sessions began.
+final Expando<int> _hiddenReadAt = Expando('hermes-hidden-sessions-read-at');
+
 /// [rows], read from [hermesHiddenSessionsProvider] for [service], that are still
-/// hidden: by what was asked for them, or else by this device's records, which a
-/// change the gateway confirmed has moved already. One whose showing was refused
-/// is back in its place.
+/// hidden: by what was asked for them, and what the gateway confirmed since the
+/// read. One whose showing was refused is back in its place.
 List<HermesSessionSummary> hermesHiddenRowsAsAsked(
   HermesBackendService service,
   List<HermesSessionSummary> rows,
 ) {
-  final asked = {
-    for (final change in _hermesAskedChanges[service] ?? const <_AskedChange>[])
-      change.id,
+  final confirmed = _hermesHidings[service] ?? const {};
+  final readAt = _hiddenReadAt[rows] ?? 0;
+  bool isHidden(String id) => switch (confirmed[id]) {
+    (:final hidden, :final at) when at > readAt => hidden,
+    _ => true,
   };
-  final hidden = hermesSessionsHiddenHere(service);
   return [
     for (final row in rows)
-      if (_rowAsAsked(service, row) case final now?
-          when asked.contains(row.id) ? now.hidden : hidden.contains(row.id))
+      if (_rowAsAsked(service, row.copyWith(hidden: isHidden(row.id)))
+          case final now? when now.hidden)
         now,
   ];
 }
@@ -213,6 +225,13 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
         }
       }
       final result = await ask(mine);
+      final now = session == null ? null : change(session);
+      if (now != null) {
+        (_hermesHidings[service] ??= {})[id] = (
+          hidden: now.hidden,
+          at: ++_hidingsConfirmed,
+        );
+      }
       over();
       return result;
     } on Object {

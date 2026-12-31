@@ -135,6 +135,13 @@ final class _Rig {
     await work;
   }
 
+  /// Lets what a press set going without being waited for end.
+  Future<void> finish() async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+  }
+
   /// Real event-loop turns, for work that goes over a real socket.
   Future<void> settleIo() async {
     await tester.runAsync(
@@ -1463,21 +1470,20 @@ void main() {
       check(row.rowActions.single.id)
           .equals(hermesHiddenChatRowId('unhide', hidden.id));
 
-      final word = Completer<bool>();
-        home.takes = (_) => word.future;
-      final showing = rig.module.handleChange(
-        hermesHiddenChatRowId('unhide', hidden.id),
-        true,
-        _l10n,
-      );
-      await tester.pump();
-      check(home.changes).isEmpty();
+      // Another is shown while the gateway has yet to answer for the first.
+      final words = {hidden.id: Completer<bool>(), other.id: Completer<bool>()};
+      home.takes = (id) => words[id]!.future;
+      await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
       check(rows(rig)).deepEquals(['Shed roof']);
-      word.complete(true);
-      await rig.settle(showing);
+      await rig.change(hermesHiddenChatRowId('unhide', other.id), true);
+      check(rows(rig)).deepEquals([_l10n.hermesHiddenChatsEmpty]);
+      check(home.changes).isEmpty();
+      words[hidden.id]!.complete(true);
+      words[other.id]!.complete(false);
+      await rig.finish();
 
       check(home.changes).deepEquals([(id: hidden.id, hidden: false)]);
-      check(rows(rig)).deepEquals(['Shed roof']);
+      check(rows(rig)).deepEquals([_l10n.hermesSessionUpdateFailed, 'Shed roof']);
     });
 
     testWidgets('one that is refused is back in its place, and it is said', (
@@ -1486,6 +1492,7 @@ void main() {
       final rig = await open(tester);
       home.takes = (_) async => false;
       await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
+      await rig.finish();
       check(rows(rig)).deepEquals([
         _l10n.hermesSessionUpdateFailed,
         'Garden plans',
@@ -1511,18 +1518,13 @@ void main() {
         );
         final word = Completer<bool>();
         home.takes = (_) => word.future;
-        final showing = rig.module.handleChange(
-          hermesHiddenChatRowId('unhide', hidden.id),
-          true,
-          _l10n,
-        );
-        await tester.pump();
+        await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
 
         // A chat by the same id is hidden there; then the first answer lands.
         await rig.change(hermesSettingsRowId('use', _work), true);
         await rig.open(hermesHiddenChatsPageId);
         word.complete(!refused);
-        await rig.settle(showing);
+        await rig.finish();
 
         check(rows(rig)).deepEquals(['Office plans']);
         check(rig.page(hermesHiddenChatsPageId)!.announcement).isNull();

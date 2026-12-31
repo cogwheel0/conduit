@@ -53,7 +53,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     with HoldsOpen {
   CalendarEventDetail _detail = CalendarEventDetail.skipped;
   CalendarEventModel? _fresh;
-  CalendarRsvp? _answered;
+  final _replies = CalendarReplies();
   bool _fetchingForEdit = false;
   bool _deleting = false;
   String? _error;
@@ -69,7 +69,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     fresh: _fresh,
     detail: _detail,
     data: _notifier.agendaOf(widget.owner),
-    answered: _answered,
+    answered: _replies.answered,
     fetchingForEdit: _fetchingForEdit,
     deleting: _deleting,
   );
@@ -114,24 +114,19 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     if (!state.canReply) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _error = null);
-    try {
-      final stored = await _notifier.respond(
-        state.shown,
-        status,
-        owner: widget.owner,
-      );
-      if (mounted) setState(() => _answered = stored);
-    } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarRsvpFailed,
-          ),
+    final refused = await _replies.follow(
+      _notifier.respond(state.shown, status, owner: widget.owner),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (refused != null) {
+        _error = calendarErrorText(
+          l10n,
+          refused,
+          fallback: l10n.calendarRsvpFailed,
         );
       }
-    }
+    });
   }
 
   Future<void> _edit() async {

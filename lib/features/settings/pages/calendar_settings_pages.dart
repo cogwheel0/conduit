@@ -37,14 +37,14 @@ final class _EventView {
   final CalendarEventModel event;
   CalendarEventModel? fresh;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
-  CalendarRsvp? answered;
+  final replies = CalendarReplies();
 
   CalendarEventState snapshot(CalendarAgendaData? data) => CalendarEventState(
     event: event,
     fresh: fresh,
     detail: detail,
     data: data,
-    answered: answered,
+    answered: replies.answered,
     deleting: deleting,
   );
   bool deleting = false;
@@ -631,22 +631,16 @@ class CalendarSettingsPages extends SettingsPageModule {
     final state = view.snapshot(_data);
     if (!state.canReply) return;
     view.error = null;
-    try {
-      final asked = _notifier.respond(state.shown, status, owner: owner)
-        ..ignore();
-      await _drawEvent(l10n, view);
-      final stored = await asked;
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      view.answered = stored;
-    } catch (error) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+    final reply = view.replies.follow(
+      _notifier.respond(state.shown, status, owner: owner),
+    );
+    await _drawEvent(l10n, view);
+    final refused = await reply;
+    if (!_current(owner) || !identical(_events[view.event.key], view)) return;
+    if (refused != null) {
       view.error = calendarErrorText(
         l10n,
-        error,
+        refused,
         fallback: l10n.calendarRsvpFailed,
       );
     }
@@ -1219,11 +1213,12 @@ class CalendarSettingsPages extends SettingsPageModule {
       if (view == null || !_current(_owner)) return true;
       switch (action.substring(0, split)) {
         case 'rsvp':
-          final status = CalendarRsvp.values
+          final status = calendarRsvpChoices
               .where((s) => s.name == value)
               .firstOrNull;
           if (status != null) {
-            await _respond(l10n, view, status);
+            // Not awaited: Settings hands over the next press once this is done.
+            unawaited(_respond(l10n, view, status));
           }
         case 'delete':
           await _delete(l10n, view);

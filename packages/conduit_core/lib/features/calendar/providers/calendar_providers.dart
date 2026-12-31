@@ -9,6 +9,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
     show automationsPermitted;
 import 'package:conduit_core/features/calendar/calendar_access.dart';
+import 'package:conduit_core/features/calendar/calendar_event_actions.dart'
+    show calendarRsvpChoices;
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -435,19 +437,32 @@ class CalendarAgenda extends _$CalendarAgenda {
     CalendarRsvp status, {
     required CalendarOwner owner,
   }) {
-    final access = state.asData?.value.access;
-    if (!_isCurrent(owner) ||
-        access == null ||
-        !event.isStored ||
-        !access.canRsvp(event)) {
-      return _sendAnswer(event, status, owner);
+    if (!calendarRsvpChoices.contains(status)) {
+      return Future.error(ArgumentError.value(status, 'status'));
+    }
+    // As a page reads it ([agendaOf]), also while the agenda is built anew.
+    final access = agendaOf(owner)?.access;
+    if (access == null || !event.isStored || !access.canRsvp(event)) {
+      return _answerUnseen(event, status, owner);
     }
     final before = _answers[event.id];
-    final mine = _Answer(status, owner);
+    final mine = _Answer(status, owner)
+      ..overBuild = state.isLoading || (before?.overBuild ?? false);
     before?.next = mine;
     _answers[event.id] = mine;
     _showAnswers();
     return mine.result = _answer(event, mine, before)..ignore();
+  }
+
+  /// An answer that no agenda shows yet, or one to be refused.
+  Future<CalendarRsvp> _answerUnseen(
+    CalendarEventModel event,
+    CalendarRsvp status,
+    CalendarOwner owner,
+  ) async {
+    final stored = await _sendAnswer(event, status, owner);
+    await _reload(owner);
+    return stored!;
   }
 
   Future<CalendarRsvp> _answer(
@@ -463,7 +478,12 @@ class CalendarAgenda extends _$CalendarAgenda {
           ? before?.taken
           : before;
       if (mine.next == null) {
-        stored = await _sendAnswer(event, mine.wanted, mine.owner);
+        stored = await _sendAnswer(
+          event,
+          mine.wanted,
+          mine.owner,
+          replaced: () => mine.next != null,
+        );
       }
     } catch (error, stackTrace) {
       refused = (error, stackTrace);
@@ -482,7 +502,9 @@ class CalendarAgenda extends _$CalendarAgenda {
       }
     }
     _showAnswers();
-    if (stored != null || mine.taken != null) await _reload(mine.owner);
+    if (stored != null || mine.taken != null || mine.overBuild) {
+      await _reload(mine.owner);
+    }
     if (refused case (final error, final stackTrace)?) {
       Error.throwWithStackTrace(error, stackTrace);
     }
@@ -519,18 +541,24 @@ class CalendarAgenda extends _$CalendarAgenda {
 
   void _showAnswers() {
     if (!ref.mounted) return;
-    if (state.asData?.value case final data?) {
+    if (state.value case final data? when _readFor[data] != null) {
       state = AsyncData(_withAnswers(data));
     }
   }
 
-  Future<CalendarRsvp> _sendAnswer(
+  /// Null where it was [replaced] before it could go out.
+  Future<CalendarRsvp?> _sendAnswer(
     CalendarEventModel event,
     CalendarRsvp status,
-    CalendarOwner owner,
-  ) async {
+    CalendarOwner owner, {
+    bool Function()? replaced,
+  }) async {
     final operation = await _admit(owner);
-    final access = _requireAccess();
+    if (replaced?.call() ?? false) return null;
+    final access = agendaOf(owner)?.access;
+    if (access == null) {
+      throw const CalendarPermissionException(CalendarDenial.notLoaded);
+    }
     _requireStored(event);
     if (!access.canRsvp(event)) {
       throw const CalendarPermissionException(CalendarDenial.notInvited);
@@ -825,6 +853,10 @@ final class _Answer {
 
   /// The one before it that the server took last.
   _Answer? taken;
+
+  /// It was shown while the agenda was built anew. Riverpod drops what a build
+  /// still brings once the state is set, so the agenda has to be read again.
+  bool overBuild = false;
 
   /// What the server has of it.
   CalendarRsvp? stored;

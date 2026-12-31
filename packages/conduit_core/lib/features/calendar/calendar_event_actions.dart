@@ -24,6 +24,32 @@ const calendarRsvpChoices = [
   CalendarRsvp.declined,
 ];
 
+/// The answers given on one page of an event. They can end in another order than
+/// they were pressed in: the newest that was taken counts, and only the newest
+/// is told as refused.
+final class CalendarReplies {
+  int _pressed = 0;
+  int _taken = 0;
+
+  /// What the server last took from here.
+  CalendarRsvp? answered;
+
+  /// Notes how [reply] ends. Why it was refused, where that is to be told.
+  Future<Object?> follow(Future<CalendarRsvp> reply) async {
+    final press = ++_pressed;
+    try {
+      final stored = await reply;
+      if (press > _taken) {
+        _taken = press;
+        answered = stored;
+      }
+      return null;
+    } catch (error) {
+      return press == _pressed ? error : null;
+    }
+  }
+}
+
 /// [data] must be the agenda for the account that opened this occurrence.
 /// A missing or stale agenda may still be displayed but cannot grant actions.
 final class CalendarEventState {

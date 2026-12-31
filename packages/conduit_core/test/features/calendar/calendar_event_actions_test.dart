@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -110,5 +111,28 @@ void main() {
     check(sending.busy).isTrue();
     check(sending.canReply).isTrue();
     check(state(deleting: true).canReply).isFalse();
+  });
+
+  test('of a page\'s answers the newest taken stands, and only the newest is '
+      'told as refused', () async {
+    final replies = CalendarReplies();
+    final ends = [for (var i = 0; i < 3; i++) Completer<CalendarRsvp>()];
+    final told = [for (final end in ends) replies.follow(end.future)];
+    ends[1].complete(CalendarRsvp.tentative);
+    check(await told[1]).isNull();
+    ends[0].complete(CalendarRsvp.accepted);
+    check(await told[0]).isNull();
+    check(replies.answered).equals(CalendarRsvp.tentative);
+    ends[2].completeError(StateError('refused'));
+    check(await told[2]).isA<StateError>();
+    check(replies.answered).equals(CalendarRsvp.tentative);
+
+    final older = Completer<CalendarRsvp>();
+    final last = Completer<CalendarRsvp>();
+    final both = [replies.follow(older.future), replies.follow(last.future)];
+    last.complete(CalendarRsvp.declined);
+    older.completeError(StateError('refused'));
+    check(await Future.wait(both)).deepEquals([null, null]);
+    check(replies.answered).equals(CalendarRsvp.declined);
   });
 }

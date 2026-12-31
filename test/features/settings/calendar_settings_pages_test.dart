@@ -651,22 +651,25 @@ void main() {
 
       // Shown with the press, and open to another.
       final hold = rig.wire.holdWrites = Completer<void>();
-      final answering = rig.module.handleChange(rsvp.id, 'accepted', _l10n);
-      await tester.pump();
+      await rig.change(rsvp.id, 'accepted');
       expect(answer().value, 'accepted');
       expect(answer().disabled, isNot(true));
       expect(answer().pending, isNot(true));
+      await rig.change(rsvp.id, 'declined');
+      await rig.change(rsvp.id, 'tentative');
+      expect(answer().value, 'tentative');
+      expect(rig.wire.writes, hasLength(1));
       hold.complete();
       rig.wire.holdWrites = null;
-      await rig._settle(answering);
+      await rig._settle(Future<void>.value());
 
-      expect(
-        (rig.wire.stored('ev-team')!['attendees'] as List).single['status'],
-        'accepted',
-      );
+      expect(rig.wire.writes.map((write) => write.data), [
+        {'status': 'accepted'},
+        {'status': 'tentative'},
+      ]);
       expect(
         rig.rows(page).singleWhere((row) => row.id == rsvp.id).value,
-        'accepted',
+        'tentative',
       );
     });
 

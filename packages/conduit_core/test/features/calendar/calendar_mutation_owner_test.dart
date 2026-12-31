@@ -760,6 +760,19 @@ void main() {
         check(shown()).equals(CalendarRsvp.declined);
       });
 
+      test('one replaced while the rights are still read is not sent', () async {
+        final hold = session.holdPermissions = Completer<void>();
+        session.container.invalidate(userPermissionsProvider);
+        final first = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        final second = press(CalendarRsvp.tentative);
+        hold.complete();
+        words[0].complete(200);
+        check(await first).equals(CalendarRsvp.tentative);
+        check(await second).equals(CalendarRsvp.tentative);
+        check(sent()).deepEquals(['tentative']);
+      });
+
       test('an earlier one refused says nothing beside a newer one', () async {
         final first = press(CalendarRsvp.accepted);
         await pumpEventQueue();
@@ -809,6 +822,55 @@ void main() {
         check(shown()).equals(CalendarRsvp.pending);
       });
       }
+
+      test('also while the agenda is built anew, whose older read does not '
+          'take it back', () async {
+        final slow = session.server.slowAgenda = Completer<void>();
+        session.container
+          ..listen(calendarAgendaProvider, (_, _) {})
+          // As when the server's settings are read again.
+          ..invalidate(backendConfigProvider);
+        await pumpEventQueue();
+        check(session.server.requests).isNotEmpty();
+        check(session.container.read(calendarAgendaProvider).asData).isNull();
+        final pressed = press(CalendarRsvp.accepted);
+        check(shown()).equals(CalendarRsvp.accepted);
+        session.server.slowAgenda = null;
+        words[0].complete(200);
+        check(await pressed).equals(CalendarRsvp.accepted);
+        check(shown()).equals(CalendarRsvp.accepted);
+        slow.complete();
+        await pumpEventQueue();
+        check(shown()).equals(CalendarRsvp.accepted);
+        check(sent()).deepEquals(['accepted']);
+      });
+
+      test('and one refused while the agenda is built anew has it read again',
+          () async {
+        session.server.slowAgenda = Completer<void>();
+        session.container
+          ..listen(calendarAgendaProvider, (_, _) {})
+          ..invalidate(backendConfigProvider);
+        await pumpEventQueue();
+        final pressed = press(CalendarRsvp.accepted);
+        session.server
+          ..slowAgenda = null
+          ..events = [
+            _event('ev-invite', 'cal-hidden', title: 'Moved',
+                attendees: ['user-1']),
+          ];
+        words[0].complete(500);
+        check(await pressed).isA<DioException>();
+        check(shown()).equals(CalendarRsvp.pending);
+        final items = session.container.read(calendarAgendaProvider).value!.items;
+        check(items.whereType<CalendarEventModel>().single.title)
+            .equals('Moved');
+      });
+
+      test('only for an answer there is to give', () async {
+        check(await press(CalendarRsvp.pending)).isA<ArgumentError>();
+        check(sent()).isEmpty();
+      });
 
       test('it is nothing of the next account\'s', () async {
         final pressed = press(CalendarRsvp.accepted);
@@ -1090,6 +1152,7 @@ final class _Session {
         userPermissionsProvider.overrideWith((ref) async {
           final error = permissionsError;
           if (error != null) throw error;
+          await holdPermissions?.future;
           return permissions;
         }),
         calendarZoneProvider.overrideWithValue(const _FixedZone()),
@@ -1132,6 +1195,7 @@ final class _Session {
     'features': {'calendar': true, 'automations': true},
   };
   Object? permissionsError;
+  Completer<void>? holdPermissions;
 
   void switchAccount() {
     _epoch = Object();
@@ -1180,6 +1244,9 @@ final class _Server implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool virtualCalendar = false;
   Completer<void>? holdAgenda;
+
+  /// Has what was read of the agenda arrive late.
+  Completer<void>? slowAgenda;
   Completer<void>? holdReads;
   Completer<void>? holdWrites;
   ({int status, String detail})? writeRejection;
@@ -1270,18 +1337,21 @@ final class _Server implements HttpClientAdapter {
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
       if (agendaFails) return _json({'detail': 'no'}, 500);
+      final slow = slowAgenda;
       final query = options.uri.queryParameters;
       int ns(String iso) => DateTime.parse(iso).microsecondsSinceEpoch * 1000;
       final start = ns(query['start']!);
       final end = ns(query['end']!);
       // In the range as Open WebUI's get_events_by_range reads it.
-      return _json([
+      final read = _json([
         for (final event in events)
           if (event['start_at'] as int < end &&
               ((event['end_at'] as int? ?? start) > start ||
                   event['start_at'] as int >= start))
             event,
       ]);
+      await slow?.future;
+      return read;
     }
     if (path == '/api/v1/calendars/events/search') {
       await holdReads?.future;

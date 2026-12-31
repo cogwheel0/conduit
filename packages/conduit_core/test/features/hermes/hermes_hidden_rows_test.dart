@@ -56,10 +56,36 @@ void main() {
     },
   );
 
+  test('one that is archived as well is back too', () async {
+    final archived = [
+      for (final row in rows) row.copyWith(archived: row.id == 'two'),
+    ];
+    List<String> hidden() => [
+      for (final row in hermesHiddenRowsAsAsked(gateway, archived)) row.id,
+    ];
+    final shown = sessions.setHidden(archived[1], false);
+    check(hidden()).deepEquals(['one', 'three']);
+    words[0].complete(false);
+    await check(shown).throws<StateError>();
+    check(hidden()).deepEquals(['one', 'two', 'three']);
+  });
+
   test('one that is taken stays gone before the list is read again', () async {
     final shown = sessions.setHidden(rows[1], false);
     words[0].complete(true);
     await shown;
+    check(hidden()).deepEquals(['one', 'three']);
+  });
+
+  test('a rename still on its way brings no shown one back', () async {
+    final renaming = gateway.renaming = Completer<void>();
+    final renamed = sessions.rename('two', 'Peat');
+    final shown = sessions.setHidden(rows[1], false);
+    words[0].complete(true);
+    await shown;
+    check(hidden()).deepEquals(['one', 'three']);
+    renaming.complete();
+    await renamed;
     check(hidden()).deepEquals(['one', 'three']);
   });
 
